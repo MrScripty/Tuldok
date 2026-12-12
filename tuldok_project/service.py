@@ -68,8 +68,8 @@ import time
 import jsonschema
 import psycopg
 
-from . import (activity, annotation_records, annotation_review, annotation_rows, annotations, build_requests, builds,
-               charts, check, comparing, documents, embeddings, environments, inside, inside_fields, inside_graph,
+from . import (activity, annotation_records, annotation_review, annotation_rows, annotations, benchmark_evidence,
+               build_requests, builds, charts, check, comparing, documents, embeddings, environments, inside, inside_fields, inside_graph,
                inside_weights, launcher, local, operations, plan, pumas, serve_protocol, serving, snapshot, store,
                sweeps, training, workspace)
 from .documents import Problem
@@ -147,7 +147,7 @@ ANNOTATION_READS = ('annotation_tasks', 'annotated_records', 'annotation',
 # The calls to the Pumas endpoint (spec-d5.md): each is made outside the service's lock; those that read a project
 # take the lock themselves, only for their database work.
 # The comparisons of spec-t3.md that resample per-case values: read under the lock, computed outside it.
-COMPARING_READS = ('intervals', 'model_compare')
+COMPARING_READS = ('intervals', 'model_compare', 'benchmark_evidence')
 # keep_annotation reads the sets outside the lock, then keeps its decision as set_annotation does (spec-t4.md).
 # Serving (spec-t6.md section 6): each takes the lock itself, only to read or change the project.
 SERVING_CALLS = ('served', 'serve_session', 'serve_start', 'serve_approve', 'serve_stop', 'serve_predict',
@@ -547,6 +547,13 @@ class Service:
         with self._lock, self._open() as project:
             gathered = comparing.gather_compare(project, arguments['recipes'])
         return comparing.model_compare(gathered, arguments.get('statistic', 'median'))
+
+    def _benchmark_evidence(self, arguments, actor):
+        name = _bare(arguments.pop('benchmark'), 'benchmarks')
+        with self._lock, self._open() as project:
+            definition = comparing._benchmark_document(project, name)
+            code_root = builds._code_root(project)
+        return {'evidence': benchmark_evidence.read(self.folder, definition, code_root=code_root, **arguments)}
 
     def _benchmark_axes(self, arguments, actor):
         with self._open() as project:

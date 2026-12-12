@@ -158,6 +158,63 @@
         }
       }
     },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "result_format", "metric", "axes", "components"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "maxLength": 1024,
+          "pattern": "^notes/benchmark-evidence/[^!]+[.]json$",
+          "description": "Project-relative path to the retained benchmark result."
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "result_format": {
+          "$ref": "#/$defs/metric_id"
+        },
+        "metric": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "title", "units", "worse"],
+          "properties": {
+            "id": {"$ref": "#/$defs/metric_id"},
+            "title": {"$ref": "#/$defs/title"},
+            "units": {"type": "string", "maxLength": 80},
+            "worse": {"enum": ["higher", "lower"]}
+          }
+        },
+        "axes": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1, "maxLength": 30}
+        },
+        "components": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 32,
+          "propertyNames": {"$ref": "#/$defs/metric_id"},
+          "additionalProperties": {"$ref": "#/$defs/title"}
+        },
+        "case_replay": {
+          "description": "Replay argument tokens from the project code root. The result, case and subject placeholders must appear as whole tokens.",
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 64,
+          "items": {"type": "string", "minLength": 1, "maxLength": 1024},
+          "allOf": [
+            {"contains": {"const": "{result}"}},
+            {"contains": {"const": "{case}"}},
+            {"contains": {"const": "{subject}"}}
+          ]
+        }
+      }
+    },
     "generation": {
       "type": "string",
       "pattern": "^(?!mixed$)[a-z0-9._-]{1,64}$",

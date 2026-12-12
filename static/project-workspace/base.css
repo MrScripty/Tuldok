@@ -1014,3 +1014,7 @@ div.trn-thumb { display: grid; place-items: center; text-align: center; padding:
 .cur-row .num { font-family: var(--mono); font-size: 12px; color: var(--ink-2); grid-row: 1 / span 2; grid-column: 2; align-self: center; }
 .cur-row .sub { grid-column: 1; }
 .frz-records { margin: 0 0 4px; overflow-wrap: anywhere; }
+
+.benchmark-evidence .setup dd, .benchmark-evidence .retained-checkpoint { min-width: 0; overflow-wrap: anywhere; }
+.benchmark-evidence pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.benchmark-evidence select { max-width: 100%; }

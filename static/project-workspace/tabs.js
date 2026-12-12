@@ -140,7 +140,7 @@
     const ORDER = ['tradeoff', 'progression', 'ranking', 'comparison'];   // the mockup leads with accuracy against time
     const mine = charts.filter(c => c.benchmark === name).sort((a, b) => ORDER.indexOf(a.form) - ORDER.indexOf(b.form) || a.title.localeCompare(b.title));
     const data = await Promise.all(mine.map(c => P.read('chart', { chart: c.reference }).then(r => ({ ...c, data: r.data }), error => ({ ...c, error }))));
-    return { name, title: def.title, description: doc.description || '', metrics, subjects, byName, byKey: new Map(subjects.map(s => [s.key, s])), charts: data, cases: doc.cases || null };
+    return { name, title: def.title, description: doc.description || '', metrics, subjects, byName, byKey: new Map(subjects.map(s => [s.key, s])), charts: data, cases: doc.cases || null, evidence: doc.evidence || null };
   }
   const valueOf = (s, metric, stat) => { const r = s.values[metric]; return r && r.count > 0 && r[stat] != null ? r[stat] : null; };
   const visibleSubject = (state) => s => (!state.kinds || state.kinds.has(s.kind)) && (!state.query || [s.full, s.name, s.title, s.recipe].some(t => t && t.toLowerCase().includes(state.query.toLowerCase())));
@@ -189,6 +189,7 @@
       if (cmp.length) frag.appendChild(compareSection(view, cmp, stat, act));
       // Every subject.
       frag.appendChild(subjectTable(view, state, act, stat, sel, cmp, ivs));
+      if (view.evidence) frag.appendChild(benchmarkEvidence(view, act, view.byKey.get(sel)?.name));
       if (window.LabParallel) window.LabParallel.apply(frag, view, state);   // the ranges drawn on the axes
     });
     if (!sel) return closeDrawer(aside);
@@ -383,6 +384,114 @@
     t.appendChild(tb); sec.appendChild(wrapTable(t));
     if (!rows.length) sec.appendChild(h('p', 'empty', 'No subject matches the filters.'));
     return sec;
+  }
+
+  function benchmarkEvidence(view, act, initialSubject) {
+    const box = h('section', 'fld benchmark-evidence');
+    box.appendChild(sect('Frozen benchmark evidence'));
+    box.appendChild(h('p', 'small muted', 'This saved result supplies the cases and fields below. Benchmark summaries above can change when results are rebuilt or imported.'));
+    const body = h('div'), status = h('p', 'note');
+    status.setAttribute('role', 'status');
+    box.append(status, body);
+    const args = { benchmark: view.name, result_sha256: view.evidence.sha256 };
+    let request = 0;
+    let subject = initialSubject, chosenCase, field, plane;
+
+    function facts(title, data) {
+      const list = setup();
+      for (const [key, value] of Object.entries(data)) {
+        if (value != null) list.put(key.replaceAll('_', ' '), typeof value === 'object' ? JSON.stringify(value) : String(value));
+      }
+      const details = h('details');
+      details.append(h('summary', null, title), list.dl);
+      return details;
+    }
+
+    async function showCase() {
+      const mine = ++request, focused = document.activeElement?.dataset.key;
+      status.textContent = 'Reading retained case…';
+      body.replaceChildren();
+      try {
+        const { evidence: e } = await P.call('benchmark_evidence', { ...args, subject, case: chosenCase });
+        if (!box.isConnected || mine !== request) return;
+        subject = e.subject.id;
+        chosenCase = e.case?.id;
+        const controls = h('div', 'filters');
+        controls.appendChild(select('Retained subject', e.subjects.map(s => [s.id, s.title]), subject, value => {
+          subject = value; chosenCase = undefined; field = undefined; plane = undefined; showCase();
+        }, 'retained-subject'));
+        if (e.cases.length) controls.appendChild(select('Retained case', e.cases.map(c => [c.id,
+          (e.worst_case === c.id ? 'Worst · ' : '') + c.id + (c.score != null ? ' · ' + fmt(c.score) : c.failure ? ' · failed' : '')]),
+          chosenCase, value => { chosenCase = value; plane = undefined; showCase(); }, 'retained-case'));
+        body.appendChild(controls);
+        const current = e.cases.find(c => c.id === chosenCase);
+        status.textContent = current ? e.metric.title + units(e.metric) + ' · ' + (current.score == null ? 'unavailable' : fmt(current.score)) :
+          'This subject has no retained cases.';
+        if (current?.failure) body.appendChild(h('p', 'warnline', current.failure));
+        if (e.case) body.append(facts('Case provenance', e.case), facts('Case measurements', e.observations));
+        if (e.recipe) {
+          const recipe = h('a', 'mono', e.recipe);
+          recipe.href = '#train/' + encodeURIComponent(e.recipe);
+          recipe.addEventListener('click', event => { event.preventDefault(); act.go('train', e.recipe); });
+          body.appendChild(recipe);
+        }
+        const { checkpoint_sha256: checkpoint, ...subjectFacts } = e.subject;
+        body.appendChild(h('p', 'small muted', 'Produced ' + (e.produced || 'at an unrecorded time')));
+        if (checkpoint) body.appendChild(h('p', 'small muted retained-checkpoint', 'Checkpoint SHA-256 ' + checkpoint));
+        body.appendChild(facts('Subject and result provenance', { ...subjectFacts, suite: e.suite, git_commit: e.git_commit,
+          git_dirty: e.git_dirty, result_sha256: e.result_sha256 }));
+        const replay = h('details');
+        replay.appendChild(h('summary', null, e.replay_scope === 'case' ? 'Replay this subject and case' :
+          e.replay_scope === 'benchmark' ? 'Replay the benchmark' : 'Replay'));
+        replay.appendChild(e.replay ? h('pre', null, JSON.stringify(e.replay, null, 2)) :
+          h('p', 'note', 'No replay command was retained for this result.'));
+        body.appendChild(replay);
+        if (!e.fields) {
+          body.appendChild(h('p', 'note', 'No field output was retained for this case.'));
+        } else if (!e.fields.components.length) {
+          body.appendChild(h('p', 'note', e.fields.problem || 'No declared prediction/reference pair was retained.'));
+        } else {
+          field = e.fields.components.some(item => item.id === field) ? field : e.fields.components[0].id;
+          const visual = h('div', 'retained-field-view');
+          body.append(h('h4', null, 'Retained output ' + e.fields.output),
+            facts('Retained field provenance', { sha256: e.fields.sha256 }),
+            select('Field component', e.fields.components.map(item => [item.id, item.title]), field,
+              value => { field = value; plane = undefined; showSlice(); }, 'retained-component'), visual);
+          async function showSlice() {
+            const sliceRequest = ++request, focusPlane = document.activeElement?.dataset.key === 'retained-plane';
+            visual.replaceChildren(h('p', 'note', 'Reading field output…'));
+            visual.setAttribute('aria-busy', 'true');
+            try {
+              const { evidence } = await P.call('benchmark_evidence', { ...args, subject, case: chosenCase, component: field, plane });
+              if (!visual.isConnected || sliceRequest !== request) return;
+              const slice = evidence.slice, at = slice.index[0], max = slice.shape[0] - 1;
+              const position = h('input');
+              position.type = 'range'; position.min = '0'; position.max = String(max); position.value = String(at);
+              position.dataset.key = 'retained-plane';
+              position.addEventListener('change', () => { plane = Number(position.value); showSlice(); });
+              const label = h('label', 'iv-field iv-slider', 'Plane on ' + e.axes[0] + ' · ' + at + ' of ' + max);
+              label.appendChild(position);
+              visual.replaceChildren(label, window.LabFields.retainedPanels(slice, e.axes));
+              if (focusPlane) position.focus({ preventScroll: true });
+            } catch (error) {
+              if (visual.isConnected && sliceRequest === request) { visual.replaceChildren(); failure(visual, error); }
+            } finally {
+              if (sliceRequest === request) visual.removeAttribute('aria-busy');
+            }
+          }
+          showSlice();
+        }
+        if (focused) body.querySelector('[data-key="' + CSS.escape(focused) + '"]')?.focus({ preventScroll: true });
+      } catch (error) {
+        if (box.isConnected && mine === request) {
+          status.textContent = 'Retained cases unavailable.';
+          failure(body, error);
+          body.appendChild(button('btn sm', 'Retry', showCase));
+        }
+      }
+    }
+    showCase();
+    return box;
   }
 
   // ---- Train --------------------------------------------------------------------

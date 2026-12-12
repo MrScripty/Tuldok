@@ -119,6 +119,7 @@ const cells = (row, model, rows, cols) => evaluate(`(${CELLS})(${JSON.stringify(
   const folder = path.join(temporary, 'fixture', 'project'), made = path.join(temporary, 'made');
   const X = JSON.parse(execFileSync(python, [path.join(root, 'tests', 'project_compare_browser_fixture.py'), '--out', made], { maxBuffer: 64 << 20 }).toString());
   for (const dir of ['recipes', 'benchmarks', 'charts']) for (const name of fs.readdirSync(path.join(made, dir))) fs.copyFileSync(path.join(made, dir, name), path.join(folder, dir, name));
+  fs.cpSync(path.join(made, 'notes', 'benchmark-evidence'), path.join(folder, 'notes', 'benchmark-evidence'), { recursive: true });
   const git = ['-c', 'user.name=Tuldok Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', '-C', path.join(temporary, 'fixture')];
   execFileSync('git', [...git, 'init', '-q']); execFileSync('git', [...git, 'add', '-A']); execFileSync('git', [...git, 'commit', '-q', '-m', 'The fixture.']);
   const home = path.join(temporary, 'home'), catalog = path.join(temporary, 'catalog'); fs.mkdirSync(home);
@@ -225,6 +226,42 @@ const cells = (row, model, rows, cols) => evaluate(`(${CELLS})(${JSON.stringify(
   // ---- 3 and 4. Benchmarks: parallel coordinates, brushing, intervals --------------------------------------------------
   await load('light', 'benchmark=' + BENCH, 'benchmarks');
   await until(() => evaluate(`!!document.querySelector('.bench-iv') && !!document.querySelector('section.pc svg')`), 'the intervals and parallel coordinates'); await settled('benchmarks with intervals');
+  await until(() => evaluate(`document.querySelectorAll('.benchmark-evidence .fld-cv').length === 3`), 'retained worst-output panels');
+  const retained = await evaluate(`(() => { const section = document.querySelector('.benchmark-evidence');
+    return { caseId: section.querySelector('[data-key="retained-case"]').value,
+      output: section.querySelector('h4').textContent, link: section.querySelector('a').textContent,
+      frozen: section.textContent, current: document.querySelector('.bench-all tr[data-subject="cm-a"]').textContent,
+      replay: section.querySelector('pre').textContent,
+      components: [...section.querySelector('[data-key="retained-component"]').options].map(option => option.text),
+      labels: [...section.querySelectorAll('.fld-title')].map(e => e.textContent) }; })()`);
+  assert.equal(retained.caseId, 'scene-b');
+  assert.match(retained.frozen, /Frozen benchmark evidence/);
+  assert.match(retained.frozen, /Frozen error \(ratio\) · 0.2/);
+  assert.match(retained.frozen, /2026-11-01T12:00:00Z/);
+  assert.ok(retained.frozen.includes('Checkpoint SHA-256 ' + '1'.repeat(64)));
+  assert.match(retained.current, /0.8/);
+  assert.match(retained.output, /output 9/);
+  assert.equal(retained.link, 'recipes/cm-a');
+  const replay = JSON.parse(retained.replay);
+  assert.equal(replay.working_directory, 'project code root');
+  assert.equal(replay.argv[2], 'surrogate.bench.replay');
+  assert.match(replay.argv[3], /notes\/benchmark-evidence\/cmp-bench\/result.json$/);
+  assert.deepEqual(replay.argv.slice(4), ['--case', 'scene-b', '--subject', 'cm-a']);
+  assert.deepEqual(retained.components, ['X velocity', 'Pressure']);
+  assert.deepEqual(retained.labels, ['Reference', 'Predicted', 'Signed error (predicted − reference)']);
+  await evaluate(`(() => { const z = document.querySelector('[data-key="retained-plane"]');
+    z.value = '2'; z.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await until(() => evaluate(`document.querySelector('.benchmark-evidence canvas')?.getAttribute('aria-label').includes('z = 2')`), 'retained Z-plane change');
+  const evidence = JSON.parse(fs.readFileSync(path.join(made, 'benchmarks', BENCH + '.json'))).evidence;
+  const { evidence: { slice } } = await api('benchmark_evidence', { benchmark: BENCH, result_sha256: evidence.sha256,
+    subject: 'cm-a', case: 'scene-b', component: 'u', plane: 2 });
+  assert.equal(Buffer.from(slice.reference_f32, 'base64').readFloatLE(4 * 3), 203);
+  assert.equal(Buffer.from(slice.predicted_f32, 'base64').readFloatLE(4 * 3), 204);
+  await evaluate(`(() => { const cases = document.querySelector('[data-key="retained-case"]');
+    cases.value = 'scene-a'; cases.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await until(() => evaluate(`document.querySelector('.benchmark-evidence').textContent.includes('No field output was retained')`),
+    'case with no retained fields');
+  check('Retained benchmark: worst case, output 9, recipe, replay, aligned prediction/reference cells and explicit missing fields');
   const axes = await evaluate(`[...document.querySelectorAll('section.pc .pc-axis')].map(a => a.dataset.axis)`);
   assert.deepEqual(axes.slice(0, 2), ['m:err', 'm:ms'], 'The metrics first');
   for (const a of ['s:run.settings.learning_rate', 's:run.settings.width', 's:run.settings.optimizer', 's:change']) assert.ok(axes.includes(a), a + ' is an axis: ' + axes);

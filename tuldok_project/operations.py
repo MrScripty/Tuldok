@@ -338,6 +338,11 @@ OPERATIONS = (
               _arguments(['recipes'], recipes={'type': 'array', 'items': _REFERENCE, 'minItems': 2,
                                                'maxItems': COMPARED_MOST}, statistic=_STATISTIC),
               ('statistic', 'resamples', 'level', 'seed', 'models', 'differs', 'same', 'more', 'benchmarks')),
+    Operation('benchmark_evidence', 'Read retained benchmark cases, provenance and prediction/reference slices.',
+              'inspect', False, _arguments(['benchmark', 'result_sha256'], benchmark=_NAME, subject=_NAME, case=_NAME,
+                                           result_sha256={'type': 'string', 'pattern': '^[a-f0-9]{64}$'},
+                                           component={'type': 'string', 'pattern': '^[a-z][a-z0-9_]{0,63}$'}, plane=_OFFSET),
+              ('evidence',)),
     Operation('benchmark_axes', "Read a benchmark's subjects as lines through axes: its metrics and the numeric or "
               'categorical recipe settings that vary between them, the settings that go most with the first metric '
               'first.', 'inspect', False, _arguments(['benchmark'], benchmark=_NAME, statistic=_STATISTIC),

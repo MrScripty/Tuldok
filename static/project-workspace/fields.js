@@ -181,11 +181,12 @@ window.LabFields = (() => {
 
   // ---- The three panels -----------------------------------------------------------------------------------------------
   const PANELS = [['reference', 'Native', 'reference_f32'], ['predicted', 'Predicted', 'predicted_f32'], ['error', 'Signed error (predicted − native)', 'error_f32']];
+  const panelTitle = (ctx, id, title) => ctx.panelTitles?.[id] || title;
   function panels(ctx) {
     const wrap = h('div', 'fld-panels'); ctx.parts = {};
     for (const [id, title, field] of PANELS) {
       const fig = h('figure', 'fld-panel'); fig.dataset.panel = id;
-      fig.appendChild(h('figcaption', 'fld-title', title));
+      fig.appendChild(h('figcaption', 'fld-title', panelTitle(ctx, id, title)));
       const cv = h('canvas', 'fld-cv'); cv.setAttribute('role', 'img'); cv.dataset.panel = id; fig.appendChild(cv);
       const bar = h('canvas', 'fld-bar'); bar.setAttribute('aria-hidden', 'true'); fig.appendChild(bar);
       const ends = h('div', 'iv-ends small faint fld-ends'); fig.appendChild(ends);
@@ -213,14 +214,14 @@ window.LabFields = (() => {
   }
   /** What the panels show, in words: their labels, the colour bars' ends and the line under them. */
   function label(ctx) {
-    const a = ctx.cmp, c = ctx.c, nd = c.shape.length, names = axisNames(nd), range = a.range;
+    const a = ctx.cmp, c = ctx.c, nd = c.shape.length, names = c.axisNames || axisNames(nd), range = a.range;
     const where = nd >= 3 ? 'through ' + a.axes.map(x => names[x]).join(' and ') + ' at ' + fixedAxes(nd, a.axis).map(x => names[x] + ' = ' + a.index[x]).join(', ') : nd === 2 ? 'the whole field' : 'the whole line';
     for (const [id, title] of PANELS) {
       const p = ctx.parts[id];
-      p.cv.setAttribute('aria-label', title + ', ' + a.rows + ' by ' + a.columns + ' cells ' + where + (id === 'error' ? ', ±' + fmt(a.error_limit) + ' about zero' + (a.mean_free ? ', each mean removed' : '') : range ? ', from ' + fmt(range[0]) + ' to ' + fmt(range[1]) : ''));
+      p.cv.setAttribute('aria-label', panelTitle(ctx, id, title) + ', ' + a.rows + ' by ' + a.columns + ' cells ' + where + (id === 'error' ? ', ±' + fmt(a.error_limit) + ' about zero' + (a.mean_free ? ', each mean removed' : '') : range ? ', from ' + fmt(range[0]) + ' to ' + fmt(range[1]) : ''));
       p.ends.replaceChildren(...(id === 'error' ? ['−' + fmt(a.error_limit), '0', '+' + fmt(a.error_limit)] : range ? [fmt(range[0]), fmt(range[1])] : ['—', '—']).map(t => h('span', null, t)));
     }
-    ctx.say.textContent = 'A slice ' + where + (a.stride > 1 ? ', every ' + D.ordinal(a.stride) + ' row and column' : '') + '. Native and predicted share one scale' + (range ? ' from ' + fmt(range[0]) + ' to ' + fmt(range[1]) : '') + '; the error is coloured on ±' + fmt(a.error_limit) + ' about zero' + (a.mean_free ? ', with each field\'s mean removed first' : '') + (c.mask ? '; outside the mask is left blank' : '') + '.';
+    ctx.say.textContent = 'A slice ' + where + (a.stride > 1 ? ', every ' + D.ordinal(a.stride) + ' row and column' : '') + '. ' + panelTitle(ctx, 'reference', 'Native') + ' and predicted share one scale' + (range ? ' from ' + fmt(range[0]) + ' to ' + fmt(range[1]) : '') + '; the error is coloured on ±' + fmt(a.error_limit) + ' about zero' + (a.mean_free ? ', with each field\'s mean removed first' : '') + (c.mask ? '; outside the mask is left blank' : '') + '.';
   }
   function drawPanel(ctx, id) {
     const p = ctx.parts[id], cv = p.cv, a = ctx.cmp, w = cv.clientWidth; if (!w) return;
@@ -245,11 +246,11 @@ window.LabFields = (() => {
     if (col < 0 || row < 0 || col >= a.columns || row >= a.rows) { ctx.tip.hidden = true; return; }
     const i = row * a.columns + col, at = a.index.slice(), nd = ctx.c.shape.length;
     if (nd === 1) at[0] = col * a.stride; else { at[a.axes[0]] = row * a.stride; at[a.axes[1]] = col * a.stride; }
-    const names = axisNames(nd), v = ctx.values;
+    const names = ctx.c.axisNames || axisNames(nd), v = ctx.values;
     const outside = !Number.isFinite(v.reference[i]) && !Number.isFinite(v.predicted[i]) && ctx.c.mask;
     ctx.tip.replaceChildren(h('div', 'mono fld-tip-at', (nd === 3 ? at.map((q, k) => names[k] + ' ' + q).join(', ') : '(' + at.join(', ') + ')')));
     if (outside) ctx.tip.appendChild(h('div', null, 'outside the mask'));
-    else for (const [key, word] of [['reference', 'Native'], ['predicted', 'Predicted'], ['error', a.mean_free ? 'Error, means removed' : 'Error']]) { const r = h('div', 'fld-tip-row'); r.dataset.value = key; r.appendChild(h('span', null, word)); r.appendChild(h('span', 'num', fmt(v[key][i]))); ctx.tip.appendChild(r); }
+    else for (const [key, word] of [['reference', panelTitle(ctx, 'reference', 'Native')], ['predicted', 'Predicted'], ['error', a.mean_free ? 'Error, means removed' : 'Error']]) { const r = h('div', 'fld-tip-row'); r.dataset.value = key; r.appendChild(h('span', null, word)); r.appendChild(h('span', 'num', fmt(v[key][i]))); ctx.tip.appendChild(r); }
     ctx.tip.dataset.cell = JSON.stringify(at);
     ctx.tip.hidden = false;
     const wrap = ctx.wrap.getBoundingClientRect(), tw = ctx.tip.offsetWidth, th = ctx.tip.offsetHeight;
@@ -279,5 +280,9 @@ window.LabFields = (() => {
   // The parts the Compare tab draws its outputs with (compare.js): the cases, the person's place in one, the request's
   // arguments, the axes' names and the colour scales.
   const parts = { keptCases, viewFor, argsOf, axisNames, fixedAxes, sequential, diverging, PANEL_MOST };
-  return { read, section, parts };
+  function retainedPanels(slice, axisNames) {
+    return panels({ cmp: slice, c: { shape: slice.shape, axisNames },
+      panelTitles: { reference: 'Reference', error: 'Signed error (predicted − reference)' } });
+  }
+  return { read, section, parts, retainedPanels };
 })();
