@@ -1141,7 +1141,7 @@ def outputs_path(outputs):
 def _results_problem(project, text, prepared, outputs):
     """None when the results file is a values file for this benchmark and subject, else the first problems."""
     path = outputs_path(outputs)
-    found, problems = result_rows.check_values(text, project._benchmark_document, path=path)
+    found, problems = project._check_values(text, path=path)
     messages = [f'{problem.pointer or "-"}: {problem.message}' for problem in problems]
     if found is not None:
         name = documents.parse_reference(prepared['reference'])[1]

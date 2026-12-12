@@ -14,7 +14,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from tuldok_project import generations, workspace  # noqa: E402
+from tuldok_project import builds, generations, store, workspace  # noqa: E402
 from tuldok_project.check import check_folder  # noqa: E402
 from tuldok_project.store import ProjectError  # noqa: E402
 import test_tuldok_project_check as check_base  # noqa: E402
@@ -199,6 +199,17 @@ class Resolve(unittest.TestCase):
         definitions['benchmarks/bench'] = _benchmark(generation='rheon-v2')   # no cases: the declaration alone
         self.assertEqual(generations.resolve(definitions).generation['benchmarks/bench'], 'rheon-v2')
 
+    def test_a_benchmark_with_one_checkpoint_generation_different_from_cases_warns(self):
+        definitions = {**_two_sources(), 'recipes/fit': _recipe(training='datasets/old'),
+                       'benchmarks/bench': _benchmark('recipes/fit', cases='datasets/new')}
+        resolved = generations.resolve(definitions)
+        self.assertEqual(self.problems(resolved), [('benchmarks/bench', 'warning', '/subjects')])
+        message = resolved.benchmark_crossings['benchmarks/bench']
+        self.assertIn("cases come from data generation 'rheon-v2'", message)
+        self.assertIn("subjects (fit) come from 'rheon-reference-v1'", message)
+        definitions['benchmarks/bench']['generations'] = 'mixed'
+        self.assertEqual(generations.resolve(definitions).benchmark_crossings, {})
+
     def test_an_unlabelled_project_has_no_generation_and_no_problem(self):
         definitions = {'steps/s': _step(), 'datasets/d': _dataset(s={'from': 'steps/s', 'output': 'x'}),
                        'recipes/r': _recipe(training='datasets/d'), 'benchmarks/b': _benchmark('recipes/r')}
@@ -291,6 +302,64 @@ class WorkingCopy(store_base.StoreCase):
         self.assertNotIn('generation', rows['environments/lab-cpu'])
         self.assertEqual(project.definition('benchmarks/rollout')['generation'], 'toy-solver-1')
         self.assertEqual(project.definition('steps/solver')['generation'], 'toy-solver-1')
+
+    def test_values_import_requires_mixed_for_v1_checkpoint_on_v2_cases(self):
+        historical_reference = 'benchmarks/rollout'
+        study_reference = 'benchmarks/rollout-migration'
+        self.write('steps/solver', self.edited('steps/solver', lambda d: d.update(generation='rheon-reference-v1')))
+        project = self.open()
+        evidence = {'format': 'tuldok_results_v1', 'benchmark': 'rollout', 'subject': 'stepper-k1',
+                    'commit': '', 'produced': '2026-11-10',
+                    'values': [{'case': 'a', 'metric': 'rmse', 'value': 1.0}]}
+        self.assertEqual(project.import_values(json.dumps(evidence))['values'], 1)
+        historical = project.result_values('rollout', 'stepper-k1')
+        project.set_definition('steps/solver-new',
+                               self.edited('steps/solver', lambda d: d.update(generation='rheon-v2')))
+        project.set_definition('datasets/waves-new', self.edited(
+            'datasets/waves', lambda d: d['run']['inputs']['solver'].update({'from': 'steps/solver-new'})))
+
+        def with_v2_cases(document):
+            document['cases']['dataset'] = 'datasets/waves-new'
+            document['run']['inputs']['cases'] = 'datasets/waves-new'
+
+        project.set_definition(study_reference, self.edited(historical_reference, with_v2_cases))
+        evidence['benchmark'] = 'rollout-migration'
+        evidence['values'][0]['value'] = 2.0
+        study_values = json.dumps(evidence)
+        prepared = {'reference': study_reference, 'subject': 'stepper-k1'}
+        outputs = {'values': {'role': 'results', 'path': 'values.json'}}
+        problems = project.check_values(study_values)
+        with self.assertRaises(ProjectError) as caught:
+            project.import_values(study_values)
+        self.assertEqual(caught.exception.code, 'invalid')
+        self.assertEqual(caught.exception.problems, problems)
+        self.assertEqual([(p.path, p.pointer) for p in problems], [(f'{study_reference}.json', '/subjects')])
+        self.assertIn("'rheon-reference-v1'", problems[0].message)
+        self.assertIn("'rheon-v2'", problems[0].message)
+        self.assertIn(problems[0].message, builds._results_problem(project, study_values, prepared, outputs))
+        self.assertEqual(project.result_values('rollout-migration', 'stepper-k1')['total'], 0)
+        self.assertEqual(project.result_values('rollout', 'stepper-k1'), historical)
+
+        def mixed_study(document):
+            with_v2_cases(document)
+            document['generations'] = 'mixed'
+
+        project.set_definition(study_reference, self.edited(historical_reference, mixed_study))
+        self.assertIsNone(builds._results_problem(project, study_values, prepared, outputs))
+        self.assertEqual(project.import_values(study_values)['values'], 1)
+        self.assertEqual(project.result_values('rollout-migration', 'stepper-k1')['values'][0]['value'], 2.0)
+        project.save()
+        self.close(project)
+        # Cold reopen imports saved definitions and summaries into an empty database schema.
+        store.drop_project(self.project_id)
+        project = self.open()
+        self.assertEqual(project.definition(historical_reference)['generation'], 'rheon-reference-v1')
+        study = project.definition(study_reference)
+        self.assertEqual(study['generation'], 'rheon-v2')
+        self.assertEqual(study['document']['generations'], 'mixed')
+        for name, mean in [('rollout', 1.0), ('rollout-migration', 2.0)]:
+            rows = project.result_summaries(name, subject='stepper-k1', metric='rmse')
+            self.assertEqual([(item.origin, item.row.mean) for item in rows], [('file', mean)])
 
     def test_set_definition_refuses_a_mixing_recipe_and_keeps_a_mixed_one(self):
         self.write('datasets/waves', self.edited('datasets/waves', lambda d: d.update(generation='rheon-reference-v1')))
