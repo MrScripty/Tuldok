@@ -37,3 +37,35 @@ freshness diagnostic. Renaming labels scheduled three steps.
   to excluded files scheduled no work. Gate I satisfied for the named regressions.
   Static checks of the affected files also found an existing unused import in
   the steps tests and an unnecessary f-string in adoption tests.
+
+### R · Managed CPU studies
+
+Lab work proceeded independently once the integrity prerequisite passed. From
+isolated clones of Tuldok `f920caa1` and lab `9763e69f0`, the lab check
+reported zero errors and 81 historical source warnings. Python 3.12.3,
+NumPy 2.3.5, CPU Torch 2.8.0 and the locked Cargo cache were available.
+A private PostgreSQL service, empty project home and
+`build --env CARGO_NET_OFFLINE=true --env CARGO_BUILD_JOBS=4` produced ten
+successful jobs for `benchmarks/shear-resolution-v2`. Assessment matched
+594 statistics. The corrected fits passed 32/32 each and the control 24/32.
+
+Lab `rc/shear-study` registered the new protocol in `d269215ac` and committed
+source, tests and definitions in `46328a324`. Six numerical tests passed.
+Tuldok reused three products and ran just three new subjects. Lab `b86dccd17`
+contains the reported results. Its 234 error statistics agree with the
+originating runs and the combined plan has zero work. An independent replay
+remains part of V. Transfer missed five of twelve accuracy targets despite
+a 7.51× median speedup over a NumPy stencil. See lab
+`docs/shear-transfer-results.md`. The first miss required manual inspection
+of local prediction traces. Address that friction in A.
+
+### W · Authoring
+
+On `rc/research-workspace` above `f920caa1`, the original text harness
+completed one clean pass. A targeted out-of-order response test reproduced
+an earlier error replacing a newly opened form. This is one concrete race,
+without proof that every intermittent failure has that cause.
+The regression passed with a request identity on each opening. Chromium
+created two consecutive charts using the declared metric, saved both, built
+4 + 2 jobs, published, then opened both charts in a new installation. Six
+peer jobs reproduced both arms and the human review with no pending work.

@@ -36,6 +36,56 @@ window.LabAuthor = (() => {
     return Number(text);
   }
 
+  function chartFields(box, field, benchmark, values) {
+    const form = field('form', 'Chart', 'ranking', '', [['ranking', 'Ranking'], ['comparison', 'Comparison'],
+      ['progression', 'Progression'], ['tradeoff', 'Tradeoff']]);
+    const previous = {metric: values.metric, metric_x: values.metric_x};
+    const y = field('metric', 'Metric', '', '', []);
+    const x = field('metric_x', 'Horizontal metric', '', '', []);
+    field('statistic', 'Report statistic', 'median', 'Use a title that also fits other statistics in Benchmarks.',
+      ['mean', 'median', 'min', 'max', 'p10', 'p90'].map(s => [s, s]));
+    const status = h('p', 'small muted');
+    status.setAttribute('role', 'status');
+    box.appendChild(status);
+    const axes = () => { x.parentElement.hidden = form.value !== 'tradeoff'; };
+    axes();
+    form.addEventListener('change', axes);
+
+    let request = 0;
+    async function metrics() {
+      const mine = ++request, reference = benchmark.value;
+      for (const select of [x, y]) {
+        select.disabled = true;
+        select.replaceChildren();
+      }
+      status.textContent = reference ? 'Reading metrics…' : 'Create a benchmark before adding a chart.';
+      if (!reference) return;
+      try {
+        const {document} = await P.read('definition', {reference});
+        if (mine !== request || !box.contains(y)) return;
+        for (const {id, title} of document.metrics) {
+          for (const select of [x, y]) select.add(new Option(title && title !== id ? title + ' · ' + id : id, id));
+        }
+        if (!y.options.length) { status.textContent = 'Define a metric on this benchmark first.'; return; }
+        if (mine === 1 && document.metrics.some(m => m.id === previous.metric)) y.value = previous.metric;
+        x.value = (mine === 1 && document.metrics.find(m => m.id === previous.metric_x)?.id)
+          || document.metrics.find(m => m.id !== y.value)?.id || y.value;
+        x.disabled = y.disabled = false;
+        status.textContent = '';
+      } catch (error) {
+        if (mine === request && box.contains(y)) status.textContent = 'Cannot read metrics. ' + error.message;
+      }
+    }
+    benchmark.addEventListener('change', metrics);
+    metrics();
+    return () => {
+      if (!y.value || y.disabled) throw Error(status.textContent || 'Choose a metric.');
+      if (form.value === 'tradeoff' && x.value === y.value) throw Error('Choose two different metrics for a tradeoff.');
+      return {benchmark: benchmark.value, form: form.value, metric: y.value, statistic: values.statistic,
+        ...(form.value === 'tradeoff' ? {metric_x: x.value} : {})};
+    };
+  }
+
   // Each form yields a project document fragment. The same fragment can be opened
   // as editable JSON for additional inputs, outputs, arguments or research criteria.
   function fields(box, key, v, kind, all) {
@@ -68,14 +118,7 @@ window.LabAuthor = (() => {
       field('terms', 'Vocabulary for classes or tags', '', 'One label per line', null, 3);
       return () => ({ dataset: v.dataset, task: v.task, ...(['class', 'tags'].includes(v.task) ? { vocabulary: lines(v.terms) } : {}) });
     }
-    if (kind === 'chart') {
-      pick('benchmark', 'Benchmark');
-      field('metric', 'Metric ID');
-      field('form', 'Chart', 'ranking', '', [['ranking', 'Ranking'], ['comparison', 'Comparison'], ['progression', 'Progression']]);
-      field('statistic', 'Report statistic', 'median', 'Use a title that also fits other statistics in Benchmarks.',
-        ['mean', 'median', 'min', 'max', 'p10', 'p90'].map(s => [s, s]));
-      return () => ({ benchmark: v.benchmark, form: v.form, metric: v.metric.trim(), statistic: v.statistic });
-    }
+    if (kind === 'chart') return chartFields(box, field, pick('benchmark', 'Benchmark'), v);
     if (kind === 'sweep') {
       pick('recipe', 'Base recipe');
       field('path', 'Setting to vary');
@@ -143,9 +186,12 @@ window.LabAuthor = (() => {
   function create(aside, act, data, swapInto) {
     const key = 'new:' + data.summary.project_id;
     if (aside._for === key && aside._again !== 'control') return true;
+    const turn = window.LabScreens.parts.turn(aside);
+    const current = () => aside._for === key && aside._turn === turn;
+    if (aside._for !== key) aside.replaceChildren(h('p', 'note', 'Reading…'));
     aside._for = key;
     P.read('definitions').then(({ definitions }) => {
-      if (aside._for !== key) return;
+      if (!current()) return;
       const state = A.slot(key), v = state.text;
       const ins = h('div', 'inspector editor'), title = h('h2', null, 'New definition'); title.tabIndex = -1;
       const common = h('div', 'form'), controls = h('div', 'form author-fields');
@@ -186,7 +232,7 @@ window.LabAuthor = (() => {
       kind.addEventListener('change', render);
       render();
       swapInto(aside, ins);
-    }, error => { if (aside._for === key) aside.replaceChildren(A.refusal(error)); });
+    }, error => { if (current()) aside.replaceChildren(A.refusal(error)); });
     return true;
   }
 
