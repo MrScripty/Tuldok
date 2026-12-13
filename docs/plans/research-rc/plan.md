@@ -1,6 +1,6 @@
 # Research release candidate
 
-**Active** · Acceptance partial · Current phase W · Next slice W, guided curation and focused testing.
+**Active** · Acceptance partial · Current phase W · Next slice W, preflight and recovery.
 No current blocker. [Ledger](execution-ledger.md) · [Issues](issues.md) ·
 [Beta report](../reproducible-research/reports/acceptance.md) · [Decisions](../../decisions/)
 

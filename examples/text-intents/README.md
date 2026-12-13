@@ -15,13 +15,20 @@ environment outside the repository with `numpy==2.3.5`. Open
 **Benchmarks** tab shows the two published summaries before any computation.
 **Map** shows how Light smoothing differs from its parent.
 
-1. Under **Train**, connect NumPy on CPU to that environment's Python. Plan
-   the whole project. Inspect the two text imports and their permissions.
-   Approve the build. One recipe uses smoothing 1 and the other uses 0.1.
+1. Under **Train**, connect NumPy on CPU to that environment's Python.
+   On **Overview**, choose **Test class probabilities** and **Review plan**.
+   Inspect the training import and its permissions. Request the two jobs.
+   The check imports your classifier and verifies the labels, priors,
+   normalisation and a manually counted token probability. Open the step
+   in **Train** to inspect any error. Fix the code in your editor, commit
+   the change and request a new plan. Then plan and build the whole project. One recipe uses smoothing 1 and the other uses 0.1.
 2. **Annotate** shows the training records and an example review note, authored
-   through the browser as a test of a human decision. This example does not
-   filter the training split on review decisions. Use a freeze step before
-   fitting if decisions should determine inclusion.
+   through the browser. **Data** shows the single accepted record under
+   **Reviewed requests**. Create another such split via **New definition →
+   Dataset → Keep accepted records from a review**. Select the original
+   dataset and its task. Save and commit your decisions before building.
+   The classifier still trains on all 18 records. To filter training,
+   connect a curated split containing all classes as the recipe input.
 3. Under **Benchmarks**, inspect the failed case and switch between median
    and mean. The lower smoothing setting reduces the median loss while raising
    the mean. Both models interpret the sixth delivery-related message as
@@ -54,7 +61,7 @@ to the Python environment with NumPy.
 .venv/bin/python tests/acceptance_text_project.py /absolute/path/to/numpy-env/bin/python
 ```
 
-The harness starts with the classifier and text files alone. It creates fresh
+The harness starts with the classifier, check script and text files alone. It creates fresh
 definitions through browser controls, trains, reviews, branches, scores,
 publishes, exports a new Git bundle and clones it. The recipient starts with
 a second empty database and project home. The test checks the committed

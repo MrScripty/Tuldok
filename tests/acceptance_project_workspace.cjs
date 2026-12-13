@@ -93,6 +93,11 @@ async function press(selector) { const { x, y } = await centre(selector); await 
 async function key(name, code = name, keyCode = 0) { await send('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code, windowsVirtualKeyCode: keyCode }); await send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code, windowsVirtualKeyCode: keyCode }); }
 async function replace(selector, text) {
   await press(selector);
+  if (!await evaluate(`document.activeElement.matches(${JSON.stringify(selector)})`)) {
+    await settled('focus ' + selector);
+    await press(selector);
+    assert.ok(await evaluate(`document.activeElement.matches(${JSON.stringify(selector)})`), 'Focus ' + selector);
+  }
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2, commands: ['selectAll'] });
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2 });
   await key('Delete', 'Delete', 46);

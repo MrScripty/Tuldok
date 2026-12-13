@@ -646,6 +646,11 @@ textarea { font: inherit; resize: vertical; }
 .seg button[aria-pressed="true"] { background: var(--accent-wash); color: var(--ink); }
 .code-field { display: grid; gap: 4px; min-width: 0; }
 .author-start { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; justify-content: space-between; padding: 14px 16px; border-radius: var(--radius); background: var(--accent-wash); }
+.author-start > div:first-child { flex: 1 1 24rem; }
+.author-start .study-plan, .study-links { display: flex; flex-wrap: wrap; flex-basis: 100%; gap: 8px 16px; align-items: end; }
+.study-plan label { min-width: 0; flex: 1 1 18rem; }
+.study-plan select { min-width: 0; max-width: 100%; }
+.study-links { font-size: 13px; }
 .author-start h3, .author-start p { margin: 0; }
 .author-start p { margin-top: 4px; }
 .author-fields { padding: 12px 0; border-top: 1px solid var(--line); }

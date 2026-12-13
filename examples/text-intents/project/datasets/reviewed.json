@@ -1,0 +1,20 @@
+{
+  "run": {
+    "step": "freeze",
+    "inputs": {
+      "records": "datasets/training"
+    },
+    "annotations": [
+      "annotations/review"
+    ],
+    "settings": {
+      "seed": 0,
+      "shares": {
+        "reviewed": 1
+      }
+    }
+  },
+  "format": "tuldok_definition_v1",
+  "kind": "dataset",
+  "title": "Reviewed requests"
+}

@@ -69,3 +69,12 @@ The regression passed with a request identity on each opening. Chromium
 created two consecutive charts using the declared metric, saved both, built
 4 + 2 jobs, published, then opened both charts in a new installation. Six
 peer jobs reproduced both arms and the human review with no pending work.
+
+Chart fix `01363fea` is the base for focused testing and curation.
+From empty Git the extended browser workflow built two jobs for an
+independent class probability check, three for training and evaluation,
+then three for the new variant and accepted review split. A 9,491 byte
+bundle replayed in eight jobs from an empty catalog. Both variants matched,
+one curated record carried the review, and a repeat plan scheduled zero.
+The first automation attempt missed focus on a name field. Requiring the
+intended control to receive focus before typing gave a clean pass.

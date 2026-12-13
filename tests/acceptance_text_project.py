@@ -59,10 +59,11 @@ def main():
         repo = first / 'repository'
         project = desktop.create_project(repo, 'Message routing')
         template = ROOT / 'examples' / 'text-intents'
-        shutil.copyfile(template / 'classify.py', repo / 'classify.py')
+        for script in ('classify.py', 'check_model.py'):
+            shutil.copyfile(template / script, repo / script)
         for name in ('training', 'evaluation'):
             shutil.copytree(template / name, repo / name)
-        subprocess.run(['git', 'add', '--', 'classify.py', 'training', 'evaluation', 'project/tuldok.json'],
+        subprocess.run(['git', 'add', '--', 'classify.py', 'check_model.py', 'training', 'evaluation', 'project/tuldok.json'],
                        cwd=repo, check=True)
         subprocess.run(['git', 'commit', '-qm', 'Add classifier and original study materials'], cwd=repo, check=True)
         with installation(first) as environment:

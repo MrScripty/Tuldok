@@ -1,0 +1,27 @@
+{
+  "run": {
+    "command": [
+      "python",
+      "check_model.py",
+      "{inputs.data}",
+      "{output}"
+    ],
+    "environment": "environments/cpu",
+    "sources": [
+      "check_model.py",
+      "classify.py"
+    ],
+    "outputs": {
+      "file": {
+        "path": "checks.json",
+        "role": "file"
+      }
+    },
+    "inputs": {
+      "data": "datasets/training"
+    }
+  },
+  "format": "tuldok_definition_v1",
+  "kind": "step",
+  "title": "Test class probabilities"
+}
