@@ -232,15 +232,24 @@ window.LabActions = (() => {
     const uses = Object.entries(st.inputs || {}).map(([name, i]) => name + ' from ' + i.reference + (i.output ? ' (' + i.output + ')' : ''));
     if (uses.length) out.push('Uses ' + uses.join(', ') + '.');
     if (st.environment && st.kind !== 'environment') out.push('Runs in ' + st.environment + '.');
+    if (st.requirements) {
+      const {python, device, packages} = st.requirements;
+      const pins = Object.entries(packages || {}).map(([pkg, version]) => pkg + '==' + version);
+      out.push(['Python ' + python, device, ...pins].filter(Boolean).join(' · '));
+      if (st.action === 'ready') out.push('Based on the last check. Recheck after changing this runtime.');
+    }
+    if (st.command && st.action === 'build') out.push('Command arguments ' + JSON.stringify(st.command));
     if (st.subjects) {
       if (st.subjects.run.length) out.push('Runs the subjects ' + st.subjects.run.join(', ') + '.');
       for (const k of st.subjects.skipped) out.push('Skips ' + k.name + ': ' + k.reason + '.');
     }
     if (st.action === 'build') {
       const r = st.resources || {}, said = [];
+      if (r.cpu_threads != null) said.push(plural(r.cpu_threads, 'CPU thread', 'CPU threads'));
+      if (r.memory_gb != null) said.push(gb(r.memory_gb) + ' of memory');
       if (r.gpu === true) said.push('uses the GPU');
       if (typeof r.disk_gb === 'number') said.push(gb(r.disk_gb) + ' of disk'); if (typeof r.wall_hours === 'number') said.push(hours(r.wall_hours));
-      out.push(said.length ? 'Declares: ' + said.join(', ') + '.' : 'Declares no GPU, disk or time.');
+      out.push(said.length ? 'Declares: ' + said.join(', ') + '.' : 'No resource requirements declared.');
       const e = st.estimate;
       if (e) { const est = []; if (e.disk_bytes != null) est.push(gb(e.disk_bytes / 1e9) + ' of disk'); if (e.wall_seconds != null) est.push(hours(e.wall_seconds / 3600)); if (est.length) out.push('Estimated: ' + est.join(', ') + '.'); }
     }
@@ -324,6 +333,11 @@ window.LabActions = (() => {
         const t = h('span'); t.appendChild(h('span', 'title', st.number + '. ' + word + ' · ' + (st.title || st.reference)));
         t.appendChild(h('span', 'sub mono', st.reference + (st.action === 'build' && st.resources && st.resources.gpu === true ? ' · GPU' : '')));
         for (const line of stepWords(st)) t.appendChild(h('span', 'sub', line));
+        if (st.kind === 'environment') {
+          const runtime = btn('btn sm', st.action === 'ready' ? 'Review runtime' : 'Connect runtime', 'plan-env:' + st.reference);
+          runtime.addEventListener('click', () => go('train', 'env:' + st.reference));
+          t.appendChild(runtime);
+        }
         li.appendChild(t); ol.appendChild(li);
       }
       d.appendChild(ol); ins.appendChild(d);

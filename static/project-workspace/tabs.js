@@ -780,6 +780,11 @@
       if (r.problem) su.put('Problem', r.problem);
       // The latest progress: a hairline and its line, kept current while the run is read live.
       const prog = h('div', 'progress-line');
+      const capacity = h('p', 'small muted');
+      function showDisk(p) {
+        capacity.textContent = p.run?.free_bytes == null ? 'Product disk space unknown' : bytes(p.run.free_bytes) + ' free on the product disk';
+      }
+      if (active) { showDisk(pr); ins.appendChild(capacity); }
       const showEvent = ev => { prog.textContent = ''; if (ev) { prog.appendChild(hairOf(ev)); prog.appendChild(h('span', 'small', eventText(ev))); } else prog.appendChild(h('p', 'note', active ? 'No progress reported yet.' : 'No progress was reported.')); };
       showEvent(pr.event);
       const progBlock = block('Latest progress', prog); if (!pr.event && !active) progBlock.hidden = true;
@@ -804,7 +809,7 @@
       if (active) {
         live = { key, run: r.id, offsets: { stdout: (pr.stdout || {}).offset || 0, stderr: (pr.stderr || {}).offset || 0 },
           update: p => {
-            showEvent(p.event); progBlock.hidden = false;
+            showDisk(p); showEvent(p.event); progBlock.hidden = false;
             for (const name of ['stdout', 'stderr']) { const log = p[name]; if (!log) continue; logs[name].add(log.text); live.offsets[name] = log.offset; if (log.size != null) logs[name].head.textContent = logs[name].title + ' · ' + bytes(log.size); }
           },
           ended: () => act.refresh() };
@@ -827,6 +832,11 @@
           confirm: r.state === 'running' ? 'Cancel this build: its running step is asked to stop and nothing after it runs.' : 'Cancel this build request; nothing of it runs.' }
       ]));
       const su = setup();
+      if (['cancelled', 'failed', 'expired'].includes(r.state) && (r.every || r.targets.length)) {
+        const retry = button('btn sm', 'Review a fresh plan', () => act.select('plan:' + (r.every ? '*' : r.targets.join(','))));
+        retry.dataset.key = 'replan:' + r.id;
+        ins.append(h('p', 'small', 'Inspect any failed run below. Fix and commit changes first. A new plan rechecks prior products before reuse.'), retry);
+      }
       su.put('Asked by', who(r.requested_by) + ' · ' + time(r.requested_at));
       su.put('Targets', r.every ? 'everything buildable' + ((r.targets || []).length ? ', and ' + r.targets.join(', ') : '') : (r.targets || []).join(', ') || '—', 'mono');
       if (r.decided_at) su.put('Decided by', who(r.decided_by) + ' · ' + time(r.decided_at));

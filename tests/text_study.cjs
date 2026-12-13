@@ -55,7 +55,7 @@ module.exports = async function study(phase, {
     done('Saved all project definitions');
     return;
   }
-  assert.ok(['branch', 'publish', 'peer'].includes(phase));
+  assert.ok(['cancel', 'debug', 'branch', 'publish', 'peer'].includes(phase));
   await open('overview');
   if (phase === 'peer') {
     const before = await api('assess',{benchmark:'routing'});
@@ -85,19 +85,48 @@ module.exports = async function study(phase, {
       await press(byKey('study:plan'));
     }
     await settled('plan');
+    const plan = await evaluate("document.querySelector('#aside').innerText");
+    assert.match(plan, /Product disk has/);
+    assert.match(plan, /numpy==2.3.5/);
     await shot('cpu-plan');
     const previous=await newestRequest();
     await press(byKey('request:plan:'+target+':request'));
     const request=await until(async()=>{const current=await newestRequest();return current&&current.id!==previous?.id?current:null;},'Requested work');
+    if (phase === 'cancel') {
+      const run = await until(async() => (await api('build_request',{request:request.id})).runs
+        .find(r => r.reference===target && r.state==='running'), 'test running');
+      await press(byKey('open-run:'+run.id));
+      await until(() => evaluate("document.querySelector('#aside').innerText.includes('free on the product disk') && !!document.querySelector('#aside [role=progressbar]')"), 'live progress and disk');
+      await shot('live-check');
+      await press(byKey('open-request:'+request.id));
+      const stop = 'request:'+request.id+':cancel';
+      await press(byKey(stop)); await press(byKey(stop+':confirm'));
+    }
     await until(async()=>['succeeded','failed','cancelled'].includes(await requestState(request.id)),'training and evaluation',600,250);
     const end=await api('build_request',{request:request.id});
+    if (phase==='cancel' || phase==='debug') {
+      assert.equal(end.state, phase==='cancel'?'cancelled':'failed',JSON.stringify(end));
+      assert.equal(end.runs.length,count);
+      assert.equal((await api('products',{reference:target})).products.length,0);
+      if(phase==='debug') {
+        await press(byKey('open-run:'+end.runs.at(-1).id));
+        await until(() => evaluate("document.querySelector('#aside [data-log=stderr]')?.innerText.includes('AssertionError')"),'failing assertion');
+        await shot('assertion');
+        await press(byKey('open-request:'+request.id));
+      }
+      await press(byKey('replan:'+request.id));
+      await until(() => evaluate("document.querySelector('#aside').innerText.includes('1 step to build')"),'training import reused');
+      done('Inspected '+end.state+' test and reviewed recovery plan');
+      return;
+    }
     assert.equal(end.state,'succeeded',JSON.stringify(end));
     assert.equal(end.runs.length, count);
     done('Built '+end.runs.length+' jobs');
     await until(async()=>(await stripText()).trim().startsWith('Idle'),'idle');
   };
+  if (phase === 'cancel' || phase === 'debug') return build('steps/check-model',phase==='cancel'?2:1);
   if (phase === 'branch') {
-    await build('steps/check-model', 2);
+    await build('steps/check-model', 1);
     const tests = (await api('products', {reference:'steps/check-model'})).products;
     const report = JSON.parse(fs.readFileSync(path.join(tests[0].directory,'checks.json')));
     assert.equal(report.examples, 18);

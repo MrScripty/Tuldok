@@ -78,3 +78,13 @@ bundle replayed in eight jobs from an empty catalog. Both variants matched,
 one curated record carried the review, and a repeat plan scheduled zero.
 The first automation attempt missed focus on a name field. Requiring the
 intended control to receive focus before typing gave a clean pass.
+
+`rc/execution` above workspace `bfd002f9` adds runtime and storage
+preflight, live product disk space and recovery planning. All 74 plan,
+service and request tests passed. Four desktop tests passed under Xvfb,
+including picker and authenticated loopback session. Chromium saw a
+running check at 1/2 and cancelled its request. After a deliberate
+off-by-one change, the next check failed with an assertion visible in
+standard error. Both left no check product. Each replan reused the import.
+An external source correction and commit led to one successful check job,
+followed by the normal study and eight clean recipient jobs. W satisfied.

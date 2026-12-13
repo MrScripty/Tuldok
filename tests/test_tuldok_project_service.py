@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 import jsonschema
 import psycopg
@@ -319,6 +320,15 @@ class Reads(ServiceCase):
         self.assertIsInstance(self.call('runs')['runs'][0]['queued_at'], str)
         self.assertEqual(self.refused('definition', {'reference': 'recipes/none'}).code, 'not-found')
         self.assertEqual(self.refused('chart', {'chart': 'Not A Name'}).code, 'not-found')
+
+    def test_plan_displays_current_capacity_without_claiming_space_is_reserved(self):
+        with patch('tuldok_project.local.free_bytes', return_value=None):
+            self.assertIn('unknown', self.call('plan', {'targets': ['datasets/numbers']})['notes'][0])
+        with patch('tuldok_project.local.free_bytes', return_value=0):
+            made = self.call('plan', {'targets': ['benchmarks/score']})
+            self.assertIn('0 GB free', made['notes'][0])
+            runtime = next(step for step in made['steps'] if step['kind'] == 'environment')
+            self.assertEqual(set(runtime['requirements']), {'python', 'device', 'packages'})
 
     def test_run_never_returns_variable_values(self):
         made = self.plan('datasets/numbers')

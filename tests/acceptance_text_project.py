@@ -38,7 +38,7 @@ def exercise(here, cpu, phase, env):
     subprocess.run(['node', 'tests/acceptance_project_workspace.cjs', repo / 'project', cpu,
                     '--text-study', here / phase], cwd=ROOT, env=dict(env, TULDOK_TEST_PHASE=phase),
                    check=True, timeout=600)
-    if phase != 'peer':
+    if phase in ('author', 'branch', 'publish'):
         project = repo / 'project'
         desktop.validate(project)
         desktop_git.commit_project(project, desktop_git.project_changes(project), phase)
@@ -61,13 +61,25 @@ def main():
         template = ROOT / 'examples' / 'text-intents'
         for script in ('classify.py', 'check_model.py'):
             shutil.copyfile(template / script, repo / script)
+        # A slow check, a broken check, then the researcher's correction in their editor.
+        check = repo / 'check_model.py'
+        working = check.read_text()
+        event = '{"format":"tuldok_progress_v1","stage":"checking","completed":1,"total":2,"metrics":{}}'
+        check.write_text(f'import time\nprint({event!r}, flush=True)\ntime.sleep(120)\n' + working)
         for name in ('training', 'evaluation'):
             shutil.copytree(template / name, repo / name)
         subprocess.run(['git', 'add', '--', 'classify.py', 'check_model.py', 'training', 'evaluation', 'project/tuldok.json'],
                        cwd=repo, check=True)
         subprocess.run(['git', 'commit', '-qm', 'Add classifier and original study materials'], cwd=repo, check=True)
         with installation(first) as environment:
-            for phase in ('author', 'branch', 'publish'):
+            exercise(first, args.cpu.absolute(), 'author', environment)
+            for phase, code in [('cancel', working.replace('expected = (1 +', 'expected = (2 +')),
+                                ('debug', working)]:
+                exercise(first, args.cpu.absolute(), phase, environment)
+                check.write_text(code)
+                subprocess.run(['git', 'commit', '-qm', 'Revise focused check after ' + phase,
+                                '--', 'check_model.py'], cwd=repo, check=True)
+            for phase in ('branch', 'publish'):
                 exercise(first, args.cpu.absolute(), phase, environment)
         bundle = root / 'routing.bundle'
         desktop_git.bundle(project, bundle)

@@ -1462,12 +1462,21 @@ Wrote report.html (4 charts, 24626 bytes).
 
 A plan says what has to be built on this machine to have one or more
 definitions, in what order, and what stands in the way. Making a plan runs
-nothing. It reads the database copy only: it starts no command, including a
-definition's `estimate` command, and opens no file of the folder; it asks Git
-what changed in the code only when something was built (see
-[Build states](#build-states)). The figures in a plan are the ones each
+no project code. It reads the database copy, verifies products and tracked
+inputs, and asks Git about changes (see [Build states](#build-states)). The figures in a plan are the ones each
 definition declares in `run.resources`, and beside them the ones its estimate
 command printed when `estimate` last ran it (see [Estimates](#estimates)).
+
+The browser plan shows command arguments, Python version, package pins,
+device and declared CPU threads, memory, disk and time. Check the interpreter
+again on **Train** after changing installed packages. The free space shown
+for the product store is a current reading. It cannot reserve capacity or
+predict additional scratch, snapshot or tool cache use. Thread and memory
+declarations are advisory. Watch free space, log tails and reported progress
+on a running step. Open its request to cancel the remaining work. For a failed
+step inspect standard error, commit corrections and choose **Review a fresh
+plan** on the request. Recheck targets and scratch mode before submitting.
+Completed products are checked for reuse. A cancelled step leaves no product.
 
 | Command | Does |
 | --- | --- |
