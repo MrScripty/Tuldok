@@ -1133,7 +1133,8 @@ class Service:
 
     def _set_definition(self, arguments, actor):
         with self._open() as project:
-            project.set_definition(arguments['reference'], arguments['text'])
+            project.set_definition(arguments['reference'], arguments['text'],
+                                   create_only=arguments.get('create_only', False))
             return project.definition(arguments['reference'])
 
     def _remove_definition(self, arguments, actor):

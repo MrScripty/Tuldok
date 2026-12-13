@@ -2625,10 +2625,10 @@ and result keys of each operation are in its contract.
 | `embedding_duplicates` | inspect | List the pairs of an embeddings set's records at or above a cosine, most alike first, and whether every record was examined. |
 | `embedding_outliers` | inspect | List the records of an embeddings set farthest from their k-th nearest record, and whether every record was examined. |
 | `embedding_leakage` | inspect | List the records of an embeddings set outside the training split that have a near-copy in it, at or above a cosine. |
-| `set_definition` | edit | Check a definition's text and keep it as an unsaved edit. |
+| `set_definition` | edit | Check a definition's text and keep it as an unsaved edit. Optional `create_only: true` refuses an existing name, including a pending removal. |
 | `remove_definition` | edit | Mark a definition that nothing uses as removed, until the project is saved. |
 | `revert_definition` | edit | Put back the file in the folder in place of a definition's unsaved edit or removal, or drop a definition the folder has no file for. |
-| `save` | edit | Write the unsaved edits and changed results files to the project folder. |
+| `save` | edit | Write edits and ordinary results. Optionally pass one assessed benchmark name as `publish_results`. |
 | `resolve_conflict` | edit | Open a project whose files changed on disk where it has unsaved edits, keeping or discarding those edits. |
 | `import_values` | edit | Import one per-case values file, replacing that subject's values and summaries. |
 | `check_environment` | edit | Check an environment's recorded interpreter against its definition and keep the result. |
