@@ -257,19 +257,14 @@ def _input_words(key, reference):
     return f'the recipe {reference} of its subject' if key == RECIPE_INPUT else f'its input {key} ({reference})'
 
 
-_UNKNOWN_COMMIT = object()
-
-
 def _changes(code_root, commits):
-    """{commit: set of changed paths, or _UNKNOWN_COMMIT}; empty when the code root is not in Git."""
+    """Map each commit to changed paths or the reason the comparison is unknown."""
     found = {}
     for commit in sorted(commits):
         try:
             found[commit] = snapshot.changed_since(code_root, commit)
         except snapshot.SnapshotError as exc:
-            if exc.code == 'not-in-git':
-                return {}
-            found[commit] = _UNKNOWN_COMMIT if exc.code in ('unknown-commit', 'invalid') else set()
+            found[commit] = exc.code
     return found
 
 
@@ -278,18 +273,20 @@ def _under(path, source):
     return path == source or path.startswith(source + '/')
 
 
-def _same_execution(document, text, recorded, subject):
+def _same_execution(text, recorded, subject):
     if text == recorded:
         return True
-    if document.get('kind') != 'benchmark':
-        return False
-    # Only this subject reaches its command. A revised criterion evaluates
-    # existing observations. Keep JSON types distinct (true differs from 1).
+    # Ignore only display fields at known locations. A key named "title"
+    # inside a command's settings is still an input. Keep true distinct from 1.
     def execution(raw):
         value = documents.decode(raw)
-        for field in ('assessment', 'title', 'description', 'card', 'evidence'):
-            value.pop(field, None)
-        value['subjects'] = [s for s in _subjects(value) if s['name'] == subject['name']]
+        value.pop('title', None)
+        if value.get('kind') == 'benchmark':
+            for field in ('assessment', 'description', 'card', 'evidence'):
+                value.pop(field, None)
+            value['subjects'] = [s for s in _subjects(value) if s['name'] == subject['name']]
+            for item in [*value['subjects'], *value.get('metrics', [])]:
+                item.pop('title', None)
         return json.dumps(value, sort_keys=True)
     return execution(recorded) == execution(text)
 
@@ -329,7 +326,7 @@ def _product_problem(product):
 def _own_causes(document, text, product, current, changes, code_root, definitions):
     """The out-of-date causes of one current product that do not depend on other definitions' states."""
     causes = []
-    if not _same_execution(document, text, product['definition'], product.get('subject_document')):
+    if not _same_execution(text, product['definition'], product.get('subject_document')):
         causes.append(f'its definition changed since run {_short(product["run_id"])}')
     environment = _run_block(document).get('environment')
     runtime = product['environment'] or {}
@@ -348,10 +345,10 @@ def _own_causes(document, text, product, current, changes, code_root, definition
         elif (recorded.get(key) or {}).get('run_id') != now['run_id']:
             causes.append(f'{_input_words(key, reference)} was rebuilt since (now run {_short(now["run_id"])})')
     if not product['scratch'] and product['commit']:
-        changed = changes.get(product['commit'], set())
-        if changed is _UNKNOWN_COMMIT:
-            causes.append(f'its commit {product["commit"][:12]} is no longer in the repository, '
-                          'so the code may have changed')
+        changed = changes[product['commit']]
+        if isinstance(changed, str):
+            causes.append(f'code freshness is unknown because Git could not compare {product["commit"][:12]} '
+                          f'({changed}). Check the checkout and retry')
         else:
             sources = [source for source in _run_block(document).get('sources', []) if isinstance(source, str)]
             lock = (definitions.get(environment, {}).get('install') or {}).get('requirements')
@@ -388,7 +385,7 @@ def step_tasks(document):
     return [task for task in (tasks if isinstance(tasks, list) else ()) if isinstance(task, str)]
 
 
-_LINE_HASHES = {}           # (path, size, mtime_ns, inode) -> SHA-256 of a working-tree line file, for scratch products
+_LINE_HASHES = {}           # File identity and change times -> SHA-256 for scratch annotations
 _LINE_HASHES_KEPT = 256
 
 
@@ -426,7 +423,7 @@ class _LineFiles:
                 return None
             except OSError:
                 return self._UNKNOWN
-            key = (path, info.st_size, info.st_mtime_ns, info.st_ino)
+            key = (path, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
             if key not in _LINE_HASHES:
                 try:
                     with open(path, 'rb') as handle:
@@ -454,7 +451,10 @@ class _LineFiles:
         found = []
         for reference, item in sorted((product.get('annotations') or {}).items()):
             now = self.now(item, product['scratch'])
-            if now is self._UNKNOWN or now == item.get('sha256'):
+            if now is self._UNKNOWN:
+                found.append(f'annotation freshness is unknown for {reference} ({item["file"]}). Check access and retry')
+                continue
+            if now == item.get('sha256'):
                 continue
             was = 'are gone' if now is None else 'changed'
             found.append(f'the annotations of {reference} ({item["file"]}) {was} since run {_short(product["run_id"])}')

@@ -2119,9 +2119,11 @@ A current product is **out of date** when:
   detect same-size content changes. Inputs are checked again before use.
   Directory-only products use the output tree size recorded at completion.
   Assessed runs rebuild older directory-only products without a recorded size.
-- the definition's text differs from the text its run used. Benchmarks ignore
-  formatting, assessment changes, titles, descriptions, card links and edits
-  confined to other subjects.
+- the definition differs from the one its run used. Formatting, object key
+  order and the display title do not affect execution. Benchmarks also ignore
+  assessment changes, subject and metric titles, descriptions, evidence, card
+  links and edits confined to other subjects. All command settings still count,
+  including settings named `title`.
 - the run's environment probe no longer meets the environment declaration,
   or the tracked requirements file changed since its commit.
 - an assessed subject's managed measurements have been replaced or lack a run link;
@@ -2130,8 +2132,10 @@ A current product is **out of date** when:
   than the one the run used, or none, or is itself out of date;
 - the run was not a scratch run, and one of the definition's `sources` (or a
   file under one) changed since the run's commit: in a later commit or as an
-  uncommitted change to a tracked file. When Git no longer has that commit,
-  the code is taken to have changed. An `import` from a relative `source` is
+  uncommitted change to a tracked file. If Git cannot compare the commit
+  or read a required annotation file, freshness is unknown. Check the checkout
+  and retry the plan. Until resolved, affected products require rebuilding and
+  cannot support a verified comparison or publication. An `import` from a relative `source` is
   out of date the same way when a file under its source changed;
 - for a `freeze`, the line file of one of its tasks differs from the one its
   run read: in the commit `HEAD` names (the commit a build would use; an

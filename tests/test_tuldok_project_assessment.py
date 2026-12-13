@@ -6,12 +6,13 @@ import json
 from pathlib import Path
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import test_tuldok_project_builds as fixture
-from tuldok_project import assessment, check, results, store
+from tuldok_project import assessment, check, results, snapshot, store
 from tuldok_project.__main__ import main
 
 
@@ -64,6 +65,37 @@ class Research(fixture.BuildCase):
     def report(self):
         with self.opened() as project:
             return assessment.assess(project, 'score')
+
+    def publish(self):
+        self.build_all()
+        with self.opened() as project:
+            project.save(publish_results='score')
+        self.commit('Publish control measurements.')
+        self.assertEqual(self.report()['reproduction'], 'matched')
+
+    def test_unavailable_git_comparison_cannot_verify_a_match(self):
+        self.publish()
+        for code in ('git-failed', 'not-in-git', 'unknown-commit'):
+            with self.subTest(code=code), mock.patch.object(
+                    snapshot, 'changed_since', side_effect=snapshot.SnapshotError('comparison failed', code)):
+                report = self.report()
+                self.assertEqual(report['reproduction'], 'pending')
+                self.assertIn('freshness is unknown', report['reason'])
+                self.assertEqual(self.plan('benchmarks/score')['counts']['build'], 3)
+                self.assertTrue(all(row['status'] == 'pending' for row in report['objectives']))
+        self.assertEqual(self.report()['reproduction'], 'matched')
+
+    def test_display_titles_schedule_no_jobs_but_settings_still_do(self):
+        self.publish()
+        for ref in fixture.TARGETS:
+            self.edit(ref, lambda doc: doc.update(title='New display title'))
+        self.edit('benchmarks/score', lambda doc: doc['subjects'][0].update(title='Candidate'))
+        self.edit('benchmarks/score', lambda doc: doc['metrics'][0].update(title='Distance'))
+        self.commit('Rename labels.')
+        self.assertEqual(self.plan('benchmarks/score')['counts']['build'], 0)
+        self.assertEqual(self.report()['reproduction'], 'matched')
+        self.edit('datasets/numbers', lambda doc: doc['run']['settings'].update(title='Execution setting'))
+        self.assertEqual(self.plan('benchmarks/score')['counts']['build'], 3)
 
     def test_publication_is_explicit_and_local_save_cannot_move_the_baseline(self):
         self.assertEqual(self.report()['reproduction'], 'pending')

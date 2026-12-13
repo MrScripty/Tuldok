@@ -111,9 +111,9 @@ class States(unittest.TestCase):
 
 class NoGit(unittest.TestCase):
 
-    def test_a_code_root_outside_git_has_no_code_cause(self):
+    def test_a_code_root_outside_git_cannot_establish_freshness(self):
         with tempfile.TemporaryDirectory() as directory:
-            self.assertEqual(builds._changes(directory, {'a' * 40}), {})
+            self.assertEqual(builds._changes(directory, {'a' * 40}), {'a' * 40: 'not-in-git'})
 
 
 def _writable(root):
