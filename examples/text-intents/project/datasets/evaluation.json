@@ -1,0 +1,13 @@
+{
+  "run": {
+    "step": "import",
+    "settings": {
+      "source": "evaluation",
+      "rights": "Authored for this example and available under the repository license.",
+      "lines": true
+    }
+  },
+  "format": "tuldok_definition_v1",
+  "kind": "dataset",
+  "title": "Evaluation requests"
+}
