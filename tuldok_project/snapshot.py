@@ -131,7 +131,8 @@ def _repository(code_root):
     return top, prefix.rstrip('/')
 
 
-def _head(code_root):
+def head(code_root):
+    """Resolve HEAD once so multiple reads can name the same commit."""
     output = _git(code_root, 'read the commit HEAD names', 'rev-parse', '--verify', '--end-of-options', 'HEAD^{commit}',
                   code='no-commit')
     return _text(output)
@@ -191,13 +192,13 @@ def prepare(code_root, code_paths=None, *, home, scratch=False):
     if scratch:
         try:
             _repository(code_root)
-            commit = _head(code_root)
+            commit = head(code_root)
         except SnapshotError:
             commit = ''  # a scratch run needs no commit; outside Git it simply has none
         return Snapshot(commit, True, code_root, None, '')
 
     top, prefix = _repository(code_root)
-    commit = _head(code_root)
+    commit = head(code_root)
     changed = _changed_tracked(code_root, paths or ['.'])
     if changed:
         shown = [_under(prefix, path) or path for path in changed]

@@ -543,6 +543,14 @@ class Built(unittest.TestCase):
         self.commit('No captions.')
         self.assertIn('are gone since run', self.status()['datasets/frozen']['causes'][0])
 
+    def test_lost_index_of_an_import_is_rebuilt_and_reused(self):
+        self.build('datasets/raw')
+        index = Path(self.product('datasets/raw')['directory']) / 'records.jsonl'
+        index.rename(self.root.parent / 'held-index')
+        self.assertEqual(self.status()['datasets/raw']['state'], 'out-of-date')
+        self.assertEqual(len(self.build('datasets/raw')['steps']), 1)
+        self.assertEqual(self.build('datasets/raw')['steps'], [])
+
     def test_the_source_changing_puts_an_import_out_of_date(self):
         self.build('datasets/raw')
         (self.root / 'code' / 'data' / 'item-0.txt').write_text('changed\n', encoding='utf-8')

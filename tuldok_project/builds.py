@@ -16,8 +16,8 @@ queued or running by a builder that is gone becomes unknown whenever builds
 are looked at; nothing is ever restarted. Files are never deleted here,
 except an estimate's throwaway directory. A run in state adopted ran
 nothing: adoption.py recorded files made elsewhere as its product, and
-status counts that product built without comparing anything (spec-m8.md
-section 3); a later build replaces it like any other. A dataset whose run
+status checks its local availability. An assessed rebuild needs managed
+inputs. A later build replaces it like any other. A dataset whose run
 names a step Tuldok provides (spec-d4.md section 6) runs steps.py with
 Tuldok's own interpreter and code, no environment; a freeze's run records the
 line files of its tasks as it read them from the commit, and the product is
@@ -122,6 +122,9 @@ TABLES = (
            directory text NOT NULL, outputs jsonb NOT NULL,
            current boolean NOT NULL)''',
     'CREATE UNIQUE INDEX IF NOT EXISTS products_current ON {schema}.products (reference, subject) WHERE current',
+    # The launcher counts logs and settings as well. A directory-only product
+    # needs the size of just its output tree for future availability checks.
+    'ALTER TABLE {schema}.products ADD COLUMN IF NOT EXISTS directory_bytes bigint',
     '''CREATE TABLE IF NOT EXISTS {schema}.estimates (
            reference text PRIMARY KEY, definition_sha256 text NOT NULL,
            "values" jsonb NOT NULL, measured_at timestamptz NOT NULL)''',
@@ -275,11 +278,65 @@ def _under(path, source):
     return path == source or path.startswith(source + '/')
 
 
-def _own_causes(document, text, product, current, changes, code_root):
+def _same_execution(document, text, recorded, subject):
+    if text == recorded:
+        return True
+    if document.get('kind') != 'benchmark':
+        return False
+    # Only this subject reaches its command. A revised criterion evaluates
+    # existing observations. Keep JSON types distinct (true differs from 1).
+    def execution(raw):
+        value = documents.decode(raw)
+        for field in ('assessment', 'title', 'description', 'card', 'evidence'):
+            value.pop(field, None)
+        value['subjects'] = [s for s in _subjects(value) if s['name'] == subject['name']]
+        return json.dumps(value, sort_keys=True)
+    return execution(recorded) == execution(text)
+
+
+def _product_problem(product):
+    """Check recorded outputs without reading dataset or checkpoint contents."""
+    root = product['directory']
+    if not root or not os.path.isdir(root) or os.path.islink(root):
+        return 'its local output directory is missing or inaccessible'
+    if not product.get('outputs') and product.get('bytes') is not None:
+        try:
+            if _size(root, strict=True) != product['bytes']:
+                return 'its output directory changed size'
+        except OSError:
+            return 'its output directory is inaccessible'
+    for output in (product['outputs'] or {}).values():
+        path = root
+        try:
+            for part in output['path'].split('/'):
+                path = os.path.join(path, part)
+                info = os.lstat(path)
+                if stat.S_ISLNK(info.st_mode):
+                    return f'its output {output["path"]} was replaced by a link'
+            if stat.S_ISREG(info.st_mode):
+                size = info.st_size
+            elif stat.S_ISDIR(info.st_mode):
+                size = _size(path, strict=True)
+            else:
+                return f'its output {output["path"]} is not a regular file or directory'
+        except OSError:
+            return f'its output {output["path"]} is missing or inaccessible'
+        if size != output['bytes']:
+            return f'its output {output["path"]} changed size since run {_short(product["run_id"])}'
+    return None
+
+
+def _own_causes(document, text, product, current, changes, code_root, definitions):
     """The out-of-date causes of one current product that do not depend on other definitions' states."""
     causes = []
-    if product['definition'] != text:
+    if not _same_execution(document, text, product['definition'], product.get('subject_document')):
         causes.append(f'its definition changed since run {_short(product["run_id"])}')
+    environment = _run_block(document).get('environment')
+    runtime = product['environment'] or {}
+    if environment and runtime.get('reference') == environment:
+        required = definitions.get(environment)
+        if not required or not environments.compare(required, runtime.get('found') or {})[0]:
+            causes.append(f'its recorded runtime no longer satisfies {environment}')
     settings_file = _run_block(document).get('settings_file')
     if isinstance(settings_file, str) and settings_text(document, code_root) != product['settings']:
         causes.append(f'its settings file {settings_file} changed since run {_short(product["run_id"])}')
@@ -297,6 +354,9 @@ def _own_causes(document, text, product, current, changes, code_root):
                           'so the code may have changed')
         else:
             sources = [source for source in _run_block(document).get('sources', []) if isinstance(source, str)]
+            lock = (definitions.get(environment, {}).get('install') or {}).get('requirements')
+            if lock:
+                sources.append(lock)
             hits = sorted(path for path in changed if any(_under(path, source) for source in sources))
             if hits:
                 causes.append(f'its code changed since commit {product["commit"][:12]}: {_named(hits)}')
@@ -351,7 +411,7 @@ class _LineFiles:
             self._looked = True
             try:
                 if snapshot._repository(self.folder)[0] == snapshot._repository(self.code_root)[0]:
-                    self._head = snapshot._head(self.code_root)
+                    self._head = snapshot.head(self.code_root)
             except snapshot.SnapshotError:
                 self._head = None
         return self._head
@@ -401,16 +461,33 @@ class _LineFiles:
         return found
 
 
-def status(project):
+def _reproduction_inputs(definitions, targets):
+    """Select the chains of assessed targets, leaving independent exploratory work alone."""
+    requested = [definitions.get(ref, {}).get('benchmark', ref) for ref in targets]
+    pending = [ref for ref in requested if 'assessment' in definitions.get(ref, {})]
+    seen = set()
+    while pending:
+        reference = pending.pop()
+        if reference in seen:
+            continue
+        seen.add(reference)
+        document = definitions.get(reference, {})
+        pending.extend(_uses(document).values())
+        pending.extend(s['recipe'] for s in _subjects(document) if 'recipe' in s)
+    return seen
+
+
+def status(project, *, reproduction_targets=()):
     """{reference: {state, causes, scratch, adopted, subjects}} for every dataset, recipe, step and benchmark with runs or products.
 
     state is running, built, out-of-date or failed (section 5); a definition
     absent from the result has none of them. causes are sentences saying why
     it is out of date or failed. For a benchmark, subjects maps each subject
     that would run to its own {state, causes, run_id}. A definition whose
-    current product was adopted (adoption.py) is built and adopted, and is
-    never out of date: nothing of it is compared. A subject whose recipe has a
-    current product would run even when the recipe's label holds it.
+    intact current product was adopted (adoption.py) is built and adopted.
+    A subject whose recipe has a
+    current product would run even when the recipe's label holds it. In
+    assessed target chains a scratch or adopted input cannot prove a rebuild.
     """
     connection, schema = project._connection, project.schema
     if connection.execute(_q(schema, 'SELECT NOT EXISTS (SELECT 1 FROM {schema}.runs)')).fetchone()[0]:
@@ -420,15 +497,18 @@ def status(project):
                                              WHERE NOT removed''')).fetchall()
     texts = {reference: text for reference, text, _ in rows}
     definitions = {reference: document for reference, _, document in rows}
+    reproduce = _reproduction_inputs(definitions, reproduction_targets)
     current = {}
     for (run_id, reference, subject, outputs, scratch, commit, definition, settings, inputs, state,
-         read) in connection.execute(_q(
+         read, directory, environment, size) in connection.execute(_q(
             schema, '''SELECT p.run_id, p.reference, p.subject, p.outputs, r.scratch, r.commit, r.definition,
-                              r.settings, r.inputs, r.state, r.annotations
+                              r.settings, r.inputs, r.state, r.annotations, p.directory, r.environment,
+                              CASE WHEN r.state = 'adopted' THEN r.bytes ELSE p.directory_bytes END
                        FROM {schema}.products p JOIN {schema}.runs r ON r.id = p.run_id WHERE p.current''')):
         current[reference, subject] = {'run_id': run_id, 'outputs': outputs, 'scratch': scratch, 'commit': commit,
                                        'definition': definition, 'settings': settings, 'inputs': inputs,
-                                       'adopted': state == ADOPTED, 'annotations': read}
+                                       'adopted': state == ADOPTED, 'annotations': read,
+                                       'directory': directory, 'environment': environment, 'bytes': size}
     latest = {reference: (run_id, state, problem) for reference, run_id, state, problem in connection.execute(_q(
         schema, '''SELECT DISTINCT ON (reference) reference, id, state, problem FROM {schema}.runs
                    ORDER BY reference, queued_at DESC, id''')).fetchall()}
@@ -437,20 +517,39 @@ def status(project):
     code_root = _code_root(project) if current else None
     changes = _changes(code_root, {product['commit'] for product in current.values()
                                    if not product['scratch'] and product['commit']}) if current else {}
-    held = graph.states(definitions, {reference: 'built' for reference, subject in current if not subject})
+    missing = {key: reason for key, product in current.items() if (reason := _product_problem(product))}
+    held = graph.states(definitions, {ref: 'built' for (ref, subject), product in current.items()
+                                      if not subject and (ref, subject) not in missing
+                                      and not (ref in reproduce and product['adopted'])})
     line_files = _LineFiles(project._state()['folder'], code_root) if current else None
 
     found = {}
     out_of_date = set()
+    measured = {row[0] for row in project._execute(
+        'SELECT DISTINCT run_id FROM {schema}.result_summaries WHERE run_id IS NOT NULL')}
 
     def judge(reference, document, subject=None):
-        product = current.get((reference, subject['name'] if subject else ''))
+        key = reference, subject['name'] if subject else ''
+        product = current.get(key)
         if product is None:
             return None
-        if product['adopted']:
-            return {'state': 'built', 'causes': [], 'run_id': product['run_id'], 'scratch': False, 'adopted': True}
+        causes = [missing[key]] if key in missing else []
+        if product['adopted'] or causes:
+            if reference in reproduce and product['adopted']:
+                causes.append('it was adopted from external files')
+            state = 'out-of-date' if causes else 'built'
+            if causes and held[reference] in ('cannot-rebuild', 'needs-work'):
+                state = 'failed'  # graph.states preserves the original blocking reason
+            return {'state': state, 'causes': causes, 'run_id': product['run_id'],
+                    'scratch': product['scratch'], 'adopted': product['adopted']}
         product = {**product, 'subject_document': subject}
-        causes = _own_causes(document, texts[reference], product, current, changes, code_root)
+        causes = _own_causes(document, texts[reference], product, current, changes, code_root, definitions)
+        if reference in reproduce and product['scratch']:
+            causes.append('it was built from scratch code')
+        if reference in reproduce and not product['outputs'] and product['bytes'] is None:
+            causes.append('the output directory size was not recorded by this earlier build')
+        if 'assessment' in document and product['run_id'] not in measured:
+            causes.append('its local measurements are not linked to this run')
         if product['annotations']:
             causes += line_files.causes(product)
         for key, used in _uses(document, subject).items():
@@ -491,7 +590,7 @@ def status(project):
         if reference in active:
             entry['state'] = 'running'
             entry['causes'] = ['it is being built now']
-        if entry['state'] == 'out-of-date':
+        if entry['state'] in ('out-of-date', 'failed') or (reference in reproduce and entry['state'] == 'running'):
             out_of_date.add(reference)
         if entry['state'] is not None:
             found[reference] = entry
@@ -625,23 +724,35 @@ def _gpu_lock(needed):
         os.close(descriptor)
 
 
-def _size(path):
+def _size(path, *, strict=False):
     if os.path.isfile(path) and not os.path.islink(path):
         return os.lstat(path).st_size
     total = 0
-    for current, _directories, files in os.walk(path):
+    def onerror(error):
+        if strict:
+            raise error
+    for current, _directories, files in os.walk(path, onerror=onerror):
         for name in files:
             try:
                 total += os.lstat(os.path.join(current, name)).st_size
-            except OSError:
-                pass
+            except OSError as exc:
+                onerror(exc)
     return total
 
 
-def _current_product(project, reference, subject=''):
-    row = project._execute('SELECT run_id, directory, outputs FROM {schema}.products '
-                           'WHERE reference = %s AND subject = %s AND current', (reference, subject)).fetchone()
-    return None if row is None else {'run_id': row[0], 'directory': row[1], 'outputs': row[2]}
+def _current_product(project, reference, subject='', *, require_files=False):
+    row = project._execute("SELECT p.run_id, p.directory, p.outputs, CASE WHEN r.state = 'adopted' THEN r.bytes "
+                           'ELSE p.directory_bytes END FROM {schema}.products p '
+                           'JOIN {schema}.runs r ON r.id = p.run_id '
+                           'WHERE p.reference = %s AND p.subject = %s AND p.current', (reference, subject)).fetchone()
+    if row is None:
+        return None
+    product = {'run_id': row[0], 'directory': row[1], 'outputs': row[2]}
+    if require_files:
+        problem = _product_problem(dict(product, bytes=row[3]))
+        if problem:
+            raise StepProblem(f'Cannot use {reference} because {problem}. Check the plan and rebuild it.')
+    return product
 
 
 class _Build:
@@ -726,7 +837,7 @@ class _Build:
                 raise StepProblem(f'{reference} has no run.estimate.command.' if estimate else
                                   f'{reference} has no run.command, so it cannot be built.')
             for input_name, (used, output_name) in _declared_inputs(document).items():
-                product = _current_product(project, used)
+                product = _current_product(project, used, require_files=True)
                 if product is None:
                     missing[f'inputs.{input_name}'] = f'its input {input_name} ({used}) has no current product'
                     if estimate:
@@ -746,7 +857,7 @@ class _Build:
                 argument = subject.get('argument')
                 recipe_values = {}
                 if isinstance(subject.get('recipe'), str):
-                    product = _current_product(project, subject['recipe'])
+                    product = _current_product(project, subject['recipe'], require_files=True)
                     if product is None:
                         raise StepProblem(f'The recipe {subject["recipe"]} of subject {subject["name"]} has no '
                                           'current product; build it first.')
@@ -784,6 +895,11 @@ class _Build:
             for key, value in (run.get('env') or {}).items():
                 env[key] = _fill(value, values, missing, f'The value of env {key}')
             env.update(self.extra_env)
+            # git archive carries no .git. Only the snapshot owner can supply this identity.
+            if self.code.scratch:
+                env.pop('TULDOK_SNAPSHOT_COMMIT', None)
+            else:
+                env['TULDOK_SNAPSHOT_COMMIT'] = self.code.commit
             if step == 'annotate' and 'PYTHONPATH' in env:   # the annotator command's own, given back to it
                 env['TULDOK_ANNOTATE_PYTHONPATH'] = env['PYTHONPATH']
             if step is not None:
@@ -1104,12 +1220,17 @@ class _Build:
             if state == 'succeeded':
                 if results_text is not None:
                     project.import_values(results_text, path=os.path.join(output, outputs_path(outputs)))
+                    project._execute('UPDATE {schema}.result_summaries SET run_id = %s '
+                                     'WHERE benchmark = %s AND subject = %s',
+                                     (prepared['id'], documents.parse_reference(prepared['reference'])[1],
+                                      prepared['subject']))
                 project._execute('UPDATE {schema}.products SET current = false '
                                  'WHERE reference = %s AND subject = %s AND current',
                                  (prepared['reference'], prepared['subject']))
                 project._execute('INSERT INTO {schema}.products (run_id, reference, subject, directory, outputs, '
-                                 'current) VALUES (%s, %s, %s, %s, %s, true)',
-                                 (prepared['id'], prepared['reference'], prepared['subject'], output, Jsonb(outputs)))
+                                 'directory_bytes, current) VALUES (%s, %s, %s, %s, %s, %s, true)',
+                                 (prepared['id'], prepared['reference'], prepared['subject'], output, Jsonb(outputs),
+                                  None if outputs else _size(output)))
             project._execute('''UPDATE {schema}.runs SET state = %s, finished_at = now(), exit_status = %s,
                                     seconds = %s, bytes = %s, strays = %s, problem = %s WHERE id = %s''',
                              (state, outcome.exit_status, outcome.seconds, outcome.bytes, outcome.strays, problem,
@@ -1247,7 +1368,7 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
         if step['kind'] == 'benchmark':
             with opened(folder, dsn) as project:
                 document = project.definition(reference)['document']
-                entry = status(project).get(reference) or {}
+                entry = status(project, reproduction_targets=[reference]).get(reference) or {}
             built = {name for name, item in (entry.get('subjects') or {}).items() if item['state'] == 'built'}
             subjects = [subject for subject in _subjects(document)
                         if subject['name'] in step['subjects']['run'] and subject['name'] not in built]

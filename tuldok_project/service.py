@@ -566,7 +566,8 @@ class Service:
 
     def _plan(self, arguments, actor):
         with self._open() as project:
-            return plan.build_plan(project, arguments['targets'], every=arguments.get('every', False))
+            return plan.build_plan(project, arguments['targets'], every=arguments.get('every', False),
+                                   eligible=arguments.get('eligible', False))
 
     def _estimates(self, arguments, actor):
         with self._open() as project:
@@ -1163,6 +1164,7 @@ class Service:
     def _request_build(self, arguments, actor):
         with self._open() as project:
             return build_requests.request(project, arguments['targets'], every=arguments.get('every', False),
+                                          eligible=arguments.get('eligible', False),
                                           scratch=arguments.get('scratch', False), actor=actor)
 
     def _approve_build(self, arguments, actor):

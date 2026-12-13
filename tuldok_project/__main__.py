@@ -157,6 +157,7 @@ def _parser():
     planning = add('plan', [reading], 'list what has to be built, in order, to have these definitions; runs nothing')
     planning.add_argument('targets', nargs='*', metavar='TARGET', help='references, for example recipes/pilot-dense-k1')
     planning.add_argument('--all', action='store_true', help='plan every dataset, recipe, step and benchmark')
+    planning.add_argument('--eligible', action='store_true', help='plan all targets except blocked chains')
     add('environments', [reading], 'list the environments: which interpreter fulfils each here and its last check')
     connecting = add('connect', [reading], 'record an existing interpreter for an environment, then check it')
     connecting.add_argument('environment', help='for example lab-cpu or environments/lab-cpu')
@@ -172,6 +173,7 @@ def _parser():
     building = add('build', [opening], 'print the plan for these definitions, ask, then build them')
     building.add_argument('targets', nargs='*', metavar='TARGET', help='references, for example recipes/pilot-dense-k1')
     building.add_argument('--all', action='store_true', help='build every dataset, recipe, step and benchmark')
+    building.add_argument('--eligible', action='store_true', help='build all targets except blocked chains')
     building.add_argument('--scratch', action='store_true',
                           help='run from the code root as it is, uncommitted changes included; marks the products')
     building.add_argument('--yes', action='store_true', help='do not ask for confirmation')
@@ -809,7 +811,7 @@ def _plan_lines(plan):
 def _plan(project, arguments):
     from . import plan
 
-    made = plan.build_plan(project, arguments.targets, every=arguments.all)
+    made = plan.build_plan(project, arguments.targets, every=arguments.all, eligible=arguments.eligible)
     if arguments.json:
         _json(made)
     else:
@@ -1108,13 +1110,13 @@ def _build_event(kind, item):
 def _build(arguments, dsn):
     from . import builds, plan, store
 
-    if not arguments.targets and not arguments.all:
-        raise UsageError('Name at least one definition to build, or pass --all.')
+    if not arguments.targets and not arguments.all and not arguments.eligible:
+        raise UsageError('Name at least one definition to build, or pass --all or --eligible.')
     extra_env = _extra_env(arguments.env)
     project = store.open_project(arguments.folder, rebind=arguments.rebind, on_conflict=arguments.on_conflict,
                                  dsn=dsn)
     try:
-        made = plan.build_plan(project, arguments.targets, every=arguments.all)
+        made = plan.build_plan(project, arguments.targets, every=arguments.all, eligible=arguments.eligible)
     finally:
         project.close()
     for line in _plan_lines(made):
@@ -1600,8 +1602,8 @@ def _run_store(arguments, dsn):
         except AdoptionError as exc:
             print(str(exc), file=sys.stderr)
             return 1
-    if arguments.command == 'plan' and not arguments.targets and not arguments.all:
-        raise UsageError('Name at least one definition to plan, or pass --all.')
+    if arguments.command == 'plan' and not arguments.targets and not arguments.all and not arguments.eligible:
+        raise UsageError('Name at least one definition to plan, or pass --all or --eligible.')
     # The app that serves a folder, and a build, open the project for a moment at a time: wait for them.
     started = time.monotonic()
     with builds.opened(arguments.folder, dsn, rebind=arguments.rebind, on_conflict=arguments.on_conflict,

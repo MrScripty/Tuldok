@@ -1462,12 +1462,22 @@ command printed when `estimate` last ran it (see [Estimates](#estimates)).
 | Command | Does |
 | --- | --- |
 | `plan TARGET... [--all]` | Prints the plan for the named definitions. `--all` plans every dataset, recipe, step and benchmark, together with any `TARGET` given. |
+| `plan --eligible` | Plans the same project scope, excluding blocked targets and consumers of blocked inputs. The notes list exclusions. |
 
 `TARGET` is a reference such as `recipes/stepper-k2`. A plan that cannot be
 built is still a plan: the exit status is 0 whether or not it can be built.
 A target that is not a definition of the project exits with status 1 and the
-message `There is no definition datasets/nothing.`; no target and no `--all`
-is a usage error, status 2.
+message `There is no definition datasets/nothing.` Omitting both a target and a
+project scope is a usage error, status 2.
+
+Use **Train → Plan all** to review every target and the causes of any blocks.
+Use **Plan eligible targets** or `build --eligible` to proceed with only the
+eligible set. This still includes steps needing environment setup and may
+include costly GPU work. Check estimates and external inputs before approving.
+Eligibility describes the dependency graph and cannot guarantee runtime success.
+For the `plan` and `request_build` operations, pass `eligible: true` with an
+empty `targets` array and omit `every`. The request records the exact list at
+submission. A later change in eligibility cannot expand an approved request.
 
 ### Which definitions are in a plan
 
@@ -1510,8 +1520,9 @@ that is blocked only because of what it uses is not a cause. At most five
 causes are listed, nearest first (fewest inputs away, then by reference), with
 a count of the rest.
 
-A benchmark runs once per subject. A subject whose recipe is blocked is
-skipped, with the reason; a subject with no recipe is run. The benchmark is
+A benchmark runs once per subject that needs work. The plan lists only those
+subjects in `run`. A subject whose recipe is blocked is skipped with the reason.
+The benchmark is
 `build` when at least one subject would run. It is never blocked because one of
 its subjects is; when no subject would run, it is `blocked` with no cause of
 its own.
@@ -1658,11 +1669,10 @@ something is installed.
 | `ready` | its last check passed |
 | `failing` | its last check did not pass |
 
-The state comes from the stored result of the last check. Opening a project
-never runs a check, so `list`, `show`, `graph` and `plan` show what the last
-check found, however long ago it ran; `check-environment` runs it again. No
-other definition's state depends on an environment's. A change to an
-environment definition does not change the stored result until the next check.
+Opening a project compares a previous passing probe against today's declared
+requirements without executing the interpreter. A mismatch is failing until
+the requirements match again or a new check succeeds. Run `check-environment`
+after changing installed packages. Each build checks the environments it needs.
 
 ### The check
 
@@ -1929,7 +1939,11 @@ earlier ones:
    unset when `build` has none);
 4. the definition's `env`, with its placeholders filled;
 5. every `--env NAME=VALUE` given to `build`;
-6. `TULDOK_RUN_ID`, the run id. Every process the command starts inherits it,
+6. `TULDOK_SNAPSHOT_COMMIT`, the full Git revision of the read-only source archive.
+   The builder sets this after all overrides and removes it on scratch runs.
+   Commands can record this revision without a Git checkout. It identifies
+   the source tree only. Settings, inputs and local products have their own identities.
+7. `TULDOK_RUN_ID`, the run id. Every process the command starts inherits it,
    which is how Tuldok finds anything a run left behind.
 
 The working directory is the code root in the snapshot (or the code root
@@ -2024,7 +2038,18 @@ in the place of `not-built`:
 
 A current product is **out of date** when:
 
-- the definition's text differs from the text its run used;
+- its output directory has disappeared, or a declared output is missing,
+  inaccessible, replaced with a link or different in byte length. Directory
+  lengths sum the files below them. This check uses file metadata and cannot
+  detect same-size content changes. Inputs are checked again before use.
+  Directory-only products use the output tree size recorded at completion.
+  Assessed runs rebuild older directory-only products without a recorded size.
+- the definition's text differs from the text its run used. Benchmarks ignore
+  formatting, assessment changes, titles, descriptions, card links and edits
+  confined to other subjects.
+- the run's environment probe no longer meets the environment declaration,
+  or the tracked requirements file changed since its commit.
+- an assessed subject's managed measurements have been replaced or lack a run link;
 - its `settings_file` reads differently now from what the run used;
 - an input, or a benchmark subject's recipe, has a different current product
   than the one the run used, or none, or is itself out of date;
@@ -2097,6 +2122,7 @@ Options:
 | Option | Commands | Meaning |
 | --- | --- | --- |
 | `--all` | `build`, `estimate` | every dataset, recipe, step and benchmark, together with any `TARGET` given |
+| `--eligible` | `build` | all eligible targets, used alone without `TARGET` or `--all` |
 | `--scratch` | `build`, `estimate` | run from the code root as it is, uncommitted changes included |
 | `--yes` | `build` | do not ask for confirmation |
 | `--env NAME=VALUE` | `build`, `estimate` | add a variable to every command's environment; may be repeated |
@@ -3542,8 +3568,11 @@ current, with the declared outputs that have a file and the size of each. A
 product that was current before stays in the database, no longer current. No
 checksum is taken, and Tuldok never writes to an adopted file.
 
-A definition whose current product was adopted is `built` and never out of
-date: its text, settings, inputs and code are not compared. `plan` shows it as
+A definition with intact adopted files is normally `built`. Its text, settings,
+inputs and code are not compared. A missing adoption restores applicable
+rebuild blocks. Plans for assessed benchmarks and charts require a managed,
+committed build along each affected input chain. This also replaces scratch
+products when the chain can be rebuilt. Otherwise `plan` shows an intact adoption as
 `built` (noting `adopted, not built here`) and plans nothing it uses. A
 benchmark subject whose recipe has a current product runs even when the
 recipe's own label is `no` or `needs-work`. `runs` and `run` show the state

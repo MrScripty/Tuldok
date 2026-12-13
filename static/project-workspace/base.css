@@ -585,6 +585,9 @@ textarea { font: inherit; resize: vertical; }
 .strip-note .refusal { max-width: 900px; }
 .reason { padding: 8px 10px; border-left: 3px solid var(--line-strong); background: var(--surface-2); border-radius: 0 var(--radius) var(--radius) 0; font-size: 13.5px; }
 .plan-lead { font-size: 14px; color: var(--ink); }
+.plan-view summary { cursor: pointer; font-weight: 500; }
+.plan-view details[open] > summary { margin-bottom: 12px; }
+.plan-view .plan-notes, .plan-view details.failure { overflow-wrap: anywhere; }
 .conflict { display: grid; gap: 14px; max-width: 760px; }
 .conflict h2 { font-size: 17px; }
 .conflict-refs { margin: 0; padding-left: 18px; }

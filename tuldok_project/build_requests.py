@@ -80,7 +80,7 @@ def _head(project, scratch):
     code_root = builds._code_root(project)
     try:
         snapshot._repository(code_root)
-        return snapshot._head(code_root)
+        return snapshot.head(code_root)
     except snapshot.SnapshotError:
         return None
 
@@ -94,7 +94,7 @@ def covers(project, made, targets, *, every, scratch):
     steps, whatever its action, and of the tasks a freeze among them reads
     (whose line files the commit covers, as it covers code).
     """
-    status = builds.status(project)
+    status = builds.status(project, reproduction_targets=[step['reference'] for step in made['steps']])
     steps = []
     for step in made['steps']:
         if step['action'] != 'build':
@@ -215,7 +215,7 @@ def show(project, request_id):
 
 # -------------------------------------------------------------- requests
 
-def request(project, targets, *, every, scratch, actor):
+def request(project, targets, *, every, scratch, actor, eligible=False):
     """Ask for a build of targets; return the request (with covers).
 
     Refused (ProjectError): not-found for a target that is not a definition,
@@ -226,7 +226,11 @@ def request(project, targets, *, every, scratch, actor):
     """
     from . import plan as planning
 
-    made = planning.build_plan(project, list(targets), every=every)
+    made = planning.build_plan(project, list(targets), every=every, eligible=eligible)
+    if eligible:
+        # Approval and later rechecks cover this exact list, even when another
+        # target becomes runnable before the worker gets to the request.
+        targets = made['targets']
     if made['blocked_targets']:
         raise store.ProjectError('These targets cannot be built: ' + ', '.join(made['blocked_targets'])
                                  + '. See plan for why.', 'blocked', references=made['blocked_targets'])

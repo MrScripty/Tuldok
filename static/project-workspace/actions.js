@@ -250,13 +250,14 @@ window.LabActions = (() => {
   function totals(plan) {
     const n = plan.counts.build, out = [];
     if (!n) return ['Nothing would be built, so there are no totals.'];
-    out.push('To build: ' + plural(n, 'step', 'steps') + ', ' + (plan.gpu_steps ? plan.gpu_steps + ' of them on the GPU' : 'none on the GPU') + '.');
+    out.push(plural(n, 'step', 'steps') + ' to build, ' + plan.gpu_steps + ' on the GPU.');
     for (const [name, sum, unknown, est, estSteps, fmt] of [['Disk', plan.disk_gb, plan.disk_unknown, plan.estimated_disk_gb, plan.estimated_disk_steps, gb], ['Time', plan.wall_hours, plan.wall_unknown, plan.estimated_wall_hours, plan.estimated_wall_steps, hours]]) {
-      let t = name + ': ' + (unknown === n ? 'unknown, no step states it' : fmt(sum) + ' stated' + (unknown ? '; ' + unknown + ' of ' + n + ' state none, so it is more' : ''));
-      t += estSteps ? '; estimated ' + fmt(est) + ' for ' + plural(estSteps, 'step', 'steps') + ' that were measured.' : '; no estimate was measured.';
+      let t = unknown === n ? 'No step declares ' + name.toLowerCase() + ' requirements.'
+        : name + ' declared for ' + (n - unknown) + ' of ' + n + ' steps · ' + fmt(sum) + '.';
+      if (estSteps) t += ' Measured estimate of ' + fmt(est) + ' across ' + plural(estSteps, 'step', 'steps') + '.';
       out.push(t);
     }
-    out.push('The figures are as the definitions state them; nothing was run to make this plan.');
+    if (plan.disk_unknown || plan.wall_unknown) out.push('Totals omit unknown requirements.');
     return out;
   }
   /**
@@ -270,23 +271,50 @@ window.LabActions = (() => {
     if (aside._for === sel && !aside._again) return;
     const S = window.LabScreens, same = aside._for === sel && !!aside.firstChild, mine = S.parts.turn(aside), live = () => aside._turn === mine && aside._for === sel;
     aside._for = sel;
-    const every = sel === 'plan:*', targets = every ? [] : sel.slice(5).split(',').filter(Boolean);
+    const every = sel === 'plan:*', eligible = sel === 'plan:eligible';
+    const scope = { targets: every || eligible ? [] : sel.slice(5).split(',').filter(Boolean), every };
+    if (eligible) scope.eligible = true;
     if (!same) { aside.textContent = ''; aside.appendChild(h('p', 'note', 'Reading…')); }
-    P.read('plan', { targets, every }).then(plan => {
+    P.read('plan', scope).then(plan => {
       if (!live()) return;
       const ins = h('div', 'inspector plan-view');
       const hd = h('header'); hd.appendChild(h('span', 'kicker', 'plan · nothing runs until it is requested'));
-      const title = h('h2', null, every ? 'A build of everything buildable' : 'A build of ' + plan.targets.join(', ')); title.tabIndex = -1; hd.appendChild(title);
+      const selection = eligible ? plural(plan.targets.length, 'eligible target', 'eligible targets')
+        : every ? 'all project targets' : plan.targets.join(', ');
+      const title = h('h2', null, 'A build of ' + selection); title.tabIndex = -1; hd.appendChild(title);
       const c = plan.counts, meta = h('div', 'ins-meta');
-      meta.appendChild(window.LabScreens.stateEl(plan.buildable ? (c.build ? 'good' : 'neutral') : 'serious', plan.buildable ? (c.build ? 'can be built' : 'nothing to build') : 'cannot be built'));
+      const [tone, status] = !plan.buildable ? ['serious', 'cannot be built']
+        : !c.build ? ['neutral', 'nothing to build']
+        : c['set-up'] ? ['warn', 'environment setup required'] : ['good', 'can be built'];
+      meta.appendChild(window.LabScreens.stateEl(tone, status));
       hd.appendChild(meta); ins.appendChild(hd);
       if (back) { const a = h('div', 'actions'); const b = btn('btn sm ghost', '← Back', 'plan-back'); b.addEventListener('click', back); a.appendChild(b); ins.appendChild(a); }
       const parts = [plural(c.build, 'step', 'steps') + ' to build', c['set-up'] + ' to set up', c.blocked + ' blocked'];
       if (c.ready) parts.push(plural(c.ready, 'environment', 'environments') + ' ready');
       if (c.built) parts.push(c.built + ' built already');
-      ins.appendChild(h('p', 'plan-lead', parts.join(', ') + ': ' + (plan.buildable ? (every ? 'everything buildable' : plan.targets.join(', ')) + (c.build ? ' can be built.' : ' is built already.') : (plan.blocked_targets.join(', ') + (plan.blocked_targets.length === 1 ? ' cannot' : ' cannot') + ' be built.'))));
-      if (plan.blocked_targets.length) ins.appendChild(h('p', 'failure', 'Blocked ' + (plan.blocked_targets.length === 1 ? 'target' : 'targets') + ': ' + plan.blocked_targets.join(', ') + '. A build is refused while any target is blocked; the steps below say why.'));
-      const d = h('div'); d.appendChild(h('h3', null, 'Steps, in the order they would run'));
+      ins.appendChild(h('p', 'plan-lead', parts.join(', ') + '.'));
+      if (plan.blocked_targets.length) {
+        const why = h('details', 'failure');
+        why.appendChild(h('summary', null, plural(plan.blocked_targets.length, 'target is', 'targets are') + ' blocked. Review exclusions.'));
+        why.appendChild(h('p', null, plan.blocked_targets.join(', ')));
+        ins.appendChild(why);
+        if (every) {
+          const available = btn('btn sm', 'Plan eligible targets', 'plan-eligible');
+          available.addEventListener('click', () => go('train', 'plan:eligible'));
+          ins.appendChild(available);
+        }
+      }
+      if (plan.notes.length) {
+        const notes = h('details', 'plan-notes');
+        notes.appendChild(h('summary', null, eligible ? 'Review exclusions and dependencies' : 'Plan notes'));
+        for (const n of plan.notes) notes.appendChild(h('p', 'small', n));
+        notes.open = !eligible;
+        ins.appendChild(notes);
+      }
+      const tt = h('div'); tt.appendChild(h('h3', null, 'What it takes')); for (const line of totals(plan)) tt.appendChild(h('p', 'small', line)); ins.appendChild(tt);
+      const long = plan.steps.length > 12;
+      const d = h(long ? 'details' : 'div');
+      d.appendChild(h(long ? 'summary' : 'h3', null, long ? 'Review all ' + plan.steps.length + ' steps in order' : 'Steps, in the order they would run'));
       if (!plan.steps.length) d.appendChild(h('p', 'note', 'No step: nothing here is built by Tuldok.'));
       const ol = h('ol', 'steps');
       for (const st of plan.steps) {
@@ -299,8 +327,6 @@ window.LabActions = (() => {
         li.appendChild(t); ol.appendChild(li);
       }
       d.appendChild(ol); ins.appendChild(d);
-      const tt = h('div'); tt.appendChild(h('h3', null, 'What it takes')); for (const line of totals(plan)) tt.appendChild(h('p', 'small', line)); ins.appendChild(tt);
-      if (plan.notes.length) { const nd = h('div'); nd.appendChild(h('h3', null, 'Notes')); for (const n of plan.notes) nd.appendChild(h('p', 'small', n)); ins.appendChild(nd); }
       if (may('request')) {
         const key = 'request:' + sel, s = slot(key);
         const f = h('div', 'form');
@@ -310,7 +336,7 @@ window.LabActions = (() => {
         f.appendChild(lab); ins.appendChild(f);
         const label = isAgent() ? 'Ask the owner for this build' : 'Request build';
         ins.appendChild(group(key, [{ id: 'request', label, cls: 'btn primary', who: 'request', op: 'request_build', busy: isAgent() ? 'Asking…' : 'Requesting…',
-          args: st => ({ targets, every, scratch: !!st.text.scratch }), done: r => go('train', 'request:' + r.id) }]));
+          args: st => ({ ...scope, scratch: !!st.text.scratch }), done: r => go('train', 'request:' + r.id) }]));
         ins.appendChild(h('p', 'note', isAgent() ? 'The owner approves or declines what you ask for; nothing runs before.' : 'Your request is queued at once and runs when the build worker takes it.'));
       }
       S.parts.putDrawer(aside, ins);
