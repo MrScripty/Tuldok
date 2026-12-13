@@ -1,6 +1,6 @@
 # Research release candidate
 
-**Active** · Acceptance pending · Current phase I · Next slice I, verify content and freshness.
+**Active** · Acceptance partial · Current phase W · Next slice W, chart creation and reopening.
 No current blocker. [Ledger](execution-ledger.md) · [Issues](issues.md) ·
 [Beta report](../reproducible-research/reports/acceptance.md) · [Decisions](../../decisions/)
 
@@ -20,7 +20,7 @@ gate exposes a new dependency, compatibility issue or need for more authority.
 
 ## Acceptance gates and allowed changes
 
-All gates pending. Run automated tests and inspect results on Linux with Git,
+Gate I satisfied in the [ledger](execution-ledger.md). Others pending. Run automated tests and inspect results on Linux with Git,
 Python 3.12 and private PostgreSQL 16. GUI gates use local Chromium and the
 desktop picker. R additionally uses the installed CPU lab environment and Cargo.
 Each milestone also owns this plan directory, corresponding contract and README
@@ -29,7 +29,7 @@ reports as the gates run.
 
 |Gate and state|Change and boundary|Observable evidence|
 |---|---|---|
-|I Active|tuldok_project/{builds,adoption,integrity,steps,snapshot,assessment}.py and tests/test_tuldok_project_{builds,adoption,assessment,steps,integrity,snapshot}.py|Real builds and mutations. Equal-length corruption or unknown Git comparison cannot match or publish. Only dependent jobs run. Titles schedule none.|
+|I Accepted|tuldok_project/{builds,adoption,integrity,steps,snapshot,assessment}.py and tests/test_tuldok_project_{builds,adoption,assessment,steps,integrity,snapshot}.py|Real builds and mutations. Equal-length corruption or unknown Git comparison cannot match or publish. Only dependent jobs run. Titles schedule none.|
 |W Planned|static/project-workspace/, tuldok_project/{workspace,service,operations,desktop,desktop_git,plan,builds,environments,build_requests}.py, tests/*project*|Browser and picker workflow. Create, import, annotate, curate, connect custom source and runtime, test, train, branch, recover, chart, compare and reopen. Show prerequisites, progress, estimates and reasons.|
 |A Planned|static/project-workspace/, tuldok_project/{assessment,comparing,benchmark_evidence,charts,service,operations}.py and tests/*project*|Browser trace from plotted result to criteria, cases, predictions, reference, outliers, first failure, source and settings. Missing evidence explains recovery.|
 |R Planned|Lab only, surrogate/{experiments,tests}/, projects/surrogate-lab/{benchmarks,models,recipes,results,steps,notes,charts}/, docs/, README.md|Managed CPU replay of shear-resolution-v2 and new bounded acceleration experiment with preregistered question, baseline, criteria and reported findings.|

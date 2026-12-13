@@ -31,3 +31,9 @@ freshness diagnostic. Renaming labels scheduled three steps.
   without a disk throughput or cross-process performance claim.
 * Next verify external inputs that an import embeds as lines or copies from a
   different filesystem. Their source bytes can change independently of products.
+* `01daa33b` binds local products. The subsequent external line import test
+  failed on that revision with a same-length edit. After checking the approved
+  source selection, all 34 steps, assessment and integrity tests passed. Changes
+  to excluded files scheduled no work. Gate I satisfied for the named regressions.
+  Static checks of the affected files also found an existing unused import in
+  the steps tests and an unnecessary f-string in adoption tests.

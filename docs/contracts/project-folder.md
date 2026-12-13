@@ -289,6 +289,13 @@ wrong form.
 | `rights` | yes | 1 to 1,000 characters: what may be done with the files |
 | `lines` | no | `true` makes each line of each text file a record of its own (a line that is empty or blank is skipped). A line of a `.jsonl` file that is an object with a string `text` gives that string; any other line gives itself |
 
+For an absolute source, Tuldok verifies a local SHA-256 digest of the selected
+paths and bytes before and after importing and before reuse. This includes
+text read as lines and files copied across devices. Changes outside the pattern
+do not invalidate the import. Keep this directory accessible and stable.
+For sharing, prefer committed relative inputs or provide acquisition instructions
+and content identities so another researcher can obtain the same files.
+
 Its product holds the files under `files/`, each at its path under the
 source, hard-linked (copied when a link cannot be made, such as across file
 systems), and `records.jsonl` with one line per file, or per line with

@@ -551,6 +551,25 @@ class Built(unittest.TestCase):
         self.assertEqual(len(self.build('datasets/raw')['steps']), 1)
         self.assertEqual(self.build('datasets/raw')['steps'], [])
 
+    def test_external_line_import_tracks_only_selected_source_files(self):
+        source = self.root.parent / 'external'
+        source.mkdir()
+        path = source / 'original.txt'
+        path.write_text('before')
+        settings = {'source': str(source), 'pattern': '**/*.txt', 'lines': True}
+        (self.folder / 'datasets/raw.json').write_text(json.dumps(_import_definition(settings)))
+        self.commit('Use external records.')
+        self.build('datasets/raw')
+        (source / 'ignored.csv').write_text('ignore')
+        self.assertEqual(self.status()['datasets/raw']['state'], 'built')
+        path.write_text('AFTER!')
+        self.assertEqual(self.status()['datasets/raw']['state'], 'out-of-date')
+        self.assertIn('external source', self.status()['datasets/raw']['causes'][0])
+        self.assertEqual(len(self.build('datasets/raw')['steps']), 1)
+        self.assertEqual(self.build('datasets/raw')['steps'], [])
+        path.unlink()
+        self.assertEqual(self.status()['datasets/raw']['state'], 'out-of-date')
+
     def test_the_source_changing_puts_an_import_out_of_date(self):
         self.build('datasets/raw')
         (self.root / 'code' / 'data' / 'item-0.txt').write_text('changed\n', encoding='utf-8')
