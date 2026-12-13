@@ -59,6 +59,43 @@ For later starts, run the helper's `start` action, load `env` again, and start `
 
 Existing catalogs need the explicit [schema upgrade](docs/contracts/workspace-storage.md) before use. Keep each data folder's `.tuldok.json` with its files. Native Windows is unsupported; macOS is not qualified.
 
+## Research from a Git project
+
+With the database environment loaded and Python's Tk support installed, run
+`.venv/bin/python -m tuldok_project.desktop`. Choose **New project** to create
+a Git repository in an empty directory, or **Open project** to select a
+trusted checkout's `tuldok.json`. **Open workspace** starts your browser.
+Use **Get sign-in code** and paste it into **Session**. Leave the picker
+running during your work. Closing the project cancels active builds.
+
+Use **Save** in the browser. Review **Commit saved changes** in the picker to
+record definitions, human annotations, Markdown notes and summaries. The picker
+uses your Git identity. Manage code outside the project folder, staged changes,
+large changes and conflicts with your usual Git client. Export from a clean
+checkout after reviewing all tracked files, including those outside the project
+folder. **Export snapshot** writes the current committed tree as a standalone
+one-commit Git bundle. It works on shallow clones and omits previous revisions.
+**Export Git history** requires a full clone. Use it to preserve shared ancestry
+for contributions. It can include private or deleted files. The recipient runs
+`git clone /path/to/study.bundle study` and opens the cloned project in Tuldok.
+Nothing is uploaded.
+
+For the command line, use `.venv/bin/python -m tuldok_project check FOLDER`
+and start `.venv/bin/python app.py --project-folder FOLDER`. The folder contains
+`tuldok.json`. Inspect the map, models and published summaries before connecting
+interpreters and approving commands. Keep `TULDOK_PROJECT_HOME` outside the clone.
+Under **Benchmarks**, projects can compare measurements with committed results
+and report which cases met the scientific objectives.
+[Define replay tolerances and publish a summary](docs/contracts/project-folder.md#tolerances-and-objectives).
+
+Use **Overview → New definition** to create a runtime, dataset, annotation task,
+model, recipe, step, benchmark, chart or sweep. For programs, enter one command
+argument per line, then list the sources the command depends on.
+**Advanced properties** accepts the type-specific JSON fields for other
+frameworks or input layouts. **Keep** validates each definition. **Save**
+writes the edits to the folder. [Try the CPU text study](examples/text-intents/README.md)
+for a full example including branching and independent replay.
+
 ## Start with your data
 
 1. Open **Data** to import records, annotate them and save human review.

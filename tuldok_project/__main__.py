@@ -1456,21 +1456,11 @@ def _home(arguments):
 
 
 def _new(arguments):
-    import uuid
-
     folder = os.path.abspath(arguments.folder)
-    document = {'format': documents.PROJECT_FORMAT, 'id': uuid.uuid4().hex, 'name': arguments.name,
-                'code_root': arguments.code_root}
-    problems = documents.schema_problems('project', document)
-    if problems:
-        raise UsageError(f'The project cannot be made; its {folder_reader.PROJECT_FILE} would break the format: '
-                         + '; '.join(f'{pointer}: {message}' for pointer, message in problems))
-    if os.path.lexists(folder) and not (os.path.isdir(folder) and not os.path.islink(folder) and not os.listdir(folder)):
-        raise UsageError(f'{folder} exists and is not an empty directory.')
     try:
-        os.makedirs(folder, exist_ok=True)
-        with open(os.path.join(folder, folder_reader.PROJECT_FILE), 'x', encoding='utf-8') as handle:
-            handle.write(json.dumps(document, indent=2, ensure_ascii=False) + '\n')
+        document = folder_reader.create(folder, arguments.name, arguments.code_root)
+    except ValueError as exc:
+        raise UsageError(str(exc)) from None
     except OSError as exc:
         print(f'{folder} cannot be made: {exc.strerror}.', file=sys.stderr)
         return 1
