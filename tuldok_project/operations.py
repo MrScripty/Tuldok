@@ -166,6 +166,9 @@ OPERATIONS = (
               False, _arguments(), ('nodes', 'edges')),
     Operation('results_overview', 'List, per benchmark, how many subjects have results and whether they differ '
               'from the results file.', 'inspect', False, _arguments(), ('benchmarks',)),
+    Operation('assess', 'Compare managed measurements to committed findings and evaluate per-case objectives.',
+              'inspect', False, _arguments(['benchmark'], benchmark=_NAME),
+              ('benchmark', 'commit', 'reproduction', 'reason', 'metrics', 'objectives')),
     Operation('results', "Read one page of a benchmark's summary rows, optionally for one subject, metric or group.",
               'inspect', False,
               _arguments(['benchmark'], benchmark=_NAME, subject=_TEXT, metric=_TEXT, group=_TEXT, offset=_OFFSET,
@@ -340,6 +343,7 @@ OPERATIONS = (
               ('statistic', 'resamples', 'level', 'seed', 'models', 'differs', 'same', 'more', 'benchmarks')),
     Operation('benchmark_evidence', 'Read retained benchmark cases, provenance and prediction/reference slices.',
               'inspect', False, _arguments(['benchmark', 'result_sha256'], benchmark=_NAME, subject=_NAME, case=_NAME,
+                                           local=_FLAG, local_sha256={'type': 'string', 'pattern': '^[a-f0-9]{64}$'},
                                            result_sha256={'type': 'string', 'pattern': '^[a-f0-9]{64}$'},
                                            component={'type': 'string', 'pattern': '^[a-z][a-z0-9_]{0,63}$'}, plane=_OFFSET),
               ('evidence',)),
@@ -419,8 +423,8 @@ OPERATIONS = (
     Operation('revert_definition', 'Put back the file in the folder in place of a definition\'s unsaved edit or '
               'removal, or drop a definition the folder has no file for.', 'edit', True,
               _arguments(['reference'], reference=_REFERENCE), ('reference', 'dropped')),
-    Operation('save', 'Write the unsaved edits and changed results files to the project folder.', 'edit', True,
-              _arguments(), SAVE),
+    Operation('save', 'Save edits and ordinary results, optionally publishing one assessed benchmark summary.',
+              'edit', True, _arguments(publish_results=_NAME), SAVE),
     Operation('resolve_conflict', 'Open a project whose files changed on disk where it has unsaved edits, keeping '
               'or discarding those edits.', 'edit', True,
               _arguments(['choice'], choice={'type': 'string', 'enum': ['keep', 'discard']}), SUMMARY),

@@ -1,0 +1,148 @@
+"""Compare current managed measurements with Git findings and per-case research objectives."""
+from collections import defaultdict
+import math
+
+from . import builds, folder, results, snapshot
+
+EXAMPLES = 10  # Keep the response bounded even for thousands of failed cases.
+
+
+def _published(root, name, document):
+    """Read only the committed CSV. Saving a local rerun cannot move this baseline."""
+    try:
+        revision = snapshot.head(root)
+        found = snapshot.file_at(root, revision, f'results/{name}.csv', folder.RESULTS_LIMIT)
+    except snapshot.SnapshotError as exc:
+        return None, None, f'Cannot read the committed summary ({exc.code}).'
+    if not found:
+        return revision, None, 'No summary is committed for this benchmark.'
+    try:
+        raw = found[1]
+        if any(level == 'error' for level, _, _ in results.check_results(raw, document)):
+            return revision, None, 'The committed summary does not fit this benchmark.'
+        rows = results.read_results(raw.decode('utf-8'))
+    except (ValueError, OverflowError):
+        return revision, None, 'The committed summary is invalid.'
+    if any(not math.isfinite(value) for row in rows for stat in results.STATISTICS
+           if (value := getattr(row, stat)) is not None):
+        return revision, None, 'The committed summary contains a non-finite statistic.'
+    return revision, rows, None
+
+
+def _compare(metric, limits, subjects, count, statistics, published, observed):
+    """Exact group coverage and counts, then every selected statistic relative to the published value."""
+    expected = {(r.subject, r.group): r for r in published if r.metric == metric}
+    actual = {(r.subject, r.group): r for r in observed if r.metric == metric}
+    mismatches = comparisons = 0
+    examples = []
+
+    def miss(field, before, after):
+        nonlocal mismatches
+        mismatches += 1
+        if len(examples) < EXAMPLES:
+            examples.append(dict(subject=subject, group=group, field=field, published=before, local=after))
+
+    for subject, group in sorted(expected.keys() | actual.keys() | {(s, '') for s in subjects}):
+        old, new = expected.get((subject, group)), actual.get((subject, group))
+        if old is None or new is None:
+            miss('row present', old is not None, new is not None)
+            continue
+        if not group and (old.count + old.unavailable != count or not old.count):
+            miss('measured cases required', count, old.count)
+        for field in ('count', 'unavailable'):
+            if getattr(old, field) != getattr(new, field):
+                miss(field, getattr(old, field), getattr(new, field))
+        if not old.count or not new.count:
+            continue
+        for field in statistics:
+            before, after = getattr(old, field), getattr(new, field)
+            comparisons += 1
+            if abs(after - before) > max(limits['absolute'], limits['relative'] * abs(before)):
+                miss(field, before, after)
+    return dict(metric=metric, **limits, comparisons=comparisons, mismatches=mismatches, examples=examples)
+
+
+def _objective(rule, cases, values):
+    """One value per case. Pair on the same case and group identity, never by row position."""
+    measured = values[rule['subject'], rule['metric']]
+    baseline = values[rule['baseline'], rule['metric']] if 'baseline' in rule else None
+    upper = 'at_most' in rule
+    bound = rule['at_most' if upper else 'at_least']
+    complete = len(measured) == cases and (baseline is None or measured.keys() == baseline.keys())
+    passed = 0
+    examples = []
+    for case, (group, value) in measured.items():
+        other_group, other = baseline.get(case, (None, None)) if baseline is not None else (group, 1)
+        target = bound * other if other is not None else None
+        if value is None or group != other_group or target is None or not math.isfinite(target):
+            complete = False
+            target = None
+        elif (value <= target if upper else value >= target):
+            passed += 1
+            continue
+        if len(examples) < EXAMPLES:
+            examples.append(dict(case=case, value=value, target=target))
+    status = 'incomplete' if not complete else 'met' if passed == cases else 'missed'
+    return dict(rule=rule, status=status, passed=passed, cases=cases, examples=examples)
+
+
+def _observations(project, name, rules):
+    metrics = sorted({r['metric'] for r in rules})
+    values = defaultdict(dict)
+    if metrics:
+        for subject, metric, case, group, value in project._execute(
+                '''SELECT subject, metric, case_id, grp, value FROM {schema}.result_values
+                   WHERE benchmark = %s AND metric = ANY(%s) ORDER BY subject, metric, case_id, grp''',
+                (name, metrics)):
+            measured = values[subject, metric]
+            # A repeated case with two groups has no unique paired measurement.
+            measured[case] = (group, value if case not in measured else None)
+    return values
+
+
+def assess(project, name):
+    """Read under the project lock. Missing evidence is distinct from a scientific miss."""
+    document = project._require_benchmark(name)
+    policy = document.get('assessment', {})
+    tolerances = policy.get('tolerances', {})
+    rules = policy.get('objectives', [])
+    report = dict(benchmark=name, commit=None, reproduction='undeclared', reason=None, metrics=[], objectives=[])
+    if not policy:
+        return report
+    subjects, _, _, statistics = results._benchmark_names(document)
+    count = document.get('cases', {}).get('count')
+    reference = 'benchmarks/' + name
+    entry = builds.status(project, reproduction_targets=[reference]).get(reference, {})
+    ready = entry.get('state') == 'built' and set(entry.get('subjects', {})) == subjects
+    if not ready:
+        reason = next(iter(entry.get('causes', [])), 'Build every subject from a committed source snapshot.')
+        report.update(reproduction='pending' if tolerances else 'undeclared', reason=reason)
+        report['objectives'] = [dict(rule=r, status='pending', passed=None, cases=count, examples=[]) for r in rules]
+        return report
+    values = _observations(project, name, rules)
+    report['objectives'] = [_objective(r, count, values) for r in rules]
+    if not tolerances:
+        return report
+    # Even the first publication needs an unambiguous observation for each case.
+    required = {metric: limits.get('observations', count) for metric, limits in tolerances.items()}
+    coverage = {(subject, metric): size for subject, metric, size in project._execute(
+        '''SELECT subject, metric, count(*) FROM {schema}.result_values
+           WHERE benchmark = %s AND metric = ANY(%s) GROUP BY subject, metric
+           HAVING count(*) = count(DISTINCT case_id) AND count(value) > 0''',
+        (name, sorted(tolerances)))}
+    missing = sorted((s, m) for s in subjects for m in tolerances if coverage.get((s, m)) != required[m])
+    if missing:
+        subject, metric = missing[0]
+        report.update(reproduction='pending', reason=f'{subject} needs {required[metric]} distinct cases for {metric} '
+                      'with at least one measured value. Check the benchmark output.')
+        return report
+    root = project._state()['folder']
+    report['commit'], published, report['reason'] = _published(root, name, document)
+    if published is None:
+        report['reproduction'] = 'unavailable'
+        return report
+    observed = [item.row for item in project.result_summaries(name) if item.origin == 'values']
+    report['metrics'] = [_compare(metric, limits, subjects, required[metric], statistics, published, observed)
+                         for metric, limits in sorted(tolerances.items())]
+    report['reproduction'] = 'different' if any(m['mismatches'] for m in report['metrics']) else 'matched'
+    return report

@@ -960,7 +960,7 @@ class Project:
             return
         result_rows.import_file(self._connection, self.schema, benchmark, raw.decode('utf-8'), document)
 
-    def save(self):
+    def save(self, *, publish_results=None):
         """Write unsaved definitions and changed results files, and delete the files of removed ones.
 
         Definitions follow section 4.4 of spec-m1-m2.md; results/<benchmark>.csv
@@ -980,6 +980,17 @@ class Project:
         annotations_deleted name those files.
         """
         root = self._state()['folder']
+        protected = dict(self._execute(
+            "SELECT name, document FROM {schema}.definitions WHERE directory = 'benchmarks' "
+            "AND NOT removed AND document ? 'assessment'"))
+        if publish_results is not None:
+            from .assessment import assess
+            if publish_results not in protected:
+                raise ProjectError('Choose a benchmark with an assessment to publish.', 'invalid')
+            report = assess(self, publish_results)
+            if (report['reproduction'] == 'pending' or
+                    any(row['status'] in ('pending', 'incomplete') for row in report['objectives'])):
+                raise ProjectError('Build all subjects with complete measurements before publishing.', 'stale')
         rows = self._execute(f'SELECT {_REFERENCE_SQL}, text, file_sha256, removed FROM {{schema}}.definitions '
                              'WHERE unsaved OR removed ORDER BY 1').fetchall()
         changed = []
@@ -992,6 +1003,16 @@ class Project:
         for name, (text, recorded) in result_rows.file_texts(self._connection, self.schema).items():
             current = _path_sha(root, folder_reader.RESULTS, f'{name}.csv', folder_reader.RESULTS_LIMIT)
             target = None if text is None else result_rows.sha256_text(text)
+            if name in protected and name != publish_results and current == recorded:
+                # Saving a note or a criterion must never replace a published finding.
+                if current is not None and any(ref == f'benchmarks/{name}' for ref, *_ in rows):
+                    raw = _read_path(root, folder_reader.RESULTS, f'{name}.csv', folder_reader.RESULTS_LIMIT)
+                    if any(s == 'error' for s, _, _ in results.check_results(raw, protected[name])):
+                        raise ProjectError(f'The existing results for {name} no longer fit. Publish matching '
+                                           'results or keep the original benchmark and branch it.', 'invalid')
+                continue
+            if name == publish_results and (text is None or len(text.encode()) > folder_reader.RESULTS_LIMIT):
+                raise ProjectError('A published summary must fit the project results file limit.', 'invalid')
             if current == target:
                 if recorded != target:
                     results_plan.append((name, text, False))

@@ -489,6 +489,46 @@ def _first_repeats(items, key):
 
 
 def _check_benchmark(document, path, add):
+    evidence = document.get('evidence')
+    local = evidence.get('local') if isinstance(evidence, dict) else None
+    run = document.get('run')
+    if isinstance(local, dict):
+        for key in ('input', 'output'):
+            if key not in local or not isinstance(local[key], str):
+                continue
+            items = run.get(key + 's') if isinstance(run, dict) else None
+            item = items.get(local[key]) if isinstance(items, dict) else None
+            if not isinstance(item, dict) or (key == 'input' and not item.get('output')):
+                add('error', path, '/evidence/local/' + key, f'Choose a declared {key} with a named file.')
+    assessment = document.get('assessment')
+    if isinstance(assessment, dict):
+        subjects, metrics, _, statistics = results._benchmark_names(document)
+        cases = document.get('cases')
+        count = cases.get('count') if isinstance(cases, dict) else None
+        tolerances = assessment.get('tolerances')
+        needs_cases = assessment.get('objectives') or (isinstance(tolerances, dict) and any(
+            isinstance(limit, dict) and 'observations' not in limit for limit in tolerances.values()))
+        if needs_cases and (not isinstance(count, (int, float)) or count < 1):
+            add('error', path, '/cases/count', 'Declare a positive case count for objectives or default coverage.')
+        if not subjects:
+            add('error', path, '/subjects', 'An assessment needs at least one subject.')
+        if isinstance(tolerances, dict):
+            if not statistics:
+                add('error', path, '/summary/statistics', 'Choose a summary statistic to compare.')
+            for metric in sorted(tolerances.keys() - metrics):
+                add('error', path, documents.pointer('assessment', 'tolerances', metric),
+                    f'There is no metric {metric!r} in this benchmark.')
+        objectives = assessment.get('objectives')
+        for i, rule in enumerate(objectives if isinstance(objectives, list) else ()):
+            if not isinstance(rule, dict):
+                continue
+            for field, allowed in [('subject', subjects), ('baseline', subjects), ('metric', metrics)]:
+                if isinstance(rule.get(field), str) and rule[field] not in allowed:
+                    add('error', path, documents.pointer('assessment', 'objectives', i, field),
+                        f'There is no {field} {rule[field]!r} in this benchmark.')
+            if 'baseline' in rule and rule['baseline'] == rule.get('subject'):
+                add('error', path, documents.pointer('assessment', 'objectives', i, 'baseline'),
+                    'Compare with a different subject.')
     metrics = document.get('metrics')
     if isinstance(metrics, list):
         for index, value in _first_repeats(metrics, 'id'):

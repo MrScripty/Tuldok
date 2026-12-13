@@ -134,7 +134,13 @@ def _parser():
                            help='store it as an unsaved edit when it has no error (not saved to the folder)')
     reverting = add('revert', [reading], "put a definition's file back in place of its unsaved edit or removal")
     reverting.add_argument('reference', help='for example recipes/pilot-dense-k1')
-    add('save', [reading], 'write the unsaved edits to the folder')
+    saving = add('save', [reading], 'write the unsaved edits to the folder')
+    saving.add_argument('--publish-results', metavar='BENCHMARK',
+                        help='also write this assessed benchmark summary for review and commit')
+    assessing = add('assess', [reading], 'compare a managed benchmark with Git and check its objectives')
+    assessing.add_argument('benchmark', help='the benchmark name or benchmarks/name')
+    assessing.add_argument('--require-objectives', action='store_true',
+                           help='also exit nonzero if objectives are absent, incomplete or missed')
     showing = add('results', [reading], "show the benchmarks' results, or one benchmark's summary rows")
     showing.add_argument('benchmark', nargs='?', help='a benchmark, for example rollout or benchmarks/rollout')
     showing.add_argument('--subject', help='only this subject')
@@ -405,7 +411,8 @@ def _revert(project, arguments):
 
 
 def _save(project, arguments):
-    saved = project.save()
+    name = _bare(arguments.publish_results, 'benchmarks') if arguments.publish_results is not None else None
+    saved = project.save(publish_results=name)
     if arguments.json:
         _json(saved)
         return 0
@@ -432,6 +439,31 @@ def _bare(text, directory):
     if not documents.is_name(name):
         raise UsageError(f'{text!r} is not a name or a reference such as {directory}/<name>.')
     return name
+
+
+def _assess(project, arguments):
+    from .assessment import assess
+    report = assess(project, arguments.benchmark)
+    if arguments.json:
+        _json(report)
+    else:
+        print(f"{report['benchmark']}  reproduction {report['reproduction']}  {report['commit'] or ''}".rstrip())
+        if report['reason']:
+            print(report['reason'])
+        for row in report['metrics']:
+            print(f"{row['metric']}  {row['comparisons']} statistics, {row['mismatches']} differences")
+            for sample in row['examples']:
+                print(f"  {sample['subject']} {sample['group']} {sample['field']}  "
+                      f"published {sample['published']}  local {sample['local']}")
+        for row in report['objectives']:
+            passed = '-' if row['passed'] is None else row['passed']
+            print(f"{row['status']}  {passed}/{row['cases']}  {row['rule']['title']}")
+            for sample in row['examples']:
+                print(f"  {sample['case']}  measured {sample['value']}  limit {sample['target']}")
+    met = report['objectives'] and all(r['status'] == 'met' for r in report['objectives'])
+    if report['reproduction'] == 'undeclared':
+        return 0 if met else 1
+    return 0 if report['reproduction'] == 'matched' and (not arguments.require_objectives or met) else 1
 
 
 def _results(project, arguments):
@@ -1507,7 +1539,7 @@ def _adopt(project, arguments):
 
 _STORE_COMMANDS = {'open': _open, 'list': _list, 'show': _show, 'graph': _graph, 'status': _status, 'map': _map,
                    'set': _set, 'remove': _remove, 'branch': _branch, 'revert': _revert, 'save': _save, 'results': _results, 'values': _values,
-                   'import-values': _import_values, 'chart': _chart, 'report': _report, 'plan': _plan,
+                   'import-values': _import_values, 'chart': _chart, 'report': _report, 'plan': _plan, 'assess': _assess,
                    'environments': _environments, 'connect': _connect, 'check-environment': _check_environment,
                    'set-up': _set_up, 'disconnect': _disconnect, 'runs': _runs, 'products': _products,
                    'requests': _requests, 'adopt': _adopt}
@@ -1582,7 +1614,7 @@ def _run_store(arguments, dsn):
         if twice:
             raise UsageError('These files are for the same benchmark and subject; import one of them: '
                              + ', '.join(twice) + '.')
-    if arguments.command in ('results', 'values') and arguments.benchmark is not None:
+    if arguments.command in ('results', 'values', 'assess') and arguments.benchmark is not None:
         arguments.benchmark = _bare(arguments.benchmark, 'benchmarks')
     if arguments.command == 'chart':
         arguments.chart = _bare(arguments.chart, 'charts')

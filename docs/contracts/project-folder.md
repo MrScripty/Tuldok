@@ -646,6 +646,7 @@ Its command runs once per subject.
 | `subjects` | yes | 0 to 1,000 objects, see below |
 | `cases` | no | `{"dataset"?: reference to datasets/, "split"?: non-empty string, "count"?: integer ≥ 0}` |
 | `summary` | no | `{"group_by"?: up to 8 distinct ids, "statistics"?: distinct names from mean, median, p10, p90, min, max}` |
+| `assessment` | no | [Tolerances and objectives](#tolerances-and-objectives). Requires at least one subject and a positive `cases.count`. |
 | `generation` | no | the data generation its cases come from, 1 to 64 characters of `a-z`, `0-9`, `.`, `_` and `-`, not `mixed`; without it, its cases' data's (see [Data generations](#data-generations)) |
 | `generations` | no | only `"mixed"`: its subjects may come from different data generations |
 
@@ -1192,7 +1193,9 @@ Opening notices a results file that is new, changed or gone, the same way it
 notices a changed definition file, and replaces that benchmark's `file` rows
 with the file's lines, except for subjects that have values here.
 
-`save` writes `results/<benchmark>.csv` from the summary rows of each benchmark
+`save` preserves [assessed summaries](#tolerances-and-objectives) unless
+explicitly selected for publication. For other benchmarks it writes
+`results/<benchmark>.csv` from the summary rows of each benchmark
 whose rows differ from the file, and removes the file of a benchmark that has no
 rows left. Like definitions, it writes nothing when a results file changed on
 disk since it was imported. `status` lists `results unsaved` (benchmarks whose
@@ -2007,8 +2010,80 @@ A benchmark's output with role `results` must be a values file (see
 run. After the command succeeds, the file is checked and imported, replacing
 that subject's values and summary rows in the database. A file that fails the
 check makes the run `failed`; its problem names the first five problems, and
-nothing is imported. `save` writes the new summaries to `results/` like any
-others.
+nothing is imported. Ordinary saves update these summaries unless the benchmark
+declares an assessment.
+
+### Published cases and local fields
+
+Use the benchmark's `evidence` declaration to keep a bounded case summary and
+its SHA-256 in the project. Put generated field archives in local storage.
+For a retained case, the reader checks the original field digest in the
+project first and can find a missing archive at the same relative path under
+`<project home>/<project id>/retained/`. A changed file is an error. Without
+an archive, the published case and its measurements remain readable.
+
+To show rebuilt fields alongside published cases, set `evidence.local` to
+`{"output":"evidence"}` for a named JSON output per subject or
+`{"input":"result"}` for a named input referring to a shared report.
+The report uses the declared result format, suite ID equal to the benchmark
+name, subject and case IDs, metric values and hash-bound NPZ references.
+The local selector resolves current managed products. Scratch and adopted
+results cannot supply these fields. The UI labels the source and shows the
+run and result identities. The `benchmark_evidence` operation accepts
+`local: true` and requires the local report's returned digest as
+`local_sha256` when requesting a component. The published `result_sha256`
+remains bound to the definition. Changing the evidence selector does not
+rerun the experiment.
+
+### Tolerances and objectives
+
+Put either or both parts of this example in the benchmark's `assessment` object.
+Choose tolerances before replay and document why they are scientifically meaningful.
+
+```json
+{
+  "tolerances": {"error": {"absolute": 1e-9, "relative": 0.000001}},
+  "objectives": [
+    {"title": "Reduce error by 10% on every case", "subject": "fit", "metric": "error",
+     "baseline": "control", "at_most": 0.9}
+  ]
+}
+```
+
+Open **Benchmarks** or run `python -m tuldok_project assess FOLDER NAME --json`.
+Each tolerance applies to every subject, group and selected statistic for its metric.
+The committed `HEAD` CSV is the reference. Group keys, counts and unavailable
+counts must match exactly. For each statistic the absolute difference must be
+at most `max(absolute, relative * abs(published))`. Both limits are nonnegative
+and relative is at most one. Use two zeros for exact matching. Each subject must
+have the declared number of distinct cases for that metric with at least one
+measurement. Coverage defaults to `cases.count`. For repeated trials or a subset,
+put a positive integer `observations` alongside the two limits for that metric.
+Give each trial its own case ID. Projects can omit the overall case count only
+when every tolerance declares coverage and there are no objectives.
+This compares summaries. Identity of individual cases in the CSV
+is only available when the project also groups by case ID.
+
+An objective requires a title, subject, metric and exactly one inclusive
+`at_most` or `at_least` bound. With `baseline`, multiply the bound by that
+other subject's value on the same case and group. Missing, ambiguous or unavailable
+pairs make the objective incomplete. All cases must pass to meet it. The report
+includes up to ten examples per metric or objective.
+
+Only current managed builds with measured rows linked to their producing runs
+can attest reproduction. Rebuild after a manual import, an older installation
+without those links, or use of scratch or adopted inputs. File-only findings
+remain readable. A pending report requires more work. An unavailable comparison
+needs a readable, compatible summary at HEAD. A comparison is undeclared when
+there are no tolerances. With tolerances the CLI exits successfully on a match,
+including a reproduced negative finding. Add `--require-objectives` to require
+declared, met objectives too. With only objectives the CLI requires all to pass.
+
+Ordinary saves preserve assessed summaries. **Write summary for Git** or
+`python -m tuldok_project save FOLDER --publish-results NAME` saves edits and
+writes that benchmark's candidate summary. Review the diff before committing it.
+Only a commit changes the comparison baseline. A complete negative finding is
+publishable. Incomplete objectives and pending measurements block publication.
 
 ### Run states
 
@@ -2506,6 +2581,7 @@ and result keys of each operation are in its contract.
 | `definition` | inspect | Read one definition: its text, document, state, what it uses and what uses it. |
 | `graph` | inspect | Read every definition with its kind and state, and the edges between them. |
 | `results_overview` | inspect | List, per benchmark, how many subjects have results and whether they differ from the results file. |
+| `assess` | inspect | Compare a benchmark with the committed findings and evaluate its objectives. |
 | `results` | inspect | Read one page of a benchmark's summary rows, optionally for one subject, metric or group. |
 | `values` | inspect | Read one page of a benchmark subject's per-case values. |
 | `chart` | inspect | Read a chart's data, and its SVG drawing when asked. |

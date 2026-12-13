@@ -14,9 +14,7 @@ FIELDS_BYTES = 128 * 1024 * 1024
 SHA256 = re.compile('[a-f0-9]{64}')
 
 
-def _snapshot(root, path, digest, limit):
-    if not isinstance(digest, str) or not SHA256.fullmatch(digest):
-        raise ProjectError('Retained benchmark evidence needs an exact SHA256.', 'invalid')
+def _content(root, path, limit):
     inside_archive.address_parts(path, archives=0)
     *directories, name = path.split('/')
     try:
@@ -31,6 +29,13 @@ def _snapshot(root, path, digest, limit):
             os.close(fd)
     except (OSError, folder.Unsafe) as error:
         raise ProjectError(f'The retained benchmark evidence file is unavailable: {error}', 'not-found') from error
+    return raw
+
+
+def _snapshot(root, path, digest, limit):
+    if not isinstance(digest, str) or not SHA256.fullmatch(digest):
+        raise ProjectError('Retained benchmark evidence needs an exact SHA256.', 'invalid')
+    raw = _content(root, path, limit)
     if hashlib.sha256(raw).hexdigest() != digest:
         raise ProjectError('The retained benchmark evidence SHA256 differs from the declared identity.', 'invalid')
     return raw
@@ -124,7 +129,35 @@ def _slice(blob, archive, component, plane):
             'error_f32': inside_arrays.float32_base64(differences)}
 
 
-def read(root, definition, *, result_sha256, code_root=None, subject=None, case=None, component=None, plane=None):
+def current_product(project, name, definition, subject):
+    """Resolve only named outputs from current builds, never a client-supplied path."""
+    from . import builds
+
+    selector = definition.get('evidence', {}).get('local')
+    if not selector:
+        raise ProjectError('This benchmark does not declare local evidence.', 'not-found')
+    reference = 'benchmarks/' + name
+    subject = subject or definition['subjects'][0]['name']
+    status = builds.status(project, reproduction_targets=[reference])
+    entry = status.get(reference, {}).get('subjects', {}).get(subject, {})
+    if entry.get('state') != 'built' or entry.get('scratch'):
+        raise ProjectError(f'Build {reference} from committed code to inspect this subject.', 'stale')
+    producer, output, owner = reference, selector.get('output'), subject
+    if 'input' in selector:
+        source = definition['run']['inputs'][selector['input']]
+        producer, output, owner = source['from'], source['output'], ''
+    for product in builds.products(project, producer):
+        if (product['subject'] or '') != owner or product['scratch'] or product['adopted']:
+            continue
+        item = product['outputs'].get(output)
+        if item and item['path'].endswith('.json'):
+            return dict(directory=product['directory'], path=item['path'], run_id=product['run_id'],
+                        benchmark=name, subject=owner)
+    raise ProjectError('The current run has no matching local JSON output.', 'not-found')
+
+
+def read(root, definition, *, result_sha256, code_root=None, subject=None, case=None, component=None, plane=None,
+         product=None, local_sha256=None, retained_root=None):
     source = definition.get('evidence')
     if source is None:
         raise ProjectError('This benchmark declares no retained evidence.', 'not-found')
@@ -133,13 +166,30 @@ def read(root, definition, *, result_sha256, code_root=None, subject=None, case=
     path = source['path']
     if not path.startswith('notes/benchmark-evidence/') or not path.endswith('.json'):
         raise ProjectError('Benchmark evidence must be a JSON document under notes/benchmark-evidence/.', 'invalid')
-    result = _document(_snapshot(root, path, source['sha256'], RESULT_BYTES), source['result_format'])
+    if product is None:
+        raw = _snapshot(root, path, source['sha256'], RESULT_BYTES)
+    else:
+        root, path = product['directory'], product['path']
+        raw = _content(root, path, RESULT_BYTES)
+        if component is not None and hashlib.sha256(raw).hexdigest() != local_sha256:
+            raise ProjectError('The local result changed. Reload the case before reading a slice.', 'stale')
+    result = _document(raw, source['result_format'])
     metric = source['metric']
     definitions = {item['name']: item for item in definition['subjects']}
     subjects = _indexed(result['subjects'], ('id',))
     cases = _indexed(result['cases'], ('id',))
     rows = _indexed(result['results'], ('subject', 'case'))
-    if set(definitions) != {name for name, in subjects} or any(
+    expected = set(definitions)
+    if product is not None:
+        if result['suite']['id'] != product['benchmark']:
+            raise ProjectError('The local result belongs to another benchmark.', 'invalid')
+        if product['subject']:
+            if subject is None:
+                subject = product['subject']
+            if product['subject'] != subject or subject not in definitions:
+                raise ProjectError('The local result belongs to another subject.', 'invalid')
+            expected = {subject}
+    if expected != {name for name, in subjects} or any(
             (name,) not in subjects or (case_id,) not in cases for name, case_id in rows):
         raise ProjectError('The retained result subject or case identities differ from the benchmark.', 'invalid')
 
@@ -174,12 +224,18 @@ def read(root, definition, *, result_sha256, code_root=None, subject=None, case=
     if fields is not None:
         field_info = {'output': fields['output'], 'sha256': fields.get('sha256'), 'components': []}
         try:
-            blob, archive = _archive(root, posixpath.dirname(path), fields)
+            try:
+                blob, archive = _archive(root, posixpath.dirname(path), fields)
+            except ProjectError as error:
+                if product is not None or not retained_root or error.code != 'not-found':
+                    raise
+                blob, archive = _archive(retained_root, posixpath.dirname(path), fields)
             field_info['components'] = _listed_components(archive, source)
         except ProjectError as error:
             if component is not None:
                 raise
-            field_info['problem'] = str(error)
+            field_info['problem'] = ('The original field is not stored here. Build and select local results to inspect regenerated fields.'
+                                     if error.code == 'not-found' and product is None and source.get('local') else str(error))
     if component is not None:
         if field_info is None:
             raise ProjectError('This case has no retained field output.', 'not-found')
@@ -188,7 +244,7 @@ def read(root, definition, *, result_sha256, code_root=None, subject=None, case=
         return {'slice': _slice(blob, archive, component, plane)}
 
     replay = row.get('replay')
-    if replay is None and case is not None and code_root is not None and source.get('case_replay'):
+    if replay is None and product is None and case is not None and code_root is not None and source.get('case_replay'):
         values = {'{result}': os.path.relpath(os.path.join(root, path), code_root),
                   '{subject}': subject, '{case}': case}
         replay = {'working_directory': 'project code root',
@@ -202,6 +258,7 @@ def read(root, definition, *, result_sha256, code_root=None, subject=None, case=
             'subject': subjects[(subject,)], 'recipe': definitions[subject].get('recipe'),
             'cases': ranked, 'case': cases.get((case,)), 'worst_case': ranked[0]['id'] if ranked and ranked[0]['score'] is not None else None,
             'metric': metric, 'axes': source['axes'], 'fields': field_info,
-            'result_sha256': source['sha256'], 'produced': result.get('produced'), 'git_commit': result.get('git_commit'), 'git_dirty': result.get('git_dirty'),
+            'result_sha256': hashlib.sha256(raw).hexdigest(), 'run_id': product['run_id'] if product else None,
+            'produced': result.get('produced'), 'git_commit': result.get('git_commit'), 'git_dirty': result.get('git_dirty'),
             'suite': result['suite']['id'], 'observations': row.get('values'),
             'replay': replay, 'replay_scope': replay_scope}

@@ -509,6 +509,11 @@ class Service:
         with self._open() as project:
             return {'benchmarks': project.results_overview()}
 
+    def _assess(self, arguments, actor):
+        from .assessment import assess
+        with self._open() as project:
+            return assess(project, _bare(arguments['benchmark'], 'benchmarks'))
+
     def _results(self, arguments, actor):
         offset, limit = arguments.get('offset', 0), arguments.get('limit', 500)
         with self._open() as project:
@@ -550,10 +555,14 @@ class Service:
 
     def _benchmark_evidence(self, arguments, actor):
         name = _bare(arguments.pop('benchmark'), 'benchmarks')
+        use_product = arguments.pop('local', False)
         with self._lock, self._open() as project:
             definition = comparing._benchmark_document(project, name)
             code_root = builds._code_root(project)
-        return {'evidence': benchmark_evidence.read(self.folder, definition, code_root=code_root, **arguments)}
+            product = benchmark_evidence.current_product(project, name, definition, arguments.get('subject')) if use_product else None
+            retained = os.path.join(local.home(project.project_id), 'retained')
+        return {'evidence': benchmark_evidence.read(self.folder, definition, code_root=code_root, product=product,
+                                                    retained_root=retained, **arguments)}
 
     def _benchmark_axes(self, arguments, actor):
         with self._open() as project:
@@ -1137,8 +1146,9 @@ class Service:
             return project.revert_definition(arguments['reference'])
 
     def _save(self, arguments, actor):
+        name = _bare(arguments['publish_results'], 'benchmarks') if 'publish_results' in arguments else None
         with self._open() as project:
-            return project.save()
+            return project.save(publish_results=name)
 
     def _resolve_conflict(self, arguments, actor):
         with self._open(on_conflict=arguments['choice']) as project:

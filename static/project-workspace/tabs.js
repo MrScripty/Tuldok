@@ -140,7 +140,8 @@
     const ORDER = ['tradeoff', 'progression', 'ranking', 'comparison'];   // the mockup leads with accuracy against time
     const mine = charts.filter(c => c.benchmark === name).sort((a, b) => ORDER.indexOf(a.form) - ORDER.indexOf(b.form) || a.title.localeCompare(b.title));
     const data = await Promise.all(mine.map(c => P.read('chart', { chart: c.reference }).then(r => ({ ...c, data: r.data }), error => ({ ...c, error }))));
-    return { name, title: def.title, description: doc.description || '', metrics, subjects, byName, byKey: new Map(subjects.map(s => [s.key, s])), charts: data, cases: doc.cases || null, evidence: doc.evidence || null };
+    const assessment = doc.assessment ? await P.read('assess', { benchmark: name }).catch(error => ({ error })) : null;
+    return { name, title: def.title, description: doc.description || '', metrics, subjects, byName, byKey: new Map(subjects.map(s => [s.key, s])), charts: data, cases: doc.cases || null, evidence: doc.evidence || null, assessment };
   }
   const valueOf = (s, metric, stat) => { const r = s.values[metric]; return r && r.count > 0 && r[stat] != null ? r[stat] : null; };
   const visibleSubject = (state) => s => (!state.kinds || state.kinds.has(s.kind)) && (!state.query || [s.full, s.name, s.title, s.recipe].some(t => t && t.toLowerCase().includes(state.query.toLowerCase())));
@@ -177,7 +178,9 @@
       const cov = h('div', 'coverage'); const add = (n, t) => { const sp = h('span'); sp.appendChild(h('b', null, n.toLocaleString('en-GB'))); sp.appendChild(document.createTextNode(' ' + t)); cov.appendChild(sp); };
       add(view.subjects.length, view.subjects.length === 1 ? 'subject' : 'subjects'); if (every) add(every, view.metrics.length === 1 ? 'with a result' : 'with every metric'); if (some) add(some, 'with some metrics'); if (none) add(none, 'with no result'); add(perCase, 'with per-case values on this machine');
       frag.appendChild(cov);
-      if (picked.differs_from_file) frag.appendChild(h('p', 'small muted bench-note', 'The results held here differ from the results file of this benchmark.'));
+      if (view.description) frag.appendChild(h('p', 'small muted bench-note', view.description));
+      if (view.assessment) frag.appendChild(assessmentSection(view, picked.differs_from_file));
+      else if (picked.differs_from_file) frag.appendChild(h('p', 'small muted bench-note', 'The results held here differ from the results file of this benchmark.'));
       const show = visibleSubject(state), select_ = key => act.select(key === sel ? null : key);
       // Charts, by their form.
       if (!view.charts.length) frag.appendChild(h('p', 'empty bench-note', 'No chart is defined for this benchmark; every value is in the table below.'));
@@ -195,6 +198,62 @@
     if (!sel) return closeDrawer(aside);
     benchmarkDrawer(aside, sel, state, act, data);
     return true;
+  }
+  function assessmentSection(view, changed) {
+    const report = view.assessment, box = h('section', 'assessment');
+    box.setAttribute('aria-label', 'Research assessment');
+    if (report.error) { failure(box, report.error); return box; }
+    const labels = { matched: 'Published findings reproduced', different: 'Results differ from the publication',
+      pending: 'Reproduction pending', unavailable: 'Comparison unavailable', undeclared: 'Research objectives' };
+    const heading = h('h3', null, labels[report.reproduction]);
+    box.appendChild(heading);
+    if (report.reason) box.appendChild(h('p', 'small', report.reason));
+    if (report.metrics.length) {
+      const summary = h('details'), checked = report.metrics.reduce((n, m) => n + m.comparisons, 0);
+      const differences = report.metrics.reduce((n, m) => n + m.mismatches, 0);
+      const toggle = h('summary', null, plural(checked, 'statistic') + ' compared with ' + report.commit.slice(0, 12)
+        + ' · ' + report.metrics.length + ' of ' + plural(view.metrics.length, 'metric')
+        + ' · ' + plural(differences, 'difference') + ' · View tolerances');
+      toggle.dataset.key = 'tolerances:' + view.name;
+      summary.appendChild(toggle);
+      for (const metric of report.metrics) {
+        const def = view.metrics.find(m => m.id === metric.metric);
+        summary.appendChild(h('p', null, def.title + units(def) + ' · absolute ' + metric.absolute +
+          ' · relative ' + metric.relative +
+          (metric.observations ? ' · ' + plural(metric.observations, 'observation') + ' per subject' : '') +
+          ' · ' + plural(metric.mismatches, 'difference')));
+        for (const e of metric.examples) summary.appendChild(h('p', 'mono', [e.subject, e.group, e.field].filter(Boolean).join(' · ')
+          + ' · published ' + e.published + ' · local ' + e.local));
+      }
+      box.appendChild(summary);
+    }
+    for (const [i, row] of report.objectives.entries()) {
+      const rule = row.rule, line = h('div', 'objective'), info = h('div');
+      const def = view.metrics.find(m => m.id === rule.metric);
+      info.appendChild(h('strong', null, rule.title));
+      const target = rule.at_most != null ? ' ≤ ' + rule.at_most : ' ≥ ' + rule.at_least;
+      info.appendChild(h('p', 'muted', rule.subject + ' · ' + def.title + units(def) + target + (rule.baseline ? ' × ' + rule.baseline : '')));
+      if (row.examples.length) {
+        const cases = h('details'), toggle = h('summary', null, 'Inspect ' + plural(row.examples.length, 'case'));
+        toggle.dataset.key = 'examples:' + view.name + ':' + i;
+        cases.appendChild(toggle);
+        for (const e of row.examples) cases.appendChild(h('p', 'mono', e.case +
+          (e.target == null ? ' · unavailable' : ' · measured ' + fmt(e.value) + ' · limit ' + fmt(e.target))));
+        info.appendChild(cases);
+      }
+      const score = h('strong', 'score ' + row.status, (row.passed == null ? '' : row.passed + '/' + row.cases + ' · ') + row.status);
+      line.append(info, score);
+      box.appendChild(line);
+    }
+    if (changed) {
+      box.appendChild(h('p', 'muted', 'Local summaries differ from the project files. Save keeps this benchmark’s published summary intact.'));
+      if (report.reproduction !== 'pending' && !report.objectives.some(r => ['pending', 'incomplete'].includes(r.status))) {
+        box.appendChild(A.group('publish:' + view.name, [{ id: 'summary', label: 'Write summary for Git', who: 'edit', op: 'save',
+          confirm: 'Save project edits and write the current summary for ' + view.title + ' to the project folder. Review the changes before committing.',
+          args: () => ({ publish_results: view.name }), busy: 'Saving…' }]));
+      }
+    }
+    return box;
   }
   /** The drawer of a selected subject: the model's drawer when it is made from a recipe of the map, with Compare. */
   function benchmarkDrawer(aside, sel, state, act, data) {
@@ -388,14 +447,23 @@
 
   function benchmarkEvidence(view, act, initialSubject) {
     const box = h('section', 'fld benchmark-evidence');
-    box.appendChild(sect('Frozen benchmark evidence'));
-    box.appendChild(h('p', 'small muted', 'This saved result supplies the cases and fields below. Benchmark summaries above can change when results are rebuilt or imported.'));
+    box.appendChild(sect(view.evidence.local ? 'Benchmark evidence' : 'Frozen benchmark evidence'));
+    const explanation = h('p', 'small muted');
+    box.appendChild(explanation);
     const body = h('div'), status = h('p', 'note');
     status.setAttribute('role', 'status');
-    box.append(status, body);
     const args = { benchmark: view.name, result_sha256: view.evidence.sha256 };
     let request = 0;
     let subject = initialSubject, chosenCase, field, plane;
+    if (view.evidence.local) {
+      box.appendChild(select('Evidence source', [['published', 'Published cases'], ['local', 'Local results']],
+        'published', value => {
+          args.local = value === 'local';
+          chosenCase = field = plane = undefined;
+          showCase();
+        }, 'evidence-source'));
+    }
+    box.append(status, body);
 
     function facts(title, data) {
       const list = setup();
@@ -409,7 +477,9 @@
 
     async function showCase() {
       const mine = ++request, focused = document.activeElement?.dataset.key;
-      status.textContent = 'Reading retained case…';
+      explanation.textContent = args.local ? 'Inspect the current managed output on this machine. A new fit may differ from the published case.'
+        : 'This saved result supplies the cases and fields below. Benchmark summaries above can change when results are rebuilt or imported.';
+      status.textContent = 'Reading case…';
       body.replaceChildren();
       try {
         const { evidence: e } = await P.call('benchmark_evidence', { ...args, subject, case: chosenCase });
@@ -417,10 +487,10 @@
         subject = e.subject.id;
         chosenCase = e.case?.id;
         const controls = h('div', 'filters');
-        controls.appendChild(select('Retained subject', e.subjects.map(s => [s.id, s.title]), subject, value => {
+        controls.appendChild(select(args.local ? 'Local subject' : 'Retained subject', e.subjects.map(s => [s.id, s.title]), subject, value => {
           subject = value; chosenCase = undefined; field = undefined; plane = undefined; showCase();
         }, 'retained-subject'));
-        if (e.cases.length) controls.appendChild(select('Retained case', e.cases.map(c => [c.id,
+        if (e.cases.length) controls.appendChild(select(args.local ? 'Local case' : 'Retained case', e.cases.map(c => [c.id,
           (e.worst_case === c.id ? 'Worst · ' : '') + c.id + (c.score != null ? ' · ' + fmt(c.score) : c.failure ? ' · failed' : '')]),
           chosenCase, value => { chosenCase = value; plane = undefined; showCase(); }, 'retained-case'));
         body.appendChild(controls);
@@ -439,7 +509,7 @@
         body.appendChild(h('p', 'small muted', 'Produced ' + (e.produced || 'at an unrecorded time')));
         if (checkpoint) body.appendChild(h('p', 'small muted retained-checkpoint', 'Checkpoint SHA-256 ' + checkpoint));
         body.appendChild(facts('Subject and result provenance', { ...subjectFacts, suite: e.suite, git_commit: e.git_commit,
-          git_dirty: e.git_dirty, result_sha256: e.result_sha256 }));
+          git_dirty: e.git_dirty, result_sha256: e.result_sha256, run_id: e.run_id }));
         const replay = h('details');
         replay.appendChild(h('summary', null, e.replay_scope === 'case' ? 'Replay this subject and case' :
           e.replay_scope === 'benchmark' ? 'Replay the benchmark' : 'Replay'));
@@ -453,8 +523,8 @@
         } else {
           field = e.fields.components.some(item => item.id === field) ? field : e.fields.components[0].id;
           const visual = h('div', 'retained-field-view');
-          body.append(h('h4', null, 'Retained output ' + e.fields.output),
-            facts('Retained field provenance', { sha256: e.fields.sha256 }),
+          body.append(h('h4', null, (args.local ? 'Local output ' : 'Retained output ') + e.fields.output),
+            facts(args.local ? 'Local field provenance' : 'Retained field provenance', { sha256: e.fields.sha256 }),
             select('Field component', e.fields.components.map(item => [item.id, item.title]), field,
               value => { field = value; plane = undefined; showSlice(); }, 'retained-component'), visual);
           async function showSlice() {
@@ -462,7 +532,8 @@
             visual.replaceChildren(h('p', 'note', 'Reading field output…'));
             visual.setAttribute('aria-busy', 'true');
             try {
-              const { evidence } = await P.call('benchmark_evidence', { ...args, subject, case: chosenCase, component: field, plane });
+              const { evidence } = await P.call('benchmark_evidence', { ...args, subject, case: chosenCase, component: field, plane,
+                local_sha256: args.local ? e.result_sha256 : undefined });
               if (!visual.isConnected || sliceRequest !== request) return;
               const slice = evidence.slice, at = slice.index[0], max = slice.shape[0] - 1;
               const position = h('input');
@@ -484,7 +555,7 @@
         if (focused) body.querySelector('[data-key="' + CSS.escape(focused) + '"]')?.focus({ preventScroll: true });
       } catch (error) {
         if (box.isConnected && mine === request) {
-          status.textContent = 'Retained cases unavailable.';
+          status.textContent = args.local ? 'Local cases unavailable.' : 'Retained cases unavailable.';
           failure(body, error);
           body.appendChild(button('btn sm', 'Retry', showCase));
         }
@@ -532,7 +603,10 @@
       // Models to build again: out of date or failed.
       const todo = recipes.filter(d => !d.removed && TO_BUILD.includes(d.state) && !neverRefs.has(d.reference));
       const th = sect('To build', todo.length + ' of ' + plural(recipes.length, 'model')); th.classList.add('gap'); th.appendChild(h('span', 'spacer'));
-      th.appendChild(A.group('train:every', [{ id: 'plan', label: 'Plan everything buildable', cls: 'btn sm', who: 'request', onClick: () => act.select('plan:*') }], { inline: true }));
+      th.appendChild(A.group('train:every', [
+        { id: 'plan', label: 'Plan all', cls: 'btn sm', who: 'request', onClick: () => act.select('plan:*') },
+        { id: 'eligible', label: 'Plan eligible targets', cls: 'btn sm', who: 'request', onClick: () => act.select('plan:eligible') }
+      ], { inline: true }));
       frag.appendChild(th);
       if (!todo.length) frag.appendChild(h('p', 'empty', 'No model is out of date or failed.'));
       else {
