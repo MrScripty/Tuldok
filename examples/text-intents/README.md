@@ -29,8 +29,10 @@ environment outside the repository with `numpy==2.3.5`. Open
    dataset and its task. Save and commit your decisions before building.
    The classifier still trains on all 18 records. To filter training,
    connect a curated split containing all classes as the recipe input.
-3. Under **Benchmarks**, inspect the failed case and switch between median
-   and mean. The lower smoothing setting reduces the median loss while raising
+3. Under **Benchmarks**, click the Light smoothing point. In **Inspect
+   cases**, select `messages.txt__6` and compare the reference with the
+   prediction. Open **Code, settings and inputs** and follow the training
+   and evaluation runs. Switch the table between median and mean. The lower smoothing setting reduces the median loss while raising
    the mean. Both models interpret the sixth delivery-related message as
    account access. Its loss increases from 2.393 to 7.452. The 95% bootstrap
    intervals for mean loss overlap. The tiny sample and this exploratory

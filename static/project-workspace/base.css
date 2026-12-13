@@ -1045,3 +1045,17 @@ div.trn-thumb { display: grid; place-items: center; text-align: center; padding:
 .benchmark-evidence .setup dd, .benchmark-evidence .retained-checkpoint { min-width: 0; overflow-wrap: anywhere; }
 .benchmark-evidence pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
 .benchmark-evidence select { max-width: 100%; }
+
+.case-inspection { padding: 16px; margin: 12px 0; border: 1px solid var(--line); border-radius: var(--radius); }
+.case-inspection h3, .case-inspection h4 { margin: 0; }
+.case-inspection select { max-width: 100%; }
+.trace-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 16px; }
+.trace-list, .trace-scroll { overflow: auto; max-height: 22rem; }
+.trace-list .btn[aria-pressed] { display: flex; justify-content: space-between; width: 100%; margin: 3px 0; white-space: normal; overflow-wrap: anywhere; }
+.trace-list .btn[aria-pressed=true] { background: var(--accent-wash); border-color: var(--accent); }
+.trace-detail { overflow-wrap: anywhere; min-width: 0; }
+.trace-scroll table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.trace-scroll td, .trace-scroll th { padding: 6px; text-align: right; border-bottom: 1px solid var(--line); }
+.trace-source { margin-top: 14px; }
+.trace-source summary { cursor: pointer; margin-bottom: 8px; }
+.trace-source p { white-space: pre-wrap; font-size: 12px; }

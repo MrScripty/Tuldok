@@ -2051,6 +2051,38 @@ run and result identities. The `benchmark_evidence` operation accepts
 remains bound to the definition. Changing the evidence selector does not
 rerun the experiment.
 
+### Inspect individual cases
+
+In **Benchmarks**, select a point or subject row. **Inspect cases** ranks
+current local measurements across all groups, worst first for a directed
+metric. Change the metric, page through the ranked cases or select one to
+see its prediction. **Code, settings and inputs** follows recorded input
+run IDs to their Git revisions. Select a run for its command and logs.
+A file-only summary cannot supply individual measurements. Connect the
+runtime and review the benchmark plan to reconstruct them.
+
+An evaluator can write an optional `predictions.json` in its output root.
+For example, a two-checkpoint regression case could save
+
+```json
+[
+  {"case":"sample-a","step":1,"target":2,"prediction":2.1,"absolute_error":0.1},
+  {"case":"sample-a","step":2,"target":4,"prediction":4.5,"absolute_error":0.5}
+]
+```
+
+Use an unambiguous case ID from the results. Use numbers or printable
+strings up to 512 characters for reference and prediction. Omit step for
+a single prediction. Sequences require distinct nonnegative integer steps.
+Include the metric ID as a numeric field to see the first recorded miss of
+an absolute objective. This diagnostic applies a case limit at each sampled
+step. It cannot locate an unrecorded crossing or evaluate a paired baseline
+at intermediate steps. Only the declared case measurements decide objectives.
+A terminal metric must equal the recorded value. No trace can alter assessment.
+The read-only `inspect_cases` operation returns 50 rows per page and follows
+up to 64 producing runs. The optional file is limited to 4 MiB and 512
+points per case. Larger arrays can use retained benchmark fields.
+
 ### Tolerances and objectives
 
 Put either or both parts of this example in the benchmark's `assessment` object.

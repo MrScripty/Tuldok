@@ -49,7 +49,8 @@ class Table(unittest.TestCase):
 
     def test_every_operation_is_declared_once(self):
         names = [operation.name for operation in operations.OPERATIONS]
-        self.assertEqual(len(names), 94)
+        self.assertEqual(len(names), 95)
+        self.assertEqual(operations.by_name('inspect_cases').who, 'inspect')
         self.assertEqual(operations.by_name('assess').who, 'inspect')
         self.assertEqual(operations.by_name('benchmark_evidence').who, 'inspect')
         self.assertEqual(len(set(names)), len(names))
@@ -205,6 +206,7 @@ class Reads(ServiceCase):
             'summary': {}, 'status': {}, 'check': {}, 'definitions': {'kind': 'recipe'},
             'definition': {'reference': 'recipes/fit-a'}, 'graph': {}, 'results_overview': {},
             'assess': {'benchmark': 'score'},
+            'inspect_cases': {'benchmark': 'score', 'subject': 'fit-a', 'metric': 'error'},
             'benchmark_evidence': {'benchmark': 'score', 'result_sha256': '0' * 64},
             'results': {'benchmark': 'benchmarks/score', 'limit': 3}, 'values': {'benchmark': 'score', 'subject': 'fit-a'},
             'chart': {'chart': 'score-ranking', 'svg': True, 'theme': 'dark'}, 'report': {'theme': 'dark'},

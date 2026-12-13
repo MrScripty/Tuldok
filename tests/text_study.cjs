@@ -66,6 +66,9 @@ module.exports = async function study(phase, {
     await until(()=>evaluate("document.querySelector('#main').innerText.includes('delivery case')"),'committed finding');
     await until(() => evaluate("document.querySelectorAll('.bench-chart').length === 2"), 'both saved charts');
     await shot('finding-before-running');
+    await press('.bench-chart .hit[data-id="recipes/laplace"]');
+    await until(() => evaluate("document.querySelector('.case-inspection')?.innerText.includes('Review benchmark plan')"),'explain missing cases');
+    await shot('pending-cases');
   }
   const ref='environments/cpu';
   if ((await api('environment',{reference:ref})).state!=='ready') {
@@ -191,6 +194,16 @@ module.exports = async function study(phase, {
   await until(()=>evaluate("!!document.querySelector('.assessment')"),'assessment');
   await choose('stat','mean');
   await settled('means');
+  await press('.bench-chart .hit[data-id="recipes/light-smoothing"]');
+  await until(() => evaluate("!!document.querySelector('.trace-scroll')"),'misclassified case');
+  const trace = await evaluate("document.querySelector('.trace-detail').innerText");
+  assert.match(trace,/messages.txt__6/);
+  assert.match(trace,/delivery\s+access\s+7.45/);
+  await press('.trace-source summary');
+  const lineage = await evaluate("document.querySelector('.trace-source').innerText");
+  for (const item of ['classify.py','datasets/training','datasets/evaluation','"smoothing":0.1']) assert.ok(lineage.includes(item),lineage);
+  await shot('delivery-mistake');
+  done('Traced the worst plotted loss to the delivery message, predicted access, smoothing and both input splits');
   if (phase === 'publish') {
     const metrics=await api('intervals',{benchmark:'routing'});
     assert.equal(metrics.intervals.length,2);
@@ -224,7 +237,7 @@ module.exports = async function study(phase, {
   assert.equal(result.metrics[0].comparisons,12);
   assert.equal(result.objectives[0].passed,8);
   assert.equal((await api('plan',{every:true,targets:[]})).counts.build,0);
-  await until(()=>evaluate("document.querySelector('#main').innerText.includes('Published findings reproduced')"),'matched report');
+  await until(()=>evaluate("document.querySelector('#main').innerText.includes('Local measurements match the published statistics')"),'matched report');
   await shot('matched-peer');
   await hash('annotate');
   await until(()=>evaluate("document.querySelector('#main').innerText.includes('1 of 18')"),'reviewed record');

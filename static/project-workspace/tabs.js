@@ -135,6 +135,12 @@
         short: model ? Tree.refName(model) : s.name, full: model ? Tree.nameOf(model) : s.title || s.name, kind: model ? model.kind : 'other',
         group: model ? model.groupTitle || '' : '', values: {}, count: null, perCase: false };
     });
+    // Multiple benchmark subjects can use the same recipe with different arguments.
+    const seen = new Set(), shared = new Set();
+    for (const s of subjects) { if (seen.has(s.key)) shared.add(s.key); seen.add(s.key); }
+    for (const s of subjects) if (shared.has(s.key)) {
+      s.key = 'subject:' + s.name; s.full = s.title; s.short = s.name;
+    }
     const byName = new Map(subjects.map(s => [s.name, s]));
     for (const r of rows) { const s = byName.get(r.subject); if (!s) continue; s.values[r.metric] = r; s.count = Math.max(s.count || 0, r.count); if (r.origin === 'values') s.perCase = true; }
     const ORDER = ['tradeoff', 'progression', 'ranking', 'comparison'];   // the mockup leads with accuracy against time
@@ -184,7 +190,16 @@
       const show = visibleSubject(state), select_ = key => act.select(key === sel ? null : key);
       // Charts, by their form.
       if (!view.charts.length) frag.appendChild(h('p', 'empty bench-note', 'No chart is defined for this benchmark; every value is in the table below.'));
-      for (const c of view.charts) frag.appendChild(chartSection(c, view, { width, sel, onSelect: select_, show, frontierOnly: !!ui.frontierOnly, tables: !!ui.chartTables, ivs }));
+      const pickedSubject = view.byKey.get(sel);
+      if (!pickedSubject && view.subjects.length) frag.appendChild(h('p', 'small muted', 'Select a point or table row to inspect individual cases and their source runs.'));
+      for (const c of view.charts) {
+        const onSelect = key => {
+          act.keepUI('inspection', {benchmark: view.name, subject: view.byKey.get(key)?.name, metric: c.data?.metric?.id});
+          select_(key);
+        };
+        frag.appendChild(chartSection(c, view, { width, sel, onSelect, show, frontierOnly: !!ui.frontierOnly, tables: !!ui.chartTables, ivs }));
+      }
+      if (pickedSubject && view.metrics.length) frag.appendChild(window.LabCases.section(view, pickedSubject, ui, act));
       if (ivs.rows) frag.appendChild(h('p', 'small faint bench-desc bench-iv', 'Intervals: 95 % percentile bootstrap, ' + iv.resamples.toLocaleString('en-GB') + ' resamples of each subject\'s per-case values held here (seed ' + iv.seed + '); a dashed ring on the frontier: not told apart from a neighbour on both metrics.'));
       // Parallel coordinates over the metrics and the recipe settings that vary (parallel.js, spec-t3 section 5.2).
       if (axes && window.LabParallel && view.subjects.length >= 2) frag.appendChild(axes.error ? (() => { const d = h('section', 'pc'); d.appendChild(sect('Settings and metrics')); failure(d, axes.error); return d; })() : window.LabParallel.section(axes, view, state, act, width));
@@ -203,7 +218,7 @@
     const report = view.assessment, box = h('section', 'assessment');
     box.setAttribute('aria-label', 'Research assessment');
     if (report.error) { failure(box, report.error); return box; }
-    const labels = { matched: 'Published findings reproduced', different: 'Results differ from the publication',
+    const labels = { matched: 'Local measurements match the published statistics', different: 'Results differ from the publication',
       pending: 'Reproduction pending', unavailable: 'Comparison unavailable', undeclared: 'Research objectives' };
     const heading = h('h3', null, labels[report.reproduction]);
     box.appendChild(heading);
@@ -265,7 +280,8 @@
         const s = view && view.byName.get(name);
         const hd = h('header'); hd.appendChild(h('span', 'kicker', 'benchmark subject · ' + name)); hd.appendChild(h('h2', null, s ? s.title : name)); ins.appendChild(hd);
         if (!s) { ins.appendChild(h('p', 'empty', 'This benchmark has no subject ' + name + '.')); return; }
-        ins.appendChild(h('p', 'note', s.recipe ? 'Made from ' + s.recipe + ', which is not on the map.' : 'Not made from a recipe of this project.'));
+        if (s.model) ins.appendChild(button('btn sm', 'View ' + s.recipe, () => act.go('map', s.recipe)));
+        else ins.appendChild(h('p', 'note', s.recipe ? 'Made from ' + s.recipe + ', which is not on the map.' : 'Not made from a recipe of this project.'));
         const dl = h('dl', 'metrics'); for (const m of view.metrics) dl.appendChild(cell(m.title, fmt(valueOf(s, m.id, 'median')), m.units && m.units !== '1' ? m.units : '')); ins.appendChild(dl);
         ins.appendChild(h('p', 'note', 'Medians over ' + (s.count == null ? 'no cases' : plural(s.count, 'case')) + ' of ' + view.title + '.'));
         compareActs(ins, sel, state, act, 'subject');

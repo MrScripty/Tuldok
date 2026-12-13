@@ -88,3 +88,17 @@ off-by-one change, the next check failed with an assertion visible in
 standard error. Both left no check product. Each replan reused the import.
 An external source correction and commit led to one successful check job,
 followed by the normal study and eight clean recipient jobs. W satisfied.
+
+### A · Trace a plotted case
+
+`rc/case-analysis` follows `rc/execution` at `e44df01f`. The new
+read-only operation checks the producing measurement link, ranks a page
+of cases and follows recorded input runs. The workspace asset also needs
+the static allowlist entry in app.py. The service and case suite passed
+32 tests, HTTP and assessment passed 30 and all four case tests passed
+after adding an unassessed scratch guard. On the real transfer plot
+Chromium selected the fit, showed the worst case n16-m2-a12, 0.0833 error
+at checkpoint 4, all eight norm pairs and four source runs. Switching
+cases worked. On the text plot both installations showed delivery vs access
+on message 6, loss 7.45, smoothing 0.1, code and both imports. The recipient
+was offered a plan before local measurements existed. A satisfied.

@@ -514,6 +514,13 @@ class Service:
         with self._open() as project:
             return assess(project, _bare(arguments['benchmark'], 'benchmarks'))
 
+    def _inspect_cases(self, arguments, actor):
+        from . import case_inspection
+        with self._open() as project:
+            return case_inspection.inspect(project, _bare(arguments['benchmark'], 'benchmarks'),
+                                           arguments['subject'], arguments['metric'],
+                                           offset=arguments.get('offset', 0), case=arguments.get('case'))
+
     def _results(self, arguments, actor):
         offset, limit = arguments.get('offset', 0), arguments.get('limit', 500)
         with self._open() as project:

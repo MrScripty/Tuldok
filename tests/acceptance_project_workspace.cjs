@@ -138,6 +138,32 @@ const newestRequest = async () => (await api('build_requests', { limit: 1 })).re
   await auth.browser(send, origin);
 
   // The CPU-only workflow uses the same authenticated browser, input events and error checks.
+  if (process.argv[4] === '--inspect-study') {
+    const [name, recipe, worst, step] = process.argv.slice(6);
+    await open('benchmarks');
+    const pick = byKey('benchmark');
+    await centre(pick);
+    await evaluate(`(() => {const select=document.querySelector(${JSON.stringify(pick)});
+      select.value=${JSON.stringify(name)};select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await settled('study');
+    const point = '.bench-chart .hit[data-id=' + JSON.stringify(recipe) + ']';
+    await press(point);
+    await until(() => evaluate("!!document.querySelector('.trace-detail')"),'case inspection',600);
+    await centre('.case-inspection');
+    const display = await evaluate("document.querySelector('.case-inspection').innerText");
+    assert.ok(display.includes(worst),display);
+    assert.ok(display.includes('First recorded miss at step '+step+' '),display);
+    await shot('first-miss');
+    await press('.trace-source summary');
+    assert.ok((await evaluate("document.querySelector('.trace-source').innerText")).includes(recipe));
+    await shot('source');
+    await press(byKey('cases:row:1'));
+    await until(() => evaluate("document.querySelector('.trace-detail h4')?.innerText.includes("+JSON.stringify(worst)+") === false"), 'another case');
+    assert.deepEqual(errors, []);
+    assert.deepEqual(failures, []);
+    done('Selected '+recipe+' on '+name+', inspected '+worst+' at step '+step+' and followed the recorded inputs');
+    return;
+  }
   if (process.argv[4] === '--text-study') {
     await require('./text_study.cjs')(process.env.TULDOK_TEST_PHASE, {
       folder, CPU, api, open, hash, enc, byKey, until, evaluate, centre, press, replace, key, settled,

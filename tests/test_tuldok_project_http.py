@@ -53,6 +53,7 @@ WORKSPACE_FILES = {
     '/project-workspace/actions.js': 'text/javascript',
     '/project-workspace/author.js': 'text/javascript',
     '/project-workspace/editor.js': 'text/javascript',
+    '/project-workspace/cases.js': 'text/javascript',
     '/project-workspace/tabs.js': 'text/javascript',
     '/project-workspace/app.js': 'text/javascript',
     '/static/vendor/ubuntu-sans/UbuntuSans[wdth,wght].ttf': 'font/ttf',
