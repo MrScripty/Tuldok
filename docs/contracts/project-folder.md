@@ -2114,11 +2114,17 @@ in the place of `not-built`:
 A current product is **out of date** when:
 
 - its output directory has disappeared, or a declared output is missing,
-  inaccessible, replaced with a link or different in byte length. Directory
-  lengths sum the files below them. This check uses file metadata and cannot
-  detect same-size content changes. Inputs are checked again before use.
-  Directory-only products use the output tree size recorded at completion.
-  Assessed runs rebuild older directory-only products without a recorded size.
+  inaccessible, replaced with a link or different in byte length, or the output
+  tree has changed content. On completion Tuldok records a local SHA-256 digest
+  covering every relative name, file or directory type and regular file's bytes,
+  including files beside named outputs. Links and special files cannot become
+  managed products. Tuldok checks the tree again when planning, assessing and
+  resolving inputs. Older products without a digest remain on disk. Rebuild
+  them or repeat adoption with `--replace` to establish a new identity.
+  Hashing streams in 1 MiB chunks. Each process can reuse up to 8,192 file
+  hashes while path, device, inode, size, modification and change times match.
+  Use a local filesystem with reliable nanosecond change times. Keep products
+  immutable while in use. The cache assumes trusted storage and writers.
 - the definition differs from the one its run used. Formatting, object key
   order and the display title do not affect execution. Benchmarks also ignore
   assessment changes, subject and metric titles, descriptions, evidence, card
@@ -3645,8 +3651,9 @@ name and renamed into place. Then a run is recorded in state `adopted`, with
 no commit and no command, the definition's text as it is now, the note, all
 three times set to now and the total size of the files; and its product, made
 current, with the declared outputs that have a file and the size of each. A
-product that was current before stays in the database, no longer current. No
-checksum is taken, and Tuldok never writes to an adopted file.
+product that was current before stays in the database, no longer current.
+Adoption records the same tree digest as a build. Tuldok never writes to an
+adopted file. Use `--copy` if later edits to the original should be independent.
 
 A definition with intact adopted files is normally `built`. Its text, settings,
 inputs and code are not compared. A missing adoption restores applicable

@@ -57,7 +57,7 @@ import uuid
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
-from . import annotations, documents, environments, graph, launcher, local, result_rows, snapshot, store
+from . import annotations, documents, environments, graph, integrity, launcher, local, result_rows, snapshot, store
 from . import folder as folder_reader
 from . import steps as steps_module
 
@@ -125,6 +125,7 @@ TABLES = (
     # The launcher counts logs and settings as well. A directory-only product
     # needs the size of just its output tree for future availability checks.
     'ALTER TABLE {schema}.products ADD COLUMN IF NOT EXISTS directory_bytes bigint',
+    'ALTER TABLE {schema}.products ADD COLUMN IF NOT EXISTS content_sha256 text',
     '''CREATE TABLE IF NOT EXISTS {schema}.estimates (
            reference text PRIMARY KEY, definition_sha256 text NOT NULL,
            "values" jsonb NOT NULL, measured_at timestamptz NOT NULL)''',
@@ -292,7 +293,7 @@ def _same_execution(text, recorded, subject):
 
 
 def _product_problem(product):
-    """Check recorded outputs without reading dataset or checkpoint contents."""
+    """Explain missing files first, then verify the complete product."""
     root = product['directory']
     if not root or not os.path.isdir(root) or os.path.islink(root):
         return 'its local output directory is missing or inaccessible'
@@ -320,6 +321,13 @@ def _product_problem(product):
             return f'its output {output["path"]} is missing or inaccessible'
         if size != output['bytes']:
             return f'its output {output["path"]} changed size since run {_short(product["run_id"])}'
+    if not product['content_sha256']:
+        return 'this earlier product has no content digest. Rebuild or re-adopt it'
+    try:
+        if integrity.tree_digest(root) != product['content_sha256']:
+            return f'its output content changed since run {_short(product["run_id"])}'
+    except (OSError, RecursionError):
+        return 'its output content could not be verified. Check permissions, links and active writers'
     return None
 
 
@@ -500,15 +508,16 @@ def status(project, *, reproduction_targets=()):
     reproduce = _reproduction_inputs(definitions, reproduction_targets)
     current = {}
     for (run_id, reference, subject, outputs, scratch, commit, definition, settings, inputs, state,
-         read, directory, environment, size) in connection.execute(_q(
+         read, directory, environment, size, digest) in connection.execute(_q(
             schema, '''SELECT p.run_id, p.reference, p.subject, p.outputs, r.scratch, r.commit, r.definition,
                               r.settings, r.inputs, r.state, r.annotations, p.directory, r.environment,
-                              CASE WHEN r.state = 'adopted' THEN r.bytes ELSE p.directory_bytes END
+                              CASE WHEN r.state = 'adopted' THEN r.bytes ELSE p.directory_bytes END, p.content_sha256
                        FROM {schema}.products p JOIN {schema}.runs r ON r.id = p.run_id WHERE p.current''')):
         current[reference, subject] = {'run_id': run_id, 'outputs': outputs, 'scratch': scratch, 'commit': commit,
                                        'definition': definition, 'settings': settings, 'inputs': inputs,
                                        'adopted': state == ADOPTED, 'annotations': read,
-                                       'directory': directory, 'environment': environment, 'bytes': size}
+                                       'directory': directory, 'environment': environment, 'bytes': size,
+                                       'content_sha256': digest}
     latest = {reference: (run_id, state, problem) for reference, run_id, state, problem in connection.execute(_q(
         schema, '''SELECT DISTINCT ON (reference) reference, id, state, problem FROM {schema}.runs
                    ORDER BY reference, queued_at DESC, id''')).fetchall()}
@@ -742,14 +751,14 @@ def _size(path, *, strict=False):
 
 def _current_product(project, reference, subject='', *, require_files=False):
     row = project._execute("SELECT p.run_id, p.directory, p.outputs, CASE WHEN r.state = 'adopted' THEN r.bytes "
-                           'ELSE p.directory_bytes END FROM {schema}.products p '
+                           'ELSE p.directory_bytes END, p.content_sha256 FROM {schema}.products p '
                            'JOIN {schema}.runs r ON r.id = p.run_id '
                            'WHERE p.reference = %s AND p.subject = %s AND p.current', (reference, subject)).fetchone()
     if row is None:
         return None
     product = {'run_id': row[0], 'directory': row[1], 'outputs': row[2]}
     if require_files:
-        problem = _product_problem(dict(product, bytes=row[3]))
+        problem = _product_problem(dict(product, bytes=row[3], content_sha256=row[4]))
         if problem:
             raise StepProblem(f'Cannot use {reference} because {problem}. Check the plan and rebuild it.')
     return product
@@ -1203,6 +1212,11 @@ class _Build:
             own = _outcome_problem(outcome, prepared)
             problem = ' '.join(part for part in (outcome.problem, own) if part) or None
         if state == 'succeeded':
+            try:
+                digest = integrity.tree_digest(output)
+            except (OSError, RecursionError):
+                state, problem = 'failed', 'Cannot verify output content. Check permissions, links and active writers.'
+        if state == 'succeeded':
             for name, declared in prepared['outputs'].items():
                 path = os.path.join(output, declared['path'])
                 if not os.path.exists(path):
@@ -1228,9 +1242,9 @@ class _Build:
                                  'WHERE reference = %s AND subject = %s AND current',
                                  (prepared['reference'], prepared['subject']))
                 project._execute('INSERT INTO {schema}.products (run_id, reference, subject, directory, outputs, '
-                                 'directory_bytes, current) VALUES (%s, %s, %s, %s, %s, %s, true)',
+                                 'directory_bytes, content_sha256, current) VALUES (%s, %s, %s, %s, %s, %s, %s, true)',
                                  (prepared['id'], prepared['reference'], prepared['subject'], output, Jsonb(outputs),
-                                  None if outputs else _size(output)))
+                                  None if outputs else _size(output), digest))
             project._execute('''UPDATE {schema}.runs SET state = %s, finished_at = now(), exit_status = %s,
                                     seconds = %s, bytes = %s, strays = %s, problem = %s WHERE id = %s''',
                              (state, outcome.exit_status, outcome.seconds, outcome.bytes, outcome.strays, problem,

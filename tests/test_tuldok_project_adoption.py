@@ -202,6 +202,13 @@ class Adopting(AdoptionCase):
             rows = project._execute('SELECT run_id, current FROM {schema}.products ORDER BY current').fetchall()
         self.assertEqual(rows, [(first, False), (replaced, True)])  # the old product stays, no longer current
 
+    def test_an_adopted_source_can_change_without_growing(self):
+        self.adopt(self.numbers_entry())
+        self.assertEqual(self.states()['datasets/numbers'], 'built')
+        self.numbers.write_bytes(b'x' * self.numbers.stat().st_size)
+        self.assertEqual(self.status()['datasets/numbers']['state'], 'out-of-date')
+        self.assertIn('content', self.status()['datasets/numbers']['causes'][0])
+
     def test_an_adopted_product_is_never_out_of_date(self):
         self.adopt(self.numbers_entry(), {'reference': 'recipes/fit-a', 'files': {'weights.json': str(self.weights)}})
         self.assertEqual(self.states()['recipes/fit-a'], 'built')

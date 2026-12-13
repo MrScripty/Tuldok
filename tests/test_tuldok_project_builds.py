@@ -374,6 +374,28 @@ class OutOfDate(BuildCase):
             self.assertFalse(environments.show(project, 'environments/test-python')['ok'])
         self.assertEqual(self.plan('benchmarks/score')['counts']['build'], 3)
 
+    def test_equal_size_change_after_planning_stops_the_consumer(self):
+        self.build('datasets/numbers')
+        made = self.plan('recipes/fit-a')
+        path = Path(self.products('datasets/numbers')[0]['directory'], 'numbers.json')
+        path.write_bytes(path.read_bytes().replace(b'0.', b'1.', 1))
+        done = builds.execute(self.folder, made, confirm=lambda _: True)
+        self.assertFalse(done['ok'])
+        self.assertIn('Cannot use datasets/numbers', done['steps'][0]['problem'])
+        self.assertIn('content', done['steps'][0]['problem'])
+
+    def test_a_directory_only_product_binds_relative_paths_and_bytes(self):
+        self.edit('recipes/fit-a', lambda doc: doc['run']['inputs'].update(data='datasets/numbers'))
+        self.edit('benchmarks/score', lambda doc: doc['run']['inputs'].update(data='datasets/numbers'))
+        self.edit('datasets/numbers', lambda doc: doc['run'].pop('outputs'))
+        self.commit('Expose the entire dataset directory.')
+        self.build('datasets/numbers')
+        path = Path(self.products('datasets/numbers')[0]['directory'], 'numbers.json')
+        self.assertEqual(self.status()['datasets/numbers']['state'], 'built')
+        path.rename(path.with_name('changed.json'))
+        self.assertEqual(self.status()['datasets/numbers']['state'], 'out-of-date')
+        self.assertIn('content', self.status()['datasets/numbers']['causes'][0])
+
     def test_product_lost_after_planning_stops_the_consumer_before_launch(self):
         self.build('datasets/numbers')
         made = self.plan('recipes/fit-a')

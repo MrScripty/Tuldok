@@ -16,3 +16,18 @@ reported seven failing assertions. Restoring mtime after flipping one byte
 in weights, data or measurements left a matched assessment. Git failure or
 loss of repository also matched. An unknown commit lacked an explicit unknown
 freshness diagnostic. Renaming labels scheduled three steps.
+
+### I · Local identity
+
+* `a825542e` passed 10 assessment and 36 build tests on disposable PostgreSQL.
+  Unknown comparison, changed code, scientific criteria and title-only changes
+  reached the expected distinct states.
+* Three additional beta failures covered a renamed directory member, a hard-linked
+  adoption edited in place, and alteration after planning. With tree digests,
+  84 tests across assessment, builds, adoption and steps passed, plus two focused
+  integrity tests. Old products require a rebuild. A single 256 MiB synthetic
+  file in the local page cache took 89 ms to hash and 0.052 ms to recheck in
+  the same process (one cache hit). This single observation measures reuse,
+  without a disk throughput or cross-process performance claim.
+* Next verify external inputs that an import embeds as lines or copies from a
+  different filesystem. Their source bytes can change independently of products.

@@ -3,6 +3,7 @@ from contextlib import redirect_stdout
 import csv
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import unittest
@@ -71,6 +72,41 @@ class Research(fixture.BuildCase):
         with self.opened() as project:
             project.save(publish_results='score')
         self.commit('Publish control measurements.')
+        self.assertEqual(self.report()['reproduction'], 'matched')
+
+    def test_equal_length_changes_invalidate_only_dependent_results(self):
+        self.publish()
+        for ref, subject, name, steps, subjects in [
+                ('recipes/fit-a', '', 'weights.json', 2, ['fit-a']),
+                ('datasets/numbers', '', 'numbers.json', 3, ['fit-a', 'zero']),
+                ('benchmarks/score', 'zero', 'values.json', 1, ['zero'])]:
+            with self.subTest(product=ref):
+                row = next(p for p in self.products(ref) if p['subject'] == subject)
+                path = Path(row['directory'], name)
+                data, before = path.read_bytes(), path.stat()
+                try:
+                    path.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+                    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+                    self.assertEqual(self.report()['reproduction'], 'pending')
+                    plan = self.plan('benchmarks/score')
+                    self.assertEqual(plan['counts']['build'], steps)
+                    self.assertEqual(plan['steps'][-1]['subjects']['run'], subjects)
+                    self.assertIn('content', self.status()[ref]['causes'][0])
+                    with self.opened() as project, self.assertRaises(store.ProjectError) as error:
+                        project.save(publish_results='score')
+                    self.assertEqual(error.exception.code, 'stale')
+                finally:
+                    path.write_bytes(data)
+                self.assertEqual(self.report()['reproduction'], 'matched')
+
+    def test_older_products_require_a_new_observation_before_verification(self):
+        self.publish()
+        with self.opened() as project:
+            project._execute("UPDATE {schema}.products SET content_sha256 = NULL WHERE reference = 'recipes/fit-a'")
+        self.assertEqual(self.report()['reproduction'], 'pending')
+        self.assertIn('no content digest', self.status()['recipes/fit-a']['causes'][0])
+        self.assertEqual(self.ran(self.build_all()), [('recipes/fit-a', '', 'succeeded'),
+                                                       ('benchmarks/score', 'fit-a', 'succeeded')])
         self.assertEqual(self.report()['reproduction'], 'matched')
 
     def test_unavailable_git_comparison_cannot_verify_a_match(self):

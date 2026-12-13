@@ -10,8 +10,7 @@ does it: for each entry to adopt it makes <local home>/runs/<run id>/output/
 holding the files as hard links to the sources (copies when a source is on
 another filesystem, or always with copy), under a temporary name renamed into
 place, then records a run in state adopted and its product, current. Nothing
-is ever written to a source file, and no checksum is taken; the size of each
-file is recorded. Adoption is a command-line action only.
+is ever written to a source file. Record the content digest at adoption. Adoption is a command-line action only.
 """
 import errno
 import os
@@ -21,7 +20,7 @@ import uuid
 
 from psycopg.types.json import Jsonb
 
-from . import builds, documents, local
+from . import builds, documents, integrity, local
 
 FORMAT = 'tuldok_adoption_v1'
 MANIFEST_LIMIT = 16 * 1024 * 1024
@@ -228,6 +227,11 @@ def adopt(project, plan):
         temporary = os.path.join(runs, f'.{run_id}.adopting')
         for item in entry['files']:
             item['how'] = _place(item['source'], os.path.join(temporary, builds.OUTPUT, item['path']), item['how'])
+        try:
+            digest = integrity.tree_digest(os.path.join(temporary, builds.OUTPUT))
+        except (OSError, RecursionError) as exc:
+            shutil.rmtree(temporary)
+            raise AdoptionError(f'Cannot verify output content for {entry["reference"]}.') from exc
         os.rename(temporary, directory)
         output = os.path.join(directory, builds.OUTPUT)
         with project._connection.transaction():
@@ -242,9 +246,9 @@ def adopt(project, plan):
                               entry['reference']))
             project._execute('UPDATE {schema}.products SET current = false '
                              "WHERE reference = %s AND subject = '' AND current", (entry['reference'],))
-            project._execute("INSERT INTO {schema}.products (run_id, reference, subject, directory, outputs, current) "
-                             "VALUES (%s, %s, '', %s, %s, true)",
-                             (run_id, entry['reference'], output, Jsonb(entry['outputs'])))
+            project._execute("INSERT INTO {schema}.products (run_id, reference, subject, directory, outputs, content_sha256, current) "
+                             "VALUES (%s, %s, '', %s, %s, %s, true)",
+                             (run_id, entry['reference'], output, Jsonb(entry['outputs']), digest))
         entry.update(run_id=run_id, directory=output)
     files = [item for entry in plan['entries'] if entry['action'] == 'adopt' for item in entry['files']]
     plan['counts'].update(linked=sum(item['how'] == 'link' for item in files),
