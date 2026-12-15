@@ -117,3 +117,23 @@ The [Python workflow client and CLI](docs/contracts/workflow-client.md) export e
 - [Training evaluation guide](docs/research/training-evaluation/README.md)
 
 AI assistance is optional. Inspect the selected provider and data it receives before submitting a request. Model output still needs human review.
+
+## Quick start with Docker Compose
+
+This starts only PostgreSQL 17 in a container; Tuldok itself runs from this
+checkout. It replaces the `scripts/local_postgres.py` steps above.
+
+```bash
+cp .env.example .env            # then change POSTGRES_PASSWORD
+docker compose up -d --wait     # database on 127.0.0.1:54329 only
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+export TULDOK_DATABASE_URL="postgresql://tuldok:change-me@127.0.0.1:54329/tuldok"
+.venv/bin/python app.py
+```
+
+Use the user, password and database from your `.env` in `TULDOK_DATABASE_URL`.
+Open http://127.0.0.1:8091/workspaces. In a second terminal, export the same
+`TULDOK_DATABASE_URL` and create the one-time login file with
+`.venv/bin/python access.py login --data ./data --out /absolute/private/new-login-code`.
+The data stays in the `tuldok-postgres` volume; `docker compose down` keeps it.
