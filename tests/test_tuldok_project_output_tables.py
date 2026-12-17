@@ -150,7 +150,7 @@ class Files(unittest.TestCase):
 
 class VariantText(unittest.TestCase):
     def test_only_command_changes_even_with_nested_names_and_exact_number_tokens(self):
-        from tuldok_project.case_variants import _text
+        from tuldok_project.variants import copy_step
         raw = r'''{
           "format": "tuldok_definition_v1",
           "kind": "step", "title": "parent", "description": "old evidence",
@@ -160,7 +160,7 @@ class VariantText(unittest.TestCase):
                   "resources":{"wall_hours":1.0000e-4}}
         }'''
         command = [*json.loads(raw)['run']['command'], '--test']
-        text = _text(raw, json.loads(raw), 'child', 'new question', command)
+        text = copy_step(raw, json.loads(raw), 'child', 'new question', command)
         expected = json.loads(raw)
         expected.update(title='child', description='new question')
         expected['run']['command'] = command
