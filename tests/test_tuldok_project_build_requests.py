@@ -266,6 +266,20 @@ class Worker(RequestCase):
         self.assertIn('datasets/numbers', done['problem'])
         self.assertEqual(self.runs(), [])
 
+    def test_a_changed_code_selection_cancels_the_queue_before_launch(self):
+        served = self.service(start=False)
+        asked = self.call(served, 'request_build', SCORE, actor=AGENT)
+        self.call(served, 'approve_build', {'request': asked['id']})
+        manifest = self.folder / 'tuldok.json'
+        document = json.loads(manifest.read_text())
+        document['code_paths'] = sorted(path.name for path in self.code.iterdir())
+        manifest.write_text(json.dumps(document))
+        served.start()
+        done = self.wait_for(asked['id'])
+        self.assertEqual(done['state'], 'failed')
+        self.assertIn('selection', done['problem'])
+        self.assertEqual(self.runs(), [])
+
     def test_an_approval_expires_after_an_hour(self):
         served = self.service(start=False)
         late = self.call(served, 'request_build', SCORE)
@@ -446,12 +460,11 @@ class Expect(RequestCase):
         self.assertEqual(len(done['steps']), 2)  # the two subjects
 
     def test_estimates_are_given_in_utc(self):
-        text = (self.folder / 'recipes' / 'fit-a.json').read_text(encoding='utf-8')
+        self.build('datasets/numbers')
+        builds.estimate(self.folder, ['recipes/fit-a'])
         with self.opened() as project:
             project._connection.execute("SET TIME ZONE 'Asia/Manila'")
-            project._execute('''INSERT INTO {schema}.estimates (reference, definition_sha256, "values", measured_at)
-                                VALUES ('recipes/fit-a', %s, '{{"items": 6}}', '2026-11-12 08:00:00+08')''',
-                             (builds._sha256_text(text),))
+            project._execute("UPDATE {schema}.estimates SET measured_at = '2026-11-12 08:00:00+08'")
             found = builds.stored_estimates(project)
         self.assertEqual(found['recipes/fit-a']['measured_at'], '2026-11-12T00:00:00+00:00')
 

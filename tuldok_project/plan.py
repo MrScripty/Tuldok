@@ -356,6 +356,16 @@ def make_plan(definitions, targets, *, every=False, eligible=False, local=None, 
             'notes': notes, 'steps': steps}
 
 
+class ReviewedPlan(dict):
+    """The public plan plus private approval facts for direct in-process execution."""
+
+    def __init__(self, project, made):
+        from . import build_requests
+        super().__init__(made)
+        self.review = build_requests.covers(project, made, made['targets'], every=made['every'], scratch=False,
+                                           planning=True)
+
+
 def build_plan(project, targets, *, every=False, eligible=False, recover=False):
     """The plan for targets in an open Project, from its database copy alone.
 
@@ -377,15 +387,16 @@ def build_plan(project, targets, *, every=False, eligible=False, recover=False):
         raise ProjectError('Choose explicit benchmark targets for committed recovery.', 'invalid')
     if any(reference.startswith('sweeps/') for reference in targets):   # a sweep is planned alone (spec-t7.md)
         from . import sweeps
-        return sweeps.plan(project, list(targets), every=every)
+        return ReviewedPlan(project, sweeps.plan(project, list(targets), every=every))
     requested = every_target(definitions) if every or eligible else targets
     built = builds.status(project, reproduction_targets=requested, recover=recover)
     local = {**environments.recorded_states(project._connection, project.schema),
              **{reference: entry['state'] for reference, entry in built.items()}}
     made = make_plan(definitions, targets, every=every, eligible=eligible, local=local, built=built,
-                     estimates=builds.stored_estimates(project), endpoint=lambda: machine.pumas_endpoint() is not None)
+                     estimates=builds.stored_estimates(project, built=built, targets=requested),
+                     endpoint=lambda: machine.pumas_endpoint() is not None)
     if recover:
         made['recover'] = True
         made['notes'].append('Rebuild from committed code, including scratch and adopted dependencies. '
                              'Previous runs stay in the history. Blocked subjects need their original sources.')
-    return made
+    return ReviewedPlan(project, made)

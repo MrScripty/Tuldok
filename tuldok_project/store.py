@@ -994,6 +994,7 @@ class Project:
                 raise ProjectError('Choose a benchmark with an assessment to publish.', 'invalid')
             report = assess(self, publish_results)
             if (report['reproduction'] == 'pending' or
+                    (report['reproduction'] == 'undeclared' and report['reason']) or
                     any(row['status'] in ('pending', 'incomplete') for row in report['objectives'])):
                 raise ProjectError('Build all subjects with complete measurements before publishing.', 'stale')
         rows = self._execute(f'SELECT {_REFERENCE_SQL}, text, file_sha256, removed FROM {{schema}}.definitions '
@@ -1016,6 +1017,11 @@ class Project:
                         raise ProjectError(f'The existing results for {name} no longer fit. Publish matching '
                                            'results or keep the original benchmark and branch it.', 'invalid')
                 continue
+            if text is not None and name not in protected and current == recorded and target != current:
+                # Keep historical rows local. Saving a changed definition must
+                # still be possible before the user approves its rebuild.
+                if result_rows.observation_problems(self, [name], committed=True):
+                    continue
             if name == publish_results and (text is None or len(text.encode()) > folder_reader.RESULTS_LIMIT):
                 raise ProjectError('A published summary must fit the project results file limit.', 'invalid')
             if current == target:

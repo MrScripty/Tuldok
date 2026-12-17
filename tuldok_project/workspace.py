@@ -73,7 +73,7 @@ def _subject_recipes(benchmark):
             if isinstance(item, dict) and isinstance(item.get('name'), str) and isinstance(item.get('recipe'), str)}
 
 
-def _track(project, chart_reference, definitions):
+def _track(project, chart_reference, definitions, withheld):
     """(track, {recipe: (value, count)}) for map.chart, or (None, {}) when the chart is not a usable progression."""
     chart = definitions.get(chart_reference) if isinstance(chart_reference, str) else None
     chart = chart and chart['document']
@@ -96,7 +96,7 @@ def _track(project, chart_reference, definitions):
     values = {}
     for subject, count, value in sorted(rows, key=lambda row: row[0]):
         recipe = recipes.get(subject)
-        if recipe is None or count <= 0 or value is None:
+        if (name, subject) in withheld or recipe is None or count <= 0 or value is None:
             continue
         if _better(metric, value, values.get(recipe, (None,))[0]):
             values[recipe] = (value, count)
@@ -137,7 +137,9 @@ def project_map(project):
     states = graph.states(documents_by_reference, local)
 
     map_block = tuldok.get('map') if isinstance(tuldok.get('map'), dict) else {}
-    track, values = _track(project, map_block.get('chart'), definitions)
+    names = [ref.split('/', 1)[1] for ref, item in definitions.items() if item['kind'] == 'benchmark']
+    withheld = result_rows.observation_problems(project, names, states=status)
+    track, values = _track(project, map_block.get('chart'), definitions, withheld)
 
     subjects = {}  # (benchmark name, subject) -> recipe
     for reference, item in definitions.items():
@@ -147,7 +149,7 @@ def project_map(project):
     with_rows = {}
     for benchmark, subject in project._execute('SELECT DISTINCT benchmark, subject FROM {schema}.result_summaries'):
         recipe = subjects.get((benchmark, subject))
-        if recipe is not None:
+        if recipe is not None and (benchmark, subject) not in withheld:
             with_rows.setdefault(recipe, set()).add(benchmark)
 
     finished = _product_finish_times(project)
@@ -257,6 +259,7 @@ def recipe_results(project, recipe, group=None):
     for name, document in project._execute("SELECT name, document FROM {schema}.definitions "
                                            "WHERE directory = 'benchmarks' AND NOT removed ORDER BY name"):
         pairs += [(name, subject) for subject, used in sorted(_subject_recipes(document).items()) if used == recipe]
+    withheld = result_rows.observation_problems(project, [name for name, _ in pairs])
     where, parameters = ['(benchmark, subject) IN (SELECT * FROM unnest(%s::text[], %s::text[]))'], \
         [[benchmark for benchmark, _ in pairs], [subject for _, subject in pairs]]
     if group is None or group == '':
@@ -269,6 +272,8 @@ def recipe_results(project, recipe, group=None):
     rows = []
     for record in project._execute(query, parameters):
         stored = result_rows._stored(record[1:])
+        if (record[0], stored.row.subject) in withheld:
+            continue
         rows.append({'benchmark': record[0], **dataclasses.asdict(stored.row), 'origin': stored.origin})
     return {'rows': rows, 'benchmarks': sorted({benchmark for benchmark, _ in pairs})}
 

@@ -97,7 +97,15 @@
   // ---- Benchmarks: what is read --------------------------------------------
   async function allResults(name) {
     const rows = []; let offset = 0;
-    for (;;) { const page = await P.read('results', { benchmark: name, group: '', offset, limit: 2000 }); rows.push(...page.rows); offset += page.rows.length; if (!page.rows.length || offset >= page.total) return rows; }
+    let problem = null;
+    for (;;) {
+      const page = await P.read('results', { benchmark: name, group: '', offset, limit: 2000 });
+      problem ||= page.comparison_problem;
+      const historical = new Set(page.historical_subjects);
+      rows.push(...page.rows.filter(row => !historical.has(row.subject)));
+      offset += page.rows.length;
+      if (!page.rows.length || offset >= page.total) return { rows, problem };
+    }
   }
   /** Each chart definition's benchmark and form, read once. */
   async function chartIndex() {
@@ -127,7 +135,7 @@
    * here), and its charts' data.
    */
   async function benchmarkView(name, mapShaped) {
-    const [def, rows, charts] = await Promise.all([P.read('definition', { reference: 'benchmarks/' + name }), allResults(name), chartIndex()]);
+    const [def, { rows, problem }, charts] = await Promise.all([P.read('definition', { reference: 'benchmarks/' + name }), allResults(name), chartIndex()]);
     const doc = def.document || {}, metrics = (doc.metrics || []).map(m => ({ id: m.id, title: m.title || m.id, units: m.units, better: m.better || 'none' }));
     const subjects = (doc.subjects || []).map(s => {
       const model = s.recipe && mapShaped.byId.get(s.recipe) || null;
@@ -147,7 +155,7 @@
     const mine = charts.filter(c => c.benchmark === name).sort((a, b) => ORDER.indexOf(a.form) - ORDER.indexOf(b.form) || a.title.localeCompare(b.title));
     const data = await Promise.all(mine.map(c => P.read('chart', { chart: c.reference }).then(r => ({ ...c, data: r.data }), error => ({ ...c, error }))));
     const assessment = doc.assessment ? await P.read('assess', { benchmark: name }).catch(error => ({ error })) : null;
-    return { name, title: def.title, description: doc.description || '', metrics, subjects, byName, byKey: new Map(subjects.map(s => [s.key, s])), charts: data, cases: doc.cases || null, evidence: doc.evidence || null, assessment };
+    return { name, problem, title: def.title, description: doc.description || '', metrics, subjects, byName, byKey: new Map(subjects.map(s => [s.key, s])), charts: data, cases: doc.cases || null, evidence: doc.evidence || null, assessment };
   }
   const valueOf = (s, metric, stat) => { const r = s.values[metric]; return r && r.count > 0 && r[stat] != null ? r[stat] : null; };
   const visibleSubject = (state) => s => (!state.kinds || state.kinds.has(s.kind)) && (!state.query || [s.full, s.name, s.title, s.recipe].some(t => t && t.toLowerCase().includes(state.query.toLowerCase())));
@@ -161,7 +169,9 @@
       if (!b) return { list, view: null, picked: b };
       // Parallel coordinates (parallel.js) are read with the tab; the intervals, which may take seconds to make the
       // first time (spec-t3 section 2), only when they have already arrived: else after the tab is put in place.
-      const [view, axes] = await Promise.all([benchmarkView(b.benchmark, data.map), window.LabParallel ? P.read('benchmark_axes', { benchmark: b.benchmark, statistic: stat0 }).catch(error => ({ error })) : null]);
+      const view = await benchmarkView(b.benchmark, data.map);
+      if (view.problem) return { list, view, picked: b, axes: null, iv: null };
+      const axes = window.LabParallel ? await P.read('benchmark_axes', { benchmark: b.benchmark, statistic: stat0 }).catch(error => ({ error })) : null;
       return { list, view, picked: b, axes, iv: P.peek('intervals', { benchmark: b.benchmark }) };
     }, (frag, { list, view, picked, axes, iv }, width) => {
       if (!view) { frag.appendChild(h('p', 'empty', 'This project defines no benchmark.')); return; }
@@ -185,6 +195,7 @@
       add(view.subjects.length, view.subjects.length === 1 ? 'subject' : 'subjects'); if (every) add(every, view.metrics.length === 1 ? 'with a result' : 'with every metric'); if (some) add(some, 'with some metrics'); if (none) add(none, 'with no result'); add(perCase, 'with per-case values on this machine');
       frag.appendChild(cov);
       if (view.description) frag.appendChild(h('p', 'small muted bench-note', view.description));
+      if (view.problem) frag.appendChild(h('p', 'bench-note comparison-problem', 'Historical results. ' + view.problem));
       if (view.assessment) frag.appendChild(assessmentSection(view, picked.differs_from_file));
       else if (picked.differs_from_file) frag.appendChild(h('p', 'small muted bench-note', 'The results held here differ from the results file of this benchmark.'));
       const show = visibleSubject(state);

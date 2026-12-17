@@ -138,7 +138,7 @@ def current_product(project, name, definition, subject):
         raise ProjectError('This benchmark does not declare local evidence.', 'not-found')
     reference = 'benchmarks/' + name
     subject = subject or definition['subjects'][0]['name']
-    status = builds.status(project, reproduction_targets=[reference])
+    status = builds.status(project, reproduction_targets=[reference], recover=True)
     entry = status.get(reference, {}).get('subjects', {}).get(subject, {})
     if entry.get('state') != 'built' or entry.get('scratch'):
         raise ProjectError(f'Build {reference} from committed code to inspect this subject.', 'stale')

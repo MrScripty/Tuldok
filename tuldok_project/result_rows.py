@@ -11,11 +11,12 @@ otherwise from results/<benchmark>.csv (origin 'file'). store.py calls these
 functions inside its own transactions; nothing here reads a file.
 """
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import hashlib
 import math
 
 from psycopg import sql
+from psycopg.types.json import Jsonb
 
 from . import documents, results
 from .documents import Problem
@@ -28,6 +29,7 @@ TABLES = (
     '''CREATE TABLE IF NOT EXISTS {schema}.results_files (
            benchmark text PRIMARY KEY,
            file_sha256 text NOT NULL)''',
+    'ALTER TABLE {schema}.results_files ADD COLUMN IF NOT EXISTS producers jsonb',
     '''CREATE TABLE IF NOT EXISTS {schema}.result_summaries (
            benchmark text NOT NULL, subject text NOT NULL, metric text NOT NULL, grp text NOT NULL,
            count integer NOT NULL, unavailable integer NOT NULL,
@@ -49,7 +51,14 @@ TABLES = (
 _SUMMARY_COLUMNS = ('subject', 'metric', 'grp', 'count', 'unavailable', *results.STATISTICS, 'commit', 'produced')
 _INSERT_SUMMARY = ('INSERT INTO {schema}.result_summaries (benchmark, ' + ', '.join(_SUMMARY_COLUMNS)
                    + ', origin) VALUES (' + ', '.join(['%s'] * (len(_SUMMARY_COLUMNS) + 2)) + ')')
-_SELECT_SUMMARY = 'SELECT ' + ', '.join(_SUMMARY_COLUMNS) + ', origin FROM {schema}.result_summaries'
+# Read the actual recipe dependency of a managed run, never today's subject mapping.
+_SELECT_SUMMARY = 'SELECT ' + ', '.join(_SUMMARY_COLUMNS) + """,
+    CASE WHEN s.run_id IS NOT NULL THEN (
+        SELECT COALESCE(r.inputs -> '{{recipe}}' ->> 'reference', '-')
+        FROM {schema}.runs r WHERE r.id = s.run_id)
+    WHEN s.origin = 'file' THEN (
+        SELECT f.producers ->> s.subject FROM {schema}.results_files f WHERE f.benchmark = s.benchmark)
+    END, origin FROM {schema}.result_summaries s"""
 _ORDER = ' ORDER BY subject COLLATE "C", metric COLLATE "C", grp COLLATE "C"'
 
 _TOP_FIELDS = ('format', 'benchmark', 'subject', 'commit', 'produced', 'values')
@@ -82,6 +91,12 @@ class StoredSummary:
     """One row of result_summaries: the results.SummaryRow and where it came from ('file' or 'values')."""
     row: results.SummaryRow
     origin: str
+
+    def as_dict(self):
+        row = asdict(self.row)
+        if not self.row.producer:
+            del row['producer']  # Preserve the original JSON for unbound rows.
+        return {**row, 'origin': self.origin}
 
 
 def _q(schema, template):
@@ -269,6 +284,72 @@ def _summary_parameters(benchmark, row, origin):
             row.commit, row.produced, origin)
 
 
+def observation_problems(project, benchmarks, *, committed=False, states=None):
+    """Which managed subjects cannot be joined to the current definitions?
+
+    Saved summaries preserve the original producer independently of local runs.
+    Local scratch points remain inspectable for recovery. Publication and
+    statistical comparisons require the full committed chain.
+    """
+    from . import builds
+
+    names = list(set(benchmarks))
+    if not names:
+        return {}
+    producers = project._execute("""SELECT p.reference, p.subject, p.run_id, r.measurements_sha256
+        FROM {schema}.products p LEFT JOIN {schema}.runs r
+          ON r.id = p.run_id AND r.reference = p.reference AND r.subject = p.subject AND r.state = 'succeeded'
+        WHERE p.current AND p.reference = ANY(%s)
+        UNION ALL
+        SELECT DISTINCT 'benchmarks/' || s.benchmark, s.subject, s.run_id, NULL
+        FROM {schema}.result_summaries s
+        WHERE s.benchmark = ANY(%s) AND s.run_id IS NOT NULL AND NOT EXISTS (
+            SELECT 1 FROM {schema}.products p WHERE p.current AND p.run_id = s.run_id
+              AND p.reference = 'benchmarks/' || s.benchmark AND p.subject = s.subject)
+        ORDER BY 1, 2""", (['benchmarks/' + name for name in names], names)).fetchall()
+    problems = {}
+    saved = project._execute("""SELECT DISTINCT s.benchmark, s.subject, f.producers ->> s.subject, d.document
+        FROM {schema}.result_summaries s JOIN {schema}.results_files f USING (benchmark)
+        JOIN {schema}.definitions d ON d.directory = 'benchmarks' AND d.name = s.benchmark AND NOT d.removed
+        WHERE s.benchmark = ANY(%s) AND s.origin = 'file' AND f.producers ? s.subject""", (names,))
+    for name, subject, producer, document in saved:
+        if results.producer_changed(document, subject, producer):
+            problems[name, subject] = (f'Rebuild benchmarks/{name} for {subject} before comparing. '
+                                       f'The saved measurements belong to {producer}.')
+    if not producers:
+        return problems
+    if states is None:
+        refs = sorted({row[0] for row in producers})
+        states = builds.status(project, reproduction_targets=refs, recover=True) if committed else builds.status(
+            project, focus=refs)
+    for ref, subject, run_id, evidence in producers:
+        benchmark = states.get(ref, {})
+        entry = (benchmark.get('subjects') or {}).get(subject, {})
+        if (benchmark.get('state') != 'running' and entry.get('state') == 'built'
+                and entry.get('run_id') == run_id and evidence):
+            continue
+        reason = next(iter(entry.get('causes', [])), 'the producing run cannot be verified')
+        problems[ref.split('/', 1)[1], subject] = f'Rebuild {ref} for {subject} before comparing because {reason}.'
+    return problems
+
+
+def measurement_digest(project, benchmark, subject):
+    """Bind the observation rows and their derived summaries to one managed run.
+
+    Include every run link. Order by the primary keys to ignore insertion order.
+    Return only hashes across the database boundary, even for large case sets.
+    """
+    row = project._execute('''SELECT
+        (SELECT sha256(convert_to(string_agg(row_to_json(v)::text, chr(10)
+                 ORDER BY case_id COLLATE "C", metric COLLATE "C", grp COLLATE "C"), 'UTF8'))
+         FROM {schema}.result_values v WHERE benchmark = %s AND subject = %s),
+        (SELECT sha256(convert_to(string_agg(row_to_json(s)::text, chr(10)
+                 ORDER BY metric COLLATE "C", grp COLLATE "C"), 'UTF8'))
+         FROM {schema}.result_summaries s WHERE benchmark = %s AND subject = %s)''',
+                           (benchmark, subject, benchmark, subject)).fetchone()
+    return hashlib.sha256(row[0] + row[1]).hexdigest() if all(row) else None
+
+
 def subjects_with_values(connection, schema, benchmark):
     return {subject for (subject,) in connection.execute(
         _q(schema, 'SELECT DISTINCT subject FROM {schema}.result_values WHERE benchmark = %s'), (benchmark,))}
@@ -290,6 +371,9 @@ def import_file(connection, schema, benchmark, text, document):
         with connection.cursor() as cursor:
             cursor.executemany(_q(schema, _INSERT_SUMMARY), [_summary_parameters(benchmark, row, 'file') for row in rows])
     record_file(connection, schema, benchmark, sha256_text(text))
+    producers = {row.subject: row.producer for row in rows if row.producer}
+    connection.execute(_q(schema, 'UPDATE {schema}.results_files SET producers = %s WHERE benchmark = %s'),
+                       (Jsonb(producers), benchmark))
 
 
 def forget_file(connection, schema, benchmark):
@@ -348,8 +432,9 @@ def prune(connection, schema, benchmark, document):
 # --------------------------------------------------------------- reading (4)
 
 def _stored(record):
-    *columns, origin = record
+    *columns, producer, origin = record
     fields = dict(zip(_SUMMARY_COLUMNS, columns))
+    fields['producer'] = producer or ''
     fields['group'] = fields.pop('grp')
     return StoredSummary(results.SummaryRow(**fields), origin)
 

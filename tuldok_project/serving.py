@@ -69,6 +69,7 @@ class Launch:
     code_root: str
     commit: str
     scratch: bool
+    dependencies: str | None = None
 
 
 def _now():
@@ -439,7 +440,8 @@ class Supervisor:
 
     # ---------------------------------------------------------------- starting
 
-    def open_session(self, model, model_title, *, actor, scratch, backend, idle_minutes, most, awaiting):
+    def open_session(self, model, model_title, *, actor, scratch, backend, idle_minutes, most, awaiting,
+                     review=None):
         """A new session of model, awaiting approval or not; ServeError already-served or limit."""
         with self._lock:
             if self._closing:
@@ -453,6 +455,7 @@ class Supervisor:
                 self._check_limit(most)
             session = Session(model, model_title, actor=actor, scratch=scratch, backend=backend,
                               idle_minutes=idle_minutes, directory=self.directory(create=True))
+            session.review = review
             self._sessions[session.id] = session
             if not awaiting:
                 session.state, session.decided_by = 'starting', _who(actor)
@@ -476,11 +479,13 @@ class Supervisor:
                 raise ServeError(f'Session {session_id} is {session.state}, not awaiting approval.', 'not-awaiting')
             return session.model, session.scratch
 
-    def approve(self, session_id, actor, most):
+    def approve(self, session_id, actor, most, *, review=None):
         with self._lock:
             session = self._sessions.get(session_id)
             if session is None or session.state != 'awaiting-approval':
                 raise ServeError(f'Session {session_id} is not awaiting approval.', 'not-awaiting')
+            if session.review != review:
+                raise ServeError(f'{session.model} changed. Review a fresh serving request.', 'not-ready')
             self._check_limit(most)
             session.state, session.decided_by = 'starting', _who(actor)
             self._write(session)
@@ -580,7 +585,7 @@ class Supervisor:
 
     # ---------------------------------------------------------------- requests
 
-    def predict(self, model, inputs, received, size=None):
+    def predict(self, model, inputs, received, size=None, *, verify=None):
         """Pass inputs to the served model; {model, session, outputs, timing}.
 
         received is time.perf_counter() when Tuldok had read the request; size its bytes (computed when None).
@@ -612,7 +617,11 @@ class Supervisor:
             failure = None
             answer = None
             try:
+                if verify:
+                    verify(session.launch)
                 answer = BACKENDS[session.backend].exchange(session, inputs, time.monotonic() + seconds)
+                if verify:
+                    verify(session.launch)
             except ServeError as error:
                 failure = error
             done = time.perf_counter()

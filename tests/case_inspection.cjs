@@ -11,6 +11,8 @@ module.exports = async (scenario, {open, press, key, byKey, settled, until, eval
   await open('benchmarks');
   if (scenario === 'recover' || scenario === 'recover-delayed') {
     const delayed = scenario === 'recover-delayed';
+    assert.match(await text('.comparison-problem'), /Historical results.*Rebuild benchmarks\/score/);
+    assert.equal(await text('.bench-iv'), undefined);
     if (delayed) {
       // Hold the real response until the test has observed the pending panel.
       await evaluate(`(() => {
@@ -51,6 +53,7 @@ module.exports = async (scenario, {open, press, key, byKey, settled, until, eval
     await open('benchmarks');
     await click(fit);
     assert.match(await text('.trace-source summary'), /3 runs/);
+    assert.equal(await text('.comparison-problem'), undefined);
     return;
   }
   if (scenario === 'regions') {

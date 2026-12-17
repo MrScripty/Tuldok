@@ -21,6 +21,8 @@ def _published(root, name, document):
         if any(level == 'error' for level, _, _ in results.check_results(raw, document)):
             return revision, None, 'The committed summary does not fit this benchmark.'
         rows = results.read_results(raw.decode('utf-8'))
+        if any(results.producer_changed(document, row.subject, row.producer) for row in rows):
+            return revision, None, 'The committed summary belongs to a different recipe. Check the benchmark subjects.'
     except (ValueError, OverflowError):
         return revision, None, 'The committed summary is invalid.'
     if any(not math.isfinite(value) for row in rows for stat in results.STATISTICS

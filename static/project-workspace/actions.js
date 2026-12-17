@@ -287,7 +287,7 @@ window.LabActions = (() => {
     if (recover) scope.recover = true;
     if (eligible) scope.eligible = true;
     if (!same) { aside.textContent = ''; aside.appendChild(h('p', 'note', 'Reading…')); }
-    P.read('plan', scope).then(plan => {
+    P.call('plan', scope).then(plan => {
       if (!live()) return;
       const ins = h('div', 'inspector plan-view');
       const hd = h('header'); hd.appendChild(h('span', 'kicker', 'plan · nothing runs until it is requested'));
@@ -355,7 +355,17 @@ window.LabActions = (() => {
         }
         const label = isAgent() ? 'Ask the owner for this build' : 'Request build';
         ins.appendChild(group(key, [{ id: 'request', label, cls: 'btn primary', who: 'request', op: 'request_build', busy: isAgent() ? 'Asking…' : 'Requesting…',
-          args: st => ({ ...scope, scratch: !recover && !!st.text.scratch }), done: r => go('train', 'request:' + r.id) }]));
+          extra: error => {
+            if (error.code !== 'stale') return null;
+            const refresh = btn('btn sm', 'Review a fresh plan', key + ':refresh');
+            refresh.addEventListener('click', () => {
+              s.refusal = null;
+              aside._again = true;
+              planView(aside, sel, go, back);
+            });
+            return refresh;
+          },
+          args: st => ({ ...scope, review: plan.review, scratch: !recover && !!st.text.scratch }), done: r => go('train', 'request:' + r.id) }]));
         ins.appendChild(h('p', 'note', isAgent() ? 'The owner approves or declines what you ask for; nothing runs before.' : 'Your request is queued at once and runs when the build worker takes it.'));
       }
       S.parts.putDrawer(aside, ins);

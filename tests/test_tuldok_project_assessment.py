@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import test_tuldok_project_builds as fixture
-from tuldok_project import assessment, check, results, snapshot, store
+from tuldok_project import assessment, check, comparing, results, snapshot, store
 from tuldok_project.__main__ import main
 
 
@@ -74,6 +74,16 @@ class Research(fixture.BuildCase):
         self.commit('Publish control measurements.')
         self.assertEqual(self.report()['reproduction'], 'matched')
 
+    def test_matching_numbers_for_a_different_producer_cannot_verify_reproduction(self):
+        self.publish()
+        raw = self.summary.read_text()
+        self.assertIn('recipes/fit-a', raw)
+        self.summary.write_text(raw.replace('recipes/fit-a', 'recipes/fit-b'))
+        self.commit('Change the cited producer only')
+        report = self.report()
+        self.assertEqual(report['reproduction'], 'unavailable')
+        self.assertIn('different recipe', report['reason'])
+
     def test_equal_length_changes_invalidate_only_dependent_results(self):
         self.publish()
         for ref, subject, name, steps, subjects in [
@@ -98,6 +108,26 @@ class Research(fixture.BuildCase):
                 finally:
                     path.write_bytes(data)
                 self.assertEqual(self.report()['reproduction'], 'matched')
+
+    def test_incomplete_run_evidence_and_changed_rows_cannot_certify_research(self):
+        self.publish()
+        for sql, jobs in [
+            ("UPDATE {schema}.runs SET dependencies = NULL WHERE reference = 'recipes/fit-a'", 2),
+            ("UPDATE {schema}.result_summaries SET run_id = NULL WHERE subject = 'fit-a' AND metric = 'error'", 1),
+            ("UPDATE {schema}.result_values SET value = 99 WHERE subject = 'fit-a' AND case_id = 'case-0'", 1),
+        ]:
+            with self.opened() as project:
+                project._execute(sql)
+            report = self.report()
+            self.assertEqual(report['reproduction'], 'pending')
+            self.assertIn('fit-a', report['reason'])
+            self.assertEqual(report['metrics'], [])
+            with self.opened() as project, self.assertRaises(store.ProjectError):
+                comparing.gather_compare(project, ['recipes/fit-a'])
+            with self.opened() as project, self.assertRaises(store.ProjectError):
+                project.save(publish_results='score')
+            self.assertEqual(len(self.build_all()['steps']), jobs)
+            self.assertEqual(self.report()['reproduction'], 'matched')
 
     def test_older_products_require_a_new_observation_before_verification(self):
         self.publish()
@@ -152,7 +182,7 @@ class Research(fixture.BuildCase):
         row = next(r for r in rows if r['metric'] == 'error' and r['subject'] == 'zero')
         row['mean'] = '99'
         with self.summary.open('w') as f:
-            writer = csv.DictWriter(f, fieldnames=results.COLUMNS, lineterminator='\n')
+            writer = csv.DictWriter(f, fieldnames=list(rows[0]), lineterminator='\n')
             writer.writeheader()
             writer.writerows(rows)
         self.assertEqual(self.report()['reproduction'], 'matched')

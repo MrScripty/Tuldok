@@ -165,6 +165,64 @@ class Projects(unittest.TestCase):
         self.commit_fixture('Include the target')
         self.build_numbers('linked-sources', 'scripts/make_data.py')
 
+    def exercise_directory(self, linked, *, interpreter=None):
+        dataset = self.numbers_fixture()
+        code = self.repo / 'code'
+        (code / 'src').mkdir()
+        for filename in ('make_data.py', 'common.py'):
+            shutil.copyfile(code / filename, code / 'src' / filename)
+        name = 'scripts' if linked else 'src'
+        if linked:
+            (code / name).symlink_to('src')
+        doc = json.loads(dataset.read_text())
+        doc['run']['sources'] = [name]
+        script = name + '/make_data.py'
+        doc['run']['command'][1] = script
+        if interpreter:
+            doc['run']['command'][:2] = [interpreter, '-u', script]
+        dataset.write_text(json.dumps(doc))
+        attributes = self.repo / '.gitattributes'
+        for pattern in ('*.py', 'make_data.py'):
+            attributes.write_text(f'code/src/{pattern} export-ignore\n')
+            self.commit_fixture('Omit ' + pattern)
+            self.assert_unsharable(f'datasets/numbers.*{name}.*export-ignore')
+        attributes.write_text('code/src/*.private export-ignore\n')
+        self.commit_fixture('Deliver the runnable directory')
+        self.build_numbers(name, script)
+
+    @unittest.skipUnless(os.environ.get('TULDOK_DATABASE_URL'), 'Needs a disposable PostgreSQL cluster.')
+    def test_versioned_python_entry_point(self):
+        self.exercise_directory(False, interpreter=f'python{sys.version_info.major}.{sys.version_info.minor}')
+
+    @unittest.skipUnless(os.environ.get('TULDOK_DATABASE_URL'), 'Needs a disposable PostgreSQL cluster.')
+    def test_absolute_python_entry_point_via_link(self):
+        self.exercise_directory(True, interpreter=sys.executable)
+
+    def test_python_module_flags_require_the_delivered_local_module(self):
+        dataset = self.numbers_fixture()
+        code = self.repo / 'code'
+        (code / 'src').mkdir()
+        for filename in ('make_data.py', 'common.py'):
+            shutil.copyfile(code / filename, code / 'src' / filename)
+        (self.repo / '.gitattributes').write_text('code/src/make_data.py export-ignore\n')
+        doc = json.loads(dataset.read_text())
+        doc['run']['sources'] = ['src']
+        args = doc['run']['command'][2:]
+        for flags in (['-m', 'src.make_data'], ['-Bmsrc.make_data'], ['-X', 'dev', '-Bm', 'src.make_data']):
+            with self.subTest(flags=flags):
+                doc['run']['command'] = ['python', *flags, *args]
+                dataset.write_text(json.dumps(doc))
+                self.commit_fixture('Select a local module')
+                self.assert_unsharable('datasets/numbers.*src/make_data.py.*export-ignore')
+
+    @unittest.skipUnless(os.environ.get('TULDOK_DATABASE_URL'), 'Needs a disposable PostgreSQL cluster.')
+    def test_directory_needs_contents_and_entry_point(self):
+        self.exercise_directory(False)
+
+    @unittest.skipUnless(os.environ.get('TULDOK_DATABASE_URL'), 'Needs a disposable PostgreSQL cluster.')
+    def test_linked_directory_needs_contents_and_entry_point(self):
+        self.exercise_directory(True)
+
     def test_history_respects_individual_rebuild_labels(self):
         dataset = self.numbers_fixture()
         doc = json.loads(dataset.read_text())

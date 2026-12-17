@@ -344,6 +344,58 @@ class Built(unittest.TestCase):
             directory = project._execute('SELECT directory FROM {schema}.runs WHERE id = %s', (run,)).fetchone()[0]
         return ''.join(path.read_text(errors='replace') for path in Path(directory).glob('*.log'))
 
+    def test_a_changed_annotator_cannot_resume_an_older_script(self):
+        self.build('datasets/resumed', ok=False)
+        (self.root / 'code/segment.py').write_text(SEGMENT + '# revised script\n')
+        subprocess.run([*GIT, '-C', self.root, 'commit', '-am', 'Change segmentor'], check=True, capture_output=True)
+        self.build('datasets/resumed')
+        self.assertEqual(json.loads(Path(str(self.marker) + '.todo').read_text()), ['clouds__p.ply', 'clouds__q.ply'])
+        self.assertEqual(self.build('datasets/resumed')['steps'], [])
+
+    def test_a_changed_partial_result_is_discarded(self):
+        done = self.build('datasets/resumed', ok=False)
+        output = Path(done['steps'][-1]['directory']) / builds.OUTPUT
+        (output / 'changed').write_text('damage')
+        self.build('datasets/resumed')
+        self.assertEqual(json.loads(Path(str(self.marker) + '.todo').read_text()), ['clouds__p.ply', 'clouds__q.ply'])
+
+    def test_retry_uses_verified_labels_even_if_prior_run_changes_at_launch(self):
+        ref = 'datasets/resumed'
+        failed = self.build(ref, ok=False)['steps'][-1]
+        partial = Path(failed['directory']) / builds.OUTPUT / steps.ANNOTATED
+
+        def replace(kind, item):
+            if kind == 'start':
+                rows = [json.loads(line) for line in partial.read_text().splitlines()]
+                rows[0]['value'] = [{'term': 'top', 'indices': [0]}]
+                partial.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+
+        with store.open_project(self.folder) as project:
+            made = plan.build_plan(project, [ref])
+        done = builds.execute(self.folder, made, confirm=lambda _: True, on_event=replace)
+        self.assertTrue(done['ok'], done)
+        rows = annotation_sets.read_set(self.product(ref), DEFINITIONS['annotations/objects'])['records']
+        self.assertEqual(rows['clouds__p.ply']['value'], [{'term': 'top', 'indices': list(range(10, 20))}])
+        self.assertEqual(self.build(ref)['steps'], [])
+
+    def test_retry_rejects_changed_staging_before_output_acceptance(self):
+        ref = 'datasets/resumed'
+        self.build(ref, ok=False)
+        run = builds.launcher.run
+
+        def replace(*args, **kwargs):
+            outcome = run(*args, **kwargs)
+            (Path(kwargs['directory']) / 'resume' / steps.ANNOTATED).write_text('changed')
+            return outcome
+
+        with mock.patch.object(builds.launcher, 'run', replace):
+            result = self.build(ref, ok=False)
+        self.assertIn('partial result', result['steps'][-1]['problem'])
+        with store.open_project(self.folder) as project:
+            self.assertEqual(builds.products(project, ref), [])
+        self.build(ref)
+        self.assertEqual(json.loads(Path(str(self.marker) + '.todo').read_text()), ['clouds__p.ply', 'clouds__q.ply'])
+
     def test_a_failed_run_is_resumed(self):
         done = self.build('datasets/resumed', ok=False)
         self.assertEqual(done['steps'][-1]['state'], 'failed')

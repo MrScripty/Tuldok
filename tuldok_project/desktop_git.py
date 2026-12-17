@@ -3,7 +3,7 @@ import hashlib
 import os
 import tempfile
 
-from . import check, documents, folder, results, snapshot
+from . import check, dependencies, documents, folder, results, snapshot
 
 
 def initialize(directory):
@@ -105,6 +105,7 @@ def sharing_review(directory, *, current_only=False):
     # A committed link can supply an entire directory. Check the logical names
     # inside the actual archive, where both the links and their targets must exist.
     sources = {}
+    runnable = []
     for definition in report.definitions.values():
         doc = definition.document
         run = doc.get('run', {})
@@ -112,8 +113,9 @@ def sharing_review(directory, *, current_only=False):
             warnings.append(f'{definition.reference} needs external data. Document acquisition and permissions.')
         if doc.get('earlier_work', {}).get('rebuild') in ('no', 'needs-work'):
             continue
-        for _, source in check._code_paths(doc):
-            sources[os.path.normpath(os.path.join(base, source))] = definition.reference
+        runnable.append(definition)
+        for declared in dependencies.declared_paths(doc):
+            sources[os.path.normpath(os.path.join(base, declared.name))] = definition.reference
 
     def missing_source(path):
         return ValueError(f'{sources[path]} requires {path}, missing from the recipient build snapshot. '
@@ -129,15 +131,14 @@ def sharing_review(directory, *, current_only=False):
             raise ValueError(f'tuldok.json code_paths missing from the committed tree include {path}. '
                              'Commit the shareable code or remove the entry. '
                              'Keep private data separate and declare it as an external import.')
-    if selection or sources:
+    if selection or runnable:
         # Use only the committed attributes. Local .git/info/attributes cannot travel with the bundle.
         with tempfile.TemporaryDirectory() as temporary:
-            private = _current_tree(top, temporary, revision)
             destination = os.path.join(temporary, 'build')
             os.mkdir(destination)
             prefix = '' if base == '.' else base
             try:
-                snapshot.extract_code(private, revision, snapshot._pathspecs(prefix, selection or None),
+                snapshot.extract_code(top, revision, snapshot._pathspecs(prefix, selection or None),
                                       destination, required=sorted(sources))
             except snapshot.SnapshotError as exc:
                 for path in exc.files:
@@ -145,6 +146,13 @@ def sharing_review(directory, *, current_only=False):
                         if source == path or source.startswith(path + '/'):
                             raise missing_source(source) from exc
                 raise ValueError(str(exc)) from exc
+            for definition in runnable:
+                try:
+                    dependencies.verify_export(definition.document, root, os.path.join(destination, prefix))
+                except snapshot.SnapshotError as exc:
+                    path = os.path.normpath(os.path.join(base, exc.files[0]))
+                    sources[path] = definition.reference
+                    raise missing_source(path) from exc
     cited, uncited = set(), []
     for file in read.results:
         commits = {row.commit for row in results.read_results(file.raw.decode('utf-8'))}
@@ -168,15 +176,7 @@ def sharing_review(directory, *, current_only=False):
 def _current_tree(top, temporary, revision):
     """Reference local objects from a private repo. The source refs and index stay untouched."""
     tree = snapshot._text(snapshot._git(top, 'find the committed tree', 'rev-parse', revision + '^{tree}'))
-    objects = os.fsdecode(snapshot._git(top, 'find local objects', 'rev-parse', '--path-format=absolute',
-                                       '--git-path', 'objects')).removesuffix('\n')
-    if not os.path.isabs(objects) or '\n' in objects or '\r' in objects:
-        raise ValueError('Cannot export this repository object path.')
-    private = os.path.join(temporary, 'snapshot.git')
-    snapshot._git(top, 'prepare the snapshot', 'init', '--bare', '--quiet', '--initial-branch=main',
-                  '--object-format=' + ('sha256' if len(tree) == 64 else 'sha1'), private)
-    with open(os.path.join(private, 'objects', 'info', 'alternates'), 'xb') as stream:
-        stream.write(os.fsencode(objects) + b'\n')
+    private = snapshot.object_repository(top, temporary, revision)
     commit = snapshot._text(snapshot._git(private, 'record the snapshot', '-c', 'user.name=Tuldok',
                                           '-c', 'user.email=snapshot@example.invalid', 'commit-tree', tree,
                                           '-m', 'Research snapshot of ' + revision))

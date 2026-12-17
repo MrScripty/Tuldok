@@ -11,11 +11,15 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 
+from . import documents
+
 COLUMNS = ('subject', 'metric', 'group', 'count', 'unavailable', 'mean', 'median',
            'p10', 'p90', 'min', 'max', 'commit', 'produced')
 STATISTICS = ('mean', 'median', 'p10', 'p90', 'min', 'max')
 
 HEADER = ','.join(COLUMNS)
+_BOUND_COLUMNS = (*COLUMNS, 'producer')
+_HEADERS = {HEADER: COLUMNS, ','.join(_BOUND_COLUMNS): _BOUND_COLUMNS}
 _INTEGER = re.compile(r'[0-9]+')
 # A finite decimal number, including the exponent form repr(float) uses (1e-05).
 _DECIMAL = re.compile(r'-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?')
@@ -41,6 +45,15 @@ class SummaryRow:
     max: float | None
     commit: str
     produced: str
+    producer: str = ''   # recipe reference, '-' for a control, empty for an unbound historical row
+
+
+def producer_changed(document, subject, producer):
+    """A saved measurement can only be attributed to the subject that produced it."""
+    if not producer:
+        return False
+    current = next((s for s in document.get('subjects', []) if s.get('name') == subject), None)
+    return current is None or (current.get('recipe') or '-') != producer
 
 
 def summarise(values, unavailable=0):
@@ -82,10 +95,12 @@ def write_results(rows):
     """Return the text of a results file for these SummaryRow items, sorted as the format requires."""
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator='\n')
-    writer.writerow(COLUMNS)
-    for row in sorted(rows, key=_sort_key):
+    ordered = sorted(rows, key=_sort_key)
+    columns = _BOUND_COLUMNS if any(row.producer for row in ordered) else COLUMNS
+    writer.writerow(columns)
+    for row in ordered:
         cells = []
-        for column in COLUMNS:
+        for column in columns:
             value = getattr(row, column)
             if column in STATISTICS:
                 cells.append('' if value is None else repr(float(value)))
@@ -117,12 +132,13 @@ def read_results(text):
     records, error = _records(text)
     if error is not None:
         raise ValueError(f'line {error[0]}: results file is not valid CSV: {error[1]}')
-    if not records or text.split('\n', 1)[0] != HEADER:
+    columns = _HEADERS.get(text.split('\n', 1)[0])
+    if not records or not columns:
         raise ValueError(f'results file must start with the header {HEADER}')
     for line, cells in records[1:]:
-        if len(cells) != len(COLUMNS):
-            raise ValueError(f'line {line}: expected {len(COLUMNS)} cells, found {len(cells)}')
-        fields = dict(zip(COLUMNS, cells))
+        if len(cells) != len(columns):
+            raise ValueError(f'line {line}: expected {len(columns)} cells, found {len(cells)}')
+        fields = dict(zip(columns, cells))
         for column in ('count', 'unavailable'):
             if not _INTEGER.fullmatch(fields[column]):
                 raise ValueError(f'line {line}: {column} must be an integer of at least 0')
@@ -240,34 +256,40 @@ def check_results(text, benchmark_document):
     if not text.endswith('\n'):
         problems.append(('warning', '', 'The results file does not end with a line end.'))
     records, error = _records(text)
-    header_is_exact = text.split('\n', 1)[0].rstrip('\r') == HEADER
-    problems.extend(_record_problems(records, header_is_exact, benchmark_document))
+    columns = _HEADERS.get(text.split('\n', 1)[0].rstrip('\r'))
+    problems.extend(_record_problems(records, columns, benchmark_document))
     if error is not None:
         problems.append(('error', f'line {error[0]}', f'The line is not valid RFC 4180 CSV: {error[1]}.'))
     return problems
 
 
-def _record_problems(records, header_is_exact, benchmark_document):
+def _record_problems(records, columns, benchmark_document):
     """Return the problems of the header and the rows that parsed as CSV, in line order."""
     problems = []
     if not records:
         return problems
-    if not header_is_exact:
-        problems.append(('error', 'line 1', f'The first line must be exactly {HEADER}.'))
+    if not columns:
+        problems.append(('error', 'line 1', f'The first line must be exactly {HEADER} with an optional final ,producer.'))
         return problems
     subjects, metrics, group_by, statistics = _benchmark_names(benchmark_document)
     seen = set()
+    producers = {}
     previous = None
     for line, cells in records[1:]:
         pointer = f'line {line}'
         if not cells:
             problems.append(('error', pointer, 'Empty lines are not allowed.'))
             continue
-        if len(cells) != len(COLUMNS):
+        if len(cells) != len(columns):
             problems.append(('error', pointer,
-                             f'The line has {len(cells)} cells; it must have {len(COLUMNS)}.'))
+                             f'The line has {len(cells)} cells; it must have {len(columns)}.'))
             continue
-        fields = dict(zip(COLUMNS, cells))
+        fields = dict(zip(columns, cells))
+        producer = fields.get('producer', '')
+        if producer not in ('', '-') and not (producer.startswith('recipes/') and documents.parse_reference(producer)):
+            problems.append(('error', pointer, 'The producer must be a recipe reference, - or empty.'))
+        if producers.setdefault(fields['subject'], producer) != producer:
+            problems.append(('error', pointer, 'Each subject must have the same producer throughout the file.'))
         for message in _row_problems(fields, subjects, metrics, group_by, statistics):
             problems.append(('error', pointer, 'The ' + message))
         key = (fields['subject'], fields['metric'], fields['group'])

@@ -460,6 +460,16 @@ def sweep_state(project, reference, texts=None):
     same = (sweep_text is not None and _sha256(sweep_text) == last['sweep_sha256'] and recipe_text is not None
             and _sha256(recipe_text) == last['recipe_sha256'])
     if last['state'] == 'finished' and same:
+        trials = _trials_of(project, last['id'])
+        completed = [trial for trial in trials if trial['state'] == 'completed']
+        if not completed or any(trial['state'] == 'failed' for trial in trials):
+            return 'not-built', last
+        current = builds.status(project, focus=[trial['reference'] for trial in completed])
+        for trial in completed:
+            item = current.get(trial['reference'], {})
+            if (item.get('state') != 'built' or item.get('run_id') != trial['run_id']
+                    or item['scratch'] or item['adopted']):
+                return 'not-built', last
         return 'built', last
     if last['state'] == 'failed' and same:
         return 'failed', last
@@ -704,9 +714,15 @@ def execute(project_folder, made, *, request_id=None, extra_env=None, scratch=Fa
         raise ProjectError('Another build is running ' + ', '.join(running) + '; wait for it to end.', 'running',
                            references=running)
     outer = on_event or (lambda kind, item: None)
+    expect = expect if expect is not None else getattr(made, 'review', None)
     build = builds._Build(folder, made, extra_env=extra_env, scratch=scratch, dsn=dsn, on_event=outer,
                           expect=copy.deepcopy(expect) if expect is not None else None)
     with builds.opened(folder, dsn) as project:
+        build.check_selection(project)
+        if sweep_step['action'] == 'built' and not to_build:
+            if sweep_state(project, reference)[0] != 'built':
+                raise ProjectError(f'{reference} changed. Review a fresh plan.', 'stale')
+            return {'plan_id': build.plan_id, 'confirmed': True, 'ok': True, 'steps': [], 'skipped': []}
         state = project._state()
         code_paths = (store._read_project_file(state['folder']) or {}).get('code_paths')
         code_root = builds._code_root(project)
@@ -719,7 +735,7 @@ def execute(project_folder, made, *, request_id=None, extra_env=None, scratch=Fa
         build.code = snapshot.prepare(code_root, code_paths, home=home, scratch=scratch)
     except snapshot.SnapshotError as exc:
         raise builds._snapshot_error(exc) from None
-    approved = (expect or {}).get('commit')
+    approved = (expect or {}).get('commit') if not scratch else None
     if approved is not None and build.code.commit != approved:
         raise ProjectError(f'The code is at commit {build.code.commit[:12] or "(none)"}, not at '
                            f'{approved[:12]} as approved; ask for the build again.', 'stale')
@@ -801,8 +817,14 @@ def _run(build, folder, dsn, connection, schema, run_id, reference, sweep, recip
         used += 1
         text = trial_text(reference, sweep, recipe_reference, recipe, number, values)
         with builds.opened(folder, dsn) as project:
-            trial, same = place_trial(_texts(project), reference, number, text)
-            built = same and (builds.status(project, focus=[trial]).get(trial) or {}).get('state') == 'built'
+            build.check_selection(project)
+            texts = _texts(project)
+            for ref in (reference, recipe_reference):
+                if ref not in texts or _sha256(texts[ref]) != build.expect['definitions'].get(ref):
+                    raise ProjectError(f'{ref} changed. Review a fresh plan.', 'stale', references=[ref])
+            trial, same = place_trial(texts, reference, number, text)
+            item = builds.status(project, focus=[trial]).get(trial, {}) if same else {}
+            built = item.get('state') == 'built' and not item['scratch'] and not item['adopted']
             problem = None
             if not same:
                 try:

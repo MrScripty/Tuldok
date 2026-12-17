@@ -87,14 +87,14 @@ def file_digest(path):
     return _files.get(path, _identity(info))
 
 
-def tree_digest(root):
+def tree_digest(root, *, snapshot=False):
     """Hash names, types, empty directories and all bytes reachable as a product.
 
     A consumer can request the entire directory even for a named output.
     Walk it on every check, reusing only individual unchanged file digests.
     Names cannot contain NUL. File digests have fixed width.
     """
-    digest = hashlib.sha256(b'tuldok-output-v1\0')
+    digest = hashlib.sha256(b'tuldok-code-v1\0' if snapshot else b'tuldok-output-v1\0')
 
     def visit(directory):
         before = os.lstat(directory)
@@ -103,7 +103,13 @@ def tree_digest(root):
         for name in sorted(os.listdir(directory), key=os.fsencode):
             path = os.path.join(directory, name)
             key = os.fsencode(os.path.relpath(path, root)) + b'\0'
-            if stat.S_ISDIR(os.lstat(path).st_mode):
+            mode = os.lstat(path).st_mode
+            if snapshot:
+                digest.update(mode.to_bytes(4, 'big'))
+                if stat.S_ISLNK(mode):
+                    digest.update(b'l' + key + os.fsencode(os.readlink(path)) + b'\0')
+                    continue
+            if stat.S_ISDIR(mode):
                 digest.update(b'd' + key)
                 visit(path)
             else:

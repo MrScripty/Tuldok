@@ -315,6 +315,7 @@ class Report(StoreCase):
             sections = [element.text for element in root.iter('h2')]
             self.assertEqual(sections, ['Charts ', 'Results ', 'Definitions '])
             self.assertIn('13 definitions', page)
+            self.assertIn('Historical measurements lack producer evidence', page)
         self.assertIn('color-scheme: dark', dark)
         self.assertIn('#171c22', dark)
         # Where the project stands comes first, then the charts, then the results and the definitions.

@@ -27,7 +27,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import hashlib  # noqa: E402
-import subprocess  # noqa: E402
 import uuid  # noqa: E402
 
 import agent_api  # noqa: E402
@@ -659,6 +658,16 @@ class Built(fixtures.Endpoint):
     def stdout(self, item):
         return (Path(item['directory']) / 'stdout.log').read_text(encoding='utf-8')
 
+    def test_embedder_changes_invalidate_embeddings_only(self):
+        self.set_endpoint()
+        ref = 'datasets/notes-embedded'
+        self.build(ref)
+        self.assertEqual(self.call('plan', {'targets': [ref]})['counts']['build'], 0)
+        local.set_embedder('nomic-embed', None, None)
+        made = self.call('plan', {'targets': [ref]})
+        self.assertEqual([s['reference'] for s in made['steps'] if s['action'] == 'build'], [ref])
+        self.assertFalse(self.call('embeddings', {'dataset': 'notes'})['sets'][0]['current'])
+
     def test_text_and_images_embedded_by_embeddinggemma_2_in_batches(self):
         self.set_endpoint()
         done = self.build('datasets/notes-embedded')
@@ -757,6 +766,29 @@ class Built(fixtures.Endpoint):
         self.assertIn('nomic-embed (nomic-ai/nomic-embed-text-v1.5-GGUF', problem)
         self.assertEqual(self.posts(), [])
 
+    def test_retry_consumes_verified_embeddings_even_after_prior_output_changes(self):
+        self.set_endpoint()
+        ref = 'datasets/notes-embedded'
+        self.fake['modes'] = ['success', 'unknown']
+        failed = self.build(ref, ok=False)['steps'][-1]
+        partial = Path(failed['directory']) / builds.OUTPUT / 'embeddings' / '.notes.partial'
+        original = partial.read_bytes()
+        self.assertTrue(original)
+
+        def replace(kind, item):
+            if kind == 'start':
+                partial.write_bytes(original[32:] + original[:32])
+
+        with store.open_project(self.folder) as project:
+            made = plan.build_plan(project, [ref])
+        done = builds.execute(self.folder, made, confirm=lambda _: True, on_event=replace)
+        self.assertTrue(done['ok'], done)
+        made = self.product(ref)
+        analysis = embeddings.analysis(inside.Product(made['run_id'], made['directory']), 'notes')
+        expected = unit(vector_of('task: clustering | query: ' + NOTES['a.txt'], 8))
+        self.assertLess(max(abs(a - b) for a, b in zip(analysis.row(0), expected)), 1e-6)
+        self.assertEqual(self.build(ref)['steps'], [])
+
     def test_a_failure_part_way_then_a_build_that_asks_only_for_the_rest(self):
         self.set_endpoint()
         self.fake['modes'] = ['not_admitted', 'success', 'success', 'unknown']
@@ -786,6 +818,18 @@ class Built(fixtures.Endpoint):
         made = self.call('plan', {'targets': ['datasets/notes-embedded']})
         self.assertFalse(made['buildable'])
         self.assertEqual(made['steps'][-1]['blocked_by'][0]['reason'], plan.NO_ENDPOINT_EMBED)
+
+    def test_select_only_rebuilds_the_changed_selection(self):
+        ref = 'datasets/picked'
+        self.build(ref)
+        source = self.product('datasets/notes')['run_id']
+        self.assertEqual(self.build(ref)['steps'], [])
+        (self.folder / 'datasets/picked.json').write_text(json.dumps(_select(['b.txt'])))
+        self.git('commit', '-am', 'Choose one other record')
+        self.assertEqual([item['reference'] for item in self.build(ref)['steps']], [ref])
+        self.assertEqual(self.product('datasets/notes')['run_id'], source)
+        self.assertEqual([item['id'] for item in fixtures.records_of(self.product(ref)['directory'])], ['b.txt'])
+        self.assertEqual(self.build(ref)['steps'], [])
 
     def test_select_and_freeze_take_exactly_the_records_named(self):
         self.build('datasets/picked')

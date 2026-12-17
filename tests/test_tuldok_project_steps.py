@@ -697,6 +697,24 @@ class Built(unittest.TestCase):
         with self.opened() as project:
             self.assertEqual(plan.build_plan(project, targets)['counts']['build'], 0)
 
+    def test_rebuild_recovers_the_commit_after_a_shared_or_copied_product_edit(self):
+        self.start_selection()
+        for copied in (False, True):
+            with self.subTest(copied=copied):
+                file = Path(self.product('datasets/raw')['directory']) / 'files/item-0.txt'
+                if copied:
+                    file.unlink()
+                    file.write_bytes(b'item 0\n')
+                else:
+                    self.assertGreaterEqual(file.stat().st_nlink, 3)
+                file.chmod(0o644)
+                file.write_bytes(b'EDIT 0\n')
+                self.assertEqual(self.status()['datasets/raw']['state'], 'out-of-date')
+                done = self.build('datasets/frozen')
+                self.assertEqual([s['reference'] for s in done['steps']], ['datasets/raw', 'datasets/frozen'])
+                self.check_contents()
+                self.assertEqual(self.build('datasets/frozen')['steps'], [])
+
     def test_import_follows_a_redirected_code_root(self):
         code = self.root / 'code'
         code.rename(self.root / 'first')

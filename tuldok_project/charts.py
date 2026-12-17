@@ -1,12 +1,9 @@
 """Charts of benchmark results: their data from the summary table, their SVG drawing, and the report page.
 
 Owns section 5 of docs/plans/definition-first-projects/spec-m3.md. chart_data
-answers a chart definition with SQL only, through the Project's reading
-methods and a few queries of its own on the project's connection: the chart,
-its benchmark and the subjects' recipes come from the definitions table, the
-numbers from result_summaries. Nothing here opens a file. render_svg and
-render_report are pure functions of what they are given: the same data gives
-the same bytes. Colours and type are the design tokens of the project
+reads the definitions and summary rows from the Project and checks managed
+producers before attributing scores. File-only charts need no filesystem
+access. Rendering an SVG from those data is deterministic. Colours and type are the design tokens of the project
 workspace redesign (docs/plans/project-workspace-redesign/README.md), one hue
 for marks and the good colour for the frontier and the running best; text is
 drawn in the ink tokens only, never in a mark colour.
@@ -15,7 +12,7 @@ import html
 import math
 import re
 
-from . import documents
+from . import documents, result_rows
 from .store import ProjectError
 
 DEFAULT_STATISTIC = 'median'
@@ -109,8 +106,8 @@ def _value_sort(better):
     return lambda point: ((point['value'] if lower else -point['value']), point['subject'])
 
 
-def chart_data(project, reference):
-    """The data of one chart definition, from the definitions and result_summaries tables only.
+def chart_data(project, reference, *, committed=False):
+    """The data of one chart, excluding observations with invalid provenance.
 
     reference is charts/<name> (a bare name is accepted too). Raises
     ProjectError (not-found) when the chart or its benchmark does not exist.
@@ -138,16 +135,23 @@ def chart_data(project, reference):
     subjects = {name: {'subject': name, 'title': declared[name].get('title') or name,
                        'recipe': declared[name].get('recipe')} for name in names}
 
+    problems = result_rows.observation_problems(project, [benchmark_name], committed=committed)
+    withheld = {name: problems[benchmark_name, name] for name in names if (benchmark_name, name) in problems}
+
     # {(subject, metric, group value): (statistic, row)} for the usable rows of this chart's group.
     wanted = [metric['id']] + ([metric_x['id']] if metric_x else [])
     if form == 'comparison':
         wanted = [item['id'] for item in benchmark.get('metrics', [])]
-    stats, group_values = {}, set()
+    stats, group_values, unbound = {}, set(), set()
     for metric_id in dict.fromkeys(wanted):
         for stored in project.result_summaries(benchmark_name, metric=metric_id, group=group_key):
             row = stored.row
-            if row.subject not in subjects:
+            if row.subject not in subjects or row.subject in withheld:
                 continue
+            if not row.producer:
+                unbound.add(row.subject)
+                if committed:
+                    subjects[row.subject].update(title=row.subject, recipe=None)
             value = row.group.split('=', 1)[1] if group_key else ''
             group_values.add(value)
             number = getattr(row, statistic)
@@ -159,6 +163,10 @@ def chart_data(project, reference):
               'form': form, 'benchmark': f'benchmarks/{benchmark_name}', 'statistic': statistic,
               'group': group_key or None, 'metric': metric, 'metric_x': metric_x, 'subject_count': len(names)}
 
+    if unbound:
+        result['unbound'] = sorted(unbound)
+    if withheld:
+        result['withheld'] = withheld
     if form == 'comparison':
         return _comparison(result, benchmark, names, subjects, stats, groups, explicit='subjects' in chart)
 
@@ -426,6 +434,11 @@ def _lines(svg, x, y, text, *, size, width, lines=2, fill='ink2', step=None):
 
 def describe(data):
     """One line on what the chart shows and how many subjects are not drawn."""
+    warnings = list(data.get('withheld', {}).values())
+    if data.get('unbound'):
+        warnings.append('Historical measurements lack producer evidence for ' + ', '.join(data['unbound']) + '.')
+    if warnings:
+        return ' '.join(warnings)
     form, metric, total = data['form'], data['metric'], data.get('subject_count', 0)
     statistic = data['statistic']
     if form == 'ranking':
@@ -913,7 +926,7 @@ def render_report(project, *, theme='light'):
     for row in charts:
         out.append(f'<h3>{_esc(row["title"])}</h3>\n')
         try:
-            data = chart_data(project, row['reference'])
+            data = chart_data(project, row['reference'], committed=True)
         except ProjectError as exc:
             out.append(f'<p class="note refused">{_esc(row["reference"])}: {_esc(exc)}</p>\n')
             continue

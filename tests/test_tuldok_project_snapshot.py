@@ -216,6 +216,75 @@ class Prepare(Repository):
         self.assertTrue(commands, 'Git is still asked for the commit')
         self.assertFalse(any('archive' in command for command in commands), commands)
 
+    def test_archive_ignores_local_attributes_and_refs_and_honours_the_commit(self):
+        self.write('lab/train.py', 'revision=$Format:%H$ refs=$Format:%D$\n')
+        self.write('.gitattributes', 'lab/train.py export-subst\n')
+        commit = self.commit('Use archive substitutions')
+        self.write('.git/info/attributes', 'lab/train.py export-ignore\n')
+        self.git('branch', 'local')
+        self.git('update-ref', 'refs/remotes/peer/topic', commit)
+        first = self.prepare()
+        (self.repo / '.git/info/attributes').unlink()
+        self.git('tag', 'other')
+        self.assertEqual(first, self.prepare())
+        cold = snapshot.prepare(self.repo, home=self.base / 'cold')
+        for made in (first, cold):
+            self.assertEqual((Path(made.code_root) / 'lab/train.py').read_text(), f'revision={commit} refs=\n')
+
+    def dated_commit(self):
+        self.write('lab/train.py', '$Format:%ar|%cr|%ah|%ch|%H|%D$\n')
+        self.write('.gitattributes', 'lab/train.py export-subst\n')
+        with mock.patch.dict(os.environ, GIT_AUTHOR_DATE='2020-01-01T00:00:00Z',
+                             GIT_COMMITTER_DATE='2020-01-01T00:00:00Z'):
+            return self.commit('Substitute dates as of the commit')
+
+    def test_archive_dates_are_fixed_and_old_clock_receipts_are_replaced(self):
+        commit = self.dated_commit()
+        with mock.patch.dict(os.environ, GIT_TEST_DATE_NOW='1700000000'):
+            first = self.prepare()
+        directory = Path(first.directory)
+        receipt = self.home / 'code-integrity' / directory.name
+        # Simulate a valid pre-upgrade receipt for an archive extracted at a different time.
+        file = directory / 'lab/train.py'
+        file.chmod(0o644)
+        file.write_text('4 years ago\n')
+        file.chmod(0o444)
+        receipt.write_text(snapshot.integrity.tree_digest(directory, snapshot=True))
+        with mock.patch.dict(os.environ, GIT_TEST_DATE_NOW='1800000000'):
+            repaired = self.prepare()
+            cold = snapshot.prepare(self.repo, home=self.base / 'cold')
+        for made in (repaired, cold):
+            self.assertEqual((Path(made.code_root) / 'lab/train.py').read_text(),
+                             '0 seconds ago|' * 4 + commit + '|\n')
+        self.assertEqual(repaired, self.prepare())
+
+    def test_git_without_clock_control_cannot_certify_an_archive(self):
+        self.dated_commit()
+        real_run = subprocess.run
+
+        def without_control(*args, **kwargs):
+            kwargs['env'].pop('GIT_TEST_DATE_NOW', None)
+            return real_run(*args, **kwargs)
+
+        with mock.patch.object(snapshot.subprocess, 'run', side_effect=without_control):
+            with self.assertRaisesRegex(SnapshotError, 'archive clock'):
+                self.prepare()
+
+    def test_repair_checks_modes_links_bytes_and_membership(self):
+        root = Path(self.prepare().code_root) / 'lab'
+        root.chmod(0o755)
+        (root / 'link.py').unlink()
+        (root / 'link.py').symlink_to('run.sh')
+        (root / 'run.sh').chmod(0o444)
+        (root / 'train.py').chmod(0o644)
+        (root / 'train.py').write_text('print("wrong")\n')
+        (root / 'train.py').chmod(0o444)
+        (root / 'extra.py').touch()
+        self.prepare()
+        self.assertTrue(os.access(root / 'run.sh', os.X_OK))
+        self.assertFalse((root / 'extra.py').exists())
+        self.assertEqual((root / 'link.py').read_text(), 'print("train")\n')
+
     def test_distinct_roots_at_one_commit_never_share_partial_archives(self):
         first = self.prepare(self.repo / 'lab')
         second = self.prepare(self.repo / 'other')

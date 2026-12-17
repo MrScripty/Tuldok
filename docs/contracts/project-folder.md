@@ -962,9 +962,10 @@ over all cases or over one group of them.
 
 - UTF-8, `\n` line ends (a `\r` is an error), CSV quoting as in RFC 4180, no
   empty lines. The file should end with a line end; a missing one is a warning.
-- The first line is exactly
+- The header starts with
   `subject,metric,group,count,unavailable,mean,median,p10,p90,min,max,commit,produced`
-  and every other line has these 13 cells.
+  and may end with one additional column, `producer`. Every row has the
+  same number of cells as the header.
 
 | Column | Rule |
 | --- | --- |
@@ -976,6 +977,16 @@ over all cases or over one group of them.
 | `mean`, `median`, `p10`, `p90`, `min`, `max` | a decimal number matching `-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?`, or empty. All six are empty when `count` is 0. When `count` is above 0, each statistic in the benchmark's `summary.statistics` (all six by default) is filled; the others may be empty |
 | `commit` | 40 lowercase hexadecimal characters (the Git commit of the code that measured), or empty |
 | `produced` | a real date `YYYY-MM-DD` or time `YYYY-MM-DDTHH:MM:SSZ` |
+| `producer` | original recipe reference, `-` for a subject without a recipe, or empty when unknown. All rows for a subject agree |
+
+Tuldok saves the producer from each managed run's actual inputs. A recipient
+can read the original identity from the CSV even without any local runs.
+Reassigning a subject withholds its previous scores from the new recipe,
+including in shared charts and comparisons against published results.
+The producer alone cannot certify that the recipe was reproduced.
+A historical summary without this evidence remains readable. HTML reports
+use the original subject name and flag the missing evidence. Existing
+13-column files require no conversion.
 
 Rows are unique on (`subject`, `metric`, `group`) and sorted by those three
 compared as plain strings, so `cells_per_metre=16` comes before
@@ -1667,7 +1678,7 @@ Each step:
 | `command`, `environment` | from `run`, placeholders not filled in; null when absent |
 | `inputs` | each input name to `{"reference", "output"}`; `output` is null for a whole product |
 | `resources` | `gpu`, `cpu_threads`, `memory_gb`, `wall_hours`, `disk_gb` as declared; null when not declared (a null `gpu` means no GPU is needed) |
-| `estimate` | the stored estimate, `{"disk_bytes", "wall_seconds", "items", "measured_at"}` with null for a figure the command did not print, while the definition's text is the one it was measured for; otherwise null |
+| `estimate` | the stored estimate, `{"disk_bytes", "wall_seconds", "items", "measured_at"}` with null for a figure the command did not print, while the measured definition, inputs and estimator code agree, otherwise null |
 | `reasons` | why a `build` step is out of date, failed or running; empty otherwise |
 | `scratch` | true when the step's current product was made by a scratch run |
 | `blocked_by` | for a blocked step, up to five causes, each `{"reference", "rebuild", "reason"}`; empty otherwise |
@@ -1937,9 +1948,55 @@ code paths joined by newlines. For a subdirectory, its repository-relative
 path and a NUL byte precede that list. A different code root therefore
 cannot accidentally reuse another directory's partial archive.
 
+Git reads the commit from a private, ref-free object repository. Only committed
+attributes apply. A substituted `%H` names the archived commit and `%D` has
+no decorations, regardless of local branches or remote refs. Relative and
+human dates (`%ar`, `%cr`, `%ah`, `%ch`) are evaluated at the commit's
+committer timestamp with UTC and the C locale. Before extracting, Tuldok
+probes Git's internal `GIT_TEST_DATE_NOW` support. If the clock cannot be
+controlled it refuses the extraction and reports the Git requirement.
+
+The managed snapshot has a versioned SHA-256 receipt in the local home's
+`code-integrity/` directory. Upgrading from the wall-clock policy extracts
+the archive again once. Changed delivered bytes invalidate their consumers.
+Before reuse Tuldok checks paths, modes, links and contents. A missing receipt
+or damaged tree causes a new extraction from Git, including when a hard-linked
+product has damaged a cached input. This replaces only disposable code copies.
+Private external sources remain the owner's responsibility.
+
 The snapshot keeps the repository's layout, so the command's working
-directory is the code root's place inside it. A settings file named by
+directory is the code root's place inside it. Bundle review checks each
+runnable definition against the same archive selection without running project
+code. A required source directory must contain files. A literal project script
+must be present even if only its directory appears in `sources`. For Python
+and PyPy commands this includes versioned or absolute interpreter names,
+literal scripts following interpreter flags, local `-m` modules and their
+package initializers. Review looks at the files without importing them.
+Include any helpers, linked targets and inputs used through dynamic arguments in the
+selection and declare them in `sources`. A settings file named by
 `settings_file` is read from the snapshot too.
+
+Each managed run keeps versioned evidence in the local database. For each
+declared path, the record binds its logical name to the resolved target and
+a digest of the effective paths, executable modes and delivered bytes. This
+includes links through directories, selected subtrees, literal script entry
+points and model sources and configuration. The same verifier checks
+environment requirements and settings files. Selection changes that deliver
+identical dependencies remain reusable. Tuldok excludes serving declarations
+from training identity and checks them separately for inference.
+
+Before queuing, Tuldok records the reviewed definitions, selection, commit,
+local service choices and reused products. Owner approval binds private import
+content. Direct builds and sweeps bind all selected external imports after
+confirmation and before the first command. Queued workers retain the owner's
+original digests. Each import checks the selected files at launch and before
+acceptance. A direct build
+checks its prepared snapshot after confirmation. At launch and before accepting
+outputs the builder checks the inputs again. A change needs a fresh plan.
+Exploratory variables supplied with `--env` are local execution options.
+Declare scientific parameters in the project. A command must declare helpers,
+dynamic entry points and relevant data. A change in an undeclared service
+behind an unchanged endpoint cannot be inferred from local files.
 
 A **scratch** run, asked for with `--scratch`, uses the code root in place,
 uncommitted changes included, and is allowed outside Git. It records the
@@ -1972,8 +2029,9 @@ directories on disk.
 
 The command is `run.command` with its placeholders filled. When its first word
 is `python`, it is the interpreter recorded for the run's environment. A first
-word containing `/` is an executable file under the code root. Any other first
-word is looked up on `PATH`.
+relative word containing `/` resolves under the code root. An absolute program
+path names a machine prerequisite that also has to exist on the recipient.
+Any other first word is looked up on `PATH`.
 
 The command's environment holds exactly these variables, later ones replacing
 earlier ones:
@@ -2239,9 +2297,21 @@ A current product is **out of date** when:
   links and edits confined to other subjects. All command settings still count,
   including settings named `title`. Renaming a generated dataset sends no
   generation request. Changing its prompt makes the dataset stale.
+- versioned dependency evidence is missing, incompatible or incomplete.
+  Review the affected steps and approve a rebuild. Declining preserves all
+  earlier products. Rebuilding retains the earlier runs in history.
+- the model implementation or configuration, a task definition, the selected
+  service endpoint or an effective embedder default changed. An annotation
+  or embedding retry also checks the failed run's inputs and partial output
+  before resuming. Workers consume a private copy of the verified partial
+  tree and recheck it before launch and before accepting the result. A sweep checks the identities and status of completed
+  trials and reuses intact trials when repairing a grid.
 - the run's environment probe no longer meets the environment declaration,
   or the tracked requirements file changed since its commit.
-- an assessed subject's managed measurements have been replaced or lack a run link;
+- a managed subject's case values, summaries or run links differ from the
+  digest taken at import. Verify them by rebuilding the affected subject.
+  Historical rows stay readable. Stale managed observations cannot support
+  fresh statistical comparisons, assessments or publication.
 - its `settings_file` reads differently now from what the run used;
 - an input, or a benchmark subject's recipe, has a different current product
   than the one the run used, or none, or is itself out of date;
@@ -2516,9 +2586,9 @@ value of the wrong kind is a failed estimate for that step, reported with the
 reason; the other steps still run, and an earlier estimate of that step is
 kept. A measured estimate replaces the step's earlier one.
 
-An estimate is stored in the database with the SHA-256 of the definition's
-text it was measured for, and `plan` shows it only while the definition's text
-is that one. In the text of a plan, the declared figure comes first and the
+A committed estimate records the definition text hash, estimator code dependencies
+and identities of the input runs it read. A plan hides it when any of these
+change or cannot be verified. Scratch measurements are temporary. In the text of a plan, the declared figure comes first and the
 estimate follows it marked `~... est.`; the totals keep the declared sums and
 add a line with the estimated sums, saying how many steps they cover.
 
@@ -2678,8 +2748,11 @@ Nothing runs without the owner's approval. A build asked for with
 `request_build` is a **build request**. The owner's own request is queued at
 once. An agent's waits as `awaiting-approval` until the owner approves it
 (`approve_build`, or `python -m tuldok_project approve FOLDER REQUEST`) or
-declines it. The approval covers exactly what the request showed: the commit
-and the text of every definition in its plan. If either changed, approving
+declines it. The service returns an opaque `review` digest with a plan. The
+workspace sends that digest with `request_build`. API clients reviewing a plan
+before submitting should do the same. Direct requests without a digest use the
+plan at submission. Approval covers the commit, selection, consumed definitions,
+routing and reused run identities. If these change, approving
 is refused (`stale`) and the request is declined. The app runs queued
 requests one at a time; an approval not started within an hour expires. An
 agent may request a build only when its credential includes `execute`.
@@ -2701,7 +2774,7 @@ and result keys of each operation are in its contract.
 | `graph` | inspect | Read every definition with its kind and state, and the edges between them. |
 | `results_overview` | inspect | List, per benchmark, how many subjects have results and whether they differ from the results file. |
 | `assess` | inspect | Compare a benchmark with the committed findings and evaluate its objectives. |
-| `results` | inspect | Read one page of a benchmark's summary rows, optionally for one subject, metric or group. |
+| `results` | inspect | Read one page of a benchmark's summary rows, optionally for one subject, metric or group. The response includes `comparison_problem` with the reason when a managed subject needs rebuilding. Historical rows stay readable. The `historical_subjects` list identifies rows that cannot be joined to current recipes, including in charts, generated reports and the map. Ordinary saves leave stale local summaries unpublished. An empty reason alone does not establish reproduction. |
 | `values` | inspect | Read one page of a benchmark subject's per-case values. |
 | `chart` | inspect | Read a chart's data, and its SVG drawing when asked. |
 | `report` | inspect | Read the HTML report of the project: where it stands, every chart, the results and the definitions. |
@@ -3511,7 +3584,11 @@ A recipe that declares `serve` can be served while Tuldok runs: the owner's
 starts the project's own entry point in the environment, with the recipe's
 current product, from the committed code at HEAD (or the code as it is with
 `scratch`), and `POST /api/serve/<name>/predict` answers through it. The
-entry point is two functions of the project:
+entry point supplies two project functions. The supervisor checks the approved
+product run, its dependency chain, module and serving environment before use.
+It checks again after a prediction waits for its slot and before returning
+its answer. If the module changes, stop the old session and start a new one.
+Only training dependencies require a new fit.
 
 ```python
 def load(product):            # once, with the product directory; what it returns is model
