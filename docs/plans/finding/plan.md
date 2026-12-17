@@ -1,7 +1,11 @@
 # Ordinary code to a defensible finding
 
 Active · acceptance partial · [handoff repeat recorded](reports/handoff.md) · [trial comparison](reports/trial-comparison.md).
-Next focus **Preserve a reader’s decision across two related studies**.
+Next focus **Find the rows behind a reported change in a single CSV**.
+[Return a completed study to the originating decision](reports/return-study.md).
+[Repeated voting study and fresh recipient](reports/repeated-votes.md).
+[Choose one report before checking it](reports/study-citations.md#choose-one-report-before-checking-it).
+[Preserve a decision across studies](reports/study-citations.md).
 [Choose or directly open a report](reports/vote-evidence.md#open-a-specific-report-directly).
 [Return between two checked studies](reports/vote-evidence.md#keep-two-studies-open-for-comparison).
 [Read the figure and trace its rows](reports/vote-evidence.md#inspect-the-figure-in-train).
@@ -4313,3 +4317,69 @@ manual pairing so the reader can consider both routes at the same
 decision. Check tab order and the existing direct route in both vote
 profiles. Preserve unrestricted manual column choices. Leave the
 effect on discovery unverified until a reader tries the new placement.
+
+## Preserve a reader’s decision across two related studies
+
+Use the same rebuilt Digits delivery at dfc2f95, public guide,
+guarded browser and [task](decision-reader-brief.md) for a fresh
+Sol Low reader before changes and another after addressing observed
+obstacles. Record missing answers, assistance and wrong turns.
+
+Require one portable case decision about 1242 preserving the
+360-case observation, both distinct study citations, uncertainty
+and a concrete next experiment. Keep validation work separate
+from the reserved final panel. No copied run IDs, automatic Git
+edits or approvals. Verify the cited producers per report, the
+paired observation and the explanation in a different profile.
+Check an altered or unavailable report, access limits, old notes,
+the browser and script interfaces. Keep the earlier branches and
+actual outputs intact. Do not infer productivity or preference.
+
+## Choose one report before checking it
+
+A reader repeated the wrong check after expanding two studies.
+Choose a question in the project list and open that specific study
+through the same action as a related report. Go back by keyboard,
+choose the other study and verify the exact submitted receipt.
+Keep ordinary notes expandable. Opening either way must leave
+checks and builds untouched. Exercise empty and rebuilt profiles.
+
+Repeat the [decision task](decision-reader-brief.md) on the same
+rebuilt dfc2f95 project with a fresh Sol Low reader. Record which
+reports they open, any duplicate checks, assistance and whether
+both references survive in one decision. No timing comparison.
+
+## Act on the proposed validation experiment from Git
+
+Give one new Sol Low recipient the [brief](decision-followup-brief.md),
+the full history export of 9c0323d, the declared archive, CPU runtime
+and a fresh Tuldok profile, database and store. No conversation history
+or operator hints. Record interventions and incomplete attempts.
+
+Check the explanation before replay, preservation of the earlier
+three validation producers and both study identities, a committed
+protocol before new observations, and whether a clean recipient can
+repeat the new comparison. Independently check split membership,
+paired predictions, error directions, tie reversals and interpretation.
+Check unchanged work schedules no jobs, original definitions remain
+intact and the reserved panel stays unused. Do not treat overlapping
+development splits as independent tests. No timing or preference claim.
+
+Repeat the reading and reproduction portion in a new private profile
+from the integrated Digits fd6bfee bundle. Before rebuilding, a second
+fresh Sol Low recipient must distinguish the original recommendation,
+completed work and open question. Require selective validation replay
+of the latest study, the earlier pair and its explanation, no changes
+to the submission and no final work. Count wrong turns and assistance.
+
+## Return a completed study to the originating decision
+
+Use the same [brief](return-study-brief.md), clean checkout of Digits
+47755c8, public guides and private runtime with one unfamiliar Sol Low
+agent before changes and another after. Require the original file as a
+byte prefix, a single follow-up with the committed study's four fields,
+a link to that same Git document, one validation job in preview, zero
+execution, and no unrelated edits. Record attempted work and assistance.
+Keep manual reports possible. Exercise wrong, changed and unavailable
+studies, access, replay, export and CLI, Python, agent and desktop
+agreement. Protect the original drafts. No timing or preference claim.

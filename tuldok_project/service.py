@@ -649,6 +649,9 @@ class Service:
 
     def _case_followup(self, arguments, actor):
         from . import case_notes
+        if 'from_study' in arguments:
+            from . import receipt_review
+            return receipt_review.followup_from_study(self.folder, self.project_id, **arguments)
         if 'comparison' in arguments:
             with self._lock, self._open() as project:
                 return case_notes.followup(self.project_id, project=project, **arguments)

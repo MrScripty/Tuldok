@@ -254,7 +254,7 @@ def _parser():
     planning = add('plan', [reading], 'list what has to be built, in order, to have these definitions; runs nothing')
     planning.add_argument('targets', nargs='*', metavar='TARGET', help='references, for example recipes/pilot-dense-k1')
     planning.add_argument('--env', action='append', default=[], metavar='NAME=VALUE',
-                          help='preview a working-file build with the same --env overrides')
+                          help='with --scratch, preview working-file overrides. For committed work supply --env at build time')
     planning.add_argument('--save-review', metavar='FILE', help='save the selection privately for build --review')
     planning.add_argument('--all', action='store_true', help='plan every dataset, recipe, step and benchmark')
     planning.add_argument('--eligible', action='store_true', help='plan all targets except blocked chains')
@@ -380,10 +380,15 @@ def _parser():
     table.add_argument('--percent', action='append', help='display a selected fraction column as a percentage')
     table.add_argument('--controls', metavar='FILE', help='review controls as JSON or - for stdin')
     draft = add('case-note', [database], 'print a Markdown decision for one paired validation case')
+    draft.add_argument('--cite-study', nargs=2, action='append', metavar=('NAME.md', 'CHECKSUM'),
+                       help='cite a committed validation study by note name and study checksum, repeatable')
     followup = add('case-followup', [database], 'print a case note with a later reported result for review')
     followup.add_argument('receipt', help='existing Markdown case note')
+    followup.add_argument('--from-study', metavar='NAME.md',
+                          help='copy all four fields and link this committed study in notes/ instead of writing prose')
+    followup.add_argument('--check', metavar='CHECKSUM', help='require the reviewed --from-study checksum')
     for field in ('outcome', 'evidence', 'limitation', 'next-experiment'):
-        followup.add_argument('--' + field, required=True, help='author text, checked separately from the original case')
+        followup.add_argument('--' + field, help='author text, required unless using --from-study')
     followup.add_argument('--comparison', metavar='PATH',
                           help='link the new report to a committed validation receipt relative to the code root')
     link = add('case-link', [database], 'print a note with a numbered report linked to a committed validation receipt')
@@ -973,7 +978,7 @@ def _step_details(step):
         output = f' ({given["output"]})' if given['output'] else ''
         details.append(f'{name}: {given["reference"]}{output}')
     for key, pin in step.get('local_inputs', {}).items():
-        details.append(f'Local input --env {key}=PATH · definition expects {pin}')
+        details.append(f'Local input at build time · --env {key}=PATH · definition expects {pin}')
     if step['environment']:
         details.append(f'in {step["environment"]}')
     if 'limits' in step:
@@ -1111,7 +1116,8 @@ def _plan(project, arguments):
     if arguments.scratch and arguments.save_review is not None:
         raise UsageError('Save a committed plan or use build --scratch to review the working files in place.')
     if arguments.env and not arguments.scratch:
-        raise UsageError('Use plan --env only with --scratch.')
+        raise UsageError('For committed work, preview without --env and supply local inputs with build --env. '
+                         'Use plan --env only with --scratch for a working-file preview.')
     made = plan.review(project, **_plan_options(arguments), working_files=arguments.scratch,
                        extra_env=_extra_env(arguments.env))
     if arguments.save_review is not None:
@@ -1866,9 +1872,20 @@ def _read_decision(arguments):
     return 0
 
 
+def _print_study_checks(folder, studies, *, stream=None):
+    import shlex
+    for study in studies:
+        command = ['tu', 'saved-case', folder, '--note', study['note'], '--check', study['check']]
+        if study.get('view'):
+            command.append('--view')
+        print('Cited study · check separately', file=stream)
+        print(shlex.join(command), file=stream)
+
+
 def _decision_summary(folder, record):
     """Render the unchecked note alone. Only the reader can choose a comparison to inspect."""
     import shlex
+    from .case_notes import SAVED_PATH
 
     def print_check(decision):
         command = ['tu', 'saved-case', folder, '--note', record['path'], '--check', decision['checksum']]
@@ -1897,6 +1914,11 @@ def _decision_summary(folder, record):
         print('For a readable list use --history --text. To check two builds together use '
               '--from-plan FIRST --against-plan SECOND --text on the check command alone.')
         print_check(study)
+        if record['path'] != SAVED_PATH:
+            case = os.path.join(folder, 'notes', SAVED_PATH)
+            print('If this answers the saved case, draft a separate copy for review.')
+            print(shlex.join(['tu', 'case-followup', folder, case, '--from-study', record['path'],
+                              '--check', study['checksum']]))
         print('Preview validation only ·', ', '.join(study['validation']))
         print(shlex.join(preview))
         return
@@ -1922,14 +1944,21 @@ def _decision_summary(folder, record):
         return
     print('Recorded by the author · unchecked.')
     print_check(note)
-    for number, entry in reversed(list(enumerate(note['followups'], 1))):
+    reports = note['followups']
+    for number, entry in reversed(list(enumerate(reports, 1))):
         link = entry.get('comparison')
         print('Report', number, '·', link['path'] if link else 'no linked comparison')
         print('  Outcome', json.dumps(entry['outcome']))
         print('  Limitation', json.dumps(entry['limitation']))
+        if number == len(reports):
+            print('  Next question ·', json.dumps(entry['next_experiment']))
         if link:
             print(shlex.join([*preview, '--followup', str(number)]))
+    _print_study_checks(folder, note['selection'].get('studies', ()))
     print('Original case ·', json.dumps(note['selection']['reasoning']))
+    print('Limitation ·', json.dumps(note['selection']['limitation']))
+    label = 'Original proposal' if reports else 'Next experiment'
+    print(label, '·', json.dumps(note['selection']['next_experiment']))
     print(shlex.join(preview))
 
 
@@ -2016,6 +2045,8 @@ def _inspection(arguments, dsn):
             return 0
         options = _table_options(arguments, 'run')
         if arguments.command == 'case-note':
+            if arguments.cite_study:
+                options['studies'] = [dict(note=name, check=check) for name, check in arguments.cite_study]
             print(client.case_note(arguments.run, arguments.output, **options, reasoning=arguments.reasoning,
                                    limitation=arguments.limitation, next_experiment=arguments.next_experiment), end='')
         else:
@@ -2701,6 +2732,7 @@ def _receipt_summary(arguments, *, diagnostic=False):
         print(line, file=stream)
     for name, kind in record['prerequisites'].items():
         print('  Local input', name, '·', kind, file=stream)
+    _print_study_checks(arguments.folder, record.get('studies', ()), stream=stream)
     for number in record['linked_followups']:
         print('  Follow-up', number, '· linked receipt unchecked', file=stream)
     print('No plan or comparison was run. Use a private profile to check validation.', file=stream)
@@ -2804,6 +2836,23 @@ def main(argv=None):
                   'Drop --summary to preview with --include-final.', file=sys.stderr)
             return 2
         return _receipt_summary(arguments)
+    if arguments.command == 'case-followup':
+        from . import v1
+        fields = (arguments.outcome, arguments.evidence, arguments.limitation, arguments.next_experiment)
+        if arguments.from_study is not None:
+            if any(value is not None for value in (*fields, arguments.comparison)):
+                print('Use --from-study without author text or --comparison.', file=sys.stderr)
+                return 2
+            try:
+                text = _read_receipt(arguments.receipt).decode('utf-8')
+                print(v1.followup_from_study(arguments.folder, text, arguments.from_study, check=arguments.check), end='')
+            except (UsageError, UnicodeError, v1.Error) as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
+            return 0
+        if arguments.check is not None or None in fields:
+            print('Choose --from-study NAME.md with optional --check or provide all four author fields.', file=sys.stderr)
+            return 2
     if arguments.command == 'saved-case' and arguments.check is None:
         return _read_decision(arguments)
     if arguments.command == 'preview-export':

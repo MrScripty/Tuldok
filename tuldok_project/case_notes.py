@@ -1,4 +1,5 @@
 """Carry a study decision or an exploratory classification case alongside one validation receipt."""
+from dataclasses import dataclass
 import hashlib
 import os
 import re
@@ -22,7 +23,7 @@ _DESCRIPTION = """## Validation decision
 
 Exploratory classification by exact text. Review the reasoning, limitation
 and next experiment below. The observation is the author's recorded result.
-Use Train → Open report, then Check validation. If evidence
+In Train, use Choose file and then Check validation. If evidence
 is missing, review the project prerequisites and preview with
 `tu resume PROJECT NOTE.md` before considering a validation build.
 """
@@ -153,9 +154,8 @@ def inspect_study(project, saved, study, *, view, offset=0, connect=None, from_p
     if view and not study.get('view'):
         raise ProjectError('Choose a study with a saved CSV view or omit --view.', 'invalid')
     table = dict(study['view'], offset=offset) if view else None
-    result, inspection = replay.inspect_comparison(project, saved, False, table=table,
-                                                   runtime=connect() if connect else None,
-                                                   prerequisites=study.get('prerequisites'), from_plans=from_plans)
+    result, inspection = replay.inspect_comparison(project, saved, False, study=study, table=table,
+                                                   connect=connect, from_plans=from_plans)
     return dict(**result, studies=_study_views(result, inspection), runs=saved['runs'])
 
 
@@ -176,8 +176,7 @@ def saved_record(project_id, *, path, text, project=None, expected=None, followu
                 return dict(path=path, decision=None, validation=saved['validation'],
                             history=replay.study_history(project, saved))
             if against_plans is not None:
-                pair, inspection = replay.compare_selections(project, saved, study.get('prerequisites'),
-                                                             from_plans, against_plans)
+                pair, inspection = replay.compare_selections(project, saved, study, from_plans, against_plans)
                 study['pair'] = dict(pair, studies=_study_views(pair['first'], inspection))
                 return dict(path=path, decision=None, study=study)
             study['comparison'] = replay.inspect_selected(project, from_plans, lambda plans: inspect_study(
@@ -207,7 +206,7 @@ def _capture_selection(project, sources, targets, table):
     captured = replay.capture_evidence(project, targets, [], table=table)
     if any(captured.receipt['runs'][run['reference']]['run'] != run['id'] for run, _, _ in sources):
         raise ProjectError('The selected runs changed. Review the current products again.', 'stale')
-    return captured.receipt, captured.page
+    return captured
 
 
 def selection_record(saved, view):
@@ -231,11 +230,45 @@ def review_table(project, args):
     _check_percent(view)
     # The local page size must never change the underlying selection or its checksum.
     table = dict(view, limit=args['limit']) if 'limit' in args else view
-    saved, page = _capture_selection(project, sources, targets, table)
-    result = dict(page, review=selection_record(saved, view))
+    captured = _capture_selection(project, sources, targets, table)
+    result = dict(captured.page, review=selection_record(captured.receipt, view))
     if filename := scripts.experiment_study(documents.bare_name(refs[0], 'steps')):
         result['study_filename'] = filename
     return result
+
+
+def _study_paths(studies):
+    paths = ['notes/' + note_path(item['note']) for item in studies]
+    if len(set(paths)) != len(paths):
+        raise ProjectError('Cite each study only once.', 'invalid')
+    return paths
+
+
+def study_reference(study, reference):
+    """The same reference can be passed directly to saved_case by each recipient."""
+    if not study:
+        raise ProjectError('Choose a validation study for ' + reference['note'] + '.', 'invalid')
+    _require_decision(study, reference['check'])
+    if reference.get('view') and 'view' not in study:
+        raise ProjectError('The cited study has no saved view.', 'invalid')
+    return dict(reference, view=True) if 'view' in study else reference
+
+
+def _study_references(project, studies, commit):
+    # Use the exact revision reviewed for the pair. No extra product or dependency checks.
+    paths = _study_paths(studies)
+    try:
+        revision = snapshot.ProjectDocuments(project._state()['folder'], commit=commit)
+        blobs = revision.required(dict.fromkeys(paths, operations.RECEIPT_LIMIT), {})
+        if blobs is None:
+            raise ProjectError('Commit the cited studies as regular files under notes/ before sharing.', 'not-found')
+        result = []
+        for ref, blob in zip(studies, blobs, strict=True):
+            _, study, _ = delivery(project.project_id, blob)
+            result.append(study_reference(study, ref))
+        return result
+    except snapshot.SnapshotError as exc:
+        raise ProjectError(str(exc), exc.code) from exc
 
 
 def draft(project, args):
@@ -244,8 +277,11 @@ def draft(project, args):
     compare = args['compare']
     selection = {k: v for k, v in args.items() if k not in ('run', 'compare')}
     selection.update(control=compare['output'], **{k: v for k, v in compare.items() if k not in ('run', 'output')})
-    saved, page = _capture_selection(project, sources, refs, _table(refs, selection))
-    content = _entry(saved, dict(selection=selection, observation=_observation(page)))
+    captured = _capture_selection(project, sources, refs, _table(refs, selection))
+    if studies := selection.get('studies'):
+        selection['studies'] = _study_references(project, studies, captured.checked.plan.review['commit'])
+    saved = captured.receipt
+    content = _entry(saved, dict(selection=selection, observation=_observation(captured.page)))
     markdown = '\n'.join([_DESCRIPTION, replay.block(_FENCE, content), '### Original runs and file checks', '',
                           replay.block(replay.FENCE, saved)])
     return _draft(markdown)
@@ -264,6 +300,7 @@ def _read(decisions, saved):
         if (set(note) != {'selection', 'observation'}
                 or not jsonschema.Draft202012Validator(operations.CASE_SELECTION).is_valid(note['selection'])):
             raise ValueError
+        _study_paths(note['selection'].get('studies', ()))
         observation = note['observation']
         if (not isinstance(observation, dict) or set(observation) != {
                 'outcome', 'paired', 'unpaired', 'baseline_errors', 'selected_errors'}
@@ -295,18 +332,22 @@ def _followups(entries, note):
     return parents
 
 
-def followup(project_id, receipt, *, comparison=None, project=None, **entry):
-    """Append author text and optionally bind a separate, explicit Git receipt."""
+def followup(project_id, receipt, *, comparison=None, linked=None, project=None, **entry):
+    """Append a report and bind its source document without reading the Git file twice."""
     note, _, parents = _parse(project_id, receipt)
+    if linked is not None:
+        entry = {key: linked.study[key] for key in operations.CASE_FOLLOWUP['required']}
     if any(all(old[k] == v for k, v in entry.items()) for old in note['followups']):
         raise ProjectError('This follow-up is already in the case note.', 'conflict')
     # A link can be added after any report. Keep the original v1 prose chain readable.
     report = _entry(parents[-1] if parents else note['checksum'], entry)
     block = replay.block(_FOLLOWUP, report)
     text = receipt + '\n\n### Follow-up · author report, check the cited evidence separately\n\n' + block
-    if comparison is None:
+    if comparison is not None:
+        linked = _comparison(project, comparison)
+    if linked is None:
         return _draft(text)
-    return _append_link(project, text, len(parents) + 1, report['checksum'], comparison)
+    return _append_link(text, len(parents) + 1, report['checksum'], linked)
 
 
 def _report(note, number):
@@ -315,7 +356,7 @@ def _report(note, number):
     return note['followups'][number - 1]
 
 
-def _path(path):
+def comparison_path(path):
     # Only literal Git paths. Never interpret prose, URLs, pathspecs or local file links.
     if (documents.relative_path_problem(path) or len(path) > 512 or not path.isprintable()
             or not path.endswith(('.json', '.md')) or any(c in path for c in ':*?[]\\')):
@@ -342,7 +383,7 @@ def _read_case(saved, blocks):
             if (set(block) != {'followup', 'path', 'sha256'} or 'comparison' in entry
                     or not re.fullmatch('[0-9a-f]{64}', block['sha256'])):
                 raise ValueError
-            entry['comparison'] = dict(path=_path(block['path']), sha256=block['sha256'])
+            entry['comparison'] = dict(path=comparison_path(block['path']), sha256=block['sha256'])
     except (KeyError, TypeError, ValueError, RecursionError):
         raise ProjectError('Restore the comparison links with their original follow-ups.', 'invalid') from None
     if links:
@@ -362,8 +403,17 @@ def _require_decision(note, expected):
         raise ProjectError('The saved decision changed. Read the selected note again before checking.', 'stale')
 
 
+@dataclass(frozen=True)
+class _Comparison:
+    path: str
+    saved: dict
+    study: dict
+    digest: str
+    revision: str
+
+
 def _comparison(project, path, expected=None):
-    path = _path(path)
+    path = comparison_path(path)
     state = project._state()
     root = os.path.join(state['folder'], state['code_root'])
     try:
@@ -371,25 +421,26 @@ def _comparison(project, path, expected=None):
         blob = snapshot.file_at(root, revision, path, operations.RECEIPT_LIMIT, regular_only=True)
     except snapshot.SnapshotError as exc:
         raise ProjectError(str(exc), exc.code) from exc
-    saved, digest = _read_comparison(project.project_id, blob)
-    if expected is not None:
+    if blob is None:
+        raise ProjectError('Restore the cited receipt in Git before checking this report.', 'not-found')
+    return comparison_document(project.project_id, path, revision, blob[1], expected)
+
+
+def comparison_document(project_id, path, revision, raw, expected=None):
+    digest = hashlib.sha256(raw).hexdigest()
+    if expected is None:
+        saved, study, _ = delivery(project_id, raw)
+    else:
         require_digest(digest, expected)
-    return saved, digest, revision
+        # Existing links go straight to inspect_comparison, which checks producer coverage.
+        saved, study, _ = read_report(project_id, raw)
+    require_validation_receipt(saved)
+    return _Comparison(path, saved, study, digest, revision)
 
 
 def require_digest(digest, expected):
     if digest != expected:
         raise ProjectError('The cited receipt changed. Restore the reviewed file from Git.', 'stale')
-
-
-def _read_comparison(project_id, blob):
-    if blob is None:
-        raise ProjectError('Restore the cited receipt in Git before checking this report.', 'not-found')
-    raw = blob[1]
-    digest = hashlib.sha256(raw).hexdigest()
-    saved = replay.read_receipt(project_id, raw)
-    require_validation_receipt(saved)
-    return saved, digest
 
 
 def require_validation_receipt(saved):
@@ -419,24 +470,24 @@ def link(project, receipt, followup, path):
     note, _, parents = _parse(project.project_id, receipt)
     if 'comparison' in _report(note, followup):
         raise ProjectError('This report already has a comparison. Add a new follow-up for new work.', 'conflict')
-    return _append_link(project, receipt, followup, parents[followup - 1], path)
+    return _append_link(receipt, followup, parents[followup - 1], _comparison(project, path))
 
 
-def _append_link(project, receipt, followup, checksum, path):
-    saved, digest, _ = _comparison(project, path)
-    content = dict(followup=followup, path=path, sha256=digest)
+def _append_link(receipt, followup, checksum, linked):
+    content = dict(followup=followup, path=linked.path, sha256=linked.digest)
     block = replay.block(_LINK, _entry(checksum, content))
     draft = _draft(receipt + f'\n\n### Comparison for follow-up {followup} · validation only\n\n' + block)
-    return dict(**draft, validation=saved['validation'], runs=saved['runs'])
+    return dict(**draft, validation=linked.saved['validation'], runs=linked.saved['runs'])
 
 
 def check_link(project, note, number, *, connect=None, table=None, from_plans=()):
     citation = _report(note, number).get('comparison')
     if not citation:
         raise ProjectError('This report has no linked comparison. Review its citation separately.', 'invalid')
-    saved, _, revision = _comparison(project, citation['path'], citation['sha256'])
-    result, inspection = replay.inspect_comparison(project, saved, False, table=table,
-                                                   runtime=connect() if connect else None, from_plans=from_plans)
+    linked = _comparison(project, citation['path'], citation['sha256'])
+    saved, revision = linked.saved, linked.revision
+    result, inspection = replay.inspect_comparison(project, saved, False, study=linked.study, table=table,
+                                                   connect=connect, from_plans=from_plans)
     if result['plan'].review['commit'] != revision:
         raise ProjectError('The project changed while reading the citation. Review the comparison again.', 'stale')
     result['citation'] = dict(**citation, followup=number, runs=saved['runs'], revision=revision,
@@ -471,7 +522,7 @@ def _inspect_case(project, note, saved, followup):
 
 def inspect_case_report(project, note, saved):
     selection, refs = note['selection'], saved['validation']
-    result, inspection = replay.inspect_comparison(project, saved, False, table=_table(refs, selection))
+    result, inspection = replay.inspect_comparison(project, saved, False, study={}, table=_table(refs, selection))
     page = result.pop('table')
     command = None
     if page is not None:

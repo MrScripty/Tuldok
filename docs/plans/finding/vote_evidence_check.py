@@ -42,10 +42,25 @@ def check(page, folder, shots):
             button('Open report').press('Enter')
         assert reply.value.json() == notes
         panel = page.get_by_role('region', name='Experiment notes')
-        panel.locator('summary').filter(has_text=entry['study']['question']).press('Enter')
-        assert 'resume' not in calls
+        other, = [n for n in entries if n != entry]
+        choice = button(other['study']['question'])
+        choice.press('Enter')
+        assert panel.locator('h3').inner_text() == other['study']['question']
+        stale_check = button('Check validation study and show rows').element_handle()
+        button('Back to reports').press('Enter')
+        assert choice.evaluate('el => el === document.activeElement')
+        assert not button('Check validation study and show rows').count()
+        page.set_viewport_size({'width': 480, 'height': 852})
+        assert page.locator('#main').evaluate('e => e.scrollWidth <= e.clientWidth')
+        panel.screenshot(path=shots / 'report-list.png', animations='disabled')
+        button(entry['study']['question']).press('Enter')
+        assert panel.locator('h3').inner_text() == entry['study']['question']
+        assert panel.locator('h3').evaluate('el => el === document.activeElement')
+        stale_check.evaluate('button => button.click()')
+        assert button('Check validation study and show rows').count() == 1
+        assert 'resume' not in calls and calls.count('experiment_notes') == 1
         assert button('Choose file').is_visible()
-        assert panel.locator('summary').count() == len(notes['notes'])
+        page.set_viewport_size({'width': 1280, 'height': 960})
         with page.expect_response('**/api/project/resume') as checked:
             button('Check validation study and show rows').press('Enter')
         assert checked.value.request.post_data_json == dict(receipt=entry['text'], report=True, include_final=False)
@@ -115,7 +130,6 @@ def check(page, folder, shots):
         button('Fit to width').press('Enter')
         assert calls.count('output_figure') == 1
         # Two checked studies share one previous selection. Keep both the image and the page.
-        other, = [n for n in entries if n != entry]
         previous = button('Previous check · ' + entry['study']['question'])
         first_check = page.get_by_text('Last study check ·', exact=False)
         first_time = first_check.get_attribute('datetime', timeout=2000)

@@ -1,0 +1,3 @@
+# Pass a voting decision to another researcher
+
+Use Train to review the saved inverse-distance comparison and its separate vote diagnostic. Check both validation studies. Decide what to keep and why, focusing on case 1242. Save a single portable case note for the next researcher with the observed change, limitation and a concrete next experiment. Include separately checkable references to both studies if possible. Do not transcribe run IDs, change the project, start builds, give approvals or check final results. Save only a local Markdown draft through the browser. Report your route, evidence, missing steps, wrong turns, help and confidence. Stop after five minutes even if incomplete.

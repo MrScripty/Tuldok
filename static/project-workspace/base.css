@@ -1143,6 +1143,8 @@ p.csv-explain { max-width: none; margin: 6px 0 10px; }
 .followup-report summary, .case-followup summary { cursor: pointer; color: var(--accent); font-weight: 600; }
 .case-followup[open] summary { margin-bottom: 8px; }
 .case-followup select { max-width: 100%; }
+.followup-source { margin: 10px 0; overflow-wrap: anywhere; }
+.followup-source .report-choice { margin-top: 8px; }
 .followup-report > .btn { margin: 12px 8px 0 0; }
 .linked-report { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
 .report-studies { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 540px), 1fr)); gap: 16px; }
@@ -1235,11 +1237,16 @@ p.csv-explain { max-width: none; margin: 6px 0 10px; }
 .case-note form { display: grid; gap: 12px; }
 .case-note label { display: grid; gap: 4px; font-size: 13px; }
 .case-note button { justify-self: start; }
+.case-note .case-studies { min-width: 0; border: 1px solid var(--line); border-radius: 6px; }
+.case-note .case-studies label { grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 6px 0; cursor: pointer; }
+.case-note .case-studies input { align-self: start; margin: 3px 0; }
 .study-editor > p.small { max-width: none; }
 .case-note textarea, .study-editor form input { width: 100%; box-sizing: border-box; padding: 8px; resize: vertical; color: var(--ink); background: var(--surface); font: inherit; border: 1px solid var(--line); border-radius: 5px; }
 .case-note textarea[readonly] { font-family: monospace; margin-bottom: 10px; }
 .case-note .decision-text { margin: 4px 0 12px; white-space: pre-wrap; }
 .case-note [role=status]:not(:empty) { margin-top: 12px; }
+.case-note .report-row { margin-top: 12px; overflow-wrap: anywhere; }
+.case-note .report-choice { max-width: 100%; text-align: left; margin-bottom: 4px; }
 .case-note .decision-card p { max-width: 85ch; }
 .case-note .decision-card h3 { margin-bottom: 8px; }
 .case-note .decision-card .btn { margin-top: 12px; }

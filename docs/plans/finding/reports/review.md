@@ -6,7 +6,7 @@ and independently checking a shared result matter. It has not earned
 the default on the registered timing criteria. Those results stand.
 Current work focuses on whether another researcher can use the
 evidence to decide what to keep or change. See the
-[most recent review of an earlier experiment](experiment-notes.md#independent-review).
+[repeated voting study](repeated-votes.md) and [return to the decision](return-study.md).
 
 The [full Digits assignment](digits-full.md) completed 3/3 pairs.
 Every recipient reproduced both validation steps and final, then
@@ -612,14 +612,34 @@ selected comparison page and the original check times.
 at b95e6419 followed b6c98fd2. The new reader found the study
 without assistance and reconstructed the comparison manually.
 After 1d87f261, 7436400f put the related report before the
-column selectors. The direct route has browser coverage only.
+column selectors. The first reader stayed with the chooser.
 
-**Next experiment.** Ask a reader to keep the voting decision and
-propose a follow-up that another agent can act on. Test whether the
-existing case and study tools can carry both the explanation and
-the paired counts without transcribing run IDs. The two studies
-cite different producers for the same steps. Keep their identities
-distinct.
+After 0da4764b, [a reader’s decision](study-citations.md) at a57cf1af
+carried both study references into Digits 9c0323d. Three validation
+jobs in a fresh profile reproduced the decision and both studies.
+
+At 33922b35 a [fresh reader](study-citations.md#fresh-reader-after-the-change)
+used the chooser and a direct report link, checked each study once
+and preserved both citations. Report selection now owns the single
+active study check. Ordinary notes still expand independently.
+
+After faed2843 a [new recipient](repeated-votes.md) preserved the
+original evidence and completed five prespecified development
+splits. The agent committed a separate study. An operator linked
+it to the decision. With the link, a fresh reader understood what
+had been completed and verified both results. Review 0186255e,
+332518b6 and ed95d50c, then Digits d639331 through fd6bfee.
+
+[Two authors](return-study.md) returned the completed result without
+help. The second used the committed study and preserved all four
+fields exactly. Direct and linked checks now agree on the required
+local input before and after rebuilding. Review 7f95ebc4, e1b1ce94,
+df7c54ff and ac00eac2, then Digits 762788f from 47755c8.
+
+**Next experiment.** Help a reader locate the single changed prediction
+in 1,800 rows of one CSV. Test whether they can challenge the reported
+gain, inspect repeated examples and return to the same report without
+writing a script. Keep the interpretation in the project.
 
 ## Review order
 

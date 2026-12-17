@@ -893,7 +893,7 @@
       if (counts && !eligible) {
         frag.appendChild(h('p', 'note csv-explain', 'A handoff needs current files built from Git. Choose one run per step and check the trial, or open the committed runs.'));
       } else if (counts && ui.case && page.rows.length && page.rows[0].at(-1) !== 'unpaired') {
-        frag.appendChild(draftCaseNote(page, state.drafts));
+        frag.appendChild(draftCaseNote(page, state));
       } else if (counts) {
         frag.appendChild(h('p', 'note csv-explain', 'Find one shared case by exact ID to prepare a validation note.'));
       }
@@ -1121,31 +1121,89 @@
     display(false);
   }
 
-  function draftCaseNote(page, drafts) {
+  function draftCaseNote(page, state) {
+    const { drafts } = state;
     const box = h('div', 'csv-form case-note');
+    const targets = [page.source.reference, page.baseline.reference];
+    const studies = (state.ui.experimentNotes?.value?.notes || []).filter(note =>
+      note.study?.validation.some(ref => targets.includes(ref)));
     const [id] = page.rows[0];
     const view = { ...predictionPairView(page), case: id };
     const key = JSON.stringify(view);
     box.append(h('h3', null, 'Handoff · case ' + id),
       h('p', 'note csv-explain', 'Use only for validation data. Review the case ID, column names and your text for sensitive information. Raw predictions stay local.'));
     return noteEditor(box, drafts, {
-      key, view, slot: 'caseDraft', op: 'case_note', inputs: decisionFields,
+      key, view, slot: 'caseDraft', op: 'case_note', inputs: decisionFields, studies,
       label: 'Preview validation note', busy: 'Checking committed validation evidence…'
     });
   }
 
-  function followupEditor(note, drafts) {
+  function followupSource(box, form, draft, sources, invalidate) {
+    const controls = h('div', 'followup-source'), choices = h('div');
+    choices.setAttribute('aria-live', 'polite');
+    const select = button('btn sm', 'Choose a completed study', async () => {
+      select.disabled = true;
+      choices.textContent = 'Reading committed studies…';
+      try {
+        const studies = await sources();
+        if (!controls.isConnected) return;
+        choices.replaceChildren();
+        for (const { path, study } of studies) {
+          const name = path.split('/').pop();
+          const pick = button('btn report-choice', study.question, () => {
+            invalidate();
+            draft.source = { name, study };
+            display();
+            manual.focus();
+          });
+          choices.append(pick, h('div', 'small muted', name));
+        }
+        if (!studies.length) choices.textContent = 'No committed validation studies listed. Check Experiment notes.';
+        else choices.querySelector('button').focus();
+      } catch (error) {
+        choices.replaceChildren();
+        failure(choices, error);
+      } finally {
+        select.disabled = false;
+      }
+    });
+    const manual = button('btn sm', 'Write my own report', () => {
+      invalidate();
+      delete draft.source;
+      display();
+      form.querySelector('textarea').focus();
+    });
+    function display() {
+      const source = draft.source;
+      for (const input of form.querySelectorAll('label > textarea, label > input')) {
+        input.disabled = input.parentElement.hidden = !!source;
+      }
+      manual.hidden = !source;
+      select.hidden = !!source;
+      choices.replaceChildren();
+      if (source) {
+        choices.append(h('h3', null, source.study.question), h('p', 'note', source.name + ' · Local evidence unchecked'),
+          studyFindings(source.study).grid);
+      }
+    }
+    controls.append(select, choices, manual);
+    box.appendChild(controls);
+    display();
+  }
+
+  function followupEditor(note, drafts, sources) {
     const box = h('details', 'case-followup');
     box.append(h('summary', null, 'Record a follow-up'),
-      h('p', 'note', 'Cite the study, revision and runs. To let readers check this report, link a committed validation receipt. Previewing checks the receipt only. Review the draft for sensitive details.'));
+      h('p', 'note', sources ? 'Choose a study to include its findings and link the evidence, or write your own report.'
+        : 'Cite the study, revision and runs. You can link a committed validation receipt.'));
     const key = note.receipt;
     return noteEditor(box, drafts, {
       key, view: { receipt: key }, slot: 'followupDraft', op: 'case_followup', inputs: followupFields,
-      label: 'Preview follow-up', busy: 'Preparing an updated note…'
+      label: 'Preview follow-up', busy: 'Preparing an updated note…', sources
     });
   }
 
-  function noteEditor(box, drafts, { key, view, slot, op, inputs, label, busy, pick, initial = {},
+  function noteEditor(box, drafts, { key, view, slot, op, inputs, label, busy, pick, studies, sources, initial = {},
     download = 'Download case note', submit = fields => P.call(op, { ...view, ...fields }) }) {
     const saved = drafts[slot];
     const draft = saved?.key === key ? saved : { key, fields: initial };
@@ -1163,11 +1221,14 @@
     result.setAttribute('role', 'status');
     const form = h('form');
     const action = h('button', 'btn primary', label);
-    function change(name, value) {
+    function invalidate() {
       draft.read = null; action.disabled = false; result.replaceChildren();
+      drafts[slot] = draft;
+    }
+    function change(name, value) {
+      invalidate();
       if (value) fields[name] = value;
       else delete fields[name];
-      drafts[slot] = draft;
     }
     if (pick) {
       fields.followup = Number(pick.value);
@@ -1180,6 +1241,34 @@
       input.value = fields[name] || '';
       input.addEventListener('input', () => change(name, input.value));
       field.appendChild(input); form.appendChild(field);
+    }
+    if (sources) followupSource(box, form, draft, sources, invalidate);
+    if (studies?.length || fields.studies?.length) {
+      const group = h('fieldset', 'case-studies');
+      group.append(h('legend', null, 'Supporting studies · optional'), h('p', 'small',
+        'Link the saved reports by checksum. Readers check each study separately. Runs may differ.'));
+      const options = studies.map(({ path, study }) => ({
+        label: study.question, note: path.split('/').pop(), check: study.checksum
+      }));
+      // Keep a previously selected checksum visible if a refresh replaces or removes its report.
+      for (const pin of fields.studies || []) {
+        if (!options.some(item => item.note === pin.note && item.check === pin.check)) {
+          options.push({ ...pin, label: 'Previous selection · ' + pin.note + ' · ' + pin.check.slice(0, 10) });
+        }
+      }
+      const choices = options.map(({ label, note, check }) => {
+        const line = h('label'), input = h('input');
+        input.type = 'checkbox';
+        input.checked = !!fields.studies?.some(pin => pin.note === note && pin.check === check);
+        line.append(input, h('span', null, 'Cite study · ' + label));
+        group.appendChild(line);
+        return { input, pin: { note, check } };
+      });
+      group.addEventListener('change', () => {
+        const pins = choices.filter(item => item.input.checked).map(item => item.pin);
+        change('studies', pins.length ? pins : null);
+      });
+      form.appendChild(group);
     }
     form.appendChild(action);
     const display = focus => noteResult(result, draft, busy, ({ markdown, path, validation }) => {
@@ -1203,7 +1292,8 @@
     }, action);
     form.addEventListener('submit', e => {
       e.preventDefault();
-      draft.read = submit(fields);
+      const source = sources && draft.source;
+      draft.read = submit(source ? { from_study: source.name, check: source.study.checksum } : fields);
       drafts[slot] = draft;
       display(true);
     });
@@ -1329,7 +1419,7 @@
     return panel;
   }
 
-  function decisionCard({ selection: s, observation: o, validation, followups = [] }, inspect) {
+  function decisionCard({ selection: s, observation: o, validation, followups = [] }, inspect, checkStudy) {
     const card = h('div', 'csv-form decision-card');
     const grid = h('div', 'decision-grid'), comparison = h('div'), prose = h('div');
     comparison.append(h('h3', null, 'Case ' + s.case + ' · ' + o.outcome.replace('_', ' ') + ' · exploratory'),
@@ -1342,6 +1432,14 @@
       scores.append(name, h('dd', 'num', errors));
     }
     comparison.appendChild(scores);
+    if (s.studies) {
+      comparison.appendChild(h('p', 'small', 'Cited studies · check each separately'));
+      for (const ref of s.studies) {
+        const action = button('btn sm', 'Check study · ' + ref.note, () => checkStudy(ref));
+        action.title = 'Study checksum · ' + ref.check;
+        comparison.appendChild(action);
+      }
+    }
     for (const [name, label] of decisionFields) {
       const heading = name === 'next_experiment' ? (followups.length ? 'Original proposal' : 'Proposed next experiment') : label;
       prose.append(h('strong', null, heading), h('p', 'decision-text', s[name]));
@@ -1366,12 +1464,7 @@
     const card = h('div', 'csv-form decision-card');
     card.append(h('p', 'small muted', 'Validation study · notes/' + path + ' · Local evidence unchecked'),
       h('h3', null, study.question));
-    const grid = h('div', 'decision-grid'), result = h('div'), prior = h('div');
-    result.append(h('strong', null, 'Reported outcome'), h('p', 'decision-text', study.outcome),
-      h('strong', null, 'Limitation'), h('p', 'decision-text', study.limitation));
-    prior.append(h('strong', null, 'Evidence and prior work'), h('p', 'decision-text', study.evidence),
-      h('strong', null, 'Proposed next experiment'), h('p', 'decision-text', study.next_experiment));
-    grid.append(result, prior);
+    const { grid, result } = studyFindings(study);
     const label = study.view ? 'Check validation study and show rows' : 'Check validation study';
     if (study.input_advice?.length) {
       result.appendChild(h('strong', null, 'For a fresh build'));
@@ -1380,6 +1473,16 @@
     card.append(grid, button('btn sm primary', label, inspect),
       h('span', 'small muted', ' Checks local evidence without starting a build.'));
     return card;
+  }
+
+  function studyFindings(study) {
+    const grid = h('div', 'decision-grid'), result = h('div'), prior = h('div');
+    result.append(h('strong', null, 'Reported outcome'), h('p', 'decision-text', study.outcome),
+      h('strong', null, 'Limitation'), h('p', 'decision-text', study.limitation));
+    prior.append(h('strong', null, 'Evidence and prior work'), h('p', 'decision-text', study.evidence),
+      h('strong', null, 'Proposed next experiment'), h('p', 'decision-text', study.next_experiment));
+    grid.append(result, prior);
+    return { grid, result };
   }
 
   const producerLabels = {
@@ -1525,7 +1628,7 @@
     return P.call('resume', args);
   }
 
-  function receiptResult(result, checkedAt, changePage, checkFollowup) {
+  function receiptResult(result, checkedAt, changePage, checkFollowup, checkStudy) {
     const box = h('div', 'linked-report receipt-result');
     const { coverage, receipt_check, files, plan, assessments } = result;
     const panels = h('div', 'receipt-panels');
@@ -1553,7 +1656,7 @@
       return box;
     }
     if (result.decision) {
-      box.appendChild(decisionCard(result.decision, checkFollowup));
+      box.appendChild(decisionCard(result.decision, checkFollowup, checkStudy));
       if (result.decision.page) box.appendChild(outputRows(result.decision.page));
     }
     showSharedInputs(box, result);
@@ -1594,7 +1697,8 @@
         if ((result.study || result.decision) && onDecision) return onDecision(receipt.text, result);
         const followup = number => openFollowup(act, { ...result.decision, receipt: receipt.text }, number);
         const checkedAt = new Date();
-        const body = receiptResult(result, checkedAt, offset => inspect(false, offset), followup);
+        const body = receiptResult(result, checkedAt, offset => inspect(false, offset), followup,
+          ref => openCitedStudy(act, ref));
         if (!result.decision) validationOutputs(body, result, act, result.study ? 'study' : 'receipt', screen);
         output.replaceChildren(h('strong', 'receipt-source', receipt.name), body);
         panel.checkedAt = checkedAt;
@@ -1768,12 +1872,13 @@
     panel.setAttribute('aria-live', 'polite');
     const current = report => box.isConnected && state.ui.experimentNotes === saved &&
       (!report || saved.value?.notes?.includes(report));
-    function openReport(report) {
+    function openReport(report, fromList = false) {
       if (!current(report)) return;
       opener = report && document.activeElement;
-      saved.selection = { report };
+      const previous = saved.selection?.report;
+      saved.selection = { report, fromList };
       if (!saved.read) load();
-      else display();
+      else display(previous);
       if (report) {
         const heading = panel.querySelector('h3');
         heading.tabIndex = -1;
@@ -1795,13 +1900,24 @@
 
     function load() {
       saved.selection = {};
+      readNotes();
+      display();
+    }
+    function readNotes() {
       saved.value = null;
       saved.expanded.clear();
       saved.read = P.call('experiment_notes', {}).then(value => {
-        if (value.notes.length === 1) saved.expanded.add(value.notes[0].path);
+        if (value.notes.length === 1 && !value.notes[0].study) saved.expanded.add(value.notes[0].path);
         saved.value = value;
       }, error => { saved.value = { error }; });
-      display();
+    }
+    async function studies() {
+      if (!saved.read) readNotes();
+      const reading = saved.read;
+      await reading;
+      if (!current() || reading !== saved.read) throw new Error('Reports changed. Choose a study again.');
+      if (saved.value.error) throw saved.value.error;
+      return saved.value.notes.filter(note => note.study);
     }
     // Suggest only reports already discovered in this revision. A shared target is not a file match.
     function relatedReports(study) {
@@ -1823,7 +1939,7 @@
       }
       links.hidden = !links.childElementCount;
     }
-    function display() {
+    function display(restore) {
       showLinks();
       if (picker) picker.active.hidden = !!saved.selection?.report;
       toggle.setAttribute('aria-expanded', String(!!saved.selection && !saved.selection.report));
@@ -1847,17 +1963,17 @@
       const card = h('div', 'linked-report delivered-finding');
       const label = saved.selection.report ? 'Author report' : 'Author reports';
       card.append(h('strong', null, label + ' · unchecked'), h('p', 'note', 'Git ' + commit));
-      function reportCard(note) {
-        return studyCard(note.study, note.path.split('/').pop(), () => {
-          if (!current(note)) return;
+      const { report, fromList } = saved.selection;
+      if (report) {
+        const study = studyCard(report.study, report.path.split('/').pop(), () => {
+          if (!current(report) || saved.selection?.report !== report) return;
           saved.selection = null;
           rememberReceipt(state, act);
-          openReceiptDecision(act, note.text);
+          openReceiptDecision(act, report.text);
           act.go('train');
         });
-      }
-      if (saved.selection.report) {
-        card.append(reportCard(saved.selection.report), button('btn sm ghost', 'Close report', () => {
+        card.append(study, button('btn sm ghost', fromList ? 'Back to reports' : 'Close report', () => {
+          if (fromList) return openReport();
           close();
           (opener?.isConnected ? opener : toggle).focus();
         }));
@@ -1866,19 +1982,27 @@
       }
       if (!notes.length) card.appendChild(h('p', 'note',
         'No committed experiment reports found. Check the project handoff for other reports.'));
+      let focus;
+      const studies = notes.filter(note => note.study);
+      if (studies.length) card.appendChild(h('p', 'note', 'Choose a validation study'));
+      for (const note of studies) {
+        const row = h('div', 'report-row');
+        const choice = button('btn report-choice', note.study.question, () => openReport(note, true));
+        if (note === restore) focus = choice;
+        row.append(choice, h('div', 'small muted', note.targets.join(' · ')));
+        card.appendChild(row);
+      }
+      if (studies.length && studies.length < notes.length) card.appendChild(h('p', 'note', 'Experiment notes'));
       for (const note of notes) {
+        if (note.study) continue;
         const item = h('details'), body = h('div');
         const heading = note.text?.trimStart().match(/^#{1,6}\s+([^\r\n]{1,120})(?:\r?\n|$)/);
-        const summary = h('summary', null, note.study?.question || heading?.[1] || note.path);
+        const summary = h('summary', null, heading?.[1] || note.path);
         const targets = h('span', 'small muted', ' · ' + note.targets.join(' · '));
         summary.appendChild(targets);
         item.append(summary, body);
         function reveal() {
           if (!item.open || body.childElementCount) return;
-          if (note.study) {
-            body.appendChild(reportCard(note));
-            return;
-          }
           if (heading) body.appendChild(h('p', 'note', note.path));
           if (!note.text) body.appendChild(h('p', 'note', note.problem || 'Empty note.'));
           else {
@@ -1899,9 +2023,10 @@
       }
       if (omitted) card.appendChild(h('p', 'note', omitted + ' additional notes omitted. Review them in Git.'));
       panel.replaceChildren(card);
+      focus?.focus();
     }
     display();
-    return { box, relatedReports, close };
+    return { box, relatedReports, close, studies };
   }
 
   // One recording per visit. Redraws share the read, never a local match or authority to build.
@@ -1949,7 +2074,7 @@
         box.appendChild(card);
         return;
       }
-      const card = decisionCard(decision, inspect);
+      const card = decisionCard(decision, inspect, ref => openCitedStudy(act, ref));
       const check = button('btn sm primary', 'Check local evidence', () => inspect());
       check.dataset.key = 'check-saved-case';
       card.prepend(h('p', 'small muted', 'Saved decision · notes/' + path + ' · Local evidence unchecked'));
@@ -2490,13 +2615,18 @@
     }
     if (!citation) box.append(h('h4', 'proposal', 'Proposed next experiment'), h('p', 'decision-text', note.next_experiment));
     box.append(button('btn sm ghost', citation ? 'Check follow-up again' : 'Check study again', () => recheckCase(opened, act)),
-      button('btn sm ghost', citation ? 'Back to case history' : 'Back to Overview', () => {
-        if (note.origin) {
-          act.keepUI('openedCase', note.origin);
-          act.go('train');
-        } else act.go('overview');
-      }));
+      backToDecision(act, note.origin, citation));
     return box;
+  }
+
+  function backToDecision(act, origin, followup) {
+    const label = followup ? 'Back to case history' : origin ? 'Back to decision' : 'Back to Overview';
+    return button('btn sm ghost', label, () => {
+      if (origin) {
+        act.keepUI('openedCase', origin);
+        act.go('train');
+      } else act.go('overview');
+    });
   }
 
   function trialComparison(note, opened, act) {
@@ -2556,6 +2686,17 @@
     return box;
   }
 
+  function openCitedStudy(act, ref, origin) {
+    startCase(act, async offset => {
+      try {
+        const result = await P.call('saved_case', offset ? { ...ref, offset } : ref);
+        if (!result.study) throw new Error('Choose a saved validation study.');
+        return { ...result.study, origin };
+      } catch (error) { return { studyError: error, origin }; }
+    });
+    act.go('train');
+  }
+
   function openFollowup(act, note, followup, origin) {
     startCase(act, async () => ({
       origin, checksum: note.checksum, followups: note.followups,
@@ -2610,6 +2751,12 @@
       display(true);
     }
     const display = (paging = false) => noteResult(result, opened, 'Checking the note and local evidence…', note => {
+      if (note.studyError) {
+        result.replaceChildren();
+        failure(result, note.studyError);
+        result.appendChild(backToDecision(act, note.origin));
+        return;
+      }
       if (note.trialTable) {
         result.replaceChildren(trialComparison(note, opened, act));
         return;
@@ -2620,7 +2767,8 @@
         if (paging) result.querySelector('.saved-rows [role="status"]')?.focus();
         return;
       }
-      const card = decisionCard(note, followup => openFollowup(act, note, followup, opened));
+      const card = decisionCard(note, followup => openFollowup(act, note, followup, opened),
+        ref => openCitedStudy(act, ref, opened));
       if (page) {
         const a = page.source, b = page.baseline;
         const id = 'table:' + a.run + ':' + a.output;
@@ -2643,7 +2791,7 @@
         card.appendChild(button('btn sm ghost', 'Check case again', () => recheckCase(opened, act)));
       }
       if (note.followups.some(entry => !entry.comparison)) card.appendChild(linkEditor(note, state.drafts));
-      card.appendChild(followupEditor(note, state.drafts));
+      card.appendChild(followupEditor(note, state.drafts, reports?.studies));
       result.replaceChildren(card);
     });
     file.addEventListener('change', () => {

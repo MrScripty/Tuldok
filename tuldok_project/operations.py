@@ -156,8 +156,11 @@ _BENCHMARK_EDITS = dict(parent={'type': 'string', 'pattern': '^benchmarks/[a-z0-
                         drop={'type': 'array', 'items': _TEXT}, append={'type': 'array', 'items': _TEXT})
 _VARIANT = dict(receipt=_RECEIPT, reference=_REFERENCE, question=_PROSE,
                 command={'type': 'array', 'minItems': 1, 'maxItems': 64, 'items': _TEXT})
+_REFRESH_KEY = {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}
+_CASE_STUDIES = {'type': 'array', 'minItems': 1, 'maxItems': 32, 'uniqueItems': True,
+                 'items': _arguments(['note', 'check'], note=_NAME, check=_REFRESH_KEY, view={'const': True})}
 CASE_SELECTION = _arguments(['output', 'control', *_COLUMNS, *_DECISION],
-                            output=_NAME, control=_NAME, **_COLUMNS, **_DECISION)
+                            output=_NAME, control=_NAME, studies=_CASE_STUDIES, **_COLUMNS, **_DECISION)
 
 
 # --------------------------------------------------------------- result keys
@@ -218,7 +221,6 @@ def _embedding_arguments(required=(), **properties):
 
 
 _WORKSPACE = {'type': 'string', 'enum': ['map', 'overview']}
-_REFRESH_KEY = {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}
 _TRIAL_ID = {'type': 'string', 'pattern': '^[a-f0-9]{32}$', 'maxLength': 32}
 BUILD_REVIEW_FORMAT = 'tuldok_build_review_v1'
 BUILD_REVIEW = _arguments(['format', 'project', 'targets', 'every', 'recover', 'review'],
@@ -289,12 +291,19 @@ OPERATIONS = (
               ('exploratory', 'source', 'baseline', 'columns', 'counts', 'summary', 'rows', 'total', 'offset',
                'previous', 'next')),
     Operation('case_note', 'Draft a Markdown case decision from current committed validation products by run ID '
-              'or steps/name.',
+              'or steps/name, optionally citing saved studies by note name and check checksum.',
               'inspect', False, _arguments(['run', 'output', 'compare', *_DECISION],
-                                           run=_RUN, output=_NAME, compare=_COMPARE, **_DECISION), ('markdown',)),
-    Operation('case_followup', 'Draft a report with an optional link to a committed validation receipt under the code root.',
-              'inspect', False, _arguments(['receipt', *_FOLLOWUP], receipt=_RECEIPT, comparison=_COMPARISON_PATH,
-                                           **_FOLLOWUP), ('markdown', 'path')),
+                                           run=_RUN, output=_NAME, compare=_COMPARE, studies=_CASE_STUDIES,
+                                           **_DECISION), ('markdown',)),
+    Operation('case_followup', 'Draft a linked follow-up from a committed study in notes/ using from_study '
+              'and optional check checksum, or supply all four author fields and an optional comparison path.',
+              'inspect', False, {**_arguments(['receipt'], receipt=_RECEIPT, comparison=_COMPARISON_PATH,
+                                              from_study=_NAME, check=_REFRESH_KEY, **_FOLLOWUP),
+                                 'oneOf': [
+                                     {'required': list(_FOLLOWUP), 'properties': {'from_study': False, 'check': False}},
+                                     {'required': ['from_study'],
+                                      'properties': dict.fromkeys([*_FOLLOWUP, 'comparison'], False)}]},
+              ('markdown', 'path')),
     Operation('case_link', 'Draft a link from a numbered report to a committed validation receipt in the code root.',
               'inspect', False, _arguments(['receipt', 'followup', 'path'], receipt=_RECEIPT,
                                            followup=_REPORT_NUMBER, path=_COMPARISON_PATH),

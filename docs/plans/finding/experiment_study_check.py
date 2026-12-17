@@ -47,7 +47,7 @@ def check(page, folder, shots):
             button('Open report' if before['runs'] else 'Experiment notes').press('Enter')
         assert reply.value.json() == expected
         notes = page.get_by_role('region', name='Experiment notes', exact=True)
-        entry = notes.locator('summary').filter(has_text=study['study']['question'])
+        entry = notes.get_by_role('button', name=study['study']['question'], exact=True)
         entry.press('Enter')
         notes.get_by_text(study['study']['outcome'], exact=True).wait_for()
         assert 'resume' not in calls and 'output_table' not in calls

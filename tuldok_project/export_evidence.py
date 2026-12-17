@@ -62,12 +62,20 @@ def review(top, project_id, inventory, prefix, code_root, warnings):
             warnings.append(f'Check {display(path)}. Could not read a complete replay receipt for this project.')
         if not record:
             continue
-        saved, links, prerequisites, digest = record
-        for name, kind in prerequisites.items():
+        for name, kind in record.prerequisites.items():
             if kind == 'author':
                 warnings.append(f'{display(path)} needs local input {name}. Tuldok has no digest for this author '
                                 'requirement. Check the project instructions and supply it separately.')
-        for number, link in links.items():
+        for ref in record.studies:
+            target = os.path.join(prefix, 'notes', ref['note'])
+            try:
+                if target not in candidates or not (other := parsed[candidates[target][0]]):
+                    raise ProjectError('Restore the cited study in the export.', 'not-found')
+                case_notes.study_reference(other.study, ref)
+            except ProjectError as exc:
+                warnings.append(f'Check study {display(target)} in {display(path)}. {exc}')
+                incomplete = True
+        for number, link in record.links.items():
             target = os.path.normpath(os.path.join(code_root, link['path']))
             try:
                 if target in skipped:
@@ -77,12 +85,12 @@ def review(top, project_id, inventory, prefix, code_root, warnings):
                 other = parsed[candidates[target][0]]
                 if not other:
                     raise ProjectError('Check the linked receipt for this project.', 'invalid')
-                case_notes.require_validation_receipt(other[0])
-                case_notes.require_digest(other[3], link['sha256'])
+                case_notes.require_validation_receipt(other.saved)
+                case_notes.require_digest(other.digest, link['sha256'])
             except ProjectError as exc:
                 warnings.append(f'Check follow-up {number} in {display(path)}. {exc}')
                 incomplete = True
-        comparisons.append(dict(path=path, **receipt_review.describe(saved, digest)))
+        comparisons.append(dict(path=path, **receipt_review.describe(record.saved, record.digest)))
     return comparisons, incomplete
 
 

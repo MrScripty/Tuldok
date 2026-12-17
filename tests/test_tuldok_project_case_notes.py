@@ -37,6 +37,85 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
                 compare=dict(target='gpu-one', output='times', key='id', truth='label',
                              prediction='new', baseline='old'))
 
+    def test_one_case_cites_two_separately_checkable_studies(self):
+        notes = self.folder / 'notes'
+        notes.mkdir(exist_ok=True)
+        c = self.client
+        first = notes / 'paired.md'
+        second = notes / 'explanation.md'
+        first.write_text(c.handoff([SELECTED, CONTROL], study=dict(self.study, view=self.view)))
+        second.write_text(c.handoff([SELECTED], study=dict(self.study, question='Why?')))
+        self.commit('Keep two distinct reports.')
+        pins = [dict(note=p.name, check=c.saved_case(note=p.name)['study']['checksum']) for p in (first, second)]
+        original = c.case_note(**self.args)
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as read:
+            text = c.case_note(**self.args, studies=pins)
+            self.assertEqual(read.call_count, 2)
+        self.assertNotIn('Why?', text)
+        self.assertNotIn('private,changed', text)
+        self.assertEqual(c.case_note(**self.args), original)
+        cli = run('case-note', self.folder, self.run_id, 'times', '--compare', self.compare['run'], 'times',
+                  'id', 'label', 'new', 'old', '--case', '01', '--reasoning', PROSE['reasoning'],
+                  '--limitation', PROSE['limitation'], '--next-experiment', PROSE['next_experiment'],
+                  '--cite-study', first.name, pins[0]['check'], '--cite-study', second.name, pins[1]['check'])
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertEqual(cli.stdout, text)
+        decision = notes / 'validation-case.md'
+        decision.write_text(text)
+        self.commit('Record the decision.')
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as read:
+            case = c.open_case_note(text)
+            self.assertEqual(read.call_count, 2)
+        refs = case['selection']['studies']
+        self.assertEqual(refs, [dict(pins[0], view=True), pins[1]])
+        self.assertEqual(case['observation'], c.open_case_note(original)['observation'])
+        self.assertEqual(case['followups'], [])
+        self.assertEqual(c.saved_case(**refs[0])['study']['comparison']['table']['rows'], case['page']['rows'])
+        self.assertEqual(c.saved_case(**refs[1])['study']['question'], 'Why?')
+        summary = run('saved-case', self.folder, '--summary', database=False)
+        self.assertEqual(summary.returncode, 0, summary.stderr)
+        for ref in refs:
+            self.assertIn(ref['check'], summary.stdout)
+        self.assertEqual(v1.read_receipt(self.folder, decision)['studies'], refs)
+        self.assertFalse(v1.preview(self.folder)['incomplete'])
+        with self.assertRaises(v1.Error):
+            c.open_case_note(text.replace('paired.md', 'wrong.md'))
+        newer = c.case_followup(text, **{k: v for k, v in self.study.items() if k != 'question'})
+        self.assertEqual(c.open_case_note(newer)['selection']['studies'], refs)
+        second.write_text(first.read_text())
+        with self.assertRaises(v1.Error) as error:
+            c.saved_case(**refs[1])
+        self.assertEqual(error.exception.code, 'stale')
+        with self.assertRaisesRegex(ValueError, 'outstanding changes'):
+            v1.preview(self.folder)
+        self.commit('Replace the explanation.')
+        with self.assertRaises(v1.Error) as error:
+            c.case_note(**self.args, studies=pins)
+        self.assertEqual(error.exception.code, 'stale')
+        preview = v1.preview(self.folder)
+        self.assertTrue(preview['incomplete'])
+        self.assertIn('explanation.md', ' '.join(preview['warnings']))
+        second.unlink()
+        self.commit('Remove one citation.')
+        self.assertTrue(v1.preview(self.folder)['incomplete'])
+        self.assertEqual(c.open_case_note(text)['state'], 'matched')
+        self.assertEqual(c.saved_case(**refs[0])['study']['comparison']['state'], 'matched')
+        with self.assertRaises(v1.Error) as error:
+            c.case_note(**self.args, studies=pins)
+        self.assertEqual(error.exception.code, 'not-found')
+
+    def test_case_study_refusals(self):
+        notes = self.folder / 'notes'
+        notes.mkdir(exist_ok=True)
+        (notes / 'case.md').write_text(self.client.case_note(**self.args))
+        (notes / 'link.md').symlink_to(notes / 'case.md')
+        self.commit('Include a decision and a symlink.')
+        pin = dict(note='case.md', check='a' * 64)
+        for pins in ([], [pin], [pin, pin], [pin, dict(pin, check='b' * 64)], [dict(pin, note='link.md')],
+                     [dict(pin, note='../case.md')], [dict(pin, check='bad')], [dict(pin, include_handoff=True)]):
+            with self.subTest(pins=pins), self.assertRaises(v1.Error):
+                self.client.case_note(**self.args, studies=pins)
+
     def test_qualified_steps_select_visible_products_and_keep_review_and_case_ids(self):
         control = dict(self.compare, run=CONTROL)
         exact = self.client.table(self.run_id, 'times', compare=self.compare, review=True)
@@ -791,6 +870,7 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text('value\\n' + '.5\\n' * 20 + 'N
         self.assertEqual(plain.returncode, 0, plain.stderr)
         self.assertIn('Original case', plain.stdout)
         self.assertNotIn('--followup', plain.stdout)
+        self.assertIn('Next experiment · "Vary the neighbourhood."', plain.stdout)
         verify, = [shlex.split(line) for line in plain.stdout.splitlines() if line.startswith('tu saved-case ')]
         self.assertEqual(verify[2], str(folder))
         self.assertNotIn('--view', verify)
@@ -802,13 +882,18 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text('value\\n' + '.5\\n' * 20 + 'N
         self.commit('Save separate receipts.')
         first = self.client.case_followup(base, **report, comparison='first.json')
         second = self.client.case_followup(first, **dict(report, outcome='Later'), comparison='next.json')
-        path.write_text(self.client.case_followup(second, **dict(report, outcome='Pending')))
+        path.write_text(self.client.case_followup(second, **dict(report, outcome='Pending',
+                                                               next_experiment='Collect writer IDs.')))
         self.commit('Include a newer report without evidence.')
         summary = run(*args)
         self.assertEqual(summary.returncode, 0, summary.stderr)
         self.assertIn('unchecked', summary.stdout)
         self.assertIn('One split.', summary.stdout)
         self.assertIn('Pending', summary.stdout)
+        self.assertIn('Next question · "Collect writer IDs."', summary.stdout)
+        self.assertEqual(summary.stdout.count('Next question ·'), 1)
+        self.assertIn('Original proposal · "Vary the neighbourhood."', summary.stdout)
+        self.assertNotIn('Next experiment ·', summary.stdout)
         self.assertIn('Later', summary.stdout)
         self.assertLess(summary.stdout.index('next.json'), summary.stdout.index('first.json'))
         self.assertNotIn('--followup 3', summary.stdout)
@@ -940,6 +1025,107 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text('value\\n' + '.5\\n' * 20 + 'N
         self.assertEqual(self.client.resume(two), self.client.resume(base))
         self.assertEqual(len(self.runs()), 2)
 
+    def test_followup_from_committed_study_matches_manual_draft_without_rechecking_outputs(self):
+        c = self.client
+        original = c.case_note(**self.args)
+        saved = c.handoff([SELECTED, CONTROL], study=dict(self.study, view=self.view))
+        notes = self.folder / 'notes'
+        notes.mkdir(exist_ok=True)
+        source = notes / 'result.md'
+        source.write_text(saved)
+        (notes / 'alias.md').symlink_to(source)
+        (notes / 'plain.md').write_text(c.handoff([SELECTED]))
+        (notes / 'damaged.md').write_text(saved.replace('One loss.', 'Two losses.'))
+        (notes / 'case.md').write_text(original)
+        self.commit('Record a validation study alongside its case.')
+        # A sibling code folder cannot link to paths outside it.
+        with self.assertRaisesRegex(v1.Error, 'code root'):
+            c.case_followup(original, from_study='result.md')
+        import shutil
+        shutil.copytree(self.code, self.root, dirs_exist_ok=True)
+        manifest = self.folder / 'tuldok.json'
+        manifest.write_text(json.dumps(dict(json.loads(manifest.read_text()), code_root='..')))
+        self.commit('Include project notes in the code root.')
+        (notes / 'alias.md').unlink()
+        check = c.saved_case(note=source.name)['study']['checksum']
+        fields = {k: v for k, v in self.study.items() if k != 'question'}
+        args = dict(from_study=source.name, check=check)
+        source.write_text('Uncommitted edits')
+        with patch.object(integrity, 'verified_files', side_effect=AssertionError):
+            manual = c.case_followup(original, comparison='project/notes/result.md', **fields)
+            with patch.object(snapshot, 'head', wraps=snapshot.head) as head, \
+                    patch.object(snapshot, '_file_entries', wraps=snapshot._file_entries) as read, \
+                    patch.object(case_notes, 'delivery', wraps=case_notes.delivery) as decode:
+                with patch.object(builds, 'opened', side_effect=AssertionError):
+                    draft = c.case_followup(original, **args)
+                self.assertEqual((head.call_count, read.call_count, decode.call_count), (1, 1, 1))
+            self.assertEqual(draft, manual)
+            self.assertEqual(c.case_followup(original, from_study='result.md'), draft)
+            self.assertTrue(draft.startswith(original))
+            result = c.call('case_followup', receipt=original, **args)
+            self.assertEqual(result['markdown'], draft)
+            self.assertEqual(result['validation'], [SELECTED, CONTROL])
+            self.assertEqual(set(result['runs']), {SELECTED, CONTROL})
+            with self.assertRaisesRegex(v1.Error, 'already'):
+                c.case_followup(draft, **args)
+            with self.assertRaisesRegex(v1.Error, 'changed'):
+                c.case_followup(original, from_study=source.name, check='0' * 64)
+            for name in ('../result.md', 'absent.md', 'alias.md', 'plain.md', 'case.md', 'damaged.md'):
+                with self.subTest(note=name), self.assertRaises(v1.Error):
+                    c.case_followup(original, from_study=name)
+            for bad in (dict(args, **fields), dict(args, evidence='override'), dict(args, comparison='x.json'),
+                        dict(fields, check=check), dict(outcome='partial'), {}):
+                with self.subTest(bad=bad), self.assertRaises(v1.Error):
+                    c.call('case_followup', receipt=original, **bad)
+        path = self.temporary / 'prior.md'
+        path.write_text(original)
+        cli = ['case-followup', self.folder, path, '--from-study', source.name, '--check', check]
+        self.assertTrue(v1.capabilities()['followup_from_study'])
+        with patch('psycopg.connect', side_effect=AssertionError):
+            self.assertEqual(v1.followup_from_study(self.folder, original, **args), draft)
+        source.write_text(saved)
+        summary = run('saved-case', self.folder, '--note', source.name, '--summary', database=False)
+        suggestion, = [shlex.split(line) for line in summary.stdout.splitlines() if line.startswith('tu case-followup ')]
+        self.assertEqual(suggestion, ['tu', 'case-followup', str(self.folder), str(notes / 'validation-case.md'),
+                                      '--from-study', source.name, '--check', check])
+        source.write_text('Uncommitted edits')
+        review = run(*cli, database=False)
+        self.assertEqual(review.returncode, 0, review.stderr)
+        self.assertEqual(review.stdout, draft)
+        refused = run(*cli, '--outcome', 'changed')
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertFalse(refused.stdout)
+        self.assertEqual(path.read_text(), original)
+        self.assertEqual(source.read_text(), 'Uncommitted edits')
+        self.assertEqual(len(self.runs()), 2)
+
+    def test_linked_study_preserves_prerequisites_and_refuses_a_conflicting_declaration(self):
+        client = self.client
+        case = client.case_note(**self.args)
+        fields = {k: v for k, v in self.study.items() if k != 'question'}
+        source = client.handoff([CONTROL], study=self.study, variables=['DATA'])
+        plain = client.handoff([CONTROL], study=self.study)
+        parent = case_notes._entry(client.evidence([CONTROL]), self.study)['checksum']
+        inconsistent = plain + replay.block(case_notes.INPUT_FENCE,
+                                           case_notes._entry(parent, dict(variables={'DATA': 'file'})))
+        self.write_code('source.md', source)
+        self.write_code('inconsistent.md', inconsistent)
+        self.commit('Record two studies with different input requirements.')
+        linked = client.case_followup(case, comparison='source.md', **fields)
+        broken = client.case_followup(case, comparison='inconsistent.md', **fields)
+        with self.assertRaisesRegex(v1.Error, 'prerequisites'):
+            client.resume(inconsistent)
+        with self.subTest(route='linked refusal'), self.assertRaisesRegex(v1.Error, 'prerequisites'):
+            client.resume(broken, followup=1)
+        direct = client.resume(source)
+        self.assertEqual(direct['plan']['prerequisites'], {'DATA': 'author'})
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
+            via_link = client.resume(linked, followup=1)
+            self.assertEqual(reads.call_count, 1)
+        self.assertEqual(via_link['plan'], direct['plan'])
+        self.assertEqual(via_link['files'], direct['files'])
+        self.assertEqual(len(self.runs()), 2)
+
     def test_check_one_link_without_verifying_the_case_or_other_reports(self):
         base = self.client.case_note(**self.args)
         report = dict(outcome='Pilot', evidence='See prose only', limitation='One split.', next_experiment='Test')
@@ -977,7 +1163,9 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text('value\\n' + '.5\\n' * 20 + 'N
             self.assertEqual(record['state'], 'unchecked')
         self.assertEqual(self.client.resume(text), self.client.resume(base))
         with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
-            linked = self.client.resume(text, followup=1)
+            with patch.object(replay, 'validate_citations', wraps=replay.validate_citations) as coverage:
+                linked = self.client.resume(text, followup=1)
+            self.assertEqual(coverage.call_count, 1)
             self.assertEqual(reads.call_count, 1)
         direct = self.client.resume(receipt)
         chosen = dict(target=CONTROL, output='times')
@@ -1011,6 +1199,34 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text('value\\n' + '.5\\n' * 20 + 'N
         self.assertEqual(self.client.resume(text, followup=1)['state'], 'matched')
         self.assertEqual(self.client.resume(text, followup=2)['state'], 'needs-build')
         self.assertEqual(self.client.resume(text)['state'], 'needs-build')
+        self.assertEqual(len(self.runs()), 2)
+
+    def test_followup_rejects_incomplete_producers_and_damaged_case_before_linking(self):
+        base = self.client.case_note(**self.args)
+        report = dict(outcome='Pilot', evidence='See report', limitation='One split.', next_experiment='Test')
+        one = self.client.case_followup(base, **report)
+        incomplete = self.client.evidence([CONTROL, SELECTED])
+        del incomplete['runs'][SELECTED]
+        self.write_code('partial.json', json.dumps(incomplete))
+        damaged = base.replace('Review this miss.', 'Rewritten.')
+        self.assertNotEqual(damaged, base)
+        self.write_code('damaged.md', damaged)
+        self.commit('Keep two unusable reports for review.')
+        original = self.temporary / 'original.md'
+        original.write_text(one)
+        with patch.object(integrity, 'verified_files', side_effect=AssertionError):
+            for path in ('partial.json', 'damaged.md'):
+                with self.subTest(path=path, action='offline'), self.assertRaises(v1.Error):
+                    v1.read_receipt(self.folder, self.code / path)
+                with self.subTest(path=path, action='link'), self.assertRaises(v1.Error):
+                    self.client.case_link(one, 1, path)
+                with self.subTest(path=path, action='draft'), self.assertRaises(v1.Error):
+                    self.client.case_followup(base, comparison=path, **report)
+                with self.subTest(path=path, action='cli'):
+                    cli = run('case-link', self.folder, original, '1', path)
+                    self.assertNotEqual(cli.returncode, 0)
+                    self.assertFalse(cli.stdout)
+        self.assertEqual(original.read_text(), one)
         self.assertEqual(len(self.runs()), 2)
 
     def test_links_refuse_wrong_notes_paths_receipts_scope_and_revision(self):

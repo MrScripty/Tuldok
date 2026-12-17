@@ -1018,6 +1018,56 @@ committed inputs yield stale. A modified or ambiguous block gives
 invalid. A conflicting recomputation gives conflict. A match supports
 reproduction only. Apply scientific criteria separately.
 
+### Cite supporting studies
+
+A decision may cite several existing validation studies without
+creating a later follow-up. Read each study first, then pass its
+filename and study checksum. With the same pair and client as above,
+
+```python
+pins = []
+for name in ("comparison.md", "explanation.md"):
+    report = project.saved_case(note=name)["study"]
+    pins.append(dict(note=name, check=report["checksum"]))
+
+text = project.case_note(
+    selected, "cases", compare=compare, case=case_id, studies=pins,
+    reasoning="The change overturned a correct tie. Keep the control.",
+    limitation="A single retrospective case.",
+    next_experiment="Compare both methods on prespecified paired development splits.")
+case = project.open_case_note(text)
+for pin in case["selection"]["studies"]:
+    cited = project.saved_case(**pin)["study"]
+    print(cited["question"], cited["cited_runs"], cited["comparison"]["state"])
+```
+
+For `tu case-note` repeat `--cite-study NAME.md CHECKSUM`. The inspect
+operation `project.case_note` accepts the same optional `studies` array
+as Python. Use 1–32 distinct lowercase filenames within the project’s
+notes directory. Each object requires `note` and `check`. The checksum
+is the 64 lowercase hex digits on the study returned by saved_case.
+It binds the decision, its receipt including producing runs, and any
+structured view, inputs and controls. It excludes surrounding prose.
+Omit the option entirely for a plain case decision.
+
+The draft reads committed study documents at the revision reviewed
+for the case. A missing or nonregular file gives `not-found`. A wrong
+checksum gives `stale`. A non-study or duplicate name gives `invalid`.
+Restore the intended file or review the replacement before citing it.
+A study with a saved view carries `view: true` in the stored reference.
+Only such studies accept that optional flag on input. Each reference
+can be sent directly to `project.saved_case`. The study must still
+match the checksum in the receiving checkout. Checking the case alone
+never inspects the cited products.
+
+The case’s `selection.studies` and the offline `v1.read_receipt` result’s
+`studies` appear only when there are citations. `tu saved-case PROJECT
+--summary` and `tu resume PROJECT NOTE.md --summary` print individual
+check commands. Export preview flags broken references in the Git tree.
+Keep those notes in Git alongside the case. Readers with earlier
+closed case schemas need an updated client to open the extended
+decision. Plain case notes remain supported.
+
 ### Discover the saved decision
 
 One optional file, `notes/validation-case.md` relative to the project
@@ -1051,7 +1101,10 @@ the prose with a problem and no target lists. Separate receipts must
 be selected explicitly. No working edits to HANDOFF.md appear.
 
 For a saved note, `tu saved-case project --summary` prints the same
-unchecked reports newest first. The displayed `--check` command
+unchecked reports newest first. As in Overview, **Next question**
+comes from the newest follow-up even when it has no linked comparison.
+**Original proposal** preserves the initial request. Without a follow-up
+it remains **Next experiment**. The displayed `--check` command
 uses the complete decision checksum to check the original case
 as JSON. Each linked report has a preview
 command using its number and the note path. The last command previews
@@ -1087,6 +1140,42 @@ Read `decision["followups"]` before repeating the original proposal.
 Each item has four required nonblank strings, each up to 2,000
 characters. The last item gives the latest reported next question.
 For a new result, draft a copy for review.
+
+If an existing validation study answers this case, use its filename
+under the project's `notes/`. The CLI and local function work without
+a database. `check` is optional and binds the reviewed study checksum.
+The printed command in the study summary supplies it. With the checkout
+still clean, preview a separate draft using `tu resume project DRAFT.md
+--followup N`, where N is the new report number. Check the declared
+local inputs. Linked studies use the same prerequisite checks as a
+direct replay. After copying the draft into the checkout, review and
+commit it before repeating the preview.
+
+```sh
+tu saved-case project --note result.md --summary
+tu case-followup project project/notes/validation-case.md --from-study result.md --check "$CHECKSUM"
+```
+
+```python
+record = v1.read_decision("project", note="result.md")
+source = dict(from_study="result.md", check=record["study"]["checksum"])
+updated = v1.followup_from_study("project", markdown, **source)
+```
+
+Check `v1.capabilities().get("followup_from_study")` on older installations.
+An open client accepts `project.case_followup(markdown, **source)`.
+The inspect operation takes `receipt`, `from_study` and optional `check`.
+It returns the same draft and link metadata as a manual report with
+a comparison. Keep the author fields and `comparison` out of this
+request. The committed study must belong to the project, be a regular
+file and fit inside the committed code root for the existing link
+format. Uncommitted study edits stay out. A missing file, stale
+checksum, malformed study or duplicate report produces no draft.
+
+Read the copy before saving. This records the study's interpretation at
+that revision and binds its exact file bytes. Later edits invalidate
+the link. No evidence is verified by drafting. To write your own
+interpretation, supply the four fields yourself.
 
 ```python
 updated = project.case_followup(
@@ -1148,8 +1237,11 @@ Review the printed Markdown in a separate file. Check the report,
 path, hash, proposed scope and producing revisions. Save and commit
 the reviewed note. In Train, open a case note and expand **Link a
 comparison to a report** to preview and download the same update.
-Drafting checks the receipt format and project identity. It never
-checks local outputs, modifies the note or requests work.
+Drafting applies the same document checks as export, including
+the project identity, a producer citation for every target and
+the integrity of any attached case or study. It only accepts a
+validation receipt. It never checks local outputs, modifies the
+note or requests work. Review linked files separately for availability.
 
 From Overview, choose **Check follow-up 2** in the earlier reports.
 Use **Sources and runs** to distinguish producing revisions and runs

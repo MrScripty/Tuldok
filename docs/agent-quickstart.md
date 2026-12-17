@@ -19,7 +19,15 @@ step. See [how to retry](agent-workflows.md#get-a-validation-result).
 Run `tu experiment-notes project` to see what others have already tried.
 This lists [committed experiment reports](contracts/script-v1.md#find-earlier-experiment-notes).
 Check the evidence separately. Run `tu saved-case project --summary`
-before connecting a database.
+before connecting a database. If a decision has follow-ups, read
+**Next question** and check the latest supporting report before
+repeating the **Original proposal**. To [return a completed study](contracts/script-v1.md#record-a-follow-up),
+use the `tu case-followup` command printed by `tu experiment-notes`
+or `tu saved-case project --note NAME.md --summary`. It copies the
+findings and links the committed study. Review the draft outside
+the checkout. To preview its evidence before replacing the decision,
+run `tu resume project DRAFT.md --followup N` while Git is clean.
+Use the new report number for N. Never redirect onto the input.
 If it shows `HANDOFF.md`, read the full report at the printed revision.
 The author’s claim and any embedded panel names are unchecked. Look
 for instructions about separate evidence before choosing a preview.
@@ -167,7 +175,10 @@ carry a committed CSV view and controls from `table --save-review` to
 For existing steps use `tu build project steps/baseline`. To
 [preview separately](agent-workflows.md#review-and-run-locally-as-owner)
 use `plan --save-review` and `build --review` with a new private file.
-A saved selection still requires approval.
+For committed work, leave local paths out of the preview. Supply
+them at build time with `--env DATA="$DATA"`. Only `plan --scratch`
+takes overrides for a working-file preview. A saved selection still
+requires approval.
 
 ## Ask a running workspace
 
