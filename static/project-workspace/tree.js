@@ -219,7 +219,7 @@ window.LabTree = (() => {
     const showTip = (m, ev) => {
       const rows = [{ b: nameOf(m) }];
       rows.push(graph.track ? { v: m.value == null ? '—' : C.fmtSci(m.value) + P.units(graph.track), l: P.trackName(graph.track) } : { l: 'The project names no track' });
-      rows.push({ l: m.draft ? 'a draft, not kept yet' : m.trainedAt ? 'trained ' + P.day(m.trainedAt) : m.planned ? 'never built' : 'no training date' });
+      rows.push({ l: m.draft ? 'a draft, not kept yet' : P.trainingLabel(m) });
       rows.push({ v: P.kindLabel(m.kind), l: m.parent ? 'from ' + refName(graph.byId.get(m.parent)) : '' });
       if (m.generation) rows.push({ v: m.generation, l: 'data generation' });
       const [px, py] = at(ev); tip.show(px, py, rows);

@@ -53,14 +53,15 @@ _SUMMARY_COLUMNS = ('subject', 'metric', 'grp', 'count', 'unavailable', *results
 _INSERT_SUMMARY = ('INSERT INTO {schema}.result_summaries (benchmark, ' + ', '.join(_SUMMARY_COLUMNS)
                    + ', origin, imported_producer) VALUES (' + ', '.join(['%s'] * (len(_SUMMARY_COLUMNS) + 3)) + ')')
 # Read the actual recipe dependency of a managed run, never today's subject mapping.
-_SELECT_SUMMARY = 'SELECT ' + ', '.join(_SUMMARY_COLUMNS) + """,
-    CASE WHEN s.run_id IS NOT NULL THEN (
-        SELECT COALESCE(r.inputs -> '{{recipe}}' ->> 'reference', '-') ||
-               COALESCE('@v1:' || r.measurement_identity, '')
-        FROM {schema}.runs r WHERE r.id = s.run_id)
-    WHEN s.origin = 'file' THEN (
-        SELECT f.producers ->> s.subject FROM {schema}.results_files f WHERE f.benchmark = s.benchmark)
-    ELSE s.imported_producer END, origin FROM {schema}.result_summaries s"""
+_SELECT_SUMMARY = 'SELECT benchmark, ' + ', '.join(_SUMMARY_COLUMNS) + """,
+    CASE WHEN s.run_id IS NOT NULL THEN r.producer
+         WHEN s.origin = 'file' THEN f.producers ->> s.subject
+         ELSE s.imported_producer END AS producer, origin
+    FROM {schema}.result_summaries s
+    LEFT JOIN {schema}.results_files f USING (benchmark)
+    LEFT JOIN (SELECT id, COALESCE(inputs -> '{{recipe}}' ->> 'reference', '-') ||
+                      COALESCE('@v1:' || measurement_identity, '') AS producer
+               FROM {schema}.runs) r ON r.id = s.run_id"""
 _ORDER = ' ORDER BY subject COLLATE "C", metric COLLATE "C", grp COLLATE "C"'
 
 _TOP_FIELDS = ('format', 'benchmark', 'subject', 'commit', 'produced', 'values')
@@ -293,7 +294,7 @@ def _summary_parameters(benchmark, row, origin):
             row.commit, row.produced, origin, row.producer_token if origin == 'values' else None)
 
 
-def observation_problems(project, benchmarks, *, committed=False, states=None, require_producer=True):
+def observation_problems(project, benchmarks, *, committed=False, states=None, require_producer=True, inspection=None):
     """Which subjects cannot be joined to the current definitions?
 
     Saved summaries preserve the original producer independently of local runs.
@@ -322,13 +323,24 @@ def observation_problems(project, benchmarks, *, committed=False, states=None, r
               AND p.reference = 'benchmarks/' || s.benchmark AND p.subject = s.subject)
         ORDER BY 1, 2""", (['benchmarks/' + name for name in names], names)).fetchall()
     problems = {}
+    # Deduplicate the producer keys alone. Including the whole benchmark
+    # document here made the database compare it for every summary row.
     saved = project._execute("""SELECT DISTINCT s.benchmark, s.subject,
-            CASE WHEN s.origin = 'file' THEN f.producers ->> s.subject ELSE s.imported_producer END, d.document
+            CASE WHEN s.origin = 'file' THEN f.producers ->> s.subject ELSE s.imported_producer END
         FROM {schema}.result_summaries s LEFT JOIN {schema}.results_files f USING (benchmark)
-        JOIN {schema}.definitions d ON d.directory = 'benchmarks' AND d.name = s.benchmark AND NOT d.removed
-        WHERE s.benchmark = ANY(%s) AND s.run_id IS NULL""", (names,))
+        WHERE s.benchmark = ANY(%s) AND s.run_id IS NULL""", (names,)).fetchall()
+    documents = {}
+    if saved:
+        if inspection is not None:
+            documents = {name: inspection.definitions.get('benchmarks/' + name) for name in names}
+        else:
+            documents = dict(project._execute("""SELECT name, document FROM {schema}.definitions
+                    WHERE directory = 'benchmarks' AND name = ANY(%s) AND NOT removed""", (names,)))
     receipts = {}
-    for name, subject, producer, document in saved:
+    for name, subject, producer in saved:
+        document = documents.get(name)
+        if document is None:
+            continue
         label, identity = results.split_producer(producer)
         if require_producer and not identity:
             problems[name, subject] = (f'Rebuild benchmarks/{name} for {subject} before comparing. '
@@ -339,7 +351,7 @@ def observation_problems(project, benchmarks, *, committed=False, states=None, r
         elif ':' in identity:
             receipts[name, subject] = identity.partition(':')[2]
     if receipts:
-        for name, subject in builds.changed_measurements(project, receipts):
+        for name, subject in builds.changed_measurements(project, receipts, inspection=inspection):
             problems[name, subject] = (f'Rebuild benchmarks/{name} for {subject} before comparing. '
                                        'The measured inputs changed or cannot be verified here.')
     if not producers:
@@ -487,7 +499,7 @@ def summaries(connection, schema, benchmark, subject=None, metric=None, group=No
         where.append("left(grp, length(%s) + 1) = %s || '=' AND strpos(grp, ';') = 0")
         parameters += [group, group]
     query = _SELECT_SUMMARY + ' WHERE ' + ' AND '.join(where) + _ORDER
-    return [_stored(record) for record in connection.execute(_q(schema, query), parameters)]
+    return [_stored(record[1:]) for record in connection.execute(_q(schema, query), parameters)]
 
 
 def values(connection, schema, benchmark, subject, metric=None, offset=0, limit=200):
@@ -505,23 +517,70 @@ def values(connection, schema, benchmark, subject, metric=None, offset=0, limit=
                                         'reason': reason} for case, row_metric, grp, value, reason in rows]}
 
 
-def file_texts(connection, schema):
-    """{benchmark: (text the database's summaries make, or None when it has none; recorded file digest or None)}."""
+def _render(connection, schema, names=None):
+    """Use the save writer for every comparison, including a partial refresh."""
+    query, args = _SELECT_SUMMARY, ()
+    if names is not None:
+        if not names:
+            return {}
+        query += ' WHERE benchmark = ANY(%s)'
+        args = (list(names),)
     grouped = defaultdict(list)
-    for record in connection.execute(_q(schema, _SELECT_SUMMARY.replace('SELECT ', 'SELECT benchmark, ', 1))):
+    for record in connection.execute(_q(schema, query), args):
         grouped[record[0]].append(_stored(record[1:]).row)
-    recorded = dict(connection.execute(_q(schema, 'SELECT benchmark, file_sha256 FROM {schema}.results_files')).fetchall())
-    return {benchmark: (results.write_results(grouped[benchmark]) if benchmark in grouped else None,
-                        recorded.get(benchmark))
-            for benchmark in sorted(set(grouped) | set(recorded))}
+    return {name: results.write_results(rows) for name, rows in grouped.items()}
 
 
-def differs(text, recorded):
-    """True when what the database holds is not the file as last imported or saved."""
-    return (None if text is None else sha256_text(text)) != recorded
+def recorded_files(connection, schema):
+    return dict(connection.execute(_q(schema, 'SELECT benchmark, file_sha256 FROM {schema}.results_files')))
 
 
-def overview(connection, schema):
+def file_texts(connection, schema):
+    """All save targets and recorded digests. Always render from current rows."""
+    rendered = _render(connection, schema)
+    recorded = recorded_files(connection, schema)
+    return {name: (rendered.get(name), recorded.get(name)) for name in sorted(rendered.keys() | recorded.keys())}
+
+
+class FileDigests:
+    """One served project's last input and output hashes per benchmark. Access under the project lock."""
+
+    def __init__(self):
+        self._last = {}
+
+    def rendered(self):
+        """CSV identities from the most recent read, for inclusion in that same refresh."""
+        return {name: digest for name, (_, digest) in self._last.items()}
+
+    def read(self, connection, schema):
+        # Hash the same query the writer consumes, including resolved producer
+        # tokens. Binary fields preserve nulls, text boundaries and signed zero.
+        # Fixed-length row hashes bound the aggregate to 32 bytes per row.
+        query = """SELECT benchmark, sha256(string_agg(sha256(record_send(r)), ''::bytea
+                       ORDER BY subject COLLATE "C", metric COLLATE "C", grp COLLATE "C"))
+                   FROM (""" + _SELECT_SUMMARY + """) r GROUP BY benchmark"""
+        inputs = dict(connection.execute(_q(schema, query)))
+        current = {name: pair for name, pair in self._last.items() if inputs.get(name) == pair[0]}
+        changed = inputs.keys() - current.keys()
+        rendered = _render(connection, schema, changed)
+        for name in changed:
+            current[name] = inputs[name], sha256_text(rendered[name])
+        self._last = current
+        return self.rendered()
+
+
+def file_status(connection, schema, digests=None):
+    """Compare current CSV bytes to the last import or save. Never retain the decision."""
+    if digests is None:
+        actual = {name: sha256_text(text) for name, text in _render(connection, schema).items()}
+    else:
+        actual = digests.read(connection, schema)
+    recorded = recorded_files(connection, schema)
+    unsaved = {name for name in actual.keys() | recorded.keys() if actual.get(name) != recorded.get(name)}
+    return recorded, unsaved
+
+
+def overview(connection, schema, digests=None):
     """Per benchmark: subjects with results, subjects with values, summary rows per origin, and whether it differs from its file."""
     names = {name for (name,) in connection.execute(
         _q(schema, "SELECT name FROM {schema}.definitions WHERE directory = 'benchmarks' AND NOT removed"))}
@@ -535,13 +594,13 @@ def overview(connection, schema):
             SELECT benchmark, count(*) FROM (SELECT DISTINCT benchmark, subject FROM {schema}.result_values) AS held
             GROUP BY benchmark''')):
         counts[benchmark]['subjects_with_values'] = subjects
-    texts = file_texts(connection, schema)
+    recorded, unsaved = file_status(connection, schema, digests)
     found = []
-    for benchmark in sorted(names | set(counts) | set(texts)):
+    for benchmark in sorted(names | set(counts) | recorded.keys()):
         count = counts.get(benchmark, {})
         file_rows, value_rows = count.get('rows_file', 0), count.get('rows_values', 0)
         found.append({'benchmark': benchmark, 'subjects_with_results': count.get('subjects_with_results', 0),
                       'subjects_with_values': count.get('subjects_with_values', 0),
                       'rows': file_rows + value_rows, 'rows_file': file_rows, 'rows_values': value_rows,
-                      'differs_from_file': differs(*texts[benchmark]) if benchmark in texts else False})
+                      'differs_from_file': benchmark in unsaved})
     return found

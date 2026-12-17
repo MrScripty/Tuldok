@@ -16,8 +16,10 @@ that a check has passed. Each subsequent operation checks its own inputs.
 | --- | --- | --- |
 | A title, script, source document or count | Project.definition_record, Project.definition_count or stored project state | Store reads its current transaction. No product state or permission is implied. |
 | Status counts, definition labels and map | display.read | The display module runs builds.status once, derives local labels once and returns just the requested views. |
+| Activity, save status and due inspections | project.workspace_refresh | One service opening. Display owns product checks. The adapter owns timing and publishes only complete answers. |
 | Summary rows and study document | project.results with include_document on the first page | Store selects the document and rows together. The existing results rule separates historical rows. |
 | One chart or a collection | charts.chart_data or charts.chart_collection | Resolve chart definitions under the lock, check the union of benchmark names once and preserve order and individual refusals. |
+| Unsaved benchmark results | result_rows.file_status | Compare the current CSV digest and recorded digest on each call. Share only the pure serialization result for equal rows. |
 | A claim or an action | Assessment, plan, approval and execution interfaces | Each owns its evidence policy and checks current inputs independently. No display object is an approval. |
 
 ## Why this shape
@@ -33,9 +35,12 @@ for workspace overview or map. It stores the projections under the same
 keys as the original reads. Refresh and invalidation still use the
 original keys. The map supplies the projection that needs the full build
 entries, including adoption and provenance. Definition lists include
-removed rows, while summary counts and the map exclude them. Each derives
-its own graph labels from the shared build result. No shared state survives
-on the server. A failed opening returns no partial verification.
+removed rows, while summary counts and the map exclude them. The display view
+shares the definition index, labels and generations within the read.
+Only a list that includes removed rows needs a separate graph when those
+rows exist. The server retains
+no project verification between reads. A failed opening returns no
+partial verification.
 
 The HTML report uses the same projections and a separate committed chart
 collection. A standalone chart and the comparison module's tradeoff charts
@@ -77,9 +82,9 @@ registration, publication and process supervision remain separate.
 
 A project lock cannot stop an external filesystem edit. A process cache
 keyed by time, commit or project name could miss altered products, input
-files or uncommitted edits. This design adds no such cache. It does
-not yet combine separate study panel requests or remove periodic status
-polling. Those are measured separately in the [walkthrough](../plans/finding/reports/walkthrough.md).
+files or uncommitted edits. This design adds no such cache. Separate study
+panels and periodic inspections still incur work. See the
+[walkthrough](../plans/finding/reports/walkthrough.md).
 
 Both workspace arguments are optional. Existing clients retain the
 ordinary summary and results shapes. Serve the bundled browser assets
@@ -91,29 +96,135 @@ database migration or worker change.
 For replay and handoff use the [comparison inspection](project-comparison-reads.md).
 It requires committed recovery checks under a fresh project lock.
 
+## Finding and removing competing rules
+
+Start with one question from a screen or tool. Search by its visible
+words, field names and state comparisons. Follow each caller to the
+evidence it reads. Record who can change the fact, how long it is valid
+and how often the evidence is checked during one user action.
+
+| Question | Shortcut that failed | Pair to test | Decision owner |
+| --- | --- | --- | --- |
+| Has this recipe been built? | Current state or a training date | First run and rerun both running | workspace._model_history, projected by the adapter |
+| May the map show this measurement? | Local products unchanged | Same saved CSV before and after an evaluator edit | result_rows.observation_problems |
+| Can we keep the map? | Counts and save status unchanged | Clean replacement CSV with a changed median | display.read with prepared map evidence |
+| Is the workspace idle? | Treat missing activity as empty | Waiting for responses and confirmed empty lists | Adapter standing |
+| Should this tick inspect products? | Each panel asks for status | Identical progress tick and a changed request from another session | Adapter schedules, service compares activity |
+
+Run the pair through two real callers. Make the mismatch fail a test.
+Move the decision to the module that has the evidence, return the result
+to every caller and remove the old predicates. Add a call count alongside
+the answer and refusal tests. Recheck after invalidation. A static
+boundary check can flag direct reads but cannot prove that two different
+expressions mean the same thing.
+
+Run `node --test tests/test_workspace_reads.cjs` for the browser boundary.
+The service tests count opens and inspections. The saved measurement
+test counts source proposals. See [reproduction](../plans/finding/reports/workspace-refresh.md)
+for the comparison on both studies.
+
 ## Refresh after focus or an action
 
-The initial page and a full refresh now request their views through
-the same adapter. When the page asks for summary and map together,
-the adapter always chooses the existing combined read. Overview also
-selects the definitions in that read. A consumer can still request a
-single view on its own. The service and permission checks are unchanged.
+Open with the existing summary. Let the researcher search the study
+index while the four status sources load together. Consumers join one
+pending read. Only a later inspection may pair its own source and view
+keys. Otherwise an import between the two opening reads could keep an
+old map indefinitely.
 
-Wait for all watched responses before replacing any of them. Compare
-each projection with its previous value under its ordinary key. Keep
-the same objects for equal answers and preserve focus and scroll. Drop
-unwatched details on changes. A failed refresh leaves the prior view
-intact for the next attempt. The combined request covers one transaction.
-Other activity feeds can still change independently.
+Focus, controls and the timer use one adapter operation. The service
+opens once, reads the default activity lists and performs any required
+inspection under that lock. The individual operations share their
+implementations with the refresh. The display view checks saved evidence
+and local products against one proposed source snapshot. Prepare the
+map facts before comparing keys. A matching key skips drawing the
+projection and listing definitions. A change uses those same facts.
 
-The lightweight run and request lists cannot tell whether an existing
-product was edited outside the application. A timer still checks summary.
-It may ask for the map separately when status changes or work ends.
-Keep that distinction visible in performance reports. The next change
-to polling should exercise external edits as well as unchanged projects.
+Validate all projections before publishing them under their ordinary
+keys. Retain the exact default argument sets that were refreshed.
+Discard filtered details when their inputs change. Preserve unchanged
+objects, scroll and focus. Keep the last good
+answer on failure. Missing model history is an incomplete response.
+Changing a value after the lock is released can still require another
+inspection. To roll back, revert the adapter, shell and service together.
+Existing projects and individual operations need no migration.
 
-The browser test checks the actual request body and refuses separate map
-or definition requests on focus. The adapter tests check failure of either
-part of the refresh and recovery. The browser wait helper recognizes a map
-in a combined response only when the request selected it. A plain summary
-does not satisfy a map wait. Roll back the adapter and shell together.
+## Which facts can change independently
+
+A model starting its first run changed from `not-built` to `running`.
+The map dropped its never-built marker on that transition. Train applied its
+own state filter. An older map often hid the mistake until a refresh.
+The editor also consulted an authored document for earlier work.
+
+* The project engine joins the current product to the producing run.
+  Keep that identity and finish time when applying activity and damage
+  to the live state. The workspace projects one `build_history` from
+  this record and any declared prior work. The [contract](../contracts/project-folder.md)
+  defines the four cases. No additional timestamp query or stored flag.
+* The adapter maps history to the hollow marker and Planned membership.
+  It separately maps current state to the list of models to build.
+  Train, the status strip and the drawer consume those projections. An
+  active first run can remain planned without offering a duplicate plan.
+  The editor shares the drawer's per-model runs because the global run
+  list has a limit. Read the definition for its links when needed.
+* History describes records available here. Removing a product record
+  or moving to a clean machine can remove evidence of a prior build.
+  A recorded build cannot establish that the files are still usable.
+
+## Which reads are due
+
+The adapter owns the timer policy. While work is active, check runs
+and requests every two seconds. A single progress response per run
+feeds the strip, row and open drawer, including the drawer's log offsets.
+An unchanged activity poll leaves **Read at** alone. Keep the displayed
+project while the next check runs. Reinspect on changed activity,
+focus, controls, a backwards clock or a due check after 15 seconds.
+Browser scheduling and read time can delay this. Retain the previous
+views on failure and force inspection on recovery.
+
+A quiet due check still inspects every product. The display key
+covers the summary, project settings, definition index and texts, local
+states, product checks, withheld subjects and plotted values. Equal counts can hide damage moving between products.
+On change, return the map and any requested definition list from that
+same check. Omit those projections on a match. Force a full response on
+changed activity, save status, environments, focus or controls. The key
+alone cannot describe the entire project. A caller missing its views
+must request them. Keep independent checks for plans and execution.
+
+Add a real transition test when introducing another history category
+or timer trigger. Check both the visible state and the number of reads.
+Revert the workspace scripts, optional service fields and build projection
+together to restore the prior polling behavior. No database migration.
+
+## Reporting unsaved results
+
+Status and Results Overview used to rebuild every CSV separately and
+each decided which ones differed. Now `result_rows.file_status` makes
+one comparison for both callers. It uses the same projected rows,
+producer resolution, CSV writer and recorded digests as save. A join
+on the unique run ID and benchmark keys replaces the per-row lookups.
+A missing managed run still produces no token. File rows still use
+the imported producer, and manual values use their own attribution.
+
+One service keeps just the last input and output hashes per benchmark.
+On every read, under the project lock, PostgreSQL hashes the exact
+binary projection in primary key order. This includes resolved
+producer tokens from other tables, nulls and signed zero. Render each
+new or changed benchmark through the save writer, discard removed
+entries and replace the memo only when rendering succeeds. Always read
+the recorded file hashes again. Saving identical rows changes what was
+recorded without changing the serialization. Filesystem edits are a
+separate question and status still compares actual bytes on disk.
+
+This trades a database scan for less transfer and CSV work on repeated
+reads. A first service read pays for both. One-shot calls skip building
+the memo. Neither branch stores a dirty flag. A memo cannot establish
+product validity, reproducibility or permission. Save always renders
+from current rows and performs conflict and publication checks. To
+disable reuse, omit the service's optional digest object. Reverting the
+query and its consumers together needs no data migration.
+
+When changing producer rules or exported fields, update the shared
+summary projection and test the resulting save bytes. The service
+tests exercise a second writer, a save with unchanged rows and a
+producer-only edit. Store tests cover file damage with restored mtime,
+interrupted replacement and a changed managed run identity.

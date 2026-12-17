@@ -48,7 +48,7 @@ class Table(unittest.TestCase):
 
     def test_every_operation_is_declared_once(self):
         names = [operation.name for operation in operations.OPERATIONS]
-        self.assertEqual(len(names), 98)
+        self.assertEqual(len(names), 99)
         self.assertEqual(operations.by_name('inspect_cases').who, 'inspect')
         self.assertEqual(operations.by_name('assess').who, 'inspect')
         self.assertEqual(operations.by_name('benchmark_evidence').who, 'inspect')
@@ -206,7 +206,7 @@ class Reads(ServiceCase):
         receipt = self.call('evidence', selection, actor=agent('inspect'))
         arguments = {
             'evidence': selection, 'handoff': selection, 'resume': {'receipt': json.dumps(receipt)},
-            'summary': {}, 'status': {}, 'check': {}, 'definitions': {'kind': 'recipe'},
+            'summary': {}, 'workspace_refresh': {'mode': 'sources'}, 'status': {}, 'check': {}, 'definitions': {'kind': 'recipe'},
             'definition': {'reference': 'recipes/fit-a'}, 'graph': {}, 'results_overview': {},
             'assess': {'benchmark': 'score'},
             'inspect_cases': {'benchmark': 'score', 'subject': 'fit-a', 'metric': 'error'},
@@ -341,6 +341,99 @@ class Reads(ServiceCase):
         self.assertEqual(changed.pop('map'), self.call('map'))
         self.assertEqual(changed, self.call('summary'))
         self.assertNotEqual(changed['states'], opened['states'])
+
+    def test_overview_shares_the_same_definition_labels_across_views(self):
+        from tuldok_project import generations, graph
+
+        with patch.object(graph, 'states', wraps=graph.states) as states, \
+                patch.object(generations, 'labelled', wraps=generations.labelled) as generations_read:
+            views = self.call('workspace_refresh', dict(mode='inspect', workspace='overview'))['reads']
+            states.assert_called_once()
+            generations_read.assert_called_once()
+        labels = {row['reference']: row['state'] for row in views['definitions']['definitions']}
+        for model in views['map']['models']:
+            self.assertEqual(model['state'], labels[model['reference']])
+
+    def test_workspace_refresh_opens_once_and_only_inspects_when_due_or_changed(self):
+        from tuldok_project import builds, store
+
+        sources = ('runs', 'build_requests', 'status', 'environments')
+        for name in (*sources, 'summary', 'map', 'definitions', 'workspace_refresh'):
+            self.assertEqual(operations.by_name(name).who, 'inspect')
+            self.assertFalse(operations.by_name(name).mutation)
+        with patch.object(store, 'open_project', wraps=store.open_project) as opened:
+            self.assertEqual(self.refused('workspace_refresh', {'mode': 'sources'}, actor=agent()).code, 'forbidden')
+            for args in ({}, {'mode': 'activity'}, {'mode': 'inspect', 'workspace': 'map', 'known_view': 'bad'},
+                         {'mode': 'sources', 'targets': []}):
+                self.assertEqual(self.refused('workspace_refresh', args).code, 'invalid')
+            opened.assert_not_called()
+
+        def refresh(mode, checked, **kwargs):
+            with patch.object(store, 'open_project', wraps=store.open_project) as opened, \
+                    patch.object(builds, 'status', wraps=builds.status) as status:
+                answer = self.call('workspace_refresh', dict(mode=mode, **kwargs), actor=agent('inspect'))
+                opened.assert_called_once()
+                self.assertEqual(status.call_count, int(checked))
+                self.assertIs(answer['inspected'], checked)
+                return answer
+
+        first = refresh('sources', False)
+        self.assertEqual(first['reads'], {name: self.call(name) for name in sources})
+        watch = dict(workspace='overview', known_activity=first['activity_key'])
+        with patch.object(store.Project, 'status', side_effect=AssertionError('unnecessary status')):
+            self.assertEqual(refresh('activity', False, **watch)['reads'], {})
+        full = refresh('inspect', True, workspace='overview')
+        expected = self.call('summary', {'workspace': 'overview', 'known_view': ''})
+        self.assertEqual(full['reads'], {**first['reads'], 'map': expected.pop('map'),
+                                         'definitions': {'definitions': expected.pop('definitions')}, 'summary': expected})
+        due = dict(workspace='overview', known_view=expected['view_key'], known_sources=first['sources_key'])
+        self.assertEqual(refresh('inspect', True, **due)['reads'], {**first['reads'], 'summary': expected})
+        other = Service(self.folder)
+        try:
+            proposal = other.call('request_build', {'targets': ['benchmarks/score']}, agent('inspect', 'execute'))
+        finally:
+            other.close()
+        changed = refresh('activity', True, **watch)
+        self.assertEqual(changed['reads']['build_requests']['requests'][0]['id'], proposal['id'])
+        self.assertIn('definitions', changed['reads'])
+        self.assertEqual(refresh('inspect', True, **due), changed)
+        self.assertEqual(refresh('activity', False, workspace='map', known_activity=changed['activity_key'])['reads'], {})
+
+    def test_conditional_views_recheck_external_damage_even_when_state_counts_match(self):
+        from tuldok_project import builds, workspace
+
+        refs = ['steps/gpu-one', 'steps/gpu-two']
+        self.assertTrue(self.build(*refs)['ok'])
+        paths = [Path(self.products(ref)[0]['directory'], 'times.json') for ref in refs]
+        original = [path.read_bytes() for path in paths]
+        request = {'workspace': 'overview', 'known_view': ''}
+        with patch.object(builds, 'status', wraps=builds.status) as status, \
+                patch.object(workspace, '_project_map', wraps=workspace._project_map) as project_map:
+            self.assertEqual(self.refused('summary', request, actor=agent()).code, 'forbidden')
+            self.assertEqual(self.refused('summary', {'known_view': ''}).code, 'invalid')
+            self.assertEqual(self.refused('summary', dict(request, known_view='wrong')).code, 'invalid')
+            status.assert_not_called()
+            opened = self.call('summary', request)
+            self.assertIn('map', opened)
+            again = self.call('summary', dict(request, known_view=opened['view_key']))
+            self.assertEqual(again, {k: v for k, v in opened.items() if k not in ('map', 'definitions')})
+            self.assertEqual((status.call_count, project_map.call_count), (2, 1))
+            last = opened
+            for index, path in enumerate(paths):
+                path.write_bytes(b'!' * len(original[index]))
+                now = self.call('summary', dict(request, known_view=last['view_key']))
+                self.assertNotEqual(now['view_key'], last['view_key'])
+                self.assertIn('map', now)
+                by_ref = {row['reference']: row['state'] for row in now['definitions']}
+                self.assertEqual(by_ref[refs[index]], 'out-of-date')
+                if index:
+                    self.assertEqual(last['states'], now['states'])
+                path.write_bytes(original[index])
+                last = now
+            restored = self.call('summary', dict(request, known_view=last['view_key']))
+            self.assertEqual(restored, opened)
+            self.assertEqual((status.call_count, project_map.call_count), (5, 4))
+        self.assertEqual(len(self.runs()), 2)
 
     def test_study_uses_the_results_check_and_never_accepts_a_stale_decision(self):
         from tuldok_project import builds
@@ -683,6 +776,121 @@ class Results(store_base.StoreCase):
         result = self.service.call(name, arguments or {}, actor)
         plain(self, result)
         return result
+
+    def test_status_and_overview_render_only_changed_benchmarks_across_openers(self):
+        from tuldok_project import result_rows, results
+
+        # Add another benchmark after the service has opened its folder.
+        self.assertEqual(self.call('status')['results_unsaved'], [])
+        for directory, suffix in [('benchmarks', 'json'), ('results', 'csv')]:
+            source = self.folder / directory / f'rollout.{suffix}'
+            source.with_name(f'control.{suffix}').write_bytes(source.read_bytes())
+
+        def check(renders):
+            project = self.open()
+            try:
+                expected = project.status()
+                overview = project.results_overview()
+                files = result_rows.file_texts(project._connection, project.schema)
+                unsaved = [name for name, (text, saved) in files.items()
+                           if (None if text is None else result_rows.sha256_text(text)) != saved]
+            finally:
+                self.close(project)
+            with patch.object(results, 'write_results', wraps=results.write_results) as write:
+                self.assertEqual(self.call('results_overview')['benchmarks'], overview)
+                self.assertEqual(self.call('status'), expected)
+                self.assertEqual(write.call_count, renders)
+            self.assertEqual(unsaved, expected['results_unsaved'])
+            self.assertEqual(unsaved, [row['benchmark'] for row in overview if row['differs_from_file']])
+            return unsaved
+
+        self.assertEqual(check(1), [])
+        self.assertEqual(check(0), [])
+        # A second opener changes one subject and then saves it. The rows
+        # remain the same across save while the recorded file digest changes.
+        project = self.open()
+        values = json.loads((self.base / 'values' / 'rollout-stepper-k1.json').read_text())
+        values['produced'] = '2026-11-11'
+        project.import_values(json.dumps(values))
+        self.close(project)
+        self.assertEqual(check(1), ['rollout'])
+        self.assertEqual(check(0), ['rollout'])
+        project = self.open()
+        self.assertEqual(project.save()['results_written'], ['rollout'])
+        self.close(project)
+        self.assertEqual(check(0), [])
+        control = self.folder / 'results' / 'control.csv'
+        raw = control.read_bytes()
+        control.unlink()
+        self.assertEqual(check(0), [])
+        control.write_bytes(raw)
+        self.assertEqual(check(1), [])
+
+    def test_refresh_detects_imported_results_and_group_labels_with_equal_status(self):
+        args = dict(mode='inspect', workspace='overview')
+        first = self.call('workspace_refresh', args)
+
+        def inspect(previous):
+            return self.call('workspace_refresh', dict(args, known_sources=previous['sources_key'],
+                                                        known_view=previous['reads']['summary']['view_key']))
+
+        self.assertNotIn('map', inspect(first)['reads'])
+        csv = self.folder / 'results/rollout.csv'
+        before = csv.read_bytes()
+        after = before.replace(b',0.875,', b',0.876,', 1)
+        self.assertNotEqual(after, before)
+        csv.write_bytes(after)
+        updated = inspect(first)
+        self.assertEqual(first['reads']['status'], updated['reads']['status'])
+        model = next(m for m in updated['reads']['map']['models'] if m['reference'] == 'recipes/stepper-k1')
+        self.assertEqual(model['value'], 0.876)
+        self.assertNotIn('map', inspect(updated)['reads'])
+        csv.write_bytes(before)
+        restored = inspect(updated)
+        self.assertEqual(restored, first)
+        settings = self.folder / 'tuldok.json'
+        document = json.loads(settings.read_text())
+        document['groups'][0]['title'] = 'Renamed group'
+        settings.write_text(json.dumps(document))
+        renamed = inspect(restored)
+        self.assertEqual(renamed['reads']['map']['groups'][0]['title'], 'Renamed group')
+        self.assertNotIn('map', inspect(renamed)['reads'])
+
+    def test_render_identity_includes_resolved_producers_and_exact_numbers(self):
+        from tuldok_project import results
+
+        self.assertEqual(self.call('status')['results_unsaved'], [])
+        database = self.database()
+        original = database.execute(f'SELECT producers FROM {self.schema}.results_files').fetchone()[0]
+        # A producer is resolved outside the summary row itself.
+        with patch.object(results, 'write_results', wraps=results.write_results) as write:
+            for producer, changed in [('{}', True), (json.dumps(original), False)]:
+                database.execute(f'UPDATE {self.schema}.results_files SET producers = %s', (producer,))
+                self.assertEqual(self.call('results_overview')['benchmarks'][0]['differs_from_file'], changed)
+                self.assertEqual(self.call('status')['results_unsaved'], ['rollout'] if changed else [])
+            self.assertEqual(write.call_count, 2)
+            for number in [0.0, -0.0, 1e-300, None]:
+                database.execute(f"""UPDATE {self.schema}.result_summaries SET mean = %s
+                                    WHERE subject = 'stepper-k1' AND metric = 'seconds' AND grp = ''""", (number,))
+                self.assertEqual(self.call('status')['results_unsaved'], ['rollout'])
+            self.assertEqual(write.call_count, 6)
+
+    def test_missing_managed_run_does_not_inherit_the_files_producer(self):
+        self.assertEqual(self.call('status')['results_unsaved'], [])
+        database = self.database()
+        database.execute(f"""UPDATE {self.schema}.result_summaries SET run_id = 'gone'
+                             WHERE subject = 'stepper-k1'""")
+        project = self.open()
+        try:
+            missing = project.result_summaries('rollout', subject='stepper-k1')
+            self.assertTrue(missing)
+            self.assertTrue(all(not row.row.producer for row in missing))
+            self.assertTrue(all(row.row.producer for row in project.result_summaries('rollout', subject='stepper-k2')))
+        finally:
+            self.close(project)
+        self.assertEqual(self.call('status')['results_unsaved'], ['rollout'])
+        database.execute(f"UPDATE {self.schema}.result_summaries SET run_id = NULL WHERE run_id = 'gone'")
+        self.assertEqual(self.call('status')['results_unsaved'], [])
 
     def test_results_values_and_import(self):
         before = self.call('results', {'benchmark': 'rollout'})

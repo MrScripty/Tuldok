@@ -310,3 +310,74 @@ completion and retained an unsaved description, focus and caret on the
 next refresh. Disconnecting and reconnecting left Overview intact.
 The three adapter tests include atomic failure and retry for the
 combined request and for another watched read.
+
+## Activity and build history
+
+At 82b2db92, three consecutive quiet ticks with a running drawer each
+sent eight requests. The page read summary, save status, environments,
+runs and build requests, plus training and two progress reads. Each of
+three ticks after the change sent four requests, for runs, build
+requests, training and progress. The strip, row and drawer shared one
+progress response. Idle checks still inspect the project.
+
+The [service trace](../poll_cost.py) replays the common operations on
+the installed private digit and Lab studies. Use a disposable database
+and store. Pass the folder, then `summary status build_requests environments runs`
+for the original trace, `runs build_requests` for the short read and
+`--conditional runs build_requests status environments summary` for a
+due check after priming the display. Run with the project package on the
+Python path. Counts exclude drawer, training and progress requests.
+
+| Work per sequence | Before | Between inspections | Due with unchanged views |
+| --- | ---: | ---: | ---: |
+| Project opens | 5 | 2 | 5 |
+| Build status | 1 | 0 | 1 |
+| Product tree digests, digits / Lab | 7 / 9 | 0 / 0 | 7 / 9 |
+| Measurement digests | 3 | 0 | 3 |
+| Proposed snapshots | 1 | 0 | 1 |
+| Result file reconstructions | 1 | 0 | 1 |
+| Profiled digit seconds | 0.225 | 0.153 | 0.568 |
+| Profiled Lab seconds | 2.742 | 0.224 | 3.208 |
+
+These are individual profiled sequences under shared load. The due
+check took longer in both samples. The reduced counts apply between
+inspections only. These traces do not measure agent effort or browser
+rendering time.
+
+The first faster browser run exposed the loss of the hollow marker when
+the first build started. The next run detected same-size external damage
+but fetched every benchmark definition for titles. Recipe results now
+supply the titles. The corrected browser run kept the first build marked
+until publication. Changing one byte made the drawer report out of date
+on one summary read without a separate map or definition list. Restoring
+the bytes recovered the view. The service also detected damage moving
+between two products at identical aggregate counts. A real failed first
+run had no build. A successful run followed by damage and a failed rerun
+kept its original publication date through recovery.
+
+The browser also confirmed that Train kept the running first attempt in
+Planned without a second plan button. Focus, scroll, typed text, the
+caret and disconnect recovery passed. The adapter initially offered a
+display key after a projection had been evicted. It now asks for a full
+response in that case. All nine adapter tests passed. Overlapping
+Python runs passed 116 workspace, display, service and registry checks
+and 55 build and adoption checks.
+
+The controls suite cancelled a live first attempt and checked that the
+model stayed in Planned. It also refused an obsolete reviewed script,
+kept edits during a run, handled both save conflict choices and showed
+no modifying controls to an inspect-only session. All 32 intentional
+refusals were accounted for. The desktop test held back the assessment,
+showed the saved study and measurements first and retained the search
+field's focus through one combined overview request.
+
+## One refresh across panels
+
+The [workspace comparison](workspace-refresh.md) follows the same
+researcher across Overview, Train and the map. With the background
+responses held, the validation question was searchable. When released,
+the query and focus survived. Returning to the window required one
+workspace refresh. A scheduled inspection still checks the evidence
+behind saved measurements even on a recipient machine without local
+runs. The marker for first builds follows the project history and the
+browser refuses incomplete history.

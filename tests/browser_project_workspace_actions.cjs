@@ -387,6 +387,8 @@ with open(os.path.join(out, 'weights.json'), 'w') as handle:
   await until(async () => (await drawerState()) === 'cancelled', 'the hold run cancelled in its drawer', 300); await settled('run cancelled');
   assert.equal((await api('run', { run: holdRun.id })).state, 'cancelled');
   await until(async () => !['queued', 'running'].includes((await api('build_request', { request: holdId })).state), 'the hold request ended');
+  await until(() => evaluate(`!!document.querySelector('#main .planned [data-key="open-recipes/hold"]')`),
+    'the cancelled first build still in Planned');
   await inspect('run cancelled');
   check('Cancelled the running run ' + holdRun.id.slice(0, 8) + ' ("' + runWords + '"); its drawer turned to cancelled on its own');
 

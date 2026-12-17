@@ -444,23 +444,17 @@ window.LabEditor = (() => {
   // ---- The steps of a new model ----------------------------------------------------------------
   /** Whether a model's drawer shows the steps of a new model: a draft, one branched here, or one never built (unless it is earlier work). */
   const followsSteps = m => !!m && (m.draft || m.planned || followed.includes(m.id));
-  /**
-   * The steps of a model of the map (screens.js): read its definition, runs and
-   * the build requests; earlier work gets planGroup() instead (as phase 2).
-   * Fills box, on the page or not yet (a drawer read again is built off the
-   * page), and resolves once it is filled.
-   */
-  function steps(box, m, act, data, planGroup) {
-    return Promise.all([P.read('definition', { reference: m.id }), P.read('runs', { reference: m.id }), P.read('build_requests')]).then(([def, runs, requests]) => {
+  // Share the drawer's model-specific runs. The global list can omit older runs.
+  function steps(box, m, act, data) {
+    return Promise.all([P.read('runs', { reference: m.id }), P.read('build_requests')]).then(([runs, requests]) => {
       box.textContent = '';
-      if (isObject(def.document) && def.document.earlier_work && !followed.includes(m.id)) { if (['not-built', 'out-of-date', 'failed'].includes(m.state)) box.appendChild(planGroup()); return; }
       const asked = requests.requests.filter(r => (r.targets || []).includes(m.id) && !['declined', 'cancelled', 'expired'].includes(r.state));
       const runList = runs.runs, started = runList.filter(r => r.started_at || ['running', 'succeeded', 'failed'].includes(r.state));
       box.appendChild(stepsBlock(m.id, {
-        kept: true, saved: !def.unsaved, requested: asked.length > 0 || runList.length > 0, running: started.length > 0,
-        runningNow: runList.some(r => r.state === 'running'), built: ['built', 'out-of-date'].includes(m.state), unsaved: def.unsaved,
+        kept: true, saved: !m.unsaved, requested: asked.length > 0 || runList.length > 0, running: started.length > 0,
+        runningNow: runList.some(r => r.state === 'running'), built: m.published, adopted: m.adopted, unsaved: m.unsaved,
         request: asked[0] || null, run: runList[0] || null, state: m.state
-      }, act, data, planGroup));
+      }, act, data));
     }, error => { box.textContent = ''; box.appendChild(A.refusal(error)); });
   }
   function stepsBlock(ref, f, act, data) {
@@ -472,7 +466,7 @@ window.LabEditor = (() => {
       ['Saved', f.saved, f.saved ? 'Written to the project folder.' : f.kept ? 'An unsaved edit: Save writes it to the project folder.' : 'Not in the project folder.'],
       ['Build requested', f.requested, f.request ? 'Asked for' + (f.request.state === 'awaiting-approval' ? ', awaiting approval.' : ' · ' + f.request.state + '.') : f.requested ? 'Asked for.' : 'Not asked for: plan its build first.'],
       ['Running', f.running, f.runningNow ? 'Running now.' : f.running ? 'Its build has run' + (f.run ? ' · ' + f.run.state : '') + '.' : 'Not started.'],
-      ['Built', f.built, f.built ? 'Built: its product is on this machine.' : 'No product yet.']
+      ['Built', f.built, f.built ? 'A previous build produced a product.' : f.adopted ? 'Using an adopted product.' : 'No product yet.']
     ];
     let next = false;
     for (const [title, done, sub] of rows) {

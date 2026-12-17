@@ -2804,18 +2804,14 @@ Freeze form's `records`; Data's Embed form keeps a dataset whose run is the
 step `embed`.
 Each of its controls calls one operation and is drawn only for a session that
 may call it, so a credential that may only inspect sees a page that changes
-nothing. The report is linked from the Overview tab. The page reads again
-every two seconds while a build is queued or running and every fifteen
-seconds otherwise, when its window regains focus, and after a control's
-answer: it asks again for `summary`, `status`, `build_requests`,
-`environments` and `runs` (and `map`, except on the timer unless a run or a
-request ended or `status` changed) and compares each answer with the one it
-holds. When none differs nothing on the page is drawn again but the time it
-was read and the progress of a running build; when one does, what is on screen is drawn again in place, keeping
-the scroll and the focus, and a drawer holding the editor or the branch form
-is left alone except after a control's answer, as are the forms of New task,
-Import and Freeze and an annotation typed or drawn and not kept. A reading that fails leaves
-the page as it is; the status strip says the project was not read, and why.
+nothing. The report is linked from the Overview tab. Overview shows the study index as soon as the
+opening summary arrives. The page loads the activity and save indicators
+in the background. It checks activity every two seconds while work is
+active and schedules a full inspection after fifteen seconds. It also
+inspects on changed activity, window focus and after controls. Timers may
+run late. A quiet activity check leaves the inspection time unchanged.
+The page keeps focus, scroll position and unfinished edits across automatic
+updates. On a failed refresh it keeps the last view and reports the error.
 
 ### Signing in and issuing an agent credential
 
@@ -2889,6 +2885,7 @@ and result keys of each operation are in its contract.
 | Operation | Who | Does |
 | --- | --- | --- |
 | `summary` | inspect | Read the project's name, folder, counts of definitions by kind and state, and whether its build worker runs. |
+| `workspace_refresh` | inspect | Read the workspace in one project opening. Choose background sources, an activity check or an inspection. |
 | `status` | inspect | List the unsaved and removed definitions and the files changed on disk since the last import or save. |
 | `check` | inspect | Check the project folder on disk and list its errors and warnings, even when it does not open. |
 | `definitions` | inspect | List the definitions, optionally of one kind, with their states. |
@@ -2973,11 +2970,43 @@ and result keys of each operation are in its contract.
 | `suggestion_models` | inspect | List, for each kind of record in the product of a task's dataset, the models the Pumas endpoint serves that can suggest a value of the task. |
 | `suggest_annotation` | edit | Ask a model the Pumas endpoint serves for a value of a task for one record; nothing is stored, and an answer that is not a value of the task is refused. |
 
+`summary` optionally takes `workspace` set to `map` or `overview`. Both
+include the map. Overview also includes the definition list. For a
+conditional display read, add `known_view` and start with an empty
+string. Keep the returned `view_key` (64 lowercase hexadecimal digits)
+alongside the views for that project. On a quiet poll send it back as
+`known_view`. The service checks the products again. When the inspected
+definitions and local build facts match, the response includes the new
+summary and key and omits both projections. Request the full views on
+focus, after actions, on changed activity, environment or save status,
+and when the caller lacks the previous views. The key is a display
+hint only. It grants no approval and makes no claim about scientific
+evidence. Omitting `known_view` preserves the original response shape.
+
+`workspace_refresh` returns `inspected`, `activity_key` and `reads`.
+Each entry in `reads` uses the response shape of the named operation.
+Keys are opaque strings of 64 lowercase hexadecimal digits.
+
+| Arguments | Response |
+| --- | --- |
+| `mode: sources` alone | The four default reads `runs`, `build_requests`, `status` and `environments`, plus a top-level `sources_key`. No product inspection. |
+| `mode: activity`, `workspace`, `known_activity` | Compare the default run and request lists with the last `activity_key`. An unchanged answer has `inspected: false` and empty `reads`. A change gives a full inspection in that same opening. |
+| `mode: inspect`, `workspace` | The four reads and `sources_key`, plus `reads.summary` with `view_key`, `reads.map` and, for Overview, `reads.definitions`. |
+| Inspect with both `known_sources` and `known_view` | Recheck products and saved evidence. Omit map and definitions only when both keys match. |
+
+Choose `map` or `overview` for `workspace`. Use keys from one successful
+inspection of the same project with the views still in hand. An opening
+summary and later background read can straddle an edit. Request a full
+inspection before using conditional views. Activity covers the latest
+100 runs and 100 requests. It cannot rule out file changes. Periodic
+inspection is still necessary. These hints never authorize work.
+
 `map` answers `groups` (in their order, each with `id`, `title`, `parent`,
 `description` and `models`, the number of recipes naming it), `models` (one per
 recipe, by `trained_at` and then by name: `reference`, `title`,
 `short`, `group`, `change`, `derived_from`, `trained_at`, `state`, `unsaved`
-(whether the definition has an unsaved edit), `adopted`, `card`, `value` and
+(whether the definition has an unsaved edit), `build_history`,
+`adopted`, `card`, `value` and
 `count`, `benchmarks`), `edges` (`{from, to, kind}`,
 `derived` or `input`), `comparisons` (`{from, to, explanation, excerpt}` as
 authored) and `track` (null, or `{chart, benchmark, metric, statistic}` from
@@ -2988,12 +3017,32 @@ taken. A model's `trained_at` is its label `trained_at`; without the label,
 the time the run that made its current product finished (ISO 8601 in UTC),
 and null when it has no product or its product was adopted. Models with a
 `trained_at` come first, earliest first. `map` runs the same few queries
-whatever the number of recipes and reads no file. `note` takes `path`, relative to `notes/`, and reads it from
+whatever the number of recipes. The inspection checks local products
+and their dependencies.
+
+`build_history` describes recorded work for that recipe in this project.
+
+| Value | Meaning |
+| --- | --- |
+| `built` | A local run published a product. It may now be out of date. |
+| `adopted` | The product came from existing files. |
+| `declared` | An authored training date or earlier-work record exists without a local product. |
+| `none` | No product or prior training is recorded. The workspace draws the model as never built. |
+
+The current product takes precedence over a declaration. A running
+or failed attempt does not itself establish a build. `state` reports
+current activity and availability. A rerun can be running while a
+previous build is recorded. A damaged product keeps its history.
+Use a reviewed plan to determine whether the product can be reused.
+
+`note` takes `path`, relative to `notes/`, and reads it from
 the folder without opening the project; anything it refuses is `not-found`.
 `recipe_results` takes `recipe` and an optional `group` (absent: the
 ungrouped rows only) and answers `rows`, each as in `results` with
 `benchmark` added, ordered by benchmark, subject and metric, and
 `benchmarks`, the benchmarks with a subject made from that recipe.
+Set `include_titles` to true to include `titles`, a mapping from those
+benchmark names to their displayed titles.
 
 `draft_branch` takes `recipe` (the parent, a bare name or `recipes/<name>`),
 `title` (1 to 200 characters) and optionally `name`, `change` (one of the four

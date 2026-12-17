@@ -143,7 +143,6 @@ window.LabScreens = (() => {
   }
 
   // ---- Drawer: one model ---------------------------------------------------
-  const TO_BUILD = ['not-built', 'out-of-date', 'failed'];
   /**
    * The drawer of one model: its header, controls and lineage at once, and
    * four blocks filled as their reads arrive (Results, Runs and product, Uses,
@@ -165,7 +164,7 @@ window.LabScreens = (() => {
     hd.appendChild(h('span', 'kicker', (m.short ? m.short + ' · ' : '') + (m.groupTitle || '')));
     const t = h('h2', null, m.title); t.tabIndex = -1; hd.appendChild(t);
     const meta = h('div', 'ins-meta'); meta.appendChild(h('span', 'chip ' + m.kind, P.kindLabel(m.kind))); meta.appendChild(modelState(m.state));
-    meta.appendChild(h('span', 'small faint', m.trainedAt ? 'trained ' + P.day(m.trainedAt) : m.planned ? 'never built' : 'no training date'));
+    meta.appendChild(h('span', 'small faint', P.trainingLabel(m)));
     meta.appendChild(Tree.mark(m));
     const gc = Tree.genChip(g, m); if (gc) meta.appendChild(gc);
     hd.appendChild(meta); ins.appendChild(hd);
@@ -173,8 +172,8 @@ window.LabScreens = (() => {
     // Plan build, for a model to build (spec-w3 section 3.1): the plan view, never a request from here. A model
     // never built that is not earlier work has the steps of a new model instead (editor.js), whose next step it is.
     const planGroup = () => A.group('model:' + m.id, [{ id: 'plan', label: 'Plan build', cls: 'btn primary', who: 'request', onClick: () => act.select('plan:' + m.id) }]);
-    if (E && E.followsSteps(m)) { const box = h('div', 'steps-box'); box.appendChild(h('p', 'note', 'Reading…')); ins.appendChild(box); reads.push(E.steps(box, m, act, data, planGroup)); }
-    else if (TO_BUILD.includes(m.state)) ins.appendChild(planGroup());
+    if (E && E.followsSteps(m)) { const box = h('div', 'steps-box'); box.appendChild(h('p', 'note', 'Reading…')); ins.appendChild(box); reads.push(E.steps(box, m, act, data)); }
+    else if (m.needsBuild) ins.appendChild(planGroup());
     // Edit and Branch from here (spec-w3 section 3.2), for a session that may edit.
     ins.appendChild(A.group('modelact:' + m.id, [
       { id: 'edit', label: 'Edit', cls: 'btn sm', who: 'edit', onClick: () => act.go('map', 'edit:' + m.id) },
@@ -234,13 +233,12 @@ window.LabScreens = (() => {
     if (!same) aside.appendChild(ins);   // first shown: at once, its blocks filled as they come
     const fill = (b, build) => p => { if (!live()) return; b.lastChild.remove(); try { build(b, p); } catch (error) { failure(b, error); } };
     const fail = b => error => { if (!live()) return; b.lastChild.remove(); failure(b, error); };
-    reads.push(Promise.all([P.read('recipe_results', { recipe: m.id }), P.read('definitions', { kind: 'benchmark' }).catch(() => ({ definitions: [] }))])
-      .then(fill(results, (b, [found, defs]) => {
+    reads.push(P.read('recipe_results', { recipe: m.id, include_titles: true })
+      .then(fill(results, (b, found) => {
         if (!found.rows.length) { b.appendChild(h('p', 'empty', found.benchmarks.length ? 'Named in ' + found.benchmarks.length + ' benchmarks, with no results yet.' : 'No benchmark measures this model.')); return; }
-        const titles = new Map(defs.definitions.map(d => [d.reference.split('/').slice(1).join('/'), d.title]));
         const byBench = new Map(); for (const r of found.rows) { if (!byBench.has(r.benchmark)) byBench.set(r.benchmark, []); byBench.get(r.benchmark).push(r); }
         for (const [bench, rows] of byBench) {
-          b.appendChild(h('p', 'small muted', titles.get(bench) || bench));
+          b.appendChild(h('p', 'small muted', found.titles[bench] || bench));
           const t = h('table', 'tv'); const hr = h('tr'); for (const [c, k] of [['Metric', ''], ['Median', 'n'], ['Cases', 'n']]) hr.appendChild(h('th', k, c)); const th = h('thead'); th.appendChild(hr); t.appendChild(th);
           const tb = h('tbody'); for (const r of rows) { const tr = h('tr'); tr.appendChild(h('td', 'ck', r.metric)); tr.appendChild(h('td', 'n', C.fmtSci(r.median))); tr.appendChild(h('td', 'n', String(r.count))); tb.appendChild(tr); } t.appendChild(tb); b.appendChild(t);
         }
@@ -344,7 +342,7 @@ window.LabScreens = (() => {
         if (countsForStudy) {
           const report = P.peek('assess', {benchmark: ref.slice('benchmarks/'.length)});
           meta.appendChild(h('strong', null, studyEvidence(countsForStudy, study.assessed, report)));
-        } else meta.appendChild(h('span', null, 'Summary status unavailable'));
+        } else meta.appendChild(h('span', null, results.pending ? 'Reading summary…' : 'Summary status unavailable'));
         info.append(heading, meta);
         if (study.description) info.appendChild(h('p', null, study.description));
         entry.appendChild(info);
@@ -431,6 +429,9 @@ window.LabScreens = (() => {
         b.appendChild(ul); if (a.total > a.items.length) b.appendChild(h('p', 'note', (a.total - a.items.length) + ' earlier entries are not shown.'));
       });
       if (E) E.decorate(frag);
+    }, () => {
+      const list = P.peek('definitions')?.definitions;
+      if (list?.some(d => d.kind === 'benchmark' && !d.removed)) return studies(list, { pending: true }, state.ui, act);
     });
     return editing;
   }

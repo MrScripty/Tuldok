@@ -79,10 +79,11 @@ async function api(name, body = {}) {
 }
 
 // ---- The page's requests, from the browser's network ---------------------------------------------------------------------
+const { projectCall, answered } = require('./workspace_reads.cjs');
 const calls = new Map(), finished = [];
 function network(event) {
   const p = event.params;
-  if (event.method === 'Network.requestWillBeSent' && /\/api\/project\/[a-z_]+$/.test(p.request.url)) { let body = null; try { body = p.request.postData ? JSON.parse(p.request.postData) : null; } catch (_) { body = null; } calls.set(p.requestId, { name: p.request.url.split('/').pop(), body, sent: Date.now() }); }
+  if (event.method === 'Network.requestWillBeSent' && /\/api\/project\/[a-z_]+$/.test(p.request.url)) calls.set(p.requestId, projectCall(p.request, true));
   if ((event.method === 'Network.loadingFinished' || event.method === 'Network.loadingFailed') && calls.has(p.requestId)) { finished.push(Object.assign(calls.get(p.requestId), { done: Date.now() })); calls.delete(p.requestId); }
 }
 const asked = (name, since = 0) => finished.concat([...calls.values()]).filter(f => f.name === name && f.sent >= since);
@@ -261,7 +262,7 @@ const block = () => evaluate(`(() => { const t = document.querySelector('#aside 
   await evaluate(`window.__quiet = { n: 0, what: [] }; new MutationObserver(list => { for (const r of list) { window.__quiet.n++; if (window.__quiet.what.length < 6) window.__quiet.what.push(r.type + ' ' + (r.target.className || r.target.nodeName)); } }).observe(document.getElementById('aside'), { childList: true, subtree: true, characterData: true, attributes: true }); true`);
   const since5 = Date.now();
   await evaluate(`window.dispatchEvent(new Event('focus')); true`);
-  await until(() => WATCHED.every(name => finished.some(f => f.name === name && f.sent >= since5)), 'the reading on focus');
+  await until(() => answered(finished, since5, WATCHED), 'the reading on focus');
   await settled('focus'); await pause(700);
   const quiet = await evaluate('window.__quiet');
   assert.equal(quiet.n, 0, 'a return to the window touches nothing in the drawer: ' + JSON.stringify(quiet));

@@ -1,7 +1,7 @@
 # Ordinary code to a defensible finding
 
 Active · acceptance partial · [handoff repeat recorded](reports/handoff.md).
-Next focus **Activity polling and evidence freshness**. [Issues](issues.md) · [trial rules](brief.md).
+Next focus **Recipient effort during replay**. [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
 
 Measure whether Tuldok earns adoption for both starting and extending a
 study. Keep the original commands, freedom of implementation and explicit
@@ -437,3 +437,151 @@ Integrated 39d88837 followed by 64dd4e47 into local rc/finding.
 the correctness gates. The first timing block was mixed. The alternating
 diagnostic favored shared inspection. Agent targets remain missed and
 human preference remains open. No change to the scientific protocols.
+
+## Activity polling
+
+At 82b2db92 an unchanged two-second build tick asks for five project
+reads, including a full check of products and reconstruction of results
+files. A run drawer asks for progress separately from the strip. Trace
+the real timer and run drawer before and after on a disposable fixture.
+For both existing studies, count service reads, product verification,
+measurement digests and summary serialization for the unchanged activity
+path. Keep stable full inspections at the idle interval (15 seconds),
+on focus, after controls and on changed activity. Include an external
+product edit, a state change, an interrupted or failed run and a refused
+refresh. Activity alone must never advance the displayed project check
+time. Preserve the current approval and execution checks.
+
+Require zero product verification and zero file reconstruction on an
+unchanged activity tick between inspections. Require one progress read
+for an unchanged open running drawer, strip and list together. Exercise
+the existing in-place browser scenarios and synthetic time boundaries.
+This is a command and UI diagnostic. It cannot establish agent timings.
+Scope covers the workspace adapter, shell, live drawer, browser and
+service tests, local study diagnostics, decision and measurement notes.
+
+### Conditional projection on a due inspection
+
+The first progress trace met the count target but exposed a map
+regression. A fresh running state can arrive before a first successful
+product. Keep that model visibly unbuilt. A summary change caused by
+outside damage would also send map and definition requests after the
+full check. Extend the display reader and optional summary argument
+to compare a previous display fingerprint under the same lock. The
+fingerprint can only omit unchanged display projections. Recheck status
+on every due inspection. Exercise permission refusal, changed and
+restored products, stale client hints, first training and reruns. Include
+the project operation schema, service, display and workspace readers,
+their tests and public documentation in this slice.
+
+### Model history
+
+A live run and a recorded product answer different questions. Derive
+the first-build marker from the inspected product record and declared
+earlier work. Share that answer across the map, Train and editor. A
+failed, cancelled or running first attempt has no successful product.
+A rerun and damage must retain the old product history. Keep adopted
+and declared training separate from locally produced results. Use the
+existing build status query for product facts. Check consistency in
+the service, CLI and browser. The first external edit test observed
+the state change and found an extra definitions request for benchmark
+titles. Include those titles in the existing recipe results read on
+request. Extend the slice to the builds reader, recipe results, model
+drawer and editor, public project contract and relevant regressions.
+
+### Result file status
+
+Use c79cce7f as the control. Measure status and results overview on
+both installed disposable studies with the same Python runtime. Count
+CSV renders, check answer identity, report cold reads separately and
+compare medians and ranges for five repeated pairs per study. Exclude
+service construction. Keep profiling and counters out of timed reads.
+Record failures. These diagnostics cannot establish agent productivity.
+
+If full CSV reconstruction contributes materially, consolidate comparison
+in result_rows for status and overview. Require zero CSV renders for
+unchanged repeated service reads and render at most the affected
+benchmark after an edit. Compare against actual save output for changed
+and restored summaries, added and removed results, producer changes,
+external edits of equal size and interrupted saves. A second opener must
+be able to change results between requests. Keep exact file checks,
+permissions, protected publication and the save conflict path intact.
+Measure any cold or small project overhead. Keep the change only if
+repeated Lab status and overview both improve and every answer matches.
+
+Scope covers result_rows, project store and service, their tests,
+a local measurement driver, the display decision and review notes.
+No changes to portable files, approval rules or historical campaigns.
+
+### Producer lookups within the results query
+
+The first digest prototype still executed 18,799 scans of results_files
+for 19,096 summary rows on Lab. Include the workspace recipe results
+reader in scope so it uses the same selected columns and producer
+resolution as export, status and overview. Replace the per-row subqueries
+with joins on unique keys. Preserve absent-run and file provenance,
+row ordering and filtering. Recheck the actual SQL plan, workspace
+and managed publication tests and repeat the registered comparisons.
+
+### One project opening per workspace refresh
+
+Compare with e9779397 in the same private digit and Lab stores. Trace
+the browser's run and request poll, due quiet inspection and forced
+Overview refresh through the service. Exclude one-time service setup,
+live progress and optional panels. Measure five calls per case after
+priming, median and range. Verify response equality against the
+individual operations and record counts separately from elapsed time.
+
+Require one opening for each refresh including changed activity, no
+product verification on a quiet short tick, and one full status
+inspection when due, forced or changed. Keep the opening summary
+independent of the later activity read. Exercise real focus, typing,
+progress, a second session, same-size damage, missing views, permission
+refusal and retry. Hold the background read and verify study discovery
+and keyboard access before it finishes. Keep the public individual reads
+and all action checks. Preserve a separate disk read by save status
+so a change after attach can still be detected.
+
+Scope includes the service, operation contract, run listing, workspace
+adapter and shell, Overview and related tests, browser observation helpers,
+diagnostics, project guide, design decision and finding reports. No
+schema migration, new authority or worker change. Agent timing and human
+preference require separate trials.
+
+### Repeated evidence inside a forced refresh
+
+The first combined trial removed extra opens but its Lab forced median
+rose. A profiled forced read spent 1.07 seconds in observation checks,
+including a second source proposal. The saved producer query applies
+DISTINCT to the full benchmark document alongside each subject. Include
+result_rows, display, project_map, the build inspection and related
+tests in this slice. Reuse the active definitions and source proposal
+under the same lock, without reusing a check between decisions. Preserve
+the historical input rules and saved versus managed provenance. Count
+proposals per refresh, verify the same answers and selective refusals,
+and report the first trial and repeat separately.
+
+### Changed map information with equal save status
+
+Check a replacement CSV with a new plotted median but the same file
+size, row count and clean status after import. Also change a map group
+label outside Tuldok. Require a new map on the next inspection without
+another scan or render. Include the result digest memo and project map
+settings in scope. Neither can authorize an action. Exercise a missing
+or mismatched hint, reversion and a subsequent quiet inspection.
+
+### Changes between workspace reads
+
+Check that edits to a saved measurement’s evaluator hide and restore
+its map value on a conditional inspection, including without a local
+run. Count proposals and preserve refusal rules. Also test an import
+between the opening and background sources. Only a single inspection
+can establish that a view and its source key belong together.
+
+### Activity before the background read returns
+
+The held-response screenshot shows Idle while the run and request
+lists are still unknown. Exercise missing, empty and active lists.
+Require a pending label until the background read returns, with the
+question searchable and no extra request. Limit this correction to the
+existing activity projection, desktop check, adapter tests and evidence.

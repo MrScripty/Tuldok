@@ -262,19 +262,36 @@ class Journey:
                 opening.append(request.url.rsplit('/', 1)[1])
 
         page.on('request', observe)
-        page.reload()
-        page.get_by_label('Find a study').wait_for()
-        assert opening.count('summary') == 1 and not {'map', 'definitions'}.intersection(opening), opening
-        page.wait_for_load_state('networkidle')
-        search = page.get_by_label('Find a study')
-        search.focus()
+        main.locator('.ov-history').wait_for(state='attached')
         opening.clear()
-        with page.expect_response('**/api/project/summary') as refreshed:
+        page.route('**/api/project/workspace_refresh', hold)
+        page.route('**/api/project/results_overview', hold)
+        page.reload()
+        search = page.get_by_label('Find a study')
+        search.wait_for()
+        search.fill('validation')
+        assert self.key('open-study:benchmarks/validation-errors').is_visible()
+        assert 'Reading summary…' in main.inner_text()
+        strip = page.locator('#strip')
+        assert 'Checking activity…' in strip.inner_text()
+        self.shot('questions-before-status')
+        for op in ('workspace_refresh', 'results_overview'):
+            release(op)
+            page.unroute('**/api/project/' + op)
+        page.wait_for_load_state('networkidle')
+        assert 'Idle' in strip.inner_text()
+        print('Opening reads', opening)
+        assert opening.count('summary') == opening.count('workspace_refresh') == 1, opening
+        assert not {'map', 'definitions', 'status', 'environments', 'runs', 'build_requests'}.intersection(opening)
+        assert search.input_value() == 'validation'
+        assert search.evaluate('node => document.activeElement === node')
+        opening.clear()
+        with page.expect_response('**/api/project/workspace_refresh') as refreshed:
             page.evaluate("window.dispatchEvent(new Event('focus'))")
         page.wait_for_load_state('networkidle')
         print('Focus reads', opening)
-        assert refreshed.value.request.post_data_json == {'workspace': 'overview'}, opening
-        assert opening.count('summary') == 1 and not {'map', 'definitions'}.intersection(opening), opening
+        assert refreshed.value.request.post_data_json == {'mode': 'inspect', 'workspace': 'overview'}, opening
+        assert opening == ['workspace_refresh'], opening
         assert search.evaluate('node => document.activeElement === node')
         self.key('open-study:benchmarks/validation-errors').click()
         preview = main.locator('.study-preview')

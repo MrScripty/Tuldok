@@ -10,7 +10,8 @@ and dependencies before you proceed.
 
 1. **Open and understand.** In the desktop picker choose Open project,
    select tuldok.json and open the workspace. Use Get sign-in code and
-   enter it in Session. In Overview, search for a question or ID. Tab
+   enter it in Session. In Overview, search for a question or ID.
+   You can type while **Reading summary…** is visible. Tab
    to a match and press Enter. Read the description, case count and
    evidence status. For a blank project use New project in an empty Git
    destination, then New definition to import data or define a runtime.
@@ -52,7 +53,12 @@ and dependencies before you proceed.
    that path into Connect runtime. Check the package versions and choose
    Review updated plan. Leave scratch off. Request build queues work now. Save for approval
    lets an owner approve or decline later in Train. Inspect a running job
-   for progress and logs. Output sizes show activity. Only a reported
+   for progress and logs. The strip and the open run update from the
+   same progress reading. **Read at** gives the last project inspection
+   time. Progress can advance between inspections. A first training run
+   keeps its hollow map marker until it produces a model. A rerun keeps
+   the previous model history. Check the current state before reuse.
+   Output sizes show activity. Only a reported
    fraction supports a completion bar. Compilers often write routine
    messages to Standard error. Cancel from the request. After failure, inspect
    the failed step, fix the cause and review a fresh plan.

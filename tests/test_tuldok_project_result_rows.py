@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -420,6 +421,43 @@ class SaveAndStatus(ResultsCase):
         self.assertEqual(self.project.save()['results_written'], [])
         self.assertEqual(self.csv.stat().st_mtime_ns, modified)
 
+    def test_same_size_edit_and_interrupted_save_recheck_file_digests(self):
+        digests = result_rows.FileDigests()
+
+        def inspect(unsaved, changed):
+            status = self.project.status(result_digests=digests)
+            self.assertEqual(status, self.project.status())
+            self.assertEqual(status['results_unsaved'], ['rollout'] if unsaved else [])
+            self.assertEqual(status['results_changed'], ['results/rollout.csv'] if changed else [])
+            self.assertEqual(self.project.results_overview(result_digests=digests)[0]['differs_from_file'], unsaved)
+
+        inspect(False, False)
+        original = self.csv.read_bytes()
+        info = self.csv.stat()
+        altered = original.replace(b'0.625', b'0.626', 1)
+        self.assertNotEqual(altered, original)
+        self.csv.write_bytes(altered)
+        os.utime(self.csv, ns=(info.st_atime_ns, info.st_mtime_ns))
+        inspect(False, True)
+        self.project.import_values(values_file())
+        inspect(True, True)
+        with self.assertRaises(ProjectError) as refused:
+            self.project.save()
+        self.assertEqual(refused.exception.code, 'changed-on-disk')
+        self.assertEqual(self.csv.read_bytes(), altered)
+        self.csv.write_bytes(original)
+        inspect(True, False)
+        # Interrupt between replacing the file and recording its new digest.
+        with patch.object(result_rows, 'record_file', side_effect=OSError('interrupted')):
+            with self.assertRaisesRegex(OSError, 'interrupted'):
+                self.project.save()
+        written = self.csv.read_bytes()
+        self.assertNotEqual(written, original)
+        inspect(True, True)
+        self.assertEqual(self.project.save()['results_written'], [])
+        self.assertEqual(self.csv.read_bytes(), written)
+        inspect(False, False)
+
     def test_save_refuses_when_the_results_file_changed_on_disk(self):
         self.project.import_values(values_file())
         waves = self.edited('datasets/waves', lambda d: d.update(title='Waves, edited'))
@@ -489,6 +527,18 @@ class MeasuredSubjects(builds_base.BuildCase):
         self.commit('Save both measured subjects')
         self.saved = subprocess.check_output(['git', '-C', self.root, 'rev-parse', 'HEAD'], text=True).strip()
 
+    def test_managed_run_identity_is_part_of_the_rendered_file(self):
+        with self.opened() as project:
+            digests = result_rows.FileDigests()
+            self.assertEqual(project.status(result_digests=digests)['results_unsaved'], [])
+            run, identity = project._execute("""SELECT r.id, r.measurement_identity FROM {schema}.runs r
+                JOIN {schema}.result_summaries s ON s.run_id = r.id WHERE s.subject = 'fit-a' LIMIT 1""").fetchone()
+            self.assertTrue(identity)
+            for version, expected in [('f' * 64, ['score']), (identity, [])]:
+                project._execute('UPDATE {schema}.runs SET measurement_identity = %s WHERE id = %s', (version, run))
+                self.assertEqual(project.status(result_digests=digests)['results_unsaved'], expected)
+                self.assertEqual(project.status()['results_unsaved'], expected)
+
     def test_measured_arguments_and_common_settings_survive_both_exports(self):
         from tuldok_project import charts, comparing, desktop_git, store, workspace
 
@@ -523,6 +573,32 @@ class MeasuredSubjects(builds_base.BuildCase):
                                 comparing.gather_axes(project, 'score')
                         self.assertEqual(project.save()['results_written'], [])
                     store.drop_project(self.project_id)
+
+    def test_map_shares_the_source_proposal_across_saved_and_local_products(self):
+        from tuldok_project import environments, snapshot, store, workspace
+
+        store.drop_project(self.project_id)
+        def read_map(expected, known=''):
+            with self.opened() as project, patch.object(snapshot, 'proposed', wraps=snapshot.proposed) as proposed:
+                result = workspace.opening(project, 'overview', known_view=known)
+                model = next(m for m in result['map']['models'] if m['reference'] == 'recipes/fit-a')
+                self.assertEqual(model['benchmarks'], expected)
+                proposed.assert_called_once()
+                return result['view_key']
+
+        def check_edit():
+            original = read_map(1)
+            with (self.root / 'code/score.py').open('a') as stream:
+                stream.write('\n# changed evaluator\n')
+            changed = read_map(0, original)
+            self.git('restore', 'code/score.py')
+            self.assertEqual(read_map(1, changed), original)
+
+        check_edit()
+        with self.opened() as project:
+            self.assertTrue(environments.connect(project, 'environments/test-python', sys.executable)['ok'])
+        self.assertTrue(self.build('recipes/fit-a')['ok'])
+        check_edit()
 
     def test_recipient_rechecks_the_dependencies_of_each_subject(self):
         from tuldok_project import charts, store, workspace

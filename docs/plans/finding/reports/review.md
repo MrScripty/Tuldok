@@ -32,13 +32,29 @@ archive checks. Output matched on all 54 pairs. Four initial elapsed
 medians rose. The candidate won 35 of 36 alternating pairs. These small
 command savings leave the registered agent timing decisions unchanged.
 
-**Next experiment.** Separate workspace activity polling from full
-evidence verification. The [focus and control measurements](walkthrough.md#focus-and-control-refresh)
-show that even a single Lab summary still hashes nine trees. Measure
-idle and busy reads with external product edits and interrupted runs.
-Show the last verified time while checks are pending. Require a current
-review for each action and exercise real agents before claiming saved
-effort.
+[Activity polling](walkthrough.md#activity-and-build-history) now
+keeps progress updates independent of product verification. An unchanged
+busy tick dropped from eight requests to four with the drawer open.
+A due inspection still hashed nine Lab trees. Build history now comes
+from the project for the map, Train and editor.
+
+The [results trace](result-status.md) confirmed that status and
+overview each regenerated 72 Lab CSVs. Both now use the same decision
+about unsaved files. A repeat rendered none and checked current
+producer inputs. All 73 targets across both studies matched. The
+first read can cost more.
+
+The [workspace refresh](workspace-refresh.md) uses one opening for
+the activity lists or a full inspection. An unchanged active tick with
+the drawer open now uses three requests including progress and training.
+Scheduled Lab checks still have highly variable latency.
+
+**Next experiment.** Trace the recipient from explanation to successful
+replay. On Lab the median active interval was 142.95 seconds. Separate
+understanding the instructions, locating prerequisites, command retries
+and reviewing outputs. Improve the most costly repeated step across both
+studies and repeat the [agent trials](handoff.md) before drawing
+productivity conclusions.
 
 ## Review order
 
@@ -54,7 +70,11 @@ effort.
    c58be45f. Then review handoff e200b361, timing protocol df1fa92b,
    background rendering 8eeb4cdc, study read 7ee96d31 and shared
    display reads e09289e7. Review the replay inspection 39d88837
-   before the combined workspace refresh 64dd4e47.
+   before the combined workspace refresh 64dd4e47 and the activity
+   and model history change 0283fcb0. Review the cancellation check
+   c79cce7f before the shared result file comparison e923e343.
+   Then review the single opening at ff02ebd5 and the pending activity
+   label on top of it.
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
 3. Review digit rc/finding at a71863e and Lab rc/finding at d323f3db9.
    The local bundles are digits-view.bundle with history and

@@ -152,10 +152,30 @@ def _embedding_arguments(required=(), **properties):
     return _arguments(['run', 'name', *required], run=_RUN, name=_SET_NAME, records_run=_RUN, **properties)
 
 
+_WORKSPACE = {'type': 'string', 'enum': ['map', 'overview']}
+_REFRESH_KEY = {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}
+_REFRESH = {
+    **_arguments(['mode'], mode={'enum': ['sources', 'inspect', 'activity']}, workspace=_WORKSPACE,
+                 known_activity=_REFRESH_KEY, known_sources=_REFRESH_KEY, known_view=_REFRESH_KEY),
+    'oneOf': [
+        {'properties': {'mode': {'const': 'sources'}}, 'maxProperties': 1},
+        {'properties': {'mode': {'const': 'activity'}}, 'required': ['workspace', 'known_activity'], 'maxProperties': 3},
+        {'properties': {'mode': {'const': 'inspect'}}, 'required': ['workspace'],
+         'not': {'required': ['known_activity']},
+         'dependentRequired': {'known_view': ['known_sources'], 'known_sources': ['known_view']}},
+    ],
+}
+
+
 OPERATIONS = (
     Operation('summary', "Read the project's name, folder, counts of definitions by kind and state, and whether "
-              'its build worker runs, optionally including the map and, for overview, definitions.',
-              'inspect', False, _arguments(workspace={'type': 'string', 'enum': ['map', 'overview']}), SUMMARY),
+              'its build worker runs, optionally including workspace views unless known_view matches the new view_key.',
+              'inspect', False, {**_arguments(workspace=_WORKSPACE,
+                                              known_view={'type': 'string', 'pattern': '^(?:[a-f0-9]{64})?$'}),
+                                 'dependentRequired': {'known_view': ['workspace']}}, SUMMARY),
+    Operation('workspace_refresh', 'Read workspace sources together, inspecting the project on demand or on changed '
+              'activity, with reads keyed by operation name.', 'inspect', False, _REFRESH,
+              ('inspected', 'activity_key', 'reads')),
     Operation('status', 'List the unsaved and removed definitions and the files changed on disk since the last '
               'import or save.', 'inspect', False, _arguments(), STATUS),
     Operation('check', 'Check the project folder on disk and list its errors and warnings, even when it does not '
@@ -231,7 +251,8 @@ OPERATIONS = (
               'inspect', False, _arguments(['path'], path={'type': 'string', 'minLength': 1, 'maxLength': 1024}),
               ('path', 'text')),
     Operation('recipe_results', "Read the summary rows of every benchmark subject made from one recipe, ungrouped "
-              'or for one group.', 'inspect', False, _arguments(['recipe'], recipe=_REFERENCE, group=_TEXT),
+              'or for one group, optionally with benchmark titles.', 'inspect', False,
+              _arguments(['recipe'], recipe=_REFERENCE, group=_TEXT, include_titles=_FLAG),
               ('rows', 'benchmarks')),
     Operation('draft_branch', 'Write the text of a new recipe branched from one of the project\'s, with its name '
               'and what keeping it would find wrong; nothing is stored.', 'inspect', False,

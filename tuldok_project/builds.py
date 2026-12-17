@@ -678,18 +678,15 @@ def citation_problem(project, commit, expected):
     return None
 
 
-def changed_measurements(project, expected):
-    """Recheck saved measurements against the proposed build without requiring local products."""
-    definitions = project._documents(removed=False)
-    state = project._state()
-    root = _code_root(project)
-    lines = _LineFiles(state['folder'], root)
+def changed_measurements(project, expected, *, inspection=None):
+    """Recheck saved measurements against this read's proposed source, without requiring local products."""
+    inspection = inspection or Inspection(project)
     try:
-        code, edits = snapshot.proposed(root, state['project'].get('code_paths'), local.home(project.project_id))
-        snapshot.verify_route(state['folder'], state['code_root'], root, code.commit)
+        code, edits = inspection.proposal()
     except _UNKNOWN_INPUTS:
         return set(expected)
-    return _changed_inputs(definitions.get, code, lines, expected, edits=edits)
+    lines = _LineFiles(inspection.state['folder'], inspection.code_root)
+    return _changed_inputs(inspection.definitions.get, code, lines, expected, edits=edits)
 
 
 def _changed_inputs(definition, code, lines, expected, *, edits=None, historical=False):
@@ -864,12 +861,12 @@ def status(project, *, reproduction_targets=(), recover=False, focus=(), inspect
     recorded = {}
     for (run_id, reference, subject, outputs, scratch, commit, definition, settings, inputs, state,
          read, directory, environment, size, digest, source_digest, evidence, measurements, identity,
-         env) in connection.execute(_q(
+         env, finished_at) in connection.execute(_q(
             schema, '''SELECT p.run_id, p.reference, p.subject, p.outputs, r.scratch, r.commit, r.definition,
                               r.settings, r.inputs, r.state, r.annotations, p.directory, r.environment,
                               CASE WHEN r.state = 'adopted' THEN r.bytes ELSE p.directory_bytes END,
                               p.content_sha256, p.source_sha256, r.dependencies, r.measurements_sha256,
-                              r.measurement_identity, r.env
+                              r.measurement_identity, r.env, r.finished_at
                        FROM {schema}.products p JOIN {schema}.runs r ON r.id = p.run_id WHERE p.current
                          AND p.reference = ANY(%s)'''), (list(scope),)):
         if state == 'succeeded' and not scratch:
@@ -880,7 +877,7 @@ def status(project, *, reproduction_targets=(), recover=False, focus=(), inspect
                                        'adopted': state == ADOPTED, 'annotations': read,
                                        'directory': directory, 'environment': environment, 'bytes': size,
                                        'content_sha256': digest, 'source_sha256': source_digest, 'dependencies': evidence,
-                                       'measurements': measurements, 'env': env}
+                                       'measurements': measurements, 'env': env, 'finished_at': finished_at}
     latest = {reference: (run_id, state, problem) for reference, run_id, state, problem in connection.execute(_q(
         schema, '''SELECT DISTINCT ON (reference) reference, id, state, problem FROM {schema}.runs
                    ORDER BY reference, queued_at DESC, id''')).fetchall()}
@@ -960,6 +957,11 @@ def status(project, *, reproduction_targets=(), recover=False, focus=(), inspect
             entry = {'subjects': None, 'run_id': judged and judged['run_id'], 'scratch': bool(judged and judged['scratch']),
                      'adopted': bool(judged and judged['adopted']),
                      'state': judged and judged['state'], 'causes': judged['causes'] if judged else []}
+            # Activity can change below without erasing a previously published product.
+            if judged and _kind(reference) == 'recipe':
+                finished = current[reference, '']['finished_at']
+                if finished is not None and not judged['adopted']:
+                    entry['product_finished_at'] = finished.astimezone(datetime.timezone.utc).isoformat()
         if entry['state'] is None and reference in latest and latest[reference][1] in ENDED_BADLY:
             run_id, state, problem = latest[reference]
             entry.update(state='failed', causes=[f'its last run {_short(run_id)} ended {state}'
@@ -982,7 +984,7 @@ def local_states(project, focus=(), *, checked=None):
 
 # ------------------------------------------------------------------ listings
 
-def runs(project, reference=None):
+def runs(project, reference=None, *, limit=None):
     """The runs, newest first, as dicts (after marking orphaned ones unknown)."""
     reap_orphans(project._connection, project.schema)
     query = 'SELECT ' + ', '.join(_RUN_COLUMNS) + ' FROM {schema}.runs'
@@ -991,6 +993,9 @@ def runs(project, reference=None):
         query += ' WHERE reference = %s'
         parameters = (reference,)
     query += ' ORDER BY queued_at DESC, id'
+    if limit is not None:
+        query += ' LIMIT %s'
+        parameters += (limit,)
     return [dict(zip(_RUN_COLUMNS, row)) for row in project._execute(query, parameters).fetchall()]
 
 

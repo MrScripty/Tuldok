@@ -252,6 +252,7 @@ class Service:
         self.folder = os.path.realpath(os.fspath(folder))
         self.dsn = dsn
         self._lock = threading.Lock()
+        self._result_digests = result_rows.FileDigests()
         self._worker = 'stopped'
         self._thread = None
         self._stopping = threading.Event()
@@ -474,20 +475,61 @@ class Service:
     def _open(self, **options):
         return builds.opened(self.folder, self.dsn, **options)
 
-    def _summary_of(self, project):
-        return {**project.summary(), 'worker': self._worker}
+    def _summary_of(self, project, screen=None, known_view=None):
+        shown = workspace.opening(project, screen, known_view=known_view) if screen else project.summary()
+        return {**shown, 'worker': self._worker}
+
+    def _status_of(self, project):
+        return project.status(result_digests=self._result_digests)
+
+    @staticmethod
+    def _runs_of(project, reference=None, limit=100):
+        return {'runs': builds.runs(project, reference, limit=limit)}
+
+    @staticmethod
+    def _requests_of(project, **options):
+        return {'requests': build_requests.listing(project, **options)}
+
+    @staticmethod
+    def _environments_of(project):
+        return {'environments': environments.listing(project)}
 
     # ----------------------------------------------------------------- reads
 
     def _summary(self, arguments, actor):
         with self._open() as project:
-            if arguments.get('workspace'):
-                return {**workspace.opening(project, arguments['workspace']), 'worker': self._worker}
-            return self._summary_of(project)
+            return self._summary_of(project, arguments.get('workspace'), arguments.get('known_view'))
 
     def _status(self, arguments, actor):
         with self._open() as project:
-            return project.status()
+            return self._status_of(project)
+
+    def _workspace_refresh(self, arguments, actor):
+        """One opening for a complete refresh, or just the activity required between inspections."""
+        mode = arguments['mode']
+        with self._open() as project:
+            reads = {'runs': self._runs_of(project), 'build_requests': self._requests_of(project)}
+            activity_key = dependencies.fingerprint(_plain(reads))
+            if mode == 'activity' and activity_key == arguments['known_activity']:
+                return dict(inspected=False, activity_key=activity_key, reads={})
+
+            reads['status'] = self._status_of(project)
+            reads['environments'] = self._environments_of(project)
+            # A reimported CSV can change a plotted value while remaining clean.
+            # The status read above already computed its exact serialization.
+            sources_key = dependencies.fingerprint(_plain([
+                activity_key, reads['status'], reads['environments'], self._result_digests.rendered()]))
+            if mode != 'sources':
+                # Activity, edits or environment changes always request complete
+                # views. Even a matching hint requires a fresh product inspection.
+                known = arguments['known_view'] if arguments.get('known_sources') == sources_key else ''
+                summary = self._summary_of(project, arguments['workspace'], known)
+                if 'map' in summary:
+                    reads['map'] = summary.pop('map')
+                if 'definitions' in summary:
+                    reads['definitions'] = {'definitions': summary.pop('definitions')}
+                reads['summary'] = summary
+            return dict(inspected=mode != 'sources', activity_key=activity_key, sources_key=sources_key, reads=reads)
 
     def _check(self, arguments, actor):
         report = check.check_folder(self.folder)
@@ -508,7 +550,7 @@ class Service:
 
     def _results_overview(self, arguments, actor):
         with self._open() as project:
-            return {'benchmarks': project.results_overview()}
+            return {'benchmarks': project.results_overview(result_digests=self._result_digests)}
 
     def _assess(self, arguments, actor):
         from .assessment import assess
@@ -614,7 +656,7 @@ class Service:
 
     def _environments(self, arguments, actor):
         with self._open() as project:
-            return {'environments': environments.listing(project)}
+            return self._environments_of(project)
 
     def _environment(self, arguments, actor):
         with self._open() as project:
@@ -622,8 +664,7 @@ class Service:
 
     def _runs(self, arguments, actor):
         with self._open() as project:
-            found = builds.runs(project, arguments.get('reference'))
-        return {'runs': found[:arguments.get('limit', 100)]}
+            return self._runs_of(project, **arguments)
 
     def _run(self, arguments, actor):
         with self._open() as project:
@@ -651,8 +692,7 @@ class Service:
 
     def _build_requests(self, arguments, actor):
         with self._open() as project:
-            return {'requests': build_requests.listing(project, state=arguments.get('state'),
-                                                       limit=arguments.get('limit', 100))}
+            return self._requests_of(project, **arguments)
 
     def _build_request(self, arguments, actor):
         with self._open() as project:
@@ -681,7 +721,8 @@ class Service:
     def _recipe_results(self, arguments, actor):
         recipe = 'recipes/' + _bare(arguments['recipe'], 'recipes')
         with self._open() as project:
-            return workspace.recipe_results(project, recipe, arguments.get('group'))
+            return workspace.recipe_results(project, recipe, arguments.get('group'),
+                                            include_titles=arguments.get('include_titles', False))
 
     def _draft_branch(self, arguments, actor):
         recipe = 'recipes/' + _bare(arguments['recipe'], 'recipes')

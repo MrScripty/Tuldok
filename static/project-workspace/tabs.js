@@ -46,7 +46,11 @@
    */
   function paint(main, load, build, preview) {
     const view = main._view, mine = main._paint = (main._paint || 0) + 1;
-    if (main._painted !== view) main.replaceChildren(preview?.() || h('p', 'note', 'Reading…'));
+    if (main._painted !== view) {
+      const initial = preview?.();
+      main.replaceChildren(initial || h('p', 'note', 'Reading…'));
+      if (initial) main._painted = view;   // retain an interactive preview while later reads are pending
+    }
     main.setAttribute('aria-busy', 'true');
     const done = () => { if (main._paint === mine) main.removeAttribute('aria-busy'); };
     load().then(value => {
@@ -733,7 +737,6 @@
   }
 
   // ---- Train --------------------------------------------------------------------
-  const TO_BUILD = ['not-built', 'out-of-date', 'failed'];
   const RUN_TONE = { succeeded: 'good', adopted: 'good', running: 'pending', queued: 'pending', failed: 'serious', 'timed-out': 'serious', 'over-disk': 'serious', unknown: 'warn', cancelled: 'neutral' };
   const REQUEST_TONE = { 'awaiting-approval': 'pending', queued: 'pending', running: 'pending', succeeded: 'good', failed: 'serious', cancelled: 'neutral', declined: 'neutral', expired: 'neutral' };
   const runState = st => S.stateEl(RUN_TONE[st] || 'neutral', st === 'timed-out' ? 'ran out of time' : st === 'over-disk' ? 'over its disk budget' : st);
@@ -743,17 +746,17 @@
   function train(main, aside, state, act, data) {
     const sel = state.sel.train || null;
     paint(main, async () => {
-      const [recipes, runs, requests, envs, endpoint, served] = await Promise.all([P.read('definitions'), P.read('runs'), P.read('build_requests'), P.read('environments'),
+      const [runs, requests, envs, endpoint, served] = await Promise.all([P.read('runs'), P.read('build_requests'), P.read('environments'),
         window.LabGenerate ? P.read('endpoint').catch(error => ({ error })) : null, window.LabServing ? P.call('served').catch(error => ({ error })) : null]);
       // The status strip already reads each running job on every poll.
-      return { recipes: recipes.definitions.filter(d => d.kind === 'recipe'), runs: runs.runs, requests: requests.requests, envs: envs.environments,
+      return { runs: runs.runs, requests: requests.requests, envs: envs.environments,
         progress: data.progressOf, endpoint, served };
-    }, (frag, { recipes, runs, requests, envs, progress, endpoint, served }) => {
+    }, (frag, { runs, requests, envs, progress, endpoint, served }) => {
       const g = graphFor(data.map), deviceOf = new Map(envs.map(e => [e.reference, e.device]));
       // Planned (spec-w3 section 3.2): the drafts of this page, then the models never built.
       const E = window.LabEditor, drafts = g.nodes.filter(m => m.draft);
-      const never = recipes.filter(d => !d.removed && d.state === 'not-built' && (!g.byId.has(d.reference) || g.byId.get(d.reference).planned));
-      const neverRefs = new Set(never.map(d => d.reference));
+      const recipes = g.nodes.filter(m => !m.draft);
+      const never = recipes.filter(m => m.planned);
       frag.appendChild(sect('Planned', String(drafts.length + never.length)));
       if (!drafts.length && !never.length) frag.appendChild(h('p', 'empty', 'Nothing is planned. Branch from a model on the map to plan a new one.'));
       else {
@@ -764,11 +767,11 @@
           b.appendChild(h('span', 'chip ' + m.kind + ' draft', 'draft'));
           b.addEventListener('click', () => act.go('map', m.id)); li.appendChild(b); ul.appendChild(li);
         }
-        for (const d of never) ul.appendChild(todoRow(d, g, sel, act));
+        for (const m of never) ul.appendChild(todoRow(m, sel, act));
         frag.appendChild(ul);
       }
       // Models to build again: out of date or failed.
-      const todo = recipes.filter(d => !d.removed && TO_BUILD.includes(d.state) && !neverRefs.has(d.reference));
+      const todo = recipes.filter(m => !m.planned && m.needsBuild);
       const th = sect('To build', todo.length + ' of ' + plural(recipes.length, 'model')); th.classList.add('gap'); th.appendChild(h('span', 'spacer'));
       th.appendChild(A.group('train:every', [
         { id: 'plan', label: 'Plan all', cls: 'btn sm', who: 'request', onClick: () => act.select('plan:*') },
@@ -778,7 +781,7 @@
       if (!todo.length) frag.appendChild(h('p', 'empty', 'No model is out of date or failed.'));
       else {
         const ul = h('ul', 'rows');
-        for (const d of todo) ul.appendChild(todoRow(d, g, sel, act));
+        for (const m of todo) ul.appendChild(todoRow(m, sel, act));
         frag.appendChild(ul);
       }
       // Build requests.
@@ -862,12 +865,13 @@
     return true;
   }
   /** A row of a model to build, opening its drawer, with Plan build. */
-  function todoRow(d, g, sel, act) {
-    const m = g.byId.get(d.reference), li = h('li'), b = button('row todo'); b.setAttribute('aria-pressed', String(d.reference === sel)); b.dataset.key = 'open-' + d.reference;
-    b.appendChild(modelState(d.state)); const t = h('span'); const title = h('span', 'title', m ? Tree.nameOf(m) : d.title); if (m) title.appendChild(Tree.mark(m)); t.appendChild(title); t.appendChild(h('span', 'sub', m ? m.groupTitle + (m.description ? ' · ' + m.description : '') : d.reference)); b.appendChild(t);
-    b.appendChild(m ? h('span', 'chip ' + m.kind, P.kindLabel(m.kind)) : h('span'));
-    b.addEventListener('click', () => act.select(d.reference === sel ? null : d.reference)); li.appendChild(b);
-    const plan = A.group('todo:' + d.reference, [{ id: 'plan', label: 'Plan build', cls: 'btn sm', who: 'request', onClick: () => act.select('plan:' + d.reference) }], { inline: true });
+  function todoRow(m, sel, act) {
+    const li = h('li'), b = button('row todo'); b.setAttribute('aria-pressed', String(m.id === sel)); b.dataset.key = 'open-' + m.id;
+    b.appendChild(modelState(m.state)); const t = h('span'); const title = h('span', 'title', Tree.nameOf(m)); title.appendChild(Tree.mark(m)); t.appendChild(title); t.appendChild(h('span', 'sub', m.groupTitle + (m.description ? ' · ' + m.description : ''))); b.appendChild(t);
+    b.appendChild(h('span', 'chip ' + m.kind, P.kindLabel(m.kind)));
+    b.addEventListener('click', () => act.select(m.id === sel ? null : m.id)); li.appendChild(b);
+    if (!m.needsBuild) return li;
+    const plan = A.group('todo:' + m.id, [{ id: 'plan', label: 'Plan build', cls: 'btn sm', who: 'request', onClick: () => act.select('plan:' + m.id) }], { inline: true });
     if (!plan.hidden) { li.classList.add('with-act'); li.appendChild(plan); }
     if (window.LabEditor) window.LabEditor.decorate(li);
     return li;
@@ -915,23 +919,27 @@
     }
   };
   let live = null;   // the open run read live: {key, run, offsets, update(progress), ended()}
-  /**
-   * One step of the live run (app.js calls it on every reading, every two
-   * seconds while a build runs): its progress and its logs from the offsets,
-   * updated in place (spec-w4 R7). When it has ended, the project is read
-   * again and its drawer is drawn again in place.
-   */
-  S.tick = async () => {
-    if (window.LabTraining) await window.LabTraining.tick();   // the open run's Training block, in place (training.js)
+  // The drawer needs incremental logs. Its response also supplies the
+  // strip and Train row. Discard a late response for a replaced drawer.
+  S.runProgress = async running => {
     const aside = document.getElementById('aside');
-    if (!live || aside._for !== live.key) { live = null; return; }
+    if (live && aside._for !== live.key) live = null;
     const mine = live;
-    try {
-      const pr = await P.call('progress', { run: mine.run, stdout_offset: mine.offsets.stdout, stderr_offset: mine.offsets.stderr });
-      if (live !== mine || aside._for !== mine.key) return;
-      mine.update(pr);
-      if (pr.ended) { live = null; mine.ended(); }   // not awaited: the reading it starts waits for the one calling this
-    } catch (error) { /* the next tick asks again; the strip says what fails */ }
+    const ids = new Set(running);
+    if (mine) ids.add(mine.run);
+    return new Map(await Promise.all([...ids].map(async run => {
+      const drawer = mine?.run === run;
+      const offsets = drawer ? { stdout_offset: mine.offsets.stdout, stderr_offset: mine.offsets.stderr } : {};
+      const pr = await P.call('progress', { run, ...offsets }).catch(() => null);
+      if (pr && drawer && live === mine && aside._for === mine.key) {
+        mine.update(pr);
+        if (pr.ended) { live = null; mine.ended(); }
+      }
+      return [run, S.parts.progressReading(pr)];
+    })));
+  };
+  S.tick = async () => {
+    if (window.LabTraining) await window.LabTraining.tick();
   };
   /** A run's name in the Training block: its model's short name (or its definition) and the start of its id. */
   const runLabel = (runs, data) => id => { const r = runs.find(x => x.id === id), m = r && graphFor(data.map).byId.get(r.reference); return (m ? Tree.refName(m) : r ? nameOfRef(r.reference) : 'run') + (r && r.subject ? ' · ' + r.subject : '') + ' · ' + id.slice(0, 8); };
