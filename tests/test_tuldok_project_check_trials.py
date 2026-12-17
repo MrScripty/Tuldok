@@ -92,6 +92,75 @@ p = pathlib.Path(sys.argv[2])
         self.assertEqual(run(*args, '--build', stdin='').returncode, 0)
         self.assertEqual(len(self.runs()), 4)
 
+    def test_portable_matches_are_opt_in_and_share_the_inspection(self):
+        dest = self.root / 'paired.json'
+        args = ['check-trials', self.folder, CANDIDATE, '--control', CONTROL, '--cite-trials', '--receipt', dest]
+        self.assertIsNone(self.client.check_trials(CANDIDATE, control=CONTROL, cite_trials=True)['receipt'])
+        made = run(*args, '--build', '--yes')
+        self.assertEqual(made.returncode, 0, made.stderr)
+        receipt = json.loads(dest.read_text())
+        for hidden in ('PRIVATE_DATA', 'private/archive', str(self.root), 'review', 'variables'):
+            self.assertNotIn(hidden, dest.read_text())
+        review = self.check()['review']
+        for capture in (lambda: self.client.check_trials(review=review, cite_trials=True)['receipt'],
+                        lambda: self.client.evidence([CANDIDATE, CONTROL], trials=[CONTROL, self.candidate])):
+            with patch.object(builds, 'Inspection', wraps=builds.Inspection) as opened, \
+                    patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
+                self.assertEqual(capture(), receipt)
+                self.assertEqual((opened.call_count, reads.call_count), (1, 4))
+        ordinary = self.check()['receipt']
+        self.assertNotIn('trial', ordinary['runs'][CONTROL])
+        for ref, row in receipt['runs'].items():
+            self.assertEqual(row['trial']['run'], self.trials[ref])
+            self.assertEqual({k: v for k, v in row.items() if k != 'trial'}, ordinary['runs'][ref])
+        self.commit('Publish the trial comparison.')
+        preview = v1.preview(self.folder)
+        self.assertIn(self.candidate, preview['inventory'])
+        self.assertIn(self.control, preview['inventory'])
+        self.assertEqual(preview['comparisons'][0]['runs'][CONTROL]['trial'], self.control)
+        self.assertIn(self.candidate, run('resume', self.folder, dest).stdout)
+        self.assertEqual(len(self.runs()), 4)
+        receipt['runs'][CONTROL]['trial']['checksum'] = '0' * 64
+        dest.write_text(json.dumps(receipt))
+        self.commit('Corrupt one trial binding.')
+        broken = v1.preview(self.folder)
+        self.assertTrue(broken['incomplete'])
+        self.assertEqual(broken['comparisons'], [])
+
+    def test_cite_only_validation_and_reject_changed_binding(self):
+        self.assertEqual(run('build', self.folder, CANDIDATE, CONTROL, '--recover', '--yes').returncode, 0)
+        args = ['--validation', CANDIDATE, '--final', CONTROL, '--trial', self.candidate]
+        saved = self.client.evidence([CANDIDATE], final=[CONTROL], trials=[self.candidate])
+        self.assertEqual(saved, json.loads(run('evidence', self.folder, *args).stdout))
+        self.assertNotIn('trial', saved['runs'][CONTROL])
+        note = self.client.handoff([CANDIDATE], final=[CONTROL], trials=[CANDIDATE])
+        self.assertEqual(note, run('handoff', self.folder, *args).stdout)
+        comparison = self.client.resume(note)
+        self.assertEqual(comparison['coverage'], dict(validation='matched', final='omitted'))
+        self.assertEqual(comparison['trial_matches'][CANDIDATE]['trial'], self.candidate)
+        self.assertEqual(self.client.resume(saved, include_final=True)['state'], 'matched')
+        for selectors in ([CONTROL], [CANDIDATE, self.candidate], [saved['runs'][CANDIDATE]['run']]):
+            with self.assertRaises(v1.Error):
+                self.client.evidence([CANDIDATE], final=[CONTROL], trials=selectors)
+        row = saved['runs'][CANDIDATE]
+        for field, value in (('trial', dict(row['trial'], run=self.control)), ('commit', '0' * 40),
+                             ('run', 'f' * 32), ('files', dict(row['files'], score='a' * 64))):
+            bad = dict(saved, runs={**saved['runs'], CANDIDATE: dict(row, **{field: value})})
+            with self.assertRaises(v1.Error):
+                self.client.resume(bad)
+
+    def test_no_citation_for_different_or_damaged_files(self):
+        self.assertEqual(run('build', self.folder, CANDIDATE, '--recover', '--yes',
+                             '--env', 'SCORE=changed').returncode, 0)
+        result = self.client.check_trials(CANDIDATE, cite_trials=True)
+        self.assertEqual(result['state'], 'different')
+        self.assertIsNone(result['receipt'])
+        with self.assertRaises(v1.Error):
+            self.client.evidence([CANDIDATE], trials=[self.candidate])
+        Path(result['files'][0]['original']['path']).write_text('corrupt')
+        with self.assertRaises(v1.Error):
+            self.client.handoff([CANDIDATE], trials=[CANDIDATE])
+
     def test_select_by_reference_then_reconnect_and_repeat(self):
         path = self.temporary / 'selected.json'
         receipt = self.temporary / 'receipt.json'
@@ -234,6 +303,9 @@ p = pathlib.Path(sys.argv[2])
                              '--build', '--yes').returncode, 0)
         checked = self.client.check_trials(self.candidate, control=control)
         self.assertEqual(checked['receipt']['runs'][CONTROL]['run'], control)
+        cited = self.client.check_trials(self.candidate, control=control, cite_trials=True)['receipt']
+        self.assertEqual(cited['runs'][CONTROL], checked['receipt']['runs'][CONTROL])
+        self.assertEqual(cited['runs'][CANDIDATE]['trial']['run'], self.candidate)
         row = next(r for r in checked['files'] if r['target'] == CONTROL)
         self.assertEqual(row['original'], dict(run=control, source='git', commit=row['commit'], path=row['path']))
         self.assertEqual(len(self.runs()), 4)

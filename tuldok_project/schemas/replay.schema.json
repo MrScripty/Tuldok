@@ -19,6 +19,13 @@
         "properties": {
           "run": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
           "commit": {"type": "string", "pattern": "^[a-f0-9]{40}([a-f0-9]{24})?$"},
+          "trial": {
+            "type": "object", "additionalProperties": false, "required": ["run", "checksum"],
+            "properties": {
+              "run": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+              "checksum": {"$ref": "#/$defs/digest"}
+            }
+          },
           "files": {
             "type": "object", "minProperties": 1,
             "additionalProperties": {"$ref": "#/$defs/digest"}

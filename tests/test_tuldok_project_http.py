@@ -392,7 +392,11 @@ class Clients(Served):
         page = reviewed['result']
         table_review = page.pop('review')
         self.assertEqual(table_review['validation'], ['steps/gpu-one'])
-        carried = client.call('project.handoff', dict(study=study, review=table_review))
+        cited = client.call('project.check_trials', dict(review=selection, cite_trials=True))['result']['receipt']
+        captured = client.call('project.evidence', dict(validation=['steps/gpu-one'], trials=[run]))
+        self.assertEqual(captured['result'], cited)
+        self.assertEqual(cited['runs']['steps/gpu-one']['trial']['run'], run)
+        carried = client.call('project.handoff', dict(study=study, review=table_review, trials=[run]))
         self.assertEqual(carried['status'], 200, carried)
         request = dict(receipt=carried['result']['markdown'], table={'saved': True})
         self.assertEqual(client.call('project.resume', request)['result']['table'], page)
@@ -400,6 +404,7 @@ class Clients(Served):
         historical = client.call('project.resume', dict(request, from_plans=plans))
         self.assertEqual(historical['status'], 200, historical)
         self.assertEqual(historical['result']['table'], page)
+        self.assertEqual(historical['result']['trial_matches']['steps/gpu-one']['trial'], run)
         self.assertNotIn('review', historical['result']['plan'])
         scratch = [row['plan_id'] for row in self.runs() if row['id'] == run]
         refused = client.call('project.resume', dict(request, from_plans=scratch))

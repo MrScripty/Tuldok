@@ -1679,6 +1679,19 @@
       const detail = producers.size > 1 ? 'Cited and different runs' : producerLabels[files[0].producer];
       box.appendChild(h('p', 'small', detail + ' · A file match alone cannot establish independent reproduction.'));
     }
+    if (note.comparison.trial_matches) {
+      const group = h('section', 'file-evidence trial-matches');
+      group.setAttribute('aria-label', 'Trial matches');
+      group.append(h('strong', null, 'The author recorded matching trial and Git outputs.'),
+        h('p', 'small muted', 'Replay checks the Git outputs. Original trial files remain private.'));
+      for (const [target, match] of Object.entries(note.comparison.trial_matches)) {
+        const row = h('p', 'shared-input');
+        row.append(h('span', 'small', target), h('span', 'mono', 'Trial ' + match.trial),
+          h('span', 'mono', 'Git run ' + match.run));
+        group.appendChild(row);
+      }
+      box.appendChild(group);
+    }
     if (note.comparison.input_history?.length) box.appendChild(inputHistory(note.comparison.input_history));
     if (note.comparison.table) box.appendChild(savedRows(note.comparison.table, note.view, changePage));
     showLocalInputs(box, plan);

@@ -645,6 +645,7 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text('value\\n' + '.5\\n' * 20 + 'N
         self.assertIn('No saved validation decision', empty)
         self.assertIn('delivery commit', empty)
         self.assertIn('REPLAY.md', empty)
+        self.assertEqual(shlex.split(empty.splitlines()[-3]), ['tu', 'resume', str(folder), 'RECEIPT', '--summary'])
         self.assertEqual(shlex.split(empty.splitlines()[-1]), ['tu', 'resume', str(folder), 'RECEIPT'])
         self.assertNotIn('--build', empty)
         self.assertNotIn('--check', empty)

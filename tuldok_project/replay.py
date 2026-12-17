@@ -190,7 +190,7 @@ def _files(inspection, made, expected):
     return runs, files
 
 
-def capture_evidence(project, validation, final, *, table=None):
+def capture_evidence(project, validation, final, *, table=None, trials=(), review=None):
     """Capture one receipt, plan and optional table from the same inspected products."""
     _targets(validation, final)
     capture = table_capture(validation, table) if table is not None else None
@@ -200,25 +200,37 @@ def capture_evidence(project, validation, final, *, table=None):
     runs, _ = _files(checked.inspection, checked.plan, checked.expected)
     page = output_tables.captured(checked.inspection, capture.selected, table, validate_all=True) if capture else None
     saved = _receipt(project, validation, final, checked.validation_inputs, checked.selected_inputs, runs)
-    return saved, checked, page
+    if review is not None:
+        from . import case_notes
+        if case_notes.selection_record(saved, table) != review:
+            raise ProjectError('The selection, inputs or producing runs changed. Inspect the table again.', 'stale')
+    originals = {}
+    if trials:
+        if len(trials) > len(validation):
+            raise ProjectError('Cite at most one trial per validation step.', 'invalid')
+        selected = [builds.trial_product(project, run) for run in trials]
+        refs = {product['reference'] for product in selected}
+        if (len(refs) != len(selected) or not refs.issubset(validation)
+                or any(not product['scratch'] or product['adopted'] or not product['reference'].startswith('steps/')
+                       for product in selected)):
+            raise ProjectError('Choose distinct working-file runs of the listed validation steps.', 'invalid')
+        originals = _trial_records(checked, selected)
+    return _finish_receipt(saved, originals), checked, page
 
 
 def _receipt(project, validation, final, validation_inputs, all_inputs, runs):
-    result = {'format': 'tuldok_replay_v1', 'project': project.project_id, 'validation': validation, 'final': final,
-              'validation_inputs': validation_inputs, 'all_inputs': all_inputs, 'runs': runs}
-    if len(json.dumps(result, indent=2)) > operations.RECEIPT_LIMIT:
-        raise ProjectError('Select fewer steps to keep the receipt small.', 'invalid')
-    return result
+    return {'format': 'tuldok_replay_v1', 'project': project.project_id, 'validation': validation, 'final': final,
+            'validation_inputs': validation_inputs, 'all_inputs': all_inputs, 'runs': runs}
 
 
-def evidence(project, validation, final):
-    return capture_evidence(project, validation, final)[0]
+def evidence(project, validation, final, *, trials=()):
+    return capture_evidence(project, validation, final, trials=trials)[0]
 
 
 FENCE = '```tuldok-replay-v1'
 
 
-def handoff(project, validation, final, variables=(), *, study=None, note=None, review=None):
+def handoff(project, validation, final, variables=(), *, study=None, note=None, review=None, trials=()):
     """Draft a replay using recorded evidence. Never include local environment values or logs."""
     from . import case_notes
     filename = case_notes.note_path(note)
@@ -237,9 +249,7 @@ def handoff(project, validation, final, variables=(), *, study=None, note=None, 
             not local_inputs.valid_name(key) for key in variables):
         raise ProjectError('Use variable names only, without values.', 'invalid')
     view = study.get('view') if study else None
-    saved, checked, _ = capture_evidence(project, validation, final, table=view)
-    if review is not None and case_notes.selection_record(saved, view) != review:
-        raise ProjectError('The selection, inputs or producing runs changed. Inspect the table again.', 'stale')
+    saved, checked, _ = capture_evidence(project, validation, final, table=view, trials=trials, review=review)
     # The receipt covers final work too. The generated command selects validation only.
     bindings = local_inputs.bindings(checked.validation_steps) if final else checked.plan.input_bindings
     required = local_inputs.prerequisites(bindings, variables)
@@ -360,6 +370,7 @@ def read_handoff(project_id, receipt, *extra):
     _targets(validation, final)
     if saved['project'] != project_id:
         raise ProjectError('Check the project and producing runs in the handoff.', 'invalid')
+    _validate_trials(saved)
     if any(blocks.get(marker) for marker in case_notes.STUDY_FENCES):
         blocks = case_notes.study_blocks(saved, blocks)
     return saved, blocks
@@ -479,6 +490,8 @@ def _check_receipt(checked, saved, include_final, prerequisites):
         if key not in saved['runs'] or set(saved['runs'][key]['files']) != outputs:
             raise ProjectError(f'Check the producing run and named files for {key} in the handoff.', 'invalid')
     result, _ = _compare(inspection, made, checked.expected, saved['runs'], validation, final)
+    if matches := trial_matches(saved):
+        result['trial_matches'] = matches
     return result
 
 
@@ -610,6 +623,53 @@ def _trial_files(inspection, product, names):
     return files
 
 
+def _trial_records(checked, selected):
+    records = {}
+    for product in selected:
+        ref = product['reference']
+        variables = builds.trial_inputs(checked.inspection, product)
+        files = _trial_files(checked.inspection, product, checked.expected[ref])
+        records[ref] = dict(target=ref, run=product['id'], scratch=product['scratch'],
+                            variables=variables, files=files)
+    return records
+
+
+def _trial_binding(saved, ref, run):
+    row = saved['runs'][ref]
+    checksum = dependencies.fingerprint(['trial-match-v1', saved['project'], saved['validation_inputs'],
+                                         ref, run, row['run'], row['commit'], row['files']])
+    return dict(run=run, checksum=checksum)
+
+
+def _finish_receipt(saved, originals):
+    """Only the ID and its binding leave the private comparison. Keep the Git producer authoritative."""
+    for ref, original in originals.items():
+        if original['scratch']:
+            row = saved['runs'][ref]
+            if original['files'] != row['files']:
+                raise ProjectError(f'Trial files differ for {ref}. Inspect check-trials before sharing.', 'stale')
+            row['trial'] = _trial_binding(saved, ref, original['run'])
+    if len(json.dumps(saved, indent=2)) > operations.RECEIPT_LIMIT:
+        raise ProjectError('Select fewer steps to keep the receipt small.', 'invalid')
+    return saved
+
+
+def _validate_trials(saved):
+    used = {row['run'] for row in saved['runs'].values()}
+    for ref, row in saved['runs'].items():
+        if 'trial' in row:
+            run = row['trial']['run']
+            if (ref not in saved['validation'] or not ref.startswith('steps/') or run in used
+                    or row['trial'] != _trial_binding(saved, ref, run)):
+                raise ProjectError('Check the original validation trial citations and regenerate the receipt.', 'invalid')
+            used.add(run)
+
+
+def trial_matches(saved):
+    return {ref: dict(trial=row['trial']['run'], run=row['run'], commit=row['commit'], files=row['files'])
+            for ref, row in saved['runs'].items() if 'trial' in row}
+
+
 def _trial_review(project, made, inputs, trials, previous):
     """Bind the original ordered pair to its inputs. Completed work can replace planned jobs."""
     selected = dict(format='tuldok_trial_review_v1', project=project.project_id, run=trials[0]['run'])
@@ -631,7 +691,7 @@ def _trial_review(project, made, inputs, trials, previous):
     return record(made['review'])
 
 
-def check_trials(project, run=None, control=None, *, review=None, connect=None):
+def check_trials(project, run=None, control=None, *, review=None, connect=None, cite_trials=False):
     """Compare local exploratory files with Git products. Never relabel a trial as committed."""
     if review is not None:
         if run is not None or control is not None or review['project'] != project.project_id:
@@ -647,13 +707,7 @@ def check_trials(project, run=None, control=None, *, review=None, connect=None):
     targets = _targets([p['reference'] for p in selected], [])
     checked = _review(project, targets, [], False, runtime=connect() if connect else None)
     made, inputs, expected, inspection = checked.plan, checked.validation_inputs, checked.expected, checked.inspection
-    originals = {}
-    for product in selected:
-        ref = product['reference']
-        variables = builds.trial_inputs(inspection, product)
-        files = _trial_files(inspection, product, expected[ref])
-        originals[ref] = dict(target=ref, run=product['id'], scratch=product['scratch'],
-                              variables=variables, files=files)
+    originals = _trial_records(checked, selected)
     trials = list(originals.values())
     selection = _trial_review(project, made, inputs, trials, review)
     result, runs = _compare(inspection, made, expected, originals, targets, [],
@@ -665,5 +719,6 @@ def check_trials(project, run=None, control=None, *, review=None, connect=None):
         notes.append('Review the extra variable names. Supply local inputs separately. Values are never copied.')
     result.update(trials=trials, notes=notes, receipt=None, review=selection)
     if result['state'] == 'matched':
-        result['receipt'] = _receipt(project, targets, [], inputs, inputs, runs)
+        saved = _receipt(project, targets, [], inputs, inputs, runs)
+        result['receipt'] = _finish_receipt(saved, originals if cite_trials else {})
     return result

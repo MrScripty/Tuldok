@@ -91,8 +91,13 @@ and dependencies before you proceed.
    and confirm. Use Edit study → Document findings, keep the original
    prediction and add observations, counterexamples, scope and next action.
    Update description, Keep, Save, review and commit. Reopen after a Git
-   change if a view is stale. In the desktop picker preview the full list
-   of tracked paths, check warnings and save the bundle outside the repository.
+   change if a view is stale. In the desktop picker choose **Export Git
+   history** or **Export snapshot**. Check **Replay receipts in Git**
+   for the file, producing runs and final scope you intend to share.
+   If the prose cites earlier trials, label them separately. A report
+   containing hashes can travel even when the replay receipt is missing.
+   Review warnings and all tracked paths before choosing a destination
+   outside the repository. Cancel to fix the delivery and review again.
    A snapshot gives one new commit. History preserves reachable citations
    and can include previously deleted files. Supply any separately cited
    sources, authorized external data and installation instructions. Private

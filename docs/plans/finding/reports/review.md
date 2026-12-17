@@ -5,9 +5,16 @@ useful when approvals, preserving variants, comparing individual cases
 and independently checking a shared result matter. It has not earned
 the default on the registered timing criteria.
 
-The [Digits repeat](frozen-variant.md#independent-repeat) completed
+The [fresh Digits repeat](digits-receipt-repeat.md) finished 3/3 pairs.
+All six trial links traveled and all three recipients kept the original
+receipt current. Median baseline was 45.30 s and active effort was
+194.76 s. Both timing gates were missed.
+
+The [earlier Digits repeat](frozen-variant.md#independent-repeat) completed
 3/3 pairs on the assigned route, up from 0/3. Median baseline was
-35.33 s against 34.88 and active effort was 166.80 s against 93.05.
+35.33 s versus 29.07 s standalone. Active effort was 166.80 s
+versus 124.06 s standalone. The respective ceilings were 34.88 s
+and 93.05 s.
 After the recipient extensions just one original receipt still matched
 at the new tip. The other two required returning to the frozen commit.
 
@@ -372,10 +379,21 @@ from one report without writing a parser. Each still reviewed the list
 of candidates and chose both plans. Shared controls and committed
 definitions were checked once per comparison.
 
-**Next experiment.** Check which comparisons travel in the Git delivery.
-One Digits handoff left its receipt outside the project. Another mixed
-exploratory and committed run IDs in the handoff. A researcher needs
-to see which files and citations the recipient will actually receive.
+In the [Git delivery review](export-evidence.md), both readers found
+the missing receipt and distinguished exploratory IDs from committed
+runs in two other deliveries. All six bundles matched preview.
+
+With [trial citations](trial-citations.md), both readers identified all
+six validation pairs and three final producers. Each revised delivery
+also matched on a fresh validation rebuild.
+
+In the [offline reader repeat](named-receipt.md) both recipients
+found all 15 IDs without setup errors. The researcher can inspect the
+recorded evidence before choosing what to verify.
+
+**Next experiment.** Use an experiment module in a reviewed variant.
+Every recipient chose a module in its own directory. The tool proposed
+a script entry instead, leaving users to edit or recreate definitions.
 
 ## Review order
 
@@ -484,7 +502,12 @@ to see which files and citations the recipient will actually receive.
    After 8b1199d2 review protocol 712471cf and [shared input
    checks](shared-inputs.md) at a8d19d4b. After dbaee6e0 review the
    two-selection protocol 72464aab and [paired history](paired-history.md)
-   at 466232f3.
+   at 466232f3. After e3c7495a review protocol 8f672444 and the
+   [Git delivery review](export-evidence.md) at 05425934. After 3e47d4fe
+   review protocol 9685083a and [trial citations](trial-citations.md)
+   at 2e3c641a. After 6fd4f08c review protocols 379e2889 and
+   46f9c656 and the [named receipt repeat](named-receipt.md) at 278c8204. After bd90941b review the [new Digits
+   comparison](digits-receipt-repeat.md) registered at 83639db8.
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
 3. Review Digits through a71863e, handoff protocol b2f14d5 and
    delivery 924d8a1, then paired replay protocol 5201a50 and

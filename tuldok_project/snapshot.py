@@ -109,7 +109,7 @@ def _environment():
 
 
 def _git(directory, purpose, *arguments, stdout=None, code='git-failed', seconds=GIT_SECONDS, isolated=False,
-         clock=None):
+         clock=None, input_data=None):
     """Run `git -C directory arguments...` and return its standard output (bytes, or None when stdout is a file).
 
     purpose completes the sentence "Git could not ..." in the error raised on failure.
@@ -123,7 +123,8 @@ def _git(directory, purpose, *arguments, stdout=None, code='git-failed', seconds
                            TZ='UTC')
     command = ['git', '-C', os.fspath(directory), *arguments]
     try:
-        done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=stdout or subprocess.PIPE,
+        done = subprocess.run(command, stdin=subprocess.DEVNULL if input_data is None else None,
+                              input=input_data, stdout=stdout or subprocess.PIPE,
                               stderr=subprocess.PIPE, env=environment, timeout=seconds, check=False)
     except FileNotFoundError:
         raise SnapshotError(f'Git could not {purpose}: the git program was not found on PATH.', 'git-failed') from None
@@ -571,16 +572,19 @@ class CommitFiles:
     in the committed tree, never against the author's filesystem.
     """
 
-    def __init__(self, code_root, commit, paths):
+    def __init__(self, code_root, commit, paths, *, inventory=None):
         self.root = os.path.realpath(code_root)
         self.files = {}
         self.links = {}
-        listed = _git(code_root, 'list committed inputs', 'ls-tree', '-rz', commit, '--', *(_validated(paths) or ['.']))
+        flags = '-rz' if inventory is None else '-rzl'
+        listed = _git(code_root, 'list committed inputs', 'ls-tree', flags, commit, '--', *(_validated(paths) or ['.']))
         for entry in listed.split(b'\0'):
             if not entry:
                 continue
             header, name = entry.split(b'\t', 1)
-            mode, kind, blob = header.split()
+            mode, kind, blob, *size = header.split()
+            if inventory is not None:
+                inventory[os.fsdecode(name)] = (mode, blob.decode('ascii'), int(size[0]) if kind == b'blob' else None)
             if kind != b'blob':
                 continue
             path = os.path.join(self.root, os.fsdecode(name))
@@ -756,6 +760,26 @@ def _blob_sha256(directory, blob, size):
 
 def _read_blob(directory, blob, size):
     data = _git(directory, f'read blob {blob}', 'cat-file', 'blob', blob)
+    return _verified_blob(blob, size, data)
+
+
+def read_blobs(directory, sizes):
+    """Batch bounded committed objects by ID. Verify the same header and bytes as a single read."""
+    if not sizes:
+        return
+    requests = ''.join(blob + '\n' for blob in sizes).encode('ascii')
+    raw = _git(directory, 'read comparison files', 'cat-file', '--batch', input_data=requests)
+    start = 0
+    for blob, size in sizes.items():
+        header = f'{blob} blob {size}\n'.encode('ascii')
+        if not raw.startswith(header, start):
+            raise SnapshotError(f'Cannot read Git blob {blob} at its reviewed size.', 'git-failed')
+        start += len(header)
+        yield blob, _verified_blob(blob, size, raw[start:start + size])
+        start += size + 1
+
+
+def _verified_blob(blob, size, data):
     identifier = hashlib.sha1(usedforsecurity=False) if len(blob) == 40 else hashlib.sha256()
     identifier.update(f'blob {size}\0'.encode('ascii'))
     identifier.update(data)

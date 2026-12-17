@@ -227,9 +227,10 @@ TABLE_REVIEW = _arguments(['format', 'project', 'validation', 'view', 'checksum'
                           validation=_TARGETS, view=STUDY_VIEW, checksum=_REFRESH_KEY)
 _REVIEW_OPTIONS = dict(include=_TARGETS, columns=_VIEW_COLUMNS, percent=_VIEW_COLUMNS,
                        controls={'oneOf': [_AGREEMENT, _BOUNDS]})
-_CHECK_TRIALS = {**_arguments(run=_RUN, control=_RUN, review=TRIAL_REVIEW),
+_CITATIONS = {'type': 'array', 'items': _RUN, 'maxItems': TARGET_LIMIT, 'uniqueItems': True}
+_CHECK_TRIALS = {**_arguments(run=_RUN, control=_RUN, review=TRIAL_REVIEW, cite_trials=_FLAG),
                  'oneOf': [{'required': ['run'], 'not': {'required': ['review']}},
-                           {'required': ['review'], 'maxProperties': 1}]}
+                           {'required': ['review'], 'properties': {'run': False, 'control': False}}]}
 _REFRESH = {
     **_arguments(['mode'], mode={'enum': ['sources', 'inspect', 'activity']}, workspace=_WORKSPACE,
                  known_activity=_REFRESH_KEY, known_sources=_REFRESH_KEY, known_view=_REFRESH_KEY),
@@ -333,12 +334,12 @@ OPERATIONS = (
     Operation('plan', 'Plan building the targets (or every buildable definition) without running anything.',
               'inspect', False, _arguments(['targets'], targets=_TARGETS, every=_FLAG, eligible=_FLAG, recover=_FLAG), PLAN),
     Operation('evidence', 'Record the committed inputs and exact output hashes of deterministic steps and benchmarks.',
-              'inspect', False, _arguments(['validation'], validation=_TARGETS, final=_TARGETS),
+              'inspect', False, _arguments(['validation'], validation=_TARGETS, final=_TARGETS, trials=_CITATIONS),
               ('format', 'project', 'validation', 'final', 'validation_inputs', 'all_inputs', 'runs')),
     Operation('handoff', 'Draft a Git handoff from validation targets or a table review with an optional '
               'study filename inside notes/ (default validation-case.md).',
               'inspect', False, {**_arguments(validation=_TARGETS, final=_TARGETS, study=STUDY_NOTE, note=_TEXT,
-                                              review=TABLE_REVIEW,
+                                              review=TABLE_REVIEW, trials=_CITATIONS,
                                               variables={'type': 'array', 'items': _NAME, 'maxItems': TARGET_LIMIT}),
                                  'oneOf': [{'required': ['validation']}, {'required': ['review']}],
                                  'dependentRequired': {'note': ['study'], 'review': ['study']}},

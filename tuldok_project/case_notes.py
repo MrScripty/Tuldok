@@ -378,11 +378,11 @@ def _comparison(project, path, expected=None):
         raise ProjectError(str(exc), exc.code) from exc
     saved, digest = _read_comparison(project.project_id, blob)
     if expected is not None:
-        _require_digest(digest, expected)
+        require_digest(digest, expected)
     return saved, digest, revision
 
 
-def _require_digest(digest, expected):
+def require_digest(digest, expected):
     if digest != expected:
         raise ProjectError('The cited receipt changed. Restore the reviewed file from Git.', 'stale')
 
@@ -393,48 +393,25 @@ def _read_comparison(project_id, blob):
     raw = blob[1]
     digest = hashlib.sha256(raw).hexdigest()
     saved = replay.read_receipt(project_id, raw)
-    if saved['final']:
-        raise ProjectError('Choose a validation-only receipt for a follow-up.', 'invalid')
+    require_validation_receipt(saved)
     return saved, digest
 
 
-def review_links(project_id, directory, root, revision, warnings):
-    """Check the note and its unique committed receipts at the export revision, without opening products."""
-    commits = set()
-    try:
-        entry = snapshot.file_at(directory, revision, 'notes/' + SAVED_PATH, operations.RECEIPT_LIMIT, regular_only=True)
-        if not entry or not any(marker.encode() in entry[1] for marker in (STUDY_FENCE, _LINK)):
-            return commits
-        saved, blocks = replay.read_handoff(project_id, entry[1], _FENCE, _FOLLOWUP, _LINK)
-        if study := blocks.get(STUDY_FENCE):
-            for name, kind in study.get('prerequisites', {}).items():
-                if kind == 'author':
-                    warnings.append(f'{SAVED_PATH} needs local input {name}. Tuldok has no digest for this author requirement. '
-                                    'Check the project instructions and supply it separately.')
-            return {row['commit'] for row in saved['runs'].values()}
+def require_validation_receipt(saved):
+    if saved['final']:
+        raise ProjectError('Choose a validation-only receipt for a follow-up.', 'invalid')
+
+
+def delivery(project_id, raw):
+    """Validate the same note blocks and links as a local reader, with no project opening."""
+    extra = (_FENCE, _FOLLOWUP, _LINK) if any(marker.encode() in raw for marker in (_FENCE, _FOLLOWUP, _LINK)) else ()
+    saved, blocks = replay.read_handoff(project_id, raw, *extra)
+    links = {}
+    if extra:
         note, _, _ = _read_case(saved, blocks)
-        by_path = {}
-        for n, report in enumerate(note['followups'], 1):
-            if link := report.get('comparison'):
-                by_path.setdefault(link['path'], []).append((n, link['sha256']))
-        limits = dict.fromkeys(by_path, operations.RECEIPT_LIMIT)
-        selected = snapshot.files_at(root, revision, limits, regular_only=True)
-        for references, blob in zip(by_path.values(), selected):
-            try:
-                saved, digest = _read_comparison(project_id, blob)
-            except ProjectError as exc:
-                warnings.extend(f'Check follow-up {n} in {SAVED_PATH}. {exc}' for n, _ in references)
-                continue
-            for n, expected in references:
-                try:
-                    _require_digest(digest, expected)
-                except ProjectError as exc:
-                    warnings.append(f'Check follow-up {n} in {SAVED_PATH}. {exc}')
-                else:
-                    commits.update(run['commit'] for run in saved['runs'].values())
-    except (ProjectError, snapshot.SnapshotError) as exc:
-        warnings.append(f'Could not check the comparison links in {SAVED_PATH}. {exc}')
-    return commits
+        links = {n: row['comparison'] for n, row in enumerate(note['followups'], 1) if 'comparison' in row}
+    study = blocks.get(STUDY_FENCE, {})
+    return saved, links, study.get('prerequisites', {})
 
 
 def link(project, receipt, followup, path):

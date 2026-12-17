@@ -55,10 +55,9 @@ def picker_action(env, repo, button, value):
             window.update()
             picker.dialog.showerror.assert_not_called()
             if button == 'export':
-                revision, warnings = desktop_git.sharing_review(repo / 'project')
-                picker.review_export.assert_called_once_with(
-                    revision, desktop_git.preview(repo / 'project', revision, warnings), False)
-                if warnings or 'project/results/routing.csv' not in picker.review_export.call_args.args[1]:
+                review = desktop_git.review_export(repo / 'project')
+                picker.review_export.assert_called_once_with(review['revision'], review['inventory'], False)
+                if review['warnings'] or 'project/results/routing.csv' not in picker.review_export.call_args.args[1]:
                     raise AssertionError('Review flagged incomplete Git transfer.')
         finally:
             if picker.workspace:

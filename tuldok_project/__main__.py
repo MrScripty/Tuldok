@@ -60,7 +60,8 @@ class UsageError(Exception):
 # ------------------------------------------------------------- arguments
 
 def _parser():
-    discover = 'Find linked comparisons with tu saved-case PROJECT --summary.'
+    discover = ('Find linked comparisons with tu saved-case PROJECT --summary. '
+                'Read a named receipt with tu resume PROJECT RECEIPT --summary.')
     parser = argparse.ArgumentParser(prog='python -m tuldok_project',
                                      description='Work with a Tuldok project folder.\n' + discover,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -81,6 +82,10 @@ def _parser():
     new.add_argument('--code-root', default='.', metavar='PATH',
                      help="the code root, relative to the folder (default '.')")
     new.add_argument('--json', action='store_true', help='print one JSON document')
+    export = commands.add_parser('preview-export', help='review local Git files, replay receipts and cited sources')
+    export.add_argument('folder', help='the project folder holding tuldok.json')
+    export.add_argument('--snapshot', action='store_true', help='review just the current tree without prior history')
+    export.add_argument('--json', action='store_true', help='print the complete review as JSON')
     note = commands.add_parser('note', help='print one file under the notes directory of a project folder',
                                description='Print one file under the notes directory of a project folder.')
     note.add_argument('folder', help='the project folder (the one holding tuldok.json)')
@@ -273,17 +278,23 @@ def _parser():
             targets.add_argument('--review', metavar='FILE', help='use the targets and view from table --save-review')
         targets.add_argument('--validation', action='append', required=capture is evidence, metavar='TARGET',
                              help='repeat for each validation step or benchmark')
+        capture.add_argument('--trial', action='append', default=[], metavar='RUN',
+                             help='cite a matching working-file run ID or unique steps/NAME for validation. Repeat per step')
         capture.add_argument('--final', action='append', default=[], metavar='TARGET',
                              help='repeat for frozen final steps or benchmarks')
     resume = add('resume', [database], 'check a receipt and show the validation plan, without running by default')
     resume.description += '.\n' + discover
     resume.formatter_class = argparse.RawDescriptionHelpFormatter
     trials = add('check-trials', [database], 'compare trial files with a committed validation rebuild')
+    trials.add_argument('--cite-trials', action='store_true',
+                        help='include working-file run IDs in the matched receipt for sharing')
     trials.add_argument('--receipt', metavar='FILE', help='save matched JSON to a new file beside the project folder or under its notes/')
     trials.add_argument('run', nargs='?', help='original trial ID or steps/NAME with one successful trial')
     trials.add_argument('--control', metavar='RUN', help='distinct trial by steps/NAME or original run ID')
     trials.add_argument('--save-review', metavar='FILE', help='save the exact local selection for a later build outside Git')
     trials.add_argument('--review', metavar='FILE', help='reuse the private selection instead of run and --control')
+    resume.add_argument('--summary', action='store_true',
+                        help='read only the named receipt without a database or verification')
     resume.add_argument('receipt', help='JSON file from evidence or Markdown containing one handoff block')
     connect_help = 'connect an unbound runtime to a trusted local Python before review'
     building.add_argument('--connect', metavar='ENVIRONMENT=INTERPRETER', help=connect_help)
@@ -1383,7 +1394,7 @@ def _build_event(kind, item):
 
 def _evidence(project, arguments):
     from . import replay
-    _json(replay.evidence(project, arguments.validation, arguments.final))
+    _json(replay.evidence(project, arguments.validation, arguments.final, trials=arguments.trial))
     return 0
 
 
@@ -1401,7 +1412,7 @@ def _handoff(project, arguments):
         if not jsonschema.Draft202012Validator(operations.TABLE_REVIEW).is_valid(review):
             raise UsageError('Use the private JSON from table --save-review.')
     result = replay.handoff(project, arguments.validation, arguments.final, arguments.variable,
-                            study=fields or None, note=arguments.note, review=review)
+                            study=fields or None, note=arguments.note, review=review, trials=arguments.trial)
     print(result['markdown'], end='')
     return 0
 
@@ -1496,6 +1507,9 @@ def _replay_table(arguments):
 def _print_comparison(result, *, trials=False):
     coverage = result['coverage']
     print('File comparison', result['state'], '· Validation', coverage['validation'], '· Final', coverage['final'])
+    for ref, match in result.get('trial_matches', {}).items():
+        print('Author recorded matching files for', ref, '· trial', match['trial'], '· Git run', match['run'])
+        print('  Original trial files remain private. Replay checks the committed outputs.')
     if coverage['final'] == 'omitted':
         print('Final targets left unchecked:', ', '.join(result['final']))
         print('After validation matches, preview authorized unchanged replay with --include-final.')
@@ -1550,6 +1564,8 @@ def _comparison(arguments, dsn):
     table = None if trials else _replay_table(arguments)
     if not trials and arguments.from_plan and arguments.build:
         raise UsageError('Historical inspection cannot build. Remove --build to compare earlier files.')
+    if trials and arguments.cite_trials and not (arguments.receipt or arguments.json):
+        raise UsageError('Choose --receipt FILE or --json for the trial citations.')
     if trials and arguments.receipt is not None:
         if os.path.lexists(arguments.receipt):
             raise UsageError('Choose a new receipt file. Existing files are never replaced.')
@@ -1569,7 +1585,8 @@ def _comparison(arguments, dsn):
     def inspect(binding=None, *, selected=None):
         with builds.opened(arguments.folder, dsn, wait=OPEN_WAIT_SECONDS) as project:
             if trials:
-                return replay.check_trials(project, **selected, connect=lambda: _local_runtime(project, binding))
+                return replay.check_trials(project, **selected, cite_trials=arguments.cite_trials,
+                                           connect=lambda: _local_runtime(project, binding))
             return replay.resume(project, receipt, arguments.include_final, followup=arguments.followup, table=table,
                                  from_plans=arguments.from_plan,
                                  connect=(lambda: _local_runtime(project, binding)) if binding is not None else None)
@@ -1773,7 +1790,9 @@ def _decision_summary(folder, record):
     note = record['decision']
     if note is None:
         print('No saved validation decision. Check the delivery commit for replay instructions such as REPLAY.md.')
-        print('Replace RECEIPT with the file for your question to preview validation only.')
+        print('Replace RECEIPT with the file for your question. To read citations without a database, use')
+        print(shlex.join(['tu', 'resume', folder, 'RECEIPT', '--summary']))
+        print('With a private profile, preview validation only with')
         print(shlex.join(['tu', 'resume', folder, 'RECEIPT']))
         return
     print('Recorded by the author · unchecked.')
@@ -2498,6 +2517,40 @@ def _script(arguments, dsn):
     return 0
 
 
+def _receipt_only(arguments):
+    return not (arguments.build or arguments.yes or arguments.connect is not None or arguments.env
+                or arguments.followup is not None or arguments.from_plan or arguments.table or arguments.view
+                or _table_options(arguments, 'target'))
+
+
+def _receipt_summary(arguments, *, diagnostic=False):
+    from . import receipt_review, v1
+
+    try:
+        record = v1.read_receipt(arguments.folder, arguments.receipt)
+    except v1.Error as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    if arguments.json:
+        _json(record)
+        return 0
+    stream = sys.stderr if diagnostic else sys.stdout
+    print('Named receipt · recorded citations only · inputs, revisions and outputs unchecked', file=stream)
+    print('Receipt SHA-256', record['sha256'], file=stream)
+    for line in receipt_review.lines(record, files=True):
+        print(line, file=stream)
+    for name, kind in record['prerequisites'].items():
+        print('  Local input', name, '·', kind, file=stream)
+    for number in record['linked_followups']:
+        print('  Follow-up', number, '· linked receipt unchecked', file=stream)
+    print('No plan or comparison was run. Use a private profile to check validation.', file=stream)
+    if record['final']:
+        print('Include final only with authorization and --include-final.', file=stream)
+    if diagnostic:
+        print('For a standalone read, use --summary without build or comparison options.', file=stream)
+    return 0
+
+
 def _database_command(arguments):
     import psycopg
     from metadata import StorageError
@@ -2506,6 +2559,8 @@ def _database_command(arguments):
 
     dsn = arguments.database_url or os.environ.get(DATABASE_VARIABLE)
     if not dsn:
+        if arguments.command == 'resume' and not arguments.json and _receipt_only(arguments):
+            _receipt_summary(arguments, diagnostic=True)
         print(f'No database is set: pass --database-url or set {DATABASE_VARIABLE}.', file=sys.stderr)
         return 2
     try:
@@ -2568,8 +2623,25 @@ def _print_experiment(arguments, item):
 
 def main(argv=None):
     arguments = _parser().parse_args(argv)  # exits with status 2 on a usage error
+    if arguments.command == 'resume' and arguments.summary:
+        if arguments.include_final or not _receipt_only(arguments):
+            print('Use --summary alone or with --json. Omit build and comparison options.', file=sys.stderr)
+            return 2
+        return _receipt_summary(arguments)
     if arguments.command == 'saved-case' and arguments.check is None:
         return _read_decision(arguments)
+    if arguments.command == 'preview-export':
+        from . import snapshot, v1
+        try:
+            result = v1.preview(arguments.folder, current_only=arguments.snapshot)
+        except (ValueError, OSError, snapshot.SnapshotError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        if arguments.json:
+            _json(result)
+        else:
+            print(result['inventory'])
+        return 0
     if arguments.command in ('experiment', 'sources'):
         from . import v1
         try:

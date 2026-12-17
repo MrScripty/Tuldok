@@ -634,14 +634,16 @@ class Service:
     def _evidence(self, arguments, actor):
         from . import replay
         with self._open() as project:
-            return replay.evidence(project, arguments['validation'], arguments.get('final', []))
+            return replay.evidence(project, arguments['validation'], arguments.get('final', []),
+                                   trials=arguments.get('trials', ()))
 
     def _handoff(self, arguments, actor):
         from . import replay
         with self._open() as project:
             return replay.handoff(project, arguments.get('validation'), arguments.get('final', []),
                                   arguments.get('variables', []), study=arguments.get('study'),
-                                  note=arguments.get('note'), review=arguments.get('review'))
+                                  note=arguments.get('note'), review=arguments.get('review'),
+                                  trials=arguments.get('trials', ()))
 
     def _case_note(self, arguments, actor):
         from . import case_notes

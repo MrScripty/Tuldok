@@ -4105,12 +4105,13 @@ A receipt is an ordinary Git file outside the project definitions.
 Overview reads only the optional `notes/validation-case.md` decision.
 Other [study notes](script-v1.md#validation-study-handoff) can coexist
 in `notes/`. Name them in the delivery and review their prerequisites
-individually. The Overview link review during export covers only its
-default decision.
+individually. The [export review](script-v1.md#local-export-review)
+checks named notes as well as the default decision.
 Keep local paths, data, credentials and the resume response private.
 Each runs key is a step reference or a benchmark reference followed by
 a hash sign and subject name. It records the producing run and revision
-and a digest per named file. Maximum 50 distinct targets in total and
+and a digest per named file. Validation steps can include an optional
+[trial citation](script-v1.md#trial-citations). Maximum 50 distinct targets in total and
 256 KiB per receipt. Treat receipts like source code. They are unsigned
 and can be replaced. Neither the panel names nor dependency checks can
 establish how arbitrary code uses private data. Review the split and
@@ -4216,6 +4217,10 @@ through the ordinary plan.
 A staged note or a tracked edit inside the configured source paths
 can produce `dirty`. Review and commit the changes or check from a clean
 worktree. A scratch build cannot establish a committed comparison.
+
+To read one JSON or Markdown file without opening the project, use
+[resume --summary](script-v1.md#read-a-named-receipt). The named file
+can differ from the committed bytes reviewed in export.
 
 Ordinary resume returns validation and final arrays, a plan with the
 usual review token, state and files. By default only validation is selected.

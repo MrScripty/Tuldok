@@ -56,8 +56,9 @@ capability checks. No time above measures an agent's productivity.
 ## Independent repeat
 
 **All three pairs completed the assigned route. Both time targets
-still missed.** The median baseline took 35.33 s against 34.88 and
-median active effort was 166.80 s against 93.05. All three authors
+still missed.** The median baseline took 35.33 s with a ceiling of
+34.88 s. Median active effort was 166.80 s with a ceiling of 93.05 s.
+Standalone medians were 29.07 s and 124.06 s. All three authors
 saved a separate final step and built it through Tuldok. This time
 every recipient reproduced both panels before testing a new change.
 The earlier three authors had all used Python directly for final.

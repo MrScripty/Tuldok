@@ -29,7 +29,7 @@ remain importable. See [environment compatibility](project-folder.md#environment
 | status.recovery | For failed, expired or cancelled requests, an object with message (string) and run (local run ID or null). Otherwise null. Absent on older servers. Also returned by wait. |
 | status.runs[] | Ordered local run records with id, reference, state, seconds, bytes and problem. Use run for details and progress for each log's next offset |
 | Project.handoff(validation=None, final=(), variables=(), study=None, note=None, review=None) | Markdown string with one [portable comparison](project-folder.md#portable-comparison). Supply validation references or a [table review](#reuse-an-inspected-table). No file is written. |
-| Project.check_trials(run=None, control=None, review=None) | Inspect a working-file validation step and optional separate control. Returns the same comparison fields as resume plus trials, notes, private review and portable receipt. [Details](#check-a-local-trial). |
+| Project.check_trials(run=None, control=None, review=None, cite_trials=False) | Inspect a working-file validation step and optional separate control. Returns the same comparison fields as resume plus trials, notes, private review and portable receipt. [Details](#check-a-local-trial). |
 | Project.resume(receipt, include_final=False, followup=None, table=None, from_plans=None) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final, coverage, files and assessments. Each file has target, subject, name, run, commit, [original](project-folder.md#portable-comparison), comparison, path, sha256, expected, state (matched or different) and csv (named step CSV). Older versions may omit original, commit, state and csv. Keep local paths private. |
 | resume.from_plans | Optional list of local plan IDs. [Historical inspection](../agent-workflows.md#inspect-an-earlier-local-build) echoes the selection. Its plan omits review and cannot be submitted. |
 | resume.coverage | validation and final are each unchecked while selected work needs building, then matched or different for that panel. Final is omitted when declared but excluded, undeclared when absent. The top-level state applies to selected files only. Older clients may omit coverage. |
@@ -109,6 +109,8 @@ files and problems. Consult capabilities()["remedies"] for common
 refusals. A stale review needs a new comparison. A decline should
 remain declined. Do not ask again automatically.
 
+## Local export review
+
 Local export uses the desktop's review and Git checks. Read the
 inventory and warnings before choosing a new file outside the repository.
 Review history for deleted private material. current_only=True produces
@@ -122,9 +124,38 @@ print(review["inventory"])
 v1.export("project", "../review.bundle", reviewed=review)
 ```
 
-Share separately through an authorized channel. A bundle does not
-include your private profile. Supply approved data and installed runtime
-requirements separately. Never send credentials, receipts or logs.
+The trusted local CLI `tu preview-export project --json` returns the same
+result. Add `--snapshot` for current_only. No database, job, bundle or
+publication is involved in preview. Export stays outside the workspace
+HTTP operations. Check `v1.capabilities().get("export_preview")` for
+support in the installed version.
+
+* `revision`, `current_only`, `warnings` and `inventory` retain their
+  existing roles. Inventory is display text. Use `comparisons` in scripts.
+* Each comparison gives a Git-root-relative `path`, its committed
+  `sha256`, target lists `validation` and `final`, and `runs` keyed by
+  target or target#subject. Each run has `run`, `commit` and `source`.
+  A [trial citation](#trial-citations) adds `trial` (the working-file ID)
+  and `files` (the reported output digests).
+  Included means the revision is reachable in history. Unavailable means
+  it is missing from that history. Omitted means the snapshot excludes
+  the cited revision. The current source files may still be present.
+* `incomplete` flags review limits, invalid or foreign receipt candidates
+  or failed case links. Read the warnings. An empty list alone says
+  nothing about the validity of standalone evidence.
+
+Search covers regular committed .json and .md files in the selected
+tree up to the 256 KiB receipt limit, including named project notes.
+Discovery looks for the v1 format marker or a recognized fenced block.
+It considers up to 4,096 candidate files totaling 32 MiB, putting
+managed notes first. It excludes links, larger files, other extensions,
+earlier trees and the local product store. The review checks citations
+and recorded links. Verifying the outputs and assessing scientific
+claims are separate steps.
+
+Share separately through an authorized channel. Supply approved data
+and installed runtime requirements separately. Keep credentials,
+private request records and logs out of the bundle.
 
 ## Independent experiments
 
@@ -1205,6 +1236,85 @@ with v1.Project("project") as project:
   original files and resolve stale plans with a fresh check. For a
   changed execution definition use a separate trial. Adopted files,
   directory outputs and missing products cannot establish this match.
+
+## Read a named receipt
+
+```python
+from tuldok_project import v1
+
+record = v1.read_receipt("project", "study.json")
+for target in record["validation"]:
+    for key, producer in record["runs"].items():
+        if key.partition("#")[0] == target:
+            print(key, producer["run"], producer.get("trial"), producer["files"])
+```
+
+Use `tu resume project study.json --summary` to read the file directly.
+Add `--json` for the Python result. Paths are relative to the caller.
+The receipt must be a regular file within 256 KiB. The manifest and
+receipt must identify the same project. A Markdown file must contain
+one intact handoff. Broken links inside the document, unsafe input
+files and incomplete citations can raise v1.Error with code invalid.
+The CLI exits 1 on read failure and 2 for incompatible options.
+Check `v1.capabilities().get("read_receipt")` for availability.
+
+* State is always `unchecked`. Project is the manifest ID. SHA-256
+  (`sha256`) covers the supplied document including surrounding prose.
+* `validation` and `final` list targets. The `runs` map uses target or
+  target#subject as key. Each value gives run, commit, named file
+  digests (`files`) and an optional trial ID (`trial`).
+* `prerequisites` lists local inputs recorded in a study note.
+  `linked_followups` lists report numbers with a citation. The reader
+  does not follow them, inspect Git, load definitions, discover
+  additional inputs, open a database, compare outputs or plan work.
+
+Use [export preview](#local-export-review) to check the committed
+version. Drop --summary to check local work in a configured profile.
+When the database setting is absent, ordinary text previews also show
+the unchecked record on stderr if readable. Exit 2 still means no plan.
+JSON, builds, history and table operations never fall back to this read.
+Explicit summary takes only the optional JSON flag alongside the paths.
+
+## Trial citations
+
+The inspect operations `check_trials`, `evidence` and `handoff` keep
+exploratory run IDs out of ordinary receipts by default. To include
+them explicitly, use one of these forms on the author profile.
+
+```python
+targets = ["steps/baseline", "steps/variant"]
+with v1.Project("project") as project:
+    check = project.check_trials(targets[1], control=targets[0], cite_trials=True)
+    if check["state"] == "matched":
+        validation = check["receipt"]
+        combined = project.evidence(targets, final=["steps/final"], trials=targets)
+        markdown = project.handoff(targets, trials=targets)
+```
+
+The combined example requires an existing committed final product.
+CLI equivalents are `check-trials --cite-trials` with `--receipt FILE`
+or `--json`, and repeatable `--trial RUN` on evidence and handoff.
+Use `cite_trials` with a private review or an explicit selection.
+A committed control keeps its Git identity. In `trials` supply at most
+one working-file ID or unambiguous step per listed validation step.
+Changed definitions, damaged files or differences prevent capture.
+Use check-trials for the detailed comparison. No trial option adds
+permission to build or reads another profile.
+
+The optional `runs[step].trial` object contains the working-file `run`
+and a `checksum` binding it to the validation inputs, project, step,
+Git producer, commit and all named file digests. An accidental edit
+invalidates the link. Anyone can rewrite an unsigned receipt. Review
+its Git history. Older strict v1 readers reject this optional object.
+For those readers regenerate the receipt or Markdown without citations.
+Keep the original alongside it. Never strip a field from a signed-off study.
+
+For cited steps `resume` returns `trial_matches` keyed by validation
+reference, even before rebuilding. Each value has trial (working-file
+ID), run (Git ID), commit and files (output name to SHA-256). Absent
+citations omit the field. Coverage and file state always describe the
+local comparison to the recorded Git outputs. Review
+[what travels](../agent-workflows.md#cite-exploratory-runs).
 
 ## Read a table during replay
 

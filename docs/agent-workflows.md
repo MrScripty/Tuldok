@@ -25,8 +25,12 @@ rows. The preview shows the actual targets and
 work required. Verify the data split before approving a build. With
 no saved decision, read the delivery commit. A repository can contain
 earlier handoffs for other studies. Look for replay instructions such
-as REPLAY.md, check the question and preview the cited receipt with
-`tu resume project RECEIPT` before running anything.
+as REPLAY.md. For a named JSON or Markdown receipt use
+`tu resume project RECEIPT --summary`. This reads the file as it
+stands without a database. It lists both panels, Git runs, optional
+trial IDs and output hashes. Use [the Python equivalent](contracts/script-v1.md#read-a-named-receipt)
+or add `--json` for scripts. To check local outputs and preview missing
+validation work use `tu resume project RECEIPT` in a private profile.
 
 ## Get a validation result
 
@@ -167,6 +171,27 @@ import. Review it before committing and run `tu check project` after
 adding the handoff files. Keep full --json output local. Matching
 files alone cannot establish the data source or the scientific conclusion.
 
+### Cite exploratory runs
+
+If the report mentions trial IDs, add `--cite-trials` to the
+`check-trials` command with `--receipt`. This opts into sharing the
+working-file IDs after all named files match. Otherwise they stay local.
+
+When you have also built a frozen final step, generate one combined
+receipt. Use a new filename. The same trial options work on `tu handoff`.
+
+```bash
+tu evidence project --validation steps/baseline --validation steps/variant \
+  --trial steps/baseline --trial steps/variant --final steps/final > study.json
+```
+
+Use an exact run ID after `--trial` when several runs succeeded.
+Check the new file and commit it. Run `tu preview-export project`
+to see each trial beside its Git producer. The author checked every
+named output. Recipients can check Git outputs against the reported
+digests. They still need the original private products to recheck
+the trials themselves. See [compatibility](contracts/script-v1.md#trial-citations).
+
 To compare both CSVs from that receipt without looking up run IDs,
 use the selected step first and the control second. Substitute your
 own column names in key, truth, prediction and baseline order.
@@ -274,6 +299,35 @@ Inspect the scientific results and case counts separately. Tuldok
 cannot infer whether an arbitrary script respects the held-out split.
 After an interruption inspect the run and plan before retrying.
 [Python and preview handling](contracts/script-v1.md#change-a-saved-trial).
+
+## Review the Git delivery
+
+From a clean local checkout use the folder containing tuldok.json.
+These checks need no database, destination or network.
+
+```bash
+tu preview-export project
+tu preview-export project --snapshot
+```
+
+Read the paths under **Replay receipts in Git**. For each comparison
+check the validation targets, any final targets, producing run IDs and
+Git revisions. Prose may describe exploratory trials. Cite the recorded
+Git run when referring to a receipt. **Trial** identifies an earlier
+working-file run the author compared with that producer. Check any
+unexplained differences with the author.
+A snapshot keeps the current files and drops the original revisions.
+History can include deleted private files. Review the whole inventory
+and history before sharing. Supply external data and runtimes separately.
+
+If a receipt is missing, look for standalone instructions. When a
+recipient needs Tuldok replay, [prepare a comparison](#hand-off-a-deterministic-comparison),
+review it for sensitive content and commit it alongside the study.
+A private request key or build review belongs outside Git. If the
+search is incomplete, inspect the warnings and intended paths in Git.
+A citation does not verify outputs. Use `tu resume project study.json`
+with the actual receipt path and review the proposed work first.
+[JSON fields and search limits](contracts/script-v1.md#local-export-review).
 
 ## Pass the comparison to another researcher
 

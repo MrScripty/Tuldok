@@ -1,7 +1,7 @@
 # Ordinary code to a defensible finding
 
 Active · acceptance partial · [handoff repeat recorded](reports/handoff.md) · [trial comparison](reports/trial-comparison.md).
-Next focus **Check which comparisons travel in Git**. [Paired history](reports/paired-history.md). [Shared inputs](reports/shared-inputs.md). [Producer identity](reports/producer.md). [Saved study history](reports/history.md#choosing-a-build-from-overview). [Historical comparisons](reports/history.md). [Shared validation reader](reports/parallel.md#reading-the-validation-fit). [Parallel work](reports/parallel.md). [Lightweight Lab handoff](reports/lab-extension.md). [Separate scripts](reports/separate-script.md). [Digits repeat](reports/frozen-variant.md). [Lab decision coverage](reports/coverage.md). [Lab repeat](reports/finished-repeat.md). [Completed builds](reports/finished-command.md). [Matched comparison](reports/sol.md). [First run](reports/short-guide.md). [Input provenance](reports/input-sources.md). [Build selection transfer](reports/build-selection.md). [Inspected table transfer](reports/table-review.md). [Author and recipient results](reports/control-authors.md). [Checking controls](reports/controls.md). [Local input checks](reports/local-requirements.md). [Command and limit review](reports/review.md#command-and-limit-review). [Shared CSV views](reports/evidence-view.md). [Counterexamples](reports/counterexamples.md). [Study handoff](reports/study-handoff.md). [File comparisons](reports/evidence.md). [Trial variants and storage](reports/variants.md). [Comparison and handoff](reports/pairs.md). [Source review](reports/sources.md). [Ordinary command adoption](reports/adopt.md). [Reader observations](reports/readers.md). [Reader exercise](reader-study.md) · [Reproduction without logs](reports/walkthrough.md#verify-a-diagnostic-without-its-logs). [Linked comparisons](reports/walkthrough.md#check-evidence-from-the-case-history). [Study registration](reports/walkthrough.md#register-a-scientific-check-from-python). [Scientific review](reports/walkthrough.md#review-the-independent-audit). [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
+Next focus **Use an experiment module in a reviewed variant**. [Fresh Digits handoffs](reports/digits-receipt-repeat.md). [Reading a receipt](reports/named-receipt.md). [Trial citations](reports/trial-citations.md). [Git delivery review](reports/export-evidence.md). [Paired history](reports/paired-history.md). [Shared inputs](reports/shared-inputs.md). [Producer identity](reports/producer.md). [Saved study history](reports/history.md#choosing-a-build-from-overview). [Historical comparisons](reports/history.md). [Shared validation reader](reports/parallel.md#reading-the-validation-fit). [Parallel work](reports/parallel.md). [Lightweight Lab handoff](reports/lab-extension.md). [Separate scripts](reports/separate-script.md). [Digits repeat](reports/frozen-variant.md). [Lab decision coverage](reports/coverage.md). [Lab repeat](reports/finished-repeat.md). [Completed builds](reports/finished-command.md). [Matched comparison](reports/sol.md). [First run](reports/short-guide.md). [Input provenance](reports/input-sources.md). [Build selection transfer](reports/build-selection.md). [Inspected table transfer](reports/table-review.md). [Author and recipient results](reports/control-authors.md). [Checking controls](reports/controls.md). [Local input checks](reports/local-requirements.md). [Command and limit review](reports/review.md#command-and-limit-review). [Shared CSV views](reports/evidence-view.md). [Counterexamples](reports/counterexamples.md). [Study handoff](reports/study-handoff.md). [File comparisons](reports/evidence.md). [Trial variants and storage](reports/variants.md). [Comparison and handoff](reports/pairs.md). [Source review](reports/sources.md). [Ordinary command adoption](reports/adopt.md). [Reader observations](reports/readers.md). [Reader exercise](reader-study.md) · [Reproduction without logs](reports/walkthrough.md#verify-a-diagnostic-without-its-logs). [Linked comparisons](reports/walkthrough.md#check-evidence-from-the-case-history). [Study registration](reports/walkthrough.md#register-a-scientific-check-from-python). [Scientific review](reports/walkthrough.md#review-the-independent-audit). [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
 
 Measure whether Tuldok earns adoption for both starting and extending a
 study. Keep the original commands, freedom of implementation and explicit
@@ -2314,3 +2314,120 @@ missing and repeated plans, arguments and permissions. Check the
 desktop against CLI and Python on the same Lab history. Recheck
 current and empty Digits, assessment, export, recovery, dependencies
 and the original comparison counts before integrating the evidence.
+
+## Check which comparisons travel in Git
+
+In the [Digits repeat](reports/frozen-variant.md#failures-and-recovery)
+one recipient had to make a local receipt. Another found different
+validation IDs in the prose and in the exported receipt. At e3c7495a
+preview fresh local Git clones of 7db4057, 26f85a2 and ecb33b2. Keep
+the original author worktrees unchanged. Record which receipts and
+producer IDs the review identifies, the history warning for a snapshot
+and the project folder read count. Repeat using the candidate. Exercise
+Lab 682810435, Digits 166ca6b and text b959669. Test actual local
+bundles and clones. No training, private products or network.
+
+Require the same review in local Python, CLI and desktop. Identify
+committed JSON and Markdown replay receipts, including named studies
+and follow-up links. Separate validation from final. Show producer IDs
+and whether the cited source travels. Distinguish missing evidence,
+invalid or incomplete inspection and unsupported prose. Preserve the
+standalone path, clean tree and stale export checks, local-only
+permissions and receipt format. Do not read unrelated output stores,
+trust a working file over its committed version or traverse links.
+Read the folder once. Bound discovery and disclose limits. Reuse the
+receipt reader and committed Git inventory. Scope changes to local
+review, Git reading, case links, clients, tests, guides and evidence.
+
+Give two fresh Sol Low agents the [same review task](export-reader.md)
+on clean copies and one frozen candidate. Observe whether both identify
+the omitted comparison, distinguish the prose IDs, find the final
+scope and understand snapshot limitations in 240 seconds without help.
+Record failed commands, manual joins and remaining doubts. No timing
+claim. Check desktop rendering, existing project compatibility, linked
+receipts, dependency refusals, export, recovery and retained statistics.
+
+## Preserve the link from a trial to its committed rebuild
+
+Use 3e47d4fe as the baseline. On three [Digits deliveries](reports/export-evidence.md)
+the authors kept six trial comparisons locally. One omitted the receipt
+from Git. Two cited different IDs in prose and the receipt. Use the
+original private test profiles and separate delivery copies. Compare all
+six run pairs, revisions and cases digests with the recorded checks.
+Keep authors' files, frozen studies and earlier results intact.
+
+Require explicit consent to include working-file IDs. Preserve ordinary
+v1 output by default. Save the same validation links from matched trial
+checks, combined validation and final receipts and Markdown. Use one
+inspection and one read per product. Reject stale or damaged trials,
+unmatched bytes, repeated or out-of-scope targets and corrupt bindings.
+No secrets, paths, logs or variable names in the links. Keep committed
+controls and final separate. Preview the citations from Git alone and
+distinguish author observations from recipient checks. Exercise CLI,
+Python, service, desktop export, historical replay and old receipts.
+Verify actual bundles and clean validation replay. No new held-out
+evaluation. Record failures, overhead and remaining reconstruction.
+
+Give two fresh Sol Low recipients the three new deliveries without
+author profiles. Ask them to find each trial, its committed run, scope
+and remaining limitations using public tools within 240 seconds.
+Observe wrong turns, help and manual joins. No speed or preference
+claim. Keep changes in the replay, contract, presentation, tests and
+guide files. Preserve local approval, export and integrity rules.
+
+## Read a named receipt without a database
+
+At 6fd4f08c both [readers](reports/trial-citations.md) tried resume
+on all three deliveries with and without final. All twelve stopped at
+database setup. Repeat those invocations on the same clean copies
+without a database. Give human readers the unchecked citations at the
+point of refusal. Preserve exit status and script contracts. Offer an
+explicit successful read of the named receipt through CLI and local
+Python even with a configured profile. Distinguish validation and
+final scope, trial, Git and file digests. Keep claimed matches separate
+from verification. No build, plan, database, checkout scan, product
+access or code execution for this read.
+
+Require one bounded read each of manifest and receipt. Use the same
+parser and coverage rules as export. Check JSON, Markdown, malformed,
+foreign, incomplete, oversized and linked files. Never substitute a
+summary for a requested action. Preserve normal connected replay,
+case and export behavior. Scope changes to local review, CLI, public
+interface, shared receipt presentation, tests and docs. No timing claim.
+
+Repeat the [reader exercise](trial-citation-reader.md) with two new
+Sol Low participants on the same three bundle tips. Keep the time
+limit and brief. Check all 15 IDs, distinguish recorded claims from
+verification and count missing-database errors and manual parsing.
+Accept any documented route. Record unused features as untested by
+the reader. Keep scripted observations separate.
+
+## Repeat the Digits workflow from an empty directory
+
+Repeat the [matched Digits comparison](matched.md) on bd90941b. Use
+three independent GPT-6.2 Sol Low authors and three fresh recipients.
+Start from the protocol alone at 3c37ebb. Use the original author and
+recipient briefs, the same installed CPU, data, one numerical thread,
+60 second evaluation limit, fresh private profiles and 900 and 600
+second budgets. Start authors together and recipients as each Git
+delivery becomes available. Restrict product reading to public guides,
+examples and help. Do not suggest specific commands or features.
+Use unchanged held-out cases solely for replication.
+
+Keep [scoring](brief.md) unchanged, including the assigned route for
+both validation stages and the frozen comparison. Reject mixed routes.
+Require an explanation before replay, exact label checks and a tested
+validation extension. Verify both controls, tie rules, paired changes,
+freeze order and product provenance. Retain failures and timing gaps.
+Keep original standalone and starting Tuldok controls fixed, separate
+from this repeat. Report setup, commands, storage, active effort and
+completion. Compare with the original standalone median multiplied by
+1.2 for baseline and 0.75 for effort. Time is secondary to the quality
+of the handoff.
+
+Separately audit what traveled, trial to Git links when IDs differ,
+validation and final scope, held-out parsing versus scoring, extensions
+preserving the original inputs, checks that schedule zero jobs and what
+recipients had to reconstruct. Optional features and the diagnostic
+checks add no scoring criteria. Keep research in private repositories
+and record the results under this plan.

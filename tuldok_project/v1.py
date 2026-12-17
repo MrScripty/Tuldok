@@ -18,9 +18,7 @@ def initialize(directory, name, *, code_root='..'):
         raise Error(str(exc), 'invalid') from exc
 
 
-def read_decision(directory, *, note=None):
-    """Read the saved case or study directly from a checkout. Use Project.saved_case(check=...) to verify."""
-    from . import case_notes
+def _checkout(directory):
     root = os.path.realpath(directory)
     try:
         manifest = store._read_project_file(root)
@@ -28,7 +26,26 @@ def read_decision(directory, *, note=None):
         manifest = None
     if manifest is None:
         raise Error('Choose a project with a valid tuldok.json manifest.', 'invalid')
-    return case_notes.discover(root, manifest['id'], note=note)
+    return root, manifest['id']
+
+
+def read_decision(directory, *, note=None):
+    """Read the saved case or study directly from a checkout. Use Project.saved_case(check=...) to verify."""
+    from . import case_notes
+    return case_notes.discover(*_checkout(directory), note=note)
+
+
+def read_receipt(directory, path):
+    """Read the named working file only. Use Project.resume for a verified local comparison."""
+    from . import operations, receipt_review
+    _, project_id = _checkout(directory)
+    try:
+        raw = folder.read(None, path, operations.RECEIPT_LIMIT)
+    except (folder.Unsafe, OSError, ValueError) as exc:
+        raise Error(f'Cannot read the receipt. {exc}', 'invalid') from None
+    saved, links, prerequisites, digest = receipt_review.read(project_id, raw)
+    return dict(receipt_review.describe(saved, digest, files=True), state='unchecked', project=project_id,
+                prerequisites=prerequisites, linked_followups=sorted(links))
 
 
 class Experiment(TypedDict):
@@ -226,6 +243,8 @@ def capabilities():
     from . import launcher, operations
     return {'version': VERSION, 'request_states': list(operations.REQUEST_STATES),
             'experiment_keys': list(Experiment.__annotations__),
+            'read_receipt': True,
+            'export_preview': {'comparisons': True, 'snapshot': True},
             'local_trial': {'stdlib': True, 'save_variant': True, 'variant_script': True,
                             'variant_keys': list(Variant.__annotations__),
                             'variant_review_keys': list(VariantReview.__annotations__),
@@ -271,20 +290,21 @@ class Project:
     def plan(self, *targets, recover=False):
         return self.call('plan', targets=list(targets), recover=recover)
 
-    def evidence(self, validation, *, final=()):
-        return self.call('evidence', validation=list(validation), final=list(final))
+    def evidence(self, validation, *, final=(), trials=()):
+        return self.call('evidence', validation=list(validation), final=list(final),
+                         **({'trials': list(trials)} if trials else {}))
 
-    def handoff(self, validation=None, *, final=(), variables=(), study=None, note=None, review=None):
+    def handoff(self, validation=None, *, final=(), variables=(), study=None, note=None, review=None, trials=()):
         """Draft a handoff from explicit targets or the review of a committed CSV comparison."""
-        options = dict(study=study, note=note, review=review)
+        options = dict(study=study, note=note, review=review, trials=list(trials) if trials else None)
         if validation is not None:
             options['validation'] = list(validation)
         return self.call('handoff', final=list(final), variables=list(variables),
                          **{k: v for k, v in options.items() if v is not None})['markdown']
 
-    def check_trials(self, run=None, *, control=None, review=None):
+    def check_trials(self, run=None, *, control=None, review=None, cite_trials=False):
         """Use original IDs or unique steps/NAME references, or reconnect with a previous local review."""
-        choices = dict(run=run, control=control, review=review)
+        choices = dict(run=run, control=control, review=review, cite_trials=cite_trials or None)
         return self.call('check_trials', **{key: value for key, value in choices.items() if value is not None})
 
     def resume(self, receipt, *, include_final=False, followup=None, table=None, from_plans=None):
@@ -367,9 +387,7 @@ class Project:
 def preview(directory, *, current_only=False):
     """Review the repository and reconstruction warnings before a local export."""
     from . import desktop_git
-    revision, warnings = desktop_git.sharing_review(directory, current_only=current_only)
-    return {'revision': revision, 'current_only': current_only, 'warnings': warnings,
-            'inventory': desktop_git.preview(directory, revision, warnings, current_only=current_only)}
+    return desktop_git.review_export(directory, current_only=current_only)
 
 
 def export(directory, destination, *, reviewed):
