@@ -107,13 +107,26 @@ def experiment_notes(directory, project_id):
         if root is None:
             raise ProjectError('Check the committed project identity and code root in this repository.', 'invalid')
         targets, studies = _experiment_documents(revision, root)
-        contents, omitted = revision.optional(sorted(targets), count=32, per_file=65536,
-                                               budget=operations.RECEIPT_LIMIT)
+        # Give named reports their existing budget first. The Overview note can also
+        # be a case decision or an unrelated study, so only offer a matching study.
+        paths = sorted(targets)
+        decision = posixpath.join(revision.prefix, folder.NOTES, case_notes.SAVED_PATH)
+        if paths:
+            paths.append(decision)
+            targets[decision] = {ref for refs in targets.values() for ref in refs}
+            studies.add(decision)
+        contents, omitted = revision.optional(paths, count=32, per_file=65536, budget=operations.RECEIPT_LIMIT)
     except (snapshot.SnapshotError, documents.DocumentError, RecursionError) as exc:
         raise ProjectError('Cannot read the experiment notes. Check the committed project and Git history.',
                            'invalid') from exc
-    notes = [_experiment_document(project_id, path, raw, targets[path], path in studies)
-             for path, raw in contents.items()]
+    notes = []
+    for path, raw in sorted(contents.items()):
+        item = _experiment_document(project_id, path, raw, targets[path], path in studies)
+        if path == decision:
+            if 'study' not in item:
+                continue
+            item['overview'] = True
+        notes.append(item)
     return dict(commit=revision.commit, state='unchecked', notes=notes, omitted=omitted)
 
 

@@ -30,7 +30,7 @@ remain importable. See [environment compatibility](project-folder.md#environment
 | status.recovery | For failed, expired or cancelled requests, an object with message (string) and run (local run ID or null). Otherwise null. Absent on older servers. Also returned by wait. |
 | status.runs[] | Ordered local run records with id, reference, state, seconds, bytes and problem. Use run for details and progress for each log's next offset |
 | Project.evidence(validation, final=(), trials=(), count_above=()) | Portable receipt dict for committed products. See [case counts](#record-a-case-count). |
-| Project.handoff(validation=None, final=(), variables=(), study=None, note=None, review=None, trials=(), count_above=()) | Markdown string with one [portable comparison](project-folder.md#portable-comparison). Supply validation references or a [table review](#reuse-an-inspected-table). No file is written. |
+| Project.handoff(validation=None, final=(), variables=(), study=None, note=None, review=None, trials=(), count_above=()) | Markdown string with one [portable comparison](project-folder.md#portable-comparison). Supply validation references, a [table review](#reuse-an-inspected-table) or a [benchmark review](#reuse-a-checked-benchmark-study). No file is written. |
 | Project.check_trials(run=None, control=None, review=None, cite_trials=False) | Inspect a working-file validation step and optional separate control. Returns the same comparison fields as resume plus trials, notes, private review and portable receipt. [Details](#check-a-local-trial). |
 | Project.resume(receipt, include_final=False, followup=None, table=None, from_plans=None, observations=False, report=False) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final, coverage, files and assessments. Each file has target, subject, name, run, commit, [original](project-folder.md#portable-comparison), comparison, path, sha256, expected, state (matched or different) csv (named step CSV) and figure (named step SVG). Older versions may omit original, commit, state, csv and figure. Keep local paths private. For [matched rows](#use-matched-benchmark-rows), request `observations=True`. |
 | resume.report | Set true to [check a report](#check-a-report) in one inspection. Accepts only receipt and optional include_final alongside it. |
@@ -233,7 +233,7 @@ order and an integer `omitted`. Each note has a repository-relative
 
 The working manifest identifies the project. One committed revision
 must contain its matching manifest and a step or benchmark file
-named `exp_*.json` with a valid definition name. Two independent
+named `exp_*.json` with a valid definition name. The following
 documents can appear for that name.
 
 - `exp_*/README.md` under the committed code root holds ordinary prose.
@@ -244,6 +244,10 @@ documents can appear for that name.
   must cover the matching step or benchmark. An invalid entry has
   only a problem alongside its path and candidate targets. The README
   remains independent. Older clients may list only the README.
+- The committed Overview study at `notes/validation-case.md` can
+  also appear with `overview=true` when it cites a named experiment.
+  The same revision, checks and limits apply. Named reports get
+  space first. Other kinds of Overview decisions stay on Overview.
 
 Use `project.resume(entry["text"], report=True)` on a study to inspect
 the exact Git copy and any saved rows. The printed `saved-case --check`
@@ -558,6 +562,34 @@ For `invalid` check columns, duplicate keys and file format. For
 `unsupported` produce a smaller declared view. A missing run or
 ineligible output gives `not-found`. Use the separate benchmark workflow
 for assessed values and domain-specific metrics.
+
+## Reuse a checked benchmark study
+
+When checking a validation study of benchmarks, `resume` can return
+`study_review`. The current selection must match every named output
+and recorded count. Historical selections, pending builds, final panels
+and plain receipts do not qualify. A scientific miss can reproduce.
+
+```python
+checked = project.resume(markdown, report=True)
+if "study_review" in checked:
+    proposal = project.handoff(review=checked["study_review"], study={
+        "question": question, "outcome": decision, "evidence": evidence,
+        "limitation": limitation, "next_experiment": prediction_and_plan,
+    }, note="proposal.md")
+```
+
+The private `tuldok_benchmark_review_v1` object carries the project,
+ordered validation references, author variable names, count rules
+and a checksum binding the local producers, inputs, files and counts.
+Pass it intact. Definition pins still come from the plan. Omit targets,
+variables, counts, trials and CSV view. For the CLI, save only the
+`study_review` object from `tu resume FOLDER FILE --json` outside Git
+and pass it to `tu handoff FOLDER --review FILE` with the five study
+fields and optional `--note`. The agent operations use the same arguments
+as Python. Recheck the study on `stale` or review the plan on
+`not-ready`. No work is requested. Keep the original report and commit
+the new Markdown after review.
 
 ## Reuse an inspected table
 

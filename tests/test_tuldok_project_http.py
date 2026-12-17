@@ -377,6 +377,15 @@ class Clients(Served):
         self.assertEqual(saved['result']['counts'], [dict(rule, count=1, cases=6)])
         note = client.call('project.handoff', request)['result']['markdown']
         self.assertIn('| 0.524071 | 1/6 |', note)
+        study = dict(question='Change?', outcome='One miss', evidence='Control', limitation='Small',
+                     next_experiment='Repeat')
+        source = client.call('project.handoff', dict(request, study=study))['result']['markdown']
+        review = client.call('project.resume', dict(receipt=source, report=True))['result']['study_review']
+        redirected = dict(study, next_experiment='Check the reference first')
+        revised = client.call('project.handoff', dict(study=redirected, review=review))
+        self.assertEqual(revised['result'], client.call('project.handoff', dict(request, study=redirected))['result'])
+        self.assertEqual(client.call('project.handoff', dict(study=study, review=dict(review, checksum='1' * 64)))
+                         ['status'], 409)
         self.assertEqual(client.call('project.resume', dict(receipt=note.replace('1/6', '2/6')))['status'], 400)
         checked = client.call('project.resume', dict(receipt=note))['result']
         self.assertEqual(checked['receipt_check']['matched_observation_rows'], 24)

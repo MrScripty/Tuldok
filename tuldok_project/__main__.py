@@ -295,7 +295,7 @@ def _parser():
         targets = capture
         if capture is handoff:
             targets = handoff.add_mutually_exclusive_group(required=True)
-            targets.add_argument('--review', metavar='FILE', help='use the targets and view from table --save-review')
+            targets.add_argument('--review', metavar='FILE', help='use table --save-review or the study_review object from resume --json')
         targets.add_argument('--validation', action='append', required=capture is evidence, metavar='TARGET',
                              help='repeat for each validation step or benchmark')
         capture.add_argument('--count-above', nargs=4, action='append', default=[],
@@ -1474,9 +1474,9 @@ def _handoff(project, arguments):
         import jsonschema
         from . import operations
 
-        review = _read_object(arguments.review, 'table review')
-        if not jsonschema.Draft202012Validator(operations.TABLE_REVIEW).is_valid(review):
-            raise UsageError('Use the private JSON from table --save-review.')
+        review = _read_object(arguments.review, 'handoff review')
+        if not jsonschema.Draft202012Validator(operations.HANDOFF_REVIEW).is_valid(review):
+            raise UsageError('Use the private JSON from table --save-review or study_review from resume --json.')
     result = replay.handoff(project, arguments.validation, arguments.final, arguments.variable,
                             study=fields or None, note=arguments.note, review=review, trials=arguments.trial,
                             count_above=_count_above(arguments))

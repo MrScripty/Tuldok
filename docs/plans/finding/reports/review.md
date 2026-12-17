@@ -656,11 +656,23 @@ At fedf3fb7 the author’s note can open the cited report directly.
 Review the separate Lab snapshot at dc5ae19 after db5ff74eb.
 The snapshot omits older revision objects.
 
-**Next experiment.** Have an unfamiliar reader trace one reported
-pair of continuum errors to the corresponding local observations,
-distinguish the two reference solutions and choose a next experiment.
-Observe whether the workspace preserves the exact run and case when
-moving between the report and the benchmark.
+At dbb07b48 after 0e304a64, [two unfamiliar readers](continuum-reader.md)
+could distinguish solver agreement from continuum accuracy. The second
+could check both unrounded case values and the local producer directly.
+All 5,808 stored statistical comparisons retained their original results.
+
+The [change of direction](redirect.md) reached a fresh agent through
+Git. Review Tuldok 240232f3 and 837d3546 after 071015a0, then Lab
+a76b4a0 on the separate snapshot after dc5ae19. Tuldok 711bf3ca
+includes the committed decision in the chooser with its original
+report. The recipient recovered the new priority, measurements,
+producers and stopping rule. The proposed experiment awaits review.
+
+**Next experiment.** Test whether an agent can turn that decision
+into a proposal the owner can check before execution. Compare the
+proposed changes against the original definition, especially the
+frozen fits, duration, modes, controls, budget and stopping rule.
+Check that declining the proposal leaves all evidence intact.
 
 ## Review order
 

@@ -1066,10 +1066,20 @@ div.trn-thumb { display: grid; place-items: center; text-align: center; padding:
 
 .case-inspection { padding: 16px; margin: 12px 0; border: 1px solid var(--line); border-radius: var(--radius); }
 .case-inspection h3, .case-inspection h4 { margin: 0; }
+/* The subject drawer and its case list belong to the same selection. Keep both reachable. */
+@media (max-width: 840px) {
+  .stage:has(> main.with-drawer .case-inspection) { grid-template-rows: minmax(0, 1fr) auto; }
+  main.with-drawer:has(.case-inspection) { padding-right: 20px; transition: none; }
+  main:has(.case-inspection) + .drawer.open {
+    position: relative; width: 100%; max-height: 32vh; min-width: 0;
+    border-left: 0; border-top: 1px solid var(--line);
+  }
+}
 .case-inspection select { max-width: 100%; }
 .trace-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 16px; }
 .trace-list, .trace-scroll { overflow: auto; max-height: 22rem; }
-.trace-list .btn[aria-pressed] { display: flex; justify-content: space-between; width: 100%; margin: 3px 0; white-space: normal; overflow-wrap: anywhere; }
+.measurement-source { overflow-wrap: anywhere; }
+.trace-list .btn[aria-pressed] { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; width: 100%; margin: 3px 0; white-space: normal; overflow-wrap: anywhere; }
 .trace-list .btn[aria-pressed=true] { background: var(--accent-wash); border-color: var(--accent); }
 .trace-detail { overflow-wrap: anywhere; min-width: 0; }
 .trace-scroll table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }

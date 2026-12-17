@@ -63,6 +63,8 @@ module.exports = async (scenario, {open, press, key, byKey, settled, until, eval
       const pressed = await evaluate(`Array.from(document.querySelectorAll('.trace-list [aria-pressed=true]'),
         button => button.dataset.key)`);
       assert.deepEqual(pressed, ['cases:row:' + index]);
+      assert.match(await text('.measurement-source'), /^Local run [a-f0-9]{32}$/);
+      assert.equal(await text(byKey('cases:row:' + index) + ' span:first-child'), 'case-2 · region=' + region);
       assert.equal(await text('.trace-detail h4'), 'case-2 · region=' + region + ' · ' + value);
       assert.match(await text('.case-inspection'), /ambiguous.*group.*predictions.json/i);
       assert.equal(await text('.trace-scroll'), undefined);
@@ -79,6 +81,7 @@ module.exports = async (scenario, {open, press, key, byKey, settled, until, eval
   await shot('G60');
   await click(byKey('cases:next'));
   assert.match(await text('.trace-list'), /51–52 of 52/);
+  assert.match(await text('.trace-list'), /missing.*grid=G60\s*Unavailable/);
   assert.match(await text('.trace-detail h4'), /grid=G60/);
   await click(byKey('cases:previous'));
   await click(point('G15'));

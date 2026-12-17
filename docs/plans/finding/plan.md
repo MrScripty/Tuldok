@@ -1,7 +1,8 @@
 # Ordinary code to a defensible finding
 
 Active · acceptance partial · [handoff repeat recorded](reports/handoff.md) · [trial comparison](reports/trial-comparison.md).
-Next focus **Trace one reported error pair to local benchmark evidence**.
+Next focus **Carry a researcher's change of direction into the next Lab experiment**.
+[Trace a reported error pair to the checked local run](reports/continuum-reader.md).
 [Open a cited report and verify a new Lab benchmark](reports/lab-recipient.md).
 [Explain incomplete input history](reports/csv-rows.md#which-input-history-is-missing).
 [Challenge one prediction in a repeated validation study](reports/csv-rows.md).
@@ -4448,3 +4449,50 @@ a check on open. Exercise keyboard return, a retired reference,
 unavailable notes and a single explicit validation check on the
 author and recipient. Scope the change to project workspace report
 navigation, its tests, guidance and decision record.
+
+## Trace one reported error pair to local benchmark evidence
+
+Give a fresh Sol Low reader the [brief](continuum-reader-brief.md)
+and guarded signed-in desktop on the seven-run dc5ae19 replay.
+Start with Tuldok 9e030ab8. Give no route hints. Count every browser
+input including failed actions. Keep guide use separate. Preserve the
+seven runs. Score finding and checking the report, reading both local
+observations for the requested subject and metric, direction and units,
+return, correct attribution of both runs, scientific interpretation
+and a justified next step separately. Require the local measurements
+to agree with the independent audit within the displayed precision.
+A quotation from the README alone cannot pass the observation check.
+
+If blocked or a consequential ambiguity appears, trace the failed
+step before changing the workspace or its project read interface.
+Keep verification, permissions and domain mathematics in their
+existing owners. Exercise the corrected behavior, stale or missing
+data and unaffected studies. Repeat the same exercise on the same
+data with a fresh Sol Low reader. Record all attempts and help.
+No new science, performance claim or human preference inference.
+
+## Carry a researcher's change of direction into the next Lab experiment
+
+Use the seven-run dc5ae19 profile. Give a fresh Sol Low evaluator
+the [researcher brief](redirect-brief.md), guarded workspace and
+public guide at 071015a0. Check whether the downloaded decision
+preserves the author's study, identifies both checked cases and
+the local runs, records the new priority, rationale, limitation and
+stopping rule and remains checkable with no work scheduled. Browser
+inputs include failed actions and page reads. Count guide reads
+separately. Stop after 45 inputs or five minutes.
+
+Trace any gap through the shared study and handoff interfaces.
+Keep selection and verification in the project engine. Test changed
+producers, damaged or pending work, original CSV behavior, no hidden
+requests, preview invalidation, export and independent discovery.
+Repeat with a fresh evaluator after changes. Keep failures and any
+assistance. Commit only a reviewed new file in a local Lab branch.
+Give the [recipient brief](redirect-recipient.md) and a clean export
+to another Sol Low agent without the first brief. Require independent
+identification of the phase test ahead of grid refinement, the
+relevant checked measurements, producers and controls, and no
+execution before review. Keep the original reports and science
+unchanged. No human preference or matched productivity inference.
+
+[Observed decision, export and blind receipt](reports/redirect.md)

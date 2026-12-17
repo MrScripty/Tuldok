@@ -176,6 +176,11 @@ For [a study on Overview](agent-workflows.md#pass-the-comparison-to-another-rese
 carry a committed CSV view and controls from `table --save-review` to
 `handoff --review`. [More replay options](agent-workflows.md#hand-off-a-deterministic-comparison).
 
+For a new decision on a matched validation benchmark, pass the
+[`study_review` from resume](contracts/script-v1.md#reuse-a-checked-benchmark-study)
+to `handoff` with the five study fields. Keep the original report.
+Review the new Markdown before committing it under `notes/`.
+
 ## Review and run locally as owner
 
 For existing steps use `tu build project steps/baseline`. To

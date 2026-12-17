@@ -132,6 +132,12 @@ and dependencies before you proceed.
    A missing baseline prediction leaves the paired scores visible.
    Open Code, settings and inputs. Follow a run and use Back to
    case to return to its source list. Baseline source works the same way.
+   **Inspect cases** lists the local run and each individual measurement
+   at the precision returned by the inspector. Summary statistics are
+   rounded. If you came from a matched study in Train, compare the local
+   run with the one checked there. A different run needs a new study
+   check. Use **Train** to return to the report and **Sources and runs**
+   for the author's cited IDs.
    Measurements remain available without a saved trace. If you need
    predictions, record them in a new experiment and review its build.
    An unchanged repeat plan should show zero steps to build.
@@ -217,6 +223,28 @@ validation study** for a project study. If the author saved a CSV
 view, the button also says **and show rows**. For a local file,
 choose **Check validation**. A match checks the files. The interpretation
 still needs scientific review.
+
+## Record a decision from a benchmark
+
+After checking a validation study, look below **Proposed next
+experiment** for **Record a decision**. Owners can use it when all
+targets are benchmarks, the current files and counts match and the
+study covers validation alone. A failed scientific objective can
+still be part of the evidence.
+
+Describe what to do next and why. Cite the case IDs, measurements
+and controls you inspected. Include your prediction, a limitation,
+when to stop and who should review the proposal before execution.
+**Preview validation study** checks those local runs again. If they
+changed, check the report again and review the new evidence first.
+
+Read the Markdown for sensitive details. **Download study** gives you a
+file to review and commit under `notes/`. Keep the suggested
+`validation-case.md` to show the decision on Overview when that
+filename is free. Once committed, it also appears in **Open report**
+when it covers a named experiment. Otherwise use a new lowercase
+Markdown filename and **Choose file**. Preserve the original report. Nothing runs
+or gets approved when you record a decision.
 
 ## Check a validation study
 
