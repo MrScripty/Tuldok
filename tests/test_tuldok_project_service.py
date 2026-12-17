@@ -340,10 +340,35 @@ class Reads(ServiceCase):
 
 class Changes(ServiceCase):
 
+    def test_request_for_eligible_targets_records_the_exact_reviewed_set(self):
+        args = {'targets': [], 'eligible': True}
+        made = self.call('plan', args)
+        self.assertIn('benchmarks/score', made['targets'])
+        self.assertFalse(made['every'])
+        self.assertEqual(self.refused('request_build', dict(args, every=True)).code, 'invalid')
+        self.assertEqual(self.refused('plan', dict(args, targets=['benchmarks/score'])).code, 'invalid')
+        queued = self.call('request_build', args)
+        self.assertFalse(queued['every'])
+        self.assertEqual(queued['targets'], made['targets'])
+        self.assertEqual(queued['covers']['targets'], made['targets'])
+        text = self.edited('recipes/fit-b', lambda doc: doc.update(title='Later research'))
+        self.call('set_definition', {'reference': 'recipes/fit-c', 'text': text, 'create_only': True})
+        self.assertIn('recipes/fit-c', self.call('plan', args)['targets'])
+        self.assertNotIn('recipes/fit-c', self.call('build_request', {'request': queued['id']})['targets'])
+
     def edited(self, reference, change):
         document = self.call('definition', {'reference': reference})['document']
         change(document)
         return json.dumps(document, indent=2) + '\n'
+
+    def test_create_only_does_not_overwrite_a_saved_or_new_definition(self):
+        text = self.edited('recipes/fit-b', lambda document: document.update(title='Another fit'))
+        args = {'reference': 'recipes/fit-c', 'text': text, 'create_only': True}
+        self.assertTrue(self.call('set_definition', args)['unsaved'])
+        for name in ('fit-b', 'fit-c'):
+            attempted = dict(args, reference='recipes/' + name, text=text.replace('Another fit', 'Overwrite'))
+            self.assertEqual(self.refused('set_definition', attempted).code, 'exists')
+            self.assertNotEqual(self.call('definition', {'reference': attempted['reference']})['title'], 'Overwrite')
 
     def test_set_remove_and_save(self):
         text = self.edited('recipes/fit-b', lambda document: document.update(title='Fit b, edited'))

@@ -1,0 +1,77 @@
+{
+  "run": {
+    "command": [
+      "python",
+      "classify.py",
+      "evaluate",
+      "--data",
+      "{inputs.data}",
+      "--out",
+      "{output}",
+      "--model",
+      "{subject}",
+      "--subject",
+      "{subject.name}",
+      "--benchmark",
+      "routing"
+    ],
+    "environment": "environments/cpu",
+    "sources": [
+      "classify.py"
+    ],
+    "outputs": {
+      "results": {
+        "path": "values.json",
+        "role": "results"
+      }
+    },
+    "inputs": {
+      "data": "datasets/evaluation"
+    }
+  },
+  "cases": {
+    "count": 9,
+    "dataset": "datasets/evaluation"
+  },
+  "subjects": [
+    {
+      "name": "laplace",
+      "title": "Laplace smoothing",
+      "recipe": "recipes/laplace",
+      "argument": "{recipe}/model.json"
+    },
+    {
+      "name": "light-smoothing",
+      "title": "Light smoothing",
+      "recipe": "recipes/light-smoothing",
+      "argument": "{recipe}/model.json"
+    }
+  ],
+  "metrics": [
+    {
+      "id": "log_loss",
+      "title": "log_loss",
+      "better": "lower"
+    }
+  ],
+  "assessment": {
+    "tolerances": {
+      "log_loss": {
+        "absolute": 1e-12,
+        "relative": 1e-9
+      }
+    },
+    "objectives": [
+      {
+        "title": "Meet the log_loss target on every case",
+        "metric": "log_loss",
+        "subject": "laplace",
+        "at_most": 1
+      }
+    ]
+  },
+  "format": "tuldok_definition_v1",
+  "kind": "benchmark",
+  "title": "Held-out message routing",
+  "description": "Can the model keep log loss at or below 1 on all nine messages? Laplace smoothing met this target on eight. Both models routed delivery message 6 to account access. Reducing smoothing from 1 to 0.1 lowered the median loss from 0.288 to 0.012 but raised the mean from 0.500 to 0.897. The failed delivery case became more costly. These nine authored messages support an exploratory comparison only."
+}

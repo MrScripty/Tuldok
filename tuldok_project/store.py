@@ -798,7 +798,7 @@ class Project:
         with self._connection.transaction():
             return self._text_problems(reference, text, state)[1]
 
-    def set_definition(self, reference, text):
+    def set_definition(self, reference, text, *, create_only=False):
         """Validate text as the definition at reference and store it as an unsaved edit (4.4).
 
         It is checked by _text_problems. Raises ProjectError with code
@@ -807,6 +807,10 @@ class Project:
         directory, name = _split(reference)
         state = self._state()
         with self._connection.transaction():
+            if create_only and self._execute('SELECT 1 FROM {schema}.definitions WHERE directory = %s AND name = %s',
+                                             (directory, name)).fetchone():
+                raise ProjectError(f'{reference} already exists. Choose another name.', 'exists',
+                                   references=[reference])
             document, problems = self._text_problems(reference, text, state)
             errors = _errors(problems)
             if document is None:

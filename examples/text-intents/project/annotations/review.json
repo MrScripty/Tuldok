@@ -1,0 +1,7 @@
+{
+  "dataset": "datasets/training",
+  "task": "review",
+  "format": "tuldok_definition_v1",
+  "kind": "annotation",
+  "title": "Review training examples"
+}

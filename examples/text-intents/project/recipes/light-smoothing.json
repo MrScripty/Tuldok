@@ -1,0 +1,38 @@
+{
+  "format": "tuldok_definition_v1",
+  "kind": "recipe",
+  "title": "Light smoothing",
+  "description": "Test whether reducing the added token count from one to a tenth lowers mean log loss.",
+  "model": "models/naive-bayes",
+  "change": "training-policy",
+  "derived_from": "recipes/laplace",
+  "run": {
+    "command": [
+      "python",
+      "classify.py",
+      "fit",
+      "--data",
+      "{inputs.data}",
+      "--out",
+      "{output}",
+      "--settings",
+      "{settings}"
+    ],
+    "environment": "environments/cpu",
+    "sources": [
+      "classify.py"
+    ],
+    "outputs": {
+      "weights": {
+        "path": "model.json",
+        "role": "weights"
+      }
+    },
+    "inputs": {
+      "data": "datasets/training"
+    },
+    "settings": {
+      "smoothing": 0.1
+    }
+  }
+}

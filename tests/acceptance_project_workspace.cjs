@@ -31,7 +31,16 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(fn, label, tries = 300, every = 100) { for (let i = 0; i < tries; i++) { const value = await fn(); if (value) return value; await pause(every); } throw Error('Timed out: ' + label); }
 function done(text) { log.push(text); console.log('DONE ' + text); }
 function launch(command, args, options) { const child = spawn(command, args, options); children.push(child); return child; }
-async function stop(child) { if (!child || child.exitCode !== null || child.signalCode !== null) return; const exited = once(child, 'exit'); child.kill('SIGTERM'); await Promise.race([exited, pause(40000)]); if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); }
+async function stop(child) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  const exited = once(child, 'exit');
+  child.kill('SIGTERM');
+  let timer;
+  try {
+    await Promise.race([exited, new Promise(resolve => { timer = setTimeout(resolve, 40000); })]);
+    if (child.exitCode === null && child.signalCode === null) { child.kill('SIGKILL'); await exited; }
+  } finally { clearTimeout(timer); }
+}
 function findBrowser() {
   const candidates = [process.env.BROWSER, '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'];
   const cache = path.join(os.homedir(), '.cache', 'ms-playwright');
@@ -122,6 +131,18 @@ const newestRequest = async () => (await api('build_requests', { limit: 1 })).re
   for (const domain of ['Page', 'Runtime', 'Network', 'Log']) await send(domain + '.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: WIDTH, height: HEIGHT, deviceScaleFactor: 1, mobile: false });
   await auth.browser(send, origin);
+
+  // The CPU-only workflow uses the same authenticated browser, input events and error checks.
+  if (process.argv[4] === '--text-study') {
+    await require('./text_study.cjs')(process.env.TULDOK_TEST_PHASE, {
+      folder, CPU, api, open, hash, enc, byKey, until, evaluate, centre, press, replace, key, settled,
+      shot, done, newestRequest, requestState, stripText
+    });
+    assert.deepEqual(errors, []);
+    assert.deepEqual(failures, []);
+    fs.writeFileSync(path.join(out, 'receipt.json'), JSON.stringify({ log }, null, 2) + '\n');
+    return;
+  }
 
   // ---- 1. The page opens on a project with nothing built; the owner connects the two interpreters ----------
   await open('map');

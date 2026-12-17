@@ -645,6 +645,14 @@ textarea { font: inherit; resize: vertical; }
 .seg button + button { border-left: 1px solid var(--line-strong); }
 .seg button[aria-pressed="true"] { background: var(--accent-wash); color: var(--ink); }
 .code-field { display: grid; gap: 4px; min-width: 0; }
+.author-start { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; justify-content: space-between; padding: 14px 16px; border-radius: var(--radius); background: var(--accent-wash); }
+.author-start h3, .author-start p { margin: 0; }
+.author-start p { margin-top: 4px; }
+.author-fields { padding: 12px 0; border-top: 1px solid var(--line); }
+.author-fields > * { min-width: 0; }
+.author-fields .hint { overflow-wrap: anywhere; }
+.author-fields textarea.code { font-family: var(--mono); }
+.author-subject > summary { cursor: pointer; font-weight: 600; padding: 10px 0; }
 textarea.code { width: 100%; min-width: 0; font: 12px/1.5 var(--mono); white-space: pre; overflow: auto; tab-size: 2; padding: 8px; }
 .form input[type="number"] { width: 100%; min-width: 0; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 5px 8px; min-height: 30px; }
 .form .two > * { min-width: 0; }

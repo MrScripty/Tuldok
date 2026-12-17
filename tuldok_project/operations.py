@@ -417,7 +417,8 @@ OPERATIONS = (
                          note={'type': 'string', 'maxLength': 4000}),
               ('task', 'record', 'state', 'unsaved')),
     Operation('set_definition', "Check a definition's text and keep it as an unsaved edit.", 'edit', True,
-              _arguments(['reference', 'text'], reference=_REFERENCE, text=_TEXT), DEFINITION),
+              _arguments(['reference', 'text'], reference=_REFERENCE, text=_TEXT, create_only={'type': 'boolean'}),
+              DEFINITION),
     Operation('remove_definition', 'Mark a definition that nothing uses as removed, until the project is saved.',
               'edit', True, _arguments(['reference'], reference=_REFERENCE), ('removed',)),
     Operation('revert_definition', 'Put back the file in the folder in place of a definition\'s unsaved edit or '

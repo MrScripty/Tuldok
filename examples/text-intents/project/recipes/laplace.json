@@ -1,0 +1,36 @@
+{
+  "model": "models/naive-bayes",
+  "run": {
+    "command": [
+      "python",
+      "classify.py",
+      "fit",
+      "--data",
+      "{inputs.data}",
+      "--out",
+      "{output}",
+      "--settings",
+      "{settings}"
+    ],
+    "environment": "environments/cpu",
+    "sources": [
+      "classify.py"
+    ],
+    "outputs": {
+      "weights": {
+        "path": "model.json",
+        "role": "weights"
+      }
+    },
+    "inputs": {
+      "data": "datasets/training"
+    },
+    "settings": {
+      "smoothing": 1
+    }
+  },
+  "format": "tuldok_definition_v1",
+  "kind": "recipe",
+  "title": "Laplace smoothing",
+  "description": "Learn a token distribution per intent using add-one smoothing."
+}

@@ -1,0 +1,6 @@
+{
+  "entry": "classify.py",
+  "format": "tuldok_definition_v1",
+  "kind": "model",
+  "title": "Multinomial Naive Bayes"
+}

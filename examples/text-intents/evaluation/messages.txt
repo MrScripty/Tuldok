@@ -1,0 +1,9 @@
+billing	My payment receipt is missing
+billing	The card charge is wrong
+billing	Can I get a refund for a late parcel
+delivery	Change the shipping address on the order
+delivery	My parcel arrived late
+delivery	Please send me a link to track the package
+access	I forgot my account password
+access	How can I reset this login
+access	My account is locked after payment

@@ -12,8 +12,10 @@ as text; whether each has its task is check.py's rule too.
 from dataclasses import dataclass, field
 import errno
 import hashlib
+import json
 import os
 import stat
+import uuid
 
 from . import documents
 from .documents import Problem
@@ -255,6 +257,29 @@ def read_notes(folder, root_fd):
         finally:
             os.close(fd)
     folder.notes = frozenset(found)
+
+
+def create(path, name, code_root='.'):
+    """Create just the project manifest, without replacing any existing entry."""
+    root = os.path.abspath(path)
+    document = {'format': documents.PROJECT_FORMAT, 'id': uuid.uuid4().hex, 'name': name,
+                'code_root': code_root}
+    problems = documents.schema_problems('project', document)
+    if problems:
+        raise ValueError(f'The project cannot be made. Its {PROJECT_FILE} would break the format. '
+                         + ', '.join(f'{pointer}: {message}' for pointer, message in problems))
+    if os.path.lexists(root) and not (os.path.isdir(root) and not os.path.islink(root) and not os.listdir(root)):
+        raise ValueError(f'{root} exists and is not an empty directory.')
+    os.makedirs(root, exist_ok=True)
+    descriptor = os.open(root, DIRECTORY_FLAGS)
+    try:
+        target = os.open(PROJECT_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                         0o644, dir_fd=descriptor)
+        with os.fdopen(target, 'w', encoding='utf-8') as handle:
+            handle.write(json.dumps(document, indent=2, ensure_ascii=False) + '\n')
+    finally:
+        os.close(descriptor)
+    return document
 
 
 def read_folder(path):

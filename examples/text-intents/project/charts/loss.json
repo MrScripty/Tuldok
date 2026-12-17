@@ -1,0 +1,9 @@
+{
+  "benchmark": "benchmarks/routing",
+  "form": "ranking",
+  "metric": "log_loss",
+  "format": "tuldok_definition_v1",
+  "kind": "chart",
+  "title": "Log loss by model",
+  "statistic": "mean"
+}

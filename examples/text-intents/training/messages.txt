@@ -1,0 +1,18 @@
+billing	Please send a copy of my invoice
+billing	Why was my card charged twice
+billing	I need a receipt for this payment
+billing	My invoice shows the wrong total
+billing	Can you refund the extra charge
+billing	Change the card used for payment
+delivery	Where can I track my parcel
+delivery	My package has not arrived
+delivery	Update the shipping address
+delivery	The order arrived three days late
+delivery	When will my parcel ship
+delivery	Please rush the shipping on this order
+access	Reset my password
+access	The login link expired
+access	I cannot sign in to my account
+access	Help me unlock my account
+access	I forgot the password for this login
+access	Please send a new sign in link

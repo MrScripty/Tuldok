@@ -842,6 +842,7 @@ def make_handler(dataset, observer=None):
                                '/project-workspace/tree.js': ('project-workspace/tree.js', 'text/javascript'),
                                '/project-workspace/screens.js': ('project-workspace/screens.js', 'text/javascript'),
                                '/project-workspace/actions.js': ('project-workspace/actions.js', 'text/javascript'),
+                               '/project-workspace/author.js': ('project-workspace/author.js', 'text/javascript'),
                                '/project-workspace/editor.js': ('project-workspace/editor.js', 'text/javascript'),
                                '/project-workspace/tabs.js': ('project-workspace/tabs.js', 'text/javascript'),
                                '/project-workspace/inside.js': ('project-workspace/inside.js', 'text/javascript'),

@@ -1,0 +1,210 @@
+"""Local-only project picker. Each window serves at most one authenticated project at a time."""
+import hashlib
+import os
+from pathlib import Path
+import threading
+import webbrowser
+
+from . import check, desktop_git, folder, local
+
+
+def create_project(directory, name):
+    """Keep the Git root separate from the strict project folder."""
+    root = Path(directory).absolute()
+    if root.is_symlink() or (root.exists() and (not root.is_dir() or any(root.iterdir()))):
+        raise ValueError('Choose an empty directory for the new repository.')
+    project = root / 'project'
+    folder.create(project, name.strip(), '..')
+    desktop_git.initialize(root)
+    return project
+
+
+def validate(project):
+    report = check.check_folder(project, code=False)
+    if not report.ok:
+        raise ValueError('\n'.join(f'{item.path} {item.pointer}  {item.message}'
+                                   for item in report.problems if item.severity == 'error')[:1500])
+    return report.project
+
+
+class Workspace:
+    """A private loopback server with the same access, project worker and handlers as app.py."""
+    def __init__(self, directory):
+        from app import ThreadingHTTPServer, make_handler
+        from .host import ProjectHost
+
+        self.directory = Path(directory).resolve()
+        self.document = validate(self.directory)
+        code = (self.directory / self.document.get('code_root', '.')).resolve()
+        home = Path(local.projects_home()).resolve()
+        if home.is_relative_to(code) or home.is_relative_to(self.directory):
+            raise ValueError('Choose a project home outside the code and project directories.')
+        identity = hashlib.sha256(os.fsencode(self.directory)).hexdigest()
+        catalog = home / 'desktop' / identity
+        catalog.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.host = ProjectHost(catalog, self.directory)
+        try:
+            self.server = ThreadingHTTPServer(('127.0.0.1', 0), make_handler(self.host))
+            self.url = f'http://127.0.0.1:{self.server.server_port}/'
+            self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+            self.thread.start()
+        except BaseException:
+            if hasattr(self, 'server'):
+                self.server.server_close()
+            self.host.close()
+            raise
+
+    def login_code(self):
+        # Only the local desktop button requests a single-use code. It never travels in a URL.
+        return self.host.access._local_owner_token()
+
+    def close(self):
+        try:
+            self.server.shutdown()
+            self.thread.join()
+            self.server.server_close()
+        finally:
+            self.host.close()
+
+
+class Picker:
+    def __init__(self, window):
+        from tkinter import StringVar, filedialog, messagebox, simpledialog, ttk
+
+        self.window, self.workspace = window, None
+        self.files, self.dialog, self.questions = filedialog, messagebox, simpledialog
+        window.title('Tuldok · Research projects')
+        window.minsize(570, 360)
+        window.protocol('WM_DELETE_WINDOW', self.quit)
+        panel = ttk.Frame(window, padding=26)
+        panel.pack(fill='both', expand=True)
+        self.title = StringVar(value='Research projects')
+        self.location = StringVar(value='Create a Git project in an empty folder or open the folder containing tuldok.json.')
+        self.code = StringVar()
+        self.status = StringVar(value='Start the local database before opening a project.')
+        ttk.Label(panel, textvariable=self.title, font=('TkDefaultFont', 18, 'bold'), wraplength=530).pack(anchor='w')
+        ttk.Label(panel, textvariable=self.location, wraplength=530).pack(anchor='w', pady=(8, 16))
+        self.buttons = {}
+
+        def actions(*items):
+            row = ttk.Frame(panel)
+            row.pack(fill='x', pady=4)
+            for name, title, action in items:
+                button = ttk.Button(row, text=title, command=lambda callback=action: self.perform(callback))
+                button.pack(side='left', padx=(0, 8))
+                self.buttons[name] = button
+
+        actions(('new', 'New project…', self.new), ('open', 'Open project…', self.open),
+                ('close', 'Close project', self.close))
+        actions(('browser', 'Open workspace', self.browser), ('login', 'Get sign-in code', self.login))
+        self.entry = ttk.Entry(panel, textvariable=self.code, state='readonly', width=53)
+        self.entry.pack(anchor='w', fill='x', pady=4)
+        ttk.Label(panel, text='Copy the single-use code into Session in your browser. It expires in ten minutes.',
+                  wraplength=530).pack(anchor='w')
+        ttk.Separator(panel).pack(fill='x', pady=16)
+        actions(('commit', 'Commit saved changes…', self.commit))
+        actions(('snapshot', 'Export snapshot…', lambda: self.export(current_only=True)),
+                ('export', 'Export Git history…', self.export))
+        ttk.Label(panel, textvariable=self.status, wraplength=530).pack(anchor='w', pady=(12, 0))
+        self.refresh()
+
+    def refresh(self):
+        for name, button in self.buttons.items():
+            enabled = bool(self.workspace) == (name not in ('new', 'open'))
+            button.configure(state='normal' if enabled else 'disabled')
+
+    def perform(self, action):
+        try:
+            action()
+        except Exception as error:
+            self.dialog.showerror('Tuldok', str(error)[:1500] or type(error).__name__, parent=self.window)
+        finally:
+            self.refresh()
+
+    def new(self):
+        directory = self.files.askdirectory(title='Choose an empty directory for the Git repository')
+        if directory:
+            name = self.questions.askstring('New project', 'Project name', parent=self.window)
+            if name is not None:
+                self.start(create_project(directory, name))
+
+    def open(self):
+        path = self.files.askopenfilename(title='Open a project manifest', filetypes=[('Tuldok project', 'tuldok.json')])
+        if path:
+            if Path(path).name != folder.PROJECT_FILE:
+                raise ValueError('Choose the project’s tuldok.json file.')
+            self.start(Path(path).parent)
+
+    def start(self, project):
+        self.workspace = Workspace(project)
+        self.title.set(self.workspace.document['name'])
+        self.location.set(str(self.workspace.directory))
+        self.status.set('Workspace ready at ' + self.workspace.url + ' · Keep this window open while working.')
+        self.refresh()
+
+    def browser(self):
+        if not webbrowser.open(self.workspace.url + '#overview'):
+            self.status.set('Open ' + self.workspace.url + '#overview in your browser.')
+
+    def login(self):
+        self.code.set(self.workspace.login_code())
+        self.entry.focus_set()
+        self.entry.selection_range(0, 'end')
+        current = self.code.get()
+        self.window.after(600000, lambda: self.code.set('') if self.code.get() == current else None)
+
+    def commit(self):
+        project = self.workspace.directory
+        validate(project)
+        reviewed = desktop_git.project_changes(project)
+        if not reviewed:
+            self.status.set('No saved project changes. Save your edits in the browser first.')
+            return
+        changes = '\n'.join(('Delete ' if digest is None else 'Save ') + path for path, digest in reviewed)
+        if len(reviewed) > 20 or len(changes) > 1000:
+            raise ValueError('Review and commit this large change set in your Git client.')
+        message = self.questions.askstring('Review saved files', changes + '\n\nCommit message', parent=self.window)
+        if message:
+            revision = desktop_git.commit_project(project, reviewed, message)
+            self.status.set('Recorded ' + revision[:12] + '. Source files outside the project folder use your Git client.')
+
+    def export(self, *, current_only=False):
+        explanation = ('This creates a new one-commit repository with every file in the current commit. '
+                       'Use full history for contributions back to this repository.' if current_only else
+                       'This includes every file and earlier revision in the history of the current commit.')
+        if not self.dialog.askokcancel('Export snapshot' if current_only else 'Export committed history',
+                explanation + ' Check for sensitive files before sharing. Save the bundle outside the repository.'):
+            return
+        path = self.files.asksaveasfilename(title='Export a Git bundle', defaultextension='.bundle')
+        if path:
+            desktop_git.bundle(self.workspace.directory, path, current_only=current_only)
+            self.status.set('Verified ' + path + '. Another researcher can use git clone on this bundle.')
+
+    def close(self):
+        if self.workspace and not self.dialog.askokcancel('Close project',
+                'Save browser edits first. Closing stops the worker, cancels running work and stops served models.'):
+            return False
+        if self.workspace:
+            self.workspace.close()
+            self.workspace = None
+            self.code.set('')
+            self.title.set('Research projects')
+            self.location.set('Create a project or open an existing tuldok.json.')
+            self.status.set('Project closed.')
+            self.refresh()
+        return True
+
+    def quit(self):
+        if self.close():
+            self.window.destroy()
+
+
+def main():
+    import tkinter
+    window = tkinter.Tk()
+    Picker(window)
+    window.mainloop()
+
+
+if __name__ == '__main__':
+    main()
