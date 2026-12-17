@@ -606,9 +606,14 @@ def _resume(project, receipt, include_final, followup, connect, table, from_plan
     saved, blocks = read_handoff(project.project_id, receipt)
     study = blocks.get(case_notes.STUDY_FENCE, {})
     if use_view:
-        result = case_notes.inspect_study(project, saved, study, view=True, offset=table.get('offset', 0),
-                                          connect=connect, from_plans=from_plans)
-        return dict(**result, study=study)
+        offset = table.get('offset', 0)
+        # Only a missing selection is optional. An invalid saved view is never retried as plain evidence.
+        required = use_view is True or offset > 0
+        if required or study:
+            result = case_notes.inspect_study(project, saved, study, view=required or 'view' in study,
+                                              offset=offset, connect=connect, from_plans=from_plans)
+            return dict(**result, study=study)
+        table = None
     return inspect_comparison(project, saved, include_final, runtime=connect() if connect else None, table=table,
                               prerequisites=study.get('prerequisites'), from_plans=from_plans,
                               observations=observations)[0]
@@ -643,9 +648,7 @@ def inspect_comparison(project, saved, include_final, *, runtime=None, table=Non
                       from_plans=from_plans)
     result = _check_receipt(checked, saved, include_final, prerequisites)
     inspection = checked.inspection
-    different = {item['run']: item for item in result['files'] if item['producer'] == 'different-run'}
-    if different:
-        result['input_history'] = run_lineage.Lineage(inspection).compare(different.values())
+    result.update(run_lineage.receipt_inputs(inspection, result['files']))
     if table is not None:
         if result['state'] == 'matched':
             result['table'] = output_tables.captured(inspection, capture.selected, table)

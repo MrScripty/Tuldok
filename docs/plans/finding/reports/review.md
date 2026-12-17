@@ -529,10 +529,23 @@ control maxima from the displayed evidence. Both also distinguished
 the four validation waves from the separate frozen result. The
 claim of shared fits still came from the written note.
 
-**Next experiment.** Can an unfamiliar reader use the same comparison
-to identify the training bank and the two fitted models that both
-implementations reused? Check the named producers before claiming
-that separate implementations provide independent evidence.
+Two [new readers](shared-fits.md) traced both models to the same
+training bank. One used the checked comparison. The other inspected
+all six subjects separately and twice tried a benchmark receipt
+in a saved CSV view. Returning from Benchmarks now preserves the
+selected receipt and the time of the last check on the same handoff.
+
+Four [Train readers](train-evidence.md) checked both receipts and
+correctly rejected independent training. Deferring verification until
+the reader chose a scope reduced resume requests from seven to four
+across two sessions per version. Both readers on the revised version
+first chose the case note picker. That added three refused submissions.
+No speed or preference advantage follows from these sessions.
+
+**Next experiment.** Can one file picker handle paired cases,
+studies and ordinary receipts without premature checks or weaker
+verification? Then let readers trace a plain validation receipt to
+the exact predictions behind it.
 
 ## Review order
 
@@ -704,6 +717,10 @@ that separate implementations provide independent evidence.
    5c1a0fc8 at 74611740.
    Review [passing controls and case redraws](limiting-case.md) under
    02fecb59, d880b97b and e1f47da0 at 334de165.
+   Review [shared inputs and return navigation](shared-fits.md) at
+   0b119070 under 13d65a5e and e683229d, then cd152bba under b5698e86.
+   Review [Train evidence checks](train-evidence.md) at 7f9f57f8 under
+   694494bb and dc098126, then 3e6194e2 under 46f3619e.
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
 3. Review Digits through a71863e, handoff protocol b2f14d5 and
    delivery 924d8a1, then paired replay protocol 5201a50 and

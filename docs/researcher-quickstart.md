@@ -19,10 +19,17 @@ and dependencies before you proceed.
    and proposed experiments. Choose the file again after edits.
    Selecting a check sends that same copy to the workspace. Each
    result shows its filename. Compare its targets with the report.
+   You can visit Benchmarks and return to Overview. With the same
+   session and Git handoff, **Last file check** shows the earlier
+   comparison. Check again for current results. Select the file again
+   to pick up edits to the file itself.
    Use **Check validation** for development or **Check validation and final** to
    inspect a frozen comparison. Neither starts a build. Look for
-   **Final matched** before claiming a final file match. Expand the
-   misses and producing runs to challenge the result. When every case
+   **Final matched** before claiming a final file match. If the results
+   share input runs, expand that list. A direct input can be the fitted
+   model. Look further upstream for training data. Reusing the same fit
+   means two evaluations tell you nothing about variation across fits.
+   Expand misses and producing runs to challenge the result. When every case
    passes a fixed limit, use **Maximum** for a ceiling or **Minimum**
    for a floor to inspect the case closest to the limit. In Overview
    or Benchmarks, press Enter on a measured example to check the exact
@@ -206,7 +213,13 @@ When a view is saved, **Check validation study and show rows**
 shows the author’s selection on a match. Check which errors are
 filtered out. Percentages can be rounded. Expand **Raw CSV values**
 for the unrounded measurements on the same page. For a separate
-Markdown study with a saved view, use **Train → Open study view**.
+Markdown study or a Markdown or JSON receipt, choose
+**Train → Open study or receipt**. **Read selected file** shows
+the local copy without sending it to the workspace. Choose **Check
+validation** to check files and see any saved CSV rows on a match.
+For an authorized check of a frozen finding, choose **Check validation
+and final** directly. It includes validation in the same check. **Open case note**
+opens the separate paired prediction workflow.
 For a matching table use **Inspect CSV**, then **Back to study**.
 
 Read **Controls before filtering** when present. Check the denominator

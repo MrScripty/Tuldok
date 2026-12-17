@@ -574,6 +574,31 @@ and `files[].run` on the comparison. Its `runs` map still holds the
 original receipt. Older responses can omit the new fields. A different
 run alone cannot establish independent reproduction.
 
+To compare producers **within the same selection**, read the optional
+`shared_inputs` object. It appears on receipt checks with at least two
+distinct checked local producers, including saved studies. Each
+`shared` entry gives an upstream `reference`, its exact local `run`
+and a list of `consumers`. Match each consumer's `run` to `files[].run`
+for the target and subject. Its `depth` is the shortest number of input
+edges to that upstream run. A direct input has depth one.
+`without_inputs` lists producer IDs with no recorded input runs.
+`state` and `description` use the meanings below across all selected
+producers. Any incomplete history clears both lists. A producer absent
+from both lists can have inputs that no other selected producer uses.
+
+For example, after `answer = project.resume(receipt)` use
+
+```python
+inputs = answer.get("shared_inputs")
+if inputs:
+    print(inputs["state"], inputs["description"])
+    by_run = {item["run"]: item for item in answer["files"]}
+    for source in inputs["shared"]:
+        for use in source["consumers"]:
+            file = by_run[use["run"]]
+            print(source["reference"], source["run"], file["target"], file["subject"], use["depth"])
+```
+
 When any checked file has a different producer, read the optional
 `input_history` list on the comparison. Each distinct local producer
 has one row with `target`, `subject`, local `run`, `cited_run`, `state`,
@@ -710,7 +735,19 @@ displays 0.012 as 1.2000%. Percentages use four decimal places and
 scientific notation for tiny nonzero values. The conversion affects
 only presentation. Inspect raw values for decisions near a threshold.
 
-Use `tu resume PROJECT NOTE --view` to preview, and keep `--view`
+When you receive a validation study or an ordinary receipt and
+want any saved rows, use `tu resume PROJECT NOTE --view-if-present`
+or `project.resume(text, table={"saved": "if-present"})`. The
+`project.resume` agent operation accepts the same table object.
+A study returns `study` with the author's question and decision.
+A saved view also returns `table` on a match, null when files differ
+or work is needed. Without a saved view the table key is absent.
+A damaged selection is an error. A positive offset requires a view.
+Omit the option for explicit final checks, observations or follow-ups.
+The default resume check continues to omit CSV cells.
+
+When the saved view is required, use
+`tu resume PROJECT NOTE --view` to preview, and keep `--view`
 when building. To page, add `--offset 20` or set offset beside saved
 in the table request. Omit the view to check just the files. Manual
 `--table` exploration remains separate. A saved view cannot select

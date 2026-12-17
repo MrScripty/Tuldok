@@ -322,8 +322,11 @@ def _parser():
     connect_help = 'connect an unbound runtime to a trusted local Python before review'
     building.add_argument('--connect', metavar='ENVIRONMENT=INTERPRETER', help=connect_help)
     resume.add_argument('--followup', type=int, metavar='N', help='check only report N in a linked validation case note')
-    resume.add_argument('--view', action='store_true',
-                        help='show the study’s saved CSV view on a match, optionally with --offset')
+    view = resume.add_mutually_exclusive_group()
+    view.add_argument('--view', action='store_true',
+                      help='require the study’s saved CSV view on a match, optionally with --offset')
+    view.add_argument('--view-if-present', dest='view', action='store_const', const='if-present',
+                      help='check validation and show a saved CSV view if available')
     resume.add_argument('--table', nargs=2, metavar=('STEP', 'OUTPUT'),
                         help='preview a named CSV on a match, e.g. --table steps/overlap counts or --table overlap counts')
     resume.add_argument('--from-plan', action='append', metavar='ID',
@@ -1534,7 +1537,7 @@ def _replay_table(arguments):
     if arguments.view:
         if arguments.table or options.keys() - {'offset'} or options.get('offset', 0) < 0:
             raise UsageError('Use --view alone or with a nonnegative --offset. Omit manual table options.')
-        return dict(saved=True, **options)
+        return dict(saved=arguments.view, **options)
     if not arguments.table:
         if options:
             raise UsageError('Choose --table STEP OUTPUT before comparing or filtering a replay.')
@@ -1604,6 +1607,17 @@ def _print_comparison(result, arguments, *, trials=False):
     print('Check the scientific claim separately.')
     if not trials:
         print('A file match alone cannot establish independent reproduction.')
+    if inputs := result.get('shared_inputs'):
+        print('Inputs across selected runs ·', inputs['description'])
+        files = {f['run']: f for f in result['files']}
+        for item in inputs['shared']:
+            print(' ', item['reference'], '· run', item['run'])
+            for use in item['consumers']:
+                f = files[use['run']]
+                print('   ', f['target'], f['subject'] or '-', '· run', f['run'], '· input depth', use['depth'])
+        for run in inputs['without_inputs']:
+            f = files[run]
+            print('  No recorded input runs ·', f['target'], f['subject'] or '-', '· run', run)
     for row in result.get('input_history', ()):
         print('Input history', row['target'], row['subject'] or '-', '· local', row['run'], '· cited', row['cited_run'])
         print(' ', row['description'])

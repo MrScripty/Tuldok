@@ -1,6 +1,8 @@
 """Historical metadata can explain shared inputs without qualifying a replication."""
 import json
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import TestCase
 from unittest.mock import patch
 
 from test_tuldok_project_builds import BuildCase
@@ -11,6 +13,41 @@ from tuldok_project import integrity, replay, run_lineage, v1
 STEP = 'steps/gpu-one'
 MODEL = 'recipes/fit-a'
 DATA = 'datasets/numbers'
+
+
+class Selection(TestCase):
+    def test_only_distinct_producers_count_and_missing_evidence_cannot_suggest_independence(self):
+        def record(run, *inputs):
+            return dict(run_id=run, reference='steps/' + run, commit='rev', subject='', scratch=False,
+                        state='succeeded', inputs={k: dict(run_id=k, reference='steps/' + k) for k in inputs})
+
+        def output(run):
+            return dict(run=run, target='steps/' + run, commit='rev', subject='', producer='cited-run')
+
+        products = {'a': record('a'), 'b': record('b')}
+        inspection = SimpleNamespace(project=None, products=products)
+        files = [output('a'), output('a')]
+
+        def check():
+            return run_lineage.receipt_inputs(inspection, files)['shared_inputs']
+
+        self.assertEqual(run_lineage.receipt_inputs(inspection, files), {})
+        files.append(output('b'))
+        self.assertEqual(check()['state'], 'no-input-runs')
+        self.assertEqual(check()['without_inputs'], ['a', 'b'])
+        products.update(a=record('a', 'source'), source=record('source'))
+        self.assertEqual(check()['state'], 'no-overlap')
+        products['b'] = record('b', 'source')
+        shared, = check()['shared']
+        self.assertEqual([c['run'] for c in shared['consumers']], ['a', 'b'])
+        files.append(output('c'))
+        products['c'] = record('c', 'missing')
+        with patch.object(run_lineage, '_read_missing') as read:
+            answer = check()
+            read.assert_not_called()
+        self.assertEqual(answer['state'], 'unavailable')
+        self.assertEqual(answer['shared'], [])
+        self.assertEqual(answer['without_inputs'], [])
 
 
 class SharedInputs(BuildCase):
@@ -39,6 +76,63 @@ pathlib.Path(sys.argv[2], 'times.json').write_bytes(pathlib.Path(sys.argv[3]).re
         self.assertTrue(made['ok'], made)
         self.assertNotEqual(self.products(STEP)[0]['run_id'], self.cited)
         return made['plan_id']
+
+    def test_selected_producers_share_inputs_without_querying_or_walking_twice(self):
+        score = 'benchmarks/score'
+        self.assertTrue(self.build(score)['ok'])
+        receipt = self.client.evidence([STEP, score])
+        self.rebuild(STEP, 'times.json')
+        walked = []
+        walk = run_lineage.Lineage._walk
+
+        def count(history, chains, **kwargs):
+            walked.extend(c.root for c in chains)
+            return walk(history, chains, **kwargs)
+
+        with patch.object(run_lineage.Lineage, '_walk', count), \
+                patch.object(run_lineage, '_read_missing', wraps=run_lineage._read_missing) as read:
+            checked = self.client.resume(receipt)
+        read.assert_called_once()
+        self.assertEqual(read.call_args.args[1], {self.cited})
+        subject = {f['subject']: f['run'] for f in checked['files']}
+        self.assertCountEqual(walked, [self.cited, *subject.values()])
+        self.assertEqual(checked['input_history'][0]['cited_run'], self.cited)
+        shared = checked['shared_inputs']
+        self.assertEqual(shared['state'], 'shared')
+        self.assertFalse(shared['without_inputs'])
+        by_run = {item['run']: {c['run']: c['depth'] for c in item['consumers']} for item in shared['shared']}
+        self.assertEqual(by_run, {
+            self.model: {subject['']: 1, subject['fit-a']: 1},
+            self.training: {subject['']: 2, subject['fit-a']: 1, subject['zero']: 1}})
+        self.assertNotIn(str(self.root), json.dumps(shared))
+        path = self.temporary / 'receipt.json'
+        path.write_text(json.dumps(receipt))
+        shown = run('resume', self.folder, path)
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertIn('Inputs across selected runs', shown.stdout)
+        self.assertIn(self.model, shown.stdout)
+        with patch.object(run_lineage, 'MAX_RUNS', 2), patch.object(run_lineage, '_read_missing') as read:
+            limited = self.client.resume(receipt)
+            read.assert_not_called()
+        self.assertEqual(limited['shared_inputs']['state'], 'truncated')
+        self.assertEqual(limited['shared_inputs']['shared'], [])
+        self.assertEqual(limited['state'], 'matched')
+
+    def test_shared_inputs_only_consider_selected_completed_outputs(self):
+        score = 'benchmarks/score'
+        self.assertTrue(self.build(score)['ok'])
+        receipt = self.client.evidence([STEP], final=[score])
+        with patch.object(run_lineage.Lineage, '_walk') as walk:
+            self.assertNotIn('shared_inputs', self.client.resume(receipt))
+            walk.assert_not_called()
+        with patch.object(run_lineage, '_read_missing') as read:
+            result = self.client.resume(receipt, include_final=True)
+            read.assert_not_called()
+        self.assertEqual(result['shared_inputs']['state'], 'shared')
+        Path(self.products(STEP)[0]['directory'], 'times.json').unlink()
+        pending = self.client.resume(receipt, include_final=True)
+        self.assertEqual(pending['state'], 'needs-build')
+        self.assertNotIn('shared_inputs', pending)
 
     def test_direct_and_transitive_inputs_survive_identical_rebuilds(self):
         with patch.object(run_lineage, '_read_missing') as read:

@@ -306,7 +306,7 @@ class Project:
         return self.call('check_trials', **{key: value for key, value in choices.items() if value is not None})
 
     def resume(self, receipt, *, include_final=False, followup=None, table=None, from_plans=None, observations=False):
-        """Inspect current or historical evidence. Request observations to get matched benchmark rows."""
+        """Inspect current or historical evidence. Use table={"saved": "if-present"} for optional validation rows."""
         text = receipt if isinstance(receipt, str) else json.dumps(receipt)
         options = {key: value for key, value in (('followup', followup), ('table', table)) if value is not None}
         if from_plans is not None:

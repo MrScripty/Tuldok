@@ -112,3 +112,25 @@ No migration or persistent cache. The catalog, saved note format and
 receipt schema remain unchanged. The saved_case operation advertises
 its new options in the local contract. Omit them to use the previous
 workflow. Older clients use ordinary replay.
+
+## Compare producers within a selection
+
+Earlier receipt checks compared the local run with the cited one
+only when they differed. That could leave two matching evaluations
+of the same fitted model looking like two independent fits.
+
+The receipt passes its checked files to the existing Lineage reader.
+It walks one chain per distinct selected producer. A reverse index
+groups producers by exact input ID, retaining the shortest distance.
+The same grouping decides overlap for cited and paired historical
+comparisons. Only a displaced citation can request more records.
+No historical lookup can fill in a gap in a selected chain.
+One unchanged producer or a pending plan needs no traversal.
+
+The [optional fields](../contracts/script-v1.md#saved-study-history)
+describe local reuse even if files differ. Disjoint IDs alone cannot
+establish data independence. Unknown history
+withholds the entire list. The catalog still controls access and
+project selection. No persistent state or receipt format changes.
+Older clients can ignore the field. Rolling back restores the prior
+views and leaves saved projects and historical comparisons intact.

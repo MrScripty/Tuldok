@@ -344,6 +344,9 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         self.assertNotIn('input fingerprint matched', summary)
         with v1.Project(self.folder) as client:
             partial = client.resume(saved)
+            self.assertEqual(client.resume(saved, table={'saved': 'if-present'}), partial)
+            with self.assertRaises(v1.Error):
+                client.resume(saved, table={'saved': 'if-present'}, include_final=True)
             self.assertEqual(partial['receipt_check'], dict(all_files_matched=False,
                                                            inputs_sha256=saved['validation_inputs']))
             self.assertTrue(client.resume(client.evidence([CONTROL]))['receipt_check']['all_files_matched'])

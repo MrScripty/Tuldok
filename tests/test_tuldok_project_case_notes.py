@@ -308,6 +308,48 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
         with self.assertRaises(v1.Error):
             self.client.handoff([CONTROL], note='ignored.md')
 
+    def test_optional_view_dispatches_once_after_parsing_the_original_document(self):
+        optional = {'saved': 'if-present'}
+        targets = [SELECTED, CONTROL]
+        plain = self.client.evidence(targets)
+        author = self.client.handoff(targets, study=self.study)
+        selected = self.client.handoff(targets, study=dict(self.study, view=self.view))
+        for text in (plain, self.client.handoff(targets), author, selected):
+            with self.subTest(view=text == selected, study=text == author), \
+                    patch.object(replay, 'read_handoff', wraps=replay.read_handoff) as parse, \
+                    patch.object(replay, 'inspect_comparison', wraps=replay.inspect_comparison) as inspect, \
+                    patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as files:
+                result = self.client.resume(text, table=optional)
+                parse.assert_called_once()
+                inspect.assert_called_once()
+                self.assertEqual(files.call_count, 2)
+                self.assertEqual(result['state'], 'matched')
+                self.assertEqual('study' in result, text in (author, selected))
+                self.assertEqual('table' in result, text == selected)
+        strict = self.client.resume(selected, table={'saved': True})
+        self.assertEqual(result, strict)
+        path = self.temporary / 'selected.md'
+        path.write_text(selected)
+        args = ['resume', self.folder, path, '--view-if-present']
+        self.assertEqual(json.loads(run(*args, '--json').stdout)['table'], strict['table'])
+        self.assertEqual(run(*args, '--view').returncode, 2)
+        self.assertEqual(run(*args, '--table', 'gpu-one', 'times').returncode, 2)
+        for text in (plain, author):
+            with self.assertRaises(v1.Error):
+                self.client.resume(text, table={'saved': True})
+            with self.assertRaises(v1.Error):
+                self.client.resume(text, table=dict(optional, offset=1))
+        with patch.object(replay, 'inspect_comparison') as inspect:
+            with self.assertRaises(v1.Error):
+                self.client.resume(selected.replace('regressed', 'improved'), table=optional)
+            inspect.assert_not_called()
+        plain['runs'][CONTROL]['files']['times'] = '0' * 64
+        self.assertEqual(self.client.resume(plain, table=optional)['state'], 'different')
+        Path(self.products(CONTROL)[0]['directory'], 'cases.csv').unlink()
+        pending = self.client.resume(selected, table=optional)
+        self.assertEqual(pending['state'], 'needs-build')
+        self.assertIsNone(pending['table'])
+
     def test_study_view_reuses_the_receipt_verification(self):
         study = dict(self.study, view=self.view)
         with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
@@ -440,6 +482,7 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text('id,rel,abs,norm\\n' + rows +
         first = self.client.resume(text, table={'saved': True})['table']
         self.assertEqual(first, reviewed)
         last = self.client.resume(text, table={'saved': True, 'offset': 20})['table']
+        self.assertEqual(self.client.resume(text, table={'saved': 'if-present', 'offset': 20})['table'], last)
         note = self.folder / 'notes/validation-case.md'
         note.parent.mkdir(exist_ok=True)
         note.write_text(text)

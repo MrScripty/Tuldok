@@ -49,6 +49,8 @@
 · [Read a second report and challenge its interpretation](reports/selected-report.md)
 · [Count and assess each limit once](reports/objective-pass.md)
 · [Trace the limiting case of a passing control](reports/limiting-case.md)
+· [Check shared training runs and return from Benchmarks](reports/shared-fits.md)
+· [Read a file and choose which evidence to check](reports/train-evidence.md)
 · [Recover the same runs after undo](reports/undo-removal.md)
 · [Freeze a variant and repeat Digits](reports/frozen-variant.md)
 · [Keep the original replay after extending a model](reports/separate-script.md)

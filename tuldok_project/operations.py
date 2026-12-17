@@ -146,7 +146,7 @@ STUDY_VIEW = {'oneOf': [
     _arguments(['target', 'output', 'columns'], target=_REFERENCE, output=_NAME, columns=_VIEW_COLUMNS,
                percent=_VIEW_COLUMNS, controls=_BOUNDS),
 ]}
-_SAVED_TABLE = _arguments(['saved'], saved={'const': True}, offset=_OFFSET)
+_SAVED_TABLE = _arguments(['saved'], saved={'enum': [True, 'if-present']}, offset=_OFFSET)
 STUDY_NOTE = _arguments(['question', *_FOLLOWUP], question=_PROSE, **_FOLLOWUP, view=STUDY_VIEW)
 _RECEIPT = {'type': 'string', 'maxLength': RECEIPT_LIMIT}
 _BENCHMARK_EDITS = dict(parent={'type': 'string', 'pattern': '^benchmarks/[a-z0-9][a-z0-9._-]{0,119}$'},
@@ -377,7 +377,8 @@ OPERATIONS = (
               'inspect', False, _CHECK_TRIALS,
               ('state', 'plan', 'validation', 'final', 'trials', 'notes', 'files', 'coverage', 'assessments', 'receipt', 'review')),
     Operation('resume', 'Check receipt coverage by panel, with include_final for final work and optional '
-              'from_plans for earlier local builds or observations for matched benchmark rows.',
+              'from_plans for earlier builds, observations for matched rows or table.saved="if-present" '
+              'for validation with any saved CSV view.',
               'inspect', False, _arguments(['receipt'], receipt=_RECEIPT,
                                            include_final=_FLAG, followup=_REPORT_NUMBER, from_plans=HISTORY_PLANS,
                                            observations=_FLAG, table={'oneOf': [REPLAY_TABLE, _SAVED_TABLE]}),

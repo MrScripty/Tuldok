@@ -915,6 +915,9 @@ one plan, add only `--include-final`. The Python equivalent for
 validation is `project.resume(receipt, from_plans=[validation_plan])`.
 The agent operation accepts the same list. You can request the saved
 CSV view with `--view` or inspect a linked report with `--followup N`.
+If you have a validation receipt and do not know whether the author
+saved a CSV view, use `--view-if-present` for the first page. A
+single inspection handles both formats. Keep final checks separate.
 
 Check the local run IDs, coverage and objectives in this response.
 The selected files have to survive the full input and output checks.

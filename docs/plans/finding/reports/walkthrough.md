@@ -1446,8 +1446,8 @@ before inferring anything about unseen writers.
 ![Both lost digits and the full error counts](screens/digit-view.png)
 
 In Lab, keep the original equal-duration study on Overview. From
-Train choose **Open study view** and select the separate
-projects/surrogate-lab/notes/correction.md. Review the plan if work
+Train choose **Open study or receipt** and select the separate
+projects/surrogate-lab/notes/correction.md. Choose **Check validation**. Review the plan if work
 is missing. Use the note’s local build instructions with the supplied
 training bank. On a match compare the two short axial cases and the
 corresponding oblique cases at 64 steps. Both grid 38 oblique values
@@ -1522,7 +1522,8 @@ comparison alone would tell you nothing about this agreement.
 
 ![Controls on all images above the two regression rows](screens/digits-controls.png)
 
-In Lab, use Train → Open study view and select notes/correction.md.
+In Lab, use Train → Open study or receipt and select notes/correction.md.
+Choose **Check validation**.
 Compare the full precision control extrema against the registered
 limits. Check the last oblique row against the no-increase rule.
 All controls held, yet the correction failed its prediction.

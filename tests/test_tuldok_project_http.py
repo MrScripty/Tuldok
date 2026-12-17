@@ -380,6 +380,9 @@ class Clients(Served):
         self.assertEqual(client.call('project.resume', dict(receipt=note.replace('1/6', '2/6')))['status'], 400)
         checked = client.call('project.resume', dict(receipt=note))['result']
         self.assertEqual(checked['receipt_check']['matched_observation_rows'], 24)
+        bank, = checked['shared_inputs']['shared']
+        self.assertEqual(bank['reference'], 'datasets/numbers')
+        self.assertCountEqual([c['run'] for c in bank['consumers']], [f['run'] for f in checked['files']])
         self.assertFalse(any('values' in f for f in checked['files']))
         inline = client.call('project.resume', dict(receipt=note, observations=True))['result']
         for item in inline['files']:
@@ -493,6 +496,9 @@ class Clients(Served):
         self.assertEqual(carried['status'], 200, carried)
         request = dict(receipt=carried['result']['markdown'], table={'saved': True})
         resumed = client.call('project.resume', request)['result']
+        optional = client.call('project.resume', dict(request, table={'saved': 'if-present'}))
+        self.assertEqual(optional['status'], 200, optional)
+        self.assertEqual(optional['result'], resumed)
         self.assertEqual(resumed['table'], page)
         self.assertEqual(resumed['receipt_check'], dict(all_files_matched=True,
                                                         inputs_sha256=cited['validation_inputs']))

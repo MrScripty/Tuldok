@@ -220,3 +220,42 @@ Clients that require coverage must check for the field. Old versions
 can replay the same receipt with explicit final selection. Reverting
 the readers and comparison together restores the former display.
 Lab's decision command refuses to conclude on a missing coverage field.
+
+## Return to the handoff after navigation
+
+Each visit to Overview still reads the committed decision. Previously
+leaving the view discarded the chosen local file and expanded checks.
+Retain the owner's handoff card in memory during navigation. Restore
+it after the same handoff text and revision return for the owner.
+The original timestamps travel with the results. A session replacement,
+an unreadable or changed source or a different decision drops the card.
+No receipt or verification state enters browser storage or the URL.
+An explicit check always calls resume. Reverting this change loses
+the in-memory selection when the reader switches tabs.
+
+## Read a receipt with an optional saved view
+
+Train used to require a saved CSV view. Overview only checked
+files, even when the author had selected rows. A benchmark receipt
+therefore failed from Train and worked from Overview. Both now use
+the same validation request, local text reader and receipt controls.
+Train initially checked validation on selection. Two readers
+then had to repeat that work for full checks. Both screens now
+keep the file local until the reader chooses a scope. A single
+selection owns its preview and comparison controls. A late response
+cannot replace a newer selection. A session change drops the open
+report. The first checked study passes its existing response to
+the paging and rebuild controls without another inspection.
+
+The existing resume reader chooses the view from the validated study
+blocks. Reuse its one parse, one inspection, checked products and
+original filters. A missing optional view permits an ordinary
+comparison. Never retry refusals or infer the final scope. Study
+reports still offer their existing paging and review controls in
+Train. Paired case notes still verify the individual observation
+before enabling follow-ups.
+
+No catalog change, new permission, storage or document migration.
+Clients with the old contract can keep the explicit view and plain
+checks. Deploy matching desktop assets and service together. Revert
+the assets before removing the optional value from resume.

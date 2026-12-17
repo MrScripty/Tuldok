@@ -8,8 +8,8 @@ MAX_RUNS = 64
 _MESSAGES = {
     'shared': 'Shared input runs',
     'no-overlap': 'No recorded input runs in common. Data or code may still be shared.',
-    'no-input-runs': 'Neither producer records input runs. Check external inputs separately.',
-    'unavailable': 'Input history unavailable. Check that both producers and their committed input records exist here.',
+    'no-input-runs': 'No producers record input runs. Check external inputs separately.',
+    'unavailable': 'Input history unavailable. Check that the producers and their committed input records exist here.',
     'truncated': f'Input history exceeds {MAX_RUNS} runs. Overlap is unknown.',
 }
 
@@ -112,18 +112,44 @@ class Lineage:
             rows.append(self._descriptions[key])
         return rows, chain.state == 'truncated'
 
-    def compare(self, files):
-        """One comparison per distinct run even if it emitted several checked files."""
+    def receipt(self, files):
+        """Use the same selected chains for overlap and for any displaced citations."""
+        selected = {f['run']: _Chain(f['run'], f['target'], f['subject'], f['commit']) for f in files}
+        self._walk(list(selected.values()))
+        result = {}
+        if len(selected) > 1:
+            inputs = self._shared_inputs(selected.values())
+            inputs['shared'].sort(key=lambda row: min(use['depth'] for use in row['consumers']))
+            result['shared_inputs'] = inputs
         pairs = []
         for item in files:
-            original = item['original']
-            target = item['target'], item['subject']
-            pairs.append((_Chain(item['run'], *target, item['commit']),
-                          _Chain(original['run'], *target, original['commit'])))
-        self._walk([selected for selected, _ in pairs])
-        self._walk([cited for selected, cited in pairs if selected.state == 'complete'], historical=True)
-        return [self._comparison(selected, cited, 'run', 'cited_run', 'selected_depth', 'cited_depth')
-                for selected, cited in pairs]
+            if item['producer'] == 'different-run':
+                original = item['original']
+                cited = _Chain(original['run'], item['target'], item['subject'], original['commit'])
+                pairs.append((selected[item['run']], cited))
+        if pairs:
+            self._walk([right for left, right in pairs if left.state == 'complete'], historical=True)
+            result['input_history'] = [
+                self._comparison(left, right, 'run', 'cited_run', 'selected_depth', 'cited_depth')
+                for left, right in pairs]
+        return result
+
+    def _shared_inputs(self, chains):
+        """Index by exact upstream ID, without comparing every pair of outputs."""
+        consumers = {}
+        empty = []
+        for chain in chains:
+            if chain.state != 'complete':
+                return dict(state=chain.state, description=_MESSAGES[chain.state], shared=[], without_inputs=[])
+            if len(chain.depth) == 1:
+                empty.append(chain.root)
+            for run, depth in chain.depth.items():
+                if depth:
+                    consumers.setdefault(run, []).append(dict(run=chain.root, depth=depth))
+        shared = [dict(run=run, reference=self.records[run]['reference'], consumers=uses)
+                  for run, uses in consumers.items() if len(uses) > 1]
+        state = 'shared' if shared else 'no-overlap' if consumers else 'no-input-runs'
+        return dict(state=state, description=_MESSAGES[state], shared=shared, without_inputs=empty)
 
     def between(self, first, second):
         """Compare two inspected runs directly, even if the receipt cites a third run."""
@@ -133,21 +159,20 @@ class Lineage:
 
     def _comparison(self, left, right, left_run, right_run, left_depth, right_depth):
         output = self.records[left.root]
+        overlap = self._shared_inputs((left, right))
         shared = []
+        for item in overlap['shared']:
+            first, second = item['consumers']
+            shared.append({'run': item['run'], 'reference': item['reference'],
+                           left_depth: first['depth'], right_depth: second['depth']})
+        return {'target': output['reference'], 'subject': output['subject'], left_run: left.root,
+                right_run: right.root, 'shared': shared, 'state': overlap['state'],
+                'description': overlap['description']}
 
-        def result(state):
-            return {'target': output['reference'], 'subject': output['subject'], left_run: left.root,
-                    right_run: right.root, 'shared': shared, 'state': state, 'description': _MESSAGES[state]}
 
-        for chain in (left, right):
-            if chain.state != 'complete':
-                return result(chain.state)
-        for run, depth in left.depth.items():
-            if depth and right.depth.get(run):
-                shared.append({'run': run, 'reference': self.records[run]['reference'],
-                               left_depth: depth, right_depth: right.depth[run]})
-        if shared:
-            return result('shared')
-        if len(left.depth) == len(right.depth) == 1:
-            return result('no-input-runs')
-        return result('no-overlap')
+def receipt_inputs(inspection, files):
+    """One record per producer, even if a step emitted several checked files."""
+    producers = {f['run']: f for f in files}
+    if len(producers) < 2 and not any(f['producer'] == 'different-run' for f in producers.values()):
+        return {}
+    return Lineage(inspection).receipt(producers.values())
