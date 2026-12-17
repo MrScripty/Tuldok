@@ -273,6 +273,77 @@ class Projects(unittest.TestCase):
         self.build_recipients('package', 'src/exp/make-data.py', 'datasets/numbers',
                               'numbers.json', {'numbers': [123] * 6})
 
+    @unittest.skipUnless(os.environ.get('TULDOK_DATABASE_URL'), 'Needs a disposable PostgreSQL cluster.')
+    def test_python_search_cannot_supply_a_missing_main_from_another_package(self):
+        dataset = self.numbers_fixture()
+        doc = json.loads(dataset.read_text())
+        doc['run'].update(command=['python', '-m', 'exp', '{output}'], sources=['exp'],
+                          env={'PYTHONPATH': 'helpers.zip:later'})
+        dataset.write_text(json.dumps(doc))
+        root = self.repo / 'code'
+        (root / 'exp').mkdir()
+        (root / 'exp/__init__.py').write_text('N = 123\n')
+        script = ('from . import N\nimport pathlib,json,sys\n'
+                  'pathlib.Path(sys.argv[1],"numbers.json").write_text(json.dumps({"numbers":[N]*6}))\n')
+        for variant in ('unrelated', 'archive', 'directory'):
+            with self.subTest(variant=variant):
+                with zipfile.ZipFile(root / 'helpers.zip', 'w') as archive:
+                    archive.writestr('utils.py', 'raise RuntimeError()')
+                    if variant == 'archive':
+                        archive.writestr('exp/__init__.py', 'N = 456')
+                        archive.writestr('exp/__main__.py', script)
+                if variant == 'directory':
+                    (root / 'later/exp').mkdir(parents=True)
+                    (root / 'later/exp/__init__.py').write_text('N = 789')
+                    (root / 'later/exp/__main__.py').write_text(script)
+                self.commit_fixture(variant)
+                self.assert_unsharable('datasets/numbers.*exp/__main__.py')
+                code = snapshot.prepare(root, home=self.root / 'home')
+                with self.assertRaisesRegex(snapshot.SnapshotError, 'exp/__main__.py'):
+                    dependencies.capture(doc, {'environments/test-python': {'kind': 'environment'}}, code)
+        (root / 'exp/__main__.py').write_text(script)
+        self.commit_fixture('Repair the selected package')
+        code = snapshot.prepare(root, home=self.root / 'home')
+        evidence, _ = dependencies.capture(doc, {'environments/test-python': {'kind': 'environment'}}, code)
+        self.assertIn('helpers.zip', evidence['files'])
+        self.build_recipients('selected', 'exp/__main__.py', 'datasets/numbers', 'numbers.json', {'numbers': [123] * 6})
+
+    @unittest.skipUnless(os.environ.get('TULDOK_DATABASE_URL'), 'Needs a disposable PostgreSQL cluster.')
+    def test_zip_namespace_requires_an_importable_directory(self):
+        dataset = self.numbers_fixture()
+        doc = json.loads(dataset.read_text())
+        doc['run'].update(command=['python', '-m', 'exp', '{output}'], sources=[],
+                          env={'PYTHONPATH': 'app.zip/lib'})
+        dataset.write_text(json.dumps(doc))
+        path = self.repo / 'code/app.zip'
+        with zipfile.ZipFile(path, 'w') as archive:
+            archive.writestr('lib/exp/__main__.py', 'import json,pathlib,sys\n'
+                             'pathlib.Path(sys.argv[1],"numbers.json").write_text(json.dumps({"numbers":[123]*6}))\n')
+        self.commit_fixture('The entry has no importable parent')
+        self.assert_unsharable('datasets/numbers.*app.zip')
+        with zipfile.ZipFile(path, 'a') as archive:
+            archive.mkdir('lib/exp/')
+        self.commit_fixture('Add the namespace directory')
+        self.build_recipients('namespace', 'app.zip', 'datasets/numbers', 'numbers.json', {'numbers': [123] * 6})
+
+    def test_archive_entry_requires_a_runnable_package_in_search_order(self):
+        self.repo.mkdir()
+        later = self.repo / 'later/exp'
+        later.mkdir(parents=True)
+        (later / '__init__.py').touch()
+        (later / '__main__.py').touch()
+        (later / 'run.py').touch()
+        with zipfile.ZipFile(self.repo / 'lib.bin', 'w') as archive:
+            archive.writestr('modules/exp/__init__.py', 'raise RuntimeError()')
+        for module in ('exp', 'exp.run'):
+            with self.subTest(module=module):
+                command = ['python', '-m', module]
+                with self.assertRaises(snapshot.SnapshotError):
+                    list(dependencies.command_files(command, self.repo, 'lib.bin/modules:later'))
+                paths = list(dependencies.command_files(command, self.repo, 'later:lib.bin/modules'))
+                self.assertIn('lib.bin', paths)
+                self.assertIn('later/exp/__init__.py', paths)
+
     def test_unresolved_local_package_and_ambiguous_env_wrappers_are_refused(self):
         self.repo.mkdir()
         (self.repo / 'pkg').mkdir()
@@ -283,6 +354,41 @@ class Projects(unittest.TestCase):
                 list(dependencies.command_files(command, self.repo))
         self.assertEqual(list(dependencies.command_files(
             ['env', '-uPYTHONPATH', 'python', '-m', 'installed'], self.repo, '../outside')), [])
+
+    def test_python_search_order_matches_interpreter_options_and_env_wrappers(self):
+        self.repo.mkdir()
+        (self.repo / 'src').mkdir()
+        for name in ('tool.py', 'src/tool.py'):
+            (self.repo / name).touch()
+        for prefix, path, expected in (
+                (['python'], 'src', ['tool.py']),
+                (['python', '-P'], 'src', ['src/tool.py']),
+                (['python', '-BP'], 'src:.', ['src/tool.py']),
+                (['python', '-P'], ':src', ['tool.py']),
+                (['python', '-P'], 'src:', ['src/tool.py']),
+                (['python', '-P'], '', []),
+                (['env', 'PYTHONSAFEPATH=0', 'python'], 'src', ['src/tool.py']),
+                (['env', 'PYTHONSAFEPATH=1', 'env', '-uPYTHONSAFEPATH', 'python'], 'src', ['tool.py']),
+                (['env', 'PYTHONSAFEPATH=1', 'python', '-E'], 'src', ['tool.py']),
+                (['env', '-i', 'PYTHONPATH=src', 'python', '-P'], '', ['src/tool.py']),
+                (['python', '-I'], 'src', []), (['python', '-EP'], 'src', [])):
+            with self.subTest(prefix=prefix, path=path):
+                self.assertEqual(list(dependencies.command_files([*prefix, '-mtool'], self.repo, path)), expected)
+
+    def test_safe_path_excludes_the_shadowing_module_in_both_exports(self):
+        dataset = self.numbers_fixture()
+        code = self.repo / 'code'
+        (code / 'src').mkdir()
+        (code / 'src/make_data.py').touch()
+        (self.repo / '.gitattributes').write_text('code/src/make_data.py export-ignore\n')
+        doc = json.loads(dataset.read_text())
+        for flags, env in ((['-BP'], {}), ([], {'PYTHONSAFEPATH': '1'})):
+            with self.subTest(flags=flags, env=env):
+                doc['run'].update(command=['python', *flags, '-m', 'make_data', '{output}'],
+                                  sources=[], env={'PYTHONPATH': 'src', **env})
+                dataset.write_text(json.dumps(doc))
+                self.commit_fixture('Use the module selected by safe path')
+                self.assert_unsharable('datasets/numbers.*src/make_data.py.*export-ignore')
 
     def test_python_module_flags_require_the_delivered_local_module(self):
         dataset = self.numbers_fixture()

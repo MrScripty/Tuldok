@@ -74,7 +74,7 @@ class Research(fixture.BuildCase):
         self.commit('Publish control measurements.')
         self.assertEqual(self.report()['reproduction'], 'matched')
 
-    def test_unbound_legacy_publication_requires_its_original_benchmark(self):
+    def legacy_publication(self):
         self.publish()
         lines = [line.rsplit(',', 1)[0] for line in self.summary.read_text().splitlines()]
         revision = snapshot.head(self.folder)
@@ -86,11 +86,119 @@ class Research(fixture.BuildCase):
         self.summary.write_text('\n'.join(cited) + '\n')
         self.commit('Legacy publication with a cited revision')
         self.assertEqual(self.report()['reproduction'], 'matched')
+        return lines
+
+    def test_cited_chain_distinguishes_equal_fits_and_keeps_numeric_comparisons(self):
+        self.legacy_publication()
+        original = self.summary.read_bytes()
+        self.edit('recipes/fit-a', lambda d: d.update(title='Renamed fit'))
+        self.write_code('estimate.py', 'print(42)\n')
+        self.commit('Unrelated edits')
+        self.assertEqual(self.report()['reproduction'], 'matched')
+        self.write_code('settings/fit-a.json', '{"steps": 2, "scale": 3.0}\n')
+        self.commit('Same fit from different training parameters')
+        self.assertEqual(self.report()['reproduction'], 'pending')
+        self.assertEqual(len(self.build_all()['steps']), 2)
+        report = self.report()
+        self.assertEqual(report['reproduction'], 'unavailable')
+        self.assertIn('fit-a', report['reason'])
+        self.assertIn('input', report['reason'])
+        self.assertEqual([(m['comparisons'], m['mismatches']) for m in report['metrics']], [(12, 0)])
+        self.assertEqual(self.summary.read_bytes(), original)
+        self.assertEqual(self.plan('benchmarks/score')['counts']['build'], 0)
+
+    def test_cited_chain_uses_delivered_bytes_and_rejects_missing_sources(self):
+        self.legacy_publication()
+        previous = self.summary.read_text()
+        self.write_code('train.py', (self.code / 'train.py').read_text() + '# method change\n')
+        self.commit('Change training source only')
+        self.build_all()
+        self.assertEqual(self.report()['reproduction'], 'unavailable')
+        self.git('rm', '-q', 'code/train.py')
+        self.commit('Cited source is absent')
+        incomplete = snapshot.head(self.folder)
+        self.git('restore', '--source', 'HEAD~1', 'code/train.py')
+        rows = previous.splitlines()
+        self.summary.write_text(previous.replace(rows[1].split(',')[-2], incomplete))
+        self.commit('Cite revision lacking the training source')
+        report = self.report()
+        self.assertEqual(report['reproduction'], 'unavailable')
+        self.assertIn('fit-a', report['reason'])
+        self.assertEqual(report['metrics'][0]['comparisons'], 12)
+
+    def test_cited_steps_require_complete_execution_settings(self):
+        self.legacy_publication()
+        previous = self.summary.read_text()
+        revision = previous.splitlines()[1].split(',')[-2]
+        dataset = self.folder / 'datasets/numbers.json'
+        original = dataset.read_bytes()
+        for step in ('import', 'freeze', 'annotate'):
+            with self.subTest(step=step):
+                dataset.write_text(json.dumps(dict(json.loads(original), run={'step': step})))
+                self.commit('Historical step missing required settings')
+                incomplete = snapshot.head(self.folder)
+                dataset.write_bytes(original)
+                self.summary.write_text(previous.replace(revision, incomplete))
+                self.commit('Restore the valid dataset and cite the incomplete step')
+                self.assertTrue(check.check_folder(self.folder).ok)
+                report = self.report()
+                self.assertEqual(report['reproduction'], 'unavailable')
+                self.assertIn('datasets/numbers.json', report['reason'])
+                self.assertIn('/run/settings', report['reason'])
+                self.assertEqual([(m['comparisons'], m['mismatches']) for m in report['metrics']], [(12, 0)])
+                self.assertEqual(self.plan('benchmarks/score')['counts']['build'], 0)
+        self.summary.write_text(previous)
+        self.commit('Restore the original citation')
+        self.assertEqual(self.report()['reproduction'], 'matched')
+
+    def test_unbound_legacy_publication_requires_its_original_benchmark(self):
+        lines = self.legacy_publication()
         self.summary.write_text('\n'.join(lines) + '\n')
         self.commit('Unattributed publication')
         report = self.report()
         self.assertEqual(report['reproduction'], 'unavailable')
         self.assertIn('producer evidence', report['reason'])
+
+    def test_identical_numbers_after_a_training_edit_need_a_new_publication(self):
+        self.publish()
+        self.write_code('train.py', (self.code / 'train.py').read_text() + '# revised method\n')
+        self.commit('Change only the training source')
+        self.assertEqual(self.report()['reproduction'], 'pending')
+        self.build_all()
+        report = self.report()
+        self.assertEqual(report['reproduction'], 'unavailable')
+        self.assertIn('fit-a', report['reason'])
+        with self.opened() as project:
+            project.save(publish_results='score')
+        self.commit('Publish the revised method')
+        self.assertEqual(self.report()['reproduction'], 'matched')
+        lines = self.summary.read_text().splitlines()
+        self.summary.write_text('\n'.join(line.rsplit(':', 1)[0] for line in lines) + '\n')
+        self.commit('Remove input receipts while retaining the subject markers')
+        report = self.report()
+        self.assertEqual(report['reproduction'], 'unavailable')
+        self.assertIn('input', report['reason'])
+        self.assertEqual([(m['comparisons'], m['mismatches']) for m in report['metrics']], [(12, 0)])
+
+    def test_equal_statistics_cannot_substitute_for_control_identity(self):
+        self.publish()
+        old = self.summary.read_text().splitlines()
+        self.edit('benchmarks/score', lambda d: d['subjects'][1].update(argument='constant:1'))
+        self.commit('Change the baseline algorithm')
+        self.assertEqual(len(self.build_all()['steps']), 1)
+        report = self.report()
+        self.assertEqual(report['reproduction'], 'unavailable')
+        self.assertIn('zero', report['reason'])
+        with self.opened() as project:
+            project.save(publish_results='score')
+        self.commit('Publish the new baseline')
+        self.assertEqual(self.report()['reproduction'], 'matched')
+        lines = self.summary.read_text().splitlines()
+        changed = [new.rsplit(',', 1)[0] + ',' + previous.rsplit(',', 1)[1]
+                   for previous, new in zip(old, lines, strict=True)]
+        self.summary.write_text('\n'.join(changed) + '\n')
+        self.commit('Keep the new numbers and cite the earlier producer')
+        self.assertEqual(self.report()['reproduction'], 'unavailable')
 
     def test_matching_numbers_for_a_different_producer_cannot_verify_reproduction(self):
         self.publish()
@@ -146,6 +254,39 @@ class Research(fixture.BuildCase):
                 project.save(publish_results='score')
             self.assertEqual(len(self.build_all()['steps']), jobs)
             self.assertEqual(self.report()['reproduction'], 'matched')
+
+    def test_upgrade_reconstructs_the_original_chain_without_rebuilding(self):
+        self.build_all()
+        with self.opened() as project:
+            original = project._execute("SELECT id, measurement_identity FROM {schema}.runs ORDER BY id").fetchall()
+            project._execute("ALTER TABLE {schema}.runs DROP COLUMN measurement_identity")
+        with self.opened() as project:
+            restored = project._execute("SELECT id, measurement_identity FROM {schema}.runs ORDER BY id").fetchall()
+            self.assertEqual(restored, original)
+            self.assertEqual(project.save(publish_results='score')['results_written'], ['score'])
+        self.commit('Publish upgraded measurements')
+        self.assertEqual(self.report()['reproduction'], 'matched')
+        self.assertEqual(self.plan('benchmarks/score')['counts']['build'], 0)
+
+    def test_incomplete_or_inconsistent_receipt_offers_selective_recovery(self):
+        self.publish()
+        for change in ("measurement_identity = NULL, dependencies = NULL",
+                       "measurement_identity = split_part(measurement_identity, ':', 1)",
+                       "measurement_identity = split_part(measurement_identity, ':', 1) || ':' || repeat('0', 64)",
+                       "measurement_identity = NULL, inputs = jsonb_set(inputs, ARRAY['{{recipe}}','reference'],"
+                       " to_jsonb('recipes/fit-b'::text))"):
+            with self.subTest(change=change):
+                previous = self.summary.read_bytes()
+                with self.opened() as project:
+                    project._execute("UPDATE {schema}.runs SET " + change + " WHERE id IN (SELECT run_id FROM "
+                                     "{schema}.products WHERE current AND subject = 'fit-a')")
+                self.assertEqual(self.report()['reproduction'], 'pending')
+                with self.opened() as project, self.assertRaises(store.ProjectError):
+                    project.save(publish_results='score')
+                self.assertEqual(self.summary.read_bytes(), previous)
+                self.assertEqual(self.plan('benchmarks/score')['counts']['build'], 1)
+                self.assertEqual(self.ran(self.build_all()), [('benchmarks/score', 'fit-a', 'succeeded')])
+                self.assertEqual(self.report()['reproduction'], 'matched')
 
     def test_older_products_require_a_new_observation_before_verification(self):
         self.publish()

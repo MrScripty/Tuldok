@@ -111,14 +111,19 @@ def check_definition(definition, notes, add):
         elif card not in notes:
             add('error', path, '/card', f'The card {card} does not exist; add the file or fix the path.')
 
+    check_execution(document, definition.kind, path, add)
+
+
+def check_execution(document, kind, path, add):
+    """Execution rules shared by current definitions and historical dependency reads."""
     run = document.get('run')
     if isinstance(run, dict):
-        _check_run(run, path, benchmark=definition.kind == 'benchmark', add=add)
-    if definition.kind == 'benchmark':
+        _check_run(run, path, benchmark=kind == 'benchmark', add=add)
+    if kind == 'benchmark':
         _check_benchmark(document, path, add)
-    if definition.kind == 'dataset' and isinstance(document.get('view'), dict):
+    if kind == 'dataset' and isinstance(document.get('view'), dict):
         _check_view(document['view'], path, add)
-    if definition.kind == 'dataset' and isinstance(run, dict) and run.get('step') in STEP_SETTINGS:
+    if kind == 'dataset' and isinstance(run, dict) and run.get('step') in STEP_SETTINGS:
         _check_step(run, path, add)
 
 

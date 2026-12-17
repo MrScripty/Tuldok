@@ -46,11 +46,31 @@ class SummaryRow:
     commit: str
     produced: str
     producer: str = ''   # recipe reference, '-' for a control, empty for an unbound historical row
+    identity: str = ''
+
+    @property
+    def producer_token(self):
+        return encode_producer(self.producer, self.identity)
+
+
+def encode_producer(producer, identity):
+    return f'{producer}@v1:{identity}' if identity else producer
+
+
+def split_producer(value):
+    producer, _, identity = (value or '').partition('@v1:')
+    return producer, identity
 
 
 def valid_producer(value):
-    return isinstance(value, str) and (value in ('', '-') or
-                                       (value.startswith('recipes/') and bool(documents.parse_reference(value))))
+    if not isinstance(value, str):
+        return False
+    producer, identity = split_producer(value)
+    if identity and not re.fullmatch('[a-f0-9]{64}(?::[a-f0-9]{64})?', identity):
+        return False
+    if value != encode_producer(producer, identity):
+        return False
+    return value == '' or producer == '-' or (producer.startswith('recipes/') and bool(documents.parse_reference(producer)))
 
 
 def producer_changed(document, subject, producer):
@@ -58,7 +78,10 @@ def producer_changed(document, subject, producer):
     if not producer:
         return False
     current = next((s for s in document.get('subjects', []) if s.get('name') == subject), None)
-    return current is None or (current.get('recipe') or '-') != producer
+    label, identity = split_producer(producer)
+    if current is None or (current.get('recipe') or '-') != label:
+        return True
+    return bool(identity) and identity.partition(':')[0] != documents.execution_digest(document, subject)
 
 
 def summarise(values, unavailable=0):
@@ -106,7 +129,7 @@ def write_results(rows):
     for row in ordered:
         cells = []
         for column in columns:
-            value = getattr(row, column)
+            value = row.producer_token if column == 'producer' else getattr(row, column)
             if column in STATISTICS:
                 cells.append('' if value is None else repr(float(value)))
             elif column in ('count', 'unavailable'):
@@ -155,6 +178,7 @@ def read_results(text):
                 fields[column] = float(fields[column])
             else:
                 raise ValueError(f'line {line}: {column} must be a decimal number or empty')
+        fields['producer'], fields['identity'] = split_producer(fields.get('producer'))
         rows.append(SummaryRow(**fields))
     return rows
 
@@ -292,7 +316,7 @@ def _record_problems(records, columns, benchmark_document):
         fields = dict(zip(columns, cells))
         producer = fields.get('producer', '')
         if not valid_producer(producer):
-            problems.append(('error', pointer, 'The producer must be a recipe reference, - or empty.'))
+            problems.append(('error', pointer, 'Use a recipe reference or - with an optional @v1 digest, or leave the producer empty.'))
         if producers.setdefault(fields['subject'], producer) != producer:
             problems.append(('error', pointer, 'Each subject must have the same producer throughout the file.'))
         for message in _row_problems(fields, subjects, metrics, group_by, statistics):

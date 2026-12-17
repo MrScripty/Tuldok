@@ -120,3 +120,58 @@ The integrity cache assumes ordinary filesystem metadata and a trusted local sto
   **desktop** test_archive_search_prefix_is_one_dependency_in_capture_and_each_export
   and test_ignored_initializer_does_not_enter_committed_module_lookup check
   both bundle modes and an ignored local file at a fixed commit.
+* **result_rows** test_measured_arguments_and_common_settings_survive_both_exports
+  checks shared and per-subject settings, pure title changes and both Git modes.
+  test_legacy_producer_labels_do_not_establish_the_measured_arguments
+  covers controls and recipes from older files, including charts and joins.
+  **assessment** test_equal_statistics_cannot_substitute_for_control_identity
+  checks that matching numbers alone cannot verify a different control.
+* **result_rows** test_recipient_rechecks_the_dependencies_of_each_subject
+  varies estimate, training, settings, scoring, dataset generator, dataset
+  definition, recipe and environment under stable references.
+  **assessment** test_identical_numbers_after_a_training_edit_need_a_new_publication
+  distinguishes equal scores from input agreement, including missing receipts.
+* **assessment** test_upgrade_reconstructs_the_original_chain_without_rebuilding
+  removes the schema column, opens the older store and publishes the original runs.
+  test_incomplete_or_inconsistent_receipt_offers_selective_recovery checks a
+  lost capture, partial and altered digests and a changed recipe link. Only
+  the affected subject reruns and publication is blocked until recovery.
+* **assessment** test_cited_chain_distinguishes_equal_fits_and_keeps_numeric_comparisons
+  changes training settings to give an identical fit. A rename or estimator
+  edit preserves the verdict. test_cited_chain_uses_delivered_bytes_and_rejects_missing_sources
+  checks a source-only edit and an incomplete cited project.
+* **desktop** test_python_search_cannot_supply_a_missing_main_from_another_package
+  verifies both exports and run capture with unrelated and shadowed
+  archives and a later directory. test_archive_entry_requires_a_runnable_package_in_search_order
+  swaps root order for a package and submodule. test_zip_namespace_requires_an_importable_directory
+  checks ZIP-only namespaces with real recipient builds.
+* **dependencies** test_safe_path_module_edit_invalidates_the_published_experiment
+  compares a managed publication and an independent clone after changing
+  the selected generator and a shadowed copy. test_local_search_override_cannot_change_a_managed_module
+  checks local launch options and reuse of an earlier run. **desktop**
+  tests interpreter flags, env wrappers, empty path components and rejection
+  of both exports. **annotate_step** runs a module with a shadowing script.
+* **dependencies** test_missing_output_on_a_recipe_link_rebuilds_the_recipe_once
+  and test_malformed_input_link_can_be_recovered_on_a_current_project
+  check both plans, refusal to publish, decline, repair and reuse.
+  test_missing_annotation_hash_is_repairable_during_upgrade and
+  test_wrong_annotation_filename_cannot_hide_behind_a_known_blob check
+  the recorded task, file, blob and digest before restoring linked scores.
+* **assessment** test_cited_steps_require_complete_execution_settings
+  checks malformed historical steps, a valid current checkout and restored
+  evidence. test_identical_numbers_after_a_training_edit_need_a_new_publication
+  checks a missing input digest. Both retain numerical comparisons while
+  withholding verification. Tests for missing and conflicting producers
+  require withholding the comparison itself.
+* **dependencies** test_bad_annotation_digest_requires_rebuilding_the_freeze,
+  test_upgrade_cannot_restore_a_wrong_annotation_digest,
+  test_false_absence_cannot_replace_a_frozen_label and
+  test_unavailable_producing_commit_cannot_restore_a_frozen_label
+  check the original commit before reuse, publication and upgrade.
+  test_new_blob_cannot_hide_a_label_edit and
+  test_new_blob_and_digest_cannot_replace_the_producing_revision compare
+  the repaired study to a fresh clone. **snapshot**
+  test_file_identity_uses_git_bytes_once_across_revisions,
+  test_missing_blob_is_unknown_even_after_a_verified_read and
+  test_mismatched_blob_bytes_never_enter_the_digest_cache check cache
+  reuse, bounds and unavailable or inconsistent Git data.

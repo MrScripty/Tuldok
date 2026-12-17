@@ -63,9 +63,11 @@ class Repository(unittest.TestCase):
         if root.exists():
             os.chmod(root, 0o755)
 
-    def git(self, *arguments, cwd=None):
+    def git(self, *arguments, cwd=None, date=None):
         environment = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
         environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')
+        if date is not None:
+            environment.update(GIT_AUTHOR_DATE=date, GIT_COMMITTER_DATE=date)
         done = subprocess.run(['git', '-C', str(cwd or self.repo), *arguments], capture_output=True, text=True,
                               env=environment, check=True)
         return done.stdout.strip()
@@ -216,6 +218,43 @@ class Prepare(Repository):
         self.assertTrue(commands, 'Git is still asked for the commit')
         self.assertFalse(any('archive' in command for command in commands), commands)
 
+    def test_file_identity_uses_git_bytes_once_across_revisions(self):
+        first = self.head()
+        self.write('README', 'unrelated')
+        second = self.commit('Keep the same blob')
+        blob = self.git('rev-parse', 'HEAD:lab/train.py')
+        expected = blob, hashlib.sha256(b'print("train")\n').hexdigest()
+        with mock.patch.object(snapshot, '_git', wraps=snapshot._git) as git:
+            for commit in (first, second, first):
+                self.assertEqual(snapshot.file_identity_at(self.repo, commit, 'lab/train.py', 100), expected)
+            reads = [call for call in git.call_args_list if 'cat-file' in call.args]
+            self.assertEqual(len(reads), 1)
+        with self.assertRaises(SnapshotError):
+            snapshot.file_identity_at(self.repo, second, 'lab/train.py', 2)
+        self.assertEqual(snapshot.file_identity_at(self.repo, first, 'README', 100), (None, None))
+
+    def test_mismatched_blob_bytes_never_enter_the_digest_cache(self):
+        commit = self.head()
+        git = snapshot._git
+
+        def corrupt(directory, purpose, *args, **kwargs):
+            if args[0] == 'cat-file':
+                return b'print("other")\n'
+            return git(directory, purpose, *args, **kwargs)
+
+        with mock.patch.object(snapshot, '_git', side_effect=corrupt), self.assertRaises(SnapshotError):
+            snapshot.file_identity_at(self.repo, commit, 'lab/train.py', 100)
+        self.assertEqual(snapshot.file_identity_at(self.repo, commit, 'lab/train.py', 100)[1],
+                         hashlib.sha256(b'print("train")\n').hexdigest())
+
+    def test_missing_blob_is_unknown_even_after_a_verified_read(self):
+        self.write('label.jsonl', 'label')
+        commit = self.commit('Label')
+        blob, _ = snapshot.file_identity_at(self.repo, commit, 'label.jsonl', 100)
+        (self.repo / '.git/objects' / blob[:2] / blob[2:]).unlink()
+        with self.assertRaises(SnapshotError):
+            snapshot.file_identity_at(self.repo, commit, 'label.jsonl', 100)
+
     def test_historical_reads_always_use_the_actual_commit_tree_and_blob(self):
         cited = self.head()
         self.write('lab/train.py', 'print("replacement")\n')
@@ -271,9 +310,12 @@ class Prepare(Repository):
     def dated_commit(self):
         self.write('lab/train.py', '$Format:%ar|%cr|%ah|%ch|%H|%D$\n')
         self.write('.gitattributes', 'lab/train.py export-subst\n')
-        with mock.patch.dict(os.environ, GIT_AUTHOR_DATE='2020-01-01T00:00:00Z',
-                             GIT_COMMITTER_DATE='2020-01-01T00:00:00Z'):
-            return self.commit('Substitute dates as of the commit')
+        # Set explicit dates after the test helper removes inherited Git variables.
+        # Human dates can include a weekday when local and UTC dates differ.
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'Substitute dates as of the commit', date='2020-01-01T00:00:00Z')
+        self.assertEqual(self.git('log', '-1', '--format=%at %ct'), '1577836800 1577836800')
+        return self.head()
 
     def test_archive_dates_are_fixed_and_old_clock_receipts_are_replaced(self):
         commit = self.dated_commit()

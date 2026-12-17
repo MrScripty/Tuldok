@@ -328,7 +328,12 @@ class CpuSnapshotContractTests(unittest.TestCase):
         raw=custody.encoded(self.manifest);self.root=self.base/'runtime-snapshots'/custody.digest(raw)
         self.root.mkdir(parents=True,mode=0o700)
         for item in self.manifest['files']:
-            target=self.root/item['path'];target.parent.mkdir(parents=True,exist_ok=True)
+            # mkdir(parents=True) applies mode only to the last directory.
+            directory = self.root
+            for part in Path(item['path']).parts[:-1]:
+                directory = directory / part
+                directory.mkdir(mode=0o700, exist_ok=True)
+            target = self.root / item['path']
             target.write_bytes(contents[item['path']]);target.chmod(item['mode'])
         (self.root/'manifest.json').write_bytes(raw);(self.root/'manifest.json').chmod(0o400)
         self.descriptor={'schema_version':1,'profile':custody.CPU_PROFILE,'catalog_id':'a'*32,
@@ -364,6 +369,11 @@ class CpuSnapshotContractTests(unittest.TestCase):
     def test_canonical_roundtrip_without_live_packages(self):
         self.assertEqual(custody.validate_cpu_snapshot_descriptor(self.descriptor),self.descriptor)
         self.assertEqual(custody.verify_cpu_snapshot(self.descriptor),self.manifest)
+
+    def test_group_writable_snapshot_directory_is_refused(self):
+        (self.root / 'python/lib').chmod(0o770)
+        with self.assertRaisesRegex(custody.ProcessError, 'unsafe or unlisted directories'):
+            custody.verify_cpu_snapshot(self.descriptor)
 
     def test_pure_bounds_paths_modes_and_descriptor_binding(self):
         import copy

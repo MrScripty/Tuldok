@@ -19,13 +19,18 @@ def _cited_producers(root, name, commit):
     except (snapshot.SnapshotError, documents.DocumentError):
         return {}
     subjects = original.get('subjects')
-    if original.get('kind') != 'benchmark' or not isinstance(subjects, list):
+    metrics = original.get('metrics')
+    if (original.get('kind') != 'benchmark' or not isinstance(subjects, list) or not isinstance(metrics, list)
+            or not all(isinstance(s, dict) for s in subjects) or not all(isinstance(m, dict) for m in metrics)):
         return {}
     producers = {}
     for item in subjects:
-        if not isinstance(item, dict) or not documents.is_name(item.get('name')) or item['name'] in producers:
+        if not documents.is_name(item.get('name')) or item['name'] in producers:
             return {}
-        producers[item['name']] = item.get('recipe', '-')
+        if 'recipe' in item and (not item['recipe'] or item['recipe'] == '-' or not results.valid_producer(item['recipe'])):
+            return {}
+        producers[item['name']] = results.encode_producer(
+            item.get('recipe', '-'), documents.execution_digest(original, item['name']))
     return producers
 
 
@@ -45,15 +50,18 @@ def _published(root, name, document):
         rows = results.read_results(raw.decode('utf-8'))
         cited = {}
         for row in rows:
-            producer = row.producer
-            if not producer:
+            producer = row.producer_token
+            if not row.identity:
                 if row.commit not in cited:
                     cited[row.commit] = _cited_producers(root, name, row.commit)
                 producer = cited[row.commit].get(row.subject)
                 if not producer:
                     return revision, None, 'The committed summary lacks producer evidence. Check the cited revision.'
+                if row.producer and results.split_producer(producer)[0] != row.producer:
+                    return revision, None, 'The committed summary cites a different producer.'
             if results.producer_changed(document, row.subject, producer):
-                return revision, None, 'The committed summary belongs to a different recipe. Check the benchmark subjects.'
+                return revision, None, (f'The committed summary for {row.subject} belongs to a different recipe '
+                                        'or benchmark execution. Check the benchmark subjects.')
     except (ValueError, OverflowError):
         return revision, None, 'The committed summary is invalid.'
     if any(not math.isfinite(value) for row in rows for stat in results.STATISTICS
@@ -177,5 +185,22 @@ def assess(project, name):
     observed = [item.row for item in project.result_summaries(name) if item.origin == 'values']
     report['metrics'] = [_compare(metric, limits, subjects, required[metric], statistics, published, observed)
                          for metric, limits in sorted(tolerances.items())]
+    actual = {row.subject: row.identity for row in observed}
+    cited = defaultdict(dict)
+    changed = set()
+    for row in published:
+        identity = actual.get(row.subject, '')
+        if not row.identity:
+            cited[row.commit][name, row.subject] = identity.partition(':')[2]
+        elif ':' not in row.identity or row.identity != identity:
+            changed.add(row.subject)
+    reason = None
+    if changed:
+        reason = f'The measured inputs for {min(changed)} differ from the publication or lack evidence.'
+    for commit, expected in cited.items():
+        reason = reason or builds.citation_problem(project, commit, expected)
+    if reason:
+        report.update(reproduction='unavailable', reason=reason + ' The statistics compare numbers only.')
+        return report
     report['reproduction'] = 'different' if any(m['mismatches'] for m in report['metrics']) else 'matched'
     return report

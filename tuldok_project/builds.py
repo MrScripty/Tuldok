@@ -57,7 +57,7 @@ import uuid
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
-from . import annotations, dependencies, documents, environments, graph, integrity, launcher, local, result_rows, snapshot, store
+from . import annotations, check, dependencies, documents, environments, graph, integrity, launcher, local, result_rows, snapshot, store
 from . import folder as folder_reader
 from . import steps as steps_module
 
@@ -119,6 +119,7 @@ TABLES = (
     'ALTER TABLE {schema}.runs ADD COLUMN IF NOT EXISTS dependencies jsonb',
     'ALTER TABLE {schema}.runs ADD COLUMN IF NOT EXISTS partial_sha256 text',
     'ALTER TABLE {schema}.runs ADD COLUMN IF NOT EXISTS measurements_sha256 text',
+    'ALTER TABLE {schema}.runs ADD COLUMN IF NOT EXISTS measurement_identity text',
     '''CREATE TABLE IF NOT EXISTS {schema}.products (
            run_id text PRIMARY KEY,
            reference text NOT NULL, subject text NOT NULL DEFAULT '',
@@ -282,21 +283,9 @@ def _under(path, source):
 def _same_execution(text, recorded, subject):
     if text == recorded:
         return True
-    # Ignore only display fields at known locations. A key named "title"
-    # inside a command's settings is still an input. Keep true distinct from 1.
-    def execution(raw):
-        value = documents.decode(raw)
-        value.pop('title', None)
-        value.pop('serve', None)
-        _run_block(value).pop('estimate', None)
-        if value.get('kind') == 'benchmark':
-            for field in ('assessment', 'description', 'card', 'evidence'):
-                value.pop(field, None)
-            value['subjects'] = [s for s in _subjects(value) if s['name'] == subject['name']]
-            for item in [*value['subjects'], *value.get('metrics', [])]:
-                item.pop('title', None)
-        return json.dumps(value, sort_keys=True)
-    return execution(recorded) == execution(text)
+    name = subject['name'] if subject else None
+    return (documents.execution_digest(documents.decode(text), name) ==
+            documents.execution_digest(documents.decode(recorded), name))
 
 
 def _source_problem(settings, expected, code=None):
@@ -381,13 +370,11 @@ def _own_causes(document, text, product, current, changes, code_root, definition
     if (product['scratch'] and isinstance(settings_file, str)
             and settings_text(document, code_root) != product['settings']):
         causes.append(f'its settings file {settings_file} changed since run {_short(product["run_id"])}')
-    recorded = product['inputs'] or {}
-    for key, reference in _uses(document, product.get('subject_document')).items():
-        now = current.get((reference, ''))
-        if now is None:
-            causes.append(f'{_input_words(key, reference)} has no current product')
-        elif (recorded.get(key) or {}).get('run_id') != now['run_id']:
-            causes.append(f'{_input_words(key, reference)} was rebuilt since (now run {_short(now["run_id"])})')
+    recorded = product['inputs']
+    if not _recorded_inputs(document, product['subject'], recorded):
+        causes.append('its input evidence is missing or inconsistent. Check the input links and rebuild')
+    else:
+        causes.extend(_input_causes(document, product.get('subject_document'), recorded, current))
     source = import_source(document)
     if not product['scratch'] and ('settings' in _run_block(document) or settings_file) and product['settings'] is None:
         causes.append('its settings evidence is missing. Review the plan and rebuild')
@@ -402,7 +389,10 @@ def _own_causes(document, text, product, current, changes, code_root, definition
                 f'({changed}). Check the checkout and retry']
     try:
         code, edits = proposal()
-        now, dirty = dependencies.capture(document, definitions, code, edits=edits)
+        env = product.get('env') or {}
+        if _run_block(document).get('step') == 'annotate':
+            env = {key: env.get('TULDOK_ANNOTATE_' + key) for key in ('PYTHONPATH', 'PYTHONSAFEPATH')}
+        now, dirty = dependencies.capture(document, definitions, code, edits=edits, runtime_env=env)
         problem = dependencies.difference(product['dependencies'], now, dirty)
         if isinstance(problem, list):
             if settings_file in problem:
@@ -421,9 +411,16 @@ def _own_causes(document, text, product, current, changes, code_root, definition
     except (OSError, snapshot.SnapshotError, steps_module.StepError, local.SettingsError) as exc:
         what = f'source {source}' if source else 'code'
         causes.append(f'freshness of {what} is unknown. Check the Git inputs and retry. {exc}')
-    if set(product.get('annotations') or {}) != set(step_tasks(document)):
-        causes.append('annotation evidence is missing. Review the tasks and rebuild')
     return causes
+
+
+def _input_causes(document, subject, recorded, current):
+    for key, reference in _uses(document, subject).items():
+        now = current.get((reference, ''))
+        if now is None:
+            yield f'{_input_words(key, reference)} has no current product'
+        elif recorded[key]['run_id'] != now['run_id']:
+            yield f'{_input_words(key, reference)} was rebuilt since (now run {_short(now["run_id"])})'
 
 
 def _named(paths):
@@ -456,14 +453,16 @@ class _LineFiles:
 
     A product built from a commit is compared with the code root's HEAD (the
     commit a build would use), a scratch product with the working tree.
-    Nothing is read for a file whose Git blob is the one the run recorded.
+    Verify each recorded file against the producing commit before comparing
+    it with HEAD. Share lookups within a status or restoration pass.
     """
     _UNKNOWN = object()
 
-    def __init__(self, folder, code_root):
+    def __init__(self, folder, code_root=None, *, commit=None):
+        self._files = {}
         self.folder, self.code_root = folder, code_root
-        self._head = None
-        self._looked = False
+        self._head = commit
+        self._looked = commit is not None
 
     def head(self):
         if not self._looked:
@@ -475,10 +474,46 @@ class _LineFiles:
                 self._head = None
         return self._head
 
-    def now(self, item, scratch):
+    def committed(self, commit, file):
+        key = commit, file
+        if key not in self._files:
+            try:
+                self._files[key] = snapshot.file_identity_at(self.folder, commit, file, annotations.FILE_LIMIT)
+            except (snapshot.SnapshotError, OSError):
+                self._files[key] = self._UNKNOWN
+        return self._files[key]
+
+    def record_problem(self, document, records, commit, *, scratch=False):
+        """Even an explicit absence must match the file at the time of the freeze."""
+        tasks = step_tasks(document)
+        if records is None and not tasks:
+            return None
+        if not isinstance(records, dict) or records.keys() != set(tasks):
+            return 'annotation evidence is missing or inconsistent with the selected tasks'
+        for task, item in records.items():
+            parsed = documents.parse_reference(task)
+            if not parsed or not isinstance(item, dict) or not {'file', 'blob', 'sha256'} <= item.keys():
+                return f'annotation evidence for {task} is incomplete'
+            file = f'{folder_reader.ANNOTATIONS}/{parsed[1]}{folder_reader.LINES_SUFFIX}'
+            if item['file'] != file:
+                return f'annotation evidence for {task} names the wrong file'
+            blob, digest = item['blob'], item['sha256']
+            if scratch:
+                if blob is not None or (digest is not None and
+                                        (not isinstance(digest, str) or not re.fullmatch('[a-f0-9]{64}', digest))):
+                    return f'annotation evidence for {task} is invalid'
+                continue
+            pair = self.committed(commit, file)
+            if pair is self._UNKNOWN:
+                return f'annotation evidence for {file} cannot be checked at the producing commit'
+            if pair != (blob, digest):
+                return f'annotation evidence for {file} disagrees with commit {commit[:12]}'
+        return None
+
+    def now(self, file, scratch):
         """The SHA-256 of the file now, None when there is none, or _UNKNOWN when it cannot be told."""
         if scratch:
-            path = os.path.join(self.folder, item['file'])
+            path = os.path.join(self.folder, file)
             try:
                 info = os.stat(path)
             except FileNotFoundError:
@@ -498,24 +533,17 @@ class _LineFiles:
         head = self.head()
         if head is None:
             return self._UNKNOWN
-        try:
-            found = snapshot.file_at(self.folder, head, item['file'], None)
-            if found is None:
-                return None
-            if found[0] == item.get('blob'):
-                return item['sha256']
-            return hashlib.sha256(snapshot.file_at(self.folder, head, item['file'], annotations.FILE_LIMIT)[1]
-                                  ).hexdigest()
-        except (snapshot.SnapshotError, TypeError):
-            return self._UNKNOWN
+        pair = self.committed(head, file)
+        return self._UNKNOWN if pair is self._UNKNOWN else pair[1]
 
-    def causes(self, product):
+    def causes(self, document, product):
+        records = product['annotations']
+        problem = self.record_problem(document, records, product['commit'], scratch=product['scratch'])
+        if problem:
+            return [problem + '. Review the tasks and rebuild']
         found = []
-        for reference, item in sorted((product.get('annotations') or {}).items()):
-            if not isinstance(item, dict) or not item.get('file') or (item.get('blob') and not item.get('sha256')):
-                found.append(f'annotation evidence for {reference} is missing. Review the task and rebuild')
-                continue
-            now = self.now(item, product['scratch'])
+        for reference, item in sorted((records or {}).items()):
+            now = self.now(item['file'], product['scratch'])
             if now is self._UNKNOWN:
                 found.append(f'annotation freshness is unknown for {reference} ({item["file"]}). Check access and retry')
                 continue
@@ -524,6 +552,201 @@ class _LineFiles:
             was = 'are gone' if now is None else 'changed'
             found.append(f'the annotations of {reference} ({item["file"]}) {was} since run {_short(product["run_id"])}')
         return found
+
+
+def _input_receipt(document, evidence, lines, source):
+    """Portable execution inputs, excluding local run IDs, storage paths and output metadata."""
+    return dependencies.fingerprint([documents.execution_digest(document), evidence, lines, source])
+
+
+def _recorded_inputs(document, subject, inputs):
+    expected = _declared_inputs(document)
+    if subject:
+        entry = next((s for s in _subjects(document) if s['name'] == subject), None)
+        if not entry:
+            return False
+        if entry.get('recipe'):
+            expected[RECIPE_INPUT] = (entry['recipe'], None)
+    return (isinstance(inputs, dict) and inputs.keys() == expected.keys() and
+            all(isinstance(item, dict) and isinstance(item.get('run_id'), str) and item['run_id'] and
+                'output' in item and (item.get('reference'), item['output']) == expected[key]
+                for key, item in inputs.items()))
+
+
+def _measurement_identity(project, prepared, line_files, *, known=None):
+    """Bind only the product edges actually consumed, using their immutable run records."""
+    document = documents.decode(prepared['definition'])
+    identity = documents.execution_digest(document, prepared['subject'])
+    if not prepared.get('dependencies') or not _recorded_inputs(document, prepared['subject'], prepared['inputs']):
+        return identity  # A partial chain can only identify a local subject.
+    receipts = {prepared['reference']: prepared['dependencies']}
+    pending = {value['run_id'] for value in prepared['inputs'].values()}
+    visited = set()
+    while pending:
+        visited.update(pending)
+        if known is None:
+            rows = project._execute("""SELECT r.reference, r.definition, r.dependencies, r.inputs,
+                                              r.annotations, p.source_sha256, r.commit
+                  FROM {schema}.runs r JOIN {schema}.products p ON p.run_id = r.id
+                  WHERE r.id = ANY(%s) AND r.state = 'succeeded' AND NOT r.scratch""", (sorted(pending),)).fetchall()
+        else:
+            rows = [known[key] for key in pending if key in known]
+        if len(rows) != len(pending):
+            return identity  # A local exploratory input cannot attest a portable build.
+        pending = set()
+        for ref, raw, evidence, inputs, annotations_read, source, commit in rows:
+            dependency = documents.decode(raw)
+            if (not evidence or not _recorded_inputs(dependency, None, inputs)
+                    or line_files.record_problem(dependency, annotations_read, commit)
+                    or (_run_block(dependency).get('step') == 'import' and not source)):
+                return identity
+            lines = {key: value['sha256'] for key, value in (annotations_read or {}).items()}
+            receipts[ref] = _input_receipt(dependency, evidence, lines, source)
+            pending.update(value['run_id'] for value in inputs.values() if value['run_id'] not in visited)
+    return identity + ':' + dependencies.fingerprint(receipts)
+
+
+def restore_measurement_identities(project, folder):
+    """Upgrade only linked managed observations. Never infer past inputs from today's project."""
+    rows = project._execute("""SELECT r.id, r.reference, r.subject, r.definition, r.dependencies, r.inputs,
+                                      r.measurements_sha256
+          FROM {schema}.runs r JOIN {schema}.products p ON p.run_id = r.id
+          WHERE p.current AND r.subject <> '' AND r.measurement_identity IS NULL
+            AND r.measurements_sha256 IS NOT NULL AND r.state = 'succeeded' AND NOT r.scratch""").fetchall()
+    line_files = _LineFiles(folder)
+    for run_id, reference, subject, raw, evidence, inputs, measurements in rows:
+        if measurements != result_rows.measurement_digest(project, reference.split('/', 1)[1], subject):
+            continue
+        prepared = dict(reference=reference, subject=subject, definition=raw, dependencies=evidence, inputs=inputs)
+        identity = _measurement_identity(project, prepared, line_files)
+        if ':' in identity:
+            project._execute("UPDATE {schema}.runs SET measurement_identity = %s WHERE id = %s", (identity, run_id))
+
+
+_UNKNOWN_INPUTS = (OSError, snapshot.SnapshotError, steps_module.StepError, local.SettingsError,
+                   documents.DocumentError, RecursionError)
+
+
+def citation_problem(project, commit, expected):
+    """Check identified subjects against the cited inputs and name the first unverifiable dependency."""
+    root = project._state()['folder']
+    definitions = {}
+
+    class InvalidExecution(ValueError):
+        pass
+
+    def require_valid(severity, path, pointer, message):
+        if severity == 'error':
+            raise InvalidExecution(f'Cannot verify the cited inputs in {path} at {pointer}. {message}')
+
+    def load(path, kind, limit):
+        found = snapshot.file_at(root, commit, path, limit)
+        if found:
+            value = documents.decode(found[1])
+            if documents.validator(kind).is_valid(value):
+                if kind != 'project':
+                    check.check_execution(value, kind, path, require_valid)
+                return value
+        raise documents.DocumentError(f'Cannot verify the cited {path}.')
+
+    def definition(ref):
+        if ref not in definitions:
+            parsed = documents.parse_reference(ref)
+            if not parsed:
+                raise documents.DocumentError('Invalid historical input reference.')
+            definitions[ref] = load(ref + '.json', documents.KINDS[parsed[0]], folder_reader.DEFINITION_LIMIT)
+        return definitions[ref]
+
+    try:
+        manifest = load(folder_reader.PROJECT_FILE, 'project', folder_reader.PROJECT_LIMIT)
+        if manifest['id'] != project.project_id:
+            return 'The cited inputs belong to a different project.'
+        code = snapshot.cited(root, commit, manifest.get('code_root', '.'), manifest.get('code_paths'),
+                              local.home(project.project_id))
+        lines = _LineFiles(root, code.code_root, commit=commit)
+        changed = _changed_inputs(definition, code, lines, expected, historical=True)
+    except InvalidExecution as exc:
+        return str(exc)
+    except _UNKNOWN_INPUTS:
+        return f'Cannot verify the project inputs at the cited revision {commit[:12]}.'
+    if changed:
+        subject = min(changed)[1]
+        return f'The measured inputs for {subject} differ from the cited revision {commit[:12]} or lack evidence.'
+    return None
+
+
+def changed_measurements(project, expected):
+    """Recheck saved measurements against the proposed build without requiring local products."""
+    definitions = project._documents(removed=False)
+    state = project._state()
+    root = _code_root(project)
+    lines = _LineFiles(state['folder'], root)
+    try:
+        code, edits = snapshot.proposed(root, state['project'].get('code_paths'), local.home(project.project_id))
+        snapshot.verify_route(state['folder'], state['code_root'], root, code.commit)
+    except _UNKNOWN_INPUTS:
+        return set(expected)
+    return _changed_inputs(definitions.get, code, lines, expected, edits=edits)
+
+
+def _changed_inputs(definition, code, lines, expected, *, edits=None, historical=False):
+    """Compare a subject's selected dependency closure in either a proposed or a cited archive."""
+    cache = {}
+
+    def capture(ref, document):
+        if ref in cache:
+            return cache[ref]
+        related = {ref: definition(ref) for ref in dependencies.references(document)}
+        evidence, dirty = dependencies.capture(document, related, code, edits=edits)
+        # A legacy citation cannot attest to the author's private endpoint choices.
+        if dirty or (historical and evidence['machine'] is not None):
+            return None
+        if document['kind'] == 'benchmark':
+            cache[ref] = evidence
+            return evidence
+        frozen = {}
+        for task in step_tasks(document):
+            name = documents.parse_reference(task)[1]
+            file = f'{folder_reader.ANNOTATIONS}/{name}{folder_reader.LINES_SUFFIX}'
+            frozen[task] = lines.now(file, False)
+            if frozen[task] is lines._UNKNOWN:
+                return None
+        source = None
+        if _run_block(document).get('step') == 'import':
+            settings = document['run']['settings']
+            # No permission to read private external paths on a recipient.
+            if not import_source(document) or (edits and steps_module.dirty_import_paths(settings, *edits)):
+                return None
+            source = steps_module.snapshot_import_digest(settings, code.code_root)
+        cache[ref] = _input_receipt(document, evidence, frozen, source)
+        return cache[ref]
+
+    changed = set()
+    for (name, subject), digest in expected.items():
+        ref = 'benchmarks/' + name
+        try:
+            document = definition(ref)
+            item = next((s for s in _subjects(document) if s['name'] == subject), None)
+            if not item:
+                changed.add((name, subject))
+                continue
+            receipts = {ref: capture(ref, document)}
+            pending = list(_uses(document, item).values())
+            while pending:
+                used = pending.pop()
+                if used in receipts:
+                    continue
+                dependency = definition(used)
+                if not dependency:
+                    receipts[used] = None
+                    break
+                receipts[used] = capture(used, dependency)
+                pending.extend(_uses(dependency).values())
+            if None in receipts.values() or dependencies.fingerprint(receipts) != digest:
+                changed.add((name, subject))
+        except _UNKNOWN_INPUTS:
+            changed.add((name, subject))
+    return changed
 
 
 def _reproduction_inputs(definitions, targets, recover):
@@ -574,20 +797,26 @@ def status(project, *, reproduction_targets=(), recover=False, focus=()):
     scope = _input_chain(definitions, targets) if targets else definitions
     reproduce = _reproduction_inputs(definitions, reproduction_targets, recover)
     current = {}
+    recorded = {}
     for (run_id, reference, subject, outputs, scratch, commit, definition, settings, inputs, state,
-         read, directory, environment, size, digest, source_digest, evidence, measurements) in connection.execute(_q(
+         read, directory, environment, size, digest, source_digest, evidence, measurements, identity,
+         env) in connection.execute(_q(
             schema, '''SELECT p.run_id, p.reference, p.subject, p.outputs, r.scratch, r.commit, r.definition,
                               r.settings, r.inputs, r.state, r.annotations, p.directory, r.environment,
                               CASE WHEN r.state = 'adopted' THEN r.bytes ELSE p.directory_bytes END,
-                              p.content_sha256, p.source_sha256, r.dependencies, r.measurements_sha256
+                              p.content_sha256, p.source_sha256, r.dependencies, r.measurements_sha256,
+                              r.measurement_identity, r.env
                        FROM {schema}.products p JOIN {schema}.runs r ON r.id = p.run_id WHERE p.current
                          AND p.reference = ANY(%s)'''), (list(scope),)):
-        current[reference, subject] = {'run_id': run_id, 'outputs': outputs, 'scratch': scratch, 'commit': commit,
+        if state == 'succeeded' and not scratch:
+            recorded[run_id] = reference, definition, evidence, inputs, read, source_digest, commit
+        current[reference, subject] = {'run_id': run_id, 'reference': reference, 'subject': subject, 'identity': identity,
+                                       'outputs': outputs, 'scratch': scratch, 'commit': commit,
                                        'definition': definition, 'settings': settings, 'inputs': inputs,
                                        'adopted': state == ADOPTED, 'annotations': read,
                                        'directory': directory, 'environment': environment, 'bytes': size,
                                        'content_sha256': digest, 'source_sha256': source_digest, 'dependencies': evidence,
-                                       'measurements': measurements}
+                                       'measurements': measurements, 'env': env}
     latest = {reference: (run_id, state, problem) for reference, run_id, state, problem in connection.execute(_q(
         schema, '''SELECT DISTINCT ON (reference) reference, id, state, problem FROM {schema}.runs
                    ORDER BY reference, queued_at DESC, id''')).fetchall()}
@@ -642,8 +871,12 @@ def status(project, *, reproduction_targets=(), recover=False, focus=()):
             if (not product['measurements'] or product['measurements'] !=
                     result_rows.measurement_digest(project, benchmark, subject['name'])):
                 causes.append('its local measurements changed or are not linked to this run. Rebuild this subject')
-        if product['annotations']:
-            causes += line_files.causes(product)
+            elif not causes and not product['scratch']:
+                identity = _measurement_identity(project, product, line_files, known=recorded)
+                if product['identity'] != identity or (reference in reproduce and ':' not in identity):
+                    causes.append('its measured input evidence is missing or inconsistent. Rebuild this subject')
+        if product['annotations'] is not None or step_tasks(document):
+            causes += line_files.causes(document, product)
         for key, used in _uses(document, subject).items():
             if used in out_of_date and not any(cause.startswith(_input_words(key, used)) for cause in causes):
                 causes.append(f'{_input_words(key, used)} is out of date')
@@ -1058,7 +1291,8 @@ class _Build:
                                       f'at commit {self.code.commit[:12] or "(none)"}.')
             if not self.scratch:
                 prepared['dependencies'], _ = dependencies.capture(
-                    document, project._documents(removed=False), self.code, estimate=estimate)
+                    document, project._documents(removed=False), self.code, estimate=estimate,
+                    runtime_env={**(run.get('env') or {}), **self.extra_env})
             if step is not None:
                 argv = self._step_argv(project, reference, run, step, values, prepared)
             else:
@@ -1081,8 +1315,12 @@ class _Build:
                 env.pop('TULDOK_SNAPSHOT_COMMIT', None)
             else:
                 env['TULDOK_SNAPSHOT_COMMIT'] = self.code.commit
-            if step == 'annotate' and 'PYTHONPATH' in env:   # the annotator command's own, given back to it
-                env['TULDOK_ANNOTATE_PYTHONPATH'] = env['PYTHONPATH']
+            if step == 'annotate':
+                # The annotator gets its own search options back after the isolated step starts.
+                for key in ('PYTHONPATH', 'PYTHONSAFEPATH'):
+                    env.pop('TULDOK_ANNOTATE_' + key, None)
+                    if key in env:
+                        env['TULDOK_ANNOTATE_' + key] = env[key]
             if step is not None:
                 # Tuldok's own code first; the snapshot's code (the working directory) never importable.
                 env.update(PYTHONSAFEPATH='1', PYTHONPATH=TULDOK_ROOT)
@@ -1461,8 +1699,9 @@ class _Build:
                                       prepared['subject']))
                     benchmark = documents.parse_reference(prepared['reference'])[1]
                     measurements = result_rows.measurement_digest(project, benchmark, prepared['subject'])
-                    project._execute('UPDATE {schema}.runs SET measurements_sha256 = %s WHERE id = %s',
-                                     (measurements, prepared['id']))
+                    identity = _measurement_identity(project, prepared, _LineFiles(project._state()['folder']))
+                    project._execute('UPDATE {schema}.runs SET measurements_sha256 = %s, measurement_identity = %s '
+                                     'WHERE id = %s', (measurements, identity, prepared['id']))
                 project._execute('UPDATE {schema}.products SET current = false '
                                  'WHERE reference = %s AND subject = %s AND current',
                                  (prepared['reference'], prepared['subject']))

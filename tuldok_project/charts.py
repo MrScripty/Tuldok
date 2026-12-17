@@ -149,7 +149,7 @@ def chart_data(project, reference, *, committed=False):
             row = stored.row
             if row.subject not in subjects or row.subject in withheld:
                 continue
-            if not row.producer:
+            if not row.identity:
                 unbound.add(row.subject)
                 subjects[row.subject].update(title=row.subject, recipe=None)
             value = row.group.split('=', 1)[1] if group_key else ''

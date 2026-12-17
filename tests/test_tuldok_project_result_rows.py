@@ -18,7 +18,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from tuldok_project import check, result_rows, results  # noqa: E402
+from tuldok_project import check, documents, result_rows, results  # noqa: E402
 from tuldok_project.results import SummaryRow  # noqa: E402
 from tuldok_project.store import ProjectError  # noqa: E402
 import test_tuldok_project_builds as builds_base  # noqa: E402
@@ -223,8 +223,10 @@ class OpenResults(ResultsCase):
     def test_imported_values_require_their_own_producer_for_attribution(self):
         project = self.open()
         key = ('rollout', 'stepper-k1')
-        for producer, allowed in [('', False), ('recipes/stepper-k2', False), ('recipes/stepper-k1', True)]:
-            project.import_values(values_file(producer=producer))
+        identity = documents.execution_digest(BENCHMARK, 'stepper-k1')
+        for producer, digest, allowed in [('', '', False), ('recipes/stepper-k1', '', False),
+                                          ('recipes/stepper-k2', identity, False), ('recipes/stepper-k1', identity, True)]:
+            project.import_values(values_file(producer=results.encode_producer(producer, digest)))
             problems = result_rows.observation_problems(project, ['rollout'])
             self.assertEqual(key not in problems, allowed)
             self.assertEqual({s.row.producer for s in project.result_summaries('rollout', subject=key[1])},
@@ -485,6 +487,90 @@ class MeasuredSubjects(builds_base.BuildCase):
         with self.opened() as project:
             project.save()
         self.commit('Save both measured subjects')
+        self.saved = subprocess.check_output(['git', '-C', self.root, 'rev-parse', 'HEAD'], text=True).strip()
+
+    def test_measured_arguments_and_common_settings_survive_both_exports(self):
+        from tuldok_project import charts, comparing, desktop_git, store, workspace
+
+        original = self.csv.read_bytes()
+        for label, index, change, valid in [
+                ('title', 1, {'title': 'Still zero'}, {'fit-a', 'zero'}),
+                ('control', 1, {'argument': 'constant:1', 'title': 'Always one'}, {'fit-a'}),
+                ('weights', 0, {'argument': '{recipe}/other.json'}, {'zero'}),
+                ('shared', None, {'env': {'SCORING': 'other'}}, set())]:
+            with self.subTest(label=label):
+                store.drop_project(self.project_id)
+                self.git('restore', '--source', self.saved, 'project/benchmarks/score.json')
+                self.edit(self.ref, lambda d: (d['run'] if index is None else d['subjects'][index]).update(change))
+                self.commit(label)
+                self.assertEqual(self.csv.read_bytes(), original)
+                for mode in ('snapshot', 'history'):
+                    peer = self.temporary / f'{mode}-{label}'
+                    bundle = peer.with_suffix('.bundle')
+                    desktop_git.bundle(self.folder, bundle, current_only=mode == 'snapshot')
+                    subprocess.run(['git', 'clone', '-q', bundle, peer], check=True)
+                    store.drop_project(self.project_id)
+                    with store.open_project(peer / 'project') as project:
+                        self.assertEqual(len(project.result_summaries('score')), 4)
+                        data = charts.chart_data(project, 'score-ranking')
+                        shown = {p['subject'] for s in data['series'] for p in s['points']}
+                        self.assertEqual(shown, valid)
+                        self.assertEqual(bool(workspace.recipe_results(project, 'recipes/fit-a')['rows']),
+                                         'fit-a' in valid)
+                        self.assertNotIn('Always one', charts.render_report(project))
+                        if len(valid) < 2:
+                            with self.assertRaisesRegex(ProjectError, 'Rebuild'):
+                                comparing.gather_axes(project, 'score')
+                        self.assertEqual(project.save()['results_written'], [])
+                    store.drop_project(self.project_id)
+
+    def test_recipient_rechecks_the_dependencies_of_each_subject(self):
+        from tuldok_project import charts, store, workspace
+
+        original = self.csv.read_bytes()
+        for path, shown in [('code/estimate.py', {'fit-a', 'zero'}), ('code/train.py', {'zero'}),
+                            ('code/settings/fit-a.json', {'zero'}), ('code/score.py', set()),
+                            ('code/make_data.py', set()), ('project/datasets/numbers.json', set()),
+                            ('project/recipes/fit-a.json', {'zero'}), ('project/environments/test-python.json', set())]:
+            with self.subTest(path=path):
+                store.drop_project(self.project_id)
+                self.git('restore', '--source', self.saved, 'project', 'code')
+                if path.startswith('project/'):
+                    ref = path[len('project/'):-len('.json')]
+                    if ref.startswith('environments/'):
+                        self.edit(ref, lambda d: d.update(packages={'numpy': '2.0.0'}))
+                    else:
+                        self.edit(ref, lambda d: d['run'].update(env={'SEED': '42'}))
+                else:
+                    with (self.root / path).open('a') as stream:
+                        stream.write('\n')
+                self.commit(path)
+                with self.opened() as project:
+                    self.assertEqual(len(project.result_summaries('score')), 4)
+                    data = charts.chart_data(project, 'score-ranking')
+                    self.assertEqual({p['subject'] for s in data['series'] for p in s['points']}, shown)
+                    self.assertEqual(set(data.get('withheld', {})), {'fit-a', 'zero'} - shown)
+                    self.assertEqual(bool(workspace.recipe_results(project, 'recipes/fit-a')['rows']),
+                                     'fit-a' in shown)
+                    self.assertEqual(self.csv.read_bytes(), original)
+
+    def test_legacy_producer_labels_do_not_establish_the_measured_arguments(self):
+        from tuldok_project import charts, comparing, store, workspace
+
+        store.drop_project(self.project_id)
+        original = ''.join(line.split('@v1:')[0] + '\n' for line in self.csv.read_text().splitlines())
+        self.csv.write_text(original)
+        self.edit(self.ref, lambda d: d['subjects'][1].update(argument='constant:1', title='Always one'))
+        self.commit('Legacy control and recipe labels')
+        with self.opened() as project:
+            data = charts.chart_data(project, 'score-ranking')
+            self.assertEqual({p['subject'] for s in data['series'] for p in s['points']}, {'fit-a', 'zero'})
+            self.assertNotIn('Always one', charts.render_report(project))
+            self.assertFalse(workspace.recipe_results(project, 'recipes/fit-a')['rows'])
+            with self.assertRaisesRegex(ProjectError, 'producer evidence'):
+                comparing.gather_axes(project, 'score')
+            self.assertEqual(project.save()['results_written'], [])
+            self.assertEqual(self.csv.read_text(), original)
 
     def test_pruning_a_subject_keeps_the_saved_pair_shareable(self):
         from tuldok_project import desktop_git, store

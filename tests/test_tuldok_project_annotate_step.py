@@ -293,6 +293,21 @@ class Built(unittest.TestCase):
         with store.open_project(self.folder) as project:
             return builds.products(project, reference)[0]['directory']
 
+    def test_annotator_preserves_declared_python_search_options(self):
+        code = self.root / 'code'
+        (code / 'src').mkdir()
+        (code / 'src/segment.py').write_text(SEGMENT)
+        (code / 'segment.py').write_text('raise RuntimeError("Wrong segmentor")')
+        file = self.folder / 'datasets/masks-a.json'
+        doc = json.loads(file.read_text())
+        doc['run'].update(command=['python', '-m', 'segment', '160'],
+                          env={'PYTHONPATH': 'src', 'PYTHONSAFEPATH': '1'})
+        file.write_text(json.dumps(doc))
+        for args in (['add', '.'], ['commit', '-qm', 'Use the declared segmentor']):
+            subprocess.run([*GIT, '-C', self.root, *args], check=True)
+        self.build('datasets/masks-a')
+        self.assertEqual(self.build('datasets/masks-a')['steps'], [])
+
     def test_two_segmentors_make_two_sets(self):
         self.build('datasets/masks-a', 'datasets/masks-b', 'datasets/shapes-a', 'datasets/shapes-b',
                    'datasets/objects-a', 'datasets/objects-b')

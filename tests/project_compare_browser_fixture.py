@@ -1,6 +1,6 @@
 """What the browser check of the Compare tab reads (tests/browser_project_workspace_compare.cjs).
 
-Written with the standard library only. Into --out:
+Into --out:
 
 - recipes/cm-a.json … cm-e.json: five recipes of earlier work whose settings vary (learning rate, width,
   optimizer; epochs the same), cm-c derived from cm-b with one more input;
@@ -21,6 +21,10 @@ import math
 import os
 import struct
 import zipfile
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tuldok_project import documents, results  # noqa: E402
 
 SHAPE = (6, 5, 4)
 NOISE = [-0.5, -0.4, -0.3, -0.2, -0.1, -0.05, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5]   # median exactly 0
@@ -128,14 +132,15 @@ def main():
         if 'derived_from' in r:
             document['derived_from'] = r['derived_from']
         write(os.path.join(out, 'recipes', name + '.json'), document)
-    write(os.path.join(out, 'benchmarks', 'cmp-bench.json'), {
+    benchmark = {
         'format': 'tuldok_definition_v1', 'kind': 'benchmark', 'title': 'Compare bench',
         'description': 'Five models measured on twelve cases.',
         'evidence': retained_evidence(out),
         'earlier_work': {'rebuild': 'no', 'reason': 'Measured before this format.'},
         'metrics': [{'id': 'err', 'title': 'Error', 'units': '1', 'better': 'lower'},
                     {'id': 'ms', 'title': 'Time', 'units': 'ms', 'better': 'lower'}],
-        'subjects': [{'name': name, 'title': r['title'], 'recipe': 'recipes/' + name} for name, r in RECIPES.items()]})
+        'subjects': [{'name': name, 'title': r['title'], 'recipe': 'recipes/' + name} for name, r in RECIPES.items()]}
+    write(os.path.join(out, 'benchmarks', 'cmp-bench.json'), benchmark)
     write(os.path.join(out, 'charts', 'cmp-tradeoff.json'), {
         'format': 'tuldok_definition_v1', 'kind': 'chart', 'title': 'Error against time',
         'benchmark': 'benchmarks/cmp-bench', 'form': 'tradeoff', 'metric': 'err', 'metric_x': 'ms'})
@@ -152,7 +157,8 @@ def main():
             rows.append({'case': f'case-{k:02d}', 'metric': 'ms', 'value': ms + 0.05 * noise2[k]})
         values[name] = rows
         write(os.path.join(out, 'values', name + '.json'), {
-            'format': 'tuldok_results_v1', 'benchmark': 'cmp-bench', 'subject': name, 'producer': 'recipes/' + name,
+            'format': 'tuldok_results_v1', 'benchmark': 'cmp-bench', 'subject': name,
+            'producer': results.encode_producer('recipes/' + name, documents.execution_digest(benchmark, name)),
             'commit': '0123456789abcdef0123456789abcdef01234567', 'produced': '2026-11-19', 'values': rows})
     cells = indexes(SHAPE)
     r0 = [reference(i) for i in cells]

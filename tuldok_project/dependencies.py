@@ -5,6 +5,7 @@ import json
 import os
 import re
 import stat
+import zipfile
 
 from . import documents, integrity, local, snapshot, steps
 
@@ -49,7 +50,24 @@ def _literal(word):
     return bool(word) and not os.path.isabs(word) and '{' not in word
 
 
-def _module_files(root, module, pythonpath, committed_kind):
+def _module_search(env, flags):
+    # -I implies both -E and -P. Safe path removes the implicit cwd only.
+    # A literal dot or empty component in a nonempty PYTHONPATH still names it.
+    if flags.intersection('EI'):
+        env = {}
+    search = [] if flags.intersection('IP') or env.get('PYTHONSAFEPATH') else ['']
+    path = env.get('PYTHONPATH')
+    for entry in path.split(os.pathsep) if path else ():
+        if entry and (not _literal(entry) or '..' in entry.split('/')):
+            raise _invalid(entry)
+        directory = os.path.normpath(entry)
+        directory = '' if directory == '.' else directory
+        if directory not in search:
+            search.append(directory)
+    return search
+
+
+def _module_files(root, module, search, committed_kind):
     """Find local -m files without importing code or using the worker's sys.path."""
     def kind(name):
         if committed_kind:
@@ -76,42 +94,82 @@ def _module_files(root, module, pythonpath, committed_kind):
     # runpy accepts names such as "make-data". Only path boundaries matter here.
     if any(not part or '/' in part or '{' in part for part in parts):
         raise _invalid(module)
-    search = {''}
-    for entry in pythonpath.split(os.pathsep):
-        if entry:
-            if not _literal(entry) or '..' in entry.split('/'):
-                raise _invalid(entry)
-            directory = os.path.normpath(entry)
-            if directory != '.':
-                search.add(directory)
-    # Include candidates in every declared root. Namespace packages can span
-    # multiple directories and an earlier package can shadow a later module.
-    entry_found = False
-    missing = None
-    for directory in sorted(search):
+    # Keep every archive dependency, even when it contains no candidate.
+    # Use its delivered directory table without importing or extracting code.
+    archives = {}
+    locations = []
+    for directory in search:
         archive = archive_path(directory) if directory else None
-        if archive:
-            entry_found = True
+        if archive and archive not in archives:
             yield archive
-            continue
-        stem = os.path.join(directory, *parts)
-        if kind(os.path.join(directory, parts[0])) == 'directory':
-            missing = stem + ('/__main__.py' if kind(stem) == 'directory' else '.py')
-        for name in (stem + '.py', stem + '/__main__.py'):
-            if kind(name) == 'file':
-                entry_found = True
-                yield name
-        for i in range(1, len(parts) + 1):
-            name = os.path.join(directory, *parts[:i], '__init__.py')
-            if kind(name) == 'file':
-                yield name
-    if missing and not entry_found:
-        raise _invalid(missing)
+            path = os.path.realpath(os.path.join(root, archive))
+            base = os.path.realpath(root)
+            if os.path.commonpath([base, path]) != base or not os.path.isfile(path):
+                raise _invalid(archive)
+            try:
+                with zipfile.ZipFile(path) as source:
+                    archives[archive] = set(source.namelist())
+            except (OSError, ValueError, zipfile.BadZipFile) as exc:
+                raise _invalid(archive) from exc
+        locations.append((directory, archive))
+
+    def exists(path, archive, *, directory=False):
+        if archive:
+            member = path[len(archive) + 1:]
+            return (member + '/' if directory else member) in archives[archive]
+        return kind(path) == ('directory' if directory else 'file')
+
+    # A regular package stops the search at this level. Only namespace
+    # packages combine portions from multiple roots. A later package cannot
+    # contribute __main__ (or a submodule) to an earlier regular package.
+    for index, part in enumerate(parts):
+        portions = []
+        for prefix, archive in locations:
+            path = os.path.join(prefix, part)
+            initializer = path + '/__init__.py'
+            if exists(initializer, archive):
+                if not archive:
+                    yield initializer
+                locations = [(path, archive)]
+                break
+            if exists(path + '.py', archive):
+                if index != len(parts) - 1:
+                    raise _invalid(path + '/' + parts[index + 1] + '.py')
+                if not archive:
+                    yield path + '.py'
+                return
+            if exists(path, archive, directory=True):
+                portions.append((path, archive))
+        else:
+            if not portions:
+                if index == 0:
+                    # ZIP member names alone do not create a namespace
+                    # portion. zipimport needs an explicit directory entry.
+                    for prefix, archive in locations:
+                        if archive:
+                            path = os.path.join(prefix, part)
+                            member = path[len(archive) + 1:] + '/'
+                            if any(name.startswith(member) for name in archives[archive]):
+                                raise _invalid(path)
+                    return  # No local package. Installed modules belong to the environment.
+                raise _invalid(os.path.join(locations[0][0], part + '.py'))
+            locations = portions
+
+    for prefix, archive in locations:
+        main = prefix + '/__main__.py'
+        if exists(prefix + '/__main__/__init__.py', archive):
+            raise _invalid(main)
+        if exists(main, archive):
+            if not archive:
+                yield main
+            return
+    raise _invalid(locations[0][0] + '/__main__.py')
 
 
-def _python_files(args, root, pythonpath, committed_kind):
+def _python_files(args, root, env, committed_kind, actual):
     # CPython allows combined options and attached arguments, including
     # -Bmfoo, -Bm foo and -Xdev. -c, stdin and flags have no script operand.
+    flags = set()
     words = iter(args)
     for word in words:
         if word == '--':
@@ -125,12 +183,17 @@ def _python_files(args, root, pythonpath, committed_kind):
             continue
         elif word.startswith('-'):
             for i, flag in enumerate(word[1:], 2):
+                flags.add(flag)
                 if flag == 'c':
                     return
                 if flag in 'mWX':
                     argument = word[i:] or next(words, '')
                     if flag == 'm':
-                        yield from _module_files(root, argument, pythonpath, committed_kind)
+                        search = _module_search(env, flags)
+                        if actual is not None and search != _module_search(actual, flags):
+                            raise snapshot.SnapshotError('The Python module search differs from the project. '
+                                                         'Declare PYTHONPATH and PYTHONSAFEPATH in run.env.', 'invalid')
+                        yield from _module_files(root, argument, search, committed_kind)
                         return
                     break
             continue
@@ -140,7 +203,7 @@ def _python_files(args, root, pythonpath, committed_kind):
         return
 
 
-def _env_command(args, pythonpath):
+def _env_command(args, env):
     """Consume env options before assignments. Refuse ambiguous cwd or split-string wrappers."""
     options = True
     words = iter(args)
@@ -148,38 +211,40 @@ def _env_command(args, pythonpath):
         if options and word == '--':
             options = False
         elif options and word in ('-', '-i', '--ignore-environment'):
-            pythonpath = ''
+            env.clear()
         elif options and word in ('-u', '--unset'):
-            if next(words, None) == 'PYTHONPATH':
-                pythonpath = ''
+            env.pop(next(words, None), None)
         elif options and word.startswith(('-u', '--unset=')):
-            if word in ('-uPYTHONPATH', '--unset=PYTHONPATH'):
-                pythonpath = ''
+            env.pop(word[2:] if word.startswith('-u') else word[8:], None)
         elif options and word.startswith('-'):
             raise _invalid('env ' + word)
         elif '=' in word:
             options = False
             key, value = word.split('=', 1)
-            if key == 'PYTHONPATH':
-                pythonpath = value
+            env[key] = value
         else:
-            return [word, *words], pythonpath
+            return [word, *words]
     raise _invalid('env')
 
 
-def command_files(command, root, pythonpath='', *, committed_kind=None):
+def command_files(command, root, pythonpath='', *, safe_path='', committed_kind=None, runtime_env=None):
     """Literal project entry points shared by run capture and archive preflight."""
     if not command:
         return
+    env = {'PYTHONPATH': pythonpath, 'PYTHONSAFEPATH': safe_path}
+    actual = None if runtime_env is None else {key: runtime_env.get(key) for key in env}
     program, *args = command
-    if '/' in program and _literal(program):
-        yield program.removeprefix('./')
-    interpreter = os.path.basename(program)
-    if interpreter == 'env':
-        wrapped, path = _env_command(args, pythonpath)
-        yield from command_files(wrapped, root, path, committed_kind=committed_kind)
-    elif re.fullmatch(r'(?:python|pypy)(?:[0-9]+(?:\.[0-9]+)*)?[dt]?', interpreter):
-        yield from _python_files(args, root, pythonpath, committed_kind)
+    while True:
+        if '/' in program and _literal(program):
+            yield program.removeprefix('./')
+        interpreter = os.path.basename(program)
+        if interpreter != 'env':
+            break
+        if actual is not None:
+            _env_command(args, actual)
+        program, *args = _env_command(args, env)
+    if re.fullmatch(r'(?:python|pypy)(?:[0-9]+(?:\.[0-9]+)*)?[dt]?', interpreter):
+        yield from _python_files(args, root, env, committed_kind, actual)
     elif interpreter in ('sh', 'bash', 'dash', 'zsh'):
         words = iter(args)
         for word in words:
@@ -249,7 +314,7 @@ def source(root, name, *, directory=False, edits=None):
         raise _invalid(name) from exc
 
 
-def sources(document, root, *, estimate=False, serving=False, committed_kind=None):
+def sources(document, root, *, estimate=False, serving=False, committed_kind=None, runtime_env=None):
     """The paths owned by one definition in this operation."""
     for path in declared_paths(document):
         if not path.imported and path.serving == serving:
@@ -259,8 +324,9 @@ def sources(document, root, *, estimate=False, serving=False, committed_kind=Non
         command = (run.get('estimate', {}) if estimate else run).get('command')
         # A module or package initializer omitted by the archive would
         # otherwise look indistinguishable from an installed dependency.
-        path = (run.get('env') or {}).get('PYTHONPATH', '')
-        for name in command_files(command, root, path, committed_kind=committed_kind):
+        env = run.get('env') or {}
+        for name in command_files(command, root, env.get('PYTHONPATH'), safe_path=env.get('PYTHONSAFEPATH'),
+                                  committed_kind=committed_kind, runtime_env=runtime_env):
             yield name, False
 
 
@@ -320,11 +386,12 @@ def machine(document):
     return None
 
 
-def capture(document, definitions, code, *, edits=None, estimate=False, serving=False):
+def capture(document, definitions, code, *, edits=None, estimate=False, serving=False, runtime_env=None):
     """Versioned, local evidence. Return dirty dependencies separately from committed bytes."""
     files, consumed, changed = {}, {}, set()
     lookup = code.committed_kind if code.checkout else None
-    required = set(sources(document, code.code_root, estimate=estimate, serving=serving, committed_kind=lookup))
+    required = set(sources(document, code.code_root, estimate=estimate, serving=serving,
+                           committed_kind=lookup, runtime_env=runtime_env))
     for ref in references(document, serving=serving):
         other = definitions.get(ref)
         if not other:
