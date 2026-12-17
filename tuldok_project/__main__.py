@@ -240,13 +240,13 @@ def _parser():
     building.add_argument('--env', action='append', default=[], metavar='NAME=VALUE',
                           help="add a variable to every command's environment; may be repeated")
     evidence = add('evidence', [opening], 'print a portable JSON receipt for committed deterministic script outputs')
-    handoff = add('handoff', [opening], 'print a Markdown replay section for HANDOFF.md, including evidence')
+    handoff = add('handoff', [opening], 'print Markdown for HANDOFF.md or a validation study note')
     handoff.add_argument('--variable', action='append', default=[], metavar='NAME',
                          help='name a local build variable for the recipient to supply, never a value')
     handoff.add_argument('--view', metavar='FILE', help='save a CSV view with the study, as JSON or - for stdin')
     for field in STUDY_NOTE['required']:
         handoff.add_argument('--' + field.replace('_', '-'),
-                             help='study text for notes/validation-case.md (supply all five fields and omit --final)')
+                             help='study text (supply all five fields and omit --final)')
     for capture in (evidence, handoff):
         capture.add_argument('--validation', action='append', required=True, metavar='TARGET',
                              help='repeat for each validation step or benchmark')
@@ -311,12 +311,16 @@ def _parser():
     link.add_argument('receipt', help='existing Markdown case note')
     link.add_argument('followup', type=int, help='report number starting at 1')
     link.add_argument('path', help='committed JSON or Markdown receipt relative to the code root')
-    saved = add('saved-case', [database], 'read notes/validation-case.md as JSON without a database unless checking')
+    saved = add('saved-case', [database], 'read a saved note as JSON without a database unless checking')
+    for command in (handoff, saved):
+        command.add_argument('--note', metavar='NAME.md',
+                             help='study filename inside notes/ (default validation-case.md)')
     mode = saved.add_mutually_exclusive_group()
     mode.add_argument('--summary', action='store_true', help='list unchecked outcomes and preview commands as text')
     mode.add_argument('--check', metavar='CHECKSUM', help='check this recorded decision against local evidence')
     saved.add_argument('--followup', type=int, metavar='N', help='with --check inspect only the linked report N')
     saved.add_argument('--view', action='store_true', help='with --check show the saved CSV view on a match')
+    saved.add_argument('--offset', type=int, help='with --check and --view skip this many filtered rows')
     opening_note = add('open-case-note', [database], 'read a Markdown decision and check its local evidence as JSON')
     opening_note.add_argument('receipt', help='Markdown file from case-note')
     variant = add('case-variant', [database], 'preview a variant from a validation note or keep a reviewed draft')
@@ -1316,7 +1320,8 @@ def _handoff(project, arguments):
     fields = {key: getattr(arguments, key) for key in STUDY_NOTE['required'] if getattr(arguments, key) is not None}
     if arguments.view is not None:
         fields['view'] = _read_object(arguments.view, 'study view')
-    result = replay.handoff(project, arguments.validation, arguments.final, arguments.variable, study=fields or None)
+    result = replay.handoff(project, arguments.validation, arguments.final, arguments.variable,
+                            study=fields or None, note=arguments.note)
     print(result['markdown'], end='')
     return 0
 
@@ -1513,6 +1518,10 @@ def _comparison(arguments, dsn):
                 print('Outcomes before filtering', json.dumps(page['counts']))
             if 'study' in result:
                 view = result['study']['view']
+                if page.get('controls'):
+                    print('Controls before filtering · author criteria')
+                    for item in page['controls']:
+                        print(' ', item['description'])
                 if 'outcome' in view:
                     print('Showing', view['outcome'], '·', page['total'], 'rows')
                 display = page.get('display', page)
@@ -1574,11 +1583,11 @@ def _request_targets(row):
 def _read_decision(arguments):
     from . import v1
 
-    if arguments.view or arguments.followup is not None:
-        print('Use --check CHECKSUM with --view or --followup.', file=sys.stderr)
+    if arguments.view or arguments.followup is not None or arguments.offset is not None:
+        print('Use --check CHECKSUM with --view [--offset N] or --followup.', file=sys.stderr)
         return 2
     try:
-        record = v1.read_decision(arguments.folder)
+        record = v1.read_decision(arguments.folder, note=arguments.note)
     except v1.Error as exc:
         print(str(exc), file=sys.stderr)
         return 1
@@ -1603,6 +1612,8 @@ def _decision_summary(folder, record):
         if view := study.get('view'):
             print('Exploratory CSV view on a match ·', json.dumps(view))
             preview.append('--view')
+        else:
+            print('File comparison only. This study has no saved CSV view.')
         print('Preview validation only ·', ', '.join(study['validation']))
         print(shlex.join(preview))
         return
@@ -1630,7 +1641,8 @@ def _table(arguments, dsn):
     keeping = arguments.command == 'case-variant' and arguments.keep is not None
     with v1.Project(arguments.folder, dsn=dsn, edit=keeping) as client:
         if arguments.command == 'saved-case':
-            _json(client.saved_case(check=arguments.check, followup=arguments.followup, view=arguments.view))
+            _json(client.saved_case(note=arguments.note, check=arguments.check, followup=arguments.followup,
+                                    view=arguments.view, offset=arguments.offset))
             return 0
         if arguments.command in ('open-case-note', 'case-variant', 'case-followup', 'case-link'):
             try:

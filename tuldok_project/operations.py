@@ -128,11 +128,17 @@ _COMPARISON_PATH = {'type': 'string', 'minLength': 1, 'maxLength': 512}
 _FOLLOWUP = dict(outcome=_PROSE, evidence=_PROSE, limitation=_PROSE, next_experiment=_PROSE)
 CASE_FOLLOWUP = _arguments(_FOLLOWUP, **_FOLLOWUP)
 _VIEW_COLUMNS = {'type': 'array', 'items': _NAME, 'minItems': 1, 'maxItems': 64, 'uniqueItems': True}
+_CEILING = _arguments(['column', 'maximum'], column=_NAME, maximum=_NAME)
+_LIMITS = {'type': 'array', 'minItems': 1, 'maxItems': 64, 'uniqueItems': True,
+           'items': {'oneOf': [
+               _arguments(['column', 'maximum'], column=_NAME, maximum=_NAME, fallback=_CEILING),
+               _arguments(['column', 'minimum'], column=_NAME, minimum=_NAME),
+           ]}}
 _STUDY_VIEW = {'oneOf': [
     _arguments(['target', 'output', 'compare'], target=_REFERENCE, output=_NAME, compare=_REPLAY_COMPARE,
-               outcome=_TABLE_FILTERS['outcome']),
+               outcome=_TABLE_FILTERS['outcome'], controls=_arguments(['agreement'], agreement=_VIEW_COLUMNS)),
     _arguments(['target', 'output', 'columns'], target=_REFERENCE, output=_NAME, columns=_VIEW_COLUMNS,
-               percent=_VIEW_COLUMNS),
+               percent=_VIEW_COLUMNS, controls=_arguments(['key', 'limits'], key=_NAME, limits=_LIMITS)),
 ]}
 _SAVED_TABLE = _arguments(['saved'], saved={'const': True}, offset=_OFFSET)
 STUDY_NOTE = _arguments(['question', *_FOLLOWUP], question=_PROSE, **_FOLLOWUP, view=_STUDY_VIEW)
@@ -261,9 +267,12 @@ OPERATIONS = (
               'inspect', False, _arguments(['receipt', 'followup', 'path'], receipt=_RECEIPT,
                                            followup=_REPORT_NUMBER, path=_COMPARISON_PATH),
               ('markdown', 'path', 'validation', 'runs')),
-    Operation('saved_case', 'Read the saved study or case and use its checksum to check validation or one linked case follow-up.',
-              'inspect', False, {**_arguments(check={'type': 'string', 'pattern': '^[0-9a-f]{64}$'}, followup=_REPORT_NUMBER, view=_FLAG),
-                                 'dependentRequired': {'followup': ['check'], 'view': ['check']}},
+    Operation('saved_case', 'Read a study or case from notes/ (default validation-case.md) and use its checksum '
+              'to check validation or a linked case follow-up.',
+              'inspect', False, {**_arguments(note=_TEXT, check={'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+                                              followup=_REPORT_NUMBER, view=_FLAG, offset=_OFFSET),
+                                 'dependentRequired': {'followup': ['check'], 'view': ['check'], 'offset': ['view']},
+                                 'dependentSchemas': {'offset': {'properties': {'view': {'const': True}}}}},
               ('path', 'decision')),
     Operation('open_case_note', 'Check a Markdown case decision against local validation evidence without building.',
               'inspect', False, _arguments(['receipt'], receipt=_RECEIPT),
@@ -299,9 +308,12 @@ OPERATIONS = (
     Operation('evidence', 'Record the committed inputs and exact output hashes of deterministic steps and benchmarks.',
               'inspect', False, _arguments(['validation'], validation=_TARGETS, final=_TARGETS),
               ('format', 'project', 'validation', 'final', 'validation_inputs', 'all_inputs', 'runs')),
-    Operation('handoff', 'Draft Markdown replay instructions with the committed evidence for a Git handoff.',
-              'inspect', False, _arguments(['validation'], validation=_TARGETS, final=_TARGETS, study=STUDY_NOTE,
-                                           variables={'type': 'array', 'items': _NAME, 'maxItems': TARGET_LIMIT}),
+    Operation('handoff', 'Draft a Git handoff with committed evidence and an optional study filename '
+              'inside notes/ (default validation-case.md).',
+              'inspect', False, {**_arguments(['validation'], validation=_TARGETS, final=_TARGETS,
+                                                study=STUDY_NOTE, note=_TEXT,
+                                                variables={'type': 'array', 'items': _NAME, 'maxItems': TARGET_LIMIT}),
+                                 'dependentRequired': {'note': ['study']}},
               ('markdown',)),
     Operation('check_trials', 'Compare a trial and optional control by ID, unique steps/NAME or saved local review.',
               'inspect', False, _CHECK_TRIALS,

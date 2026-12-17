@@ -412,6 +412,8 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
             summary = run('saved-case', self.folder, '--summary', database=False).stdout
             self.assertIn('DATA', summary)
             self.assertIn('Tuldok has no digest', summary)
+            self.assertIn('File comparison only', summary)
+            self.assertNotIn('--view', summary)
             self.assertIn('local input DATA', ' '.join(desktop_git.sharing_review(self.folder)[1]))
             self.assertEqual(client.resume(note)['plan']['prerequisites'], found['prerequisites'])
             self.assertNotIn('comparison', found)

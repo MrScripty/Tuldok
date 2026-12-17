@@ -12,7 +12,9 @@ are for a local owner or an explicitly authorized local operator.
 manifest in place of `project` below. For example, Lab uses
 `tu saved-case projects/surrogate-lab --summary` and Digits uses
 `tu saved-case project --summary`. This needs only the checkout and
-installed Tuldok. In Python pass the same folder to
+installed Tuldok. If the delivery names a different note, use its filename
+with the summary, for example `tu saved-case projects/surrogate-lab
+--note correction.md --summary`. In Python pass the same folder to
 `v1.read_decision("project")`. Read the reported outcomes and
 limitations before connecting a database. Choose the preview command
 for the question you want to check. Keep `--view` to display the
@@ -199,7 +201,9 @@ method before running the new step.
 For existing work, start long prerequisites early. The following build
 connects an unbound runtime before presenting the plan. It refuses to
 replace an existing connection. Review the commands and offline inputs
-first. Use a separate worktree for edits until the build finishes.
+first. For a preview alone, run `tu plan project recipes/control`.
+Supply local values with `--env` on `build` only. Use a separate
+worktree for edits until the build finishes.
 
 ```bash
 tu build project recipes/control --connect cpu="$CPU"
@@ -218,20 +222,28 @@ keep the decision with its receipt. Use the [study fields](contracts/script-v1.m
 after building the committed steps. Review the generated file for
 private information. Keep an existing saved decision intact.
 
+For a separate follow-up set `note=correction.md` in the example.
+Use the same name when generating, saving and reading the study.
+Only `validation-case.md` appears on Overview.
+
 ```bash
+note=validation-case.md
 mkdir -p project/notes
 (set -C
-tu handoff project --validation steps/baseline --validation steps/variant \
+tu handoff project --note "$note" --validation steps/baseline --validation steps/variant \
   --question "Does the variant improve held-out accuracy?" \
   --outcome "$RESULT" --evidence "$PRIOR_WORK" --limitation "$LIMIT" \
-  --next-experiment "$NEXT" > project/notes/validation-case.md)
-tu saved-case project --summary
+  --next-experiment "$NEXT" > "project/notes/$note")
+tu saved-case project --note "$note" --summary
 ```
 
 Supply your own text for the four variables. Cite the protocol,
 control, prior rejections and where to check them. Check the printed
 preview and commit the reviewed note. A recipient can use the same
-summary or open Overview. The caller still chooses whether to build.
+summary. To verify with `--check`, omit `--summary` first and use
+`study.checksum` from the JSON. Each Markdown block has its own
+checksum. Only the complete decision covers the selected controls.
+The caller still chooses whether to build.
 
 If project code expects a local variable, add `--variable DATA`
 using its name alone. Tuldok already includes declared file and
@@ -245,6 +257,11 @@ handoff command. Supply the step, CSV output and ordered columns.
 For example, use `{"target":"validation","output":"cases","columns":["case","error"],"percent":["error"]}`
 when error is stored as a fraction. See the [paired example and
 Python interface](contracts/script-v1.md#saved-csv-views).
+For a paired view, add `"controls":{"agreement":["majority"]}` to
+check that column across both files even when showing only losses.
+[Numeric limits](contracts/script-v1.md#controls-in-a-saved-view)
+can include an alternative bound on the same case. Inspect exceptions
+and unmatched cases even when file hashes match.
 
 For a separate HANDOFF.md or a receipt that includes final work,
 write the question, decision, controls, evidence, a difficult case,

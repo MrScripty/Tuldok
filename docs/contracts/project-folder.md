@@ -4083,6 +4083,11 @@ Background: [the design notes for this format](../plans/definition-first-project
 [evidence and resume examples](../agent-quickstart.md#hand-off-a-deterministic-comparison)
 use the [v1 JSON schema](../../tuldok_project/schemas/replay.schema.json).
 A receipt is an ordinary Git file outside the project definitions.
+Overview reads only the optional `notes/validation-case.md` decision.
+Other [study notes](script-v1.md#validation-study-handoff) can coexist
+in `notes/`. Name them in the delivery and review their prerequisites
+individually. The Overview link review during export covers only its
+default decision.
 Keep local paths, data, credentials and the resume response private.
 Each runs key is a step reference or a benchmark reference followed by
 a hash sign and subject name. It records the producing run and revision

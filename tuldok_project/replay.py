@@ -202,11 +202,14 @@ def evidence(project, validation, final):
 FENCE = '```tuldok-replay-v1'
 
 
-def handoff(project, validation, final, variables=(), *, study=None):
+def handoff(project, validation, final, variables=(), *, study=None, note=None):
     """Draft a replay using recorded evidence. Never include local environment values or logs."""
     from . import case_notes
+    filename = case_notes.note_path(note)
     if study is not None:
         case_notes.validate_study(study, final)
+    elif note is not None:
+        raise ProjectError('Supply the five study fields to name a study note.', 'invalid')
     if len(variables) > operations.TARGET_LIMIT or any(
             not local_inputs.valid_name(key) for key in variables):
         raise ProjectError('Use variable names only, without values.', 'invalid')
@@ -222,7 +225,7 @@ def handoff(project, validation, final, variables=(), *, study=None):
     variable = bool(prefix) and not all(documents.is_name(part) for part in prefix.split('/'))
     path = '"$PROJECT"' if variable else prefix or '.'
     base = '$PROJECT' if variable else prefix
-    destination = 'HANDOFF.md' if study is None else f'{path}/notes/{case_notes.SAVED_PATH}'
+    destination = 'HANDOFF.md' if study is None else f'{path}/notes/{filename}'
     preview = f'tu resume {path} {destination}' + (' --view' if view else '')
 
     def files(references):
@@ -232,7 +235,7 @@ def handoff(project, validation, final, variables=(), *, study=None):
     lines = ['## Reproduce the comparison', '',
              'From the Git root, use `tu` for `python -m tuldok_project` in a private profile.']
     if study is not None:
-        lines[:0] = case_notes.study_intro(saved, study, path, required)
+        lines[:0] = case_notes.study_intro(saved, study, path, required, filename)
     if variable:
         lines.append('Set PROJECT to the folder containing tuldok.json.')
     lines.extend(['', '### Inspect validation', '',

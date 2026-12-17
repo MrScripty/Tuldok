@@ -640,7 +640,7 @@ class Service:
         from . import replay
         with self._open() as project:
             return replay.handoff(project, arguments['validation'], arguments.get('final', []),
-                                  arguments.get('variables', []), study=arguments.get('study'))
+                                  arguments.get('variables', []), study=arguments.get('study'), note=arguments.get('note'))
 
     def _case_note(self, arguments, actor):
         from . import case_notes
@@ -663,12 +663,13 @@ class Service:
         from . import case_notes
         expected = arguments.get('check')
         if expected is None:
-            return case_notes.discover(self.folder, self.project_id)
+            return case_notes.discover(self.folder, self.project_id, note=arguments.get('note'))
         with self._lock:
-            text = workspace.read_note(self.folder, case_notes.SAVED_PATH)['text']
+            found = case_notes.read_saved(self.folder, arguments.get('note'), required=True)
             with self._open() as project:
-                return case_notes.saved_record(self.project_id, text, project=project, expected=expected,
-                                               followup=arguments.get('followup'), view=arguments.get('view', False))
+                return case_notes.saved_record(self.project_id, **found, project=project, expected=expected,
+                                               followup=arguments.get('followup'), view=arguments.get('view', False),
+                                               offset=arguments.get('offset', 0))
 
     def _open_case_note(self, arguments, actor):
         from . import case_notes

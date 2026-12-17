@@ -138,6 +138,15 @@ for the unrounded measurements on the same page. For a separate
 Markdown study with a saved view, use **Train → Open study view**.
 For a matching table use **Inspect CSV**, then **Back to study**.
 
+Read **Controls before filtering** when present. Check the denominator
+and any unmatched cases. If an exception is shown, compare its case ID
+and the observed values with the protocol. It may be outside the
+visible rows. An alternative bound only covers the same case.
+Use **Next rows** and **Previous rows** to move through the saved
+selection. Keyboard focus moves to the range. **Inspect CSV** opens
+the full table separately. **Back to study** restores the saved page.
+[See both projects and a failed control](plans/finding/reports/walkthrough.md#check-controls-behind-the-visible-rows).
+
 ## Check a trial against Git
 
 For working-file predictions, **Check comparison against Git**

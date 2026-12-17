@@ -18,7 +18,7 @@ def initialize(directory, name, *, code_root='..'):
         raise Error(str(exc), 'invalid') from exc
 
 
-def read_decision(directory):
+def read_decision(directory, *, note=None):
     """Read the saved case or study directly from a checkout. Use Project.saved_case(check=...) to verify."""
     from . import case_notes
     root = os.path.realpath(directory)
@@ -28,7 +28,7 @@ def read_decision(directory):
         manifest = None
     if manifest is None:
         raise Error('Choose a project with a valid tuldok.json manifest.', 'invalid')
-    return case_notes.discover(root, manifest['id'])
+    return case_notes.discover(root, manifest['id'], note=note)
 
 
 class SourceReview(TypedDict):
@@ -226,8 +226,8 @@ class Project:
     def evidence(self, validation, *, final=()):
         return self.call('evidence', validation=list(validation), final=list(final))
 
-    def handoff(self, validation, *, final=(), variables=(), study=None):
-        options = {} if study is None else {'study': study}
+    def handoff(self, validation, *, final=(), variables=(), study=None, note=None):
+        options = {k: v for k, v in dict(study=study, note=note).items() if v is not None}
         return self.call('handoff', validation=list(validation), final=list(final),
                          variables=list(variables), **options)['markdown']
 
@@ -281,9 +281,9 @@ class Project:
         """Draft a link from a numbered report to a committed validation receipt under the code root."""
         return self.call('case_link', receipt=markdown, followup=followup, path=path)
 
-    def saved_case(self, *, check=None, followup=None, view=None):
+    def saved_case(self, *, note=None, check=None, followup=None, view=None, offset=None):
         """Discover a study or case. Pass its checksum to check validation or one linked case follow-up."""
-        options = dict(check=check, followup=followup, view=view)
+        options = dict(note=note, check=check, followup=followup, view=view, offset=offset)
         return self.call('saved_case', **{k: v for k, v in options.items() if v is not None})
 
     def open_case_note(self, markdown):

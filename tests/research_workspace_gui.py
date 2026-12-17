@@ -617,7 +617,7 @@ def assert_same_controls(original, copy):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     pair_modes = ('pair-draft', 'pair-preview', 'pair-approve', 'pair-matched', 'reader-review')
-    parser.add_argument('mode', choices=('export', 'replay', 'measure', 'feedback', 'background', 'local-data', 'trial-check', 'study-check', 'pending-check', *pair_modes))
+    parser.add_argument('mode', choices=('export', 'replay', 'measure', 'feedback', 'background', 'local-data', 'trial-check', 'study-check', 'table-check', 'pending-check', *pair_modes))
     parser.add_argument('manifest', type=Path)
     parser.add_argument('out', type=Path)
     parser.add_argument('targets', nargs='*')
@@ -659,6 +659,12 @@ def main():
             from docs.plans.finding import study_check
             with desktop.browser(1366, 768, studies=False) as app:
                 study_check.pending(app.page, args.manifest.resolve().parent, desktop.out)
+            print('Verified', args.mode)
+        elif args.mode == 'table-check':
+            from docs.plans.finding import table_check
+            report = table_check.check(args.manifest.resolve().parent)
+            with desktop.browser(1366, 768, studies=False) as app:
+                table_check.browser_check(app.page, report, desktop.out)
             print('Verified', args.mode)
         elif args.mode == 'study-check':
             from docs.plans.finding import study_check

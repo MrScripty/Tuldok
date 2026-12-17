@@ -1512,3 +1512,35 @@ only to the local build. The two commands use the same bank.
 Export preview lists the bank once and names both steps. The recipient
 still needs the bank and an installed interpreter. An unchanged local
 comparison can reuse verified products without access to the bank.
+
+## Check controls behind the visible rows
+
+From Overview, check the Digits comparison. Two lost cases are
+visible. The controls above them cover all 360 paired images. Check
+the unpaired count before relying on agreement. A successful file
+comparison alone would tell you nothing about this agreement.
+
+![Controls on all images above the two regression rows](screens/digits-controls.png)
+
+In Lab, use Train → Open study view and select notes/correction.md.
+Compare the full precision control extrema against the registered
+limits. Check the last oblique row against the no-increase rule.
+All controls held, yet the correction failed its prediction.
+
+![Lab control bounds and the 12 time and correction pairs](screens/lab-controls.png)
+
+Try the [practice exercise](../control-reader.md). This synthetic
+comparison has matching files and one visible loss. The control
+disagreement is on a different row. Check the first exception ID
+before deciding which case to investigate.
+
+![A synthetic control disagreement outside the loss filter](screens/exception-controls.png)
+
+In the numeric practice study, use **Next rows**. Focus moves to
+the new range. Case sample-22 exceeds the relative limit and the
+absolute fallback. The earlier case sample-08 met the fallback.
+Use **Inspect CSV** to browse all columns, then **Back to study**.
+The page is retained. **Check study again** verifies that page
+against current evidence. Use **Previous rows** to return.
+
+![Keyboard focus on rows 21 to 23 in the numeric exercise](screens/page-two.png)

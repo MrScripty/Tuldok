@@ -1,4 +1,4 @@
-# One saved validation decision per project
+# One validation decision on Overview
 
 A Lab reader had a reproducible pair of JSON outputs but no paired
 CSV case. The checkout preserved the original commands while an
@@ -97,3 +97,60 @@ A missing optional block loses the hints and changes the decision
 checksum. Preserve the original note in Git. Revert the reader and
 writer together or restore the previous note to roll back. No
 migration of definitions, products, or request records is required.
+
+## Compute controls from the same captured rows
+
+Two reader exercises exposed a gap. Both recipients had to locate
+and parse raw products to verify the controls. A second viewer or a
+separate inspection could pair cases differently or observe different
+bytes. Keep one captured comparison. The output table reader owns
+CSV validity, case identity, the join, filters and paging. The
+[control selection](../contracts/script-v1.md#controls-in-a-saved-view)
+uses that join or the complete ordered table. One reducer supplies
+structured observations and safe text to Python, CLI and desktop.
+No additional product read, server call or catalog operation is needed.
+
+Keep criteria with the author. A bound tests the exact decimal cell
+before display rounding. The project still owns the scientific
+meaning, verified assessments and decision to stop. This costs a
+full scan of the selected control cells on each explicit view,
+including later pages. Discovery and ordinary file checks do none.
+
+The optional tuldok-controls-v1 block binds to the preceding checksum
+after any input block. Omitting it drops the guidance and changes
+the decision checksum. Older readers can still check the original
+view and receipts. Review the Git note to know which controls were
+intended. To roll back, restore the preceding note and reader.
+No new project records, executable expressions or data migration.
+
+## Keep one selection across pages
+
+The direct CSV inspector and saved comparison share the paging
+controls. Use the offsets returned by the table reader. Keep the
+project note checksum or the original file selection, plus the
+current offset, in the open study. Both inspection routes call
+inspect_study. An explicit page request or recheck verifies current
+evidence in one inspection. Returning from the raw inspector uses
+the existing page. It makes no new claim about freshness. Do not
+reuse a prior match across a new decision.
+
+Offset is optional. Omit it with older readers or use resume with
+the original receipt and saved table. No persistent state changes.
+
+## Select one study by filename
+
+The Lab correction was a separate study. Redirecting handoff output
+left its generated commands pointing to the first decision. The
+author repaired the paths by hand. The shell redirection is invisible
+to the generator, so the author now supplies the intended filename.
+The decision reader owns the filename rule. Handoff resolves it once
+for summary, preview and rebuild. Discovery and checked reads use the
+same bounded note loader and pass its actual path through to the result.
+An explicit missing file fails. Overview and export link review retain
+their single default. No scan runs on opening a project.
+
+The filename selects a document and stays outside the evidence
+identity. The existing receipt, controls and checksum travel intact.
+Older clients can use the generated file-based resume commands.
+After rollback omit the new summary option and review the selected
+Markdown directly. The catalog and product store need no migration.

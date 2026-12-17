@@ -128,9 +128,17 @@ def check_view(page, client, study, alternate, shots):
         visible.wait_for()
         for row in table.get('display', table)['rows']:
             assert all(value.replace('_', ' ') in visible.inner_text() or value in visible.inner_text() for value in row)
+        if 'controls' in table:
+            controls = visible.get_by_role('region', name='Controls before filtering')
+            assert controls.locator('p').all_inner_texts() == [item['description'] for item in table['controls']]
+            assert controls.locator('.exception').count() == sum(bool(item['exceptions']) for item in table['controls'])
         visible.scroll_into_view_if_needed()
         visible.screenshot(path=shots / 'rows.png', animations='disabled')
-        if alternate.is_file():
+        if table['source']['reference'] == 'steps/changed':
+            case = 'sample-21' if table['counts'] else 'sample-22'
+            assert '1 exception in 23' in visible.inner_text() and case in visible.inner_text()
+            assert case not in [row[0] for row in table['rows']]
+        elif alternate.is_file():
             assert '0.0260%' in visible.inner_text() and '0.2625%' in visible.inner_text()
             visible.get_by_text('Raw CSV values', exact=True).press('Enter')
             assert '0.0002604697536028567' in visible.inner_text()
@@ -141,7 +149,52 @@ def check_view(page, client, study, alternate, shots):
         assert panel.evaluate('el=>el.scrollWidth <= el.clientWidth')
     assert calls.count(operation) == 1, calls
     assert not {'plan', 'request_build', 'output_table'}.intersection(calls), calls
+    if result['state'] == 'matched' and table['next'] is not None:
+        saved_path = alternate.with_name('validation-case.md')
+        check_pages(page, visible, calls, operation, table, shots)
+        with page.expect_file_chooser() as chooser:
+            page.get_by_role('button', name='Open study view', exact=True).press('Enter')
+        with page.expect_response('**/api/project/resume') as reply:
+            chooser.value.set_files(saved_path)
+        assert reply.value.json()['table'] == table
+        check_pages(page, visible, calls, 'resume', table, shots)
+        assert calls.count('output_table') == 2, calls
+        assert not {'plan', 'request_build'}.intersection(calls), calls
     assert not errors, errors
+
+
+def check_pages(page, visible, calls, operation, first, shots):
+    before = calls.count(operation)
+    for label, offset in [('Next rows', 20), ('Previous rows', 0)]:
+        with page.expect_response('**/api/project/' + operation) as reply:
+            visible.get_by_role('button', name=label, exact=True).press('Enter', timeout=3500)
+        result = reply.value.json()
+        if operation == 'saved_case':
+            result = result['study']['comparison']
+        table = result['table']
+        assert table['offset'] == offset and table['controls'] == first['controls']
+        assert table['source'] == first['source']
+        status = visible.get_by_role('status')
+        status.get_by_text('21–23 of 23 rows' if offset else '1–20 of 23 rows', exact=True).wait_for()
+        assert status.evaluate('el => el.contains(document.activeElement)')
+        assert visible.evaluate('el=>el.scrollWidth <= el.clientWidth')
+        if offset:
+            assert 'sample-22' in visible.locator('tbody').first.inner_text()
+            visible.screenshot(path=shots / 'page-two.png', animations='disabled')
+            page.get_by_role('button', name='Inspect CSV · steps/changed · rows', exact=True).press('Enter')
+            page.get_by_role('button', name='Back to study', exact=True).press('Enter')
+            status.get_by_text('21–23 of 23 rows', exact=True).wait_for()
+            assert calls.count(operation) == before + 1, calls
+            with page.expect_response('**/api/project/' + operation) as refreshed:
+                page.get_by_role('button', name='Check study again', exact=True).press('Enter')
+            checked = refreshed.value.json()
+            if operation == 'saved_case':
+                checked = checked['study']['comparison']
+            assert checked['table'] == table
+            status.get_by_text('21–23 of 23 rows', exact=True).wait_for()
+        else:
+            assert table == first
+    assert calls.count(operation) == before + 3, calls
 
 
 def pending(page, folder, shots):

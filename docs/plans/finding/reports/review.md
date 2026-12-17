@@ -250,11 +250,24 @@ checks Lab refused before launch and Digits failed in its data script.
 Both recovered with the original inputs. All three comparisons
 repeated with zero jobs.
 
-**Next experiment.** Show controls alongside the checked comparison.
-Readers in two successive exercises opened raw files to audit them.
-Test whether they can verify majority agreement and Fourier bounds
-and notice a failing control from the saved view alone. Keep the
-meaning of each control and the decision rule with the project.
+**Control review.** [Two fresh readers](controls.md) verified agreement
+and numerical bounds in saved views without a separate CSV audit.
+Both identified failed synthetic controls outside the displayed rows
+despite matching files. The new versions also expose the first
+exception values and let the desktop follow the full comparison.
+
+**Authoring controls.** [Three Sol Low authors and three recipients](control-authors.md)
+handed off and reproduced the selected controls. The first Lab
+author repaired three commands that pointed to the original study.
+A fresh author preserved the generated commands after the filename
+fix. Both Lab readers identified the single short oblique regression
+that defeats the prediction. The Digits reader found both lost cases.
+The worked examples matched the scientific tasks closely.
+
+**Next experiment.** Keep the inspected comparison through handoff.
+Test whether an author can reuse their exact output and column
+selection, detect changed evidence and deliver a matching review
+without retyping the mapping.
 
 ## Review order
 
@@ -333,20 +346,30 @@ meaning of each control and the decision rule with the project.
    request protocol 2a85c5ad and preview 0f0eafdd.
    After 99a606da review the input protocol 4c09037b and implementation
    4cb8c7cf, then the transcript protocol 8a9e7ab2 and fix cc91fbf2.
+   After f1aed034 review protocol 80d3f6ce, copier test 5c0f3439 and
+   controls c47e2987. Then review 4dda1699 and b8073b07 for first
+   exceptions, followed by 27f3c779 and 3426bf05 for paging.
+   Review author protocol 0b38dac4 and repeat gate b92164a1 before
+   the selected note repair ec4d6c1e and agent contract fixes 42f8972f
+   and 53f5a2d2.
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
 3. Review Digits through a71863e, handoff protocol b2f14d5 and
    delivery 924d8a1, then paired replay protocol 5201a50 and
    9586b7c. Review ac3c412 before the saved view at ba0daf5.
-   Follow with the input protocol 0195bac and note 7825a38.
+   Follow with the input protocol 0195bac and note 7825a38,
+   then control protocol 2a70c3a and selection 166ca6b.
    In Lab review d323f3db9 through 77664fe39,
    then protocol dbc6860aa, bank replay ed90a76ca and delivery
    at 07219e969 for the original handoff. Review protocol 857396db5
    and correction step dc7da34c2 before the separate receipt at
    9113cc151. Review 15622c01b before the saved view at da1df59f5.
-   Follow with the input protocol 0a6e1f80a and notes 6b5256de4.
-   The [current exports](local-requirements.md#exports-and-regressions)
+   Follow with the input protocol 0a6e1f80a and notes 6b5256de4,
+   then control protocol db271be and selection ca66d9375.
+   The [current exports](controls.md#exports-and-compatibility)
+   are digits-controls14.bundle and lab-controls14.bundle.
+   The [input exports](local-requirements.md#exports-and-regressions)
    are digits-inputs13.bundle and lab-inputs13.bundle. The
-   [previous exports](evidence-view.md#exports-and-regressions)
+   [earlier views](evidence-view.md#exports-and-regressions)
    are digits-view11.bundle and lab-view11.bundle.
    Lab 77664fe39 preserves the independent validation
    result from dec15c979 and 8732e71f in lab-followup.bundle at

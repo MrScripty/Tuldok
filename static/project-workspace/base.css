@@ -1147,6 +1147,15 @@ p.csv-explain { max-width: none; margin: 6px 0 10px; }
 .linked-report > h3 { font-size: 16px; }
 .saved-rows { margin: 16px 0; min-width: 0; }
 .saved-rows h4 { margin-bottom: 8px; overflow-wrap: anywhere; }
+.csv-controls {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 8px;
+  margin: 16px 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+}
+.csv-controls h5 { grid-column: 1 / -1; margin: 0; font-size: 13px; }
+.saved-rows .csv-controls p {
+  margin: 0; max-width: none; padding: 8px 12px; border-left: 3px solid var(--line); font-size: 13px;
+}
+.saved-rows .csv-controls .exception { border-color: var(--warn); background: var(--warn-wash); }
 .saved-rows details { margin-top: 12px; }
 .saved-rows summary { cursor: pointer; color: var(--accent); }
 .saved-rows .csv-table { font-variant-numeric: tabular-nums; }

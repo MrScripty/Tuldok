@@ -15,7 +15,8 @@ _LINK = '```tuldok-case-link-v1'
 STUDY_FENCE = '```tuldok-study-v1'
 VIEW_FENCE = '```tuldok-view-v1'
 INPUT_FENCE = '```tuldok-inputs-v1'
-STUDY_FENCES = (STUDY_FENCE, VIEW_FENCE, INPUT_FENCE)
+CONTROL_FENCE = '```tuldok-controls-v1'
+STUDY_FENCES = (STUDY_FENCE, VIEW_FENCE, INPUT_FENCE, CONTROL_FENCE)
 DECISION_FENCES = (*STUDY_FENCES, _FENCE, _FOLLOWUP, _LINK)
 _DESCRIPTION = """## Validation decision
 
@@ -51,6 +52,8 @@ def _entry(parent, content):
 
 def _verify(parent, block):
     # Checksums bind adjacent blocks against accidental mixing. Git review establishes authorship.
+    if not isinstance(block, dict):
+        raise ValueError
     checksum = block.pop('checksum')
     if checksum != _checksum(parent, block):
         raise ValueError
@@ -66,21 +69,38 @@ def validate_study(study, final):
             raise ProjectError('Percentage columns must be selected in the study view.', 'invalid')
 
 
-def study_intro(saved, study, path, prerequisites):
+def note_path(name):
+    """Resolve one portable filename for both shell instructions and bounded reads."""
+    if name is None:
+        return SAVED_PATH
+    if not documents.is_name(name) or not name.endswith('.md'):
+        raise ProjectError('Use one lowercase .md filename inside notes/, such as correction.md.', 'invalid')
+    return name
+
+
+def study_intro(saved, study, path, prerequisites, filename):
+    selector = '' if filename == SAVED_PATH else f' --note {filename}'
     content = dict(study)
     view = content.pop('view', None)
     entry = _entry(saved, content)
     lines = ['# Validation study', '', 'Author interpretation · unchecked. Review the cited work separately.',
-             f'Read the summary with `tu saved-case {path} --summary`.', '',
+             f'Read the summary with `tu saved-case {path}{selector} --summary`.', '',
              replay.block(STUDY_FENCE, entry)]
     if view:
+        view = dict(view)
+        controls = view.pop('controls', None)
         entry = _entry(entry['checksum'], view)
         lines.extend(['### Exploratory CSV view', '',
                       'Use `--view` to see local rows on a match. Omit it to check just the files.', '',
                       replay.block(VIEW_FENCE, entry)])
     if prerequisites:
-        inputs = _entry(entry['checksum'], dict(variables=prerequisites))
-        lines.extend(['### Local prerequisites for a fresh build', '', replay.block(INPUT_FENCE, inputs)])
+        entry = _entry(entry['checksum'], dict(variables=prerequisites))
+        lines.extend(['### Local prerequisites for a fresh build', '', replay.block(INPUT_FENCE, entry)])
+    if view and controls:
+        entry = _entry(entry['checksum'], controls)
+        lines.extend(['### Controls across the full comparison', '',
+                      'Check these selections against the protocol. Older readers may omit the controls.', '',
+                      replay.block(CONTROL_FENCE, entry)])
     return lines
 
 
@@ -89,16 +109,16 @@ def study_blocks(saved, blocks):
         entry, = blocks.pop(STUDY_FENCE)
         views = blocks.pop(VIEW_FENCE)
         inputs = blocks.pop(INPUT_FENCE)
+        controls = blocks.pop(CONTROL_FENCE)
         if not isinstance(entry, dict) or 'view' in entry or any(blocks.values()):
             raise ValueError
         checksum = _verify(saved, entry)
         if views:
             view, = views
             checksum = _verify(checksum, view)
+            if 'controls' in view:
+                raise ValueError
             entry['view'] = view
-        validate_study(entry, saved['final'])
-        if views:
-            replay.table_selection(saved['validation'], view)
         if inputs:
             item, = inputs
             checksum = _verify(checksum, item)
@@ -107,6 +127,14 @@ def study_blocks(saved, blocks):
                     or any(not local_inputs.valid_name(name) or kind not in local_inputs.CHECKS
                            for name, kind in variables.items())):
                 raise ValueError
+        if controls:
+            item, = controls
+            checksum = _verify(checksum, item)
+            entry['view']['controls'] = item
+        validate_study(entry, saved['final'])
+        if views:
+            replay.table_selection(saved['validation'], view)
+        if inputs:
             entry['prerequisites'] = variables
             entry['input_advice'] = local_inputs.advice(variables)
     except (ValueError, TypeError, KeyError, RecursionError):
@@ -124,32 +152,36 @@ def inspect_study(project, saved, study, *, view, offset=0, connect=None):
     return dict(**result, studies=_study_views(result, inspection), runs=saved['runs'])
 
 
-def discover(directory, project_id):
-    """Read the optional decision without opening the workspace or its products."""
+def read_saved(directory, note, *, required=False):
     from . import workspace
-    found = workspace.read_note(directory, SAVED_PATH, optional=True)
+    return workspace.read_note(directory, note_path(note), optional=note is None and not required)
+
+
+def discover(directory, project_id, *, note=None):
+    """Read one decision without opening the workspace or its products."""
+    found = read_saved(directory, note)
     if found is None:
         return dict(path=SAVED_PATH, decision=None)
-    return saved_record(project_id, found['text'])
+    return saved_record(project_id, **found)
 
 
-def saved_record(project_id, text, *, project=None, expected=None, followup=None, view=False):
+def saved_record(project_id, *, path, text, project=None, expected=None, followup=None, view=False, offset=0):
     saved, blocks = replay.read_handoff(project_id, text, _FENCE, _FOLLOWUP, _LINK)
     if study := blocks.get(STUDY_FENCE):
         if followup is not None:
             raise ProjectError('Check the study without a numbered case follow-up.', 'invalid')
         if project is not None:
             _require_decision(study, expected)
-            study['comparison'] = inspect_study(project, saved, study, view=view)
-        return dict(path=SAVED_PATH, decision=None, study=study)
+            study['comparison'] = inspect_study(project, saved, study, view=view, offset=offset)
+        return dict(path=path, decision=None, study=study)
     if view:
         raise ProjectError('Choose a study with a saved CSV view.', 'invalid')
     note, _, _ = _read_case(saved, blocks)
     if project is None:
-        return dict(path=SAVED_PATH, decision=dict(**note, state='unchecked'))
+        return dict(path=path, decision=dict(**note, state='unchecked'))
     _require_decision(note, expected)
     note, _ = _inspect_case(project, note, saved, followup)
-    return dict(path=SAVED_PATH, decision=dict(**note, receipt=text))
+    return dict(path=path, decision=dict(**note, receipt=text))
 
 
 def draft(project, args):
@@ -278,7 +310,7 @@ def recorded(project_id, text, *, expected=None):
 
 def _require_decision(note, expected):
     if expected is not None and note['checksum'] != expected:
-        raise ProjectError('The saved decision changed. Return to Overview and review it again.', 'stale')
+        raise ProjectError('The saved decision changed. Read the selected note again before checking.', 'stale')
 
 
 def _comparison(project, path, expected=None):

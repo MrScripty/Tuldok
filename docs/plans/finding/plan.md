@@ -1,7 +1,7 @@
 # Ordinary code to a defensible finding
 
 Active · acceptance partial · [handoff repeat recorded](reports/handoff.md) · [trial comparison](reports/trial-comparison.md).
-Next focus **Review controls with the comparison**. [Local input checks](reports/local-requirements.md). [Command and limit review](reports/review.md#command-and-limit-review). [Shared CSV views](reports/evidence-view.md). [Counterexamples](reports/counterexamples.md). [Study handoff](reports/study-handoff.md). [File comparisons](reports/evidence.md). [Trial variants and storage](reports/variants.md). [Comparison and handoff](reports/pairs.md). [Source review](reports/sources.md). [Ordinary command adoption](reports/adopt.md). [Reader observations](reports/readers.md). [Reader exercise](reader-study.md) · [Reproduction without logs](reports/walkthrough.md#verify-a-diagnostic-without-its-logs). [Linked comparisons](reports/walkthrough.md#check-evidence-from-the-case-history). [Study registration](reports/walkthrough.md#register-a-scientific-check-from-python). [Scientific review](reports/walkthrough.md#review-the-independent-audit). [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
+Next focus **Carry the inspected comparison into handoff**. [Author and recipient results](reports/control-authors.md). [Checking controls](reports/controls.md). [Local input checks](reports/local-requirements.md). [Command and limit review](reports/review.md#command-and-limit-review). [Shared CSV views](reports/evidence-view.md). [Counterexamples](reports/counterexamples.md). [Study handoff](reports/study-handoff.md). [File comparisons](reports/evidence.md). [Trial variants and storage](reports/variants.md). [Comparison and handoff](reports/pairs.md). [Source review](reports/sources.md). [Ordinary command adoption](reports/adopt.md). [Reader observations](reports/readers.md). [Reader exercise](reader-study.md) · [Reproduction without logs](reports/walkthrough.md#verify-a-diagnostic-without-its-logs). [Linked comparisons](reports/walkthrough.md#check-evidence-from-the-case-history). [Study registration](reports/walkthrough.md#register-a-scientific-check-from-python). [Scientific review](reports/walkthrough.md#review-the-independent-audit). [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
 
 Measure whether Tuldok earns adoption for both starting and extending a
 study. Keep the original commands, freedom of implementation and explicit
@@ -1649,3 +1649,91 @@ Test an actual declined and accepted replay, with no new job on
 repeat, plus plans with current, missing and stale estimates.
 Recover both damaged profiles using the original inputs and compare
 the resulting plans with the previous reader.
+
+## Review controls with the comparison
+
+Two successive reader exercises required a separate raw CSV audit.
+Use the rows already captured for a matched saved view. Keep all
+case matching in one place. Add advisory control summaries for
+exact agreement across paired predictions and for author-supplied
+numeric bounds, including an alternative bound on the same record.
+Distinguish unpaired cases, fallback use, exceptions and file identity.
+Show the denominator and first exception before pagination or filters.
+No copied rows in Git, new evidence authority, domain defaults or
+implicit data reads. Require old readers to retain the original view.
+
+Exercise missing columns, invalid and duplicate IDs, damaged notes,
+late nonfinite values, equality at the limit, fallback and a failure
+outside the visible selection. Compare Python, CLI and desktop results
+on the two real projects. Preserve methods, data, judgments and
+receipts, all stored comparisons and zero repeat work. Use the
+[control exercise](control-reader.md) with one fresh Sol Low reader
+per project. Require the original finding and a decision on a
+separate deliberately failing fixture from the saved view alone.
+Record wrong turns and assistance. No new productivity claim.
+
+## Explain the first control exception
+
+Both readers found the failed check. The numeric reader would need
+another inspection to see the absolute value that failed the fallback.
+The same reader requested a saved view on the original file-only note,
+a wrong turn seen in earlier cohorts. Show the two observed values for
+the first exception in the local control result. Keep them out of
+Git. State when a summary has only a file check. Require the same
+receipt, verified reads, agreement denominator and reported exception.
+Exercise both synthetic cases, including the one outside page one.
+Keep the decision over validity with the researcher.
+
+## Follow a saved comparison past page one
+
+The Lab reader used the CLI offset to inspect the exception on
+record 23. The desktop saved view had no way to change pages. Use
+the existing saved selection and the same underlying inspection for
+the project note and an explicitly opened note. Keep controls and
+the denominator across pages. Preserve the saved checksum and reject
+a changed project decision. Recheck the selected page on demand.
+Allow one inspection per explicit change, none for an ordinary redraw.
+Keep the action read only. Verify Python, CLI and keyboard navigation
+in both desktop routes with the 23-row fixture. A missing or changed
+product must not keep presenting a matched page.
+
+## Test authors handing off their own controls
+
+At 337b4b31 the coordinator supplied the control rules. The generator
+also assumes the Overview path for every study. Give one fresh Sol
+Low author each the [author brief](control-author.md), installed
+runtime, private profile and original Git projects before the target
+notes existed. Digits starts at a71863e, Lab at dc7da34c2. Use the
+same source files and registered validation rules for every attempt.
+Time setup and the initial build separately. Record discovery,
+repeated choices, edits, failures, assistance and unknowns. Allow
+600 seconds per participant. No new scientific claim or timing gate.
+
+Accept only an additive note, clean Git, portable instructions that
+actually target the new comparison, no private values, identical
+scientific outputs, control selections and unchanged neighboring
+notes. Require the reader to see both Digits losses and both agreement
+counts, or the two Lab bounds with the same-case fallback and the
+rejected prediction. Check exact source and producer identities.
+Replay from a verified export with a relocated input and fresh store.
+Retain all failed attempts. Inspect a generated preview before any
+approval. Stop on wrong scope. Repeat the affected task with a
+fresh author after a fix. Require the [independent reader](control-recipient.md)
+to distinguish the new study from earlier work, state the claim
+before running, reproduce with zero repeat jobs, challenge the
+evidence, name a limitation and suggest an experiment. No coaching.
+
+## Select the study note once
+
+The first Lab author had to replace both generated replay paths and
+remove the summary command. The generator assumed every study would
+become the Overview decision. The unedited preview of the correction
+instead reads the original and refuses the missing view. Reuse one
+explicit note name for summary, checked read, preview and rebuild.
+Keep default discovery optional, direct and database-free. No directory
+scan, extra product checks on read, change to receipt format, new
+write authority or automated approval. Reject invalid names, missing
+explicit notes, links and stale checksums. Test CLI and Python against
+two distinct notes and retain old-reader file replay. Repeat the Lab
+brief with fresh participants under the same budgets. Require working
+generated commands without path repair in addition to the original gates.

@@ -20,7 +20,7 @@ identities. Inspect the grants before using them.
 | request.problem, result | Failure or decline message and execution report, nullable |
 | status.recovery | For failed, expired or cancelled requests, an object with message (string) and run (local run ID or null). Otherwise null. Absent on older servers. Also returned by wait. |
 | status.runs[] | Ordered local run records with id, reference, state, seconds, bytes and problem. Use run for details and progress for each log's next offset |
-| Project.handoff(validation, final=(), variables=(), study=None) | Markdown string with one [portable comparison](project-folder.md#portable-comparison). Supply sequences of references and variable names. No file is written. |
+| Project.handoff(validation, final=(), variables=(), study=None, note=None) | Markdown string with one [portable comparison](project-folder.md#portable-comparison). Supply sequences of references and variable names. No file is written. |
 | Project.check_trials(run=None, control=None, review=None) | Inspect a working-file validation step and optional separate control. Returns the same comparison fields as resume plus trials, notes, private review and portable receipt. [Details](#check-a-local-trial). |
 | Project.resume(receipt, include_final=False, followup=None, table=None) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final, files and assessments. Each file has target, subject, name, run, commit, [original](project-folder.md#portable-comparison), comparison, path, sha256, expected, state (matched or different) and csv (named step CSV). Older versions may omit original, commit, state and csv. Keep local paths private. |
 | resume.table | Optional page in the [ordinary CSV shape](#ordinary-csv-outputs). Absent by default, null for a requested page on needs-build or different. |
@@ -283,6 +283,18 @@ combined with case or follow-up blocks. Regenerate after edits.
 A checksum detects accidental mixing. Establish authorship in Git.
 External documents named in evidence remain author references.
 
+For another question, pass `note="correction.md"` to `project.handoff`
+with the study and save the returned Markdown as `notes/correction.md`.
+Use the same keyword for `v1.read_decision`, `project.saved_case` and
+checks. The agent operations accept the same field. The CLI equivalent
+is `--note correction.md` on both `handoff` and `saved-case`. Use a
+single filename of at most 120 characters starting with a lowercase
+ASCII letter or digit. Use only those characters, dots, underscores
+and hyphens and end with `.md`. An explicit missing file is an error.
+Omit the name for optional discovery of the Overview decision.
+The caller chooses the output file. If you move the note, regenerate
+the printed instructions for its new location.
+
 ```python
 found = project.saved_case()
 if study := found.get("study"):
@@ -379,12 +391,81 @@ entire JSON response as local data, including undisplayed fields.
 
 For the project’s saved study, use `project.saved_case(check=checksum,
 view=True)` or `tu saved-case PROJECT --check CHECKSUM --view`.
+Use the returned next or previous row offset with `offset=N` or
+`--offset N` and the same checksum and view. An offset must be a
+nonnegative integer and requires a checked view. Each requested page
+checks the same decision and local files again. A changed decision
+requires a new preview. The raw receipt path through resume uses the
+same table selection and offset rules.
 Look under study.comparison.table. Without a check, discovery reads
 only the author’s selection. HTTP inspectors use the same arguments.
 A changed selection requires a fresh checksum. Preserve the original
 study and replay blocks. The separate `tuldok-view-v1` block binds
 the view to the study checksum. Older clients can omit `--view` to
 replay the same outputs.
+
+## Controls in a saved view
+
+Add an optional controls object to the view. The note stores only
+the choice of columns and limits. Review it against the registered
+protocol. A matched receipt can contain a failed control.
+
+For paired predictions, use the same column names in both CSVs.
+For example, add this to the paired view before handoff.
+
+```python
+study["view"]["controls"] = {"agreement": ["majority", "centroid"]}
+```
+
+Tuldok joins by the existing comparison key, checks reference labels
+and compares each requested column by exact text. Only paired cases
+contribute. Always check counts.unpaired separately. Agreement columns
+must differ from the case and truth columns. They may include the
+original prediction repeated in both files.
+
+For ordered columns, name a unique case key and give each control an
+inclusive maximum or minimum. A maximum may have one alternative
+maximum on a different column. It applies to the same case only.
+
+```json
+{
+  "target": "bank-correction",
+  "output": "cases",
+  "columns": ["case", "time_relative", "corrected_relative"],
+  "percent": ["time_relative", "corrected_relative"],
+  "controls": {
+    "key": "case",
+    "limits": [
+      {"column": "discrete_relative", "maximum": "1e-10",
+       "fallback": {"column": "discrete_absolute", "maximum": "1e-12"}},
+      {"column": "reference_norm", "minimum": "1e-4"}
+    ]
+  }
+}
+```
+
+Use one to 64 distinct selections. Supply limits as decimal strings
+in the CSV units, including scientific notation when useful. All
+selected cells must be present, even unused fallback values. Missing
+columns, blank cells, duplicate keys, empty numeric tables and
+nonfinite numbers invalidate the view. Check the source and regenerate
+the note. A file-only replay remains available for valid notes.
+
+On a match, table.controls has an entry per selection with column,
+checked, exceptions, first_exception (case ID or null) and description.
+When an exception exists, observed contains the first disagreeing
+values as CSV text. For agreement these are selected and baseline.
+For a bound they are value and, when configured, fallback. These
+local values can come from outside the visible rows. Treat them
+as private even if the view hides some columns.
+Paired entries include selected_correct and baseline_correct. Zero
+pairs means no comparison. Numeric entries include rule, extreme
+(unrounded text at the relevant minimum or maximum), extreme_case,
+fallback_used and first_fallback (case ID or null). Ties use the
+first record. Counts cover the full selection before filters or paging.
+The comparison uses decimal values before percentage formatting.
+Control exceptions leave file identity, assessment and exit status
+unchanged. Inspect these fields when deciding what to keep.
 
 ## Validation case notes
 

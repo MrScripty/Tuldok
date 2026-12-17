@@ -389,12 +389,25 @@ class Clients(Served):
         path = self.folder / 'notes/validation-case.md'
         path.parent.mkdir(exist_ok=True)
         choice = dict(target='gpu-one', output='cases', columns=['item', 'answer'])
-        with_view = client.call('project.handoff', dict(validation=['steps/gpu-one'], study=dict(study, view=choice)))
+        second = path.with_name('correction.md')
+        with_view = client.call('project.handoff', dict(validation=['steps/gpu-one'], note=second.name,
+                                                        study=dict(study, view=choice)))
         self.assertEqual(with_view['status'], 200, with_view)
         receipt = with_view['result']['markdown']
         viewed = client.call('project.resume', dict(receipt=receipt, table={'saved': True}))
         self.assertEqual(viewed['result']['table']['display']['rows'], [['0007', 'X']])
+        self.assertIn(' --note correction.md --summary', receipt)
+        self.assertFalse(second.exists())
+        second.write_text(receipt)
         path.write_text(draft_note['result']['markdown'])
+        named = client.call('project.saved_case', dict(note=second.name))['result']
+        self.assertEqual(named['path'], second.name)
+        request = dict(note=second.name, check=named['study']['checksum'], view=True)
+        view = client.call('project.saved_case', request)['result']['study']
+        self.assertEqual(view['comparison']['table'], viewed['result']['table'])
+        self.assertEqual(client.call('project.saved_case', dict(check=request['check']))['result']['code'], 'stale')
+        second.unlink()
+        self.assertEqual(client.call('project.saved_case', request)['result']['code'], 'not-found')
         found = client.call('project.saved_case', {})['result']['study']
         self.assertEqual(found['question'], study['question'])
         verified = client.call('project.saved_case', dict(check=found['checksum']))['result']['study']
