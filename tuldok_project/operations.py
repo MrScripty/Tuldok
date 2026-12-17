@@ -378,7 +378,7 @@ OPERATIONS = (
               ('state', 'plan', 'validation', 'final', 'trials', 'notes', 'files', 'coverage', 'assessments', 'receipt', 'review')),
     Operation('resume', 'Check receipt coverage by panel, with include_final for final work and optional '
               'from_plans for earlier builds, observations for matched rows or table.saved="if-present" '
-              'for validation with any saved CSV view. Use report alone or with include_final to inspect '
+              'for validation with any saved CSV view, or use report alone or with include_final to inspect '
               'a receipt, saved study or paired case decision.',
               'inspect', False, _arguments(['receipt'], receipt=_RECEIPT,
                                            include_final=_FLAG, followup=_REPORT_NUMBER, from_plans=HISTORY_PLANS,
