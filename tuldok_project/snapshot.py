@@ -223,14 +223,18 @@ def prepare(code_root, code_paths=None, *, home, scratch=False):
 
     top, prefix = _repository(code_root)
     commit = head(code_root)
+    require_clean(code_root, prefix, paths)
+    return _materialize(top, prefix, commit, paths, home)
+
+
+def require_clean(code_root, prefix, paths):
+    """Check mutable checkout state independently of reading a pinned archive."""
     changed = _changed_tracked(code_root, paths or ['.'])
     if changed:
         shown = [_under(prefix, path) or path for path in changed]
         listed = ', '.join(shown[:NAMED_CHANGES]) + (f' and {len(shown) - NAMED_CHANGES} more' if len(shown) > NAMED_CHANGES else '')
         raise SnapshotError(f'The code has changes that are not committed: {listed}. '
                             f'Commit or discard them, or ask for a scratch run.', 'dirty', files=shown)
-
-    return _materialize(top, prefix, commit, paths, home)
 
 
 def proposed(code_root, code_paths, home):
@@ -618,20 +622,27 @@ def file_at(directory, commit, path, limit):
     (to compare without reading). Raises SnapshotError: not-in-git,
     git-failed, and too-large when the file is over limit bytes.
     """
-    entry = _file_entry(directory, commit, path, limit)
-    if entry is None:
-        return None
-    blob, size = entry
-    return blob, None if limit is None else _read_blob(directory, blob, size)
+    return next(files_at(directory, commit, {path: limit}))
+
+
+def files_at(directory, commit, limits):
+    """Yield file_at answers in request order. List bounded groups and read one verified blob at a time."""
+    directory = os.path.abspath(os.fspath(directory))
+    for entry in _file_entries(directory, commit, limits):
+        if entry is None:
+            yield None
+        else:
+            blob, size, limit = entry
+            yield blob, None if limit is None else _read_blob(directory, blob, size)
 
 
 def file_identity_at(directory, commit, path, limit):
     """Resolve the path in this commit even when we already know the blob's SHA-256."""
     directory = os.path.abspath(os.fspath(directory))
-    entry = _file_entry(directory, commit, path, limit)
+    entry = next(_file_entries(directory, commit, {path: limit}))
     if entry is None:
         return None, None
-    blob, size = entry
+    blob, size, _ = entry
     return blob, _blob_sha256(directory, blob, size)
 
 
@@ -651,26 +662,30 @@ def _read_blob(directory, blob, size):
     return data
 
 
-def _file_entry(directory, commit, path, limit):
-    directory = os.path.abspath(os.fspath(directory))
+def _file_entries(directory, commit, limits):
     if not isinstance(commit, str) or not _COMMIT.match(commit):
         raise SnapshotError(f'{commit!r} is not a full commit id.', 'invalid')
     _repository(directory)
-    listed = _git(directory, f'find {path} in commit {commit[:12]}', 'ls-tree', '-z', '-l', commit, '--', path)
-    for entry in listed.split(b'\0'):
-        if not entry:
-            continue
-        head, _, name = entry.partition(b'\t')
-        words = head.split()
-        if name.decode('utf-8', 'surrogateescape') != path:   # ls-tree names it relative to directory
-            continue
-        if len(words) != 4 or words[1] != b'blob':
-            return None
-        if not words[3].isdigit():
-            raise SnapshotError(f'Cannot read the size of {path} in commit {commit[:12]}.', 'git-failed')
-        size = int(words[3])
-        if limit is not None and size > limit:
-            raise SnapshotError(f'{path} is {size} bytes in commit {commit[:12]}; at most {limit} are read.',
-                                'too-large')
-        return words[2].decode('ascii'), size
-    return None
+    paths = list(limits)
+    # Bound argument space even for a long chain of dependencies.
+    for offset in range(0, len(paths), 64):
+        group = paths[offset:offset + 64]
+        listed = _git(directory, f'list files in commit {commit[:12]}', 'ls-tree', '-z', '-l', commit, '--', *group)
+        entries = {}
+        for entry in listed.split(b'\0'):
+            head, _, name = entry.partition(b'\t')
+            if name:
+                entries[name.decode('utf-8', 'surrogateescape')] = head.split()
+        for path in group:
+            words = entries.get(path, ())
+            if len(words) != 4 or words[1] != b'blob':
+                yield None
+                continue
+            limit = limits[path]
+            if not words[3].isdigit():
+                raise SnapshotError(f'Cannot read the size of {path} in commit {commit[:12]}.', 'git-failed')
+            size = int(words[3])
+            if limit is not None and size > limit:
+                raise SnapshotError(f'{path} is {size} bytes in commit {commit[:12]}; at most {limit} are read.',
+                                    'too-large')
+            yield words[2].decode('ascii'), size, limit

@@ -66,6 +66,18 @@ window.TuldokProject = (() => {
   // again can tell an answer that changed from one that did not.
   const kept = new Map();   // key -> { answer: promise, text: the answer as JSON once it came }
   const keyOf = (name, args) => name + ' ' + JSON.stringify(args);
+  // Opening and refresh ask for views. Only the adapter selects the combined operation.
+  function views(screen) {
+    return screen === 'overview' ? ['summary', 'map', 'definitions'] : ['summary', 'map'];
+  }
+  async function workspace(overview) {
+    const { map, definitions, ...summary } = await call('summary', { workspace: overview ? 'overview' : 'map' });
+    return { summary, map, ...(overview ? { definitions: { definitions } } : {}) };
+  }
+  async function opening(screen) {
+    await again(views(screen));
+    return read('summary');
+  }
   function read(name, args = {}) {
     const key = keyOf(name, args);
     if (!kept.has(key)) {
@@ -90,16 +102,22 @@ window.TuldokProject = (() => {
    * kept is replaced: a reading that failed changes nothing.
    */
   async function again(names) {
-    const got = await Promise.all(names.map(async name => {
+    const previous = await Promise.all(names.map(async name => {
       const key = keyOf(name, {}), had = kept.get(key);
       const before = had ? await had.answer.then(() => had.text, () => null) : null;
-      const value = await call(name, {});
-      return { name, key, had, before, value, text: JSON.stringify(value) };
+      return { name, key, had, before };
+    }));
+    const combined = names.includes('summary') && names.includes('map');
+    const batch = combined ? workspace(names.includes('definitions')) : null;
+    const got = await Promise.all(previous.map(async item => {
+      const name = item.name;
+      const value = batch && ['summary', 'map', 'definitions'].includes(name) ? (await batch)[name] : await call(name);
+      return { ...item, value, text: JSON.stringify(value) };
     }));
     const changed = [];
     for (const g of got) {
       if (g.before !== null && g.text === g.before && kept.get(g.key) === g.had) continue;
-      kept.set(g.key, { answer: Promise.resolve(g.value), text: g.text }); changed.push(g.name);
+      kept.set(g.key, { answer: Promise.resolve(g.value), text: g.text, value: g.value }); changed.push(g.name);
     }
     return changed;
   }
@@ -110,7 +128,10 @@ window.TuldokProject = (() => {
   function forgetBut(names) { for (const key of [...kept.keys()]) if (!names.includes(key.split(' ')[0])) kept.delete(key); }
   function forgetAll() { kept.clear(); }
   // What the page watches: asked again on every reading ('map' on some, app.js), kept across a change.
-  const WATCHED = ['summary', 'status', 'build_requests', 'environments', 'runs', 'map'];
+  function watched(screen) {
+    return views(screen).concat('status', 'build_requests', 'environments', 'runs');
+  }
+  const WATCHED = watched();
 
   // ---- Looking inside a product (spec-d1.md, inside.js) -----------------------------
   // The five reads of a finished run's product. Their answers are kept like any other until a reading
@@ -307,5 +328,5 @@ window.TuldokProject = (() => {
     return out;
   }
 
-  return { KINDS, UNSET, WATCHED, kindLabel, stateWord, call, read, peek, again, forget, forgetBut, forgetAll, map, setDrafts, trackName, better, units, standing, needs, titleOf, day, product, annotations, annotationsUnsaved };
+  return { KINDS, UNSET, WATCHED, watched, kindLabel, stateWord, call, opening, read, peek, again, forget, forgetBut, forgetAll, map, setDrafts, trackName, better, units, standing, needs, titleOf, day, product, annotations, annotationsUnsaved };
 })();

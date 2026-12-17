@@ -52,7 +52,7 @@ def script(directory, name, command, *, outputs, sources=(), inputs=None, enviro
     with store.open_project(root, dsn=dsn) as project:
         additions = {}
         try:
-            existing = project.definition(runtime)['document']
+            existing = project.definition_record(runtime)['document']
         except Error as exc:
             if exc.code != 'not-found':
                 raise
@@ -65,7 +65,7 @@ def script(directory, name, command, *, outputs, sources=(), inputs=None, enviro
         if (existing['device'] != 'cpu' or (packages is not None and packages != existing['packages'])
                 or (python is not None and python != existing['python'])):
             raise Error(f'{runtime} differs. Select another environment or review its definition.', 'conflict')
-        code = root / project.summary()['code_root']
+        code = root / project._state()['code_root']
         try:
             paths = list(dict.fromkeys([*dependencies.command_files(command, str(code)), *sources]))
         except snapshot.SnapshotError as exc:

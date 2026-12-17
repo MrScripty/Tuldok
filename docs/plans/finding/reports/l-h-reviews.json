@@ -1,0 +1,65 @@
+{
+  "l1h": {
+    "baseline": true,
+    "second": true,
+    "author": true,
+    "recipient": true,
+    "peer": "pl1h",
+    "author_waits": [],
+    "recipient_waits": [
+      [
+        140.156441682,
+        188.398891688
+      ]
+    ]
+  },
+  "l2h": {
+    "baseline": true,
+    "second": true,
+    "author": true,
+    "recipient": true,
+    "peer": "pl2h",
+    "author_waits": [
+      [
+        231.442924407,
+        240.253019976
+      ],
+      [
+        274.157369226,
+        278.798004452
+      ],
+      [
+        296.137044917,
+        301.040660182
+      ],
+      [
+        346.806104852,
+        350.538593551
+      ]
+    ],
+    "recipient_waits": [
+      [
+        142.523333059,
+        180.213333059
+      ]
+    ]
+  },
+  "l3h": {
+    "baseline": true,
+    "second": true,
+    "author": true,
+    "recipient": true,
+    "peer": "pl3h",
+    "author_waits": [],
+    "recipient_waits": [
+      [
+        151.735074432,
+        171.735074432
+      ],
+      [
+        183.525074432,
+        207.525074432
+      ]
+    ]
+  }
+}

@@ -481,6 +481,8 @@ class Service:
 
     def _summary(self, arguments, actor):
         with self._open() as project:
+            if arguments.get('workspace'):
+                return {**workspace.opening(project, arguments['workspace']), 'worker': self._worker}
             return self._summary_of(project)
 
     def _status(self, arguments, actor):
@@ -526,13 +528,15 @@ class Service:
         offset, limit = arguments.get('offset', 0), arguments.get('limit', 500)
         with self._open() as project:
             name = _bare(arguments['benchmark'], 'benchmarks')
-            stored = project.result_summaries(name, subject=arguments.get('subject'), metric=arguments.get('metric'),
-                                              group=arguments.get('group'))
+            document, stored = project.benchmark_results(
+                name, subject=arguments.get('subject'), metric=arguments.get('metric'), group=arguments.get('group'))
             problem = comparing.comparison_problem(project, name)
             historical = result_rows.observation_problems(project, [name]) if problem else {}
-        return {'comparison_problem': problem, 'historical_subjects': sorted(s for _, s in historical),
-                'rows': [item.as_dict() for item in stored[offset:offset + limit]],
-                'total': len(stored)}
+        page = {'comparison_problem': problem, 'historical_subjects': sorted(s for _, s in historical),
+                'rows': [item.as_dict() for item in stored[offset:offset + limit]], 'total': len(stored)}
+        if arguments.get('include_document'):
+            page['document'] = document
+        return page
 
     def _values(self, arguments, actor):
         with self._open() as project:
@@ -1242,7 +1246,7 @@ class Service:
     def _served_recipe(self, project, model):
         """(reference, title, document, serve) of a recipe that declares serve; ProjectError otherwise."""
         reference = 'recipes/' + _bare(model, 'recipes')
-        found = project.definition(reference)
+        found = project.definition_record(reference)
         if found['kind'] != 'recipe' or found['removed']:
             raise store.ProjectError(f'There is no recipe {reference}.', 'not-found', references=[reference])
         document = found['document'] or {}
@@ -1377,7 +1381,7 @@ class Service:
             reference, serve = launch.model, launch.serve
             with self._lock:
                 with self._open() as project:
-                    title = project.definition(reference)['title']
+                    title = project.definition_record(reference)['title']
         try:
             session = self.serving.open_session(reference, title, actor=actor, scratch=scratch,
                                                 backend=serve.get('backend', serving.BACKEND),
@@ -1430,7 +1434,7 @@ class Service:
         benchmark = _bare(arguments['benchmark'], 'benchmarks')
         with self._lock:
             with self._open() as project:
-                document = project.definition('benchmarks/' + benchmark)['document'] or {}
+                document = project.definition_record('benchmarks/' + benchmark)['document'] or {}
         subject = next((item for item in document.get('subjects') or []
                         if isinstance(item, dict) and item.get('name') == arguments['subject']), None)
         if subject is None:

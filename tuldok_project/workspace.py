@@ -24,7 +24,7 @@ import re
 
 from psycopg import sql
 
-from . import builds, charts, documents, environments, folder as folder_reader, generations, graph, result_rows, results
+from . import builds, charts, display, documents, folder as folder_reader, generations, graph, result_rows, results
 from .store import ProjectError, _REFERENCE_SQL
 
 NOTE_LIMIT = 1024 * 1024
@@ -117,7 +117,16 @@ def _product_finish_times(project):
     return found
 
 
+def opening(project, screen):
+    """Read the initial workspace in one locked operation."""
+    return display.read(project, summary=True, definitions=screen == 'overview', project_map=_project_map)
+
+
 def project_map(project):
+    return display.read(project, project_map=_project_map)['map']
+
+
+def _project_map(project, status, local):
     """The map of an open project (spec-w1.md section 2): groups, models, edges, comparisons and the track.
 
     Each model also says whether it is unsaved, and its trained_at falls back
@@ -130,9 +139,6 @@ def project_map(project):
     documents_by_reference = {reference: item['document'] for reference, item in definitions.items()}
     state = project._state()
     tuldok = state['project'] or {}
-    status = builds.status(project)
-    local = {**environments.recorded_states(project._connection, project.schema),
-             **{reference: entry['state'] for reference, entry in status.items()}}
     states = graph.states(documents_by_reference, local)
 
     map_block = tuldok.get('map') if isinstance(tuldok.get('map'), dict) else {}

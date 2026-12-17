@@ -303,6 +303,69 @@ class Reads(ServiceCase):
                 self.assertTrue(set(operation.result) <= set(result), set(operation.result) - set(result))
         self.assertEqual(self.activity(), [])  # reads are not recorded
 
+    def test_handoff_checks_only_the_selected_targets_once(self):
+        from tuldok_project import builds, snapshot
+
+        self.assertTrue(self.build('steps/gpu-one', 'steps/gpu-two')['ok'])
+        selection = {'validation': ['steps/gpu-one'], 'final': ['steps/gpu-two']}
+        with patch.object(builds, 'status', wraps=builds.status) as status, \
+                patch.object(snapshot, '_materialize', wraps=snapshot._materialize) as archives:
+            self.assertEqual(self.refused('handoff', selection, actor=agent()).code, 'forbidden')
+            self.assertEqual((status.call_count, archives.call_count), (0, 0))
+            note = self.call('handoff', selection, actor=agent('inspect'))
+            self.assertEqual((status.call_count, archives.call_count), (1, 1))
+            self.assertEqual(status.call_args.kwargs['reproduction_targets'], ['steps/gpu-one', 'steps/gpu-two'])
+            preview = self.call('resume', {'receipt': note['markdown']}, actor=agent('inspect'))
+            self.assertEqual((status.call_count, archives.call_count), (2, 2))
+            self.assertEqual(status.call_args.kwargs['reproduction_targets'], ['steps/gpu-one'])
+            self.assertEqual(preview['state'], 'matched')
+        self.assertEqual(len(self.runs()), 2)
+
+    def test_opening_shares_one_status_and_next_open_observes_edits(self):
+        from tuldok_project import builds
+
+        self.build_all()
+        request = {'workspace': 'overview'}
+        with patch.object(builds, 'status', wraps=builds.status) as status:
+            self.assertEqual(self.refused('summary', request, actor=agent()).code, 'forbidden')
+            status.assert_not_called()
+            opened = self.call('summary', request, actor=agent('inspect'))
+            status.assert_called_once()
+        self.assertEqual(opened.pop('definitions'), self.call('definitions')['definitions'])
+        self.assertEqual(opened.pop('map'), self.call('map'))
+        self.assertEqual(opened, self.call('summary'))
+        self.edit('benchmarks/score', lambda doc: doc['subjects'][0].update(recipe='recipes/fit-b'))
+        self.commit('Change the benchmark after opening')
+        changed = self.call('summary', {'workspace': 'map'})
+        self.assertNotIn('definitions', changed)
+        self.assertEqual(changed.pop('map'), self.call('map'))
+        self.assertEqual(changed, self.call('summary'))
+        self.assertNotEqual(changed['states'], opened['states'])
+
+    def test_study_uses_the_results_check_and_never_accepts_a_stale_decision(self):
+        from tuldok_project import builds
+
+        self.build_all()
+        args = {'benchmark': 'score', 'group': '', 'limit': 1}
+        request = dict(args, include_document=True)
+        original = self.call('results', args)
+        self.assertNotIn('document', original)
+        doc = self.call('definition', {'reference': 'benchmarks/score'})['document']
+        with patch.object(builds, 'status', wraps=builds.status) as status:
+            self.assertEqual(self.refused('results', request, actor=agent()).code, 'forbidden')
+            status.assert_not_called()
+            page = self.call('results', request, actor=agent('inspect'))
+            status.assert_called_once()
+            self.assertTrue(status.call_args.kwargs['recover'])
+        self.assertEqual(page, dict(original, document=doc))
+        self.assertGreater(page['total'], len(page['rows']))
+        self.edit('benchmarks/score', lambda value: value['subjects'][0].update(recipe='recipes/fit-b'))
+        self.commit('Change the subject after displaying it')
+        changed = self.call('results', request)
+        self.assertEqual(changed['document']['subjects'][0]['recipe'], 'recipes/fit-b')
+        self.assertIn('fit-a', changed['historical_subjects'])
+        self.assertTrue(changed['comparison_problem'])
+
     def test_reassigning_a_subject_does_not_relabel_its_previous_observations(self):
         self.build_all()
         args = {'chart': 'charts/score-ranking', 'svg': True}

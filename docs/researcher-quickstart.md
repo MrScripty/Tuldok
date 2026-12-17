@@ -15,7 +15,11 @@ and dependencies before you proceed.
    evidence status. For a blank project use New project in an empty Git
    destination, then New definition to import data or define a runtime.
 2. **Check the evidence.** On Benchmarks, read the shared finding first.
-   Pending means local verification is still needed. Historical measurements
+   When opened from Overview, the saved description appears while local
+   measurements load. You can use the table and charts during **Checking
+   local evidence**. Wait for the assessment before reporting a match.
+   **Reproduction pending** means local verification is still needed.
+   Historical measurements
    can explain an older chart when its producer cannot be verified. Check
    the cited revision and use Review study plan to get local measurements.
    Read the metric count and tolerances. The summary file can differ because
@@ -106,6 +110,9 @@ xvfb-run -a python tests/research_workspace_gui.py replay \
 install -D -m 600 "$DATA" "$HOME/.local/share/digits.csv.gz"
 xvfb-run -a python tests/research_workspace_gui.py replay \
   "$DIGIT_PEER/project/tuldok.json" "$DIGIT_LOG" validation-errors
+# In the same reproduced digit profile, hold individual responses in Chromium.
+xvfb-run -a python tests/research_workspace_gui.py background \
+  "$DIGIT_PEER/project/tuldok.json" "$BACKGROUND_LOG"
 ```
 
 Export writes both a history bundle and snapshot.bundle. The Lab snapshot

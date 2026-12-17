@@ -23,7 +23,7 @@ def _review(project, step, variables, runtime):
     if missing:
         raise store.ProjectError(f'Saved {target}. Review and build prerequisites first: ' + ', '.join(missing)
                                  + '. Then build the saved step with --scratch.', 'not-ready', references=missing)
-    if made['counts']['build'] != 1 or project.definition(target)['document'] != step['definition']:
+    if made['counts']['build'] != 1 or project.definition_record(target)['document'] != step['definition']:
         raise store.ProjectError(f'{target} changed. Review the saved definition and runs.', 'stale')
     return made, _sources(project, target, variables)
 

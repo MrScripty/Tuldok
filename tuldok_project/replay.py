@@ -8,7 +8,7 @@ import json
 import os
 import re
 
-from . import builds, dependencies, documents, folder, integrity, local, operations, plan, result_rows, snapshot
+from . import build_requests, builds, dependencies, documents, folder, integrity, operations, plan, result_rows, snapshot
 from .store import ProjectError
 
 
@@ -20,26 +20,28 @@ def _targets(validation, final):
     return targets
 
 
-def _inputs(project, made, validation, final):
+def _inputs(inspection, made, subset, validation, final):
     """Bind the plan to Git while permitting later commits to add notes or independent variants."""
-    state = project._state()
+    state = inspection.state
     root = state['folder']
-    definitions = project._documents(removed=False)
+    definitions = inspection.definitions
     hashes = made.review['definitions']
-    if made['targets'] == validation and set(final).intersection(hashes):
+    validation_refs = build_requests.covered_references(subset, definitions)
+    if set(final).intersection(validation_refs):
         raise ProjectError('Validation depends on a final step. Separate the two before sharing.', 'invalid')
     try:
-        code_root = builds._code_root(project)
-        code = snapshot.prepare(code_root, state['project'].get('code_paths'), home=local.home(project.project_id))
-        snapshot.verify_route(root, state['code_root'], code_root, code.commit)
+        code = inspection.committed()
         if snapshot.head(root) != code.commit or made.review['commit'] not in (None, code.commit):
             raise ProjectError('Review the project and source at one Git revision.', 'stale')
         made.review['commit'] = code.commit
-        manifest = snapshot.file_at(root, code.commit, folder.PROJECT_FILE, folder.PROJECT_LIMIT)
+        limits = {folder.PROJECT_FILE: folder.PROJECT_LIMIT}
+        limits.update({ref + '.json': folder.DEFINITION_LIMIT for ref in hashes})
+        entries = snapshot.files_at(root, code.commit, limits)
+        manifest = next(entries)
         if not manifest or documents.decode(manifest[1]) != state['project']:
             raise ProjectError('Commit the current project manifest first.', 'stale')
         for ref, digest in hashes.items():
-            entry = snapshot.file_at(root, code.commit, ref + '.json', folder.DEFINITION_LIMIT)
+            entry = next(entries)
             if not entry or hashlib.sha256(entry[1]).hexdigest() != digest:
                 raise ProjectError(f'Save and commit {ref} before reviewing the handoff.', 'stale')
         sources = {}
@@ -51,9 +53,20 @@ def _inputs(project, made, validation, final):
                 raise ProjectError(f'Restore the blocked subjects of {ref} before sharing.', 'blocked')
             if step['step'] or not step['command'] or step['annotations']:
                 raise ProjectError(f'{ref} needs a separate input review. Use ordinary command steps.', 'invalid')
-            sources[ref], _ = dependencies.capture(definitions[ref], definitions, code)
-        return dependencies.fingerprint([validation, final, hashes, sources, state['code_root'],
-                                         state['project'].get('code_paths')])
+            sources[ref], _ = inspection.capture(ref, code)
+
+        def fingerprint(selected, captured):
+            return dependencies.fingerprint([validation, final, selected, captured, state['code_root'],
+                                             state['project'].get('code_paths')])
+
+        selected = fingerprint(hashes, sources)
+        if made['targets'] == validation:
+            return selected, selected
+        if set(validation_refs).difference(hashes):
+            raise ProjectError('Review the validation dependencies again before sharing.', 'stale')
+        validation_hashes = {ref: hashes[ref] for ref in validation_refs}
+        validation_sources = {ref: sources[ref] for ref in validation_refs if ref in sources}
+        return fingerprint(validation_hashes, validation_sources), selected
     except snapshot.SnapshotError as exc:
         raise ProjectError(str(exc), exc.code, files=exc.files) from None
     except (OSError, documents.DocumentError) as exc:
@@ -61,18 +74,17 @@ def _inputs(project, made, validation, final):
 
 
 def _review(project, validation, final, include_final, *, runtime=None):
-    targets = validation + final if include_final else validation
-    made = plan.review(project, targets, recover=True, runtime=runtime)
-    plan.require_unblocked(made)
-    return made, _inputs(project, made, validation, final)
+    made, subset, inspection = plan.review_comparison(project, validation, final if include_final else [],
+                                                      runtime=runtime)
+    validation_inputs, selected = _inputs(inspection, made, subset, validation, final)
+    return made, validation_inputs, selected, _expected(inspection.definitions, made['targets'])
 
 
 def _key(ref, subject):
     return ref + '#' + subject if subject else ref
 
 
-def _expected(project, targets):
-    definitions = project._documents(removed=False)
+def _expected(definitions, targets):
     expected = {}
     for ref in targets:
         run = definitions[ref]['run']
@@ -93,9 +105,8 @@ def _observations(path):
     return dependencies.fingerprint({k: v for k, v in document.items() if k not in ('commit', 'produced')})
 
 
-def _files(project, made):
+def _files(project, made, expected):
     runs, files = {}, []
-    expected = _expected(project, made['targets'])
     for ref in made['targets']:
         for product in builds.products(project, ref):
             subject = product['subject']
@@ -122,13 +133,10 @@ def _files(project, made):
 
 def _capture(project, validation, final):
     _targets(validation, final)
-    made, validation_inputs = _review(project, validation, final, False)
-    all_inputs = validation_inputs
-    if final:
-        made, all_inputs = _review(project, validation, final, True)
+    made, validation_inputs, all_inputs, expected = _review(project, validation, final, True)
     if made['counts']['build']:
         raise ProjectError('Plan and build the selected steps with recovery before recording evidence.', 'not-ready')
-    runs, _ = _files(project, made)
+    runs, _ = _files(project, made, expected)
     result = {'format': 'tuldok_replay_v1', 'project': project.project_id, 'validation': validation, 'final': final,
               'validation_inputs': validation_inputs, 'all_inputs': all_inputs, 'runs': runs}
     if len(json.dumps(result, indent=2)) > operations.RECEIPT_LIMIT:
@@ -221,15 +229,15 @@ def resume(project, receipt, include_final=False):
 
 def check(project, saved, include_final, *, runtime=None):
     validation, final = saved['validation'], saved['final']
-    made, inputs = _review(project, validation, final, include_final, runtime=runtime)
+    made, _, inputs, expected = _review(project, validation, final, include_final, runtime=runtime)
     if inputs != saved['all_inputs' if include_final else 'validation_inputs']:
         raise ProjectError('Study inputs changed. Restore the reviewed definitions and code before replay.', 'stale')
-    for key, outputs in _expected(project, made['targets']).items():
+    for key, outputs in expected.items():
         if key not in saved['runs'] or set(saved['runs'][key]['files']) != outputs:
             raise ProjectError(f'Check the producing run and named files for {key} in the handoff.', 'invalid')
     result = {'plan': made, 'state': 'needs-build', 'files': [], 'validation': validation, 'final': final}
     if not made['counts']['build']:
-        runs, files = _files(project, made)
+        runs, files = _files(project, made, expected)
         for item in files:
             item['expected'] = saved['runs'][_key(item['target'], item['subject'])]['files'][item['name']]
         matched = all(row['files'] == saved['runs'][ref]['files'] for ref, row in runs.items())

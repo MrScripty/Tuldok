@@ -44,9 +44,9 @@
    * of main and of every scrolled element in it, and the focused control (by
    * data-key) with its caret.
    */
-  function paint(main, load, build) {
+  function paint(main, load, build, preview) {
     const view = main._view, mine = main._paint = (main._paint || 0) + 1;
-    if (main._painted !== view) { main.textContent = ''; main.appendChild(h('p', 'note', 'Reading…')); }
+    if (main._painted !== view) main.replaceChildren(preview?.() || h('p', 'note', 'Reading…'));
     main.setAttribute('aria-busy', 'true');
     const done = () => { if (main._paint === mine) main.removeAttribute('aria-busy'); };
     load().then(value => {
@@ -98,14 +98,15 @@
   async function allResults(name) {
     const rows = []; let offset = 0;
     const history = [];
-    let problem = null;
+    let problem = null, doc;
     for (;;) {
-      const page = await P.read('results', { benchmark: name, group: '', offset, limit: 2000 });
+      const page = await P.read('results', { benchmark: name, group: '', offset, limit: 2000, include_document: offset === 0 });
+      if (!offset) doc = page.document;
       problem ||= page.comparison_problem;
       const historical = new Set(page.historical_subjects);
       for (const row of page.rows) (historical.has(row.subject) ? history : rows).push(row);
       offset += page.rows.length;
-      if (!page.rows.length || offset >= page.total) return { rows, history, problem };
+      if (!page.rows.length || offset >= page.total) return { rows, history, problem, doc };
     }
   }
   /** Each chart definition's benchmark and form, read once. */
@@ -133,11 +134,11 @@
    * One benchmark as the tab shows it: its metrics, its subjects (each with
    * the model of its recipe from the map, its values per metric for every
    * statistic, and whether its summaries come from per-case values held
-   * here), and its charts' data.
+   * here), and the charts it defines. The Analysis tab needs no plots or assessment.
    */
   async function benchmarkView(name, mapShaped) {
-    const [def, { rows, history, problem }, charts] = await Promise.all([P.read('definition', { reference: 'benchmarks/' + name }), allResults(name), chartIndex()]);
-    const doc = def.document || {}, metrics = (doc.metrics || []).map(m => ({ id: m.id, title: m.title || m.id, units: m.units, better: m.better || 'none' }));
+    const [{ rows, history, problem, doc }, charts] = await Promise.all([allResults(name), chartIndex()]);
+    const metrics = (doc.metrics || []).map(m => ({ id: m.id, title: m.title || m.id, units: m.units, better: m.better || 'none' }));
     const subjects = (doc.subjects || []).map(s => {
       const model = s.recipe && mapShaped.byId.get(s.recipe) || null;
       return { name: s.name, title: s.title || s.name, argument: s.argument, recipe: s.recipe || null, model, key: model ? model.id : 'subject:' + s.name,
@@ -154,9 +155,7 @@
     for (const r of rows) { const s = byName.get(r.subject); if (!s) continue; s.values[r.metric] = r; s.count = Math.max(s.count || 0, r.count); if (r.origin === 'values') s.perCase = true; }
     const ORDER = ['tradeoff', 'progression', 'ranking', 'comparison'];   // the mockup leads with accuracy against time
     const mine = charts.filter(c => c.benchmark === name).sort((a, b) => ORDER.indexOf(a.form) - ORDER.indexOf(b.form) || a.title.localeCompare(b.title));
-    const data = await Promise.all(mine.map(c => P.read('chart', { chart: c.reference }).then(r => ({ ...c, data: r.data }), error => ({ ...c, error }))));
-    const assessment = doc.assessment ? await P.read('assess', { benchmark: name }).catch(error => ({ error })) : null;
-    return { name, problem, history, runnable: !!doc.run?.command, title: def.title, description: doc.description || '', metrics, subjects, byName, byKey: new Map(subjects.map(s => [s.key, s])), charts: data, cases: doc.cases || null, evidence: doc.evidence || null, assessment };
+    return { name, problem, history, runnable: !!doc.run?.command, title: doc.title || name, description: doc.description || '', metrics, subjects, byName, byKey: new Map(subjects.map(s => [s.key, s])), charts: mine, cases: doc.cases || null, evidence: doc.evidence || null, assessed: !!doc.assessment };
   }
   const valueOf = (s, metric, stat) => { const r = s.values[metric]; return r && r.count > 0 && r[stat] != null ? r[stat] : null; };
   const visibleSubject = (state) => s => (!state.kinds || state.kinds.has(s.kind)) && (!state.query || [s.full, s.name, s.title, s.recipe].some(t => t && t.toLowerCase().includes(state.query.toLowerCase())));
@@ -168,17 +167,38 @@
     const reading = (async () => {
       const list = await benchmarkList(), b = pickBenchmark(list, state.benchmark);
       if (!b) return { list, view: null, picked: b };
-      // Parallel coordinates (parallel.js) are read with the tab; the intervals, which may take seconds to make the
-      // first time (spec-t3 section 2), only when they have already arrived: else after the tab is put in place.
       const view = await benchmarkView(b.benchmark, data.map);
-      if (view.problem) return { list, view, picked: b, axes: null, iv: null };
-      const axes = window.LabParallel ? await P.read('benchmark_axes', { benchmark: b.benchmark, statistic: stat0 }).catch(error => ({ error })) : null;
-      return { list, view, picked: b, axes, iv: P.peek('intervals', { benchmark: b.benchmark }) };
+      return { list, view, picked: b };
     })();
-    paint(main, () => reading, (frag, { list, view, picked, axes, iv }, width) => {
+    if (main._benchmark !== state.benchmark) main._painted = null;
+    main._benchmark = state.benchmark;
+    paint(main, () => reading, (frag, { list, view, picked }, width) => {
       if (!view) { frag.appendChild(h('p', 'empty', 'This project defines no benchmark.')); return; }
       const stat = stat0, cmp = state.cmp.filter(k => view.byKey.has(k));
-      if (iv === undefined) P.read('intervals', { benchmark: view.name }).then(() => { if (state.screen === 'benchmarks' && main._view === 'benchmarks/') act.setUI('ivFor', view.name); }, () => { /* no intervals: the tab stays as it is */ });
+      const generation = main._paint, benchmark = view.name;
+      const current = () => main._paint === generation && main._view === 'benchmarks/';
+      // Share in-flight reads across redraws. Only replace this section in the
+      // current render, leaving the table, selection and keyboard focus intact.
+      const panels = [];
+      function section(operation, args, message, render) {
+        const ready = P.peek(operation, args);
+        if (ready !== undefined) return render(ready);
+        const pending = h('div', 'note', message);
+        pending.setAttribute('role', 'status');
+        const reading = P.read(operation, args);
+        panels.push(reading);
+        reading.then(value => {
+          if (!current() || !pending.isConnected || P.peek(operation, args) !== value) return;
+          pending.replaceWith(render(value));
+          if (operation !== 'assess') window.LabParallel?.apply(main, view, state);
+        }).catch(error => {
+          if (!current() || !pending.isConnected) return;
+          pending.textContent = message.replace('…', '') + ' failed. ';
+          failure(pending, error);
+        });
+        return pending;
+      }
+      const iv = view.problem ? null : P.peek('intervals', { benchmark });
       const ivs = intervalIndex(iv);
       const bar = h('div', 'filters');
       bar.appendChild(select('Benchmark', list.map(b => [b.benchmark, b.title + ' · ' + plural(b.subjects_with_results, 'subject') + ' with results']), view.name, v => act.setBenchmark(v), 'benchmark'));
@@ -231,7 +251,8 @@
         frag.appendChild(archive);
       }
       if (view.problem) frag.appendChild(h('p', 'bench-note comparison-problem', 'Historical results. ' + view.problem));
-      if (view.assessment) frag.appendChild(assessmentSection(view, picked.differs_from_file));
+      if (view.assessed) frag.appendChild(section('assess', { benchmark }, 'Checking local evidence…',
+        report => assessmentSection(view, picked.differs_from_file, report)));
       else if (picked.differs_from_file) frag.appendChild(h('p', 'small muted bench-note', 'The results held here differ from the results file of this benchmark.'));
       const show = visibleSubject(state);
       const inspect = (key, metric, group, statistic) => {
@@ -244,30 +265,47 @@
       const pickedSubject = view.byKey.get(sel);
       if (!pickedSubject && view.subjects.length) frag.appendChild(h('p', 'small muted', 'Select a point or table row to inspect individual cases and their source runs.'));
       for (const c of view.charts) {
-        frag.appendChild(chartSection(c, view, {
-          width, sel, inspect, group: ui.inspection?.group || '', show,
-          frontierOnly: !!ui.frontierOnly, tables: !!ui.chartTables, ivs
-        }));
+        frag.appendChild(section('chart', { chart: c.reference }, 'Loading ' + c.title + '…',
+          result => chartSection({ ...c, data: result.data }, view, {
+            width, sel, inspect, group: ui.inspection?.group || '', show,
+            frontierOnly: !!ui.frontierOnly, tables: !!ui.chartTables, ivs
+          })));
       }
       if (pickedSubject && view.metrics.length) frag.appendChild(window.LabCases.section(view, pickedSubject, ui, act));
       if (ivs.rows) frag.appendChild(h('p', 'small faint bench-desc bench-iv', 'Intervals: 95 % percentile bootstrap, ' + iv.resamples.toLocaleString('en-GB') + ' resamples of each subject\'s per-case values held here (seed ' + iv.seed + '); a dashed ring on the frontier: not told apart from a neighbour on both metrics.'));
       // Parallel coordinates over the metrics and the recipe settings that vary (parallel.js, spec-t3 section 5.2).
-      if (axes && window.LabParallel && view.subjects.length >= 2) frag.appendChild(axes.error ? (() => { const d = h('section', 'pc'); d.appendChild(sect('Settings and metrics')); failure(d, axes.error); return d; })() : window.LabParallel.section(axes, view, state, act, width));
+      if (!view.problem && window.LabParallel && view.subjects.length >= 2) {
+        frag.appendChild(section('benchmark_axes', { benchmark, statistic: stat }, 'Loading settings and metrics…',
+          axes => window.LabParallel.section(axes, view, state, act, width)));
+      }
       // The compare set.
       if (cmp.length) frag.appendChild(compareSection(view, cmp, stat, act));
       // Every subject.
       frag.appendChild(subjectTable(view, state, act, stat, sel, cmp, ivs, inspect));
       if (view.evidence) frag.appendChild(benchmarkEvidence(view, act, view.byKey.get(sel)?.name));
-      if (window.LabParallel) window.LabParallel.apply(frag, view, state);   // the ranges drawn on the axes
+      if (window.LabParallel) window.LabParallel.apply(frag, view, state);
+      // Bootstrap resampling shares the project reader. Queue it last and
+      // avoid redrawing a refused assessment or starting it after navigation.
+      if (iv === undefined && perCase) Promise.all(panels).then(async () => {
+        if (!current()) return;
+        await P.read('intervals', { benchmark });
+        if (current()) act.setUI('ivFor', benchmark);
+      }).catch(() => { /* the table remains usable without intervals */ });
+    }, () => {
+      const saved = P.peek('definitions')?.definitions.find(d => d.reference === 'benchmarks/' + state.benchmark && !d.removed);
+      if (!saved) return null;
+      const preview = h('section', 'study-preview');
+      preview.append(h('h2', null, saved.title), h('p', 'note', 'Saved study · Loading local measurements…'));
+      if (saved.description) preview.appendChild(h('p', 'study-description', saved.description));
+      return preview;
     });
     if (!sel) return closeDrawer(aside);
     benchmarkDrawer(aside, sel, state, act, reading);
     return true;
   }
-  function assessmentSection(view, changed) {
-    const report = view.assessment, box = h('section', 'assessment');
+  function assessmentSection(view, changed, report) {
+    const box = h('section', 'assessment');
     box.setAttribute('aria-label', 'Research assessment');
-    if (report.error) { failure(box, report.error); return box; }
     const labels = { matched: 'Local measurements match the published statistics', different: 'Results differ from the publication',
       pending: 'Reproduction pending', unavailable: 'Comparison unavailable', undeclared: 'Research objectives' };
     const heading = h('h3', null, labels[report.reproduction]);
@@ -380,7 +418,6 @@
   /** One chart: its heading and population in words, the drawing by form (a panel per group value), and its table when asked. */
   function chartSection(c, view, o) {
     const sec = h('section', 'bench-chart'); sec.dataset.chart = c.reference;
-    if (c.error) { sec.appendChild(sect(c.title)); failure(sec, c.error); return sec; }
     const d = c.data, series = d.series || [];
     const plotted = d.form === 'comparison' ? new Set(d.rows.map(r => r.subject)).size : new Set(series.flatMap(s => s.points.map(p => p.subject))).size;
     const words = [plotted + ' of ' + plural(d.subject_count, 'subject') + ' drawn', d.statistic + ' over each subject\'s cases'];

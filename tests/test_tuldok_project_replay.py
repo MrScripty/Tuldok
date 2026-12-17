@@ -3,10 +3,11 @@ import hashlib
 import json
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 from test_tuldok_project_builds import BuildCase
 from test_tuldok_project_cli import run
-from tuldok_project import replay, v1
+from tuldok_project import builds, dependencies, replay, snapshot, store, v1
 
 CONTROL = 'steps/gpu-one'
 FINAL = 'steps/gpu-two'
@@ -30,6 +31,51 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         self.receipt.write_text(result.stdout)
         self.commit('Record a small handoff.')
         return json.loads(result.stdout)
+
+    def test_one_inspection_per_decision(self):
+        with v1.Project(self.folder) as session, patch.object(builds, 'status', wraps=builds.status) as status, \
+                patch.object(snapshot, '_materialize', wraps=snapshot._materialize) as archives:
+            with patch.object(dependencies, 'capture', wraps=dependencies.capture) as capture, \
+                    patch.object(store.Project, '_documents', side_effect=AssertionError('Read the inspection')), \
+                    patch.object(builds, 'Inspection', wraps=builds.Inspection) as inspections:
+                receipt = session.evidence([CONTROL], final=[FINAL])
+                self.assertEqual(capture.call_count, 2)
+                inspections.assert_called_once()
+            self.assertEqual((status.call_count, archives.call_count), (1, 1))
+            self.assertEqual(session.resume(receipt)['state'], 'matched')
+            self.assertEqual((status.call_count, archives.call_count), (2, 2))
+            self.assertEqual(status.call_args.kwargs['reproduction_targets'], [CONTROL])
+            self.write_code('hold.py', '# pending change')
+            with self.assertRaisesRegex(v1.Error, 'not committed'):
+                session.resume(receipt)
+        self.assertEqual(len(self.runs()), 2)
+
+    def test_checkout_changes_while_checks_are_running(self):
+        original = builds.status
+
+        def status_then_edit(*args, **kwargs):
+            inspected = original(*args, **kwargs)
+            self.write_code('hold.py', '# change during inspection')
+            return inspected
+
+        with v1.Project(self.folder) as session, patch.object(builds, 'status', side_effect=status_then_edit):
+            with self.assertRaisesRegex(v1.Error, 'not committed'):
+                session.evidence([CONTROL], final=[FINAL])
+        self.assertEqual(len(self.runs()), 2)
+
+    def test_only_final_depends_on_validation(self):
+        self.edit(FINAL, lambda doc: doc['run'].update(inputs={'prior': {'from': CONTROL, 'output': 'times'}}))
+        self.commit('Share the validation dependency.')
+        self.assertTrue(self.build(FINAL)['ok'])
+        with v1.Project(self.folder) as session:
+            receipt = session.evidence([CONTROL], final=[FINAL])
+            self.assertEqual(session.resume(receipt, include_final=True)['state'], 'matched')
+        self.edit(FINAL, lambda doc: doc.update(title='A different final definition'))
+        self.commit('Change only the final definition.')
+        with v1.Project(self.folder) as session:
+            self.assertEqual(session.resume(receipt)['state'], 'matched')
+            with self.assertRaisesRegex(v1.Error, 'inputs changed'):
+                session.resume(receipt, include_final=True)
 
     def test_receipt_matches_python_and_selects_validation_first(self):
         receipt = self.handoff()

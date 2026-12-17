@@ -246,18 +246,16 @@ def _held_values(project, benchmark, subjects=None):
 
 def _tradeoff_charts(project, benchmark):
     """The data of each tradeoff chart of a benchmark, by reference order."""
-    found = []
+    references = []
     for name, document in _rows(project, "SELECT name, document FROM {schema}.definitions "
                                          "WHERE directory = 'charts' AND NOT removed ORDER BY name"):
         if not isinstance(document, dict) or document.get('form') != 'tradeoff':
             continue
         if documents.parse_reference(document.get('benchmark')) != ('benchmarks', benchmark):
             continue
-        try:
-            found.append(charts.chart_data(project, f'charts/{name}'))
-        except ProjectError:
-            continue   # a chart whose metric the benchmark lacks: listed nowhere here
-    return found
+        references.append(f'charts/{name}')
+    # The interval calculation omits refused charts, as for a single missing metric.
+    return [data for data, error in charts.chart_collection(project, references) if error is None]
 
 
 def _recipe_documents(project, references):

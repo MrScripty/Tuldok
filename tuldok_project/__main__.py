@@ -715,7 +715,7 @@ def _report(project, arguments):
     written = _write_output(arguments.output, page)
     if written is None:
         return 1
-    count = len(project.definitions(kind='chart'))
+    count = project.definition_count('chart')
     print(f'Wrote {arguments.output} ({_plural(count, "chart")}, {written} bytes).')
     return 0
 

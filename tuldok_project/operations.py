@@ -154,7 +154,8 @@ def _embedding_arguments(required=(), **properties):
 
 OPERATIONS = (
     Operation('summary', "Read the project's name, folder, counts of definitions by kind and state, and whether "
-              'its build worker runs.', 'inspect', False, _arguments(), SUMMARY),
+              'its build worker runs, optionally including the map and, for overview, definitions.',
+              'inspect', False, _arguments(workspace={'type': 'string', 'enum': ['map', 'overview']}), SUMMARY),
     Operation('status', 'List the unsaved and removed definitions and the files changed on disk since the last '
               'import or save.', 'inspect', False, _arguments(), STATUS),
     Operation('check', 'Check the project folder on disk and list its errors and warnings, even when it does not '
@@ -176,10 +177,12 @@ OPERATIONS = (
                                            case=_TEXT, case_group=_TEXT, baseline=_TEXT),
               ('group', 'summary', 'rows', 'total', 'offset', 'rules', 'lineage', 'truncated',
                'selected', 'selected_group', 'trace', 'reason')),
-    Operation('results', "Read one page of a benchmark's summary rows, optionally for one subject, metric or group.",
+    Operation('results', "Read a page of summary rows filtered by subject, metric or group, with the benchmark "
+              "document when include_document is set.",
               'inspect', False,
               _arguments(['benchmark'], benchmark=_NAME, subject=_TEXT, metric=_TEXT, group=_TEXT, offset=_OFFSET,
-                         limit=_limit(2000)), ('rows', 'total', 'comparison_problem', 'historical_subjects')),
+                         limit=_limit(2000), include_document=_FLAG),
+              ('rows', 'total', 'comparison_problem', 'historical_subjects')),
     Operation('values', "Read one page of a benchmark subject's per-case values.", 'inspect', False,
               _arguments(['benchmark', 'subject'], benchmark=_NAME, subject=_TEXT, metric=_TEXT, offset=_OFFSET,
                          limit=_limit(1000)), ('rows', 'total')),

@@ -297,13 +297,15 @@ See the [receipt contract](contracts/project-folder.md#portable-comparison).
 
 In the adopted digit project, build benchmarks/validation-errors
 after checking the plan. A trusted local client can read the same
-case as the workspace.
+case as the workspace. Pass a case ID from your validation table
+as the first argument to this script.
 
 ```python
+import sys
 from tuldok_project import v1
 
 with v1.Project("project") as project:
-    case = project.compare("validation-errors", "five", "centroid", "error", case="1279")
+    case = project.compare("validation-errors", "five", "centroid", "error", case=sys.argv[1])
     baseline = case.get("comparison", {})
     print(case["trace"], case["reason"])
     print(baseline.get("trace"), baseline.get("trace_reason") or baseline.get("reason"))

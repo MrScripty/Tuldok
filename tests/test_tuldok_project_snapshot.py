@@ -91,6 +91,31 @@ class Repository(unittest.TestCase):
         return snapshot.prepare(code_root or self.repo, code_paths, home=self.home, **options)
 
 
+class CommittedFiles(Repository):
+    def test_order_limits_literal_names_and_missing_paths(self):
+        root = self.repo / 'lab'
+        commit = self.head()
+        limits = {'train.py': 100, 'data dir/table one.csv': 20, '*.py': 30, 'data dir': 40, 'run.sh': None}
+        expected = [snapshot.file_at(root, commit, path, limit) for path, limit in limits.items()]
+        with mock.patch.object(snapshot, '_git', wraps=snapshot._git) as git:
+            actual = list(snapshot.files_at(root, commit, limits))
+            self.assertEqual(sum(call.args[2] == 'ls-tree' for call in git.call_args_list), 1)
+        self.assertEqual(actual, expected)
+        self.assertEqual(actual[1][1], b'a,b\n1,2\n')
+        self.assertEqual(actual[2:4], [None, None])
+        self.assertIsNone(actual[4][1])
+        with self.assertRaisesRegex(SnapshotError, 'at most 1'):
+            list(snapshot.files_at(root, commit, {'run.sh': None, 'train.py': 1}))
+        original = snapshot._git
+
+        def corrupt(*args):
+            return b'bad' if args[2] == 'cat-file' else original(*args)
+
+        with mock.patch.object(snapshot, '_git', side_effect=corrupt):
+            with self.assertRaisesRegex(SnapshotError, 'identifier'):
+                list(snapshot.files_at(root, commit, {'train.py': 100}))
+
+
 class Prepare(Repository):
     def test_clean_repository_makes_a_snapshot_of_the_commit(self):
         made = self.prepare()

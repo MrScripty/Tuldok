@@ -190,7 +190,7 @@
   const WATCH = P.WATCHED.filter(n => n !== 'map');   // asked again on every reading; the map too on some (step())
   async function first() {
     try {
-      data.summary = await P.read('summary');
+      data.summary = await P.opening(state.screen);
       $('projname').textContent = data.summary.name;
       if (window.LabEditor) window.LabEditor.load(data.summary.project_id);   // the drafts of this project, kept for this tab
       data.map = await P.map();
@@ -283,9 +283,10 @@
   async function step(cause, info) {
     if (failed) { if (cause === 'timer') return; P.forgetAll(); await first(); return settleFocus(info); }
     const control = cause === 'control';
+    const watched = cause === 'timer' ? WATCH : P.watched(state.screen);
     let changed;
     try {
-      changed = await P.again(cause === 'timer' ? WATCH : P.WATCHED);
+      changed = await P.again(watched);
       if (changed.includes('map')) data.map = await P.map();
     } catch (error) { return notRead(error, control); }
     if (changed.includes('summary')) try { data.summary = await P.read('summary'); } catch (error) { /* the strip says what failed */ }
@@ -296,7 +297,7 @@
     } else if (cause !== 'timer') ended(read);
     await stand(read);
     const anything = control || owed || changed.length > 0; owed = false;
-    if (anything) P.forgetBut(P.WATCHED);
+    if (anything) P.forgetBut(cause === 'timer' ? P.WATCHED : watched);
     strip();
     if (anything) { $('aside')._again = control ? 'control' : 'data'; render(); } else current();
     if (S.tick) await S.tick();

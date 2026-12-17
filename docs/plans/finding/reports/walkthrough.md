@@ -166,3 +166,147 @@ specific cause of the file difference. They reported no significant waits
 after launch. There were 17 actions through exit at 50 seconds. The brief
 was narrower and did not require returning from both sources. These times
 are observations of different tasks, with no speed claim.
+
+## Read a study while its checks run
+
+Open validation-errors from Overview on a private, reproduced copy.
+The [chart while the statistical check is held](screens/checking-chart.png)
+shows recorded results and the pending status. The desktop background
+test in the [researcher guide](../../../researcher-quickstart.md) holds
+results, charts, axes and assessment separately. It checks keyboard focus,
+a refusal and a late response after returning to Overview. Analysis
+does not request charts or assessment. No changes to approval or evidence
+policy. The table still waits for a provenance check to separate history.
+
+On this workstation I opened the same digit project five times per
+revision in Chromium at 1366 × 768, starting each from an authenticated
+Overview with fresh page caches. I measured from the study click until
+each element was present at an animation frame, in milliseconds.
+This excludes launching the desktop and loading Overview.
+
+| Element | df1fa92b | Background checks | Median before → after |
+| --- | --- | --- | --- |
+| Saved description | 447, 364, 429, 352, 401 | 8, 12, 3, 4, 14 | 401 → 8 |
+| Summary table | same | 265, 178, 149, 158, 131 | 401 → 158 |
+| Assessment | same | 446, 278, 233, 241, 230 | 401 → 241 |
+| First chart | same | 662, 429, 332, 308, 364 | 401 → 364 |
+| Settings | same | 564, 362, 415, 375, 297 | 401 → 375 |
+
+The first change let interval resampling compete for the reader. Median
+assessment rose to 584 ms and the first chart to 564 ms. I queued intervals
+last for the reported version. Some individual sections still took longer.
+A first timing probe hit browser script policy and was replaced with
+a frame callback. The generic browser fixture initially lacked an absolute
+Python path and passed with the installed environment linked. These
+are sequential observations under varying system load. They establish
+neither agent productivity nor human preference.
+
+## Repeated checks
+
+I profiled the actual service operations used for an uncached study
+after Overview, using one chart, one page and a reproduced copy of each
+project. Each of definition, results, assess, chart, benchmark_axes and
+intervals opened the project and invoked builds.status. They each
+recomputed the three subject measurement digests and checked the same
+seven product directories for digits or eight for Lab. Browser redraws
+can reuse the adapter's answers. These counts describe cold reads only.
+
+With the shared study read, both Benchmarks and Analysis request
+include_document on the first project.results page. This returns the
+benchmark document under the same project lock. Standalone definition
+still returns graph state, dependencies, generation and text for clients
+that need them. The results permission and historical row rules are unchanged.
+
+| Cold study reads | Before | After |
+| --- | ---: | ---: |
+| Status and snapshot proposals per project | 6 | 5 |
+| Digit product directory digests | 42 | 35 |
+| Lab product directory digests | 48 | 40 |
+| Measurement digests per project | 18 | 15 |
+
+A subsequent five openings of the digit study gave table times of
+91, 76, 76, 84 and 77 ms. Median saved description was 2 ms, assessment
+179 ms, first chart 226 ms. Same method and limitations as above.
+
+More work remains. Results, settings and intervals independently check
+committed inputs with recovery enabled. Chart display allows exploratory
+observations. Assessment separately determines coverage, publication
+identity, tolerances and scientific objectives. A single cached success
+would conflate these policies and miss changes on disk. Repeat counts
+alone cannot explain agent timing or establish that every check is avoidable.
+
+## Opening and report audit
+
+See the [display decision](../../../decisions/project-display-reads.md)
+for the lifetime and policy rules. The first three rows below cover just
+summary, map and definitions on a cold Overview. The remaining rows
+cover generating one HTML report. I traced calls at the project service
+on the same private, reproduced digit and equal-duration Lab stores before
+and after. Each cell gives calls before → after.
+
+| Work | Digits | Lab |
+| --- | ---: | ---: |
+| Project status on opening | 3 → 1 | 3 → 1 |
+| Product tree digests on opening | 21 → 7 | 28 → 10 |
+| Measurement digests on opening | 9 → 3 | 9 → 3 |
+| Report observation queries through observation_problems | 1 → 1 | 81 → 1 |
+| Report status | 3 → 2 | 3 → 2 |
+| Report product tree digests | 21 → 14 | 29 → 18 |
+| Report proposed snapshots | 3 → 2 | 6 → 3 |
+
+The remaining extra Lab tree check on opening includes evidence for
+previously saved measurements. Reports preserve the separate committed
+check. The two original HTML files and their regenerated versions had
+identical SHA256 digests. Digits began 81c2f7705181 and Lab began
+458407b59ba3. These measurements count calls, including repeated
+checks of the same directory. They do not measure unique data read,
+time saved by the kernel file cache, or total desktop startup time.
+
+For a local repeat on disposable copies, trace the public inspect
+operations through Service.call using Python's call profiler. Count
+builds.status, snapshot.proposed, integrity.tree_digest,
+result_rows.measurement_digest and result_rows.observation_problems.
+Compare three separate reads with project.summary using workspace
+overview, then compare project.report with unchanged theme, commit,
+products and project ID. Compare the complete UTF-8 HTML hashes.
+Keep polling separate. The timer still requests summary, status,
+build requests, environments and runs every 15 seconds while idle
+and every two seconds while busy. On both copies only summary among
+those five invoked the full build check during the trace.
+
+## Focus and control refresh
+
+The digit browser test recorded summary, status, build requests,
+environments, runs and map when the window regained focus. The new
+assertion failed on that sequence. After sharing the opening path it
+recorded the same operations except for the separate map call. The
+summary body selected workspace overview, including both map and
+definitions. The search box retained focus.
+
+On the two local study copies, trace the former summary and map calls
+separately and the replacement overview call through the service. The
+other four activity reads made no calls to builds.status. This measures
+one full refresh with unchanged project data. A changing Overview could
+also have requested definitions separately in the old implementation.
+
+| Checks when focus returns | Digits | Lab |
+| --- | ---: | ---: |
+| Project status | 2 → 1 | 2 → 1 |
+| Product tree digests | 14 → 7 | 19 → 10 |
+| Measurement digests | 6 → 3 | 6 → 3 |
+| Proposed source snapshots | 2 → 1 | 3 → 2 |
+
+An extra proposal on Lab covers stored measurement evidence. Timers and
+separate analysis panels remain outside this reduction. The ordinary
+browser fixture initially failed before launch because it passed a bare
+Python command to the environment connector. The rerun with the
+installed virtual environment at the fixture's expected path passed
+in light and dark themes without changing the project or activity log.
+
+The in-place browser suite observed 12 locations with no node
+replacement or scroll loss on unchanged focus. It picked up a second
+session's request within 13.6 seconds, updated progress and logs through
+completion and retained an unsaved description, focus and caret on the
+next refresh. Disconnecting and reconnecting left Overview intact.
+The three adapter tests include atomic failure and retry for the
+combined request and for another watched read.

@@ -85,7 +85,16 @@ def _head(project, scratch):
         return None
 
 
-def covers(project, made, targets, *, every, scratch, planning=False):
+def covered_references(made, documents):
+    """Every definition bound by a plan, including non-product dependencies."""
+    references = sorted({step['reference'] for step in made['steps']}
+                        | {task for step in made['steps'] for task in step.get('annotations') or ()}
+                        | {step['recipe'] for step in made['steps'] if step['kind'] == 'sweep'})   # spec-t7.md
+    return sorted(set(references) | {other for ref in references
+                                    for other in dependencies.references(documents.get(ref, {}))})
+
+
+def covers(project, made, targets, *, every, scratch, planning=False, inspection=None):
     """What a build of made (plan.build_plan's result for targets) covers now (section 4).
 
     steps are the plan's build steps in order, each with the benchmark
@@ -102,19 +111,15 @@ def covers(project, made, targets, *, every, scratch, planning=False):
         if step['kind'] == 'benchmark':
             subjects = list(step['subjects']['run'])
         steps.append({'reference': step['reference'], 'subjects': subjects})
-    references = sorted({step['reference'] for step in made['steps']}
-                        | {task for step in made['steps'] for task in step.get('annotations') or ()}
-                        | {step['recipe'] for step in made['steps'] if step['kind'] == 'sweep'})   # spec-t7.md
-    documents = project._documents(removed=False)
-    references = sorted(set(references) | {other for ref in references
-                                           for other in dependencies.references(documents.get(ref, {}))})
+    inspection = inspection or builds.Inspection(project)
+    documents = inspection.definitions
+    references = covered_references(made, documents)
     routing = {ref: route for ref in references if (route := dependencies.machine(documents.get(ref, {})))}
     reused = [step['reference'] for step in made['steps'] if step['action'] == 'built']
     products = {ref: run for ref, run in project._execute(
         "SELECT reference, run_id FROM {schema}.products WHERE current AND subject = '' AND reference = ANY(%s)",
         (reused,))}
-    texts = dict(project._execute(f'SELECT {store._REFERENCE_SQL}, text FROM {{schema}}.definitions '
-                                  f'WHERE NOT removed AND {store._REFERENCE_SQL} = ANY(%s)', (references,)).fetchall())
+    texts = inspection.texts
     return {'targets': list(targets), 'every': bool(every), 'scratch': bool(scratch),
             **({'recover': True} if made.get('recover') else {}),
             'commit': None if planning and not products else _head(project, scratch),

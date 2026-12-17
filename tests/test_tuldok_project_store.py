@@ -175,6 +175,20 @@ class StoreCase(unittest.TestCase):
 
 class Open(StoreCase):
 
+    def test_stored_metadata_does_no_product_verification(self):
+        from tuldok_project import builds
+
+        project = self.open()
+        with mock.patch.object(builds, 'status', wraps=builds.status) as status:
+            record = project.definition_record('benchmarks/rollout')
+            self.assertNotIn('state', record)
+            self.assertEqual(project.definition_count('chart'), 4)
+            status.assert_not_called()
+            view = project.definition('benchmarks/rollout')
+            status.assert_called_once()
+        self.assertEqual(record, {key: view[key] for key in record})
+
+
     def test_discovery_lists_benchmark_scope_and_chart_target_without_reading_each_chart(self):
         project = self.open()
         rows = {d['reference']: d for d in project.definitions()}

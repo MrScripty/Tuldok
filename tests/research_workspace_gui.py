@@ -220,6 +220,108 @@ class Journey:
             assert 'agree within tolerance' in text
         assert f'{CHECKS[name]} statistics compared' in text and '0 differences' in text, text
 
+    def background(self):
+        """Hold individual responses on the reproduced digit study."""
+        page = self.page
+        page.set_default_timeout(12000)
+        main = page.locator('#main')
+        held = {}
+        reads = []
+
+        def hold(route):
+            op = route.request.url.rsplit('/', 1)[1]
+            reads.append(op)
+            assert op not in held, reads
+            held[op] = route
+
+        def release(op, refusal=False):
+            # Wait for the browser to actually dispatch the request.
+            deadline = time.monotonic() + 10
+            while op not in held:
+                assert time.monotonic() < deadline, (op, reads)
+                page.wait_for_timeout(20)
+            route = held.pop(op)
+            if refusal:
+                route.fulfill(status=409, json={'error': 'Evidence changed. Refresh the project.'})
+            else:
+                route.continue_()
+
+        for operation in ('results', 'assess', 'chart', 'benchmark_axes'):
+            page.route('**/api/project/' + operation, hold)
+        self.tap('Analysis')
+        release('results')
+        self.key('ana-bench').wait_for()
+        assert reads == ['results'], reads
+        self.tap('Overview')
+        page.get_by_label('Find a study').wait_for()
+        # Start with fresh caches so the first paint cannot use Analysis rows.
+        opening = []
+
+        def observe(request):
+            if '/api/project/' in request.url:
+                opening.append(request.url.rsplit('/', 1)[1])
+
+        page.on('request', observe)
+        page.reload()
+        page.get_by_label('Find a study').wait_for()
+        assert opening.count('summary') == 1 and not {'map', 'definitions'}.intersection(opening), opening
+        page.wait_for_load_state('networkidle')
+        search = page.get_by_label('Find a study')
+        search.focus()
+        opening.clear()
+        with page.expect_response('**/api/project/summary') as refreshed:
+            page.evaluate("window.dispatchEvent(new Event('focus'))")
+        page.wait_for_load_state('networkidle')
+        print('Focus reads', opening)
+        assert refreshed.value.request.post_data_json == {'workspace': 'overview'}, opening
+        assert opening.count('summary') == 1 and not {'map', 'definitions'}.intersection(opening), opening
+        assert search.evaluate('node => document.activeElement === node')
+        self.key('open-study:benchmarks/validation-errors').click()
+        preview = main.locator('.study-preview')
+        assert 'Validation only' in preview.inner_text()
+        assert 'Loading local measurements' in preview.inner_text()
+        self.shot('saved-study')
+        release('results')
+        table = main.locator('.bench-all')
+        assert 'Five neighbors' in table.inner_text()
+        pending = main.get_by_text('Checking local evidence…', exact=True)
+        pending.wait_for()
+        assert not self.assessment.count() and 'Write summary for Git' not in main.inner_text()
+        assert 'definition' not in opening, opening
+        page.remove_listener('request', observe)
+        self.shot('checking-table')
+        release('chart')
+        main.locator('.bench-chart svg').first.wait_for()
+        release('benchmark_axes')
+        main.locator('.pc').first.wait_for()
+        pending.wait_for()
+        self.shot('checking-chart')
+        self.key('stat').focus()
+        release('assess')
+        assert 'Local measurements match' in self.assessment.inner_text()
+        assert self.key('stat').evaluate('node => node === document.activeElement')
+        assert reads.count('assess') == 1
+        self.shot('checked')
+        for operation in ('results', 'chart', 'benchmark_axes'):
+            page.unroute('**/api/project/' + operation)
+        page.reload()
+        pending.wait_for()
+        release('assess', refusal=True)
+        main.get_by_text('Evidence changed. Refresh the project.').wait_for()
+        assert table.is_visible() and not self.assessment.count()
+        assert 'Write summary for Git' not in main.inner_text()
+        self.shot('check-refused')
+        page.reload()
+        pending.wait_for()
+        self.tap('Overview')
+        page.get_by_label('Find a study').wait_for()
+        with page.expect_response('**/api/project/assess') as response:
+            release('assess')
+        response.value.finished()
+        page.wait_for_function("!!window.TuldokProject.peek('assess', {benchmark:'validation-errors'})")
+        assert page.get_by_label('Find a study').is_visible() and not self.assessment.count()
+        print('Background reads', reads)
+
     def digit_cases(self, client):
         observed = client.compare('validation-errors', 'five', 'centroid', 'error', case='1279')
         assert observed['comparison']['counts'] == dict(lower=18, higher=2, equal=340, missing=0)
@@ -495,7 +597,7 @@ def assert_same_controls(original, copy):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=('export', 'replay', 'measure', 'feedback'))
+    parser.add_argument('mode', choices=('export', 'replay', 'measure', 'feedback', 'background'))
     parser.add_argument('manifest', type=Path)
     parser.add_argument('out', type=Path)
     parser.add_argument('targets', nargs='*')
@@ -511,6 +613,9 @@ def main():
         if args.mode == 'export':
             for mode in ('snapshot', 'export'):
                 desktop.export(mode)
+        elif args.mode == 'background':
+            with desktop.browser(1366, 768) as app:
+                app.background()
         elif args.mode in ('measure', 'feedback'):
             source = args.manifest.parent / 'benchmarks/shear-transfer.json'
             original = source.read_bytes()
