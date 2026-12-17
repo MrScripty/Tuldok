@@ -28,9 +28,33 @@ its lock. This closes the gap between verification and use without a
 second project inspection. Tuldok never executes a receipt-supplied
 analysis or infers which panel an arbitrary written claim describes.
 
+## Checking the whole receipt
+
+In the [module repeat](../plans/finding/reports/module-variant.md#independent-repeat)
+one recipient stopped after validation. All three separately checked Git
+sources when the author's private run history was unavailable.
+
+The shared citation check now applies to offline summaries, export
+and replay. History can still diagnose a missing citation without
+claiming to verify it. A receipt needs citations for each declared
+target and none outside that set. Only the reviewed plan knows the exact
+subjects and output names. Replay rejects missing and extra entries for
+the selected targets there. Previously the offline check lived in the
+summary reader and replay could ignore extra citations.
+
+The receipt comparison publishes the fingerprint it already compared
+with the receipt and derives a whole-receipt file match from the existing
+selection result and panel coverage. No additional Git read, source scan,
+product check or plan. The CLI formats read-only previews from the
+caller's paths. It never carries local credentials or approval options
+into a suggestion. Summaries stay disconnected and unchecked.
+
 ## Compatibility
 
-No receipt, saved study, catalog record, database or approval changes.
+No receipt format, saved study, catalog record, database or approval changes.
+Regenerate malformed receipts from their original verified runs. Older
+clients could ignore extra citations. On rollback validate the citations
+separately and check the individual panels before claiming a full match.
 The existing state and exit status still describe the selected files.
 Clients that require coverage must check for the field. Old versions
 can replay the same receipt with explicit final selection. Reverting

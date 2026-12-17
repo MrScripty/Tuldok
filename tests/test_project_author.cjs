@@ -34,6 +34,15 @@ function variant(globals = {}) {
   return window.LabAuthor;
 }
 
+test('editing a recipe keeps exact numeric settings in the same parser as study controls', () => {
+  const {parseDefinition, numeric, numberText} = variant();
+  const doc = parseDefinition('{"seed":9007199254740993,"schedule":[-0,1.00,0.123456789123456789],"rate":0}');
+  assert.equal(numberText(doc.seed), '9007199254740993');
+  doc.seed = numeric('9007199254740995', 'seed');
+  doc.rate = numeric('.5', 'rate');
+  assert.equal(JSON.stringify(doc), '{"seed":9007199254740995,"schedule":[-0,1.00,0.123456789123456789],"rate":0.5}');
+});
+
 test('branch retains execution and replay rules but starts with no published claims', () => {
   const {branchValues, branchDocument} = variant();
   const parent = {kind: 'benchmark', title: 'A', evidence: {}, card: 'notes/a', description: 'prior',

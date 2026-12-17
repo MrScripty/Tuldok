@@ -147,8 +147,11 @@ def _parser():
                                       '--output rows=validation.csv --preview')
     vary.add_argument('parent', nargs='?', help='existing step name or steps/NAME')
     vary.add_argument('name', nargs='?', help='new step name')
-    vary.add_argument('--script', metavar='FILE.py',
-                      help='use a separate Python file and keep the original sources for replay')
+    entry = vary.add_mutually_exclusive_group()
+    entry.add_argument('--module', metavar='NAME.model',
+                       help='run a separate local Python module with -m and keep the original sources')
+    entry.add_argument('--script', metavar='FILE.py',
+                       help='use a separate Python file and keep the original sources for replay')
     vary.add_argument('--replace', action='append', default=[], metavar='OLD=NEW',
                       help='change one exact application argument. For flags use --replace=--old=--new')
     vary.add_argument('--drop', action='append', default=[], metavar='ARG', help='remove one argument, e.g. --drop=--baseline')
@@ -314,9 +317,10 @@ def _parser():
         comparison.add_argument('--env', action='append', default=[], metavar='NAME=VALUE',
                                 help='local build variable (requires --build)')
     listing_runs = add('runs', [reading], 'list runs with their Git revisions, newest first')
-    listing_runs.add_argument('reference', nargs='?', help='only the runs of this definition')
+    listing_help = 'full reference or unique name among current definitions'
+    listing_runs.add_argument('reference', nargs='?', help=listing_help)
     listing_products = add('products', [reading], 'list the current products')
-    listing_products.add_argument('reference', nargs='?', help='only the products of this definition')
+    listing_products.add_argument('reference', nargs='?', help=listing_help)
     showing_run = add('run', [reading], 'show one run: its row, its outputs and its last progress event')
     showing_run.add_argument('run', help='a run id, or at least its first six characters')
     watching = add('progress', [reading], "show a run's last progress event and the end of its logs")
@@ -379,7 +383,7 @@ def _parser():
     variant.add_argument('--keep', metavar='REVIEW', help='stage the exact preview as an unsaved edit')
     for view in (table, draft, resume):
         if view is not resume:
-            view.add_argument('run', help='selected step run id')
+            view.add_argument('run', help='run ID or steps/name for its current product, also accepted by --compare')
             view.add_argument('output', help='declared CSV output name')
         view.add_argument('--compare', nargs=6, required=view is draft,
                           metavar=('STEP' if view is resume else 'RUN', 'OUTPUT', 'KEY', 'TRUTH', 'PREDICTION', 'BASELINE'),
@@ -1504,15 +1508,39 @@ def _replay_table(arguments):
     return table
 
 
-def _print_comparison(result, *, trials=False):
+def _receipt_preview(arguments, *, final=False, stream=None):
+    import shlex
+
+    paths = [arguments.folder, arguments.receipt]
+    if not all(path.isprintable() for path in paths):
+        print('Use printable paths for a copyable preview.', file=stream)
+        return
+    command = ['tu', 'resume']
+    command.extend('./' + path if path.startswith('-') else path for path in paths)
+    if final:
+        print('For authorized replication of the frozen result, preview all declared targets.', file=stream)
+        command.append('--include-final')
+    print(shlex.join(command), file=stream)
+
+
+def _print_comparison(result, arguments, *, trials=False):
     coverage = result['coverage']
     print('File comparison', result['state'], '· Validation', coverage['validation'], '· Final', coverage['final'])
+    if check := result.get('receipt_check'):
+        if check['all_files_matched']:
+            print('All declared files matched under the receipt comparison rules.')
+        elif coverage['final'] == 'omitted':
+            print('Partial replay. Validation alone cannot confirm the frozen final result.')
+        print('Selected input fingerprint matched · committed definitions and tracked sources · SHA-256',
+              check['inputs_sha256'])
+        print('The fingerprint alone cannot verify prior runs or local data on disk.')
     for ref, match in result.get('trial_matches', {}).items():
         print('Author recorded matching files for', ref, '· trial', match['trial'], '· Git run', match['run'])
         print('  Original trial files remain private. Replay checks the committed outputs.')
     if coverage['final'] == 'omitted':
         print('Final targets left unchecked:', ', '.join(result['final']))
-        print('After validation matches, preview authorized unchanged replay with --include-final.')
+        if not trials and not arguments.from_plan and arguments.followup is None and result['state'] == 'matched':
+            _receipt_preview(arguments, final=True)
     elif coverage['final'] == 'undeclared':
         print('This comparison covers validation only. No final targets were declared.')
     if result['state'] == 'needs-build':
@@ -1626,12 +1654,13 @@ def _comparison(arguments, dsn):
             if not done['ok']:
                 return 1
             result = inspect(selected=dict(review=result['review']) if trials else None)
-        _print_comparison(result, trials=trials)
+        _print_comparison(result, arguments, trials=trials)
         if not trials and not arguments.from_plan and result['state'] in ('matched', 'needs-build'):
             print('Planning an independent extension? Run tu experiment LABEL from the code root. '
                   'Use its unique name for your step, code, tests and note. Leave shared files unchanged.')
             if result['state'] == 'matched' and any(ref.startswith('steps/') for ref in result['validation']):
-                print('For Python file trials, use tu vary with --script alternative.py on a validation step.')
+                print('Use tu vary with --script alternative.py or --module NAME.model on a validation step.')
+                print('For CSV comparisons, tu table accepts steps/name on either side for the current product.')
         for report in result['assessments']:
             _print_assessment(report)
         if page := result.get('table'):
@@ -2480,7 +2509,8 @@ def _script(arguments, dsn):
             raise UsageError('Use --save-only without --yes, --env or --preview. No command will run.')
         if arguments.from_preview is not None:
             if (arguments.parent is not None or arguments.name is not None or arguments.review is not None
-                    or arguments.script is not None or arguments.replace or arguments.drop or arguments.append
+                    or arguments.script is not None or arguments.module is not None
+                    or arguments.replace or arguments.drop or arguments.append
                     or arguments.output or arguments.preview):
                 raise UsageError('Use --from-preview without names, edits, --review or --preview.')
             options = dict(proposal=_read_object(arguments.from_preview, 'variant preview'), dsn=dsn)
@@ -2488,7 +2518,7 @@ def _script(arguments, dsn):
             if arguments.parent is None or arguments.name is None:
                 raise UsageError('Name the parent and new step, or supply --from-preview FILE.')
             options = dict(replace=pairs(arguments.replace), drop=arguments.drop, append=arguments.append,
-                           outputs=pairs(arguments.output), script=arguments.script, dsn=dsn)
+                           outputs=pairs(arguments.output), script=arguments.script, module=arguments.module, dsn=dsn)
         if arguments.preview:
             if arguments.yes or arguments.review is not None or arguments.env:
                 raise UsageError('Preview without --yes, --review or local --env bindings.')
@@ -2544,8 +2574,11 @@ def _receipt_summary(arguments, *, diagnostic=False):
     for number in record['linked_followups']:
         print('  Follow-up', number, '· linked receipt unchecked', file=stream)
     print('No plan or comparison was run. Use a private profile to check validation.', file=stream)
+    _receipt_preview(arguments, stream=stream)
     if record['final']:
-        print('Include final only with authorization and --include-final.', file=stream)
+        print('Keep new experiments on validation. A validation match leaves final unchecked.', file=stream)
+        _receipt_preview(arguments, final=True, stream=stream)
+    print(_CONFIRMATION, file=stream)
     if diagnostic:
         print('For a standalone read, use --summary without build or comparison options.', file=stream)
     return 0
@@ -2617,6 +2650,8 @@ def _print_experiment(arguments, item):
         print(f"Created {item['name']}/ under the code root. No step saved.")
         print(f"Write {item['model']} and {item['test']}. Record the protocol and findings in {item['note']}.")
         print(f"Use {item['name']} as the name in tu script for {item['target']}.")
+        print(f"To adapt a saved step, use tu vary PROJECT PARENT {item['name']} "
+              f"--module {item['command'][-1]} --preview")
         print('Review local imports from the code root with tu sources . --', *item['command'])
     return 0
 
@@ -2625,7 +2660,8 @@ def main(argv=None):
     arguments = _parser().parse_args(argv)  # exits with status 2 on a usage error
     if arguments.command == 'resume' and arguments.summary:
         if arguments.include_final or not _receipt_only(arguments):
-            print('Use --summary alone or with --json. Omit build and comparison options.', file=sys.stderr)
+            print('Use --summary alone or with --json. It lists all panels without checking them. '
+                  'Drop --summary to preview with --include-final.', file=sys.stderr)
             return 2
         return _receipt_summary(arguments)
     if arguments.command == 'saved-case' and arguments.check is None:

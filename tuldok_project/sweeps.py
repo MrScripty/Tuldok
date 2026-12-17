@@ -358,8 +358,7 @@ def trial_document(sweep_reference, sweep, recipe_reference, recipe, number, val
 
 
 def trial_text(sweep_reference, sweep, recipe_reference, recipe, number, values):
-    return json.dumps(trial_document(sweep_reference, sweep, recipe_reference, recipe, number, values),
-                      indent=2, ensure_ascii=False) + '\n'
+    return documents.render_copy(trial_document(sweep_reference, sweep, recipe_reference, recipe, number, values))
 
 
 def trial_names(sweep_reference, number):
@@ -734,7 +733,8 @@ def execute(project_folder, made, *, request_id=None, extra_env=None, scratch=Fa
         schema = project.schema
         sweep_text, sweep = _definition(project, reference)
         recipe_reference = sweep['recipe']
-        recipe_text, recipe = _definition(project, recipe_reference)
+        recipe_text, _ = _definition(project, recipe_reference)
+        recipe = documents.decode(recipe_text, preserve_numbers=True)
     try:
         build.code = snapshot.prepare(code_root, code_paths, home=home, scratch=scratch)
     except snapshot.SnapshotError as exc:

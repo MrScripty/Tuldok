@@ -331,6 +331,52 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
             self.assertEqual(changed['producer'], 'different-run')
             self.assertEqual(changed['state'], 'different')
 
+    def test_whole_receipt_check_and_exact_read_only_next_command(self):
+        saved = self.handoff()
+        self.receipt = self.root / "Alice's study; echo bad.json"
+        self.receipt.write_text(json.dumps(saved))
+        self.commit('Keep a second receipt with punctuation.')
+        args = ['resume', str(self.folder), str(self.receipt)]
+        command = shlex.join(['tu', *args, '--include-final'])
+        summary = run(*args, '--summary', database=False).stdout
+        self.assertIn(command, summary.splitlines())
+        self.assertIn('Closed input declines', summary)
+        self.assertNotIn('input fingerprint matched', summary)
+        with v1.Project(self.folder) as client:
+            partial = client.resume(saved)
+            self.assertEqual(partial['receipt_check'], dict(all_files_matched=False,
+                                                           inputs_sha256=saved['validation_inputs']))
+            self.assertTrue(client.resume(client.evidence([CONTROL]))['receipt_check']['all_files_matched'])
+            wrong = json.loads(json.dumps(saved))
+            wrong['runs'][FINAL]['files']['times'] = '0' * 64
+            self.assertFalse(client.resume(wrong, include_final=True)['receipt_check']['all_files_matched'])
+        selected = run(*args, '--build', '--yes').stdout
+        self.assertIn('Partial replay', selected)
+        self.assertIn(command, selected.splitlines())
+        self.assertIn(saved['validation_inputs'], selected)
+        self.assertEqual([line for line in selected.splitlines() if line.startswith('tu resume ')], [command])
+        full = run(*shlex.split(command)[1:])
+        self.assertEqual(full.returncode, 0, full.stderr)
+        self.assertIn('All declared files matched', full.stdout)
+        self.assertNotIn('Partial replay', full.stdout)
+        checked = json.loads(run(*args, '--include-final', '--json').stdout)
+        self.assertEqual(checked['receipt_check'], dict(all_files_matched=True, inputs_sha256=saved['all_inputs']))
+        self.assertEqual(len(self.runs()), 2)
+
+    def test_summary_and_replay_refuse_missing_or_unselected_citations(self):
+        saved = self.handoff()
+        runs = saved['runs']
+        for bad in ({CONTROL: runs[CONTROL]}, {**runs, 'steps/extra': runs[FINAL]}):
+            with self.subTest(keys=list(bad)):
+                modified = dict(saved, runs=bad)
+                self.receipt.write_text(json.dumps(modified))
+                with self.assertRaises(v1.Error) as offline:
+                    v1.read_receipt(self.folder, self.receipt)
+                with v1.Project(self.folder) as client, self.assertRaises(v1.Error) as checked:
+                    client.resume(modified)
+                self.assertEqual(checked.exception.code, 'invalid')
+                self.assertEqual(str(offline.exception), str(checked.exception))
+
     def test_coverage_distinguishes_omitted_absent_and_different_final(self):
         receipt = self.handoff()
         with v1.Project(self.folder) as client:
@@ -364,6 +410,7 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         self.assertEqual(json.loads(peek.stdout)['coverage'], dict(validation='unchecked', final='omitted'))
         both = run(*args, '--include-final', '--json')
         self.assertEqual(json.loads(both.stdout)['coverage'], dict(validation='unchecked', final='unchecked'))
+        self.assertFalse(json.loads(both.stdout)['receipt_check']['all_files_matched'])
         preview = run(*args)
         self.assertIn('No files compared', preview.stdout)
         self.assertIn('Closed input declines', preview.stdout)
@@ -464,6 +511,10 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
             values['values'][0]['value'] += 0.000001
             revised.write_text(json.dumps(values))
             self.assertNotEqual(replay._observations(result_rows.ValuesSource(revised.read_bytes())), row['sha256'])
+            extra = dict(receipt['runs'])
+            extra['benchmarks/score#unused'] = extra['benchmarks/score#zero']
+            with self.assertRaisesRegex(v1.Error, 'score#unused'):
+                session.resume(dict(receipt, runs=extra))
             del receipt['runs']['benchmarks/score#zero']
             with self.assertRaisesRegex(v1.Error, 'score#zero'):
                 session.resume(receipt)

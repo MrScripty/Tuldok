@@ -74,13 +74,34 @@ def _script_sources(run, entry, script):
     if (documents.relative_path_problem(script) or not script.endswith('.py') or script.startswith('-')
             or any(char in script for char in '{}\\')):
         raise ProjectError('Supply a relative Python file such as alternative.py.', 'invalid')
-    sources = list(dict.fromkeys([*run.get('sources', []), previous]))
-    if any(script == path or script.startswith(path + '/') for path in sources):
-        raise ProjectError('Choose a separate script outside the original sources to preserve replay.', 'invalid')
-    return [script, *sources]
+    return _separate_sources(run, [previous], [script])
 
 
-def _edits(run, replace, drop, append, outputs, script=None):
+def _separate_sources(run, previous, selected):
+    sources = [*run.get('sources', []), *previous]
+    if any(selected[-1] == path or selected[-1].startswith(path + '/') for path in sources):
+        raise ProjectError('Choose an entry outside the original sources to preserve replay.', 'invalid')
+    return list(dict.fromkeys([*selected, *sources]))
+
+
+def _module_sources(project, run, entry, updated, module):
+    from . import builds, source_review
+
+    if not isinstance(module, str) or not all(part.isidentifier() for part in module.split('.')):
+        raise ProjectError('Supply a local module name such as experiment.model.', 'invalid')
+    mode, argument, _, index = entry
+    if mode == 'module':
+        updated[index] = updated[index].removesuffix(argument) + module
+    else:
+        updated[index:index + 1] = ['-m', module]
+    target = documents.python_entry(updated[1:])
+    if not target or target[:2] != ('module', module):
+        raise ProjectError('Cannot keep the interpreter options. Declare a new trial.', 'invalid')
+    previous, selected = source_review.local_entries(builds._code_root(project), run.get('env', {}), entry, target)
+    return _separate_sources(run, previous, selected)
+
+
+def _edits(project, run, replace, drop, append, outputs, script=None, module=None):
     """Match the original argument vector once. Never substitute inside another value."""
     if not all(isinstance(words, (tuple, list)) for words in (drop, append)) or not all(
             isinstance(mapping, dict) for mapping in (replace, outputs)):
@@ -118,14 +139,18 @@ def _edits(run, replace, drop, append, outputs, script=None):
     updated = command[:first] + [word for word in edited if word is not None]
     updated.extend(append)
     sources = None
-    if script is not None:
+    if module is not None:
+        if script is not None:
+            raise ProjectError('Choose either a script or a module.', 'invalid')
+        sources = _module_sources(project, run, entry, updated, module)
+    elif script is not None:
         sources = _script_sources(run, entry, script)
         updated[entry[3]] = script
     scripts.require_portable_command(updated)
     return updated, sources
 
 
-def trial(project, parent, name, *, replace, drop, append, outputs, script=None):
+def trial(project, parent, name, *, replace, drop, append, outputs, script=None, module=None):
     """Derive a new command from the saved definition. No product or run selection is implied."""
     source = documents.bare_name(parent, 'steps')
     if not documents.is_name(source) or not documents.is_name(name):
@@ -146,7 +171,9 @@ def trial(project, parent, name, *, replace, drop, append, outputs, script=None)
     edits = dict(replace={} if replace is None else replace, drop=drop, append=append, outputs=outputs)
     if script is not None:
         edits['script'] = script
-    command, sources = _edits(run, **edits)
+    if module is not None:
+        edits['module'] = module
+    command, sources = _edits(project, run, **edits)
     edits.update(drop=list(drop), append=list(append))
     diff = changes(run['command'], command)
     text = copy_step(original['text'], doc, name, 'Variant of ' + ref + '.', command, outputs,
@@ -159,7 +186,7 @@ def trial(project, parent, name, *, replace, drop, append, outputs, script=None)
 def reopen(project, saved):
     """Only replay validated edits. Never trust a file to supply the definition to write."""
     if (not isinstance(saved, dict) or not isinstance(saved.get('edits'), dict)
-            or saved['edits'].keys() - {'script'} != {'replace', 'drop', 'append', 'outputs'}):
+            or saved['edits'].keys() - {'script', 'module'} != {'replace', 'drop', 'append', 'outputs'}):
         raise ProjectError('Use the complete variant preview. For an older preview, repeat the edits.', 'invalid')
     name = documents.bare_name(saved.get('target'), 'steps')
     current = trial(project, saved.get('parent'), name, **saved['edits'])

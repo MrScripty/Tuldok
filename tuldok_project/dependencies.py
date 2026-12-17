@@ -67,7 +67,7 @@ def python_search(env, flags, *, directory=''):
     return search
 
 
-def module_files(root, module, search, committed_kind, *, entry=True):
+def module_files(root, module, search, committed_kind, *, entry=True, allow_archives=True):
     """Resolve imports and -m identically. Only an entry package needs __main__."""
     def kind(name):
         if committed_kind:
@@ -101,6 +101,8 @@ def module_files(root, module, search, committed_kind, *, entry=True):
     for directory in search:
         archive = archive_path(directory) if directory else None
         if archive and archive not in archives:
+            if not allow_archives:
+                raise _invalid(archive)
             yield archive
             path = os.path.realpath(os.path.join(root, archive))
             base = os.path.realpath(root)
@@ -168,7 +170,7 @@ def module_files(root, module, search, committed_kind, *, entry=True):
     raise _invalid(locations[0][0] + '/__main__.py')
 
 
-def python_files(entry, root, env, committed_kind, actual):
+def python_files(entry, root, env, committed_kind, actual, *, allow_archives=True):
     if not entry:
         return
     kind, argument, flags, _ = entry
@@ -177,7 +179,7 @@ def python_files(entry, root, env, committed_kind, actual):
         if actual is not None and search != python_search(actual, flags):
             raise snapshot.SnapshotError('The Python module search differs from the project. '
                                          'Declare PYTHONPATH and PYTHONSAFEPATH in run.env.', 'invalid')
-        yield from module_files(root, argument, search, committed_kind)
+        yield from module_files(root, argument, search, committed_kind, allow_archives=allow_archives)
     elif _literal(argument):
         name = argument.removeprefix('./')
         yield name + '/__main__.py' if os.path.isdir(os.path.join(root, name)) else name
@@ -366,7 +368,8 @@ def machine(document):
     return None
 
 
-def capture(document, definitions, code, *, edits=None, estimate=False, serving=False, runtime_env=None):
+def capture(document, definitions, code, *, edits=None, estimate=False, serving=False, runtime_env=None,
+            exact_settings=None):
     """Return declared evidence and dirty dependencies separately.
 
     A recorded runtime can reject a conflicting module search. It must never
@@ -393,6 +396,8 @@ def capture(document, definitions, code, *, edits=None, estimate=False, serving=
         changed.update(dirty)
     evidence = {'version': 1, 'files': files, 'definitions': consumed,
                 'root': code.prefix if files else None, 'machine': None if serving else machine(document)}
+    if exact_settings is not None:
+        evidence['settings_sha256'] = hashlib.sha256(exact_settings.encode('utf-8')).hexdigest()
     return evidence, changed
 
 
@@ -402,6 +407,8 @@ def difference(before, now, dirty):
     for key in ('files', 'definitions'):
         if not isinstance(before.get(key), dict):
             return 'dependency evidence is incomplete. Review the plan and rebuild'
+    if before.get('settings_sha256') != now.get('settings_sha256'):
+        return 'its exact inline settings changed or were not recorded. Review the settings and rebuild'
     if before.get('machine') != now['machine']:
         return 'its endpoint or embedder settings changed. Review the settings and rebuild'
     for ref in sorted(before['definitions'].keys() | now['definitions'].keys()):

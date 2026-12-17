@@ -90,6 +90,7 @@ _UPSERT = '''INSERT INTO {schema}.definitions
                  document = EXCLUDED.document, file_sha256 = EXCLUDED.file_sha256,
                  unsaved = EXCLUDED.unsaved, removed = false'''
 _REFERENCE_SQL = "directory || '/' || name"
+_NOT_REMOVED_SQL = f"NOT IN (SELECT {_REFERENCE_SQL} FROM {{schema}}.definitions WHERE removed)"
 
 
 class ProjectError(Exception):
@@ -526,21 +527,15 @@ class Project:
                         (*documents.parse_reference(reference), disk[reference].kind, disk[reference].document['title'],
                          disk[reference].text, Jsonb(disk[reference].document), disk[reference].sha256, False)
                         for reference in take])
-                if delete:
-                    cursor.executemany(self._sql('DELETE FROM {schema}.definitions WHERE directory = %s AND name = %s'),
-                                       [documents.parse_reference(reference) for reference in delete])
                 if reseat:
                     cursor.executemany(self._sql('UPDATE {schema}.definitions SET file_sha256 = %s '
                                                  'WHERE directory = %s AND name = %s'),
                                        [(sha, *documents.parse_reference(reference)) for reference, sha in reseat])
+            self._delete_definitions(delete)
             self._write_edges(graph.edges({reference: d.document for reference, d in merged.items()}))
             for reference in delete:
                 directory, name = documents.parse_reference(reference)
-                builds.forget(self._connection, self.schema, reference)
-                if directory == 'benchmarks':
-                    result_rows.remove_benchmark(self._connection, self.schema, name)
-                if directory == environments.DIRECTORY:
-                    environments.forget(self._connection, self.schema, name)
+                self._release_local_state(reference)
                 if directory == annotation_rows.DIRECTORY:
                     annotation_rows.forget_task(self._connection, self.schema, name)
             for name, (sha, size, mtime) in touched.items():
@@ -896,8 +891,8 @@ class Project:
         The chart that tuldok.json names in map.chart counts as used.
 
         Removing an environment also drops its record on this machine (an
-        installed directory is left where it is); removing anything drops its
-        runs and products records (their directories are left where they are).
+        installed directory is left where it is). Listings hide the runs and
+        products until undo. Saving the removal drops their records only.
         """
         directory, name = _split(reference)
         with self._connection.transaction():
@@ -918,7 +913,8 @@ class Project:
             else:
                 self._execute('UPDATE {schema}.definitions SET removed = true WHERE directory = %s AND name = %s',
                               (directory, name))
-                self._forget(reference)
+                self._write_edges([], [reference])
+                self._release_local_state(reference)
 
     def _refuse_in_use(self, reference):
         """Raise ProjectError in-use naming what uses reference; the chart in map.chart counts as used."""
@@ -934,16 +930,25 @@ class Project:
     def _drop(self, reference):
         """Delete a definition's row outright (there is no file for save() to delete) and forget its records."""
         directory, name = documents.parse_reference(reference)
-        self._execute('DELETE FROM {schema}.definitions WHERE directory = %s AND name = %s', (directory, name))
-        self._forget(reference)
+        self._delete_definitions([reference])
+        self._write_edges([], [reference])
+        self._release_local_state(reference)
         if directory == annotation_rows.DIRECTORY:
             annotation_rows.forget_task(self._connection, self.schema, name)
 
-    def _forget(self, reference):
-        """Drop what a definition that is gone leaves: its edges, runs and products, results, environment record."""
+    def _delete_definitions(self, references):
+        """Delete rows and their build records together inside the caller's transaction."""
+        if not references:
+            return
+        with self._connection.cursor() as cursor:
+            cursor.executemany(self._sql('DELETE FROM {schema}.definitions WHERE directory = %s AND name = %s'),
+                               [documents.parse_reference(reference) for reference in references])
+        builds.forget_history(self._connection, self.schema, references)
+
+    def _release_local_state(self, reference):
+        """Release estimates, benchmark rows and bindings separately from build history."""
         directory, name = documents.parse_reference(reference)
-        self._write_edges([], [reference])
-        builds.forget(self._connection, self.schema, reference)
+        builds.forget_estimate(self._connection, self.schema, reference)
         if directory == 'benchmarks':
             result_rows.remove_benchmark(self._connection, self.schema, name)
         if directory == environments.DIRECTORY:
@@ -1154,9 +1159,7 @@ class Project:
                                                  'file_sha256 = encode(sha256(convert_to(text, \'UTF8\')), \'hex\') '
                                                  'WHERE directory = %s AND name = %s'),
                                        [documents.parse_reference(reference) for reference in written])
-                if deleted:
-                    cursor.executemany(self._sql('DELETE FROM {schema}.definitions WHERE directory = %s AND name = %s'),
-                                       [documents.parse_reference(reference) for reference in deleted])
+            self._delete_definitions(deleted)
         return {'written': written, 'deleted': deleted,
                 'results_written': results_written, 'results_deleted': results_deleted,
                 'annotations_written': annotations_written, 'annotations_deleted': annotations_deleted}

@@ -391,9 +391,36 @@ In the [offline reader repeat](named-receipt.md) both recipients
 found all 15 IDs without setup errors. The researcher can inspect the
 recorded evidence before choosing what to verify.
 
-**Next experiment.** Use an experiment module in a reviewed variant.
-Every recipient chose a module in its own directory. The tool proposed
-a script entry instead, leaving users to edit or recreate definitions.
+The [module variant check](module-variant.md) reproduced all three
+extensions with the step copier. The original validation studies
+remained current and the new files matched byte for byte.
+
+All three [fresh recipients](module-variant.md#independent-repeat)
+used the module workflow independently. Only two replayed final.
+Charged median recipient effort was 119.67 s versus 105.85 s earlier.
+
+After [showing the whole receipt check](receipt-check.md#independent-repeat),
+3/3 fresh recipients replayed the frozen comparison and added an
+extension. Median recipient effort was 94.66 s. These recipient
+exercises leave the original matched comparison unchanged.
+
+[Experiment names](receipt-check.md#looking-up-the-new-experiment)
+now return the same run and product records as full references on
+all three deliveries. [Undo](undo-removal.md) restored both original
+runs and required zero jobs on the first delivery.
+
+[One comparison command](table-steps.md) reproduced the same 360
+validation pairs in two clean profiles with distinct local run IDs.
+This was a scripted check. There is no new agent timing result.
+
+[Numeric settings](exact-settings.md) survived a branch, an unrelated
+edit, a sweep and execution. A distinct decimal with the same binary
+float invalidated the affected work even when all metrics matched.
+
+**Next experiment.** Two Lab authors supplied 352 and 354 lines of
+benchmark definitions. Their variants differ only in title, command
+arguments and sometimes case count. Check whether one reviewed edit
+can reproduce those variants without copying the other controls by hand.
 
 ## Review order
 
@@ -508,6 +535,19 @@ a script entry instead, leaving users to edit or recreate definitions.
    at 2e3c641a. After 6fd4f08c review protocols 379e2889 and
    46f9c656 and the [named receipt repeat](named-receipt.md) at 278c8204. After bd90941b review the [new Digits
    comparison](digits-receipt-repeat.md) registered at 83639db8.
+   After a601c3e9 review protocol 767a0cb6 and the
+   [module variant check](module-variant.md) at a64f979c.
+   After 9e649c91 review the [recipient repeat](module-variant.md#independent-repeat)
+   registered at 277dd06f. From 361f5dbf review the scope checks
+   at e08d30a9 and 77d74c71, implementation e6353b1c and
+   [repeat](receipt-check.md) at protocol 2174c7f3 through 22fd07e7.
+   Review the lookup checks at 84cc0168 and c454a7a6, implementation
+   12d03b29 and results 9cfa1960. Follow with undo protocol b63416a6
+   and implementation 2e31d855 through report 9e17afb7. Review
+   the [portable table](table-steps.md) protocol at a116646f and
+   implementation 908728f2 through report 59ebf449. Follow with
+   the [numeric settings](exact-settings.md) protocol at ab1971f2
+   and implementation 10a7be88.
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
 3. Review Digits through a71863e, handoff protocol b2f14d5 and
    delivery 924d8a1, then paired replay protocol 5201a50 and

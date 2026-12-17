@@ -57,7 +57,7 @@ tu vary project baseline variant --replace=--baseline=--variant --env DATA="$DAT
 ```
 
 Use [vary](contracts/script-v1.md#change-a-saved-trial) for a different
-Python file, arguments or output paths. It keeps the saved CPU step's
+Python file, module, arguments or output paths. It keeps the saved CPU step's
 sources, limits and input pins. Check the diff and full command
 before approving. Change an exact argument with `--replace old=new`,
 remove one with `--drop=--baseline` or add one with `--append=--new`.
@@ -108,11 +108,15 @@ failure inspect `tu runs project` and `tu progress project RUN_ID`.
 Fix the cause and use `tu build project steps/baseline --scratch`
 with any needed --env. Keep the first run.
 
-To compare two CSVs, get the run IDs from `tu runs project`. If
-you need the output name, use `tu run project RUN_ID` on each run.
-For a line like `output cases  validation.csv  file`, use `cases`.
-To see the columns and one example, use
-`tu table project RUN_ID cases --limit 1`. Read `columns` in the JSON.
+Use `steps/name` in a shared comparison command. Each reader gets
+the current local product of that step. It may come from an earlier
+build if a new one failed. For a specific attempt or more pages,
+use the returned run IDs.
+Find the history with `tu runs project "$name"`. On earlier versions,
+use `tu products project "$name" --json` to get each local run ID.
+If you need the output name, use `tu run project RUN_ID`. For a line
+like `output cases  validation.csv  file`, use `cases`. To see the
+columns and one example, use `tu table project steps/variant cases --limit 1`.
 Use your own output and column names below.
 
 The example assumes both files have `case`, `truth` and `prediction`
@@ -120,7 +124,7 @@ columns. The last two column arguments select the variant prediction
 and the baseline prediction, in that order.
 
 ```bash
-tu table project VARIANT_ID cases --compare BASELINE_ID cases case truth prediction prediction --outcome regressed
+tu table project steps/variant cases --compare steps/baseline cases case truth prediction prediction --outcome regressed
 ```
 
 This pairs exact case IDs and compares labels as text. Check unmatched
@@ -207,7 +211,7 @@ verify that the chosen columns mean what you think they do. Read
 [paired table options](contracts/script-v1.md#read-a-table-during-replay)
 for case filters and paging.
 
-For one paired validation case, use the current committed run IDs and
+For one paired validation case, use the run IDs from the table and
 the same columns as the table. Review the case ID and author text for
 sensitive information before saving the printed Markdown to a new file.
 
@@ -341,7 +345,7 @@ on the committed runs. Keep the new file outside Git. Review the
 printed cases, targets and control results before continuing.
 
 ```bash
-tu table project VARIANT_ID cases --compare BASELINE_ID cases case truth prediction prediction \
+tu table project steps/variant cases --compare steps/baseline cases case truth prediction prediction \
   --outcome regressed --controls controls.json --save-review ../choice.json
 ```
 
@@ -487,6 +491,17 @@ prediction, criteria, later results, producing run and limitations in
 `$name/README.md`. Leave the shared handoff untouched. Run the module
 with `python -m "$name.model"` to keep imports from the code root.
 
+If the module takes the same arguments and dependencies as a saved
+validation step, keep the original step and adapt its command. Review
+the preview before saving. Add any argument edits to the first command.
+
+```bash
+tu vary project baseline "$name" --module "$name.model" --preview > "../$name.json"
+cat "../$name.json"
+tu vary project --from-preview "../$name.json" --save-only
+```
+
+For different dependencies, use `tu script` instead of `tu vary`.
 For example, suppose steps/baseline supplies a validation report
 named report, and the new module takes that input and one output
 path. Review the imports and correct the list in the private file
@@ -509,6 +524,16 @@ and criteria before evaluation. Review `tu plan project "steps/$name"`
 and run the approved build. Update the note in a separate commit.
 After merging, recheck the original receipt and plan both new targets.
 See [experiment paths in Python](contracts/script-v1.md#independent-experiments).
+
+## Undo a pending removal
+
+For an existing saved step marked for removal by mistake, inspect
+`tu status project`. If the removal is still pending and the file is
+intact, use `tu revert project steps/baseline`. Check
+`tu runs project steps/baseline` and `tu plan project steps/baseline`
+before requesting work again. Saving the deletion discards the local
+run records. See [the storage contract](contracts/project-folder.md)
+for the distinction between local records and files on disk.
 
 ## Review and run locally as owner
 

@@ -14,7 +14,7 @@
 window.LabEditor = (() => {
   const P = window.TuldokProject, A = window.LabActions, S = window.LabScreens, Tree = window.LabTree, h = window.LabCharts.h;
   const { sect, modelState } = S.parts;
-  const isObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
+  const isObject = v => !!v && typeof v === 'object' && !Array.isArray(v) && !JSON.isRawJSON?.(v);
   const button = (cls, text, key, onClick) => { const b = h('button', cls, text); b.type = 'button'; if (key) b.dataset.key = key; if (onClick) b.addEventListener('click', onClick); return b; };
   const KIND_ORDER = ['recipe', 'sweep', 'dataset', 'annotation', 'model', 'step', 'benchmark', 'chart', 'environment'];
   const KIND_TITLE = { recipe: 'Recipes', dataset: 'Datasets', model: 'Models', step: 'Steps', benchmark: 'Benchmarks', chart: 'Charts', environment: 'Environments', annotation: 'Annotation tasks', sweep: 'Sweeps' };
@@ -53,10 +53,10 @@ window.LabEditor = (() => {
   const isDraft = ref => A.may('edit') && !!draftOf(ref);
 
   // ---- One text ---------------------------------------------------------------------
-  function parse(text, study = false) {
+  function parse(text) {
     try {
-      const doc = study ? window.LabAuthor.parseDefinition(text) : JSON.parse(text);
-      return isObject(doc) && !JSON.isRawJSON?.(doc) ? { doc } : { error: 'The text is JSON but not an object.' };
+      const doc = window.LabAuthor.parseDefinition(text);
+      return isObject(doc) ? { doc } : { error: 'The text is JSON but not an object.' };
     }
     catch (e) { return { error: e.message }; }
   }
@@ -73,7 +73,7 @@ window.LabEditor = (() => {
   }
   /** A change made in the form: the text parsed, fn(document) applied, written back with the text's indentation. */
   function edit(ref, base, fn) {
-    const text = textOf(ref, base === null ? null : { text: base }), p = parse(text, ref.startsWith('benchmarks/'));
+    const text = textOf(ref, base === null ? null : { text: base }), p = parse(text);
     if (!p.doc) return;
     fn(p.doc);
     setText(ref, JSON.stringify(p.doc, null, indentOf(text)) + '\n', base);
@@ -129,7 +129,7 @@ window.LabEditor = (() => {
     return true;
   }
   function editorView(here, ref, def, all, act, data, screen, sel) {
-    const draft = draftOf(ref), kind = def ? def.kind : 'recipe', base = def ? def.text : null, text = textOf(ref, def), p = parse(text, kind === 'benchmark');
+    const draft = draftOf(ref), kind = def ? def.kind : 'recipe', base = def ? def.text : null, text = textOf(ref, def), p = parse(text);
     const doc = p.doc || (def && def.document) || {};
     const view = kind === 'recipe' && p.doc ? (views.get(ref) || 'form') : 'text';
     const ins = h('div', 'inspector editor'); ins.dataset.ref = ref;
@@ -155,7 +155,7 @@ window.LabEditor = (() => {
       const b = button(null, label, 'editor:' + ref + ':view-' + v, () => { views.set(ref, v); here.rebuild(); }); b.setAttribute('aria-pressed', String(view === v)); seg.appendChild(b);
     }
     if (seg.children.length) ins.appendChild(seg);
-    if (kind === 'recipe' && !p.doc) ins.appendChild(h('p', 'failure', 'The text is not valid JSON, so the form cannot show it: ' + p.error + ' Correct it in the text below.'));
+    if (kind === 'recipe' && !p.doc) ins.appendChild(h('p', 'failure', 'The form cannot show this definition. ' + p.error + ' You can edit the text below.'));
     // A draft opens with what keeping it would find, and with where its settings came from.
     if (draft && draft.problems.length) ins.appendChild(problemList(draft.problems, 'When it was drafted, keeping it would have found:'));
     if (draft && draft.inlined) ins.appendChild(h('p', 'note', 'The settings were copied from ' + draft.inlined + ' so that they can be changed here; that file is not changed.'));
@@ -250,7 +250,12 @@ window.LabEditor = (() => {
     const field = (label, control, hint) => { const l = h('label'); l.appendChild(document.createTextNode(label)); l.appendChild(control); if (hint) l.appendChild(h('span', 'hint', hint)); return l; };
     const input = (type, value, name, max) => { const i = h('input'); i.type = type; if (value !== undefined && value !== null) i.value = String(value); if (max) i.maxLength = max; i.dataset.key = k(name); i.autocomplete = 'off'; if (type === 'text') i.spellcheck = false; return i; };
     const choose = (options, value, name, label) => { const s = h('select'); s.dataset.key = k(name); s.setAttribute('aria-label', label); for (const [v, t] of options) { const o = h('option', null, t); o.value = v; o.selected = v === value; s.appendChild(o); } return s; };
-    const asNumber = text => { const t = text.trim(); if (!t) return null; const n = Number(t); return Number.isFinite(n) ? n : undefined; };
+    const isNumber = v => typeof v === 'number' || JSON.isRawJSON?.(v);
+    const asNumber = text => {
+      if (!text.trim()) return null;
+      try { return window.LabAuthor.numeric(text, 'this setting'); }
+      catch { return undefined; }
+    };
     // A draft's node on the map follows its title, group and kind when such a field is left.
     const isDraftRef = !!draftOf(ref), redraw = () => { if (isDraftRef) { publish(); act.redraw(); } };
 
@@ -314,8 +319,8 @@ window.LabEditor = (() => {
       const grid = h('div', 'two'), rest = [];
       for (const [name, v] of Object.entries(run.settings)) {
         const set = fn => upd(d => { if (isObject(d.run) && isObject(d.run.settings)) fn(d.run.settings); });
-        if (typeof v === 'number') {
-          const i = input('number', v, 'setting-' + name); i.step = 'any';
+        if (isNumber(v)) {
+          const i = input('number', window.LabAuthor.numberText(v), 'setting-' + name); i.step = 'any';
           i.addEventListener('input', () => { const n = asNumber(i.value); if (n === null || n === undefined) return; set(s => { s[name] = n; }); });
           grid.appendChild(field(name, i));
         } else if (typeof v === 'string') {
@@ -341,7 +346,7 @@ window.LabEditor = (() => {
     gl.appendChild(gpu); gl.appendChild(document.createTextNode(' Uses the GPU')); rs.appendChild(gl);
     const rg = h('div', 'two');
     for (const [name, label] of [['wall_hours', 'Wall hours'], ['disk_gb', 'Disk (GB)']]) {
-      const i = input('number', typeof res[name] === 'number' ? res[name] : '', name); i.step = 'any'; i.min = '0';
+      const i = input('number', isNumber(res[name]) ? window.LabAuthor.numberText(res[name]) : '', name); i.step = 'any'; i.min = '0';
       i.addEventListener('input', () => { const n = asNumber(i.value); if (n === undefined) return; setRes(r => { if (n === null) delete r[name]; else r[name] = n; }); });
       rg.appendChild(field(label, i, 'empty: not stated'));
     }

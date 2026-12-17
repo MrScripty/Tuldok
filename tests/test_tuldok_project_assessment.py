@@ -229,6 +229,25 @@ class Research(fixture.BuildCase):
         self.assertEqual(self.report()['reproduction'], 'matched')
         return lines
 
+    def test_decimal_settings_bind_published_inputs_even_when_outputs_round_to_the_same_value(self):
+        path = self.folder / 'recipes/fit-a.json'
+        first, second = '2.00000000000000001', '2.00000000000000002'
+        text = path.read_text().replace('"settings_file": "settings/fit-a.json"',
+                                        '"settings": {"steps": 4, "scale": ' + first + '}')
+        path.write_text(text)
+        self.commit('Use a decimal control.')
+        self.publish()
+        original = self.summary.read_bytes()
+        path.write_text(text.replace(first, second))
+        self.commit('Change only the last decimal place.')
+        self.assertEqual(self.report()['reproduction'], 'pending')
+        self.assertEqual(len(self.build_all()['steps']), 2)
+        report = self.report()
+        self.assertEqual(report['reproduction'], 'unavailable')
+        self.assertIn('fit-a', report['reason'])
+        self.assertEqual([(m['comparisons'], m['mismatches']) for m in report['metrics']], [(12, 0)])
+        self.assertEqual(self.summary.read_bytes(), original)
+
     def test_cited_chain_distinguishes_equal_fits_and_keeps_numeric_comparisons(self):
         self.legacy_publication()
         original = self.summary.read_bytes()

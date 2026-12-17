@@ -342,6 +342,18 @@ class Clients(Served):
         self.assertEqual(self.ok('runs', {})['runs'], [])
         self.assertEqual(self.ok('build_requests', {})['requests'], [])
 
+    def test_inspector_lists_a_named_experiment(self):
+        self.assertTrue(self.build('steps/gpu-one', extra_env={'BUILDABLE_HOLD_SECONDS': '0'})['ok'])
+        client = agent_api.AgentClient(self.base_url, self.reader['token'], self.catalog_id)
+        client.bootstrap()
+        for operation, options in [('runs', {'limit': 1}), ('products', {})]:
+            with self.subTest(operation=operation):
+                plain = client.call('project.' + operation, dict(reference='gpu-one', **options))
+                qualified = client.call('project.' + operation, dict(reference='steps/gpu-one', **options))
+                self.assertEqual(plain['status'], 200, plain)
+                self.assertEqual(len(plain['result'][operation]), 1)
+                self.assertEqual(plain['result'], qualified['result'])
+
     def test_inspector_compares_step_columns_without_approval_or_a_benchmark(self):
         self.write_code('classes.py', "from pathlib import Path\nimport sys\n"
                         "Path(sys.argv[1]).write_text('item,answer,a,b\\n0007,X,Y,X\\n')\n")
@@ -389,6 +401,10 @@ class Clients(Served):
         reviewed = client.call('project.output_table', dict(run=current, output='cases', compare=compare,
                                                              outcome='regressed', review=True, limit=1))
         self.assertEqual(reviewed['status'], 200, reviewed)
+        by_step = client.call('project.output_table', dict(run='steps/gpu-one', output='cases',
+                              compare=dict(compare, run='steps/gpu-one'), outcome='regressed', review=True, limit=1))
+        self.assertEqual(by_step['status'], 200, by_step)
+        self.assertEqual(by_step['result'], reviewed['result'])
         page = reviewed['result']
         table_review = page.pop('review')
         self.assertEqual(table_review['validation'], ['steps/gpu-one'])
@@ -399,11 +415,15 @@ class Clients(Served):
         carried = client.call('project.handoff', dict(study=study, review=table_review, trials=[run]))
         self.assertEqual(carried['status'], 200, carried)
         request = dict(receipt=carried['result']['markdown'], table={'saved': True})
-        self.assertEqual(client.call('project.resume', request)['result']['table'], page)
+        resumed = client.call('project.resume', request)['result']
+        self.assertEqual(resumed['table'], page)
+        self.assertEqual(resumed['receipt_check'], dict(all_files_matched=True,
+                                                        inputs_sha256=cited['validation_inputs']))
         plans = [row['plan_id'] for row in self.runs() if row['id'] == current]
         historical = client.call('project.resume', dict(request, from_plans=plans))
         self.assertEqual(historical['status'], 200, historical)
         self.assertEqual(historical['result']['table'], page)
+        self.assertEqual(historical['result']['receipt_check'], resumed['receipt_check'])
         self.assertEqual(historical['result']['trial_matches']['steps/gpu-one']['trial'], run)
         self.assertNotIn('review', historical['result']['plan'])
         scratch = [row['plan_id'] for row in self.runs() if row['id'] == run]

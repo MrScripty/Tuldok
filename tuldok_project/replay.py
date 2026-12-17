@@ -348,6 +348,22 @@ def _blocks(text, fences):
     return blocks
 
 
+def validate_citations(saved):
+    """Require complete citations for verification. History can still diagnose missing records."""
+    # A syntactically valid receipt can omit a target. Do not call that a complete handoff.
+    targets = set(saved['validation'] + saved['final'])
+    covered = set()
+    for key, row in saved['runs'].items():
+        ref, separator, subject = key.partition('#')
+        benchmark = ref.startswith('benchmarks/')
+        if (ref not in targets or benchmark != bool(separator) or (benchmark and not documents.is_name(subject))
+                or not all(documents.is_name(name) for name in row['files'])):
+            raise ProjectError('Check the receipt targets and output names.', 'invalid')
+        covered.add(ref)
+    if targets != covered:
+        raise ProjectError('Missing target citations.', 'invalid')
+
+
 def read_handoff(project_id, receipt, *extra):
     from . import case_notes
     try:
@@ -454,6 +470,7 @@ def table_capture(targets, table):
 def inspect_comparison(project, saved, include_final, *, runtime=None, table=None, prerequisites=None,
                        from_plans=()):
     """Share the inspection only within this locked read. Never return it to a client."""
+    validate_citations(saved)
     validation, final = saved['validation'], saved['final']
     targets = validation + final if include_final else validation
     capture = table_capture(targets, table) if table is not None else None
@@ -486,10 +503,18 @@ def _check_receipt(checked, saved, include_final, prerequisites):
             raise ProjectError('Study prerequisites disagree with the plan. Regenerate the handoff.', 'stale')
         made['prerequisites'] = actual
         made['notes'].extend(local_inputs.advice(actual))
+    selected = set(made['targets'])
+    for key in saved['runs'].keys() - checked.expected.keys():
+        if key.partition('#')[0] in selected:
+            raise ProjectError(f'Unexpected citation for {key} in the handoff.', 'invalid')
     for key, outputs in checked.expected.items():
         if key not in saved['runs'] or set(saved['runs'][key]['files']) != outputs:
             raise ProjectError(f'Check the producing run and named files for {key} in the handoff.', 'invalid')
     result, _ = _compare(inspection, made, checked.expected, saved['runs'], validation, final)
+    # The selection can match even when a frozen final panel was left out.
+    result['receipt_check'] = dict(inputs_sha256=checked.selected_inputs,
+                                   all_files_matched=result['state'] == 'matched'
+                                   and result['coverage']['final'] != 'omitted')
     if matches := trial_matches(saved):
         result['trial_matches'] = matches
     return result
@@ -497,6 +522,7 @@ def _check_receipt(checked, saved, include_final, prerequisites):
 
 def compare_selections(project, saved, prerequisites, first, second):
     """Two isolated measurement sets over a single locked validation study."""
+    validate_citations(saved)
     targets = saved['validation']
 
     def verify(label):

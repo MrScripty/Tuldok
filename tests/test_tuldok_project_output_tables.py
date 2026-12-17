@@ -68,6 +68,30 @@ class OutputTables(unittest.TestCase):
                      'cases', 'id', 'label', 'new', 'old', '--outcome', 'regressed')
         self.assertEqual(answer.returncode, 0, answer.stderr)
         self.assertEqual(json.loads(answer.stdout), detail)
+        named = run('table', self.folder, 'steps/change', 'cases', '--compare', 'steps/control',
+                    'cases', 'id', 'label', 'new', 'old', '--outcome', 'regressed')
+        self.assertEqual(named.returncode, 0, named.stderr)
+        self.assertEqual(json.loads(named.stdout), detail)
+
+    def test_current_step_uses_one_product_without_listing_or_promoting_a_trial(self):
+        selector = 'steps/change'
+        with v1.Project(self.folder) as client:
+            expected = client.table(self.current['run'], 'cases', compare=self.args)
+            with (patch.object(builds, 'find_run', side_effect=AssertionError),
+                  patch.object(builds, 'reap_orphans', side_effect=AssertionError),
+                  patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads):
+                page = client.table(selector, 'cases', compare=dict(self.args, run=selector))
+                reads.assert_called_once()
+            self.assertEqual(page, expected)
+            with self.assertRaisesRegex(v1.Error, 'current validation runs'):
+                client.table(selector, 'cases', columns=['id'], review=True)
+            with self.assertRaises(store.ProjectError) as denied:
+                client._service.call('output_table', dict(run=selector, output='cases'), dict(kind='agent', scopes=[]))
+            self.assertEqual(denied.exception.code, 'forbidden')
+            Path(self.current['outputs']['cases']).unlink()
+            with self.assertRaises(v1.Error) as damaged:
+                client.table(selector, 'cases')
+            self.assertEqual(damaged.exception.code, 'stale')
 
     def test_one_example_preserves_headers_and_full_comparison(self):
         key = self.current['run']

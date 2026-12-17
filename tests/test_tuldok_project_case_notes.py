@@ -37,6 +37,38 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
                 compare=dict(target='gpu-one', output='times', key='id', truth='label',
                              prediction='new', baseline='old'))
 
+    def test_qualified_steps_select_visible_products_and_keep_review_and_case_ids(self):
+        control = dict(self.compare, run=CONTROL)
+        exact = self.client.table(self.run_id, 'times', compare=self.compare, review=True)
+        by_step = self.client.table(SELECTED, 'times', compare=control, review=True)
+        self.assertEqual(by_step, exact)
+        named = dict(self.args, run=SELECTED, compare=control)
+        self.assertEqual(self.client.case_note(**named), self.client.case_note(**self.args))
+        for bad in ('steps/missing', 'gpu-two', 'datasets/gpu-two'):
+            with self.subTest(bad=bad), self.assertRaises(v1.Error) as error:
+                self.client.table(bad, 'times')
+            self.assertEqual(error.exception.code, 'not-found')
+        with self.opened() as project:
+            project.remove_definition(CONTROL)
+        with self.assertRaisesRegex(v1.Error, 'No current product'):
+            self.client.table(SELECTED, 'times', compare=control)
+        self.assertEqual(self.client.table(self.compare['run'], 'times')['source']['run'], self.compare['run'])
+        with self.opened() as project:
+            project.revert_definition(CONTROL)
+        self.assertEqual(self.client.table(SELECTED, 'times', compare=control, review=True), exact)
+
+    def test_failed_replacement_preserves_visible_product_but_cannot_certify_it(self):
+        self.write_code('hold.py', 'raise SystemExit(1)\n')
+        self.commit('Try a failing replacement.')
+        self.assertFalse(self.build(SELECTED)['ok'])
+        self.assertEqual(self.runs(SELECTED)[0]['state'], 'failed')
+        page = self.client.table(SELECTED, 'times')
+        self.assertEqual(page['source']['run'], self.run_id)
+        self.assertTrue(page['exploratory'])
+        with self.assertRaises(v1.Error) as refused:
+            self.client.table(SELECTED, 'times', columns=['id'], review=True)
+        self.assertEqual(refused.exception.code, 'not-ready')
+
     def test_historical_view_keeps_displaced_outputs_distinct_from_current_files(self):
         plans = [self.runs(SELECTED)[0]['plan_id']]
         text = self.client.handoff([SELECTED, CONTROL], study=dict(self.study, view=self.view))
@@ -44,6 +76,12 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
         self.write_code('hold.py', (self.code / 'hold.py').read_text().replace('changed', 'private'))
         self.commit('Change the prediction and rebuild both steps.')
         self.assertTrue(self.build(SELECTED, CONTROL)['ok'])
+        now = self.client.table(SELECTED, 'times')['source']
+        self.assertEqual(now['run'], self.products(SELECTED)[0]['run_id'])
+        self.assertNotEqual(now['run'], self.run_id)
+        earlier = self.client.table(self.run_id[:12], 'times')['source']
+        self.assertEqual(earlier['run'], self.run_id)
+        self.assertFalse(earlier['current'])
         self.git('checkout', '--detach', 'HEAD~1')
         with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
             result = self.client.resume(text, table={'saved': True}, from_plans=plans)

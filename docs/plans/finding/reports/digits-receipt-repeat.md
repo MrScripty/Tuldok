@@ -8,6 +8,8 @@ validation trials and a separate final producer. Every recipient
 reproduced all three committed files, added an independent experiment
 and left the original comparison current. No participant was told to
 use the citation or experiment features.
+A [subsequent scripted check](module-variant.md) used the same three
+extensions to test the step copier.
 
 | Route | Baseline seconds | Second seconds | Active seconds | Complete |
 | --- | --- | --- | --- | --- |

@@ -604,6 +604,22 @@ class Running(SweepCase):
         self.assertLess(time.monotonic() - started, 30)
         self.assertEqual(shown['trials'][-1]['problem'], "The sweep's minutes were spent while it ran.")
 
+    def test_grid_preserves_unvaried_numbers(self):
+        self.write('recipes/base', recipe({**self.SETTINGS, 'steps': 4, 'sleep': 0.01, 'schedule': 'tokens'}))
+        base = self.folder / 'recipes/base.json'
+        base.write_text(base.read_text().replace('"tokens"', '[-0, 1.00, 0.123456789123456789]'))
+        self.commit('A schedule independent of width.')
+        self.keep('sweeps/g', sweep(strategy={'kind': 'grid'}, parameters=[{'path': 'width', 'values': [4, 8]}],
+                                    budget={'trials': 1}))
+        with builds.opened(self.folder) as project:
+            made = plan.build_plan(project, ['sweeps/g'])
+        self.assertTrue(sweeps.execute(self.folder, made)['ok'])
+        with builds.opened(self.folder) as project:
+            text = project.definition('recipes/g-001')['text']
+        settings = json.loads(text, parse_int=str, parse_float=str)['run']['settings']
+        self.assertEqual(settings['width'], '4')
+        self.assertEqual(settings['schedule'], ['-0', '1.00', '0.123456789123456789'])
+
     def test_a_grid_reuses_its_built_trials(self):
         document = sweep(strategy={'kind': 'grid'}, parameters=[{'path': 'width', 'values': [4, 8, 16]}],
                          budget={'trials': 2})

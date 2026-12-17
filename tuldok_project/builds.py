@@ -165,11 +165,14 @@ def _short(run_id):
 
 # ----------------------------------------------------------- the store's hooks
 
-def forget(connection, schema, reference):
-    """Drop the runs, products and estimate records of a definition that is gone; their files are left where they are."""
-    connection.execute(_q(schema, 'DELETE FROM {schema}.products WHERE reference = %s'), (reference,))
-    connection.execute(_q(schema, 'DELETE FROM {schema}.runs WHERE reference = %s'), (reference,))
+def forget_estimate(connection, schema, reference):
     connection.execute(_q(schema, 'DELETE FROM {schema}.estimates WHERE reference = %s'), (reference,))
+
+
+def forget_history(connection, schema, references):
+    """Drop deleted definitions' records. Their files stay where they are."""
+    connection.execute(_q(schema, 'DELETE FROM {schema}.products WHERE reference = ANY(%s)'), (references,))
+    connection.execute(_q(schema, 'DELETE FROM {schema}.runs WHERE reference = ANY(%s)'), (references,))
 
 
 def boot_id():
@@ -215,21 +218,12 @@ def _code_root(project, *, state=None):
     return os.path.realpath(os.path.join(state['folder'], state['code_root']))
 
 
-def settings_text(document, code_root):
-    """The settings text a run of this definition would see: inline settings as written, or the settings file's text.
-
-    None when the run has neither, or when the settings file cannot be read.
-    """
-    run = _run_block(document)
-    if 'settings' in run:
-        return json.dumps(run['settings'], indent=2, ensure_ascii=False) + '\n'
-    if isinstance(run.get('settings_file'), str):
-        try:
-            with open(os.path.join(code_root, run['settings_file']), encoding='utf-8') as handle:
-                return handle.read()
-        except (OSError, UnicodeDecodeError):
-            return None
-    return None
+def _settings_file_text(code_root, path):
+    try:
+        with open(os.path.join(code_root, path), encoding='utf-8') as handle:
+            return handle.read()
+    except (OSError, UnicodeDecodeError):
+        return None
 
 
 def _declared_inputs(document):
@@ -284,12 +278,15 @@ def _under(path, source):
     return path == source or path.startswith(source + '/')
 
 
-def _same_execution(text, recorded, subject):
+def _same_execution(text, recorded, subject, exact, settings):
+    if exact is not None and exact != settings:
+        return False
     if text == recorded:
         return True
     name = subject['name'] if subject else None
-    return (documents.execution_digest(documents.decode(text), name) ==
-            documents.execution_digest(documents.decode(recorded), name))
+    current, earlier = documents.decode(text), documents.decode(recorded)
+    return (documents.execution_digest(current, name) == documents.execution_digest(earlier, name)
+            and exact == _exact_settings(earlier, recorded))
 
 
 def _source_problem(settings, expected, code=None):
@@ -365,7 +362,8 @@ def _own_causes(reference, product, current, changes, inspection):
     definitions, code_root = inspection.definitions, inspection.code_root
     document = definitions[reference]
     causes = []
-    if not inspection.same_execution(reference, product['run_id'], product['definition'], product.get('subject_document')):
+    if not inspection.same_execution(reference, product['run_id'], product['definition'], product['settings'],
+                                     product.get('subject_document')):
         causes.append(f'its definition changed since run {_short(product["run_id"])}')
     environment = _run_block(document).get('environment')
     runtime = product['environment'] or {}
@@ -376,7 +374,7 @@ def _own_causes(reference, product, current, changes, inspection):
             causes.append(f'its recorded runtime no longer satisfies {environment}')
     settings_file = _run_block(document).get('settings_file')
     if (product['scratch'] and isinstance(settings_file, str)
-            and settings_text(document, code_root) != product['settings']):
+            and _settings_file_text(code_root, settings_file) != product['settings']):
         causes.append(f'its settings file {settings_file} changed since run {_short(product["run_id"])}')
     recorded = product['inputs']
     if not recorded_inputs(document, product['subject'], recorded):
@@ -636,6 +634,7 @@ def citation_problem(project, commit, expected):
     """Check identified subjects against the cited inputs and name the first unverifiable dependency."""
     root = project._state()['folder']
     definitions = {}
+    settings = {}
 
     class InvalidExecution(ValueError):
         pass
@@ -651,6 +650,7 @@ def citation_problem(project, commit, expected):
             if documents.validator(kind).is_valid(value):
                 if kind != 'project':
                     check.check_execution(value, kind, path, require_valid)
+                    settings[path.removesuffix('.json')] = _exact_settings(value, found[1])
                 return value
         raise documents.DocumentError(f'Cannot verify the cited {path}.')
 
@@ -669,7 +669,7 @@ def citation_problem(project, commit, expected):
         code = snapshot.cited(root, commit, manifest.get('code_root', '.'), manifest.get('code_paths'),
                               local.home(project.project_id))
         lines = _LineFiles(root, code.code_root, commit=commit)
-        changed = _changed_inputs(definition, code, lines, expected, historical=True)
+        changed = _changed_inputs(definition, code, lines, expected, settings.get, historical=True)
     except InvalidExecution as exc:
         return str(exc)
     except _UNKNOWN_INPUTS:
@@ -688,10 +688,10 @@ def changed_measurements(project, expected, *, inspection=None):
     except _UNKNOWN_INPUTS:
         return set(expected)
     lines = _LineFiles(inspection.state['folder'], inspection.code_root)
-    return _changed_inputs(inspection.definitions.get, code, lines, expected, edits=edits)
+    return _changed_inputs(inspection.definitions.get, code, lines, expected, inspection.exact_settings, edits=edits)
 
 
-def _changed_inputs(definition, code, lines, expected, *, edits=None, historical=False):
+def _changed_inputs(definition, code, lines, expected, settings_for, *, edits=None, historical=False):
     """Compare a subject's selected dependency closure in either a proposed or a cited archive."""
     cache = {}
 
@@ -699,7 +699,7 @@ def _changed_inputs(definition, code, lines, expected, *, edits=None, historical
         if ref in cache:
             return cache[ref]
         related = {ref: definition(ref) for ref in dependencies.references(document)}
-        evidence, dirty = dependencies.capture(document, related, code, edits=edits)
+        evidence, dirty = dependencies.capture(document, related, code, edits=edits, exact_settings=settings_for(ref))
         # A legacy citation cannot attest to the author's private endpoint choices.
         if dirty or (historical and evidence['machine'] is not None):
             return None
@@ -772,6 +772,12 @@ def _input_chain(definitions, targets):
     return seen
 
 
+def _exact_settings(document, text):
+    if 'settings' in _run_block(document):
+        return documents.exact_settings(text)
+    return None
+
+
 class Inspection:
     """Facts shared by one locked project read. Never attach this object to a plan or a session."""
 
@@ -782,6 +788,7 @@ class Inspection:
         self._proposal = None
         self._sources = {}
         self._execution = {}
+        self._settings = {}
         self._verified = {}
         self._verified_definitions = None
         self._changes = {}
@@ -814,9 +821,14 @@ class Inspection:
             self._changes.update(_changes(self.code_root, missing))
         return self._changes
 
-    def same_execution(self, ref, run, recorded, subject=None):
+    def exact_settings(self, ref):
+        if ref not in self._settings:
+            self._settings[ref] = _exact_settings(self.definitions[ref], self.texts[ref])
+        return self._settings[ref]
+
+    def same_execution(self, ref, run, recorded, settings, subject=None):
         if run not in self._execution:
-            self._execution[run] = _same_execution(self.texts[ref], recorded, subject)
+            self._execution[run] = _same_execution(self.texts[ref], recorded, subject, self.exact_settings(ref), settings)
         return self._execution[run]
 
     @cached_property
@@ -871,7 +883,8 @@ class Inspection:
             if archive is code:
                 return evidence, set()
         evidence, dirty = dependencies.capture(self.definitions[reference], self.definitions, code,
-                                               edits=edits, runtime_env=runtime_env)
+                                               edits=edits, runtime_env=runtime_env,
+                                               exact_settings=self.exact_settings(reference))
         if edits is None and not dirty:
             self._sources[reference] = code, evidence
         return evidence, dirty
@@ -1112,15 +1125,30 @@ def local_states(project, focus=(), *, checked=None):
 
 # ------------------------------------------------------------------ listings
 
+def _listing_filter(project, reference, column):
+    """Use one visibility decision before limiting runs or selecting current products."""
+    if reference is None:
+        return f'{column} {store._NOT_REMOVED_SQL}', ()
+    if not documents.is_name(reference):
+        return f'{column} = %s AND {column} {store._NOT_REMOVED_SQL}', (reference,)
+    # A bare name already excludes pending removals during resolution.
+    rows = project._execute(f'SELECT {store._REFERENCE_SQL} FROM {{schema}}.definitions '
+                            'WHERE name = %s AND NOT removed ORDER BY directory', (reference,)).fetchall()
+    if len(rows) > 1:
+        choices = [row[0] for row in rows]
+        raise store.ProjectError(f'Use a full reference for {reference}. Choose from ' + ', '.join(choices) + '.',
+                                 'ambiguous', references=choices)
+    return (f'{column} = %s', (rows[0][0],)) if rows else (None, ())
+
+
 def runs(project, reference=None, *, limit=None, summary=False):
     """The runs, newest first, as dicts (after marking orphaned ones unknown)."""
     reap_orphans(project._connection, project.schema)
     columns = _RUN_SUMMARY if summary else _RUN_COLUMNS
-    query = 'SELECT ' + ', '.join(columns) + ' FROM {schema}.runs'
-    parameters = ()
-    if reference is not None:
-        query += ' WHERE reference = %s'
-        parameters = (reference,)
+    selection, parameters = _listing_filter(project, reference, 'reference')
+    if not selection:
+        return []
+    query = 'SELECT ' + ', '.join(columns) + ' FROM {schema}.runs WHERE ' + selection
     query += ' ORDER BY queued_at DESC, id'
     if limit is not None:
         query += ' LIMIT %s'
@@ -1131,13 +1159,13 @@ def runs(project, reference=None, *, limit=None, summary=False):
 def products(project, reference=None):
     """The current products, by reference and subject: run, size (of the declared outputs, or of the whole directory when none is declared), directory, scratch, adopted."""
     reap_orphans(project._connection, project.schema)
+    selection, parameters = _listing_filter(project, reference, 'p.reference')
+    if not selection:
+        return []
     query = '''SELECT p.reference, p.subject, p.run_id, p.directory, p.outputs, r.scratch, r.commit, r.finished_at,
                       r.state, r.bytes
-               FROM {schema}.products p JOIN {schema}.runs r ON r.id = p.run_id WHERE p.current'''
-    parameters = ()
-    if reference is not None:
-        query += ' AND p.reference = %s'
-        parameters = (reference,)
+               FROM {schema}.products p JOIN {schema}.runs r ON r.id = p.run_id
+               WHERE p.current AND ''' + selection
     query += ' ORDER BY p.reference, p.subject'
     found = []
     for reference_, subject, run_id, directory, outputs, scratch, commit, finished, state, run_bytes in project._execute(
@@ -1312,8 +1340,8 @@ class _Build:
         inspection = Inspection(project, executed=self.code if accepting and not self.scratch else None)
         definitions = inspection.definitions
         document = definitions.get(reference)
-        if document is None or dependencies.fingerprint(document) != dependencies.fingerprint(
-                documents.decode(prepared['definition'])):
+        if (document is None or inspection.texts[reference] != prepared['definition']
+                or dependencies.fingerprint(document) != prepared['document_digest']):
             raise StepProblem(f'{reference} changed. Review a fresh plan and rebuild.')
         if not estimate and (pins := _run_block(document).get('local_inputs')):
             local_inputs.verify(pins, self.extra_env)
@@ -1355,7 +1383,8 @@ class _Build:
                 dirty = snapshot._changed_tracked(root, paths or ['.'])
                 if dirty:
                     raise StepProblem(f'Uncommitted changes to {_named(dirty)}. Review the plan and rebuild.')
-                now, _ = dependencies.capture(document, definitions, self.code, estimate=estimate)
+                now, _ = dependencies.capture(document, definitions, self.code, estimate=estimate,
+                                              exact_settings=inspection.exact_settings(reference))
                 problem = dependencies.difference(prepared['dependencies'], now, set())
             if problem:
                 detail = _named(problem) if isinstance(problem, list) else problem
@@ -1420,9 +1449,17 @@ class _Build:
         if row is None:
             raise store.ProjectError(f'There is no definition {reference}.', 'not-found', references=[reference])
         text, document = row
+        source = documents.decode(text)
+        digest = dependencies.fingerprint(document)
+        if digest != dependencies.fingerprint(source):
+            # JSONB expands positive exponents. Only a discrepancy needs a storage round trip.
+            normalized, = project._execute('SELECT %s::jsonb', (Jsonb(source),)).fetchone()
+            if digest != dependencies.fingerprint(normalized):
+                raise store.ProjectError(f'{reference} differs from its saved text. Check the definition and rebuild.',
+                                         'stale', references=[reference])
         run = _run_block(document)
         if self.expect is not None:
-            self._check_expected(project, reference, text, run, subject)
+            self._check_expected(project, reference, text, source, subject)
         run_id = uuid.uuid4().hex
         run_directory = os.path.join(local.home(project.project_id), ESTIMATES if estimate else RUNS, run_id)
         output = os.path.join(run_directory, OUTPUT)
@@ -1440,7 +1477,8 @@ class _Build:
                                   'found': shown['found']}
 
         prepared = {'id': run_id, 'reference': reference, 'subject': subject['name'] if subject else '',
-                    'definition': text, 'settings': None, 'environment': environment_record,
+                    'definition': text, 'document_digest': digest,
+                    'settings': None, 'environment': environment_record,
                     'directory': run_directory, 'argv': list(command), 'env': {},
                     'problem': None, 'inputs': recorded, 'skipped': False, 'annotations': None, 'endpoint': None, 'files': {}}
         try:
@@ -1480,19 +1518,20 @@ class _Build:
             elif estimate:
                 for name in ('subject', 'subject.name'):
                     missing[name] = "an estimate is made once for the whole benchmark, not per subject"
+            exact = _exact_settings(document, text)
             if 'settings' in run:
                 values['settings'] = os.path.join(run_directory, SETTINGS_FILE)
-                prepared['settings'] = settings_text(document, self.code.code_root)
+                prepared['settings'] = exact or documents.render_copy(run['settings'])
             elif isinstance(run.get('settings_file'), str):
                 values['settings'] = os.path.join(self.code.code_root, run['settings_file'])
-                prepared['settings'] = settings_text(document, self.code.code_root)
+                prepared['settings'] = _settings_file_text(self.code.code_root, run['settings_file'])
                 if prepared['settings'] is None:
                     raise StepProblem(f'Its settings file {run["settings_file"]} cannot be read in the code '
                                       f'at commit {self.code.commit[:12] or "(none)"}.')
             if not self.scratch:
                 prepared['dependencies'], _ = dependencies.capture(
                     document, project._documents(removed=False), self.code, estimate=estimate,
-                    runtime_env={**(run.get('env') or {}), **self.extra_env})
+                    runtime_env={**(run.get('env') or {}), **self.extra_env}, exact_settings=exact)
             if step is not None:
                 argv = self._step_argv(project, reference, run, step, values, prepared)
             else:
@@ -1765,14 +1804,15 @@ class _Build:
             raise StepProblem(str(exc)) from None
         return found if found is not None else (None, None)
 
-    def _check_expected(self, project, reference, text, run, subject):
+    def _check_expected(self, project, reference, text, source, subject):
         """Refuse (stale) a step when a definition it reads to run is not the text whose SHA-256 expect holds.
 
         Those are the step's own definition (text, just read), its
         environment and, for a benchmark subject, the subject's recipe.
         """
+        run = _run_block(source)
         others = [used for used in (run.get('environment'), (subject or {}).get('recipe')) if isinstance(used, str)]
-        others.extend(dependencies.references(documents.decode(text)))
+        others.extend(dependencies.references(source))
         texts = dict(project._execute(f'SELECT {store._REFERENCE_SQL}, text FROM {{schema}}.definitions '
                                       f'WHERE NOT removed AND {store._REFERENCE_SQL} = ANY(%s)', (others,)).fetchall())
         texts[reference] = text
@@ -2157,11 +2197,28 @@ def trial_product(project, selector):
     return _inspection_product(project, rows[0][0])
 
 
-def _inspection_product(project, run_id):
-    state, directory, reference, scratch, commit, outputs, current, digest = project._execute(
-        '''SELECT r.state, r.directory, r.reference, r.scratch, r.commit, p.outputs, p.current, p.content_sha256
+def table_product(project, selector):
+    """Resolve steps/name to the current product and keep a run ID pinned to its producer."""
+    parsed = documents.parse_reference(selector)
+    if not parsed or parsed[0] != 'steps':
+        return inspection_product(project, selector)
+    return _inspection_product(project, selector, current_step=True)
+
+
+def _inspection_product(project, selector, *, current_step=False):
+    if current_step:
+        # The unique current product for a step has no benchmark subject.
+        visible, parameters = _listing_filter(project, selector, 'p.reference')
+        selection = "p.current AND p.subject = '' AND " + visible
+    else:
+        selection, parameters = 'r.id = %s', (selector,)
+    row = project._execute(
+        """SELECT r.id, r.state, r.directory, r.reference, r.scratch, r.commit, p.outputs, p.current, p.content_sha256
              FROM {schema}.runs r LEFT JOIN {schema}.products p ON p.run_id = r.id
-            WHERE r.id = %s''', (run_id,)).fetchone()
+            WHERE """ + selection, parameters).fetchone()
+    if row is None:
+        raise store.ProjectError(f'No current product for {selector}. Check the step and its build plan.', 'not-found')
+    run_id, state, directory, reference, scratch, commit, outputs, current, digest = row
     if state not in ('succeeded', ADOPTED) or not directory:
         raise store.ProjectError(f'Run {run_id} is {state}; only a finished run has a product to look inside.',
                                  'not-found')
@@ -2172,10 +2229,10 @@ def _inspection_product(project, run_id):
 def trial_inputs(inspection, product):
     """Compare the launch declaration and return only extra variable names for local review."""
     ref = product['reference']
-    recorded, names = inspection.project._execute(
-        """SELECT definition, ARRAY(SELECT jsonb_object_keys(env))
+    recorded, settings, names = inspection.project._execute(
+        """SELECT definition, settings, ARRAY(SELECT jsonb_object_keys(env))
              FROM {schema}.runs WHERE id = %s""", (product['id'],)).fetchone()
-    if not inspection.same_execution(ref, product['id'], recorded):
+    if not inspection.same_execution(ref, product['id'], recorded, settings):
         raise store.ProjectError(f'The execution definition of {ref} changed since the selected run. '
                                  'Restore it or review the new method as a separate trial.', 'stale')
     declared = inspection.definitions[ref]['run'].get('env') or {}
@@ -2365,7 +2422,8 @@ def stored_estimates(project, *, built=None, targets=None, inspection=None):
             continue
         try:
             code, edits = inspection.proposal()
-            now, dirty = dependencies.capture(definitions[ref], definitions, code, edits=edits, estimate=True)
+            now, dirty = dependencies.capture(definitions[ref], definitions, code, edits=edits, estimate=True,
+                                              exact_settings=inspection.exact_settings(ref))
             if dependencies.difference(evidence.get('sources'), now, dirty):
                 continue
         except (snapshot.SnapshotError, local.SettingsError, OSError):

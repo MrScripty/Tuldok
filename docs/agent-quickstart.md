@@ -17,12 +17,14 @@ For a separate study add `--note NAME.md`. Read the claim and limits,
 then run the printed preview. Keep `--view` to see the saved comparison.
 If the summary is empty, follow the delivery's replay instructions.
 For a JSON receipt, read `tu resume project replay.json --summary`
-without a database. Drop `--summary` in a private profile to check it.
-Look at **Validation** and **Final** beside the file result. **Final
-omitted** means the receipt names final work you have yet to check.
-For authorized replication of a frozen finding, preview again with
-`--include-final`. Keep that flag if you approve a build. **Final
-undeclared** means this receipt supplies no final comparison.
+without a database. It lists all recorded panels and prints preview
+commands. Use a private profile for the checks. If asked and authorized
+to reproduce a frozen finding with a final panel, choose the preview
+with `--include-final`. Keep that flag if you approve a build. Check for
+both **Validation matched** and **Final matched**. **Final omitted**
+leaves the finding unchecked even when the validation files match.
+**Final undeclared** means this receipt has no final panel. Keep new
+experiments on validation only.
 
 **Checking a delivery?** Run `tu preview-export project` in a clean
 checkout. Compare the [receipt paths and producer IDs](agent-workflows.md#review-the-git-delivery)
@@ -51,13 +53,17 @@ help. Review each command, inputs and limits before confirming.
 ```bash
 tu trial --cpu "$CPU" --stdlib --seconds 60 --output cases=cases.csv project baseline -- python fit.py '{output}'
 tu vary project baseline scaled --append=--scale
+tu table project steps/scaled cases --compare steps/baseline cases case truth prediction prediction --outcome regressed
 ```
 
 Use `--stdlib` only for scripts with no third-party requirements.
 Older clients that require package pins cannot read this environment.
 For NumPy use `--use numpy` instead. Read the validation counts and
 inspect the logs. The second trial keeps
-the original settings and adds one flag. Both use working files. For
+the original settings and adds one flag. Both use working files.
+The table shows which case scaling lost. Use `steps/name` on either
+side to share the command across profiles. It selects the current
+product, which may predate a failed build. For
 your own script, see [packages, private data and imported code](agent-workflows.md#get-a-validation-result).
 Keep final data reserved. For a script with a final mode,
 [save the final step without running it](agent-workflows.md#freeze-a-final-command).

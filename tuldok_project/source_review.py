@@ -44,18 +44,8 @@ def _parse(path):
         return ast.parse(raw.decode('utf-8-sig'))
 
 
-def review(root, command):
-    if not documents.is_python_command(command):
-        raise ProjectError('Supply an argument array beginning with python.', 'invalid')
-    entry = documents.python_entry(command[1:])
-    if not entry:
-        raise ProjectError('Choose a local Python script or -m module.', 'invalid')
-    mode, argument, flags, _ = entry
-    paths = {}
-    pending = []
-    notes = {'Review conditional imports, dynamic paths, unrecognized configuration and package pins. '
-             'Add missing sources and remove unrelated suggestions.': None}
-
+def _local_kind(root, notes=None):
+    """Cache one review only. Links and special files require manual review."""
     @cache
     def kind(name):
         if documents.relative_path_problem(name):
@@ -70,14 +60,55 @@ def review(root, command):
         except FileNotFoundError:
             return None
         except OSError:
+            if notes is None:
+                raise
             notes[f'Cannot inspect {name}. Review manually.'] = None
             return None
         if stat.S_ISDIR(bits):
             return 'directory'
         if stat.S_ISREG(bits):
             return 'file'
+        if notes is None:
+            raise ValueError
         notes[f'Skipped link or special file {name}. Review manually.'] = None
         return None
+
+    return kind
+
+
+def _entry_files(entry, root, env, kind):
+    mode, argument, _, _ = entry
+    try:
+        if mode == 'script' and not kind(argument.removeprefix('./')):
+            raise ValueError
+        files = list(dependencies.python_files(entry, root, env, kind, None, allow_archives=False))
+        if not files or any(kind(name) != 'file' for name in files):
+            raise ValueError
+        return files
+    except (OSError, ValueError, RecursionError, snapshot.SnapshotError):
+        raise ProjectError('Cannot resolve a regular local Python entry. Review the path and flags.', 'invalid') from None
+
+
+def local_entries(root, env, *entries):
+    """Select only entry files, without suggesting imports or loading code."""
+    root = Path(root)
+    kind = _local_kind(root)
+    return [_entry_files(entry, root, env, kind) for entry in entries]
+
+
+def review(root, command):
+    if not documents.is_python_command(command):
+        raise ProjectError('Supply an argument array beginning with python.', 'invalid')
+    entry = documents.python_entry(command[1:])
+    if not entry:
+        raise ProjectError('Choose a local Python script or -m module.', 'invalid')
+    mode, _, flags, _ = entry
+    paths = {}
+    pending = []
+    notes = {'Review conditional imports, dynamic paths, unrecognized configuration and package pins. '
+             'Add missing sources and remove unrelated suggestions.': None}
+
+    kind = _local_kind(root, notes)
 
     def include(name, *, python=True):
         if name in paths:
@@ -88,17 +119,8 @@ def review(root, command):
         if python:
             pending.append(name)
 
-    try:
-        if mode == 'script' and not kind(argument.removeprefix('./')):
-            raise ValueError
-        for name in dependencies.python_files(entry, root, {}, kind, None):
-            if kind(name) != 'file':
-                raise ValueError
-            include(name)
-        if not paths:
-            raise ValueError
-    except (OSError, ValueError, RecursionError, snapshot.SnapshotError):
-        raise ProjectError('Cannot resolve a regular local Python entry. Review the path and flags.', 'invalid') from None
+    for name in _entry_files(entry, root, {}, kind):
+        include(name)
 
     directory = Path(next(iter(paths))).parent if mode == 'script' else Path('.')
     search = dependencies.python_search({}, flags, directory='' if directory == Path('.') else str(directory))

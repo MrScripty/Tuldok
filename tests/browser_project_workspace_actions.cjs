@@ -177,6 +177,10 @@ def line(completed, total, value):
 `;
   // About four seconds: eight progress lines, half a second apart.
   fs.writeFileSync(path.join(code, 'slow.py'), progress + `out = sys.argv[sys.argv.index('--out') + 1]
+with open(sys.argv[sys.argv.index('--settings') + 1]) as handle:
+    settings = json.load(handle, parse_int=str, parse_float=str)
+assert settings['schedule'] == ['-0', '1.00', '0.123456789123456789']
+assert (settings['rate'], settings['seed']) in [('0.001', '9007199254740993'), ('0.002', '9007199254740995')]
 for step in range(1, 9):
     line(step, 8, 1.0 / step)
     print('step', step, 'of 8', file=sys.stderr, flush=True)
@@ -196,7 +200,8 @@ with open(os.path.join(out, 'weights.json'), 'w') as handle:
     run: { command: ['python', script].concat(settingsFile ? ['--settings', '{settings}'] : [], ['--out', '{output}']), environment: 'environments/test-python', ...(settingsFile ? { settings_file: settingsFile } : {}),
       outputs: { weights: { path: 'weights.json', role: 'weights' } }, sources: [script] } }, null, 2) + '\n';
   // The slow recipe reads its settings from a file holding a JSON object, so a branch of it carries them inline (T22).
-  fs.writeFileSync(path.join(code, 'slow-settings.json'), JSON.stringify({ steps: 8, rate: 0.001, label: 'slow', schedule: [1, 2] }) + '\n');
+  fs.writeFileSync(path.join(code, 'slow-settings.json'),
+    '{"steps":8,"rate":0.001,"label":"slow","seed":9007199254740993,"schedule":[-0,1.00,0.123456789123456789]}\n');
   fs.writeFileSync(path.join(folder, 'recipes', 'slow.json'), recipe('Slow fit, four seconds', 'slow.py', { labels: { short: 'SLOW' }, change: 'refinement', derived_from: 'recipes/fit-a' }, 'slow-settings.json'));
   fs.writeFileSync(path.join(folder, 'recipes', 'hold.json'), recipe('Held fit, runs until cancelled', 'hold_run.py', { labels: { short: 'HOLD' }, change: 'training-policy' }));
   const git = ['-c', 'user.name=Tuldok Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', '-C', path.join(temporary, 'fixture')];
@@ -545,7 +550,11 @@ with open(os.path.join(out, 'weights.json'), 'w') as handle:
   assert.equal(await editorValue('editor:' + draftRef + ':setting-rate'), '0.001');
   await replace(byKey('editor:' + draftRef + ':setting-rate'), '0.002');
   await until(async () => /"rate": 0\.002\b/.test((await stored())[0].text), 'the setting in the draft text');
+  assert.equal(await editorValue('editor:' + draftRef + ':setting-seed'), '9007199254740993');
+  await replace(byKey('editor:' + draftRef + ':setting-seed'), '9007199254740995');
   const draftText = (await stored())[0].text;
+  assert.match(draftText, /"seed": 9007199254740995,/);
+  assert.match(draftText, /"schedule": \[\s*-0,\s*1\.00,\s*0\.123456789123456789\s*\]/);
   assert.equal(JSON.parse(draftText).run.settings.rate, 0.002); assert.equal(JSON.parse(draftText).run.settings.steps, 8);
   assert.match(draftText, /\n  "run": \{\n    "command"/, 'Written with the indentation the text had'); assert.ok(draftText.endsWith('}\n'));
   await evaluate(`document.querySelector('#aside .new-steps').scrollIntoView({ block: 'end' })`);
@@ -558,10 +567,11 @@ with open(os.path.join(out, 'weights.json'), 'w') as handle:
   assert.deepEqual(await stored(), [], 'A kept draft is no longer a draft');
   await press(byKey('model:' + draftRef + ':save'));
   await until(async () => (await stripUnsaved()) === '', 'nothing unsaved after Save'); await settled('saved branch');
-  const savedBranch = JSON.parse(onDisk('recipes/slow-fit-a-faster-rate.json'));
+  assert.equal(onDisk('recipes/slow-fit-a-faster-rate.json'), draftText);
+  const savedBranch = JSON.parse(draftText);
   assert.equal(savedBranch.derived_from, 'recipes/slow'); assert.equal(savedBranch.run.settings.rate, 0.002); assert.equal(savedBranch.title, 'Slow fit, a faster rate');
   assert.equal(savedBranch.labels, undefined); assert.equal(savedBranch.card, undefined); assert.equal(savedBranch.run.settings_file, undefined);
-  check('Changed the rate in the form (0.001 → 0.002, a number; steps stays 8), kept it (the strip said 1 unsaved; the drawer, list row and node marked unsaved; next step ' + keptView.next[0] + '), saved: ' + draftRef + '.json has derived_from, the setting and the title, and no labels or card');
+  check('Changed rate and seed in the form with exact nested settings, kept it (the strip said 1 unsaved; the drawer, list row and node marked unsaved; next step ' + keptView.next[0] + '), saved: ' + draftRef + '.json has derived_from, the setting and the title, and no labels or card');
 
   // ---- Plan build, request it: the model drawn built with its line, without a reload -------------------------------
   await evaluate(`window.__noReload = 2`);

@@ -2161,9 +2161,18 @@ is 32 hexadecimal characters:
 
 A product stays where its run wrote it. A newer product of the same definition
 (and subject) becomes the current one and the earlier one is kept, no longer
-current. Tuldok deletes no run directory and no product. Removing a definition
-drops its runs, products and estimate from the database and leaves the
-directories on disk.
+current. Tuldok leaves the files on disk. Marking a saved definition
+for removal hides its runs and products from listings. Before saving,
+use `tu revert PROJECT REFERENCE` to restore the definition from its
+file and make the records visible again. Normal checks still determine
+whether the work can be reused. A known run ID can still identify a
+record while removal is pending. A pending removal is no access control.
+
+Saving the deletion removes the run and product records from the
+database. Dropping a never-saved definition or importing a deletion
+from disk also removes them. Restoring a file later cannot recreate
+those records. Estimates and local environment connections still drop
+when removal is requested. Reconnect an environment separately.
 
 ### The command and its environment
 
@@ -2215,6 +2224,14 @@ no database; it prints progress lines like any command.
 | `{inputs.<name>}` | the input's current product directory; for `{"from", "output"}`, the path of that output inside it |
 | `{subject.name}` | the subject's name |
 | `{subject}` | the subject's `argument`, with `{recipe}` replaced by the current product directory of the subject's recipe; the subject's name when it has no `argument` |
+
+Inline settings keep the JSON numbers from the definition, including
+signed zero, long decimals and large integer seeds. The command, the
+record of what it read and the check for reuse use the same settings.
+When ordinary JSON storage would change a number, dependency evidence
+also records the digest of the exact settings file. An older run that
+rounded a value needs a reviewed rebuild before reuse. Its observations
+stay in history. The command still chooses how to interpret those numbers.
 
 An input or a subject's recipe with no current product fails the run before it
 starts; the plan puts what it needs earlier, so this happens only when that
@@ -3107,6 +3124,10 @@ nothing and answers `reference`, `text`, `parent`, `inlined` and `problems`:
   `settings_file`, and `inlined` is the file's path. A file reached through a
   link that leaves the code root is not read. Otherwise `inlined` is null and
   `run` is carried as it is.
+- A branch preserves numeric tokens in both inline and imported JSON
+  settings. A sweep preserves them in settings outside the chosen edits.
+  The desktop form requires a browser with exact JSON number support when
+  editing numeric definitions. The text view remains available.
 - `problems` is what `set_definition` would find in `text` at `reference`,
   errors and warnings, each `{severity, path, pointer, message}`. A branch of a
   model without `run`, or whose code paths are missing, comes back with those

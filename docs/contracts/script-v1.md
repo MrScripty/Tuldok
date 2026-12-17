@@ -32,6 +32,7 @@ remain importable. See [environment compatibility](project-folder.md#environment
 | Project.check_trials(run=None, control=None, review=None, cite_trials=False) | Inspect a working-file validation step and optional separate control. Returns the same comparison fields as resume plus trials, notes, private review and portable receipt. [Details](#check-a-local-trial). |
 | Project.resume(receipt, include_final=False, followup=None, table=None, from_plans=None) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final, coverage, files and assessments. Each file has target, subject, name, run, commit, [original](project-folder.md#portable-comparison), comparison, path, sha256, expected, state (matched or different) and csv (named step CSV). Older versions may omit original, commit, state and csv. Keep local paths private. |
 | resume.from_plans | Optional list of local plan IDs. [Historical inspection](../agent-workflows.md#inspect-an-earlier-local-build) echoes the selection. Its plan omits review and cannot be submitted. |
+| resume.receipt_check | `all_files_matched` is true only if every declared panel was selected and all its recorded outputs matched. `inputs_sha256` is the selected committed input fingerprint that matched the receipt, including on a pending plan. Older versions may omit this object. |
 | resume.coverage | validation and final are each unchecked while selected work needs building, then matched or different for that panel. Final is omitted when declared but excluded, undeclared when absent. The top-level state applies to selected files only. Older clients may omit coverage. |
 | resume.table | Optional page in the [ordinary CSV shape](#ordinary-csv-outputs). Absent by default, null for a requested page on needs-build or different. |
 | resume.assessments[] | One assess report per selected benchmark with criteria. Validation only unless include_final is true. An empty list makes no scientific claim. Older versions omit this list. |
@@ -307,23 +308,40 @@ before retrying save. Do not submit the same declaration again.
 
 ## Ordinary CSV outputs
 
+For read-only `runs` and `products` filters supply a full reference or
+a unique definition name. For example, `project.call("runs", reference=name)`
+and `tu runs project "$name"` accept the name returned by `tu experiment`.
+A missing name returns an empty list. When multiple definitions share
+a name the operation returns `ambiguous` with full references, even
+if just one produced a run. Select by full reference before applying a
+limit. Full references work with earlier clients. Build targets still
+require their full reference. A name does not select a particular run.
+
 Use `project.output_table` with inspect permission. Both the run detail
 and entries in products list eligible names under `csv_outputs`. Supply
-a run ID and a declared output name. Never pass a filesystem path.
-For the digit validation steps use the actual run IDs in this example.
+a declared output name. Never pass a filesystem path.
+
+For either `run` field in a table or case note, supply a run ID or
+unique prefix for a particular producer, or use `steps/name` for its
+current product. A bare string still means a run identifier. Both
+steps resolve under one project lock. A missing product or a step
+pending removal returns `not-found`. An older product can remain
+current after a failed build or code change. Inspect the returned IDs,
+commits and scratch flags. Use a review to check dependencies. If it
+returns `not-ready`, inspect the plan and review a recovery build. With
+earlier clients, get each local `run_id` from `products` first.
 
 ```python
 from tuldok_project import v1
 
 with v1.Project("project") as project:
-    current, = project.call("products", reference="steps/validation")["products"]
-    control, = project.call("products", reference="steps/baseline")["products"]
-    preview = project.table(current["run_id"], "cases")
-    print(preview["columns"])
-    compare = dict(run=control["run_id"], output="cases", key="case",
+    compare = dict(run="steps/baseline", output="cases", key="case",
                    truth="true", prediction="five", baseline="centroid")
-    page = project.table(current["run_id"], "cases", compare=compare, outcome="regressed")
+    page = project.table("steps/validation", "cases", compare=compare, outcome="regressed")
     print(page["summary"], page["counts"], page["rows"])
+    # Keep both producers fixed for further pages, reviews or a case note.
+    selected = page["source"]["run"]
+    compare["run"] = page["baseline"]["run"]
 ```
 
 Use `limit=1` or `tu table project RUN_ID cases --limit 1` to see
@@ -374,7 +392,7 @@ for any extra validation targets whose outputs should also be checked.
 They precede the selected step and its control, with duplicates removed.
 
 ```python
-page = project.table(current["run_id"], "cases", compare=compare, outcome="regressed",
+page = project.table(selected, "cases", compare=compare, outcome="regressed",
                      controls={"agreement": ["majority", "centroid"]}, review=True)
 print(page["review"]["validation"], page["controls"], page["rows"])
 # After reviewing the evidence, supply the five study fields described below.
@@ -732,7 +750,7 @@ the same Project session, select a paired case and supply the rationale.
 
 ```python
 markdown = project.case_note(
-    current["run_id"], "cases", compare=compare, case=case_id,
+    selected, "cases", compare=compare, case=case_id,
     reasoning="Keep the control while investigating the new miss.",
     limitation="One validation split.",
     next_experiment="Inspect the nearest neighbours before changing the metric.")
@@ -1128,7 +1146,7 @@ Anyone with the inputs could generate a new proposal. The CLI
 reads JSON files up to 1 MiB. For larger previews use Python.
 
 * Variant has parent and target references, proposed definition text,
-  edits (replace and outputs maps, drop and append lists, optional script),
+  edits (replace and outputs maps, drop and append lists, optional script or module),
   a review digest and a list of changes. Each gives the zero-based
   command index, before and after strings, with null for absent entries.
   The digest binds this project's parent text, declared environment
@@ -1140,9 +1158,22 @@ reads JSON files up to 1 MiB. For larger previews use Python.
   place. The new step tracks the new file, all original sources and
   the original entry, even if implicit. Write the file yourself. Review
   imports and check other steps for shared directories. No source files
-  are copied or edited. Use a new trial for modules or a different
-  dependency list. Discover support with
+  are copied or edited. Use a new trial for a different dependency
+  list. Discover support with
   `v1.capabilities()["local_trial"].get("variant_script", False)`.
+* `--module experiment.model` (Python `module="experiment.model"`)
+  switches a local script or module to a separate local module using
+  `python -m`. Write the code first. Use dotted Python identifiers and
+  omit the .py suffix. Keep the new entry outside the original sources.
+  Choose one of script and module. Preview resolves both entries using
+  the saved interpreter flags and declared search path. It includes
+  package initializers and the original sources. It never imports the
+  module. Check additional imports yourself with `tu sources`. Use a
+  new trial for archives, installed entries or extra dependencies.
+  Reopening a preview resolves the entries again. Changed paths require
+  a fresh review. The preview covers the selected paths, and execution
+  checks file contents. Discover support with
+  `v1.capabilities()["local_trial"].get("variant_module", False)`.
 * Replace maps exact arguments to replacements. Drop and append take
   lists. Use `--drop=--flag` and `--append=--new` for flags. The CLI
   splits replacements at the first equals sign. Match once after
@@ -1274,6 +1305,19 @@ When the database setting is absent, ordinary text previews also show
 the unchecked record on stderr if readable. Exit 2 still means no plan.
 JSON, builds, history and table operations never fall back to this read.
 Explicit summary takes only the optional JSON flag alongside the paths.
+Text summaries print read-only preview commands for validation and,
+when declared, the full frozen comparison. A checked validation match
+with final omitted also prints the full preview for an ordinary current
+receipt. Read the plan before any separately authorized build.
+
+The selected fingerprint covers the target lists, reviewed definitions,
+captured code dependencies and code layout. A stale fingerprint refuses
+the comparison. This evidence alone cannot establish private producer
+history, the contents of the local dataset, independence or a scientific
+claim. Check `receipt_check.all_files_matched` before reporting a match
+for the entire receipt, and inspect `coverage` for a specific panel.
+A receipt with no final panel can be fully matched on validation alone.
+An authorized final replication requires `coverage.final` of `matched`.
 
 ## Trial citations
 

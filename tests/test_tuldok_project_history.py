@@ -124,4 +124,6 @@ class History(BuildCase):
         self.assertEqual(validation.returncode, 0, validation.stderr)
         self.assertIn('Historical comparison', validation.stdout)
         self.assertIn('Final omitted', validation.stdout)
+        self.assertIn('Partial replay', validation.stdout)
+        self.assertNotIn('--include-final', validation.stdout)
         self.assertEqual(len(self.runs()), 2)
