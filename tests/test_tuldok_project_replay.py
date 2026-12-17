@@ -180,6 +180,16 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
             self.assertEqual(checked['plan']['targets'], [CONTROL])
             self.assertEqual(checked['plan']['counts']['build'], 0)
             self.assertEqual(Path(checked['files'][0]['path']).read_text(), 'case 1095')
+            item, = checked['files']
+            selected = receipt['runs'][CONTROL]
+            self.assertEqual(item['original'], dict(source='receipt', path=None, run=selected['run'],
+                                                    commit=selected['commit']))
+            self.assertEqual(item['commit'], selected['commit'])
+            shown = run('resume', self.folder, self.receipt).stdout
+            self.assertIn('Receipt run ' + selected['run'], shown)
+            self.assertIn('Same SHA-256 ' + item['expected'], shown)
+            self.assertNotIn(receipt['runs'][FINAL]['run'], shown)
+            self.assertIn('Check the scientific claim separately', shown)
             self.assertEqual(len(session.resume(receipt, include_final=True)['files']), 2)
         self.assertEqual(len(self.runs()), 2)
 
@@ -190,6 +200,7 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         args = ('resume', self.folder, self.receipt)
         peek = run(*args, '--json')
         self.assertEqual(json.loads(peek.stdout)['state'], 'needs-build')
+        self.assertIn('No files compared', run(*args).stdout)
         declined = run(*args, '--build', stdin='n\n')
         self.assertEqual(declined.returncode, 1, declined.stderr)
         self.assertEqual(len(self.runs()), 2)
@@ -199,6 +210,8 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         for _ in range(2):
             repeat = run(*args, '--include-final', '--build', '--yes')
             self.assertEqual(repeat.returncode, 0, repeat.stderr)
+        self.assertIn('No build needed for these 2 targets.', ' '.join(repeat.stdout.split()))
+        self.assertIn('File comparison matched', repeat.stdout)
         self.assertEqual(len(self.runs()), 4)
 
     def test_changed_source_refused_before_build(self):
@@ -252,6 +265,11 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
             self.assertEqual({row['subject'] for row in result['files']}, {'fit-a', 'zero'})
             row = result['files'][0]
             self.assertEqual(row['comparison'], 'observations')
+            self.receipt.write_text(json.dumps(receipt))
+            shown = run('resume', self.folder, self.receipt).stdout
+            self.assertIn('Observations', shown)
+            self.assertIn('excluding commit and produced', shown)
+            self.assertNotIn('File bytes', shown)
             values = json.loads(Path(row['path']).read_bytes())
             values.update(commit='a' * 40, produced='2020-01-01')
             revised = self.temporary / 'revised.json'
@@ -320,6 +338,88 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         self.assertEqual(run('resume', self.folder, path, '--build', '--yes').returncode, 0)
         self.assertEqual(len(self.runs()), 2)
 
+    def test_validation_study_uses_one_receipt_for_discovery_and_replay(self):
+        from tuldok_project import desktop_git, workspace
+        study = dict(question='Did it improve?', outcome='One miss.', evidence='See prior.md',
+                     limitation='One split.', next_experiment='Check other inputs.')
+        args = ['handoff', self.folder, '--validation', CONTROL, '--variable', 'DATA']
+        for name, value in study.items():
+            args.extend(['--' + name.replace('_', '-'), value])
+        result = run(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        note = result.stdout
+        self.assertEqual(note.count(replay.FENCE), 1)
+        self.assertIn('tu resume project project/notes/validation-case.md', note)
+        self.assertNotIn('HANDOFF.md', note)
+        self.assertNotIn(str(self.root), note)
+        path = self.folder / 'notes/validation-case.md'
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(note)
+        self.commit('Save a decision for ordinary JSON outputs.')
+        with v1.Project(self.folder) as client:
+            self.assertEqual(client.handoff([CONTROL], variables=['DATA'], study=study), note)
+            with patch.object(workspace, 'read_note', wraps=workspace.read_note) as reads, \
+                    patch.object(builds, 'Inspection', side_effect=AssertionError):
+                record = client.saved_case()
+                reads.assert_called_once()
+            self.assertIsNone(record['decision'])
+            found = record['study']
+            self.assertEqual(found['state'], 'unchecked')
+            self.assertEqual(found['validation'], [CONTROL])
+            self.assertNotIn('comparison', found)
+            self.assertEqual({k: found[k] for k in study}, study)
+            summary = run('saved-case', self.folder, '--summary', database=False).stdout
+            self.assertEqual(record, v1.read_decision(self.folder))
+            self.assertTrue(all(x in summary for x in study.values()))
+            self.assertNotIn('--build', summary)
+            preview = shlex.split(summary.splitlines()[-1])
+            self.assertEqual(preview, ['tu', 'resume', str(self.folder), str(path)])
+            self.assertIn('File comparison matched', run(*preview[1:]).stdout)
+            with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
+                checked = client.saved_case(check=found['checksum'])['study']
+                self.assertEqual(reads.call_count, 1)
+            self.assertEqual(checked['state'], 'unchecked')
+            self.assertEqual(checked['comparison']['state'], 'matched')
+            self.assertEqual(checked['comparison']['files'], client.resume(note)['files'])
+            self.assertTrue(any('omits cited revisions' in w for w in
+                                desktop_git.sharing_review(self.folder, current_only=True)[1]))
+            with self.assertRaises(v1.Error):
+                client.saved_case(check=found['checksum'], followup=1)
+            changed = client.handoff([CONTROL], study=dict(study, outcome='Updated.'))
+            path.write_text(changed)
+            with patch.object(builds, 'Inspection', side_effect=AssertionError), self.assertRaises(v1.Error) as stale:
+                client.saved_case(check=found['checksum'])
+            self.assertEqual(stale.exception.code, 'stale')
+            path.write_text(note)
+            Path(self.products(CONTROL)[0]['directory'], 'times.json').write_text('damaged')
+            self.assertEqual(client.saved_case(check=found['checksum'])['study']['comparison']['state'], 'needs-build')
+        self.assertEqual(len(self.runs()), 2)
+
+    def test_study_refuses_final_work_mixed_notes_and_substituted_text(self):
+        study = dict(question='Test?', outcome='One observation', evidence='See prior.md',
+                     limitation='Small', next_experiment='Repeat')
+        with v1.Project(self.folder) as client:
+            with self.assertRaises(v1.Error):
+                client.handoff([CONTROL], final=[FINAL], study=study)
+            with self.assertRaises(v1.Error):
+                client.handoff([CONTROL], study=dict(study, outcome='  '))
+            note = client.handoff([CONTROL], study=study)
+            path = self.folder / 'notes/validation-case.md'
+            path.parent.mkdir(exist_ok=True)
+            for wrong in [note.replace('One observation', 'Rewritten'), note + note,
+                          note + replay.block('```tuldok-case-v1', {}), note + replay.block('```tuldok-followup-v1', {})]:
+                path.write_text(wrong)
+                with self.assertRaises(v1.Error):
+                    client.saved_case()
+                with self.assertRaises(v1.Error):
+                    client.resume(wrong)
+            with self.assertRaises(v1.Error):
+                client.open_case_note(note)
+            path.write_text('Mention ```tuldok-study-v1 in prose without a valid decision.')
+            with self.assertRaises(v1.Error):
+                client.saved_case()
+        self.assertEqual(len(self.runs()), 2)
+
     def test_handoff_paths_stay_relative_to_the_git_root(self):
         with self.opened() as project:
             capture = replay.capture_evidence(project, [CONTROL], [])
@@ -332,6 +432,11 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
                     self.assertIn(f'`{path}gpu-one.json`', note)
                     self.assertNotIn('$(exit)', note)
                     self.assertNotIn('--include-final', note)
+                    study = dict(question='What?', outcome='Same.', evidence='See table.',
+                                 limitation='One run.', next_experiment='Repeat.')
+                    handoff = replay.handoff(project, [CONTROL], [], study=study)['markdown']
+                    self.assertIn(f'tu resume {argument} {argument}/notes/validation-case.md', handoff)
+                    self.assertNotIn('$(exit)', handoff)
 
     def test_staged_handoff_requires_commit_and_keeps_the_old_receipt_valid(self):
         with v1.Project(self.folder) as session:

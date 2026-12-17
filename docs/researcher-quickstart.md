@@ -116,6 +116,25 @@ and Git history unchanged. Keep the [digit walkthrough](plans/finding/reports/wa
 handy for a worked example. Use a declared evaluator for numerical
 tolerances, objectives, uncertainty and publication.
 
+## Check a validation study
+
+On Overview, read the question, reported outcome, earlier work,
+limitation and proposed experiment. Open **Check validation study**
+to compare local evidence in Train. This never approves a job.
+If work is missing, use **Review validation rebuild** and check
+the targets and required local inputs before deciding. Use the
+saved note's local commands for a private data path.
+
+**Sources and runs** identifies the earlier work and the checked
+producers. A file match covers only the named outputs. Read the
+earlier study separately before relying on its interpretation.
+When a view is saved, **Check validation study and show rows**
+shows the author’s selection on a match. Check which errors are
+filtered out. Percentages can be rounded. Expand **Raw CSV values**
+for the unrounded measurements on the same page. For a separate
+Markdown study with a saved view, use **Train → Open study view**.
+For a matching table use **Inspect CSV**, then **Back to study**.
+
 ## Check a trial against Git
 
 For working-file predictions, **Check comparison against Git**
@@ -126,8 +145,9 @@ before requesting a rebuild. If the worker lacks a local input, use
 the [owner command](agent-quickstart.md#get-a-validation-result)
 and choose **Check trials again**.
 
-Review each file, including scores. A match means the files agree
-byte for byte. Check the split and metrics yourself. Use **Inspect
+Open **File evidence** to compare each working run with its Git
+run, including scores. **Same SHA-256** here means identical bytes.
+A difference shows both hashes. Check the split and metrics yourself. Use **Inspect
 committed predictions** to see the same example on the Git runs,
 or **Back to trial predictions** to return to the originals. Only
 a current committed comparison can support a validation note.
@@ -167,7 +187,10 @@ Open **Evidence and run references** and check that study before acting
 on **Next question**. Checking the original case only verifies the
 paired predictions. Earlier reports remain available in the same card.
 
-A single follow-up can cover multiple studies. Compare the measured
+A single follow-up can cover multiple studies. Open **Sources and
+runs** to see the receipt and local producers for each output.
+Normalized observations omit the producing commit and time from
+the benchmark JSON comparison. Compare the measured
 values with each objective even if the files match. When a matched
 report includes a step CSV, choose **Inspect CSV** to read the rows
 from that exact run. **Back to follow-up** returns to the report.

@@ -1,5 +1,6 @@
 """Public local Python interface for trusted research scripts. See docs/agent-quickstart.md."""
 import json
+import os
 from pathlib import Path
 from typing import Callable, TypedDict
 
@@ -15,6 +16,19 @@ def initialize(directory, name, *, code_root='..'):
         return folder.create(directory, name, code_root)
     except (ValueError, OSError) as exc:
         raise Error(str(exc), 'invalid') from exc
+
+
+def read_decision(directory):
+    """Read the saved case or study directly from a checkout. Use Project.saved_case(check=...) to verify."""
+    from . import case_notes
+    root = os.path.realpath(directory)
+    try:
+        manifest = store._read_project_file(root)
+    except (RecursionError, ValueError):
+        manifest = None
+    if manifest is None:
+        raise Error('Choose a project with a valid tuldok.json manifest.', 'invalid')
+    return case_notes.discover(root, manifest['id'])
 
 
 class SourceReview(TypedDict):
@@ -212,9 +226,10 @@ class Project:
     def evidence(self, validation, *, final=()):
         return self.call('evidence', validation=list(validation), final=list(final))
 
-    def handoff(self, validation, *, final=(), variables=()):
+    def handoff(self, validation, *, final=(), variables=(), study=None):
+        options = {} if study is None else {'study': study}
         return self.call('handoff', validation=list(validation), final=list(final),
-                         variables=list(variables))['markdown']
+                         variables=list(variables), **options)['markdown']
 
     def check_trials(self, run=None, *, control=None, review=None):
         """Use original IDs or unique steps/NAME references, or reconnect with a previous local review."""
@@ -222,7 +237,7 @@ class Project:
         return self.call('check_trials', **{key: value for key, value in choices.items() if value is not None})
 
     def resume(self, receipt, *, include_final=False, followup=None, table=None):
-        """Inspect a receipt or linked followup. Use table with a target, output and optional compare by target."""
+        """Inspect a receipt or followup. Use table={'saved': True} for the author's validation view."""
         text = receipt if isinstance(receipt, str) else json.dumps(receipt)
         options = {key: value for key, value in (('followup', followup), ('table', table)) if value is not None}
         return self.call('resume', receipt=text, include_final=include_final, **options)
@@ -265,9 +280,10 @@ class Project:
         """Draft a link from a numbered report to a committed validation receipt under the code root."""
         return self.call('case_link', receipt=markdown, followup=followup, path=path)
 
-    def saved_case(self, *, check=None, followup=None):
-        """Discover a case, or pass its checksum to check the original pair or one numbered follow-up."""
-        return self.call('saved_case', **{k: v for k, v in (('check', check), ('followup', followup)) if v is not None})
+    def saved_case(self, *, check=None, followup=None, view=None):
+        """Discover a study or case. Pass its checksum to check validation or one linked case follow-up."""
+        options = dict(check=check, followup=followup, view=view)
+        return self.call('saved_case', **{k: v for k, v in options.items() if v is not None})
 
     def open_case_note(self, markdown):
         """Return the saved decision and, only on a matching replay, the local case table."""

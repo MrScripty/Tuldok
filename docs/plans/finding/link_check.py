@@ -181,7 +181,14 @@ def check(page, folder, shots, cpu, *, phase='matched'):
             print(number, linked['files'][0]['run'], status)
             screenshot('linked-' + str(number))
             panel.get_by_text('Sources and runs', exact=True).press('Enter')
-            assert linked['files'][0]['run'] in panel.inner_text()
+            for file in linked['files']:
+                assert file['run'] in panel.inner_text() and file['original']['run'] in panel.inner_text()
+                assert file['commit'] in panel.inner_text() and file['sha256'] in panel.inner_text()
+                assert file['path'] not in panel.inner_text()
+            assert 'Normalized observations' in panel.inner_text()
+            page.set_viewport_size({'width': 480, 'height': 780})
+            assert panel.evaluate('e=>e.scrollWidth <= e.clientWidth')
+            page.set_viewport_size({'width': 1366, 'height': 768})
             assert panel.evaluate('e=>e.scrollWidth <= e.clientWidth')
             press('Back to case history', panel)
 

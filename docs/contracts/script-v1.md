@@ -19,9 +19,9 @@ identities. Inspect the grants before using them.
 | request.problem, result | Failure or decline message and execution report, nullable |
 | status.recovery | For failed, expired or cancelled requests, an object with message (string) and run (local run ID or null). Otherwise null. Absent on older servers. Also returned by wait. |
 | status.runs[] | Ordered local run records with id, reference, state, seconds, bytes and problem. Use run for details and progress for each log's next offset |
-| Project.handoff(validation, final=(), variables=()) | Markdown string with one [portable comparison](project-folder.md#portable-comparison). Supply sequences of references and variable names. No file is written. |
+| Project.handoff(validation, final=(), variables=(), study=None) | Markdown string with one [portable comparison](project-folder.md#portable-comparison). Supply sequences of references and variable names. No file is written. |
 | Project.check_trials(run=None, control=None, review=None) | Inspect a working-file validation step and optional separate control. Returns the same comparison fields as resume plus trials, notes, private review and portable receipt. [Details](#check-a-local-trial). |
-| Project.resume(receipt, include_final=False, followup=None, table=None) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final, files and assessments. Each file has target, subject, name, run, comparison, path, sha256, expected, state (matched or different) and csv (named step CSV). Older versions omit state and csv. Keep local paths private. |
+| Project.resume(receipt, include_final=False, followup=None, table=None) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final, files and assessments. Each file has target, subject, name, run, commit, [original](project-folder.md#portable-comparison), comparison, path, sha256, expected, state (matched or different) and csv (named step CSV). Older versions may omit original, commit, state and csv. Keep local paths private. |
 | resume.table | Optional page in the [ordinary CSV shape](#ordinary-csv-outputs). Absent by default, null for a requested page on needs-build or different. |
 | resume.assessments[] | One assess report per selected benchmark with criteria. Validation only unless include_final is true. An empty list makes no scientific claim. Older versions omit this list. |
 | assess | benchmark, commit or null, reproduction (pending, unavailable, undeclared, different or matched), reason or null, statistics (names selected for comparison), metrics and objectives. Older versions omit statistics. |
@@ -241,6 +241,102 @@ For `invalid` check columns, duplicate keys and file format. For
 ineligible output gives `not-found`. Use the separate benchmark workflow
 for assessed values and domain-specific metrics.
 
+## Validation study handoff
+
+For a question about ordinary files or benchmark outputs, supply
+`study` to Python `Project.handoff` or the inspect operation
+`project.handoff`. It takes five nonblank strings of up to 2,000
+characters each. The CLI uses --question, --outcome, --evidence,
+--limitation and --next-experiment. Omit final work. Existing plain
+handoffs and paired CSV decisions retain their original behavior.
+
+```python
+study = dict(question=question, outcome=observed_result, evidence=controls_and_prior_work,
+             limitation=limits, next_experiment=proposal)
+markdown = project.handoff(["steps/baseline", "steps/variant"], study=study)
+```
+
+Review and save this Markdown as `notes/validation-case.md` inside
+the project. Use one study or one paired case there. Preserve earlier
+decisions in Git. The study block (`tuldok-study-v1`) binds those
+fields to a single validation receipt by checksum. It cannot be
+combined with case or follow-up blocks. Regenerate after edits.
+A checksum detects accidental mixing. Establish authorship in Git.
+External documents named in evidence remain author references.
+
+```python
+found = project.saved_case()
+if study := found.get("study"):
+    print(study["outcome"], study["limitation"], study["evidence"])
+    checked = project.saved_case(check=study["checksum"])["study"]
+    print(checked["comparison"]["state"])
+```
+
+Discovery returns path, a null decision and the optional study
+object with the five strings, validation targets, checksum and
+unchecked state. No products or external inputs are opened.
+A check returns that study with a comparison containing the resume
+result, original runs and benchmark display information under
+studies. Inspect comparison.plan before requesting work. The study
+interpretation remains unchecked even on a match. No numbered
+follow-ups apply. A stale checksum requires reading the new decision.
+Use the generated resume command for an authorized local rebuild.
+Earlier readers can replay the ordinary receipt using resume.
+
+## Saved CSV views
+
+For validation only, pass an optional `view` in the study object to
+`project.handoff` or `tu handoff ... --view FILE` with all five study
+fields. FILE holds the view alone as JSON. Use `-` for standard input.
+The output names and columns are public to readers of the note.
+Review them and the author text before sharing. No prediction rows
+are copied. Use one of these shapes.
+
+```python
+study["view"] = dict(target="variant", output="cases", outcome="regressed",
+                     compare=dict(target="baseline", output="cases", key="id",
+                                  truth="label", prediction="new", baseline="old"))
+text = project.handoff(["steps/variant", "steps/baseline"], study=study)
+check = project.resume(text, table={"saved": True})
+if check["state"] == "matched":
+    print(check["table"]["counts"], check["table"]["rows"])
+```
+
+The optional outcome uses the ordinary classification filters.
+Alternatively, choose up to 64 unique CSV columns in display order.
+An optional percent list selects fractions among those columns.
+Every selected fraction must be finite and convertible. For example
+`{"target":"validation","output":"cases","columns":["id","error"],"percent":["error"]}`
+displays 0.012 as 1.2000%. Percentages use four decimal places and
+scientific notation for tiny nonzero values. The conversion affects
+only presentation. Inspect raw values for decisions near a threshold.
+
+Use `tu resume PROJECT NOTE --view` to preview, and keep `--view`
+when building. To page, add `--offset 20` or set offset beside saved
+in the table request. Omit the view to check just the files. Manual
+`--table` exploration remains separate. A saved view cannot select
+other targets, final work or a numbered follow-up. If the view is
+missing, inspect the original receipt without the flag. If a column,
+filter or checksum is invalid, review the note and original files and
+regenerate the handoff. A page requires a match across the comparison.
+
+`project.resume` with a saved table adds study, studies and runs to
+the usual result. The unchecked study contains the author’s fields,
+view and checksum. The table is null until a complete match. Paired
+tables retain full counts before filtering. For ordered columns the
+table keeps the complete raw page under columns and rows. The display
+object carries the selected columns and formatted rows. Treat the
+entire JSON response as local data, including undisplayed fields.
+
+For the project’s saved study, use `project.saved_case(check=checksum,
+view=True)` or `tu saved-case PROJECT --check CHECKSUM --view`.
+Look under study.comparison.table. Without a check, discovery reads
+only the author’s selection. HTTP inspectors use the same arguments.
+A changed selection requires a fresh checksum. Preserve the original
+study and replay blocks. The separate `tuldok-view-v1` block binds
+the view to the study checksum. Older clients can omit `--view` to
+replay the same outputs.
+
 ## Validation case notes
 
 For an ordinary deterministic classification comparison, keep a decision
@@ -320,8 +416,13 @@ reproduction only. Apply scientific criteria separately.
 One optional file, `notes/validation-case.md` relative to the project
 folder, supplies the decision shown on Overview. The inspect operation
 `project.saved_case` takes no arguments for discovery. The CLI equivalent
-is `tu saved-case project`. It returns `path` relative to notes/ and
-`decision`. An absent note gives a null decision. Otherwise the decision
+is `tu saved-case project`. Outside a session use `v1.read_decision("project")`.
+Both local forms read the manifest and optional note from the chosen
+checkout, even with a database configured for another copy. They never
+attach the checkout. An open service uses its existing project identity.
+Discovery returns `path` relative to notes/ and
+`decision`. An absent note gives a null decision. A [study](#validation-study-handoff)
+also gives a null decision with a separate study field. For a paired case the decision
 contains `validation`, `selection`, `observation`, `followups`, `checksum`
 and state `unchecked`. These are the author's recorded values.
 No local table, command or build is implied.
@@ -344,7 +445,8 @@ if note:
 ```
 
 Use `tu saved-case project --check CHECKSUM` or pass `check` as 64
-lowercase hexadecimal characters to the same operation. This reads
+lowercase hexadecimal characters to the same operation. Verification
+requires the project database and the correct attachment. This reads
 the file again and checks the local comparison. The decision now has
 the same fields and states as `open_case_note` plus `receipt`, the
 Markdown read during the check. Use that text for variant review.

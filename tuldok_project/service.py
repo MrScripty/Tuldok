@@ -640,7 +640,7 @@ class Service:
         from . import replay
         with self._open() as project:
             return replay.handoff(project, arguments['validation'], arguments.get('final', []),
-                                  arguments.get('variables', []))
+                                  arguments.get('variables', []), study=arguments.get('study'))
 
     def _case_note(self, arguments, actor):
         from . import case_notes
@@ -661,20 +661,14 @@ class Service:
 
     def _saved_case(self, arguments, actor):
         from . import case_notes
-        path = case_notes.SAVED_PATH
         expected = arguments.get('check')
-        # Discovery is a single file read. Only verification needs the project lock.
         if expected is None:
-            found = workspace.read_note(self.folder, path, optional=True)
-            if found is None:
-                return dict(path=path, decision=None)
-            note, _ = case_notes.recorded(self.project_id, found['text'])
-            return dict(path=path, decision=dict(**note, state='unchecked'))
+            return case_notes.discover(self.folder, self.project_id)
         with self._lock:
-            text = workspace.read_note(self.folder, path)['text']
+            text = workspace.read_note(self.folder, case_notes.SAVED_PATH)['text']
             with self._open() as project:
-                note, _ = case_notes.inspect_note(project, text, expected=expected, followup=arguments.get('followup'))
-        return dict(path=path, decision=dict(**note, receipt=text))
+                return case_notes.saved_record(self.project_id, text, project=project, expected=expected,
+                                               followup=arguments.get('followup'), view=arguments.get('view', False))
 
     def _open_case_note(self, arguments, actor):
         from . import case_notes

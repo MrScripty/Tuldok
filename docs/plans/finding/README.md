@@ -6,6 +6,10 @@
 · [Review sources and replay from Git](reports/sources.md)
 · [Keep a comparison through review and handoff](reports/pairs.md)
 · [Change a trial and inspect a revision](reports/variants.md)
+· [Inspect the evidence for a comparison](reports/evidence.md)
+· [Read the validation decision before setup](reports/study-handoff.md)
+· [Challenge the interpretation](reports/counterexamples.md)
+· [Carry the author’s comparison](reports/evidence-view.md)
 
 For new agents using Tuldok as authors, recipients or readers,
 use GPT-6.2 Sol with low reasoning effort and a fresh conversation.

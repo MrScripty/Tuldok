@@ -1,4 +1,4 @@
-"""Carry one exploratory classification decision alongside an ordinary validation receipt."""
+"""Carry a study decision or an exploratory classification case alongside one validation receipt."""
 import hashlib
 import os
 import re
@@ -12,6 +12,9 @@ SAVED_PATH = 'validation-case.md'
 _FENCE = '```tuldok-case-v1'
 _FOLLOWUP = '```tuldok-followup-v1'
 _LINK = '```tuldok-case-link-v1'
+STUDY_FENCE = '```tuldok-study-v1'
+VIEW_FENCE = '```tuldok-view-v1'
+DECISION_FENCES = (STUDY_FENCE, VIEW_FENCE, _FENCE, _FOLLOWUP, _LINK)
 _DESCRIPTION = """## Validation decision
 
 Exploratory classification by exact text. Review the reasoning, limitation
@@ -52,6 +55,85 @@ def _verify(parent, block):
     return checksum
 
 
+def validate_study(study, final):
+    if final or not jsonschema.Draft202012Validator(operations.STUDY_NOTE).is_valid(study):
+        raise ProjectError('For a validation study omit final work and supply the question, outcome, evidence, '
+                           'limitation and next experiment. Check any optional view.', 'invalid')
+    if view := study.get('view'):
+        if not set(view.get('percent', [])).issubset(view.get('columns', [])):
+            raise ProjectError('Percentage columns must be selected in the study view.', 'invalid')
+
+
+def study_intro(saved, study, path):
+    content = dict(study)
+    view = content.pop('view', None)
+    entry = _entry(saved, content)
+    lines = ['# Validation study', '', 'Author interpretation · unchecked. Review the cited work separately.',
+             f'Read the summary with `tu saved-case {path} --summary`.', '',
+             replay.block(STUDY_FENCE, entry)]
+    if view:
+        lines.extend(['### Exploratory CSV view', '',
+                      'Use `--view` to see local rows on a match. Omit it to check just the files.', '',
+                      replay.block(VIEW_FENCE, _entry(entry['checksum'], view))])
+    return lines
+
+
+def study_blocks(saved, blocks):
+    try:
+        entry, = blocks.pop(STUDY_FENCE)
+        views = blocks.pop(VIEW_FENCE)
+        if not isinstance(entry, dict) or 'view' in entry or any(blocks.values()):
+            raise ValueError
+        checksum = _verify(saved, entry)
+        if views:
+            view, = views
+            checksum = _verify(checksum, view)
+            entry['view'] = view
+        validate_study(entry, saved['final'])
+        if views:
+            replay.table_selection(saved['validation'], view)
+    except (ValueError, TypeError, KeyError, RecursionError):
+        raise ProjectError('Use one intact study decision and its original validation receipt.', 'invalid') from None
+    return {STUDY_FENCE: dict(**entry, checksum=checksum, validation=saved['validation'], state='unchecked')}
+
+
+def inspect_study(project, saved, study, *, view, offset=0, connect=None):
+    if view and not study.get('view'):
+        raise ProjectError('Choose a study with a saved CSV view or omit --view.', 'invalid')
+    table = dict(study['view'], offset=offset) if view else None
+    result, inspection = replay.inspect_comparison(project, saved, False, table=table,
+                                                   runtime=connect() if connect else None)
+    return dict(**result, studies=_study_views(result, inspection), runs=saved['runs'])
+
+
+def discover(directory, project_id):
+    """Read the optional decision without opening the workspace or its products."""
+    from . import workspace
+    found = workspace.read_note(directory, SAVED_PATH, optional=True)
+    if found is None:
+        return dict(path=SAVED_PATH, decision=None)
+    return saved_record(project_id, found['text'])
+
+
+def saved_record(project_id, text, *, project=None, expected=None, followup=None, view=False):
+    saved, blocks = replay.read_handoff(project_id, text, _FENCE, _FOLLOWUP, _LINK)
+    if study := blocks.get(STUDY_FENCE):
+        if followup is not None:
+            raise ProjectError('Check the study without a numbered case follow-up.', 'invalid')
+        if project is not None:
+            _require_decision(study, expected)
+            study['comparison'] = inspect_study(project, saved, study, view=view)
+        return dict(path=SAVED_PATH, decision=None, study=study)
+    if view:
+        raise ProjectError('Choose a study with a saved CSV view.', 'invalid')
+    note, _, _ = _read_case(saved, blocks)
+    if project is None:
+        return dict(path=SAVED_PATH, decision=dict(**note, state='unchecked'))
+    _require_decision(note, expected)
+    note, _ = _inspect_case(project, note, saved, followup)
+    return dict(path=SAVED_PATH, decision=dict(**note, receipt=text))
+
+
 def draft(project, args):
     sources = output_tables.sources(project, args)
     if any(not run['current'] or not replay.committed_run(run) for run, _, _ in sources):
@@ -61,9 +143,9 @@ def draft(project, args):
     compare = args['compare']
     selection = {k: v for k, v in args.items() if k not in ('run', 'compare')}
     selection.update(control=compare['output'], **{k: v for k, v in compare.items() if k not in ('run', 'output')})
-    capture = replay.table_capture(refs, _table(refs, selection))
-    saved, _ = replay.capture_evidence(project, refs, [], capture=capture)
-    page = output_tables.inspect(sources, args, captured=capture)
+    saved, _, page = replay.capture_evidence(project, refs, [], table=_table(refs, selection))
+    if any(saved['runs'][run['reference']]['run'] != run['id'] for run, _, _ in sources):
+        raise ProjectError('The selected runs changed. Review the current products again.', 'stale')
     content = _entry(saved, dict(selection=selection, observation=_observation(page)))
     markdown = '\n'.join([_DESCRIPTION, replay.block(_FENCE, content), '### Original runs and file checks', '',
                           replay.block(replay.FENCE, saved)])
@@ -144,6 +226,12 @@ def _path(path):
 
 def _parse(project_id, text):
     saved, blocks = replay.read_handoff(project_id, text, _FENCE, _FOLLOWUP, _LINK)
+    return _read_case(saved, blocks)
+
+
+def _read_case(saved, blocks):
+    if blocks.get(STUDY_FENCE):
+        raise ProjectError('Use saved-case or resume for a study. This operation requires a paired CSV case.', 'invalid')
     note = _read(blocks[_FENCE], saved)
     parents = _followups(blocks[_FOLLOWUP], note)
     links = blocks[_LINK]
@@ -166,9 +254,13 @@ def _parse(project_id, text):
 def recorded(project_id, text, *, expected=None):
     # No project opening or product access is needed for an author's observation.
     note, saved, _ = _parse(project_id, text)
+    _require_decision(note, expected)
+    return note, saved
+
+
+def _require_decision(note, expected):
     if expected is not None and note['checksum'] != expected:
         raise ProjectError('The saved decision changed. Return to Overview and review it again.', 'stale')
-    return note, saved
 
 
 def _comparison(project, path, expected=None):
@@ -207,9 +299,12 @@ def review_links(project_id, directory, root, revision, warnings):
     commits = set()
     try:
         entry = snapshot.file_at(directory, revision, 'notes/' + SAVED_PATH, operations.RECEIPT_LIMIT, regular_only=True)
-        if not entry or _LINK.encode() not in entry[1]:
+        if not entry or not any(marker.encode() in entry[1] for marker in (STUDY_FENCE, _LINK)):
             return commits
-        note, _ = recorded(project_id, entry[1])
+        saved, blocks = replay.read_handoff(project_id, entry[1], _FENCE, _FOLLOWUP, _LINK)
+        if blocks.get(STUDY_FENCE):
+            return {row['commit'] for row in saved['runs'].values()}
+        note, _, _ = _read_case(saved, blocks)
         by_path = {}
         for n, report in enumerate(note['followups'], 1):
             if link := report.get('comparison'):
@@ -259,13 +354,18 @@ def check_link(project, note, number, *, connect=None, table=None):
                                                    runtime=connect() if connect else None)
     if result['plan'].review['commit'] != revision:
         raise ProjectError('The project changed while reading the citation. Review the comparison again.', 'stale')
+    result['citation'] = dict(**citation, followup=number, runs=saved['runs'], revision=revision,
+                              studies=_study_views(result, inspection))
+    return result
+
+
+def _study_views(result, inspection):
     studies = {}
     for report in result['assessments']:
         name = report['benchmark']
         doc = inspection.definitions['benchmarks/' + name]
         studies[name] = dict(name=name, title=doc['title'], metrics=doc['metrics'])
-    result['citation'] = dict(**citation, followup=number, runs=saved['runs'], revision=revision, studies=studies)
-    return result
+    return studies
 
 
 def open_note(project, text):
@@ -274,6 +374,10 @@ def open_note(project, text):
 
 def inspect_note(project, text, *, expected=None, followup=None):
     note, saved = recorded(project.project_id, text, expected=expected)
+    return _inspect_case(project, note, saved, followup)
+
+
+def _inspect_case(project, note, saved, followup):
     if followup is not None:
         return dict(**note, state='unchecked', comparison=check_link(project, note, followup)), None
     selection, refs = note['selection'], saved['validation']

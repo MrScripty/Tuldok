@@ -40,6 +40,14 @@ case note uses that same selection and table logic, then checks
 its recorded observation. The paired table remains exploratory
 even when every file reproduces.
 
+Both comparisons attach producer details to each checked file in
+the replay engine. Its existing inspection supplies the local paths,
+revisions and digests. The original run comes from the selected
+product or the unsigned receipt. A working copy has no asserted
+commit. A receipt can never supply a local path. The clients render
+the returned comparison method and decision. They need no separate
+lookup, hashing or addressable copy of the original on a new machine.
+
 There are no new database records, catalog responsibilities or
 receipt fields. Earlier clients can keep using IDs, a single CSV
 preview and the ordinary paired table. Rollback leaves existing

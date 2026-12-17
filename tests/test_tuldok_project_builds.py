@@ -740,6 +740,8 @@ class Commands(BuildCase):
         again = self.run_cli('build', self.folder, 'benchmarks/score')  # nothing to do: no question asked
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertIn('0 steps to build, 0 to set up, 0 blocked, 1 ready, 3 built', again.stdout)
+        self.assertIn('No build needed for benchmarks/score.', ' '.join(again.stdout.split()))
+        self.assertNotIn('can be built', again.stdout)
         self.assertEqual(again.stdout.splitlines()[-1], 'Nothing was run: everything asked for is built.')
 
         runs = self.run_cli('runs', self.folder)

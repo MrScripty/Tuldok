@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from test_tuldok_project_builds import BuildCase
 from test_tuldok_project_cli import run
-from tuldok_project import builds, case_notes, integrity, snapshot, store, v1
+from tuldok_project import builds, case_notes, integrity, snapshot, store, v1, workspace
 
 SELECTED, CONTROL = 'steps/gpu-two', 'steps/gpu-one'
 PROSE = dict(reasoning='Review this miss.\n```\n<script>no</script>', limitation='One split.',
@@ -31,6 +31,116 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
                             truth='label', prediction='new', baseline='old')
         self.args = dict(run=self.run_id, output='times', compare=self.compare, case='01', **PROSE)
 
+    study = dict(question='Better?', outcome='One loss.', evidence='Review the control.',
+                 limitation='Two cases.', next_experiment='Check a new sample.')
+    view = dict(target='gpu-two', output='times', outcome='regressed',
+                compare=dict(target='gpu-one', output='times', key='id', truth='label',
+                             prediction='new', baseline='old'))
+
+    def test_study_view_reuses_the_receipt_verification(self):
+        study = dict(self.study, view=self.view)
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
+            text = self.client.handoff([SELECTED, CONTROL], study=study)
+            self.assertEqual(reads.call_count, 2)
+        self.assertNotIn('hidden', text)
+        self.assertNotIn('"private"', text)
+        path = self.folder / 'notes/validation-case.md'
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text)
+        self.commit('Record the columns and filter without copying any examples.')
+        found = v1.read_decision(self.folder)['study']
+        self.assertEqual(found['view'], self.view)
+        self.assertNotIn('table', self.client.resume(text))
+        manual = self.client.resume(text, table=self.view)
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
+            replayed = self.client.resume(text, table={'saved': True})
+            self.assertEqual(reads.call_count, 2)
+        self.assertEqual(replayed['table'], manual['table'])
+        self.assertEqual(replayed['study'], found)
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
+            checked = self.client.saved_case(check=found['checksum'], view=True)['study']
+            self.assertEqual(reads.call_count, 2)
+        self.assertEqual(checked['comparison']['table'], manual['table'])
+        preview = run('saved-case', self.folder, '--summary', database=False)
+        self.assertIn('regressed', preview.stdout)
+        command = shlex.split(preview.stdout.splitlines()[-1])
+        self.assertEqual(command, ['tu', 'resume', str(self.folder), str(path), '--view'])
+        self.assertEqual(json.loads(run(*command[1:], '--json').stdout)['table'], manual['table'])
+        self.assertEqual(json.loads(run(*command[1:], '--offset', '1', '--json').stdout)['table']['rows'], [])
+        self.assertEqual(run(*command[1:], '--compare', *['x']*6).returncode, 2)
+        self.assertEqual(run(*command[1:], '--table', 'gpu-one', 'times').returncode, 2)
+        self.assertIn('Showing regressed', run(*command[1:]).stdout)
+        args = ['saved-case', self.folder, '--view']
+        self.assertEqual(run(*args, database=False).returncode, 2)
+        checked_cli = run(*args, '--check', found['checksum'])
+        self.assertEqual(json.loads(checked_cli.stdout)['study']['comparison']['table'], manual['table'])
+        with self.assertRaises(v1.Error):
+            self.client.resume(text, include_final=True, table={'saved': True})
+        Path(self.products(CONTROL)[0]['directory'], 'cases.csv').unlink()
+        pending = self.client.resume(text, table={'saved': True})
+        self.assertEqual(pending['state'], 'needs-build')
+        self.assertIsNone(pending['table'])
+
+    def test_numeric_view_keeps_raw_rows_and_displays_percentages(self):
+        self.write_code('hold.py', """import pathlib, sys
+pathlib.Path(sys.argv[2], 'cases.csv').write_text(
+    'id,raw,fraction\\n01,secret,.000260469\\n02,hidden,.002624875\\n')
+""")
+        self.commit('Measure two relative errors.')
+        self.assertTrue(self.build(SELECTED)['ok'])
+        view = dict(target=SELECTED, output='times', columns=['id', 'fraction'], percent=['fraction'])
+        cmd = ['handoff', self.folder, '--validation', SELECTED, '--view', '-']
+        for name, value in self.study.items():
+            cmd.extend(['--' + name.replace('_', '-'), value])
+        draft = run(*cmd, stdin=json.dumps(view))
+        self.assertEqual(draft.returncode, 0, draft.stderr)
+        self.assertEqual(draft.stdout, self.client.handoff([SELECTED], study=dict(self.study, view=view)))
+        path = self.temporary / 'study.md'
+        path.write_text(draft.stdout)
+        table = self.client.resume(draft.stdout, table={'saved': True})['table']
+        self.assertEqual(table['rows'][0], ['01', 'secret', '.000260469'])
+        self.assertEqual(table['display'], dict(columns=['id', 'fraction'], rows=[['01', '0.0260%'], ['02', '0.2625%']]))
+        shown = run('resume', self.folder, path, '--view')
+        self.assertIn('0.2625%', shown.stdout)
+        self.assertNotIn('hidden', shown.stdout)
+        self.assertNotIn('secret', shown.stdout)
+        for bad in [dict(percent=['raw']), dict(columns=['id', 'id']), dict(columns=['missing'], percent=[]),
+                    dict(columns=['raw'], percent=['raw']), dict(columns=['id'], percent=['id'], offset=1)]:
+            with self.assertRaises(v1.Error):
+                self.client.handoff([SELECTED], study=dict(self.study, view={**view, **bad}))
+
+    def test_view_checks_fraction_cells_beyond_the_preview(self):
+        self.write_code('hold.py', """import pathlib, sys
+pathlib.Path(sys.argv[2], 'cases.csv').write_text('value\\n' + '.5\\n' * 20 + 'NaN\\n')
+""")
+        self.commit('Include a nonfinite value on the next page.')
+        self.assertTrue(self.build(SELECTED)['ok'])
+        view = dict(target=SELECTED, output='times', columns=['value'], percent=['value'])
+        with self.assertRaisesRegex(v1.Error, 'finite fraction'):
+            self.client.handoff([SELECTED], study=dict(self.study, view=view))
+
+    def test_view_refusals_preserve_the_original_receipt(self):
+        args = [SELECTED, CONTROL]
+        original = self.client.handoff(args, study=self.study)
+        text = self.client.handoff(args, study=dict(self.study, view=self.view))
+        self.assertEqual(text.split('```tuldok-replay-v1')[1], original.split('```tuldok-replay-v1')[1])
+        for bad in [text.replace('regressed', 'improved'), text + '\n```tuldok-view-v1\n{}\n```\n',
+                    text.replace('```tuldok-study-v1', '```wrong'), original]:
+            with self.assertRaises(v1.Error):
+                self.client.resume(bad, table={'saved': True})
+        for bad in [dict(target='other'), dict(output='missing'), dict(columns=['id']),
+                    dict(compare=dict(self.view['compare'], truth='missing'))]:
+            with self.assertRaises(v1.Error):
+                self.client.handoff(args, study=dict(self.study, view={**self.view, **bad}))
+        path = self.folder / 'notes/validation-case.md'
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text)
+        checksum = self.client.saved_case()['study']['checksum']
+        path.write_text(original)
+        with self.assertRaisesRegex(v1.Error, 'changed'):
+            self.client.saved_case(check=checksum, view=True)
+        self.assertEqual(len(self.runs()), 2)
+
     def test_resume_pairs_the_named_outputs_in_the_same_verification(self):
         receipt = self.client.evidence([SELECTED, CONTROL])
         pair = dict(target='gpu-one', output='times', key='id', truth='label', prediction='new', baseline='old')
@@ -48,7 +158,14 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
         cli = run(*args, '--json')
         self.assertEqual(cli.returncode, 0, cli.stderr)
         self.assertEqual(json.loads(cli.stdout)['table'], direct)
-        self.assertIn('both_correct', run(*args).stdout)
+        shown = run(*args).stdout
+        self.assertIn('both_correct', shown)
+        self.assertIn('Matched CSV', shown)
+        self.assertIn('exploratory', shown)
+        self.assertIn('All paired rows 2', shown)
+        self.assertIn('Control errors 1', shown)
+        self.assertIn('Selected errors 1', shown)
+        self.assertIn(json.dumps(direct['summary']['columns']), shown)
         path.write_text(json.dumps(self.client.evidence([SELECTED], final=[CONTROL])))
         refused = run(*args, '--build', '--yes')
         self.assertEqual(refused.returncode, 1)
@@ -140,7 +257,12 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
         args = ['saved-case', folder, '--summary']
         for help_args in (['--help'], ['resume', '--help']):
             self.assertIn('saved-case PROJECT --summary', ' '.join(run(*help_args).stdout.split()))
-        self.assertIn('No saved validation decision', run(*args).stdout)
+        empty = run(*args).stdout
+        self.assertIn('No saved validation decision', empty)
+        self.assertIn('delivery commit', empty)
+        self.assertIn('REPLAY.md', empty)
+        self.assertEqual(shlex.split(empty.splitlines()[-1]), ['tu', 'resume', str(folder), 'RECEIPT'])
+        self.assertNotIn('--build', empty)
         base = self.client.case_note(**self.args)
         path = self.folder / 'notes/validation-case.md'
         path.parent.mkdir(exist_ok=True)
@@ -177,6 +299,41 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
         self.assertEqual(run(*args, '--check', '0' * 64).returncode, 2)
         self.assertEqual(run(*args, '--followup', '2').returncode, 2)
         self.assertEqual(len(self.runs()), 2)
+
+    def test_local_decision_reads_only_manifest_and_note(self):
+        args = ['saved-case', self.folder]
+        absent = run(*args, database=False)
+        self.assertEqual(absent.returncode, 0, absent.stderr)
+        self.assertEqual(json.loads(absent.stdout), self.client.saved_case())
+        path = self.folder / 'notes/validation-case.md'
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(self.client.case_note(**self.args))
+        with patch.object(store, 'open_project', side_effect=AssertionError), \
+                patch.object(store.psycopg, 'connect', side_effect=AssertionError), \
+                patch.object(store, '_disk_listing', side_effect=AssertionError), \
+                patch.object(store, '_read_project_file', wraps=store._read_project_file) as manifests, \
+                patch.object(workspace, 'read_note', wraps=workspace.read_note) as notes:
+            record = v1.read_decision(self.folder)
+            manifests.assert_called_once()
+            notes.assert_called_once()
+            self.assertEqual(record, self.client.saved_case())
+            manifests.assert_called_once()
+        self.assertEqual(json.loads(run(*args, database=False).stdout), record)
+        check = ['--check', record['decision']['checksum']]
+        self.assertIn('No database', run(*args, *check, database=False).stderr)
+        self.assertIn('--check', run(*args, '--followup', '1', database=False).stderr)
+        manifest = self.folder / 'tuldok.json'
+        doc = json.loads(manifest.read_text())
+        manifest.write_text(json.dumps({'id': doc['id']}))
+        with self.assertRaisesRegex(v1.Error, 'tuldok.json'):
+            v1.read_decision(self.folder)
+        manifest.unlink()
+        other = self.root / 'other.json'
+        other.write_text(json.dumps(doc))
+        manifest.symlink_to(other)
+        refused = run(*args, database=False)
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn('tuldok.json', refused.stderr)
 
     def test_saved_decision_needs_no_opening_then_checks_the_exact_note_once(self):
         text = self.client.case_note(**self.args)
@@ -415,22 +572,28 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
             self.client.case_followup(base + 'x' * (262140 - len(base.encode())), **args)
 
     def test_saved_decision_distinguishes_absence_from_invalid_and_unsafe_notes(self):
-        text = self.client.case_note(**self.args)
+        text = self.client.case_note(**dict(self.args, limitation='Mention ```tuldok-study-v1 in prose.'))
         path = self.folder / 'notes/validation-case.md'
         self.assertIsNone(self.client.saved_case()['decision'])
         path.parent.mkdir(exist_ok=True)
+        path.write_text(text)
+        self.assertEqual(self.client.saved_case()['decision']['state'], 'unchecked')
         foreign = text.replace(self.client._service.project_id, 'f' * 32)
         with patch.object(builds, 'opened', side_effect=AssertionError):
             for raw in [foreign.encode(), (text + text).encode(), b'\xff', b'{}', b'x' * 270000]:
                 path.write_bytes(raw)
                 with self.assertRaises(v1.Error):
                     self.client.saved_case()
+                with self.assertRaises(v1.Error):
+                    v1.read_decision(self.folder)
             path.unlink()
             other = self.root / 'other.md'
             other.write_text(text)
             path.symlink_to(other)
             with self.assertRaisesRegex(v1.Error, 'symbolic link'):
                 self.client.saved_case()
+            with self.assertRaisesRegex(v1.Error, 'symbolic link'):
+                v1.read_decision(self.folder)
             with self.assertRaises(store.ProjectError) as exc:
                 self.client._service.call('saved_case', {}, dict(kind='agent', scopes=[]))
             self.assertEqual(exc.exception.code, 'forbidden')
@@ -504,10 +667,14 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
             self.client.case_note(**self.args)
 
     def test_new_valid_local_file_does_not_restore_a_different_comparison(self):
+        study = self.client.handoff([SELECTED, CONTROL], study=dict(self.study, view=self.view))
         text = self.client.case_note(**self.args)
         file = Path(self.products(CONTROL)[0]['directory'], 'cases.csv')
         file.unlink()
         self.assertTrue(self.build(CONTROL, extra_env={'MORE': '2,other,other,other'})['ok'])
+        checked = self.client.resume(study, table={'saved': True})
+        self.assertEqual(checked['state'], 'different')
+        self.assertIsNone(checked['table'])
         result = self.client.open_case_note(text)
         self.assertEqual(result['state'], 'different')
         self.assertIsNone(result['rebuild'])

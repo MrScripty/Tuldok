@@ -127,6 +127,15 @@ _REPORT_NUMBER = {'type': 'integer', 'minimum': 1}
 _COMPARISON_PATH = {'type': 'string', 'minLength': 1, 'maxLength': 512}
 _FOLLOWUP = dict(outcome=_PROSE, evidence=_PROSE, limitation=_PROSE, next_experiment=_PROSE)
 CASE_FOLLOWUP = _arguments(_FOLLOWUP, **_FOLLOWUP)
+_VIEW_COLUMNS = {'type': 'array', 'items': _NAME, 'minItems': 1, 'maxItems': 64, 'uniqueItems': True}
+_STUDY_VIEW = {'oneOf': [
+    _arguments(['target', 'output', 'compare'], target=_REFERENCE, output=_NAME, compare=_REPLAY_COMPARE,
+               outcome=_TABLE_FILTERS['outcome']),
+    _arguments(['target', 'output', 'columns'], target=_REFERENCE, output=_NAME, columns=_VIEW_COLUMNS,
+               percent=_VIEW_COLUMNS),
+]}
+_SAVED_TABLE = _arguments(['saved'], saved={'const': True}, offset=_OFFSET)
+STUDY_NOTE = _arguments(['question', *_FOLLOWUP], question=_PROSE, **_FOLLOWUP, view=_STUDY_VIEW)
 _RECEIPT = {'type': 'string', 'maxLength': RECEIPT_LIMIT}
 _VARIANT = dict(receipt=_RECEIPT, reference=_REFERENCE, question=_PROSE,
                 command={'type': 'array', 'minItems': 1, 'maxItems': 64, 'items': _TEXT})
@@ -252,9 +261,9 @@ OPERATIONS = (
               'inspect', False, _arguments(['receipt', 'followup', 'path'], receipt=_RECEIPT,
                                            followup=_REPORT_NUMBER, path=_COMPARISON_PATH),
               ('markdown', 'path', 'validation', 'runs')),
-    Operation('saved_case', 'Read the saved decision or use its checksum to check the original pair or one linked follow-up.',
-              'inspect', False, {**_arguments(check={'type': 'string', 'pattern': '^[0-9a-f]{64}$'}, followup=_REPORT_NUMBER),
-                                 'dependentRequired': {'followup': ['check']}},
+    Operation('saved_case', 'Read the saved study or case and use its checksum to check validation or one linked case follow-up.',
+              'inspect', False, {**_arguments(check={'type': 'string', 'pattern': '^[0-9a-f]{64}$'}, followup=_REPORT_NUMBER, view=_FLAG),
+                                 'dependentRequired': {'followup': ['check'], 'view': ['check']}},
               ('path', 'decision')),
     Operation('open_case_note', 'Check a Markdown case decision against local validation evidence without building.',
               'inspect', False, _arguments(['receipt'], receipt=_RECEIPT),
@@ -291,16 +300,16 @@ OPERATIONS = (
               'inspect', False, _arguments(['validation'], validation=_TARGETS, final=_TARGETS),
               ('format', 'project', 'validation', 'final', 'validation_inputs', 'all_inputs', 'runs')),
     Operation('handoff', 'Draft Markdown replay instructions with the committed evidence for a Git handoff.',
-              'inspect', False, _arguments(['validation'], validation=_TARGETS, final=_TARGETS,
+              'inspect', False, _arguments(['validation'], validation=_TARGETS, final=_TARGETS, study=STUDY_NOTE,
                                            variables={'type': 'array', 'items': _NAME, 'maxItems': TARGET_LIMIT}),
               ('markdown',)),
     Operation('check_trials', 'Compare a trial and optional control by ID, unique steps/NAME or saved local review.',
               'inspect', False, _CHECK_TRIALS,
               ('state', 'plan', 'validation', 'final', 'trials', 'notes', 'files', 'assessments', 'receipt', 'review')),
-    Operation('resume', 'Check a receipt or linked follow-up and return its plan, outputs and declared assessments.',
+    Operation('resume', 'Check a receipt or linked follow-up, optionally showing the saved CSV view on a match.',
               'inspect', False, _arguments(['receipt'], receipt=_RECEIPT,
                                            include_final=_FLAG, followup=_REPORT_NUMBER,
-                                           table=REPLAY_TABLE),
+                                           table={'oneOf': [REPLAY_TABLE, _SAVED_TABLE]}),
               ('state', 'plan', 'files', 'validation', 'final', 'assessments')),
     Operation('estimates', 'List the stored estimates of disk and time for the definitions as they now are.',
               'inspect', False, _arguments(), ('estimates',)),

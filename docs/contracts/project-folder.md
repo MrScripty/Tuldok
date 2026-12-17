@@ -4163,8 +4163,17 @@ the plan covers both panels. The owner still reviews before execution.
 | matched | Every selected digest agrees. Check the scientific decision separately. |
 | different | A current file differs. Inspect the paths and hashes before taking further action. |
 
-Each files row has target, subject (empty for steps), name, path, run,
-comparison, expected and sha256. The last two are SHA-256 hex digests.
+Each files row identifies the target, subject (empty for steps), name,
+local path, run and producing Git commit. The original object gives the
+other run, source, commit and path. Earlier versions omit original and
+the local commit. A receipt source cites the unsigned run and commit
+from the handoff with a null path. A local trial check supplies a
+verified product path and either working-files with a null commit or
+git with the recorded commit for a committed control. Keep paths private.
+A reused control can have the same run on both sides.
+
+The comparison field specifies how to read expected (original) and
+sha256 (local). Both are SHA-256 hex digests.
 The bytes comparison covers every byte. For benchmark outputs with
 role results, observations covers the decoded JSON in sorted-key compact
 ASCII form, omitting only top-level commit and produced. All case IDs,

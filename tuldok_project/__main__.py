@@ -42,7 +42,7 @@ import sys
 import time
 
 from . import documents, folder as folder_reader, results as results_format
-from .operations import CHANGES
+from .operations import CHANGES, STUDY_NOTE
 from .check import check_folder
 
 DATABASE_VARIABLE = 'TULDOK_DATABASE_URL'
@@ -243,6 +243,10 @@ def _parser():
     handoff = add('handoff', [opening], 'print a Markdown replay section for HANDOFF.md, including evidence')
     handoff.add_argument('--variable', action='append', default=[], metavar='NAME',
                          help='name a local build variable for the recipient to supply, never a value')
+    handoff.add_argument('--view', metavar='FILE', help='save a CSV view with the study, as JSON or - for stdin')
+    for field in STUDY_NOTE['required']:
+        handoff.add_argument('--' + field.replace('_', '-'),
+                             help='study text for notes/validation-case.md (supply all five fields and omit --final)')
     for capture in (evidence, handoff):
         capture.add_argument('--validation', action='append', required=True, metavar='TARGET',
                              help='repeat for each validation step or benchmark')
@@ -261,6 +265,8 @@ def _parser():
     connect_help = 'connect an unbound runtime to a trusted local Python before review'
     building.add_argument('--connect', metavar='ENVIRONMENT=INTERPRETER', help=connect_help)
     resume.add_argument('--followup', type=int, metavar='N', help='check only report N in a linked validation case note')
+    resume.add_argument('--view', action='store_true',
+                        help='show the study’s saved CSV view on a match, optionally with --offset')
     resume.add_argument('--table', nargs=2, metavar=('STEP', 'OUTPUT'),
                         help='preview a named CSV on a match, e.g. --table steps/overlap counts or --table overlap counts')
     resume.add_argument('--include-final', action='store_true', help='also check the frozen final comparison')
@@ -305,10 +311,12 @@ def _parser():
     link.add_argument('receipt', help='existing Markdown case note')
     link.add_argument('followup', type=int, help='report number starting at 1')
     link.add_argument('path', help='committed JSON or Markdown receipt relative to the code root')
-    saved = add('saved-case', [database], 'show the recorded validation decision in notes/validation-case.md as JSON')
-    saved.add_argument('--summary', action='store_true', help='list unchecked outcomes and preview commands as text')
+    saved = add('saved-case', [database], 'read notes/validation-case.md as JSON without a database unless checking')
+    mode = saved.add_mutually_exclusive_group()
+    mode.add_argument('--summary', action='store_true', help='list unchecked outcomes and preview commands as text')
+    mode.add_argument('--check', metavar='CHECKSUM', help='check this recorded decision against local evidence')
     saved.add_argument('--followup', type=int, metavar='N', help='with --check inspect only the linked report N')
-    saved.add_argument('--check', metavar='CHECKSUM', help='check this recorded decision against local evidence')
+    saved.add_argument('--view', action='store_true', help='with --check show the saved CSV view on a match')
     opening_note = add('open-case-note', [database], 'read a Markdown decision and check its local evidence as JSON')
     opening_note.add_argument('receipt', help='Markdown file from case-note')
     variant = add('case-variant', [database], 'preview a variant from a validation note or keep a reviewed draft')
@@ -912,6 +920,9 @@ def _opening(plan):
                f'{counts["blocked"]} blocked' + (f', {counts["ready"]} ready' if counts['ready'] else '')
                + (f', {counts["built"]} built' if counts.get('built') else ''))
     every = ' (every dataset, recipe, step and benchmark)' if plan['every'] else ''
+    if plan['buildable'] and not counts['build'] and not counts['set-up']:
+        scope = targets[0] if len(targets) == 1 else f'these {len(targets)} targets'
+        return f'{numbers}. No build needed for {scope}{every}.'
     blocked = len(plan['blocked_targets'])
     if len(targets) == 1 and not every:
         return f'{numbers}: {targets[0]} ' + ('can be built.' if plan['buildable'] else 'cannot be built.')
@@ -1284,7 +1295,11 @@ def _evidence(project, arguments):
 
 def _handoff(project, arguments):
     from . import replay
-    print(replay.handoff(project, arguments.validation, arguments.final, arguments.variable)['markdown'], end='')
+    fields = {key: getattr(arguments, key) for key in STUDY_NOTE['required'] if getattr(arguments, key) is not None}
+    if arguments.view is not None:
+        fields['view'] = _read_object(arguments.view, 'study view')
+    result = replay.handoff(project, arguments.validation, arguments.final, arguments.variable, study=fields or None)
+    print(result['markdown'], end='')
     return 0
 
 
@@ -1358,6 +1373,10 @@ def _table_options(arguments, identity):
 
 def _replay_table(arguments):
     options = _table_options(arguments, 'target')
+    if arguments.view:
+        if arguments.table or options.keys() - {'offset'} or options.get('offset', 0) < 0:
+            raise UsageError('Use --view alone or with a nonnegative --offset. Omit manual table options.')
+        return dict(saved=True, **options)
     if not arguments.table:
         if options:
             raise UsageError('Choose --table STEP OUTPUT before comparing or filtering a replay.')
@@ -1369,6 +1388,34 @@ def _replay_table(arguments):
     if not jsonschema.Draft202012Validator(operations.REPLAY_TABLE).is_valid(table):
         raise UsageError('Check table names and offset. Use --compare for case or outcome filters.')
     return table
+
+
+def _print_comparison(result):
+    print('File comparison', result['state'])
+    if result['state'] == 'needs-build':
+        print('No files compared. Review the plan before building.')
+        return
+    print('Check the scientific claim separately.')
+    if any(item['comparison'] == 'observations' for item in result['files']):
+        print('Observations compare normalized JSON excluding commit and produced at the top level.')
+    sources = {'receipt': 'Receipt', 'working-files': 'Working files', 'git': 'Original Git'}
+    for item in result['files']:
+        original = item['original']
+        method = 'Observations' if item['comparison'] == 'observations' else 'File bytes'
+        print(item['state'], item['target'], item['subject'] or '-', item['name'], '·', method)
+        producer = sources[original['source']] + ' run ' + original['run']
+        if original['commit']:
+            producer += ' at ' + original['commit']
+        print('  ' + producer)
+        if original['path']:
+            print('   ', original['path'])
+        print('  Local Git run', item['run'], 'at', item['commit'])
+        print('   ', item['path'])
+        if item['state'] == 'matched':
+            print('  Same SHA-256', item['sha256'])
+        else:
+            print('  Expected SHA-256', item['expected'])
+            print('  Local SHA-256', item['sha256'])
 
 
 def _comparison(arguments, dsn):
@@ -1417,7 +1464,9 @@ def _comparison(arguments, dsn):
             for note in result['notes']:
                 print(note)
             for original in result['trials']:
-                print(original['target'], 'original run', original['run'], 'extra variables', json.dumps(original['variables']))
+                role = 'Control' if original['run'] == result['review'].get('control') else 'Selected'
+                print(role, original['target'], 'original run', original['run'],
+                      'extra variables', json.dumps(original['variables']))
         print('Including frozen final steps.' if not trials and arguments.include_final else 'Validation only.')
         for line in _plan_lines(made):
             print(line.rstrip())
@@ -1430,20 +1479,31 @@ def _comparison(arguments, dsn):
             if not done['ok']:
                 return 1
             result = inspect(selected=dict(review=result['review']) if trials else None)
-        print('File comparison', result['state'])
-        for item in result['files']:
-            print(item['state'], item['target'], item['subject'] or '-', item['name'], 'run', item['run'], item['path'])
+        _print_comparison(result)
         for report in result['assessments']:
             _print_assessment(report)
         if page := result.get('table'):
             source = page['source']
-            print('Exploratory CSV', source['reference'], source['output'], 'run', source['run'])
+            print('Matched CSV', source['reference'], source['output'], 'run', source['run'])
+            print('The file bytes match. Your choice of columns and interpretation remain exploratory.')
             if control := page['baseline']:
                 print('Control CSV', control['reference'], control['output'], 'run', control['run'])
-                print('Outcomes', json.dumps(page['counts']))
-            print(json.dumps(page['columns']))
-            for row in page['rows']:
-                print(json.dumps(row))
+                summary = page['summary']
+                print('Columns', json.dumps(summary['columns']))
+                print('All paired rows', summary['matched'], '· Control errors', summary['baseline_errors'],
+                      '· Selected errors', summary['selected_errors'])
+                print('Outcomes before filtering', json.dumps(page['counts']))
+            if 'study' in result:
+                view = result['study']['view']
+                if 'outcome' in view:
+                    print('Showing', view['outcome'], '·', page['total'], 'rows')
+                display = page.get('display', page)
+                # CSV text can contain terminal control sequences and embedded newlines.
+                _columns([[json.dumps(cell) for cell in row] for row in [display['columns'], *display['rows']]])
+            else:
+                print(json.dumps(page['columns']))
+                for row in page['rows']:
+                    print(json.dumps(row))
             if page['next'] is not None:
                 print('Repeat with --offset', page['next'], 'for more rows.')
     if trials and arguments.receipt is not None:
@@ -1493,15 +1553,45 @@ def _request_targets(row):
     return ' '.join(row['targets']) + (' (all)' if row['every'] else '') if row['targets'] or row['every'] else '-'
 
 
+def _read_decision(arguments):
+    from . import v1
+
+    if arguments.view or arguments.followup is not None:
+        print('Use --check CHECKSUM with --view or --followup.', file=sys.stderr)
+        return 2
+    try:
+        record = v1.read_decision(arguments.folder)
+    except v1.Error as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    if arguments.summary:
+        _decision_summary(arguments.folder, record)
+    else:
+        _json(record)
+    return 0
+
+
 def _decision_summary(folder, record):
     """Render the unchecked note alone. Only the reader can choose a comparison to inspect."""
     import shlex
 
+    preview = ['tu', 'resume', folder, os.path.join(folder, 'notes', record['path'])]
+    if study := record.get('study'):
+        print('Validation study · author interpretation unchecked')
+        for key in STUDY_NOTE['required']:
+            print(key.replace('_', ' ').capitalize(), json.dumps(study[key]))
+        if view := study.get('view'):
+            print('Exploratory CSV view on a match ·', json.dumps(view))
+            preview.append('--view')
+        print('Preview validation only ·', ', '.join(study['validation']))
+        print(shlex.join(preview))
+        return
     note = record['decision']
     if note is None:
-        print('No saved validation decision. Look for a receipt or handoff in the project instructions.')
+        print('No saved validation decision. Check the delivery commit for replay instructions such as REPLAY.md.')
+        print('Replace RECEIPT with the file for your question to preview validation only.')
+        print(shlex.join(['tu', 'resume', folder, 'RECEIPT']))
         return
-    preview = ['tu', 'resume', folder, os.path.join(folder, 'notes', record['path'])]
     print('Recorded by the author · unchecked. Preview a validation plan with one of the commands below.')
     for number, entry in reversed(list(enumerate(note['followups'], 1))):
         link = entry.get('comparison')
@@ -1520,13 +1610,7 @@ def _table(arguments, dsn):
     keeping = arguments.command == 'case-variant' and arguments.keep is not None
     with v1.Project(arguments.folder, dsn=dsn, edit=keeping) as client:
         if arguments.command == 'saved-case':
-            if arguments.summary and (arguments.check is not None or arguments.followup is not None):
-                raise UsageError('Use --summary alone for discovery. Omit it to check a decision or report.')
-            record = client.saved_case(check=arguments.check, followup=arguments.followup)
-            if arguments.summary:
-                _decision_summary(arguments.folder, record)
-            else:
-                _json(record)
+            _json(client.saved_case(check=arguments.check, followup=arguments.followup, view=arguments.view))
             return 0
         if arguments.command in ('open-case-note', 'case-variant', 'case-followup', 'case-link'):
             try:
@@ -2210,6 +2294,8 @@ def _database_command(arguments):
 
 def main(argv=None):
     arguments = _parser().parse_args(argv)  # exits with status 2 on a usage error
+    if arguments.command == 'saved-case' and arguments.check is None:
+        return _read_decision(arguments)
     if arguments.command == 'sources':
         from . import v1
         try:

@@ -180,13 +180,37 @@ The [Lab storage probe](variants.md#storage-after-a-zero-job-plan)
 cut retained source from four trees to two after three plan checks.
 An evicted revision can need another extraction.
 
-**Next experiment.** Show exactly what matched between the trial
-and the committed result. Authors still locate paths and compare
-files manually after a match. Use the existing verified file
-identities to present both sides, the methods that produced them
-and what remains unverified. Check whether an unfamiliar reader
-can distinguish reproducibility from scientific success. Keep
-the timing gates open until matched trials establish a benefit.
+**File evidence.** [Two new authors and two readers](evidence.md)
+used Sol Low. Both projects reproduced every validation file and
+both readers explained a concrete limitation. Neither author
+reported independently rechecking output bytes. The CLI and
+desktop use the run pair from the existing comparison. The
+additional detail makes the CLI output longer.
+
+**Validation history.** [Two fresh Sol Low readers](study-handoff.md)
+found the right note in the full repositories. Both reproduced the
+selected files and identified a limitation. The Lab reader recognized
+the earlier rejection. The saved decision is now readable without
+attaching the checkout. Verification still checks the binding and
+the local evidence. The Digits note shows the lost cases during replay.
+
+**Counterexamples.** [Two further Sol Low readers](counterexamples.md)
+found both lost digits and the exact oblique exception when asked to
+challenge the result. Lab reused the existing validation fit. All
+three comparisons repeated with zero jobs. The CLI now separates
+that statement from agreement with the receipt.
+
+**Saved views.** [Two fresh Sol Low readers](evidence-view.md)
+found both digit losses and the oblique exception without supplying
+columns or converting units. Both still consulted raw data for
+controls. Lab recovered from two failed commands. Both readers
+finished later than the previous pair. The results are exploratory.
+
+**Next experiment.** Show the launcher’s exact per-run limits
+before approval. The Digits reader checked thread settings outside
+the plan. Use the same rule for review and execution. Distinguish
+requested resources and project checks from launcher enforcement.
+Timing and human preference still need their own evidence.
 
 ## Review order
 
@@ -250,13 +274,32 @@ the timing gates open until matched trials establish a benefit.
    direct preview protocol 4511b726 and approval 0acdd630.
    Follow the retention probe aeb41abd and storage protocol
    8a8b138a through the [cache change](../../../decisions/project-preview-storage.md)
-   at 6928c19f.
+   at 6928c19f. After 3c050b3f review the evidence protocol
+   bcc7eb6f, shared comparison 7de71ee5, desktop protocol aa26ab63,
+   [desktop change](walkthrough.md#check-working-files-against-git)
+   95b3f679 and replay guidance 5810dcf6 through e5d4361c.
+   After bc1de26b read the study protocol 8f5d5287, decision reader
+   83ea743f, Overview 6419b327 and local discovery checks c88fb0cb
+   before 31c64c79. See the [study decision](../../../decisions/project-study-handoff.md).
+   Review the rejection protocol 4a7d6bcf and challenge exercise
+   17cedea9, then the wording check 34e394dd and CLI c6b45050.
+   After ec823f25 review the view protocol 0c25ffe7, shared replay
+   7e18d2ca and desktop 91072c18.
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
-3. Review digit rc/finding at a71863e and Lab through d323f3db9.
-   Lab rc/finding at 77664fe39 preserves the independent validation
+3. Review Digits through a71863e, handoff protocol b2f14d5 and
+   delivery 924d8a1, then paired replay protocol 5201a50 and
+   9586b7c. Review ac3c412 before the saved view at ba0daf5.
+   In Lab review d323f3db9 through 77664fe39,
+   then protocol dbc6860aa, bank replay ed90a76ca and delivery
+   at 07219e969 for the original handoff. Review protocol 857396db5
+   and correction step dc7da34c2 before the separate receipt at
+   9113cc151. Review 15622c01b before the saved view at da1df59f5.
+   The [current exports](evidence-view.md#exports-and-regressions)
+   are digits-view11.bundle and lab-view11.bundle.
+   Lab 77664fe39 preserves the independent validation
    result from dec15c979 and 8732e71f in lab-followup.bundle at
    snapshot 60b4caffa. [Replay checks](pairs.md#recovering-the-lab-decision).
-   The local bundles are digits-view.bundle with history and
+   The earlier bundles are digits-view.bundle with history and
    lab-replay.bundle at snapshot 2ef6603ae. Both verified and cloned
    with identical trees. The digit view adds e2d1137 and its summary
    on top of the 0603d48 replay receipt. Keep the original exports and timing results.

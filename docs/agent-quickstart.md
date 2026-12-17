@@ -8,10 +8,17 @@ editor. Keep the final data reserved. A delegated agent should use
 are for a local owner or an explicitly authorized local operator.
 
 **Reviewing a shared project?** Start with `tu saved-case project --summary`.
-Read the reported outcomes and limitations. Choose the preview command
-for the question you want to check. It shows the actual targets and
+This needs only the checkout and installed Tuldok. In Python use
+`v1.read_decision("project")`. Read the reported outcomes and
+limitations before connecting a database. Choose the preview command
+for the question you want to check. Keep `--view` to display the
+author’s CSV selection on a match. Omit it for a file check without
+rows. The preview shows the actual targets and
 work required. Verify the data split before approving a build. With
-no saved decision, look for the project's handoff instructions.
+no saved decision, read the delivery commit. A repository can contain
+earlier handoffs for other studies. Look for replay instructions such
+as REPLAY.md, check the question and preview the cited receipt with
+`tu resume project RECEIPT` before running anything.
 
 ## Get a validation result
 
@@ -113,9 +120,13 @@ tu check-trials project --review ../pair.json --build --env DATA="$DATA" --recei
 After a disconnect, `tu check-trials project --review ../pair.json`
 checks the original pair without launching work. Keep pair.json local.
 The rebuild asks first and compares every named file, including scores.
-If any differ, inspect the files and keep both runs. A match gives
-the new Git run IDs and writes only the portable
-[receipt](contracts/script-v1.md#check-a-local-trial) to a new file.
+Read **File bytes** and **Same SHA-256** under each target to see
+which original and Git runs produced identical output. A difference
+shows both hashes. Inspect both paths and keep both runs. During
+replay, **Observations** means normalized benchmark JSON. On a match,
+the check-trials command above
+writes only the portable [receipt](contracts/script-v1.md#check-a-local-trial)
+to a new file.
 Keep replay.json **beside** the project directory or under
 `project/notes/`. A loose JSON file directly in `project/` blocks
 import. Review it before committing and run `tu check project` after
@@ -131,7 +142,9 @@ tu resume project replay.json --table variant cases \
     --compare baseline cases case truth prediction prediction --outcome regressed
 ```
 
-The comparison uses the verified files from the same replay. Read
+The comparison uses the verified files from the same replay. Error
+counts cover all paired rows before filtering. The file match cannot
+verify that the chosen columns mean what you think they do. Read
 [paired table options](contracts/script-v1.md#read-a-table-during-replay)
 for case filters and paging.
 
@@ -196,7 +209,34 @@ for Python, permissions and failure behavior.
 
 ## Pass the comparison to another researcher
 
-Write the question, decision, controls, evidence, a difficult case,
+For a validation study with ordinary files or benchmark observations,
+keep the decision with its receipt. Use the [study fields](contracts/script-v1.md#validation-study-handoff)
+after building the committed steps. Review the generated file for
+private information. Keep an existing saved decision intact.
+
+```bash
+mkdir -p project/notes
+(set -C
+tu handoff project --validation steps/baseline --validation steps/variant \
+  --question "Does the variant improve held-out accuracy?" \
+  --outcome "$RESULT" --evidence "$PRIOR_WORK" --limitation "$LIMIT" \
+  --next-experiment "$NEXT" > project/notes/validation-case.md)
+tu saved-case project --summary
+```
+
+Supply your own text for the four variables. Cite the protocol,
+control, prior rejections and where to check them. Check the printed
+preview and commit the reviewed note. A recipient can use the same
+summary or open Overview. The caller still chooses whether to build.
+
+To preserve the evidence view, add `--view view.json` to the study
+handoff command. Supply the step, CSV output and ordered columns.
+For example, use `{"target":"validation","output":"cases","columns":["case","error"],"percent":["error"]}`
+when error is stored as a fraction. See the [paired example and
+Python interface](contracts/script-v1.md#saved-csv-views).
+
+For a separate HANDOFF.md or a receipt that includes final work,
+write the question, decision, controls, evidence, a difficult case,
 limitations and next test in HANDOFF.md. Describe external prerequisites
 and how to check them. After building the committed study, **append once**
 from the Git root. Include --final steps/final only after the frozen
@@ -215,6 +255,9 @@ the source tree, commit the reviewed edits before checking again.
 
 In a fresh clone, run the first generated command to inspect validation.
 No interpreter binding or local values are required for that preview.
+“No build needed” means the plan has no work to schedule. Check the
+file comparison separately. Current local outputs can differ from
+the author’s receipt.
 If missing products need rebuilding, review the inputs and use the
 second command with the installed CPU interpreter and local archive.
 It shows the current plan before prompting, so an authorized operator

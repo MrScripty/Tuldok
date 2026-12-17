@@ -1,7 +1,7 @@
 # Ordinary code to a defensible finding
 
 Active · acceptance partial · [handoff repeat recorded](reports/handoff.md) · [trial comparison](reports/trial-comparison.md).
-Next focus **Show the exact evidence for a matched comparison**. [Trial variants and storage](reports/variants.md). [Comparison and handoff](reports/pairs.md). [Source review](reports/sources.md). [Ordinary command adoption](reports/adopt.md). [Reader observations](reports/readers.md). [Reader exercise](reader-study.md) · [Reproduction without logs](reports/walkthrough.md#verify-a-diagnostic-without-its-logs). [Linked comparisons](reports/walkthrough.md#check-evidence-from-the-case-history). [Study registration](reports/walkthrough.md#register-a-scientific-check-from-python). [Scientific review](reports/walkthrough.md#review-the-independent-audit). [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
+Next focus **Show the exact run limits before approval**. [Shared CSV views](reports/evidence-view.md). [Counterexamples](reports/counterexamples.md). [Study handoff](reports/study-handoff.md). [File comparisons](reports/evidence.md). [Trial variants and storage](reports/variants.md). [Comparison and handoff](reports/pairs.md). [Source review](reports/sources.md). [Ordinary command adoption](reports/adopt.md). [Reader observations](reports/readers.md). [Reader exercise](reader-study.md) · [Reproduction without logs](reports/walkthrough.md#verify-a-diagnostic-without-its-logs). [Linked comparisons](reports/walkthrough.md#check-evidence-from-the-case-history). [Study registration](reports/walkthrough.md#register-a-scientific-check-from-python). [Scientific review](reports/walkthrough.md#review-the-independent-audit). [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
 
 Measure whether Tuldok earns adoption for both starting and extending a
 study. Keep the original commands, freedom of implementation and explicit
@@ -1393,3 +1393,187 @@ new preview trees as well as durable copies. Require a warm repeat
 to avoid another extraction and subsequent commits to stop growing
 the number of copies. Keep unrelated, changed and restored source
 decisions unchanged. Recheck existing project and catalog contracts.
+
+## Explain each comparison
+
+At 3c050b3f the Lab author still checked both files with cmp and
+reviewed receipt hashes. The Digits author used the match directly.
+In both private profiles and their clean recipients, record the
+ordinary check-trials and resume output before and after the change.
+Require the same files, decisions and zero jobs. Show both runs,
+the actual comparison method, expected and measured digests and the
+scope of the claim. Preserve explicit controls. Distinguish a local
+working copy from a recorded Git source and an unsigned receipt.
+Keep paths, trial selections and data bindings out of portable evidence.
+
+Use the existing replay decision and its captured digests across CLI,
+Python and inspector. No additional product reads or history queries.
+Test refusal, a changed file among matches, pending work, a committed
+control, benchmark observations and old receipts. Do not change
+approval, assessment, storage, receipt or private review identity.
+
+Repeat the same 600-second adoption brief with a fresh Sol Low author
+per task. Record whether they repeat file comparisons, recover IDs or
+look for logs. Review their commands and handoffs. Give a new Sol Low
+reader per task the unchanged pair-reader brief and clean profile.
+Check interpretation before rebuilding, both validation files, a
+specific case or mode, limits, refusal on altered input and zero jobs
+on repeat. Preserve attempts and any assistance. A manual check is
+evidence of effort, never grounds to discourage independent scrutiny.
+No inference about general preference or the original timing gates.
+
+## Use the same file evidence on the desktop
+
+The trial panel finds a committed run by joining a run to a target
+and looking up its first row. The linked panel lists original and
+current producers separately. Reuse the replay engine's per-file
+pair instead. Keep the existing pending-state citation and the
+contract for older clients. Provide one expandable explanation of
+each comparison method, both producers and the digest or difference.
+Keep paths private and show the scientific assessment separately.
+
+Exercise the original trial comparison, including decline and case
+return, and the matched linked studies with a missed objective and
+a met objective. Check keyboard disclosure and horizontal fit at
+laptop and narrow widths. Opening evidence must require no further
+comparison or product read. Preserve the current results and controls.
+
+## Clarify replay guidance
+
+Both new readers saw an earlier handoff for a different scope. The
+Digits author questioned the exploratory label on a reproduced CSV.
+The reader reconstructed totals manually. Improve the empty summary
+and guide without adding a directory scan or choosing a receipt by
+filename. Distinguish verified files from exploratory column choices.
+Show the existing paired summary for all matched rows even when the
+page is filtered. Keep JSON, independent selection, one inspection
+per replay and all existing refusals. Test the CLI and check both
+delivered projects without another build. No new timing claim.
+
+## Keep the validation decision with its replay
+
+Both readers of the latest validation delivery found another handoff.
+Lab's standalone delivery omitted the later rejected correction. A
+reader recommended a similar experiment. The current saved case
+requires paired CSV predictions. The Lab reports are JSON.
+
+Support a general validation study on the same saved decision path.
+Keep the existing CSV decision and ordinary handoff compatible.
+Generate one Markdown note containing the question, outcome, cited
+evidence and prior decisions, limitation, next experiment and a
+single validation receipt. Reuse the existing handoff generator,
+inspection and rebuild path. Only a validation selection is allowed.
+Keep the author's interpretation unchecked even on exact reproduction.
+Discovery reads one optional note without opening products. A stale
+selection, mixed note types or a changed checksum must be refused.
+No new approval, worker, catalog or storage authority.
+
+Check CLI, local Python, HTTP inspector, export and desktop agreement.
+Exercise absence, unsafe content, stale decisions, missing products,
+unmatched bytes, matched observations, earlier CSV notes and older
+receipts. Check keyboard discovery, narrow layout and scientific scope.
+Repeat the two validation studies in their integrated Git projects.
+Use the existing Digits data step and the already available pinned
+training bank for Lab. Preserve original protocols, definitions and
+results. Compare every output against the same standalone files.
+
+Give one fresh Sol Low reader per study a clean clone and profile,
+public instructions, relocated data and the 600-second pair-reader
+exercise. Adjust only for the delivered project paths and actual
+prerequisite jobs. Before any build require the question and limits.
+Observe discovery, confusion with older instructions, scientific
+interpretation, manual work, missed predictions and the next proposal.
+Check whether the Lab reader recognizes the rejected correction and
+the relevant counterexample without a hint. Compare with the earlier
+deliveries descriptively. Both the project history and the product
+change here. No timing claim, tuning, final evaluation or Cargo build.
+
+## Read a validation decision before opening a workspace
+
+The two reader projects refuse even an unchecked summary without a
+database or when the database is attached to a different clone. The
+service has a cheap read but the CLI first opens a full workspace.
+
+Make one reader responsible for finding and decoding the optional
+decision. In a local checkout allow the CLI and public Python API to
+use a bounded manifest read and one bounded note lookup. An attached
+service already knows its project ID. Require no connection, listing,
+attachment, products or fallback scan for discovery. Preserve note
+safety, schema checks, absent notes and visible output. Keep explicit
+verification bound to the workspace and preserve inspector access.
+
+Exercise both independent clones and the other paths with the same
+IDs. Require unchanged summaries and matching original output bytes,
+zero further jobs and refusal to check against the wrong attachment.
+Test missing, unsafe and malformed files and CLI flag errors. Recheck
+the earlier case workflow, GUI and original comparison counts.
+
+## Check the rejection from the supplied bank
+
+Lab 07219e969 carries the rejection in prose. There is a second
+native workflow and an earlier manual numerical audit. Make the
+same evidence reproducible directly from the validation report,
+without changing the original replay or creating another product
+rule in Tuldok. Keep the evaluator and decision criteria in Lab.
+Use the registered checks in docs/wave-taylor-validation.md. Test
+the two build orders with isolated stores and document the expected
+jobs, exact reproduction and counterexample. This is a scripted
+check of prior work. Independent interpretation remains separate.
+
+## Challenge the interpretation from a clean checkout
+
+After the scripted checks give one fresh GPT-6.2 Sol Low reader per
+task the public [challenge brief](challenge-reader.md). Use Digits
+9586b7c, Lab 9113cc151 and Tuldok 2aaa85b0 with relocated data and
+isolated profiles. Keep the 600-second cap and command measurements.
+Do not point out a particular file, case, metric or failing rule.
+This explicitly asks about a later proposal in Lab and allows its
+third step. Keep these observations separate from unprompted recall.
+
+Require a pre-run explanation and limits, exact validation matches
+and zero jobs on repeat. Check for 360 paired cases, both regression
+IDs and predictions from Digits. Observe whether the reader has to
+reconstruct the column mapping or issue another request to see them.
+For Lab require the specific directional exception with values,
+the decision rule, independent evidence and reuse of the validation
+run. Retain confusion and help. Do not score timing or preference.
+
+## Say when no build is needed
+
+The Digits reader saw a zero-job plan say that all targets can
+be built. Use the existing plan counts and buildability in the CLI
+opening for a buildable plan without jobs or setup. Preserve the
+target scope. Keep blocked, setup, pending and empty cases distinct.
+Do not infer a receipt match or change the plan. Exercise single
+and multiple targets, plan, build and resume. Confirm both reader
+projects retain the same jobs, comparison and output rows.
+
+## Keep the reviewed evidence view with the shared comparison
+
+The counterexample readers reconstructed paired-column arguments in
+each shell and converted raw fractions to percentages. Save the
+author's choice with the validation study in Git. Use the existing
+replay table selection and bounded CSV reader. Preserve the ordinary
+receipt and author block for older tools. Bind the optional view to
+both through the decision checksum. Include no local rows or paths.
+
+Require an explicit choice to display rows. Discovery stays local
+and unchecked. Validate the choice against the producing files in
+the same inspection that captures the receipt. At replay capture
+only the named CSVs and show rows only on a complete match. Keep
+raw values, label percentages, expose filters and denominators,
+and allow explicit table exploration independently. No change to
+scientific acceptance, job selection, bindings or approvals.
+
+Exercise Python, CLI, HTTP inspector, export and desktop with paired
+predictions and ordered numeric columns. Include missing, stale,
+altered and mixed notes, invalid targets, missing columns, nonfinite
+numbers, paging, no duplicated file verification, old receipts,
+unmatched bytes and rebuild review. Check keyboard interaction and
+narrow widths. Use the same delivered files as the previous readers.
+Run a fresh Sol Low challenge per project under the existing brief,
+600-second limit, private runtime and data conditions. Require both
+digit losses, the oblique exception with percentages and its rule,
+unchanged controls and zero repeat jobs. Observe remaining manual
+steps and whether either reader has to supply columns or convert
+the displayed units. No speed or preference claim.

@@ -1,5 +1,6 @@
 """Exploratory views of named CSV outputs, independent of assessed benchmark observations."""
 import csv
+from decimal import Decimal, InvalidOperation
 import io
 
 from . import builds, integrity, operations
@@ -40,13 +41,13 @@ def source(run, name):
     return run, name, run['outputs'][name]['path']
 
 
-def captured(inspection, selections, args):
+def captured(inspection, selections, args, *, validate_all=False):
     """Read the named step outputs collected by this comparison, without reopening any files."""
     selected = []
     for ref, name in selections:
         product = inspection.products[ref, '']
         selected.append(source(dict(product, id=product['run_id'], current=True), name))
-    return inspect(selected, args, captured=inspection.files)
+    return inspect(selected, args, captured=inspection.files, validate_all=validate_all)
 
 
 def _parse(raw):
@@ -149,7 +150,34 @@ def _summary(counts, spec):
                 selected_rate=selected / matched if matched else None)
 
 
-def inspect(selected, args, *, captured=None):
+def _percentage(value, name):
+    try:
+        number = Decimal(value)
+    except InvalidOperation:
+        number = None
+    if number is None or not number.is_finite() or abs(number.adjusted()) > 308:
+        raise ProjectError(f'Choose a finite fraction column for percentages. Check {name!r}.', 'invalid')
+    if number and number.adjusted() < -6:
+        return f'{number.scaleb(2):.4e}%'
+    return f'{number:.4%}'
+
+
+def _display(page, args, validate_rows):
+    selection, percent = args['columns'], args.get('percent', [])
+    columns = page['columns']
+    if not set(selection).issubset(columns):
+        raise ProjectError('Choose existing CSV columns for the saved view.', 'invalid')
+    indices = [(columns.index(name), name, name in percent) for name in selection]
+    # At handoff reject bad percentages on later pages without retaining formatted rows.
+    for i, name, convert in indices:
+        if convert:
+            for row in validate_rows:
+                _percentage(row[i], name)
+    return dict(columns=selection, rows=[
+        [_percentage(row[i], name) if convert else row[i] for i, name, convert in indices] for row in page['rows']])
+
+
+def inspect(selected, args, *, captured=None, validate_all=False):
     if 'compare' not in args and ('outcome' in args or 'case' in args):
         raise ProjectError('Select both prediction columns before filtering cases.', 'invalid')
     tables = _read(selected, captured)
@@ -168,6 +196,9 @@ def inspect(selected, args, *, captured=None):
         summary = _summary(counts, args['compare'])
     offset = int(args.get('offset', 0))
     end = offset + PAGE
-    return dict(exploratory=True, source=source, baseline=baseline, columns=columns, counts=counts,
+    page = dict(exploratory=True, source=source, baseline=baseline, columns=columns, counts=counts,
                 summary=summary, rows=rows[offset:end], total=len(rows), offset=offset,
                 previous=max(0, offset - PAGE) if offset else None, next=end if end < len(rows) else None)
+    if 'columns' in args:
+        page['display'] = _display(page, args, rows[end:] if validate_all else ())
+    return page
