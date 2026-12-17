@@ -1,0 +1,82 @@
+# Repeat the comparison
+
+Read [brief.md](brief.md) before provisioning anyone. Use the registered
+scientific commits and compatible local runtimes. Set absolute paths for
+APP (trusted Tuldok checkout), TU_PYTHON (its interpreter), CPU (the
+scientific interpreter), DATA (local digits archive), REPO (scientific
+Git repository) and ROOT (new private workspace).
+Use Python 3.12, GNU time, Git, PostgreSQL 16 tools and Bash on Linux.
+The digit runtime used NumPy 2.5.4 and scikit-learn 1.9.1. For Lab install
+the CPU lock from cached wheels and supply cached Cargo and rustup inputs.
+Record installation separately. Never reuse live profiles or stores.
+
+From this directory with these variables exported, create one author.
+Use a new short alphanumeric name for every author and recipient.
+For Lab change the source repository, revision and CPU together.
+Repeat with tuldok in place of standalone on each product revision.
+
+```bash
+bash prepare.sh "$ROOT/d1s" "$REPO" 3c37ebb standalone
+```
+
+Give a fresh agent the route, task and env.sh path. Have them source
+it, mark start and follow the copied brief. After finish inspect the
+Git state, review the code, then give a new participant the same
+instructions for [recipient.md](recipient.md), with their own env.sh.
+
+```bash
+author="$ROOT/d1s/work"
+bash prepare.sh "$ROOT/pd1s" "$author" "$(git -C "$author" rev-parse HEAD)" standalone
+cp recipient.md "$ROOT/pd1s/"
+```
+
+Capture setup seconds, marks, compute, observations, Git revisions, source
+and infrastructure lines and local storage. Use git diff --numstat from
+the protocol and du -sb excluding Git and the private database (report
+database separately). Read explanation before accepting reproduction.
+Check per-case predictions, controls, provenance and tests. Record the
+review decisions for one task and route in a JSON object keyed by author
+directory name, one entry per attempt. Example entry inside that object
+
+```json
+"d1s": {"baseline":true,"second":true,"author":true,"recipient":true,
+        "peer":"pd1s","author_waits":[],"recipient_waits":[]}
+```
+
+Use false for rejected stages and null for absent peer. Wait intervals
+are pairs of seconds relative to that participant's start. Document each
+deduction. Do not infer unattended time from command duration. Review
+missing marks and failed commands manually. Run these checks
+
+```bash
+python3 -m unittest test_measure
+python3 measure.py "$ROOT/reviews.json" "$ROOT"
+```
+
+The score uses elapsed time less documented waiting. It cannot measure
+unreported overlap, actual inference time or token use. The output includes
+raw commands and minimum, median, maximum seconds. Keep raw trial files
+private. Stop each private server from a separate shell after use.
+
+```bash
+source "$ROOT/d1t/env.sh"
+"$TU_PYTHON" "$APP/scripts/local_postgres.py" stop --directory "$D/pg"
+```
+
+## Offline toolchain check
+
+The Lab harness now requires the cached Linux x86-64 Rust 1.92.0
+toolchain. A private cargo launcher selects the installed binaries
+directly and sets offline mode, two jobs and the cache location. The
+setup probe resolves locked metadata with a minimal child environment.
+The public build runner filters the parent environment. For Lab builds
+also pass these options so cache selection is explicit.
+
+```bash
+tu build projects/surrogate-lab benchmarks/equal-duration \
+  --env CARGO_HOME="$CARGO_HOME" --env RUSTUP_HOME="$RUSTUP_HOME" \
+  --env CARGO_NET_OFFLINE=true --env CARGO_BUILD_JOBS=2
+```
+
+Use a trusted code checkout and review every command. The launcher
+covers the recorder build. It does not sandbox arbitrary project code.
