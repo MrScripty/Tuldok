@@ -357,7 +357,7 @@ def _product_problem(product, code=None, *, capture=None, history=None):
     return None
 
 
-def _own_causes(reference, product, current, changes, inspection):
+def _own_causes(reference, product, current, changes, inspection, *, reproduce):
     """The out-of-date causes of one current product that do not depend on other definitions' states."""
     definitions, code_root = inspection.definitions, inspection.code_root
     document = definitions[reference]
@@ -384,7 +384,18 @@ def _own_causes(reference, product, current, changes, inspection):
     source = import_source(document)
     if not product['scratch'] and ('settings' in _run_block(document) or settings_file) and product['settings'] is None:
         causes.append('its settings evidence is missing. Review the plan and rebuild')
-    if product['scratch'] or causes:
+    if product['scratch']:
+        if inspection.working_env is None or not _run_block(document).get('command'):
+            if reproduce:
+                causes.append('it was built from scratch code')
+        elif not causes:
+            problem = inspection.dependency_problem(reference, product)
+            if isinstance(problem, list):
+                causes.append('its working files changed: ' + _named(problem))
+            elif problem:
+                causes.append(problem)
+        return causes
+    if causes:
         return causes
     commit = product['commit']
     if not commit or not product['dependencies']:
@@ -580,7 +591,8 @@ def _measurement_identity(project, prepared, line_files, *, known=None):
     """Bind only the product edges actually consumed, using their immutable run records."""
     document = documents.decode(prepared['definition'])
     identity = documents.execution_digest(document, prepared['subject'])
-    if not prepared.get('dependencies') or not recorded_inputs(document, prepared['subject'], prepared['inputs']):
+    if (prepared.get('scratch') or not prepared.get('dependencies')
+            or not recorded_inputs(document, prepared['subject'], prepared['inputs'])):
         return identity  # A partial chain can only identify a local subject.
     receipts = {prepared['reference']: prepared['dependencies']}
     pending = {value['run_id'] for value in prepared['inputs'].values()}
@@ -781,8 +793,10 @@ def _exact_settings(document, text):
 class Inspection:
     """Facts shared by one locked project read. Never attach this object to a plan or a session."""
 
-    def __init__(self, project, *, files=None, executed=None, from_plans=()):
+    def __init__(self, project, *, files=None, executed=None, from_plans=(), working_env=None):
         self.project = project
+        self.working_env = working_env
+        self._working = {}
         self.executed = executed
         self.files = files
         self._proposal = None
@@ -852,6 +866,27 @@ class Inspection:
     def code_root(self):
         return _code_root(self.project, state=self.state)
 
+    @cached_property
+    def working_code(self):
+        # HEAD is run metadata only. Fingerprinting working files needs no Git access.
+        return snapshot.Snapshot('', True, self.code_root, None, '')
+
+    def working_inputs(self, reference):
+        """One command's live inputs, shared only within this locked working-file review."""
+        if self.working_env is None:
+            raise ValueError('Working-file inspection required.')
+        if reference not in self._working:
+            document = self.definitions[reference]
+            runtime = {**(_run_block(document).get('env') or {}), **self.working_env}
+            try:
+                evidence, _ = dependencies.capture(document, self.definitions, self.working_code, runtime_env=runtime,
+                                                   exact_settings=self.exact_settings(reference))
+            except snapshot.SnapshotError as exc:
+                raise _snapshot_error(exc) from None
+            evidence['working'] = dependencies.fingerprint([self.code_root, self.working_env])
+            self._working[reference] = evidence
+        return self._working[reference]
+
     def proposal(self):
         if self._proposal is None:
             paths = self.state['project'].get('code_paths')
@@ -862,7 +897,9 @@ class Inspection:
         return self._proposal
 
     def dependency_problem(self, reference, recorded):
-        """Compare the current delivered files and tracked edits with what the command used."""
+        """Compare the selected command inputs with what the run used."""
+        if recorded.get('scratch'):
+            return dependencies.difference(recorded['dependencies'], self.working_inputs(reference), set())
         run = recorded['run_id'] if self.from_plans else None
         if run in self._dependencies:
             return self._dependencies[run]
@@ -1049,9 +1086,7 @@ def status(project, *, reproduction_targets=(), recover=False, focus=(), inspect
             return {'state': state, 'causes': causes, 'run_id': product['run_id'],
                     'scratch': product['scratch'], 'adopted': product['adopted']}
         product = {**product, 'subject_document': subject}
-        causes = _own_causes(reference, product, current, changes, inspection)
-        if reference in reproduce and product['scratch']:
-            causes.append('it was built from scratch code')
+        causes = _own_causes(reference, product, current, changes, inspection, reproduce=reference in reproduce)
         if reference in reproduce and not product['outputs'] and product['bytes'] is None:
             causes.append('the output directory size was not recorded by this earlier build')
         if subject and ('assessment' in document or product['measurements'] or (recover and reference in reproduce)):
@@ -1305,6 +1340,9 @@ class _Build:
     def __init__(self, folder, plan, *, extra_env, scratch, dsn, on_event, expect=None):
         self.folder = folder
         self.plan = plan
+        if any(scope is not None and scope.get('scratch', False) != scratch
+               for scope in (getattr(plan, 'review', None), expect)):
+            raise store.ProjectError('The build mode changed. Review a fresh plan.', 'stale')
         self.extra_env = dict(extra_env or {})
         self.scratch = scratch
         self.dsn = dsn
@@ -1337,7 +1375,8 @@ class _Build:
         """Recheck selected code and the transitive inputs at launch and acceptance."""
         reference = prepared['reference']
         self.check_selection(project)
-        inspection = Inspection(project, executed=self.code if accepting and not self.scratch else None)
+        inspection = Inspection(project, executed=self.code if accepting and not self.scratch else None,
+                                working_env=self.extra_env if self.scratch and not estimate else None)
         definitions = inspection.definitions
         document = definitions.get(reference)
         if (document is None or inspection.texts[reference] != prepared['definition']
@@ -1367,7 +1406,9 @@ class _Build:
             with open(path, 'rb') as handle:
                 if handle.read() != data:
                     raise StepProblem(f'The inputs staged for {reference} changed. Review and rebuild.')
-        if not self.scratch:
+        if self.scratch:
+            problem = inspection.dependency_problem(reference, prepared) if prepared.get('dependencies') else None
+        else:
             state = inspection.state
             root = inspection.code_root
             snapshot.verify_route(state['folder'], state['code_root'], root, self.code.commit)
@@ -1386,11 +1427,11 @@ class _Build:
                 now, _ = dependencies.capture(document, definitions, self.code, estimate=estimate,
                                               exact_settings=inspection.exact_settings(reference))
                 problem = dependencies.difference(prepared['dependencies'], now, set())
-            if problem:
-                detail = _named(problem) if isinstance(problem, list) else problem
-                raise StepProblem(f'{reference} dependencies changed: {detail}. Review a fresh plan.')
             if prepared['dependencies']['machine'] != self.expect.get('routing', {}).get(reference):
                 raise StepProblem(f'The endpoint settings for {reference} changed. Review a fresh plan.')
+        if problem:
+            detail = _named(problem) if isinstance(problem, list) else problem
+            raise StepProblem(f'{reference} dependencies changed: {detail}. Review a fresh plan.')
         approved_source = self.expect.get('external', {}).get(reference)
         if approved_source and prepared.get('source_sha256') != approved_source:
             raise StepProblem(f'The external source of {reference} changed. Review a fresh plan.')
@@ -1477,7 +1518,7 @@ class _Build:
                                   'found': shown['found']}
 
         prepared = {'id': run_id, 'reference': reference, 'subject': subject['name'] if subject else '',
-                    'definition': text, 'document_digest': digest,
+                    'definition': text, 'document_digest': digest, 'scratch': self.scratch,
                     'settings': None, 'environment': environment_record,
                     'directory': run_directory, 'argv': list(command), 'env': {},
                     'problem': None, 'inputs': recorded, 'skipped': False, 'annotations': None, 'endpoint': None, 'files': {}}
@@ -1528,7 +1569,9 @@ class _Build:
                 if prepared['settings'] is None:
                     raise StepProblem(f'Its settings file {run["settings_file"]} cannot be read in the code '
                                       f'at commit {self.code.commit[:12] or "(none)"}.')
-            if not self.scratch:
+            if self.scratch and not estimate and step is None:
+                prepared['dependencies'] = self._working_sources(reference, document, exact)
+            elif not self.scratch:
                 prepared['dependencies'], _ = dependencies.capture(
                     document, project._documents(removed=False), self.code, estimate=estimate,
                     runtime_env={**(run.get('env') or {}), **self.extra_env}, exact_settings=exact)
@@ -1577,6 +1620,19 @@ class _Build:
         prepared['kind'] = _kind(reference)
         prepared['inline_settings'] = 'settings' in run
         return prepared
+
+    def _working_sources(self, reference, document, exact):
+        # The sweep scheduler binds each generated definition before launch.
+        # Its approved base recipe supplies the same command, with new inline settings.
+        parent = reference
+        if self.plan.get('sweep') and document.get('sweep', {}).get('definition') == self.plan['sweep']:
+            parent = document['derived_from']
+        inputs = self.plan.working_sources.get(parent)
+        if not inputs or dependencies.fingerprint(inputs) != self.expect.get('working', {}).get(parent):
+            raise StepProblem(f'Working inputs for {reference} lack approval. Review a fresh plan.')
+        if parent != reference:
+            return dependencies.with_settings(inputs, exact)
+        return inputs
 
     def _program(self, command, argv, environment_record):
         """The program a command runs: the environment's interpreter for python, a file in the code, or one on PATH."""
@@ -2091,8 +2147,10 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
     local_inputs.verify_selection(plan['steps'], build.extra_env)
     with opened(folder, dsn) as project:
         if not to_build:
-            current = planning.build_plan(project, plan['targets'], recover=plan.get('recover', False))
-            if current['counts']['build'] or current['blocked_targets']:
+            current = planning.build_plan(project, plan['targets'], recover=plan.get('recover', False),
+                                          working_files=scratch, extra_env=extra_env)
+            if (current['counts']['build'] or current['blocked_targets']
+                    or (scratch and current.review['products'] != build.expect['products'])):
                 raise store.ProjectError('Dependencies changed. Review a fresh plan before building.', 'stale')
         if expect is None:
             build.bind_direct(project)
@@ -2115,9 +2173,15 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
         if step['kind'] == 'benchmark':
             with opened(folder, dsn) as project:
                 document = project.definition_record(reference)['document']
-                entry = status(project, reproduction_targets=[reference],
+                inspection = Inspection(project, working_env=build.extra_env if scratch else None)
+                entry = status(project, reproduction_targets=[reference], inspection=inspection,
                                recover=plan.get('recover', False)).get(reference) or {}
             built = {name for name, item in (entry.get('subjects') or {}).items() if item['state'] == 'built'}
+            if scratch:
+                for name in built:
+                    original = build.expect['products'].get(reference + '#' + name)
+                    if original != entry['subjects'][name]['run_id']:
+                        raise store.ProjectError(f'{reference} has a new subject run. Review a fresh plan.', 'stale')
             unapproved = {s['name'] for s in _subjects(document)} - built - set(step['subjects']['run'])
             if unapproved & set(entry.get('subjects', {})):
                 raise store.ProjectError(f'{reference} needs additional subjects. Review a fresh plan.', 'stale')
@@ -2501,7 +2565,7 @@ def estimate(project_folder, targets, *, every=False, scratch=False, extra_env=N
     folder = os.fspath(project_folder)
     on_event = on_event or (lambda item: None)
     with opened(folder, dsn) as project:
-        made = planning.build_plan(project, targets, every=every)
+        made = planning.build_plan(project, targets, every=every, working_files=scratch, extra_env=extra_env)
         documents_ = project._documents(removed=False)
         to_build = [step['reference'] for step in made['steps'] if step['action'] == 'build']
         with_command = [reference for reference in to_build

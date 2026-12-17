@@ -470,6 +470,49 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         with v1.Project(self.folder) as session, self.assertRaisesRegex(v1.Error, 'recovery'):
             session.evidence([CONTROL])
 
+    def test_record_and_recheck_a_count_without_published_criteria(self):
+        self.build_all()
+        target = 'benchmarks/score'
+        rule = dict(benchmark='score', subject='zero', metric='error', above=0)
+        count = dict(**rule, count=6, cases=6)
+        with v1.Project(self.folder) as client:
+            saved = client.evidence([CONTROL], final=[target], count_above=[rule])
+            self.assertEqual(saved['counts'], [count])
+            request = ('--validation', CONTROL, '--final', target, '--count-above', 'score', 'zero', 'error', '0')
+            capture = run('evidence', self.folder, *request)
+            self.assertEqual(capture.returncode, 0, capture.stderr)
+            self.assertEqual(json.loads(capture.stdout), saved)
+            self.assertEqual(run('evidence', self.folder, *request[:-1], 'inf').returncode, 1)
+            drafted = run('handoff', self.folder, *request)
+            self.assertEqual(drafted.returncode, 0, drafted.stderr)
+            note = client.handoff([CONTROL], final=[target], count_above=[rule])
+            self.assertEqual(drafted.stdout, note)
+            self.assertEqual(client.resume(note)['count_checks'][0]['state'], 'omitted')
+            good = client.resume(note, include_final=True)
+            self.assertEqual(good['assessments'], [])
+            check = dict(recorded=count, state='matched', measured=dict(count=6, cases=6))
+            self.assertEqual(good['count_checks'], [check])
+            self.receipt.write_text(json.dumps(saved))
+            self.assertIn('6/6', run('resume', self.folder, self.receipt, '--summary').stdout)
+            for change in (dict(count=5), dict(cases=7)):
+                wrong = dict(saved, counts=[dict(count, **change)])
+                result = client.resume(wrong, include_final=True)
+                self.assertTrue(result['receipt_check']['all_files_matched'])
+                self.assertEqual(result['count_checks'][0]['state'], 'different')
+                self.receipt.write_text(json.dumps(wrong))
+                cmd = run('resume', self.folder, self.receipt, '--include-final')
+                self.assertEqual(cmd.returncode, 1, cmd.stderr)
+                self.assertIn('measured 6/6', cmd.stdout)
+            for invalid in ([rule, rule], [dict(rule, subject='unknown')], [dict(rule, metric='missing')],
+                            [dict(rule, benchmark='absent')], [dict(rule, above=True)]):
+                with self.assertRaises(v1.Error):
+                    client.evidence([target], count_above=invalid)
+            with self.assertRaises(v1.Error):
+                client.resume(dict(saved, counts=[count, dict(count, count=5)]))
+            saved['runs'][target + '#zero']['files']['results'] = '0' * 64
+            unchecked = client.resume(saved, include_final=True)['count_checks'][0]
+            self.assertEqual(unchecked, dict(recorded=count, state='unchecked', measured=None))
+
     def test_final_assessment_requires_explicit_selection(self):
         self.edit('benchmarks/score', lambda doc: doc.update(assessment={
             'tolerances': {'error': {'absolute': 0, 'relative': 0}}}))

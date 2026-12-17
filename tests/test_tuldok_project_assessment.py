@@ -127,11 +127,16 @@ class Research(fixture.BuildCase):
         self.assertEqual(expected['objectives'][1]['status'], 'missed')
         self.assertEqual(expected['statistics'], ['mean'])
         with v1.Project(self.folder) as client:
-            saved = client.evidence(['benchmarks/score'])
-            with mock.patch.object(assessment.builds, 'status', wraps=assessment.builds.status) as status, \
+            requests = [dict(benchmark='score', subject=s, metric='error', above=0) for s in ('fit-a', 'zero')]
+            saved = client.evidence(['benchmarks/score'], count_above=requests)
+            self.assertEqual(saved['counts'][0]['count'], expected['objectives'][1]['misses'])
+            with mock.patch.object(assessment, '_observations', wraps=assessment._observations) as observations, \
+                    mock.patch.object(assessment.builds, 'status', wraps=assessment.builds.status) as status, \
                     mock.patch.object(store.Project, '_require_benchmark', side_effect=AssertionError('Read twice')):
                 result = client.resume(saved)
                 status.assert_called_once()
+                observations.assert_called_once()
+            self.assertEqual([c['state'] for c in result['count_checks']], ['matched'] * 2)
             self.assertEqual(result['state'], 'matched')
             self.assertEqual(result['assessments'], [expected])
             handoff = client.handoff(['benchmarks/score'])
@@ -154,11 +159,24 @@ class Research(fixture.BuildCase):
             Path(result['files'][0]['path']).unlink()
             damaged = client.resume(saved)
             self.assertEqual(damaged['state'], 'needs-build')
+            self.assertEqual([c['state'] for c in damaged['count_checks']], ['unchecked'] * 2)
             self.assertEqual(damaged['assessments'], [client.call('assess', benchmark='score')])
             self.assertEqual(damaged['assessments'][0]['statistics'], [])
             for row in damaged['assessments'][0]['objectives']:
                 self.assertEqual(row['status'], 'pending')
                 self.assertIsNone(row['misses'])
+
+    def test_a_count_needs_one_finite_measurement_per_case(self):
+        self.build_all()
+        rule = dict(benchmark='score', subject='fit-a', metric='error', above=0)
+        values = [('fit-a', 'error', str(i), 'a', 0.) for i in range(6)]
+        with v1.Project(self.folder) as client:
+            for rows in (values[:-1], [*values, ('fit-a', 'error', '0', 'b', 1.)],
+                         [*values[:-1], ('fit-a', 'error', '5', 'a', None)],
+                         [*values[:-1], ('fit-a', 'error', '5', 'a', float('nan'))]):
+                with mock.patch('tuldok_project.result_rows.Measurements.observations', return_value=rows):
+                    with self.assertRaisesRegex(v1.Error, 'one measured'):
+                        client.evidence(['benchmarks/score'], count_above=[rule])
 
     def test_resume_compares_the_publication_at_the_reviewed_revision(self):
         self.publish()

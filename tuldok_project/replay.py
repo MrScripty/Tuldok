@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 import json
 import os
+import sys
 
 from . import assessment, build_requests, builds, dependencies, documents, integrity, local_inputs, operations, output_tables, plan, result_rows, run_lineage, snapshot
 from .store import ProjectError
@@ -190,7 +191,22 @@ def _files(inspection, made, expected):
     return runs, files
 
 
-def capture_evidence(project, validation, final, *, table=None, trials=(), review=None):
+def _count_selections(items, runs):
+    """Validate the portable selection without opening any omitted final products."""
+    seen = set()
+    for item in items:
+        name, subject, metric, above = (item[k] for k in ('benchmark', 'subject', 'metric', 'above'))
+        key = name, subject, metric, above
+        if (not all(map(documents.is_name, (name, subject, metric)))
+                or _key('benchmarks/' + name, subject) not in runs
+                or not -sys.float_info.max <= above <= sys.float_info.max
+                or key in seen or len(seen) >= operations.TARGET_LIMIT):
+            raise ProjectError('Choose distinct counts with a cited benchmark subject, metric and finite limit.',
+                               'invalid')
+        seen.add(key)
+
+
+def capture_evidence(project, validation, final, *, table=None, trials=(), review=None, count_above=()):
     """Capture one receipt, plan and optional table from the same inspected products."""
     _targets(validation, final)
     capture = table_capture(validation, table) if table is not None else None
@@ -200,6 +216,10 @@ def capture_evidence(project, validation, final, *, table=None, trials=(), revie
     runs, _ = _files(checked.inspection, checked.plan, checked.expected)
     page = output_tables.captured(checked.inspection, capture.selected, table, validate_all=True) if capture else None
     saved = _receipt(project, validation, final, checked.validation_inputs, checked.selected_inputs, runs)
+    if count_above:
+        _count_selections(count_above, runs)
+        _, totals = assessment.reviewed(checked.inspection, checked.plan, count_above, policies=False)
+        saved['counts'] = [dict(item, **total) for item, total in zip(count_above, totals)]
     if review is not None:
         from . import case_notes
         if case_notes.selection_record(saved, table) != review:
@@ -223,14 +243,14 @@ def _receipt(project, validation, final, validation_inputs, all_inputs, runs):
             'validation_inputs': validation_inputs, 'all_inputs': all_inputs, 'runs': runs}
 
 
-def evidence(project, validation, final, *, trials=()):
-    return capture_evidence(project, validation, final, trials=trials)[0]
+def evidence(project, validation, final, *, trials=(), count_above=()):
+    return capture_evidence(project, validation, final, trials=trials, count_above=count_above)[0]
 
 
 FENCE = '```tuldok-replay-v1'
 
 
-def handoff(project, validation, final, variables=(), *, study=None, note=None, review=None, trials=()):
+def handoff(project, validation, final, variables=(), *, study=None, note=None, review=None, trials=(), count_above=()):
     """Draft a replay using recorded evidence. Never include local environment values or logs."""
     from . import case_notes
     filename = case_notes.note_path(note)
@@ -249,7 +269,8 @@ def handoff(project, validation, final, variables=(), *, study=None, note=None, 
             not local_inputs.valid_name(key) for key in variables):
         raise ProjectError('Use variable names only, without values.', 'invalid')
     view = study.get('view') if study else None
-    saved, checked, _ = capture_evidence(project, validation, final, table=view, trials=trials, review=review)
+    saved, checked, _ = capture_evidence(project, validation, final, table=view, trials=trials, review=review,
+                                          count_above=count_above)
     # The receipt covers final work too. The generated command selects validation only.
     bindings = local_inputs.bindings(checked.validation_steps) if final else checked.plan.input_bindings
     required = local_inputs.prerequisites(bindings, variables)
@@ -320,6 +341,9 @@ def handoff(project, validation, final, variables=(), *, study=None, note=None, 
     lines.extend(['', 'Keep changes on validation in new steps. Preserve the listed inputs.',
                   'Recheck before staging new notes. If you edited tracked files in the source tree,',
                   'review and commit the changes before checking again.'])
+    if count_above:
+        lines.extend(['', 'Use the receipt counts below for the finding. Check each selected count on replay.',
+                      'A file match alone does not check the surrounding prose.'])
     lines.extend(['', '### Original runs and file checks', '', block(FENCE, saved)])
     markdown = '\n'.join(lines)
     if len(markdown.encode('utf-8')) > operations.RECEIPT_LIMIT:
@@ -387,6 +411,7 @@ def read_handoff(project_id, receipt, *extra):
     if saved['project'] != project_id:
         raise ProjectError('Check the project and producing runs in the handoff.', 'invalid')
     _validate_trials(saved)
+    _count_selections(saved.get('counts', ()), saved['runs'])
     if any(blocks.get(marker) for marker in case_notes.STUDY_FENCES):
         blocks = case_notes.study_blocks(saved, blocks)
     return saved, blocks
@@ -510,7 +535,8 @@ def _check_receipt(checked, saved, include_final, prerequisites):
     for key, outputs in checked.expected.items():
         if key not in saved['runs'] or set(saved['runs'][key]['files']) != outputs:
             raise ProjectError(f'Check the producing run and named files for {key} in the handoff.', 'invalid')
-    result, _ = _compare(inspection, made, checked.expected, saved['runs'], validation, final)
+    result, _ = _compare(inspection, made, checked.expected, saved['runs'], validation, final,
+                         counts=saved.get('counts', ()))
     # The selection can match even when a frozen final panel was left out.
     result['receipt_check'] = dict(inputs_sha256=checked.selected_inputs,
                                    all_files_matched=result['state'] == 'matched'
@@ -554,7 +580,10 @@ def _pair(first, second, left, right, history):
         return {k: file[k] for k in ('run', 'commit', 'producer', 'state', 'sha256')}
 
     def side(plans, result):
-        return dict(plans=plans, state=result['state'], assessments=result['assessments'])
+        summary = dict(plans=plans, state=result['state'], assessments=result['assessments'])
+        if 'count_checks' in result:
+            summary['count_checks'] = result['count_checks']
+        return summary
 
     # Each check requires the exact target, subject and output set from the same receipt.
     others = {key(file): file for file in right['files']}
@@ -602,7 +631,21 @@ def _original(original, name, products):
                 path=os.path.join(product['directory'], product['outputs'][name]['path']))
 
 
-def _compare(inspection, made, expected, originals, validation, final, *, products=None):
+def _check_counts(counts, measured, targets):
+    checks = []
+    for index, item in enumerate(counts):
+        total = measured[index] if measured else None
+        if 'benchmarks/' + item['benchmark'] not in targets:
+            state = 'omitted'
+        elif total is None:
+            state = 'unchecked'
+        else:
+            state = 'matched' if all(item[key] == value for key, value in total.items()) else 'different'
+        checks.append(dict(recorded=item, measured=total, state=state))
+    return checks
+
+
+def _compare(inspection, made, expected, originals, validation, final, *, products=None, counts=()):
     # Both panels share one plan. Until it is ready even built targets remain unchecked.
     coverage = dict(validation='unchecked', final='undeclared')
     if final:
@@ -627,7 +670,10 @@ def _compare(inspection, made, expected, originals, validation, final, *, produc
         if coverage['final'] == 'unchecked':
             coverage['final'] = 'different' if differences.intersection(final) else 'matched'
         result.update(state='different' if differences else 'matched', files=files)
-    result['assessments'] = assessment.reviewed(inspection, made)
+    matched = result['state'] == 'matched'
+    result['assessments'], measured = assessment.reviewed(inspection, made, counts if matched else ())
+    if counts:
+        result['count_checks'] = _check_counts(counts, measured, made['targets'])
     return result, runs
 
 

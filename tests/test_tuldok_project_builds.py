@@ -170,7 +170,8 @@ class BuildCase(unittest.TestCase):
             return plan.build_plan(project, list(targets), every=every)
 
     def build(self, *targets, extra_env=None, scratch=False, answer=True):
-        made = self.plan(*targets)
+        with self.opened() as project:
+            made = plan.build_plan(project, list(targets), working_files=scratch, extra_env=extra_env)
         self.asked = []
 
         def confirm(given):

@@ -30,6 +30,13 @@ experiments on validation only.
 checkout. Compare the [receipt paths and producer IDs](agent-workflows.md#review-the-git-delivery)
 with the handoff before sharing or rebuilding.
 
+**Adding a panel to a benchmark?** Use
+`tu vary project benchmarks/validation matched --replace validation=matched --preview`
+when the evaluator takes a panel argument. Check its source for the
+argument that selects the conditions and the name it writes into results.
+If the panel size changes, declare the new count with `--cases`. [Save the reviewed variant](contracts/script-v1.md#change-a-saved-benchmark)
+before planning its build.
+
 **Working in parallel?** Run `tu experiment mixed` once from the code
 root. Use the printed name for the step and keep the method, tests
 and note in its directory. [Register a validation extension](agent-workflows.md#work-in-parallel)
@@ -105,7 +112,8 @@ Use a fresh filename. Check the whole receipt with
 
 Keep the reviewed receipt and a short finding in Git. Include the
 question, prediction, evidence, limitations, next test and replay command.
-A recipient can preview with `tu resume project replay.json`. For missing
+For a benchmark, [record case counts](agent-workflows.md#hand-off-a-deterministic-comparison)
+with `--count-above` and cite the receipt directly. A recipient can preview with `tu resume project replay.json`. For missing
 work review the plan before adding `--build --connect cpu="$CPU"`.
 For [a study on Overview](agent-workflows.md#pass-the-comparison-to-another-researcher)
 carry a committed CSV view and controls from `table --save-review` to

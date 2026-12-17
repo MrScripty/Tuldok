@@ -15,13 +15,22 @@ def describe(saved, digest, *, files=False):
     for ref, match in replay.trial_matches(saved).items():
         runs[ref].update(match)
     result = dict(sha256=digest, validation=saved['validation'], final=saved['final'], runs=runs)
+    if 'counts' in saved:
+        result['counts'] = saved['counts']
     if files:
         for key, row in runs.items():
             row['files'] = saved['runs'][key]['files']
     return result
 
 
+def count_line(item):
+    return (f"{item['benchmark']}#{item['subject']} · {item['metric']} > {item['above']} · "
+            f"recorded {item['count']}/{item['cases']}")
+
+
 def lines(item, *, files=False):
+    for count in item.get('counts', ()):
+        yield '  Unchecked count · ' + count_line(count)
     producers = {}
     for key, row in item['runs'].items():
         producers.setdefault(key.partition('#')[0], []).append((key, row))

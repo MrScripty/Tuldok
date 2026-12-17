@@ -3,6 +3,7 @@ from collections import defaultdict
 import math
 
 from . import builds, documents, folder, results, snapshot
+from .store import ProjectError
 
 EXAMPLES = 10  # Keep the response bounded even for thousands of failed cases.
 
@@ -123,7 +124,8 @@ def _objective(rule, cases, values):
     for case, (group, value) in measured.items():
         other_group, other = baseline.get(case, (None, None)) if baseline is not None else (group, 1)
         target = bound * other if other is not None else None
-        if value is None or group != other_group or target is None or not math.isfinite(target):
+        if (value is None or not math.isfinite(value) or group != other_group
+                or target is None or not math.isfinite(target)):
             complete = False
             target = None
         elif (value <= target if upper else value >= target):
@@ -158,17 +160,40 @@ def assess(project, name):
     return _report(inspection, name, document)
 
 
-def reviewed(inspection, plan):
-    """Only explicitly selected studies, using the inputs and Git revision bound by replay."""
+def reviewed(inspection, plan, counts=(), *, policies=True):
+    """Read the union of the selected metrics once for objectives and receipt counts."""
     reports = []
+    measured = [None] * len(counts)
+    by_target = defaultdict(list)
+    for index, item in enumerate(counts):
+        rule = dict(subject=item['subject'], metric=item['metric'], at_most=item['above'])
+        by_target['benchmarks/' + item['benchmark']].append((index, rule))
     for ref in plan['targets']:
+        if not ref.startswith('benchmarks/'):
+            continue
+        name = ref.split('/')[1]
         document = inspection.definitions[ref]
-        if ref.startswith('benchmarks/') and document.get('assessment'):
-            reports.append(_report(inspection, ref.split('/')[1], document, plan.review['commit']))
-    return reports
+        policy = document.get('assessment') if policies else None
+        values = None
+        if selected := by_target.get(ref):
+            subjects, metrics, _, _ = results._benchmark_names(document)
+            cases = document.get('cases', {}).get('count')
+            if not cases or any(r['subject'] not in subjects or r['metric'] not in metrics for _, r in selected):
+                raise ProjectError(f'Check the subject, metric and declared case count for {ref}.', 'invalid')
+            rules = [rule for _, rule in selected] + (policy or {}).get('objectives', [])
+            values = _observations(inspection.measurements, name, rules)
+            for index, rule in selected:
+                count = _objective(rule, cases, values)['misses']
+                if count is None:
+                    raise ProjectError(f"Need one measured {rule['metric']} per case for {ref}#{rule['subject']}.",
+                                       'invalid')
+                measured[index] = dict(count=count, cases=cases)
+        if policy:
+            reports.append(_report(inspection, name, document, plan.review['commit'], values=values))
+    return reports, measured
 
 
-def _report(inspection, name, document, revision=None):
+def _report(inspection, name, document, revision=None, *, values=None):
     policy = document.get('assessment', {})
     tolerances = policy.get('tolerances', {})
     rules = policy.get('objectives', [])
@@ -187,7 +212,8 @@ def _report(inspection, name, document, revision=None):
         report['objectives'] = [dict(rule=r, status='pending', passed=None, cases=count, misses=None, examples=[]) for r in rules]
         return report
     rows = inspection.measurements
-    values = _observations(rows, name, rules)
+    if values is None:
+        values = _observations(rows, name, rules)
     report['objectives'] = [_objective(r, count, values) for r in rules]
     if not tolerances:
         return report

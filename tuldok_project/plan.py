@@ -373,24 +373,30 @@ class ReviewedPlan(dict):
             self['request_problem'] = (
                 f'The workspace worker has no path to the private data. After review, use {args} with '
                 'tu build or tu resume --build on the local machine. Supply absolute paths.')
-        self.review = build_requests.covers(inspection.project, made, made['targets'], every=made['every'],
-                                            scratch=False, planning=True, inspection=inspection)
+        self.working_sources = {}
+        working_files = inspection.working_env is not None
+        if working_files:
+            self['scratch'] = True
+            for step in made['steps']:
+                if step['action'] == 'build' and step['command'] and not step['step']:
+                    ref = step.get('recipe', step['reference'])
+                    self.working_sources[ref] = inspection.working_inputs(ref)
+        self.review = build_requests.covers(inspection.project, self, made['targets'], every=made['every'],
+                                            scratch=working_files, planning=True, inspection=inspection)
 
 
-def build_plan(project, targets, *, every=False, eligible=False, recover=False):
-    """The plan for targets in an open Project, from its database copy alone.
-
-    Raises ProjectError (code not-found) naming the first target that is not a
-    definition of the project. Holds no state; runs nothing and opens no file
-    unless something was built (then Git is asked what changed, section 5).
-    """
-    made, _, _ = _plans(project, targets, every=every, eligible=eligible, recover=recover)
+def build_plan(project, targets, *, every=False, eligible=False, recover=False, working_files=False, extra_env=None):
+    """Review the selected products. A working-file plan also binds the commands it would start."""
+    from . import builds
+    require_build_mode(recover=recover, scratch=working_files)
+    inspection = builds.Inspection(project, working_env=dict(extra_env or {}) if working_files else None)
+    made, _, _ = _plans(project, targets, every=every, eligible=eligible, recover=recover, inspection=inspection)
     return made
 
 
 def _plans(project, targets, *, every=False, eligible=False, recover=False, validation=(), inspection=None):
     """Inspect once. A recovery receipt may need a second graph over a subset of the same targets."""
-    from . import builds, environments
+    from . import builds
     if eligible and (every or targets):
         raise ProjectError('Choose eligible targets alone.', 'invalid')
     inspection = inspection or builds.Inspection(project)
@@ -405,7 +411,18 @@ def _plans(project, targets, *, every=False, eligible=False, recover=False, vali
         raise ProjectError('Choose explicit step or benchmark targets for committed recovery.', 'invalid')
     if any(reference.startswith('sweeps/') for reference in targets):   # a sweep is planned alone (spec-t7.md)
         from . import sweeps
-        return ReviewedPlan(inspection, sweeps.plan(project, list(targets), every=every)), None, inspection
+        made = sweeps.plan(project, list(targets), every=every, inspection=inspection)
+        subset = None
+    else:
+        made, subset = command_plans(inspection, targets, every=every, eligible=eligible,
+                                     recover=recover, validation=validation)
+    return ReviewedPlan(inspection, made), subset, inspection
+
+
+def command_plans(inspection, targets, *, every=False, eligible=False, recover=False, validation=()):
+    """Resolve the command graph before a sweep or an ordinary build binds its one approval."""
+    from . import builds, environments
+    project, definitions = inspection.project, inspection.definitions
     requested = every_target(definitions) if every or eligible else targets
     built = builds.status(project, reproduction_targets=requested, recover=recover, inspection=inspection)
     local = {**environments.recorded_states(project._connection, project.schema),
@@ -424,7 +441,7 @@ def _plans(project, targets, *, every=False, eligible=False, recover=False, vali
         made['recover'] = True
         made['notes'].append('Rebuild from committed code, including scratch and adopted dependencies. '
                              'Previous runs stay in the history. Blocked subjects need their original sources.')
-    return ReviewedPlan(inspection, made), subset, inspection
+    return made, subset
 
 
 def require_build_mode(*, recover, scratch):
@@ -440,10 +457,11 @@ def require_unblocked(made):
 
 
 def review(project, targets, *, every=False, eligible=False, recover=False, working_files=False, runtime=None,
-           expected=None):
+           expected=None, extra_env=None):
     """Prepare the same decision for local and served callers. Advisory notes never authorize work."""
-    made = build_plan(project, targets, every=every, eligible=eligible, recover=recover)
-    return _finish_review(project, made, working_files, runtime, expected=expected)
+    made = build_plan(project, targets, every=every, eligible=eligible, recover=recover,
+                      working_files=working_files, extra_env=extra_env)
+    return _finish_review(project, made, runtime, expected=expected)
 
 
 def review_comparison(inspection, validation, final, *, runtime=None):
@@ -462,19 +480,19 @@ def review_comparison(inspection, validation, final, *, runtime=None):
         # No public review identifier or direct execution authority for historical products.
         made.pop('request_problem', None)
         return made, subset, inspection
-    return _finish_review(project, made, False, runtime), subset, inspection
+    return _finish_review(project, made, runtime), subset, inspection
 
 
-def _finish_review(project, made, working_files, runtime, *, expected=None):
+def _finish_review(project, made, runtime, *, expected=None):
     from . import build_requests
     made['review'] = build_requests.review_id(project, made, expected=expected)
     if runtime:
         # This explicit local binding belongs only to the direct executor.
         made.interpreters = {runtime['reference']: runtime['interpreter']}
-    return add_advice(project, made, working_files=working_files)
+    return add_advice(project, made)
 
 
-def add_advice(project, made, *, working_files):
+def add_advice(project, made):
     """Explain a fresh plan without generating another approval token."""
     if made['counts']['build']:
         free = machine.free_bytes(machine.home(project.project_id))
@@ -485,11 +503,11 @@ def add_advice(project, made, *, working_files):
             if max(made['disk_gb'], made['estimated_disk_gb']) * 1e9 > free:
                 message += ' Known disk budgets or estimates exceed free space. Review storage before running.'
         made['notes'].insert(0, message)
-        if working_files:
-            made['notes'].append('Using working files, including uncommitted changes. Avoid editing them during this run.')
-        else:
+        if not made.get('scratch'):
             made['notes'].append('During a committed build, changing HEAD or staging edits can invalidate completed '
                                  'work. Keep this checkout clean. Use a separate Git worktree for parallel edits.')
+    if made.get('scratch'):
+        made['notes'].append('Using working files, including uncommitted changes. Avoid editing them during this run.')
     if any(step['action'] == 'built' and (step.get('scratch') or step.get('adopted')) for step in made['steps']):
         made['notes'].append('Reusing exploratory work. To rebuild from committed inputs, select a step or '
                              'benchmark and plan with recover enabled (CLI --recover).')

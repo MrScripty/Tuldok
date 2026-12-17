@@ -396,9 +396,19 @@ def capture(document, definitions, code, *, edits=None, estimate=False, serving=
         changed.update(dirty)
     evidence = {'version': 1, 'files': files, 'definitions': consumed,
                 'root': code.prefix if files else None, 'machine': None if serving else machine(document)}
+    return with_settings(evidence, exact_settings), changed
+
+
+def with_settings(evidence, exact_settings):
+    """A sweep changes only the inline settings of the reviewed recipe command."""
+    if exact_settings is None and 'settings_sha256' not in evidence:
+        return evidence
+    selected = dict(evidence)
     if exact_settings is not None:
-        evidence['settings_sha256'] = hashlib.sha256(exact_settings.encode('utf-8')).hexdigest()
-    return evidence, changed
+        selected['settings_sha256'] = hashlib.sha256(exact_settings.encode('utf-8')).hexdigest()
+    else:
+        selected.pop('settings_sha256', None)
+    return selected
 
 
 def difference(before, now, dirty):
@@ -409,6 +419,8 @@ def difference(before, now, dirty):
             return 'dependency evidence is incomplete. Review the plan and rebuild'
     if before.get('settings_sha256') != now.get('settings_sha256'):
         return 'its exact inline settings changed or were not recorded. Review the settings and rebuild'
+    if before.get('working') != now.get('working'):
+        return 'its working directory or environment overrides changed. Review the plan and rebuild'
     if before.get('machine') != now['machine']:
         return 'its endpoint or embedder settings changed. Review the settings and rebuild'
     for ref in sorted(before['definitions'].keys() | now['definitions'].keys()):

@@ -105,8 +105,20 @@ project path. Closed stdin declines execution and leaves the step
 saved. Trials use working files with a default 60-second wall limit.
 Choose --seconds for a different limit. Never reuse a name. After a
 failure inspect `tu runs project` and `tu progress project RUN_ID`.
-Fix the cause and use `tu build project steps/baseline --scratch`
-with any needed --env. Keep the first run.
+Fix the cause and preview the retry. Pass the same local overrides to
+both commands. Keep the first run.
+
+```bash
+tu plan project steps/baseline --scratch
+tu build project steps/baseline --scratch
+```
+
+For a benchmark use its reference in both commands. After an evaluator
+edit you should see only the affected scoring work if the input commands
+and their products still match. Earlier scratch results without source
+evidence need one rebuild. Check [working-file review](contracts/script-v1.md#retry-with-working-files)
+for the delegated route. Use `os.environ.get("TULDOK_SNAPSHOT_COMMIT")`
+for optional provenance. Working files have no snapshot revision.
 
 Use `steps/name` in a shared comparison command. Each reader gets
 the current local product of that step. It may come from an earlier
@@ -733,6 +745,22 @@ with **Final undeclared** covers validation alone. For an authorized
 replay of a final decision, require both panels to match. Then compare
 the scientific criteria. Use the objective counts across all cases.
 Examples can stop at ten even when more cases missed the limit.
+
+For a benchmark, cite a [case count](contracts/script-v1.md#record-a-case-count)
+directly from the receipt. Repeat `--count-above` on `evidence` or
+`handoff` for each subject and threshold in your protocol. This example
+counts errors strictly above 0.5 in the score benchmark.
+
+```bash
+tu evidence project --validation benchmarks/score \
+    --count-above score zero error 0.5 > counts.json
+tu resume project counts.json
+```
+
+Check for `Count matched` beside each measured total. If a count
+differs, check the rule, correct the report and regenerate the receipt
+from the reviewed products. Preserve the earlier version. Resume
+cannot read a number out of your prose.
 
 ```python
 import json

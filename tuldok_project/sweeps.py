@@ -491,7 +491,7 @@ def _strategy_words(document):
     return f'Trials of {document["recipe"]} by {words}, {limit}, one at a time.'
 
 
-def plan(project, targets, *, every=False):
+def plan(project, targets, *, every=False, inspection=None):
     """The plan of a sweep (section 5): what its recipe needs, then the sweep's own step. Refused invalid unless alone."""
     from . import plan as planning
     if every or len(targets) != 1:
@@ -506,7 +506,7 @@ def plan(project, targets, *, every=False):
     if recipe_text is None:
         raise ProjectError(f'{reference} varies {recipe_reference}, which is not a recipe of the project.',
                            'not-found', references=[recipe_reference])
-    made = planning.build_plan(project, [recipe_reference])
+    made, _ = planning.command_plans(inspection or builds.Inspection(project), [recipe_reference])
     own = next((step for step in made['steps'] if step['reference'] == recipe_reference), None)
     steps = [dict(step) for step in made['steps'] if step['reference'] != recipe_reference]
     state, _last = sweep_state(project, reference, {reference: text, recipe_reference: recipe_text})

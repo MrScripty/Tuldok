@@ -26,6 +26,14 @@ through replay and one copied a definition. Active recipient time was
 an attempt at the confirmation prompt. This repeat covers recipients
 only.
 
+The [full Lab repeat](panel-repeat.md) with benchmark variants
+reproduced all three comparisons. Two pairs passed. One author
+misreported 29 spatial misses as 28 despite a correct machine report.
+The independent recipient verified the numerical evidence and left
+the wrong number in the handoff. A [later check](case-counts.md) catches
+the discrepancy for structured counts. Median baseline was 146.41 s and
+charged active effort was 330.84 s. Both gates were missed.
+
 The [Lab repeat](finished-repeat.md) after the recorder fix also missed
 both gates. Median baseline was 133.45 s and charged active effort
 was 291.03 s. All authors reported the right counts. Two recipients
@@ -417,10 +425,26 @@ This was a scripted check. There is no new agent timing result.
 edit, a sweep and execution. A distinct decimal with the same binary
 float invalidated the affected work even when all metrics matched.
 
-**Next experiment.** Two Lab authors supplied 352 and 354 lines of
-benchmark definitions. Their variants differ only in title, command
-arguments and sometimes case count. Check whether one reviewed edit
-can reproduce those variants without copying the other controls by hand.
+[Benchmark variants](benchmark-variants.md) recreated five declarations
+from 15 edits. Two fresh Sol Low users each discovered the command and
+recreated the missing validation panel from an existing evaluator.
+
+In the [full task](panel-repeat.md) the authors created their own
+definitions. No saved benchmark through vary was observed.
+
+The [case count check](case-counts.md) detected 28/32 versus 29/32
+in both stores when the claim was recorded explicitly. Prose alone
+remains unchecked. The original handoff result stands.
+
+The [working-file retry](working-retry.md) preserved four prerequisites
+and matched all 36 validation values. Retrying after the evaluator fix
+took 3.04 seconds. The first attempt took 73.20 seconds and failed.
+This isolated check leaves the original comparison intact.
+
+**Next experiment.** Repeat the matched Lab handoff with fresh authors
+and recipients. Record whether they discover the count check and
+whether any working-file retries repeat unchanged work. Keep the same
+standalone reference, deadlines and scientific criteria.
 
 ## Review order
 
@@ -547,7 +571,14 @@ can reproduce those variants without copying the other controls by hand.
    the [portable table](table-steps.md) protocol at a116646f and
    implementation 908728f2 through report 59ebf449. Follow with
    the [numeric settings](exact-settings.md) protocol at ab1971f2
-   and implementation 10a7be88.
+   and implementation 10a7be88 through report 30a27402. Review the
+   [benchmark panel](benchmark-variants.md) protocol at 88cda7f0,
+   implementation c9b58b73 and independent exercise at 067d80a2
+   through e932b0a8. Review the [full Lab repeat](panel-repeat.md)
+   registered at 7d7fb643 through b6d943cb. Review the [case counts](case-counts.md)
+   protocols aab22538 and 1d87ed85 with implementation 7c3a8c7d
+   through 7ff94f0f. Review the [working-file retry](working-retry.md)
+   protocols ab9b1080 and 443e0ccc with implementation f9ccd47e.
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
 3. Review Digits through a71863e, handoff protocol b2f14d5 and
    delivery 924d8a1, then paired replay protocol 5201a50 and

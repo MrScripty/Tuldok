@@ -1585,7 +1585,7 @@ Completed products are checked for reuse. A cancelled step leaves no product.
 
 | Command | Does |
 | --- | --- |
-| `plan TARGET... [--all]` | Prints the plan for the named definitions. `--all` plans every dataset, recipe, step and benchmark, together with any `TARGET` given. |
+| `plan TARGET... [--all] [--scratch]` | Prints the plan for the named definitions. `--all` plans every dataset, recipe, step and benchmark, together with any `TARGET` given. |
 | `plan --eligible` | Plans the same project scope, excluding blocked targets and consumers of blocked inputs. The notes list exclusions. |
 
 `TARGET` is a reference such as `recipes/stepper-k2`. A plan that cannot be
@@ -2140,8 +2140,29 @@ behind an unchanged endpoint cannot be inferred from local files.
 
 A **scratch** run, asked for with `--scratch`, uses the code root in place,
 uncommitted changes included, and is allowed outside Git. It records the
-commit when there is one. Its product is marked as a scratch product and never
-becomes out of date because of the code.
+commit when there is one. Ordinary browsing retains the scratch label
+without scanning working code. To check the live files explicitly, use
+`plan --scratch` and pass the same environment overrides as the build.
+The assessment and recovery paths still require committed evidence.
+
+A working-file review binds each scheduled command to the selected code
+root, declared sources, discoverable entry points, referenced definitions,
+exact settings and local overrides. At launch and before accepting a
+product, the worker compares the current inputs against that review.
+The next working-file plan checks prior scratch commands against the
+same evidence. It can reuse an unchanged recorder or fit even for an
+assessed benchmark. A missing earlier record requires a rebuild. A
+missing required source needs repair before the plan can be reviewed.
+Intact outputs, recorded input runs, settings, environment requirements
+and measurement links are still required. Built-in imports and annotation
+steps retain their own checks. This does not verify undeclared inputs or
+protect against changes reversed between checks. Keep the checkout
+stable while running a command.
+
+A working-file plan cannot be used to request a committed build or
+vice versa. [Script and request details](script-v1.md#retry-with-working-files).
+Earlier scratch approvals lacking the new command evidence can go stale.
+Review them again after upgrading.
 
 ### The run directory
 
@@ -2506,8 +2527,9 @@ A current product is **out of date** when:
 A benchmark has a product per subject. It is `built` when every subject that
 would run has a current product that is not out of date, and `out-of-date`
 when one of them is out of date or only some have a product. When none has a
-product it is `not-built`, or `failed` when its latest run ended badly. A product built by a scratch run is `built`, and
-`plan` notes that it is a scratch product. A definition with a current product
+product it is `not-built`, or `failed` when its latest run ended badly. Ordinary status marks intact scratch products as `built`.
+An explicit working-file plan checks their inputs for reuse. Committed
+recovery and assessed builds exclude scratch evidence. A definition with a current product
 is `built` or `out-of-date` even when its label would make it
 `cannot-rebuild` or `needs-work`; those take precedence only when there is no
 current product. A `cancelled` run never makes a definition `failed`, and a
@@ -2560,9 +2582,9 @@ Options:
 | --- | --- | --- |
 | `--all` | `build`, `estimate` | every dataset, recipe, step and benchmark, together with any `TARGET` given |
 | `--eligible` | `build` | all eligible targets, used alone without `TARGET` or `--all` |
-| `--scratch` | `build`, `estimate` | run from the code root as it is, uncommitted changes included |
+| `--scratch` | `plan`, `build`, `estimate` | use working files, including uncommitted changes, and check exploratory inputs |
 | `--yes` | `build` | do not ask for confirmation |
-| `--env NAME=VALUE` | `build`, `estimate` | add a variable to every command's environment; may be repeated |
+| `--env NAME=VALUE` | `plan --scratch`, `build`, `estimate` | add a variable to every command’s environment or preview its effect on reuse. Repeat for multiple variables. |
 | `--follow` | `progress` | repeat until the run ends |
 | `--json` | `runs`, `run`, `progress`, `cancel`, `stop`, `products`, `estimate` | print one JSON document; `progress --follow --json` prints one JSON object per line, one per pass |
 
@@ -4157,6 +4179,11 @@ Final is omitted for an excluded final panel, undeclared when the
 receipt contains none. The top-level state still describes only the
 selection. For a final claim require a match on both panels. Selecting
 final work requires explicit opt-in even if all its products exist.
+
+A receipt may also include [case counts](script-v1.md#record-a-case-count).
+Use the recorded rule to identify each claim and require a matched
+count check before quoting it. A file match alone leaves open whether
+the claimed total is correct.
 
 Resume also returns an `assessments` array
 for explicitly selected benchmarks with assessment criteria. It omits

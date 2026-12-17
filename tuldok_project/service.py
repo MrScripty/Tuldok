@@ -629,13 +629,14 @@ class Service:
     def _plan(self, arguments, actor):
         with self._open() as project:
             return plan.review(project, arguments['targets'], every=arguments.get('every', False),
-                               eligible=arguments.get('eligible', False), recover=arguments.get('recover', False))
+                               eligible=arguments.get('eligible', False), recover=arguments.get('recover', False),
+                               working_files=arguments.get('scratch', False))
 
     def _evidence(self, arguments, actor):
         from . import replay
         with self._open() as project:
             return replay.evidence(project, arguments['validation'], arguments.get('final', []),
-                                   trials=arguments.get('trials', ()))
+                                   trials=arguments.get('trials', ()), count_above=arguments.get('count_above', ()))
 
     def _handoff(self, arguments, actor):
         from . import replay
@@ -643,7 +644,7 @@ class Service:
             return replay.handoff(project, arguments.get('validation'), arguments.get('final', []),
                                   arguments.get('variables', []), study=arguments.get('study'),
                                   note=arguments.get('note'), review=arguments.get('review'),
-                                  trials=arguments.get('trials', ()))
+                                  trials=arguments.get('trials', ()), count_above=arguments.get('count_above', ()))
 
     def _case_note(self, arguments, actor):
         from . import case_notes
@@ -677,6 +678,18 @@ class Service:
         from . import case_notes
         with self._open() as project:
             return case_notes.open_note(project, arguments['receipt'])
+
+    def _draft_benchmark_variant(self, arguments, actor):
+        from . import variants
+        with self._open() as project:
+            return variants.preview(project, **arguments)
+
+    def _keep_benchmark_variant(self, arguments, actor):
+        from . import variants
+        edits = dict(arguments)
+        review = edits.pop('review')
+        with self._open() as project:
+            return variants.stage(project, variants.propose(project, **edits), review)
 
     def _draft_case_variant(self, arguments, actor):
         from . import case_variants

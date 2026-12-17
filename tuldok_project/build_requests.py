@@ -123,11 +123,19 @@ def covers(project, made, targets, *, every, scratch, planning=False, inspection
         products = {ref: run for ref, run in project._execute(
             "SELECT reference, run_id FROM {schema}.products WHERE current AND subject = '' AND reference = ANY(%s)",
             (reused,))}
+    if scratch:
+        for step in made['steps']:
+            if step['kind'] == 'benchmark':
+                ref = step['reference']
+                subjects = inspection.reproduction.get(ref, {}).get('subjects') or {}
+                products.update({ref + '#' + name: item['run_id'] for name, item in subjects.items()
+                                 if item['state'] == 'built'})
+    working = {ref: dependencies.fingerprint(value) for ref, value in getattr(made, 'working_sources', {}).items()}
     texts = inspection.texts
     return {'targets': list(targets), 'every': bool(every), 'scratch': bool(scratch),
             **({'recover': True} if made.get('recover') else {}),
             'commit': None if planning and not products else _head(project, scratch),
-            'steps': steps, 'products': products,
+            'steps': steps, 'products': products, **({'working': working} if working else {}),
             'selection': selection(project), 'routing': routing,
             'definitions': {reference: _sha256(texts[reference]) for reference in references if reference in texts}}
 
@@ -173,7 +181,7 @@ def _changed(before, now):
         words.append(', '.join(references[:CHANGES_NAMED]) + (f' and {more} more' if more > 0 else ''))
     if before.get('selection') != now.get('selection'):
         words.append('the code root or code selection')
-    for key in ('external', 'products', 'routing'):
+    for key in ('external', 'products', 'routing', 'working'):
         if before.get(key) != now.get(key):
             words.append(f'{key} inputs for ' + ', '.join(sorted(set(before.get(key, {})) | set(now.get(key, {})))[:5]))
     if not words:
@@ -187,7 +195,7 @@ def _current(project, row, verb):
 
     try:
         made = planning.build_plan(project, row['targets'], every=row['every'],
-                                   recover=row['covers'].get('recover', False))
+                                   recover=row['covers'].get('recover', False), working_files=row['scratch'])
     except store.ProjectError as exc:
         return None, None, _stale_problem(row, None, str(exc), verb)
     now = _request_coverage(project, made, row['targets'], every=row['every'], scratch=row['scratch'])
@@ -296,7 +304,7 @@ def show(project, request_id, *, preview=False):
         else:
             _now, made, shown['preview_problem'] = _current(project, row, 'not previewed')
             if made is not None:
-                shown['preview'] = dict(plan.add_advice(project, made, working_files=row['scratch']))
+                shown['preview'] = dict(plan.add_advice(project, made))
     builds.reap_orphans(project._connection, project.schema)
     rows = [] if shown['plan_id'] is None else project._execute(
         'SELECT ' + ', '.join(builds._RUN_COLUMNS) + ' FROM {schema}.runs WHERE plan_id = %s ORDER BY queued_at, id',
@@ -310,7 +318,7 @@ def show(project, request_id, *, preview=False):
 
 def _pin_commit(project, made):
     """Plans without reused products defer the Git read until review."""
-    if not made.review.get('commit'):
+    if not made.review['scratch'] and not made.review.get('commit'):
         made.review['commit'] = _head(project, False)
 
 
@@ -326,14 +334,15 @@ def review_id(project, made, *, expected=None):
 
 def _request_coverage(project, made, targets, *, every, scratch, review=None):
     """Bind this decision's fresh plan once. Never reread HEAD after comparing the token."""
+    if scratch != made.review['scratch']:
+        raise store.ProjectError('The build mode changed. Review a fresh plan.', 'stale')
     if review is not None:
         review_id(project, made, expected=review)
     elif not scratch:
         _pin_commit(project, made)
     # Requests retain the original scope (including "every") and scratch
     # choice. Owner-only external digests must never enter the public review.
-    return dict(made.review, targets=list(targets), every=bool(every), scratch=bool(scratch),
-                commit=None if scratch else made.review['commit'])
+    return dict(made.review, targets=list(targets), every=bool(every))
 
 
 def _reconnect(project, actor, key, targets, review, recover):
@@ -373,7 +382,8 @@ def request(project, targets, *, every, scratch, actor, eligible=False, recover=
         if earlier is not None:
             return earlier
     planning.require_build_mode(recover=recover, scratch=scratch)
-    made = planning.build_plan(project, list(targets), every=every, eligible=eligible, recover=recover)
+    made = planning.build_plan(project, list(targets), every=every, eligible=eligible, recover=recover,
+                               working_files=scratch)
     if client_key is not None and list(targets) != made['targets']:
         raise store.ProjectError('Use the resolved targets returned by plan with client_key.', 'invalid')
     if eligible:

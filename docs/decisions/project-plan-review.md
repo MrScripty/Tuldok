@@ -191,3 +191,31 @@ ordinary reads, request ownership, catalog decisions or database layout.
 
 Roll back by discarding private files and using the original interactive
 build with explicit targets. Older clients reject the new options.
+
+## Decide working-file reuse before approval
+
+A Lab retry spent 68.2 seconds compiling the same recorder. The planner
+applied the assessed benchmark rule before it saw the working-file
+choice. Request coverage rewrote a committed decision as scratch, the
+CLI trial independently captured sources, and the desktop changed a
+checkbox after displaying a plan. Older scratch products lacked evidence
+to support a more selective decision.
+
+A working-file inspection now captures the command inputs once per
+reference during a locked read. Planning, a local trial and a queued
+request use the same capture. A reviewed plan keeps source details
+private and binds digests to its mode. The desktop requests a new plan
+on a mode change. Approval, pickup, launch and acceptance check fresh
+evidence at their respective boundaries. Working-file status uses the
+same dependency comparison when considering reuse. The scheduler
+binds sweep trials to the base command and the generated settings.
+Regular browsing and committed replay never opt into this policy.
+The catalog continues to own access, product storage and approvals.
+
+The existing run dependency and request coverage objects carry the
+additional evidence. An older scratch command with no dependency
+record needs a fresh run for checked reuse. No database migration.
+Before rolling back, finish or decline pending working-file requests
+and keep private stores intact. Older clients retain scratch history
+but cannot verify reuse this way. Rebuild from Git for publication.
+See [the request contract](../contracts/script-v1.md#retry-with-working-files).

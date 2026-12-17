@@ -604,6 +604,28 @@ class Running(SweepCase):
         self.assertLess(time.monotonic() - started, 30)
         self.assertEqual(shown['trials'][-1]['problem'], "The sweep's minutes were spent while it ran.")
 
+    def test_scratch_grid_checks_the_approved_source_and_each_derived_setting(self):
+        self.write('recipes/base', recipe({**self.SETTINGS, 'steps': 4, 'sleep': 0.01}))
+        self.commit('Short exploratory trial.')
+        self.keep('sweeps/g', sweep(strategy={'kind': 'grid'}, parameters=[{'path': 'width', 'values': [4, 8]}],
+                                    budget={'trials': 1}))
+        from tuldok_project import build_requests
+        with builds.opened(self.folder) as project:
+            with mock.patch.object(build_requests, 'covers', wraps=build_requests.covers) as reviews:
+                made = plan.review(project, ['sweeps/g'], working_files=True)
+                reviews.assert_called_once()
+        self.assertIn('recipes/base', made.review['working'])
+        result = builds.execute(self.folder, made, confirm=lambda _: True, scratch=True)
+        self.assertEqual(result['steps'][0]['state'], 'succeeded', result)
+        with builds.opened(self.folder) as project:
+            current = plan.review(project, ['recipes/g-001'], working_files=True)
+            self.assertEqual(current['counts']['build'], 0)
+            changed = plan.review(project, ['sweeps/g'], working_files=True)
+        with (self.root / 'code/stand_in.py').open('a') as edit:
+            edit.write('\n# different source\n')
+        stopped = builds.execute(self.folder, changed, confirm=lambda _: True, scratch=True)
+        self.assertEqual(stopped['steps'][0]['state'], 'failed', stopped)
+
     def test_grid_preserves_unvaried_numbers(self):
         self.write('recipes/base', recipe({**self.SETTINGS, 'steps': 4, 'sleep': 0.01, 'schedule': 'tokens'}))
         base = self.folder / 'recipes/base.json'

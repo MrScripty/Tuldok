@@ -215,7 +215,7 @@ class Requesting(RequestCase):
         with self.opened() as project:
             for targets, every in [([], True), (['steps/gpu-one'], False)]:
                 for scratch in (True, False):
-                    made = plan.review(project, targets, every=every)
+                    made = plan.review(project, targets, every=every, working_files=scratch)
                     expected = build_requests.covers(project, made, targets, every=every, scratch=scratch)
                     token = made['review']
                     actual = build_requests._request_coverage(project, made, targets, every=every,

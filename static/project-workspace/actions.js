@@ -299,18 +299,33 @@ window.LabActions = (() => {
     const recover = sel.startsWith('plan:recover:');
     const targets = sel.slice(recover ? 'plan:recover:'.length : 'plan:'.length);
     const scope = {targets: every || eligible ? [] : targets.split(',').filter(Boolean), every};
+    const key = 'request:' + sel;
     if (recover) scope.recover = true;
+    else if (slot(key).text.scratch) scope.scratch = true;
     if (eligible) scope.eligible = true;
     if (!same) { aside.textContent = ''; aside.appendChild(h('p', 'note', 'Reading…')); }
     P.call('plan', scope).then(plan => {
       if (!live()) return;
       const ins = h('div', 'inspector');
-      fillPlan(ins, plan, { scope, key: 'request:' + sel, go, back, refreshPlan: () => {
+      fillPlan(ins, plan, { scope, key, go, back, refreshPlan: () => {
         aside._again = true;
         planView(aside, sel, go, back);
       } });
       S.parts.putDrawer(aside, ins);
-    }, error => { if (live()) S.parts.putDrawer(aside, refusal(error)); });
+    }, error => {
+      if (!live()) return;
+      const problem = refusal(error);
+      if (scope.scratch) {
+        const reset = btn('btn sm', 'Review committed plan', key + ':committed');
+        reset.addEventListener('click', () => {
+          slot(key).text.scratch = false;
+          aside._again = true;
+          planView(aside, sel, go, back);
+        });
+        problem.appendChild(reset);
+      }
+      S.parts.putDrawer(aside, problem);
+    });
   }
 
   // A caller supplies the reviewed plan and how to obtain a fresh one.
@@ -347,15 +362,22 @@ window.LabActions = (() => {
     }
     if (plan.request_problem) ins.appendChild(h('p', 'small', plan.request_problem));
     appendPlanDetails(ins, plan, { go, eligible });
-    if (may('request') && c.build && !plan.request_problem) {
+    if (may('request')) {
       const s = slot(key);
       if (!recover) {
         const f = h('div', 'form');
-        const lab = h('label', 'check'); const box = h('input'); box.type = 'checkbox'; box.checked = !!s.text.scratch; box.dataset.key = key + ':scratch';
-        box.addEventListener('change', () => { s.text.scratch = box.checked; });
+        const lab = h('label', 'check'); const box = h('input'); box.type = 'checkbox'; box.checked = !!plan.scratch; box.dataset.key = key + ':scratch';
+        box.addEventListener('change', () => {
+          s.text.scratch = box.checked;
+          s.refusal = null;
+          for (const group of ins.querySelectorAll('.act-group')) group.inert = true;
+          f.appendChild(h('p', 'note', 'Checking the selected inputs…'));
+          refreshPlan();
+        });
         lab.appendChild(box); lab.appendChild(document.createTextNode(' Run from the code as it is on disk; the product is marked scratch'));
         f.appendChild(lab); ins.appendChild(f);
       }
+      if (!c.build || plan.request_problem) return;
       const label = isAgent() ? 'Ask the owner for this build' : 'Request build';
       const request = { id: 'request', label, cls: 'btn primary', who: 'request', op: 'request_build', busy: isAgent() ? 'Asking…' : 'Requesting…',
         extra: error => {
@@ -367,7 +389,7 @@ window.LabActions = (() => {
           });
           return refresh;
         },
-        args: st => ({ ...scope, review: plan.review, scratch: !recover && !!st.text.scratch }), done: r => go('train', 'request:' + r.id) };
+        args: () => ({ ...scope, review: plan.review, scratch: !!plan.scratch }), done: r => go('train', 'request:' + r.id) };
       ins.appendChild(group(key, [request, {...request, id: 'defer', who: 'owner', label: 'Save for approval',
         cls: 'btn', busy: 'Saving…', args: st => ({...request.args(st), defer: true})}]));
       ins.appendChild(h('p', 'note', isAgent() ? 'The owner must approve before work starts.' :

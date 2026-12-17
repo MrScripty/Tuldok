@@ -148,6 +148,10 @@ STUDY_VIEW = {'oneOf': [
 _SAVED_TABLE = _arguments(['saved'], saved={'const': True}, offset=_OFFSET)
 STUDY_NOTE = _arguments(['question', *_FOLLOWUP], question=_PROSE, **_FOLLOWUP, view=STUDY_VIEW)
 _RECEIPT = {'type': 'string', 'maxLength': RECEIPT_LIMIT}
+_BENCHMARK_EDITS = dict(parent={'type': 'string', 'pattern': '^benchmarks/[a-z0-9][a-z0-9._-]{0,119}$'},
+                        name=_NAME, title=_TEXT, cases={'type': 'integer', 'minimum': 0},
+                        replace={'type': 'object', 'additionalProperties': _TEXT},
+                        drop={'type': 'array', 'items': _TEXT}, append={'type': 'array', 'items': _TEXT})
 _VARIANT = dict(receipt=_RECEIPT, reference=_REFERENCE, question=_PROSE,
                 command={'type': 'array', 'minItems': 1, 'maxItems': 64, 'items': _TEXT})
 CASE_SELECTION = _arguments(['output', 'control', *_COLUMNS, *_DECISION],
@@ -227,6 +231,9 @@ TABLE_REVIEW = _arguments(['format', 'project', 'validation', 'view', 'checksum'
                           validation=_TARGETS, view=STUDY_VIEW, checksum=_REFRESH_KEY)
 _REVIEW_OPTIONS = dict(include=_TARGETS, columns=_VIEW_COLUMNS, percent=_VIEW_COLUMNS,
                        controls={'oneOf': [_AGREEMENT, _BOUNDS]})
+_COUNT_ABOVE = {'type': 'array', 'maxItems': TARGET_LIMIT, 'uniqueItems': True,
+                'items': _arguments(['benchmark', 'subject', 'metric', 'above'], benchmark=_NAME,
+                                    subject=_NAME, metric=_NAME, above={'type': 'number'})}
 _CITATIONS = {'type': 'array', 'items': _RUN, 'maxItems': TARGET_LIMIT, 'uniqueItems': True}
 _CHECK_TRIALS = {**_arguments(run=_RUN, control=_RUN, review=TRIAL_REVIEW, cite_trials=_FLAG),
                  'oneOf': [{'required': ['run'], 'not': {'required': ['review']}},
@@ -306,6 +313,13 @@ OPERATIONS = (
     Operation('open_case_note', 'Check a Markdown case decision against local validation evidence without building.',
               'inspect', False, _arguments(['receipt'], receipt=_RECEIPT),
               ('state', 'selection', 'observation', 'page', 'validation', 'checksum', 'command', 'rebuild', 'followups')),
+    Operation('draft_benchmark_variant', 'Preview exact evaluator argument edits on a saved benchmark without running it.',
+              'inspect', False, _arguments(['parent', 'name'], **_BENCHMARK_EDITS),
+              ('parent', 'target', 'changes', 'edits', 'text', 'review')),
+    Operation('keep_benchmark_variant', 'Stage a reviewed benchmark as a new unsaved definition without running it.',
+              'edit', True, _arguments(['parent', 'name', 'review'], **_BENCHMARK_EDITS,
+                                       review={'type': 'string', 'pattern': '^[0-9a-f]{64}$'}),
+              ('reference', 'unsaved')),
     Operation('draft_case_variant', 'Review a new command step against the matching case and control without edits.',
               'inspect', False, _arguments(_VARIANT, **_VARIANT),
               ('reference', 'parent', 'control', 'changes', 'text', 'review', 'warnings')),
@@ -333,14 +347,16 @@ OPERATIONS = (
     Operation('report', 'Read the HTML report of the project: where it stands, every chart, the results and the '
               'definitions.', 'inspect', False, _arguments(theme=_THEME), ('html',)),
     Operation('plan', 'Plan building the targets (or every buildable definition) without running anything.',
-              'inspect', False, _arguments(['targets'], targets=_TARGETS, every=_FLAG, eligible=_FLAG, recover=_FLAG), PLAN),
-    Operation('evidence', 'Record the committed inputs and exact output hashes of deterministic steps and benchmarks.',
-              'inspect', False, _arguments(['validation'], validation=_TARGETS, final=_TARGETS, trials=_CITATIONS),
+              'inspect', False, _arguments(['targets'], targets=_TARGETS, every=_FLAG, eligible=_FLAG, recover=_FLAG,
+                                            scratch=_FLAG), PLAN),
+    Operation('evidence', 'Record inputs and output hashes, optionally with count_above for benchmark cases.',
+              'inspect', False, _arguments(['validation'], validation=_TARGETS, final=_TARGETS, trials=_CITATIONS,
+                                            count_above=_COUNT_ABOVE),
               ('format', 'project', 'validation', 'final', 'validation_inputs', 'all_inputs', 'runs')),
     Operation('handoff', 'Draft a Git handoff from validation targets or a table review with an optional '
               'study filename inside notes/ (default validation-case.md).',
               'inspect', False, {**_arguments(validation=_TARGETS, final=_TARGETS, study=STUDY_NOTE, note=_TEXT,
-                                              review=TABLE_REVIEW, trials=_CITATIONS,
+                                              review=TABLE_REVIEW, trials=_CITATIONS, count_above=_COUNT_ABOVE,
                                               variables={'type': 'array', 'items': _NAME, 'maxItems': TARGET_LIMIT}),
                                  'oneOf': [{'required': ['validation']}, {'required': ['review']}],
                                  'dependentRequired': {'note': ['study'], 'review': ['study']}},

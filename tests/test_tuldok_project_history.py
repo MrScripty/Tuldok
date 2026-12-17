@@ -24,8 +24,10 @@ class History(BuildCase):
             project.save(publish_results='score')
         self.commit('Publish.')
         with v1.Project(self.folder) as client:
-            receipt = client.evidence([SCORE])
+            rule = dict(benchmark='score', subject='zero', metric='error', above=1)
+            receipt = client.evidence([SCORE], count_above=[rule])
             original = client.resume(receipt)
+            self.assertEqual(original['count_checks'][0]['measured']['count'], 0)
         self.assertEqual(original['assessments'][0]['reproduction'], 'matched')
         score = self.code / 'score.py'
         common = self.code / 'common.py'
@@ -54,7 +56,7 @@ class History(BuildCase):
             with self.assertRaisesRegex(v1.Error, 'cannot start'):
                 client.submit(result['plan'], key='no-authority')
             self.assertEqual(result['plan']['counts']['build'], 0)
-            for field in ('state', 'files', 'coverage', 'assessments'):
+            for field in ('state', 'files', 'coverage', 'assessments', 'count_checks'):
                 self.assertEqual(result[field], original[field])
             for plans in ([later], [earlier, later], ['f' * 32], [], [earlier, earlier]):
                 with self.subTest(plans=plans), self.assertRaises(v1.Error):

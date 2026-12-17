@@ -18,6 +18,7 @@ remain importable. See [environment compatibility](project-folder.md#environment
 | --- | --- |
 | plan.targets, notes, blocked_targets | Lists of strings, including resolved references and live advice |
 | plan.review | SHA256 string for this selection, excluding changing free space |
+| plan.scratch | True for an explicit [working-file plan](#retry-with-working-files). Absent on committed plans. Each step’s scratch flag separately describes the previous product. |
 | plan.counts | Action name to integer count. build counts scheduled steps |
 | plan.steps[] | reference, kind, action and state strings. command is an argument array or null. inputs maps names to reference and optional output name. resources gives declared values, estimate gives forecast or null. scratch and adopted flag exploratory inputs |
 | steps[].limits | For a build action, wall_seconds (number) and disk_bytes (integer) per launch, including defaults. Check trial_resources for the recipe of a sweep. Earlier versions omit these fields. |
@@ -28,11 +29,13 @@ remain importable. See [environment compatibility](project-folder.md#environment
 | request.problem, result | Failure or decline message and execution report, nullable |
 | status.recovery | For failed, expired or cancelled requests, an object with message (string) and run (local run ID or null). Otherwise null. Absent on older servers. Also returned by wait. |
 | status.runs[] | Ordered local run records with id, reference, state, seconds, bytes and problem. Use run for details and progress for each log's next offset |
-| Project.handoff(validation=None, final=(), variables=(), study=None, note=None, review=None) | Markdown string with one [portable comparison](project-folder.md#portable-comparison). Supply validation references or a [table review](#reuse-an-inspected-table). No file is written. |
+| Project.evidence(validation, final=(), trials=(), count_above=()) | Portable receipt dict for committed products. See [case counts](#record-a-case-count). |
+| Project.handoff(validation=None, final=(), variables=(), study=None, note=None, review=None, trials=(), count_above=()) | Markdown string with one [portable comparison](project-folder.md#portable-comparison). Supply validation references or a [table review](#reuse-an-inspected-table). No file is written. |
 | Project.check_trials(run=None, control=None, review=None, cite_trials=False) | Inspect a working-file validation step and optional separate control. Returns the same comparison fields as resume plus trials, notes, private review and portable receipt. [Details](#check-a-local-trial). |
 | Project.resume(receipt, include_final=False, followup=None, table=None, from_plans=None) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final, coverage, files and assessments. Each file has target, subject, name, run, commit, [original](project-folder.md#portable-comparison), comparison, path, sha256, expected, state (matched or different) and csv (named step CSV). Older versions may omit original, commit, state and csv. Keep local paths private. |
 | resume.from_plans | Optional list of local plan IDs. [Historical inspection](../agent-workflows.md#inspect-an-earlier-local-build) echoes the selection. Its plan omits review and cannot be submitted. |
 | resume.receipt_check | `all_files_matched` is true only if every declared panel was selected and all its recorded outputs matched. `inputs_sha256` is the selected committed input fingerprint that matched the receipt, including on a pending plan. Older versions may omit this object. |
+| resume.count_checks[] | Present for receipts with [case counts](#record-a-case-count). Check each state separately from file agreement. |
 | resume.coverage | validation and final are each unchecked while selected work needs building, then matched or different for that panel. Final is omitted when declared but excluded, undeclared when absent. The top-level state applies to selected files only. Older clients may omit coverage. |
 | resume.table | Optional page in the [ordinary CSV shape](#ordinary-csv-outputs). Absent by default, null for a requested page on needs-build or different. |
 | resume.assessments[] | One assess report per selected benchmark with criteria. Validation only unless include_final is true. An empty list makes no scientific claim. Older versions omit this list. |
@@ -56,6 +59,38 @@ The CLI shows the plan at the interactive approval prompt. With
 `--yes` it skips the interactive preview. Approval always checks the
 request again. The owner can still decline a stale request. A scratch
 request uses working files, so check uncommitted code separately.
+
+## Retry with working files
+
+Use `Project.plan("benchmarks/score", scratch=True)` for the same
+selection as `tu plan project benchmarks/score --scratch`. This is
+exploratory. Inspect the planned commands, reuses, unknowns and limits.
+For a delegated request use the same targets, mode and review on the
+same workspace. The owner still decides whether to approve.
+
+```python
+args = {"targets": ["benchmarks/score"], "scratch": True}
+preview = client.call("project.plan", args)["result"]
+# After reviewing the proposed work and checking for an outstanding request
+if preview["buildable"] and preview["counts"]["build"]:
+    reply = client.call("project.request_build", dict(args, review=preview["review"]))
+```
+
+A working-file request has no pinned commit. Its coverage includes
+`working` when user commands are scheduled, mapping each command
+reference to a digest. For a sweep the base recipe supplies that
+command. Reused subject runs have `benchmarks/name#subject` keys in
+`products`. Preview, approval and pickup recalculate the same choice.
+An edit can make the request stale. Review the new plan before retrying.
+Use `project.build_requests` to find a lost reply. Client retry keys,
+`Project.submit`, saved build selections and recovery are for committed
+work only.
+
+For local override values preview with `tu plan ... --scratch --env NAME=VALUE`.
+Supply them again on `tu build`. They can affect reuse. Keep values out
+of the project, and review the [folder contract](project-folder.md#the-run-directory)
+for what is stored locally. Earlier clients can inspect the operation
+schema for `scratch` on `plan`. Use the same version to plan and submit.
 
 ## Reuse a build selection
 
@@ -1086,6 +1121,64 @@ Review whether the digest itself is suitable to share.
   that uses local_inputs. Keep the original script and previous
   definitions for those clients.
 
+## Change a saved benchmark
+
+Use a saved Python evaluator with a declared environment. Specify
+`benchmarks/NAME` in full. Bare names still select steps. For example,
+if the original evaluator takes the argument `validation` and uses
+its panel name as its result identity, prepare a matched panel with
+eight cases.
+
+```bash
+tu vary project benchmarks/validation matched --title "Matched conditions" --replace validation=matched --cases 8 --preview > ../matched.json
+cat ../matched.json
+tu vary project --from-preview ../matched.json --save-only
+tu plan project benchmarks/matched
+```
+
+The evaluator must write `matched` as the benchmark in its results.
+If it takes an explicit benchmark name, change that argument too.
+For the [audit example](#register-an-evaluator) use
+`--replace audit=matched` with parent `benchmarks/audit`. Review
+what the evaluator actually measures before changing a case count.
+The count describes the panel. It does not select the data.
+
+```python
+from tuldok_project import v1
+
+edits = dict(title="Matched conditions", replace={"validation": "matched"}, cases=8)
+proposal = v1.preview_variant("project", "benchmarks/validation", "matched", **edits)
+print(proposal["changes"], proposal["text"])
+# After reviewing the arguments, controls and target
+v1.save_variant("project", proposal=proposal)
+```
+
+* Use at least one literal argument change. Replace and drop require
+  a unique exact application argument. Append adds arguments in order.
+  The script or module, placeholders, outputs, sources, subject
+  arguments, tolerances and input bindings stay fixed. The title
+  defaults to the new name. Omitting cases keeps the current count.
+  The description travels with the protocol. Check its wording.
+  Evidence, cards, labels and earlier work belong to the parent.
+* The [variant](#change-a-saved-trial) includes the title and optional
+  case count in edits. Changes list command positions, fields with
+  before and after values for title and cases.count and removed fields
+  with removed set to true. A preview checks the new name and definition.
+  Saving repeats the edits and rejects a changed preview, parent or
+  environment. With direct edits use an optional review ID.
+* Agent tools `project.draft_benchmark_variant` (inspect) and
+  `project.keep_benchmark_variant` (edit) accept parent, name and
+  the same edits. The first returns the proposal. The second also
+  requires its review digest and returns reference and unsaved true.
+  Call `project.save` separately. Locally use
+  `client.benchmark_variant(parent, name, **edits)` on a v1.Project
+  and repeat with `review=proposal["review"]` to stage the edit.
+* No variant operation runs or publishes a benchmark. Review and
+  commit the definitions and use the ordinary build workflow.
+  A trial request for a benchmark fails before saving. Check
+  `v1.capabilities().get("benchmark_variants", False)` for support.
+  Existing clients can read the generated benchmark definition.
+
 ## Change a saved trial
 
 Use a saved CPU Python step with named outputs and a wall limit.
@@ -1318,6 +1411,50 @@ claim. Check `receipt_check.all_files_matched` before reporting a match
 for the entire receipt, and inspect `coverage` for a specific panel.
 A receipt with no final panel can be fully matched on validation alone.
 An authorized final replication requires `coverage.final` of `matched`.
+
+## Record a case count
+
+Use the inspect operations `project.evidence` or `project.handoff` to
+derive a count from a selected benchmark, including one without a
+publication. Use the registered limit in the original metric units.
+
+```python
+rule = dict(benchmark="score", subject="zero", metric="error", above=0.5)
+with v1.Project("project") as project:
+    saved = project.evidence(["benchmarks/score"], count_above=[rule])
+    print(saved["counts"])
+    for check in project.resume(saved)["count_checks"]:
+        print(check["state"], check["recorded"], check["measured"])
+```
+
+The optional array `count_above` accepts up to 50 distinct combinations
+of bare benchmark name, subject, metric and finite numeric limit
+(`above`). An observation exactly at the limit is excluded. Each case
+must have one finite value for that metric and subject, with distinct
+case IDs covering the declared positive case count. Incomplete or
+ambiguous selections give `invalid`. Check the definition and case rows.
+The calculation uses the same observations and inclusive upper bound
+as an assessment objective. It does not add an objective or modify a
+definition. Never substitute a reproduction tolerance for a research
+criterion.
+
+* The receipt adds `counts` in request order. Each rule gains integer
+  `count` and `cases`. An offline receipt summary shows them unchecked.
+* Resume adds `count_checks` in the same order. Each item gives the
+  `recorded` row, a `state` and `measured` containing count and cases.
+  Both numbers must agree for `matched`. Either discrepancy gives
+  `different` and exit 1 from `tu resume`, including JSON output.
+  File state and `receipt_check.all_files_matched` remain independent.
+* The measured result is null for `omitted` (final left out) and
+  `unchecked` (selected files pending or different). Inspect the plan
+  and file differences before relying on any count. The same rules
+  apply to historical selections and each side of a saved study pair.
+* No counts means no extra receipt or result fields. Older clients with
+  a closed schema refuse the extension. Check for `count_above` in
+  `v1.capabilities()["operations"]["evidence"]["arguments"]["properties"]`.
+  For an older recipient issue a separate plain receipt from the same
+  products. Keep the original in Git. Receipts cannot check a claim
+  left only in prose or establish when a threshold was chosen.
 
 ## Trial citations
 
