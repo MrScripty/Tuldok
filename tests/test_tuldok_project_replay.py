@@ -472,6 +472,32 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         with v1.Project(self.folder) as session, self.assertRaisesRegex(v1.Error, 'recovery'):
             session.evidence([CONTROL])
 
+    def test_handoff_and_preview_offer_the_same_independent_validation_paths(self):
+        self.build_all()
+        target = 'benchmarks/score'
+        rule = dict(benchmark='score', subject='zero', metric='error', above=0)
+        before = self.runs()
+        with v1.Project(self.folder) as client:
+            original = client.evidence([target], count_above=[rule])
+            note = client.handoff([target], count_above=[rule])
+            self.assertEqual(replay.read_handoff(original['project'], note)[0], original)
+        self.assertLess(note.index('tu experiment LABEL'), note.index('<!-- tuldok-counts-v1 -->'))
+        self.receipt.write_text(note)
+        preview = run('resume', self.folder, self.receipt)
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        for text in (note, preview.stdout):
+            self.assertEqual(text.count('tu experiment LABEL'), 1)
+            self.assertIn('NAME/model.py', text)
+            self.assertIn('NAME/test_model.py', text)
+            self.assertIn('NAME/README.md', text)
+            self.assertIn('tu vary PROJECT benchmarks/PARENT NAME --module NAME.model --preview', text)
+            self.assertLess(text.index('Write the evaluator'), text.index('tu vary PROJECT'))
+            self.assertIn('--description', text)
+            self.assertIn("--replace 'OLD={benchmark.name}'", text)
+            self.assertNotIn('--script alternative.py', text)
+        self.assertEqual(self.runs(), before)
+        self.assertFalse(list(self.code.glob('exp_*')))
+
     def test_record_and_recheck_a_count_without_published_criteria(self):
         self.build_all()
         target = 'benchmarks/score'
@@ -491,9 +517,18 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
             self.assertEqual(drafted.stdout, note)
             self.assertLess(note.index('Validation alone'), note.index('### Inspect validation'))
             self.assertIn('| Final | `score` | `zero` | `error` | 0 | 6/6 |', note)
-            self.assertIn('tu handoff --help', run('build', self.folder, target).stdout)
+            self.assertIn('unrounded', note)
+            self.assertIn('tu experiment LABEL', note)
+            self.assertIn('--script alternative.py', note)
+            self.assertNotIn('benchmarks/PARENT', note)
+            self.assertIn('--json --observations', note)
+            hint = run('build', self.folder, target).stdout
+            self.assertIn('tu handoff --help', hint)
+            self.assertIn('unrounded', hint)
             self.assertNotIn('tu handoff --help', run('build', self.folder, CONTROL).stdout)
-            self.assertEqual(client.resume(note)['count_checks'][0]['state'], 'omitted')
+            partial = client.resume(note)
+            self.assertEqual(partial['count_checks'][0]['state'], 'omitted')
+            self.assertNotIn('matched_observation_rows', partial['receipt_check'])
             start = note.index('<!-- tuldok-counts-v1 -->')
             end = note.index('<!-- /tuldok-counts-v1 -->') + len('<!-- /tuldok-counts-v1 -->')
             self.assertEqual(client.resume(note[:start] + note[end:])['state'], 'matched')
@@ -505,6 +540,7 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
             self.assertEqual(run('resume', self.folder, self.receipt, '--summary').returncode, 1)
             good = client.resume(note, include_final=True)
             self.assertEqual(good['assessments'], [])
+            self.assertEqual(good['receipt_check']['matched_observation_rows'], 24)
             check = dict(recorded=count, state='matched', measured=dict(count=6, cases=6))
             self.assertEqual(good['count_checks'], [check])
             self.receipt.write_text(json.dumps(saved))
@@ -539,6 +575,48 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
             self.assertEqual(session.resume(saved, include_final=True)['assessments'],
                              [session.call('assess', benchmark='score')])
 
+    def test_observations_travel_only_in_a_matched_local_inspection(self):
+        self.build_all()
+        before = self.runs()
+        with v1.Project(self.folder) as session:
+            receipt = session.evidence([CONTROL], final=['benchmarks/score'])
+            self.receipt.write_text(json.dumps(receipt))
+            ordinary = session.resume(receipt, include_final=True)
+            self.assertFalse(any('values' in item for item in ordinary['files']))
+            partial = session.resume(receipt, observations=True)
+            self.assertEqual(partial['coverage']['final'], 'omitted')
+            self.assertFalse(any('values' in item for item in partial['files']))
+            with patch.object(store.Project, 'result_values', side_effect=AssertionError('second read')):
+                report = session.resume(receipt, include_final=True, observations=True)
+            expected = {}
+            for item in report['files']:
+                if item['comparison'] == 'bytes':
+                    self.assertNotIn('values', item)
+                else:
+                    expected[item['subject']] = json.loads(Path(item['path']).read_bytes())['values']
+                    self.assertEqual(item['values'], expected[item['subject']])
+            self.assertEqual(set(expected), {'zero', 'fit-a'})
+            for option in [dict(followup=1), dict(table={'saved': True})]:
+                with self.assertRaises(v1.Error):
+                    session.resume(receipt, observations=True, **option)
+            size = sum(Path(f['path']).stat().st_size for f in report['files'] if f['subject'])
+            with patch.object(replay, 'OBSERVATION_BYTES', size - 1):
+                with self.assertRaisesRegex(v1.Error, 'without observations'):
+                    session.resume(receipt, include_final=True, observations=True)
+                self.assertEqual(session.resume(receipt, include_final=True)['state'], 'matched')
+            receipt['runs']['benchmarks/score#zero']['files']['results'] = 'e' * 64
+            mismatch = session.resume(receipt, include_final=True, observations=True)
+            self.assertEqual(mismatch['state'], 'different')
+            self.assertFalse(any('values' in item for item in mismatch['files']))
+        args = ['resume', self.folder, self.receipt, '--observations']
+        for options in [[], ['--build'], ['--summary', '--json']]:
+            self.assertEqual(run(*args, *options).returncode, 2)
+        got = run(*args, '--json', '--include-final')
+        self.assertEqual(got.returncode, 0, got.stderr)
+        files = json.loads(got.stdout)['files']
+        self.assertEqual({f['subject']: f['values'] for f in files if f['subject']}, expected)
+        self.assertEqual(self.runs(), before)
+
     def test_all_benchmark_subjects_including_control_are_required(self):
         self.build_all()
         with v1.Project(self.folder) as session:
@@ -561,6 +639,13 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
             self.assertIn('Observations', shown)
             self.assertIn('excluding commit and produced', shown)
             self.assertNotIn('File bytes', shown)
+            self.assertIn('24 observation rows matched', shown)
+            self.assertIn('--json --observations', shown)
+            changed = json.loads(json.dumps(receipt))
+            changed['runs']['benchmarks/score#zero']['files'][row['name']] = 'e' * 64
+            mismatch = session.resume(changed)
+            self.assertEqual(mismatch['state'], 'different')
+            self.assertNotIn('matched_observation_rows', mismatch['receipt_check'])
             values = json.loads(Path(row['path']).read_bytes())
             values.update(commit='a' * 40, produced='2020-01-01')
             revised = self.temporary / 'revised.json'

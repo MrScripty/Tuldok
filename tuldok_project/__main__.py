@@ -91,8 +91,8 @@ def _parser():
     note.add_argument('folder', help='the project folder (the one holding tuldok.json)')
     note.add_argument('path', help='the path relative to notes/, for example fits/early-fit.md')
 
-    experiment = commands.add_parser('experiment', help='start independent work in a new directory with a unique step name',
-                                     description='Create an empty experiment directory. Use its name for the step, '
+    experiment = commands.add_parser('experiment', help='start a separate experiment with a unique step or benchmark name',
+                                     description='Create a directory for a new step or benchmark. Reuse the name for the '
                                                  'Python module, tests and note. Saves no definition and runs nothing.')
     experiment.add_argument('label', help='short lowercase name for the idea, e.g. mixed-term')
     experiment.add_argument('--code-root', default='.', help='existing code directory, defaults to the current directory')
@@ -146,18 +146,22 @@ def _parser():
                                help='vary a CPU step or save a benchmark variant with --save-only',
                                epilog='Example: vary project baseline second --replace baseline=validation '
                                       '--output rows=validation.csv --preview. Benchmark: vary project benchmarks/score '
-                                      'matched --replace validation=matched --cases 8 --save-only')
+                                      'NAME --module NAME.model --replace validation=matched --cases 8 --preview. '
+                                      'Use tu experiment LABEL for a unique name. Save benchmark previews with '
+                                      '--from-preview FILE --save-only and plan the build separately.')
     vary.add_argument('parent', nargs='?', help='step name, steps/NAME or benchmarks/NAME')
     vary.add_argument('name', nargs='?', help='new name without a directory')
     vary.add_argument('--title', help='new benchmark title (defaults to its new name)')
+    vary.add_argument('--description', help='describe the new benchmark instead of inheriting the parent description')
     vary.add_argument('--cases', type=int, help='new benchmark case count, retaining the dataset and split')
     entry = vary.add_mutually_exclusive_group()
     entry.add_argument('--module', metavar='NAME.model',
-                       help='run a separate local Python module with -m and keep the original sources')
+                       help='write the local module before previewing it. Run with -m and keep the original sources')
     entry.add_argument('--script', metavar='FILE.py',
                        help='use a separate Python file and keep the original sources for replay')
     vary.add_argument('--replace', action='append', default=[], metavar='OLD=NEW',
-                      help='change one exact application argument. For flags use --replace=--old=--new')
+                      help="change one exact application argument. For flags use --replace=--old=--new. "
+                           "To bind a literal benchmark result name, use --replace 'OLD={benchmark.name}'")
     vary.add_argument('--drop', action='append', default=[], metavar='ARG', help='remove one argument, e.g. --drop=--baseline')
     vary.add_argument('--append', action='append', default=[], metavar='ARG', help='append one argument, repeat in order')
     vary.add_argument('--output', action='append', default=[], metavar='NAME=PATH',
@@ -310,6 +314,8 @@ def _parser():
     trials.add_argument('--control', metavar='RUN', help='distinct trial by steps/NAME or original run ID')
     trials.add_argument('--save-review', metavar='FILE', help='save the exact local selection for a later build outside Git')
     trials.add_argument('--review', metavar='FILE', help='reuse the private selection instead of run and --control')
+    resume.add_argument('--observations', action='store_true',
+                        help='include matched benchmark rows with --json (up to 2 MiB of result files)')
     resume.add_argument('--summary', action='store_true',
                         help='read only the named receipt without a database or verification')
     resume.add_argument('receipt', help='JSON file from evidence or Markdown containing one handoff block')
@@ -1572,6 +1578,10 @@ def _print_comparison(result, arguments, *, trials=False):
             print('All declared files matched under the receipt comparison rules.')
         elif coverage['final'] == 'omitted':
             print('Partial replay. Validation alone cannot confirm the frozen final result.')
+        if 'matched_observation_rows' in check:
+            print(_plural(check['matched_observation_rows'], 'observation row'),
+                  'matched in the selected results, including any unavailable entries.')
+            print('For analysis, preview with --json --observations to get these rows in files[].values (2 MiB).')
         print('Selected input fingerprint matched · committed definitions and tracked sources · SHA-256',
               check['inputs_sha256'])
         print('The fingerprint alone cannot verify prior runs or local data on disk.')
@@ -1630,6 +1640,8 @@ def _comparison(arguments, dsn):
     trials = arguments.command == 'check-trials'
     selection = _trial_selection(arguments) if trials else None
     table = None if trials else _replay_table(arguments)
+    if not trials and arguments.observations and not arguments.json:
+        raise UsageError('Use --observations with --json for inspection only.')
     if not trials and arguments.from_plan and arguments.build:
         raise UsageError('Historical inspection cannot build. Remove --build to compare earlier files.')
     if trials and arguments.cite_trials and not (arguments.receipt or arguments.json):
@@ -1656,7 +1668,7 @@ def _comparison(arguments, dsn):
                 return replay.check_trials(project, **selected, cite_trials=arguments.cite_trials,
                                            connect=lambda: _local_runtime(project, binding))
             return replay.resume(project, receipt, arguments.include_final, followup=arguments.followup, table=table,
-                                 from_plans=arguments.from_plan,
+                                 from_plans=arguments.from_plan, observations=arguments.observations,
                                  connect=(lambda: _local_runtime(project, binding)) if binding is not None else None)
 
     result = inspect(arguments.connect, selected=selection)
@@ -1696,10 +1708,10 @@ def _comparison(arguments, dsn):
             result = inspect(selected=dict(review=result['review']) if trials else None)
         _print_comparison(result, arguments, trials=trials)
         if not trials and not arguments.from_plan and result['state'] in ('matched', 'needs-build'):
-            print('Planning an independent extension? Run tu experiment LABEL from the code root. '
-                  'Use its unique name for your step, code, tests and note. Leave shared files unchanged.')
-            if result['state'] == 'matched' and any(ref.startswith('steps/') for ref in result['validation']):
-                print('Use tu vary with --script alternative.py or --module NAME.model on a validation step.')
+            validation = result['validation'] if result['state'] == 'matched' else ()
+            for line in replay.extension_advice(validation):
+                print(line)
+            if any(ref.startswith('steps/') for ref in validation):
                 print('For CSV comparisons, tu table accepts steps/name on either side for the current product.')
         for report in result['assessments']:
             _print_assessment(report, with_receipt=True)
@@ -1787,7 +1799,7 @@ def _build(arguments, dsn):
     ran = len(done['steps'])
     if done['ok']:
         if not arguments.scratch and any(ref.startswith('benchmarks/') for ref in made['targets']):
-            print('Use tu handoff to share measured counts in HANDOFF.md. '
+            print('Use tu handoff to let others verify every unrounded observation and measured count in HANDOFF.md. '
                   'Select --validation and any frozen --final targets. See tu handoff --help.')
         if nothing:
             print('Nothing was run: everything asked for is built.')
@@ -2587,13 +2599,15 @@ def _script(arguments, dsn):
         return result
 
     if arguments.command == 'vary':
+        benchmark_edits = {key: getattr(arguments, key) for key in ('title', 'description', 'cases')
+                           if getattr(arguments, key) is not None}
         if arguments.save_only and (arguments.yes or arguments.env or arguments.preview):
             raise UsageError('Use --save-only without --yes, --env or --preview. No command will run.')
         if arguments.from_preview is not None:
             if (arguments.parent is not None or arguments.name is not None or arguments.review is not None
                     or arguments.script is not None or arguments.module is not None
                     or arguments.replace or arguments.drop or arguments.append
-                    or arguments.output or arguments.preview or arguments.title is not None or arguments.cases is not None):
+                    or arguments.output or arguments.preview or benchmark_edits):
                 raise UsageError('Use --from-preview without names, edits, --review or --preview.')
             options = dict(proposal=_read_object(arguments.from_preview, 'variant preview'), dsn=dsn)
         else:
@@ -2601,10 +2615,10 @@ def _script(arguments, dsn):
                 raise UsageError('Name the parent and new definition, or supply --from-preview FILE.')
             options = dict(replace=pairs(arguments.replace), drop=arguments.drop, append=arguments.append,
                            outputs=pairs(arguments.output), script=arguments.script, module=arguments.module, dsn=dsn)
-            if arguments.title is not None or arguments.cases is not None:
+            if benchmark_edits:
                 if not (arguments.preview or arguments.save_only):
                     raise UsageError('Use --preview or --save-only for a benchmark. Review its build separately.')
-                options.update(title=arguments.title, cases=arguments.cases)
+                options.update(benchmark_edits)
         if arguments.preview:
             if arguments.yes or arguments.review is not None or arguments.env:
                 raise UsageError('Preview without --yes, --review or local --env bindings.')
@@ -2636,6 +2650,7 @@ def _script(arguments, dsn):
 def _receipt_only(arguments):
     return not (arguments.build or arguments.yes or arguments.connect is not None or arguments.env
                 or arguments.followup is not None or arguments.from_plan or arguments.table or arguments.view
+                or arguments.observations
                 or _table_options(arguments, 'target'))
 
 
@@ -2735,11 +2750,15 @@ def _print_experiment(arguments, item):
     elif arguments.name_only:
         print(item['name'])
     else:
-        print(f"Created {item['name']}/ under the code root. No step saved.")
+        print(f"Created {item['name']}/ under the code root. No definition saved.")
         print(f"Write {item['model']} and {item['test']}. Record the protocol and findings in {item['note']}.")
         print(f"Use {item['name']} as the name in tu script for {item['target']}.")
         print(f"To adapt a saved step, use tu vary PROJECT PARENT {item['name']} "
               f"--module {item['command'][-1]} --preview")
+        print(f"After writing the evaluator, use tu vary PROJECT benchmarks/PARENT {item['name']} "
+              f"--module {item['command'][-1]} --preview")
+        print("If the evaluator takes a literal result name, add --replace 'OLD={benchmark.name}' to the preview. "
+              "Check panel arguments separately.")
         print('Review local imports from the code root with tu sources . --', *item['command'])
     return 0
 

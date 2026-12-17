@@ -15,6 +15,8 @@ def check(page, folder, shots):
     assert all(row['reproduction'] == 'unavailable' and not row['objectives'] for row in expected['assessments'])
     text = subprocess.check_output(command, text=True)
     assert 'All declared files matched' in text
+    assert expected['receipt_check']['matched_observation_rows'] == 360
+    assert '360 observation rows matched' in text
     assert text.count('Git summary comparison unavailable') == 3
     requests, errors = [], []
     page.on('request', lambda req: requests.append(req.url.split('/api/project/')[-1]))
@@ -30,6 +32,7 @@ def check(page, folder, shots):
     output = card.get_by_role('region', name='Local receipt check')
     output.get_by_text('Final matched', exact=True).wait_for()
     assert 'All declared files matched' in output.inner_text()
+    assert '360 observation rows matched' in output.inner_text()
     assert output.inner_text().count('Git summary comparison unavailable') == 3
     assert output.inner_text().count('No summary is committed for this benchmark.') == 3
     for width in (1366, 480):

@@ -505,11 +505,29 @@ the absent Git summaries beside all nine matching results.
 [Local previews](preview-confirmation.md) now explain confirmation
 beside the build counts. The original Lab declines remain in the record.
 
-**Next experiment.** Check a published comparison without rerunning
-the evaluator. The second Lab recipient lacked the author's raw exports
-and used nine extra evaluator processes to verify the reported fits.
-Check what a recipient can recover from the rebuilt evidence alone
-and which values require a separate export.
+[Observation replay](observation-replay.md) checked all 360 results
+from the rebuilt profiles. Two independent recipients recomputed all
+16 gaps. The second used the rows from the receipt inspection directly.
+Neither needed to run an evaluator. The original nine launches checked
+local repeatability without access to the author's unrounded results.
+
+All four [independent benchmark extensions](benchmark-evaluator.md)
+preserved the original 360 rows. Both pairs chose conflicting paths.
+A scripted reconstruction merged and ran both methods.
+
+With [shared instructions](delivered-experiments.md), the next pair
+merged without edits. A fresh recipient reproduced all 432 observations
+and 15 counts from the snapshot, then tested a common continuum
+reference. Both gaps widened at the last refinement under that metric.
+
+Both fresh contributors used the [benchmark name](benchmark-name.md)
+from the definition and merged their work unchanged. Their new
+descriptions of the science can now be reviewed with the methods.
+
+**Next experiment.** Check whether an owner can reach both the original
+study and its separate quarter-step receipt on Overview. The file
+chooser currently appears only when the handoff lacks a receipt.
+Keep the original check available and never run work on opening.
 
 ## Review order
 
@@ -666,7 +684,14 @@ and which values require a separate export.
    and the repeated diagnostics at f778a57c and c7dd53a5. Follow 55399ee7
    with [the summary scope check](summary-scope.md) under 8c350b26.
    Review ce04208a, then [local confirmations](preview-confirmation.md)
-   at ff05c550 under 0019bc8b.
+   at ff05c550 under 0019bc8b. Review [matched rows](observation-replay.md)
+   at 9319228f and d262d613 under 265a306c, 261f993b and 3f71db7f.
+   Review [separate evaluators](benchmark-evaluator.md) at 582a982b
+   under c2f9e6ed, then the merge checks under 9c794e07 and 9f6cf32a.
+   Review [the delivered study](delivered-experiments.md) at 2646c363
+   under ca528971 and checks b91b1e97, 326542b1 and 00f7c80e.
+   Review [benchmark names](benchmark-name.md) at bc7568bb under
+   43a6fbee and daeea5c1, then descriptions at 282cabfe under 841abc5c.
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
 3. Review Digits through a71863e, handoff protocol b2f14d5 and
    delivery 924d8a1, then paired replay protocol 5201a50 and

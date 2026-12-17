@@ -28,6 +28,39 @@ its lock. This closes the gap between verification and use without a
 second project inspection. Tuldok never executes a receipt-supplied
 analysis or infers which panel an arbitrary written claim describes.
 
+## Count observation rows at the point of comparison
+
+File inspection now keeps a verified output's digest, optional number
+of observation rows and any requested CSV bytes together. The role of
+the output is decided there. Previously the receipt builder classified
+the same output again. CSV readers and trial comparisons now use the
+same captured output. The count comes from the decoded values array
+used for the normalized digest, with no additional disk or database
+read. It includes null entries. Only the selected files contribute,
+even when two historical selections share verified products.
+
+The receipt check exposes that total on a selected match. A partial
+match may cover only validation. Publication, objective success and
+independent production still need their own evidence. Older clients
+can ignore the field. Reverting the display and capture changes
+requires no data migration or receipt rewrite.
+
+## Let a project analyze the checked observation rows
+
+A Lab recipient requested nine exports after verifying nine results.
+Current measurements can change between requests, particularly when
+checking historical products. With `observations` the same capture
+retains the decoded array until the selected files have all matched.
+The analysis receives those rows directly. No stored copy, second read,
+new execution authority or project code runs inside the comparison.
+
+This is optional on the existing inspector operation. The 2 MiB limit
+applies to the sum of original result document sizes. It bounds the
+extra data kept across files and leaves room in the agent response
+for the plan and assessments. Normal response limits still apply.
+On older installations omit the option. Existing requests, receipts,
+stored projects and default desktop reads need no migration.
+
 ## Checking the whole receipt
 
 In the [module repeat](../plans/finding/reports/module-variant.md#independent-repeat)

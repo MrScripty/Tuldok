@@ -9,7 +9,7 @@ import json
 import os
 import sys
 
-from . import assessment, build_requests, builds, dependencies, documents, integrity, local_inputs, operations, output_tables, plan, result_rows, run_lineage, snapshot
+from . import assessment, build_requests, builds, dependencies, documents, integrity, local_inputs, operations, output_tables, plan, result_rows, run_lineage, scripts, snapshot
 from .store import ProjectError
 
 
@@ -115,15 +115,36 @@ def _observations(source):
     return dependencies.fingerprint({k: v for k, v in document.items() if k not in ('commit', 'produced')})
 
 
-class FileCapture:
-    """One verified product at a time. Retain only receipt hashes and requested case files."""
+OBSERVATION_BYTES = 2 * 1024 * 1024
 
-    def __init__(self, targets, selected=(), limit=0):
+
+@dataclass(frozen=True)
+class _Output:
+    sha256: str | None
+    observation_rows: int | None = None
+    data: bytes | None = None
+    values: list | None = None
+
+
+class FileCapture:
+    """Keep the digest and coverage together. Retain bytes only for requested tables."""
+
+    def __init__(self, targets, selected=(), limit=0, *, observations=False):
         self.targets = set(targets)
         self.selected = selected
         self.limit = limit
-        self.data = {}
-        self.digests = {}
+        self._outputs = {}
+        self._remaining = OBSERVATION_BYTES if observations else None
+
+    def output(self, run, name):
+        try:
+            return self._outputs[run, name]
+        except KeyError:
+            raise ProjectError(f'Cannot verify the original output {name} of run {run}. '
+                               'Check for missing or damaged files.', 'stale') from None
+
+    def has_observations(self):
+        return any(item.observation_rows is not None for item in self._outputs.values())
 
     def verify(self, product, *, history=None):
         ref, run = product['reference'], product['run_id']
@@ -139,13 +160,19 @@ class FileCapture:
             raise ProjectError(f'Choose a file no larger than {limit} bytes.', 'unsupported') from None
         for name, output in outputs.items():
             path = output['path']
-            if (ref, name) in self.selected:
-                self.data[run, name] = files[path]
+            data = files[path] if (ref, name) in self.selected else None
             if name in results:
                 source = result_rows.ValuesSource(bytes(files[path]))
                 try:
-                    self.digests[run, name] = _observations(source)
-                except (ValueError, RecursionError):
+                    if self._remaining is not None:
+                        self._remaining -= len(source.raw)
+                        if self._remaining < 0:
+                            raise ProjectError('Selected results exceed 2 MiB. Inspect without observations '
+                                               'and use the local result files.', 'unsupported')
+                    rows = source.document['values']
+                    self._outputs[run, name] = _Output(_observations(source), len(rows), data,
+                                                       rows if self._remaining is not None else None)
+                except (KeyError, TypeError, ValueError, RecursionError):
                     raise OSError('Invalid measurement output') from None
                 if history is not None:
                     values, problem = builds.checked_results(history.project, source, product, outputs,
@@ -154,7 +181,7 @@ class FileCapture:
                         raise ProjectError(problem, 'stale')
                     history.measurements.load_verified(values, run)
             else:
-                self.digests[run, name] = leaves[path]
+                self._outputs[run, name] = _Output(leaves[path], data=data)
 
 
 def committed_run(product):
@@ -178,10 +205,11 @@ def _files(inspection, made, expected):
             csv_outputs = output_tables.names(ref, product)
             for name, output in product['outputs'].items():
                 path = os.path.join(product['directory'], output['path'])
-                observations = subject and output['role'] == 'results'
-                digests[name] = inspection.files.digests.get((product['run_id'], name))
-                if not digests[name]:
+                captured = inspection.files.output(product['run_id'], name)
+                if not captured.sha256:
                     raise ProjectError(f'Check {key} output {name}. Replay requires regular files.', 'invalid')
+                digests[name] = captured.sha256
+                observations = captured.observation_rows is not None
                 files.append({'target': ref, 'subject': subject, 'name': name, 'path': path,
                               'csv': name in csv_outputs, 'comparison': 'observations' if observations else 'bytes',
                               'run': product['run_id'], 'commit': product['commit'], 'sha256': digests[name]})
@@ -308,6 +336,29 @@ def _invalid_table():
     return ProjectError('The count table differs from the receipt. Regenerate the handoff.', 'invalid')
 
 
+def extension_advice(validation, *, markdown=False):
+    """Explain separate authoring paths using only the selected validation references."""
+    layout = scripts.experiment_layout('NAME')
+    module = layout['command'][-1]
+    lines = [
+        'Extending this study in parallel? After checking the original, run `tu experiment LABEL` '
+        'once from the code root with a lowercase label. This creates a separate directory.',
+        f"Use the returned `NAME` for the new validation definition. Keep your code in `{layout['model']}`, "
+        f"tests in `{layout['test']}` and findings in `{layout['note']}` to avoid Git conflicts.",
+    ]
+    if any(ref.startswith('benchmarks/') for ref in validation):
+        lines.append('Write the evaluator before previewing a new module. Choose a validation parent and run '
+                     f'`tu vary PROJECT benchmarks/PARENT NAME --module {module} --preview`. '
+                     "For a literal result name add `--replace 'OLD={benchmark.name}'`. "
+                     'Check panel arguments and use `--description` if the inherited claim no longer applies.')
+    if any(ref.startswith('steps/') for ref in validation):
+        lines.append('To adapt a validation step, use `tu vary` with `--script alternative.py` '
+                     f'or `--module {module}`.')
+    if markdown:
+        return lines
+    return [line.replace('`', '') for line in lines]
+
+
 def handoff(project, validation, final, variables=(), *, study=None, note=None, review=None, trials=(), count_above=()):
     """Draft a replay using recorded evidence. Never include local environment values or logs."""
     from . import case_notes
@@ -359,6 +410,12 @@ def handoff(project, validation, final, variables=(), *, study=None, note=None, 
         lines.extend(['', '**Validation alone leaves the final comparison unchecked.**',
                       'For a complete replay, also check the unchanged frozen panel with `--include-final` '
                       'when authorized.'])
+    if checked.inspection.files.has_observations():
+        lines.extend(['', 'A matched benchmark result checks every unrounded observation row, '
+                      'including unavailable entries. The receipt shares digests and producer IDs. Scores stay local.',
+                      'For analysis, add `--json --observations` to the preview. Read `files[].values` '
+                      'for matched benchmark results up to 2 MiB in total. Keep the JSON private.'])
+    lines.extend(['', *extension_advice(validation, markdown=True)])
     for explanation in captured.count_notes:
         lines.extend(['', explanation])
     if saved.get('counts'):
@@ -405,7 +462,7 @@ def handoff(project, validation, final, variables=(), *, study=None, note=None, 
                       'Look for both `Validation matched` and `Final matched`. Check scientific criteria separately.'])
     else:
         lines.extend(['', 'This receipt covers validation only. It declares no final comparison.'])
-    lines.extend(['', 'Keep changes on validation in new steps. Preserve the listed inputs.',
+    lines.extend(['', 'Preserve the listed inputs and shared files.',
                   'Recheck before staging new notes. If you edited tracked files in the source tree,',
                   'review and commit the changes before checking again.'])
     lines.extend(['', '### Original runs and file checks', '', block(FENCE, saved)])
@@ -500,11 +557,14 @@ def read_receipt(project_id, receipt):
     return read_handoff(project_id, receipt)[0]
 
 
-def resume(project, receipt, include_final=False, *, followup=None, connect=None, table=None, from_plans=None):
+def resume(project, receipt, include_final=False, *, followup=None, connect=None, table=None, from_plans=None,
+           observations=False):
+    if observations and (followup is not None or table is not None or connect is not None):
+        raise ProjectError('Inspect observations without a follow-up, table or runtime connection.', 'invalid')
     if from_plans is not None and connect:
         raise ProjectError('Inspect historical files without connecting a runtime.', 'invalid')
     return inspect_selected(project, from_plans, lambda plans: _resume(
-        project, receipt, include_final, followup, connect, table, plans))
+        project, receipt, include_final, followup, connect, table, plans, observations))
 
 
 def inspect_selected(project, from_plans, inspect):
@@ -533,7 +593,7 @@ def _history_read(project, *selections):
                            'Check the profile or use ordinary resume.', 'blocked') from None
 
 
-def _resume(project, receipt, include_final, followup, connect, table, from_plans):
+def _resume(project, receipt, include_final, followup, connect, table, from_plans, observations):
     from . import case_notes
     use_view = table and table.get('saved')
     if use_view and (include_final or followup is not None):
@@ -550,7 +610,8 @@ def _resume(project, receipt, include_final, followup, connect, table, from_plan
                                           connect=connect, from_plans=from_plans)
         return dict(**result, study=study)
     return inspect_comparison(project, saved, include_final, runtime=connect() if connect else None, table=table,
-                              prerequisites=study.get('prerequisites'), from_plans=from_plans)[0]
+                              prerequisites=study.get('prerequisites'), from_plans=from_plans,
+                              observations=observations)[0]
 
 
 def table_selection(targets, table):
@@ -572,12 +633,12 @@ def table_capture(targets, table):
 
 
 def inspect_comparison(project, saved, include_final, *, runtime=None, table=None, prerequisites=None,
-                       from_plans=()):
+                       from_plans=(), observations=False):
     """Share the inspection only within this locked read. Never return it to a client."""
     validate_citations(saved)
     validation, final = saved['validation'], saved['final']
     targets = validation + final if include_final else validation
-    capture = table_capture(targets, table) if table is not None else None
+    capture = table_capture(targets, table) if table is not None else FileCapture(targets, observations=observations)
     checked = _review(project, validation, final, include_final, runtime=runtime, capture=capture,
                       from_plans=from_plans)
     result = _check_receipt(checked, saved, include_final, prerequisites)
@@ -620,6 +681,17 @@ def _check_receipt(checked, saved, include_final, prerequisites):
     result['receipt_check'] = dict(inputs_sha256=checked.selected_inputs,
                                    all_files_matched=result['state'] == 'matched'
                                    and result['coverage']['final'] != 'omitted')
+    if result['state'] == 'matched':
+        # Historical selections can share a capture. Count only the selected outputs.
+        total = 0
+        for file in result['files']:
+            if file['comparison'] == 'observations':
+                output = inspection.files.output(file['run'], file['name'])
+                total += output.observation_rows
+                if output.values is not None:
+                    file['values'] = output.values
+        if total:
+            result['receipt_check']['matched_observation_rows'] = total
     if matches := trial_matches(saved):
         result['trial_matches'] = matches
     return result
@@ -767,7 +839,7 @@ def _trial_files(inspection, product, names):
             inspection.files.verify(dict(product, run_id=run, subject=''))
         except OSError:
             raise ProjectError(f'Cannot verify the original product of {run}. Restore the trial files.', 'stale') from None
-    files = {name: inspection.files.digests.get((run, name)) for name in sorted(names)}
+    files = {name: inspection.files.output(run, name).sha256 for name in sorted(names)}
     if not all(files.values()):
         raise ProjectError(f'Cannot verify the original outputs of {run}. Check for damage or directory outputs. '
                            'Use named regular files.', 'stale')

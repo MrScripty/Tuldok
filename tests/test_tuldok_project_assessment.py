@@ -272,17 +272,27 @@ with open(os.path.join(arguments.out, 'predictions.json'), 'w') as handle:
                 self.assertIsNone(row['misses'])
 
     def test_receipt_matches_without_a_published_summary(self):
+        score = self.code / 'score.py'
+        unavailable = "values[0].update(value=None, reason='absent')"
+        score.write_text(score.read_text().replace('if metric:', unavailable + '\nif metric:'))
+        self.commit('Keep unavailable rows in the result files.')
         self.build_all()
         with v1.Project(self.folder) as client:
             receipt = client.evidence(['benchmarks/score'])
             report = client.resume(receipt)
         self.assertTrue(report['receipt_check']['all_files_matched'])
+        self.assertEqual(report['receipt_check']['matched_observation_rows'], 24)
+        with v1.Project(self.folder) as client:
+            report = client.resume(receipt, observations=True)
+        self.assertTrue(all(row['values'][0]['reason'] == 'absent' for row in report['files']))
         self.assertEqual(report['assessments'][0]['reproduction'], 'unavailable')
         path = self.temporary / 'receipt.json'
         path.write_text(json.dumps(receipt))
         with redirect_stdout(io.StringIO()) as out:
             self.assertEqual(main(['resume', str(self.folder), str(path)]), 0)
         self.assertIn('All declared files matched', out.getvalue())
+        self.assertIn('24 observation rows matched', out.getvalue())
+        self.assertIn('unavailable entries', out.getvalue())
         self.assertIn('Git summary comparison unavailable', out.getvalue())
         self.assertIn('No summary is committed', out.getvalue())
 

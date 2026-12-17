@@ -318,6 +318,7 @@ DOCUMENT_CASES = [
     ('undeclared input placeholder', 'datasets/waves.json', '/run/command/3', '{inputs.mesher}', '/run/command/3'),
     ('settings placeholder needs settings', 'steps/solver.json', '/run/command/3', '{settings}', '/run/command/3'),
     ('subject placeholder only in benchmark', 'steps/solver.json', '/run/command/3', '{subject}', '/run/command/3'),
+    ('benchmark.name only in benchmark', 'steps/solver.json', '/run/command/3', '{benchmark.name}', '/run/command/3'),
     ('subject.name placeholder only in benchmark', 'steps/solver.json', '/run/command/3', '{subject.name}', '/run/command/3'),
     ('lone opening brace', 'steps/solver.json', '/run/command/3', '{output', '/run/command/3'),
     ('lone closing brace', 'steps/solver.json', '/run/command/3', 'output}', '/run/command/3'),

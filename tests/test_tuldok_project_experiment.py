@@ -46,6 +46,8 @@ class Experiment(unittest.TestCase):
         self.assertEqual(shown.returncode, 0, shown.stderr)
         self.assertIn('tu script', shown.stdout)
         self.assertRegex(shown.stdout, r'tu vary PROJECT PARENT (\w+) --module \1\.model --preview')
+        self.assertRegex(shown.stdout, r'tu vary PROJECT benchmarks/PARENT (\w+) --module \1\.model --preview')
+        self.assertIn("--replace 'OLD={benchmark.name}'", shown.stdout)
         self.assertIn('README.md', shown.stdout)
 
     def test_bad_label_and_project_folder_never_receive_new_files(self):

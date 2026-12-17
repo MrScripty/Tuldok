@@ -1428,6 +1428,10 @@
     } else if (receipt_check.all_files_matched) {
       box.appendChild(h('p', null, 'All declared files matched. Check the scientific interpretation separately.'));
     }
+    if (receipt_check.matched_observation_rows != null) {
+      box.appendChild(h('p', null, plural(receipt_check.matched_observation_rows, 'observation row')
+        + ' matched in the selected results, including any unavailable entries.'));
+    }
     for (const report of assessments) {
       const summary = S.parts.summaryLabel(report);
       if (!summary && !report.objectives.length) continue;

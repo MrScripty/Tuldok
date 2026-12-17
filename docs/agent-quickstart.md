@@ -42,7 +42,18 @@ misses even when both checks pass.
 checkout. Compare the [receipt paths and producer IDs](agent-workflows.md#review-the-git-delivery)
 with the handoff before sharing or rebuilding.
 
-**Adding a panel to a benchmark?** Use
+**Extending a benchmark?** Start with `name=$(tu experiment quarter --name-only)`
+from the code root. Put the evaluator, tests and note in that directory.
+For a new evaluator, write `$name/model.py` and use
+`tu vary project benchmarks/validation "$name" --module "$name.model" --preview`.
+If the evaluator takes `validation` as a separate result name, add
+`--replace 'validation={benchmark.name}'` to the preview. Each copy
+then supplies its own name. [Check the panel argument](contracts/script-v1.md#change-a-saved-benchmark)
+separately before saving. If a copied description still claims a
+registered result, supply `--description "Exploratory validation"`
+in the same preview.
+
+**Using the same evaluator?** Use
 `tu vary project benchmarks/validation matched --replace validation=matched --preview`
 when the evaluator takes a panel argument. Check its source for the
 argument that selects the conditions and the name it writes into results.
@@ -50,7 +61,7 @@ If the panel size changes, declare the new count with `--cases`. [Save the revie
 before planning its build.
 
 **Working in parallel?** Run `tu experiment mixed` once from the code
-root. Use the printed name for the step and keep the method, tests
+root. Use the printed name for the definition and keep the method, tests
 and note in its directory. [Register a validation extension](agent-workflows.md#work-in-parallel)
 without changing a shared handoff.
 
@@ -127,7 +138,11 @@ question, prediction, evidence, limitations, next test and replay command.
 For a benchmark, use `tu handoff project --validation benchmarks/score`
 and include any frozen targets with `--final`. Copy the generated section
 once into HANDOFF.md. Cite its [measured counts](agent-workflows.md#hand-off-a-deterministic-comparison)
-directly. A recipient can preview with `tu resume project HANDOFF.md`.
+directly. The receipt lets a recipient compare every unrounded result
+against the original producers while per-case scores stay local.
+Preview with `tu resume project HANDOFF.md`. For a small comparison,
+add [`--json --observations`](contracts/script-v1.md#use-matched-benchmark-rows)
+to get the checked rows for all selected subjects at once.
 Check both panels with `--include-final` for an authorized final replay.
 For missing work review the plan before adding `--build --connect cpu="$CPU"`.
 For [a study on Overview](agent-workflows.md#pass-the-comparison-to-another-researcher)

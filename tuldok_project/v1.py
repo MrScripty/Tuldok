@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Callable, TypedDict
 
 from . import folder, scripts, store
+from .scripts import Experiment as Experiment
 
 Error = store.ProjectError
 VERSION = 1
@@ -48,15 +49,6 @@ def read_receipt(directory, path):
                 prerequisites=prerequisites, linked_followups=sorted(links))
 
 
-class Experiment(TypedDict):
-    name: str
-    target: str
-    model: str
-    test: str
-    note: str
-    command: list[str]
-
-
 def experiment(code_root, label) -> Experiment:
     """Create an empty directory for a new contribution. No database, definition or execution."""
     import secrets
@@ -77,8 +69,7 @@ def experiment(code_root, label) -> Experiment:
         raise Error(f'{name} already exists. Start another experiment.', 'exists') from None
     except (OSError, ValueError, TypeError) as exc:
         raise Error(f'Cannot create an experiment under the code root. {exc}', 'invalid') from exc
-    return Experiment(name=name, target=documents.reference('steps', name), model=f'{name}/model.py',
-                      test=f'{name}/test_model.py', note=f'{name}/README.md', command=['python', '-m', name + '.model'])
+    return scripts.experiment_layout(name)
 
 
 class SourceReview(TypedDict):
@@ -170,24 +161,26 @@ def _trial_variables(extra_env):
 
 
 def preview_variant(directory, parent, name, *, replace=None, drop=(), append=(), outputs=None,
-                    script=None, module=None, title=None, cases=None, dsn=None) -> Variant:
-    """Check a proposal without saving a step, reading private inputs or running the command."""
+                    script=None, module=None, title=None, description=None, cases=None, dsn=None) -> Variant:
+    """Check a step or benchmark without saving a definition, reading private inputs or running the command."""
     from . import variants
     with store.open_project(directory, dsn=dsn) as project:
         return variants.preview(project, parent, name, replace=replace, drop=drop, append=append, outputs=outputs,
-                                script=script, module=module, title=title, cases=cases)
+                                script=script, module=module, title=title, description=description, cases=cases)
 
 
 def save_variant(directory, parent=None, name=None, *, proposal=None, replace=None, drop=(), append=(),
-                 outputs=None, script=None, module=None, title=None, cases=None, review=None, dsn=None) -> Variant:
+                 outputs=None, script=None, module=None, title=None, description=None, cases=None,
+                 review=None, dsn=None) -> Variant:
     """Save a new CPU step or benchmark without executing it. Recheck the parent and any supplied preview."""
     from . import variants
     with store.open_project(directory, dsn=dsn) as project:
         if proposal is None:
             proposal = variants.propose(project, parent, name, replace=replace, drop=drop, append=append,
-                                        outputs=outputs, script=script, module=module, title=title, cases=cases)
+                                        outputs=outputs, script=script, module=module, title=title,
+                                        description=description, cases=cases)
         else:
-            edits = (parent, name, review, replace, outputs, script, module, title, cases)
+            edits = (parent, name, review, replace, outputs, script, module, title, description, cases)
             if any(value is not None for value in edits) or drop or append:
                 raise Error('Supply the preview alone without names, edits or a review ID.', 'invalid')
             proposal = variants.reopen(project, proposal)
@@ -242,7 +235,7 @@ def capabilities():
     from . import launcher, operations
     return {'version': VERSION, 'request_states': list(operations.REQUEST_STATES),
             'experiment_keys': list(Experiment.__annotations__),
-            'read_receipt': True, 'benchmark_variants': True,
+            'read_receipt': True, 'benchmark_variants': True, 'benchmark_name_placeholder': True,
             'export_preview': {'comparisons': True, 'snapshot': True},
             'local_trial': {'stdlib': True, 'save_variant': True, 'variant_script': True, 'variant_module': True,
                             'variant_keys': list(Variant.__annotations__),
@@ -312,12 +305,14 @@ class Project:
         choices = dict(run=run, control=control, review=review, cite_trials=cite_trials or None)
         return self.call('check_trials', **{key: value for key, value in choices.items() if value is not None})
 
-    def resume(self, receipt, *, include_final=False, followup=None, table=None, from_plans=None):
-        """Inspect a receipt or followup. Use from_plans=[plan_id] for read-only historical evidence."""
+    def resume(self, receipt, *, include_final=False, followup=None, table=None, from_plans=None, observations=False):
+        """Inspect current or historical evidence. Request observations to get matched benchmark rows."""
         text = receipt if isinstance(receipt, str) else json.dumps(receipt)
         options = {key: value for key, value in (('followup', followup), ('table', table)) if value is not None}
         if from_plans is not None:
             options['from_plans'] = list(from_plans)
+        if observations is not False:
+            options['observations'] = observations
         return self.call('resume', receipt=text, include_final=include_final, **options)
 
     def submit(self, plan, *, key):
@@ -383,7 +378,7 @@ class Project:
         return self.call('open_case_note', receipt=markdown)
 
     def benchmark_variant(self, parent, name, *, review=None, **edits):
-        """Preview a benchmark or stage the reviewed variant as an unsaved edit."""
+        """Preview a benchmark or stage the reviewed edit. Use module or script for a separate evaluator."""
         if review is None:
             return self.call('draft_benchmark_variant', parent=parent, name=name, **edits)
         return self.call('keep_benchmark_variant', parent=parent, name=name, review=review, **edits)

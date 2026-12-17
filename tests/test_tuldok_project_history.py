@@ -42,15 +42,20 @@ class History(BuildCase):
         self.git('checkout', '--detach', 'HEAD~1')
         rows, products = self.runs(), self.products()
         with v1.Project(self.folder) as client:
-            default = client.resume(receipt)
+            default = client.resume(receipt, observations=True)
             self.assertEqual(default['state'], 'needs-build')
+            self.assertEqual(default['files'], [])
             raw = [Path(item['path']).read_bytes() for item in original['files']]
             with patch.object(builds, 'status', wraps=builds.status) as status, \
                     patch.object(documents, 'decode', wraps=documents.decode) as decode:
-                result = client.resume(receipt, from_plans=[earlier])
+                result = client.resume(receipt, from_plans=[earlier], observations=True)
                 status.assert_called_once()
                 for text in raw:
                     self.assertEqual(sum(call.args[0] == text for call in decode.call_args_list), 1)
+            self.assertEqual(result['receipt_check']['matched_observation_rows'], 24)
+            self.assertNotIn('matched_observation_rows', default['receipt_check'])
+            for item, raw_file in zip(result['files'], raw, strict=True):
+                self.assertEqual(item.pop('values'), json.loads(raw_file)['values'])
             self.assertEqual(result['from_plans'], [earlier])
             self.assertNotIn('review', result['plan'])
             with self.assertRaisesRegex(v1.Error, 'cannot start'):

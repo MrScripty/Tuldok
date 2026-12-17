@@ -223,6 +223,7 @@ directory) and may not lead outside it through a symbolic link.
 | `{inputs.<name>}` | the path of that input; `<name>` must be a key of `inputs` |
 | `{subject}` | benchmarks only: the current subject's `argument` |
 | `{subject.name}` | benchmarks only: the current subject's name |
+| `{benchmark.name}` | the bare name from the benchmark definition, including during estimation |
 | `{env.DATA}` | ordinary steps only, the pinned local file or directory supplied for DATA. Use one full argument after a Python script or module. Excluded from estimates and env values |
 
 Any other placeholder is an error, and so is a brace without its partner. Write
@@ -2252,7 +2253,16 @@ no database; it prints progress lines like any command.
 | `{settings}` | `<run directory>/settings.json` for inline `settings`; the settings file's path in the snapshot for `settings_file` |
 | `{inputs.<name>}` | the input's current product directory; for `{"from", "output"}`, the path of that output inside it |
 | `{subject.name}` | the subject's name |
+| `{benchmark.name}` | the name after `benchmarks/` in the selected reference |
 | `{subject}` | the subject's `argument`, with `{recipe}` replaced by the current product directory of the subject's recipe; the subject's name when it has no `argument` |
+
+Use `{benchmark.name}` when the evaluator accepts its result name as
+an argument. The command, estimate and environment see the same name.
+The panel selector remains an ordinary argument. Keep the placeholder
+in the reviewed command. Run records show the expanded arguments.
+Tuldok still checks the benchmark and subject in the result file.
+Older checkers reject the new placeholder. Before downgrading replace
+it with the definition's own literal name and review the changed input.
 
 Inline settings keep the JSON numbers from the definition, including
 signed zero, long decimals and large integer seeds. The command, the

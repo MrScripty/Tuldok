@@ -243,6 +243,9 @@ def relative_path_problem(value):
 
 # ------------------------------------------------------- placeholders (2.6)
 
+BENCHMARK_NAME = 'benchmark.name'
+
+
 def placeholders(text):
     """Return the names written as {name} in text; raise ValueError on a brace with no partner.
 
@@ -326,7 +329,7 @@ def command_placeholder_problems(text, *, inputs, has_settings, benchmark, local
     """Return sentences for each placeholder in text that 2.6 does not allow here.
 
     inputs is the set of declared input names; has_settings says whether the run
-    has settings or settings_file; benchmark says whether {subject} is allowed.
+    has settings or settings_file; benchmark permits benchmark and subject names and the subject argument.
     """
     try:
         names = placeholders(text)
@@ -348,7 +351,7 @@ def command_placeholder_problems(text, *, inputs, has_settings, benchmark, local
             if name[len('inputs.'):] not in inputs:
                 problems.append(f'{{{name}}} names an input that run.inputs does not declare; declare it or fix the name.')
             continue
-        if name in ('subject', 'subject.name'):
+        if name in (BENCHMARK_NAME, 'subject', 'subject.name'):
             if not benchmark:
                 problems.append(f'{{{name}}} is only allowed in a benchmark; remove it.')
             continue
