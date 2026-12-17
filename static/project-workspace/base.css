@@ -1113,7 +1113,7 @@ div.trn-thumb { display: grid; place-items: center; text-align: center; padding:
 .csv-form h3 { margin: 0; }
 .csv-fields { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
 .csv-fields label { display: grid; flex: 1 1 130px; min-width: 0; gap: 5px; font-size: 12px; color: var(--ink-2); }
-.csv-fields label:first-child { flex: 2 1 225px; max-width: 400px; }
+.csv-fields label:first-child, .csv-fields.csv-pair label { flex: 2 1 225px; max-width: 400px; }
 .csv-fields select { width: 100%; max-width: 100%; min-width: 0; height: 34px; color: var(--ink); }
 .csv-count[aria-pressed=true] { color: var(--accent-ink); background: var(--accent); }
 .csv-table { background: var(--surface); }

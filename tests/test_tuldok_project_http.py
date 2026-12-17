@@ -567,6 +567,8 @@ class Clients(Served):
         checked = client.call('project.open_case_note', dict(receipt=note['result']['markdown']))
         self.assertEqual(checked['status'], 200, checked)
         self.assertEqual(checked['result']['page']['rows'], reply['result']['rows'])
+        report = client.call('project.resume', dict(receipt=note['result']['markdown'], report=True))
+        self.assertEqual(report['result']['decision'], checked['result'])
         path = self.folder / 'notes' / note['result']['path']
         path.parent.mkdir(exist_ok=True)
         update = client.call('project.case_followup', dict(receipt=note['result']['markdown'],

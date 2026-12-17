@@ -329,6 +329,8 @@
     window.addEventListener('tuldok-session', () => {
       delete state.ui.savedDecision;
       delete state.ui.openedCase;
+      delete state.ui.previousReport;
+      delete state.ui.outputTable;
       if (failed) reread('focus');
       else {
         $('aside')._for = null;

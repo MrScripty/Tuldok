@@ -345,6 +345,9 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         with v1.Project(self.folder) as client:
             partial = client.resume(saved)
             self.assertEqual(client.resume(saved, table={'saved': 'if-present'}), partial)
+            self.assertEqual(client.resume(saved, report=True), partial)
+            self.assertEqual(client.resume(saved, report=True, include_final=True),
+                             client.resume(saved, include_final=True))
             with self.assertRaises(v1.Error):
                 client.resume(saved, table={'saved': 'if-present'}, include_final=True)
             self.assertEqual(partial['receipt_check'], dict(all_files_matched=False,

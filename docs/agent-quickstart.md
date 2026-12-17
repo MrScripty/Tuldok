@@ -25,7 +25,9 @@ then run the printed preview. Keep `--view` to see the saved comparison.
 If the summary is empty, follow the delivery's replay instructions.
 For a JSON receipt, read `tu resume project replay.json --summary`
 without a database. It lists all recorded panels and prints preview
-commands. Use a private profile for the checks. If asked and authorized
+commands. In a private profile, `tu resume project FILE --report`
+checks an unfamiliar Markdown or JSON report, including a paired
+case or saved validation view when present. If asked and authorized
 to reproduce a frozen finding with a final panel, choose the preview
 with `--include-final`. Keep that flag if you approve a build. Check for
 both **Validation matched** and **Final matched**. **Final omitted**

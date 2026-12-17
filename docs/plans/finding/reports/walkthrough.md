@@ -533,7 +533,7 @@ can still reveal a prediction. Avoid private identifiers and details.
 The author committed only the downloaded note on top of the earlier
 disposable validation checkout. The example is in the local
 digits-case.bundle at 91ac4f7. Open project/notes/validation-case.md
-in **Train → Open case note**. Before building, read the decision.
+in **Train → Open report**. Read the decision, then choose **Check validation**.
 There is no local prediction row. Opening the note ran zero jobs.
 
 ![A clean profile shows the author's reasoning and missing evidence](screens/decision-needs-build.png)
@@ -709,7 +709,7 @@ not infer which follow-ups are now finished.
    editing it to read the new version.
 2. Choose **Check local evidence**. In a clean profile Train reported
    missing evidence. There were zero requests and zero runs. For
-   other notes, **Open case note** still accepts a file.
+   other notes, choose **Open report** and then **Check validation**.
 3. Follow HANDOFF.md for the trusted runtime and pinned archive.
    Continue [in Train](#review-a-validation-rebuild) or use the CLI.
    Preview only this pair with the first command below. Inspect the
@@ -1446,7 +1446,7 @@ before inferring anything about unseen writers.
 ![Both lost digits and the full error counts](screens/digit-view.png)
 
 In Lab, keep the original equal-duration study on Overview. From
-Train choose **Open study or receipt** and select the separate
+Train choose **Open report** and select the separate
 projects/surrogate-lab/notes/correction.md. Choose **Check validation**. Review the plan if work
 is missing. Use the note’s local build instructions with the supplied
 training bank. On a match compare the two short axial cases and the
@@ -1522,7 +1522,7 @@ comparison alone would tell you nothing about this agreement.
 
 ![Controls on all images above the two regression rows](screens/digits-controls.png)
 
-In Lab, use Train → Open study or receipt and select notes/correction.md.
+In Lab, use Train → Open report and select notes/correction.md.
 Choose **Check validation**.
 Compare the full precision control extrema against the registered
 limits. Check the last oblique row against the no-increase rule.

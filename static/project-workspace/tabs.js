@@ -817,20 +817,24 @@
     const back = () => button('btn sm', 'Back to run', () => act.select('run:' + run));
     paint(main, async () => {
       try {
-        const preview = ui.followup && !ui.compare && !ui.draft;
-        const [page, list] = await Promise.all([P.call('output_table', request), preview ? null : P.read('products')]);
-        return { page, list };
+        const [page, list] = await Promise.all([
+          P.call('output_table', request), ui.evidence ? null : P.read('products')
+        ]);
+        const choices = ui.evidence?.choices || list.products.flatMap(product =>
+          (product.csv_outputs || []).map(output => ({ run: product.run_id, output, reference: product.reference })));
+        if (ui.evidence) rememberColumns(choices, page);
+        return { page, choices };
       } catch (error) { return { error }; }
-    }, (frag, { page, list, error }) => {
+    }, (frag, { page, choices, error }) => {
       const top = h('div', 'filters');
-      if (ui.followup && ui.followup === state.ui.openedCase) {
-        top.appendChild(button('btn sm primary', ui.study ? 'Back to study' : 'Back to follow-up', () => act.select(null)));
+      if (ui.evidence) {
+        top.appendChild(button('btn sm primary', 'Back to ' + ui.evidence.kind, () => act.go(ui.evidence.screen)));
       }
       top.append(back(), h('span', 'kicker', 'Exploratory · local CSV'));
       frag.appendChild(top);
       if (error) {
         failure(frag, error);
-        if (ui.compare) frag.appendChild(button('btn', 'Return to preview', () => act.setUI('outputTable', { id })));
+        if (ui.compare) frag.appendChild(button('btn', 'Return to preview', () => act.setUI('outputTable', { id, evidence: ui.evidence })));
         return;
       }
       const a = page.source, b = page.baseline;
@@ -862,25 +866,19 @@
         });
         sources.appendChild(review);
       }
-      const host = h('div');
-      frag.appendChild(host);
-      if (list) predictionControls(host, page, list, ui, act, change);
+      if (ui.evidence) {
+        frag.appendChild(h('p', 'note', 'Baseline choices are limited to the checked validation files.'));
+      }
+      const host = frag.appendChild(h('div'));
+      const compare = () => predictionControls(host, page, choices, ui, act, change);
+      if (!ui.evidence || ui.compare || ui.draft) compare();
       else {
-        // A linked table can contain aggregate counts. Only load baselines on demand.
-        const compare = button('btn sm', 'Compare classification predictions', async () => {
-          compare.disabled = true;
-          try {
-            const choices = await P.read('products');
-            if (!host.isConnected) return;
-            host.replaceChildren();
-            predictionControls(host, page, choices, ui, act, change);
-            host.querySelector('select').focus();
-          } catch (error) {
-            compare.disabled = false;
-            failure(host, error);
-          }
-        });
-        host.appendChild(compare);
+        // A linked CSV can also contain aggregates. Show pairing controls only on request.
+        host.appendChild(button('btn sm', 'Compare classification predictions', () => {
+          host.replaceChildren();
+          compare();
+          host.querySelector('select').focus();
+        }));
       }
       const results = h('div', 'filters csv-results'), counts = page.counts;
       if (counts) {
@@ -911,15 +909,15 @@
     });
   }
 
-  function predictionControls(host, page, list, ui, act, change) {
+  const outputLabel = c => c.reference + ' · ' + c.output + ' · ' + c.run.slice(0, 8);
+
+  function predictionControls(host, page, available, ui, act, change) {
     const { source: a, baseline: b } = page;
     const { run, output } = a;
-    const choices = [{ run, output, reference: a.reference }];
-    for (const product of list.products) for (const name of product.csv_outputs || []) {
-      if (product.run_id !== run || name !== output) choices.push({ run: product.run_id, output: name, reference: product.reference });
-    }
+    const choices = [{ run, output, reference: a.reference },
+      ...available.filter(c => c.run !== run || c.output !== output)];
     const selected = ui.draft || ui.compare;
-    if (selected && !choices.some(c => c.run === selected.run && c.output === selected.output)) {
+    if (!ui.evidence && selected && !choices.some(c => c.run === selected.run && c.output === selected.output)) {
       choices.push({ ...selected, reference: 'Previous selection' });
     }
     const form = h('div', 'csv-form');
@@ -934,7 +932,7 @@
     const draft = { ...selected };
     let revision = 0;
     const other = field('output', 'Baseline output', choices.map((c, i) => [String(i),
-      (i ? c.reference + ' · ' + c.output + ' · ' + c.run.slice(0, 8) : 'Same output')]),
+      i ? outputLabel(c) : 'Same output']),
       String(choices.findIndex(c => c.run === draft.run && c.output === draft.output)), loadColumns);
     const draw = columns => {
       controls.replaceChildren(other.parentElement);
@@ -965,11 +963,13 @@
       draft.run = c.run; draft.output = c.output;
       if (!restore) delete draft.baseline;
       if (c.run === run && c.output === output) return draw(a.columns);
+      if (c.columns) return draw(c.columns);
       alerts.textContent = 'Checking the baseline…';
       try {
         const baseline = await P.call('output_table', { run: c.run, output: c.output });
         if (revision !== token || !form.isConnected) return;
-        alerts.replaceChildren(); draw(baseline.columns);
+        if (ui.evidence) rememberColumns(available, baseline);
+        alerts.replaceChildren(); draw(baseline.source.columns);
       } catch (error) {
         if (revision === token && form.isConnected) { alerts.replaceChildren(); failure(alerts, error); }
       }
@@ -1434,16 +1434,17 @@
   function readReceipt(receipt, include_final, offset = 0) {
     // Each explicit scope gets one inspection. The service owns parsing and saved view selection.
     const args = { receipt, include_final };
-    if (!include_final) args.table = { saved: 'if-present', offset };
+    if (offset) args.table = { saved: true, offset };
+    else args.report = true;
     return P.call('resume', args);
   }
 
-  function receiptResult(result, changePage) {
+  function receiptResult(result, checkedAt, changePage, checkFollowup) {
     const box = h('div', 'linked-report receipt-result');
     const { coverage, receipt_check, files, plan, assessments } = result;
     const panels = h('div', 'receipt-panels');
     panels.append(h('strong', null, 'Validation ' + coverage.validation),
-      h('strong', null, 'Final ' + coverage.final), h('span', 'small muted', 'Last file check · ' + time(new Date())));
+      h('strong', null, 'Final ' + coverage.final), h('span', 'small muted', 'Last file check · ' + time(checkedAt)));
     box.append(panels, h('p', 'small muted', 'Selected targets · ' + plan.targets.join(', ')));
     if (coverage.final === 'undeclared') {
       box.appendChild(h('p', 'note', 'This receipt only covers validation. It cannot establish a final result.'));
@@ -1465,6 +1466,10 @@
       box.appendChild(comparisonEvidence({ ...result.study, comparison: result }, changePage));
       return box;
     }
+    if (result.decision) {
+      box.appendChild(decisionCard(result.decision, checkFollowup));
+      if (result.decision.page) box.appendChild(outputRows(result.decision.page));
+    }
     showSharedInputs(box, result);
     for (const report of assessments) {
       const summary = S.parts.summaryLabel(report);
@@ -1480,30 +1485,33 @@
     return box;
   }
 
-  function receiptCheck(label, read, hasFinal, lock = [], onStudy) {
+  function receiptCheck(label, read, hasFinal, { lock = [], onDecision, act, screen }) {
     const actions = h('div', 'receipt-actions'), output = h('section', 'receipt-output');
     actions.setAttribute('role', 'group');
     actions.setAttribute('aria-label', label);
     output.setAttribute('aria-label', label + ' check');
+    const panel = { actions, output, checkedAt: null };
     const validation = button('btn sm', 'Check validation', () => inspect(false));
     const full = button('btn sm', 'Check validation and final', () => inspect(true));
     actions.appendChild(validation);
     if (hasFinal) actions.appendChild(full);
-    function show(name, result) {
-      output.replaceChildren(h('strong', 'receipt-source', name),
-        receiptResult(result, offset => inspect(false, offset)));
-    }
     async function inspect(include_final, offset) {
       if (validation.disabled) return;
       const controls = [validation, full, ...lock];
       controls.forEach(control => control.disabled = true);
+      panel.checkedAt = null;
       output.textContent = 'Checking local files…';
       try {
         const receipt = await read();
         const result = await readReceipt(receipt.text, include_final, offset);
         full.hidden = result.coverage.final === 'undeclared';
-        if (result.study && onStudy) return onStudy(receipt.text, result);
-        show(receipt.name, result);
+        if ((result.study || result.decision) && onDecision) return onDecision(receipt.text, result);
+        const followup = number => openFollowup(act, { ...result.decision, receipt: receipt.text }, number);
+        const checkedAt = new Date();
+        const body = receiptResult(result, checkedAt, offset => inspect(false, offset), followup);
+        if (!result.decision) validationTables(body, result, act, result.study ? 'study' : 'receipt', screen);
+        output.replaceChildren(h('strong', 'receipt-source', receipt.name), body);
+        panel.checkedAt = checkedAt;
         if (offset !== undefined) output.querySelector('.saved-rows [role="status"]')?.focus();
       } catch (error) {
         output.replaceChildren();
@@ -1512,7 +1520,7 @@
         controls.forEach(control => control.disabled = false);
       }
     }
-    return { actions, output };
+    return panel;
   }
 
   function reportBody(text, expanded, literal = false) {
@@ -1548,22 +1556,25 @@
     return preview;
   }
 
-  function selectedReceipt(file, lock, onStudy) {
+  function selectedReceipt(file, options) {
     const { problem, read } = noteSource(file);
     const local = receiptCheck('Local receipt', async () => ({
       name: 'Selected file · ' + file.name, text: await read()
-    }), true, lock, onStudy);
+    }), true, options);
     if (problem) {
       failure(local.output, problem);
       return { output: local.output };
     }
-    return { ...local, preview: selectedReport(file, read) };
+    local.preview = selectedReport(file, read);
+    local.name = file.name;
+    return local;
   }
 
-  function receiptControls(item) {
+  function receiptControls(item, act) {
     const box = h('div', 'receipt-controls');
+    const origin = { act, screen: 'overview' };
     const embedded = item.validation && receiptCheck('HANDOFF.md',
-      () => ({ name: 'HANDOFF.md', text: item.text }), item.final.length);
+      () => ({ name: 'HANDOFF.md', text: item.text }), item.final.length, origin);
     if (embedded) {
       embedded.actions.prepend(h('strong', 'small', 'HANDOFF.md'));
       box.appendChild(embedded.actions);
@@ -1589,7 +1600,7 @@
       choose.textContent = file ? 'Change receipt' : prompt;
       selected.textContent = file ? file.name : '';
       if (!file) return;
-      const local = selectedReceipt(file, [choose, input]);
+      const local = selectedReceipt(file, { ...origin, lock: [choose, input] });
       if (local.actions) fileActions = picker.appendChild(local.actions);
       if (local.preview) detail.appendChild(local.preview);
       detail.appendChild(local.output);
@@ -1598,7 +1609,7 @@
     return box;
   }
 
-  function deliveredFinding(item, saved) {
+  function deliveredFinding(item, saved, act) {
     if (saved.handoffCard) return saved.handoffCard;
     const card = h('article', 'decision-card delivered-finding');
     saved.handoffCard = card;
@@ -1617,7 +1628,7 @@
       card.appendChild(h('p', 'note', 'No embedded receipt. Use the author’s separate JSON or Markdown receipt to compare validation and frozen final files.'));
     }
     const content = h('div');
-    const checks = receiptControls(item);
+    const checks = receiptControls(item, act);
     card.appendChild(checks);
     let expanded = false;
     const toggle = button('btn sm ghost', '', () => {
@@ -1667,7 +1678,7 @@
       if (!record) {
         if (handoff && owner) {
           box.setAttribute('aria-label', 'Git handoff');
-          box.appendChild(deliveredFinding(handoff, saved));
+          box.appendChild(deliveredFinding(handoff, saved, act));
         } else box.hidden = true;
         return;
       }
@@ -2033,18 +2044,72 @@
     return box;
   }
 
-  function checkedReport(note, opened, act, changePage) {
-    const { citation, state, files, validation } = note.comparison;
-    const box = comparisonEvidence(note, changePage, name => act.openBenchmark(name));
-    if (state === 'matched') {
-      for (const file of files.filter(f => f.csv)) {
-        box.appendChild(button('btn sm', 'Inspect CSV · ' + file.target + ' · ' + file.name, () => {
-          const id = 'table:' + file.run + ':' + file.name;
-          act.keepUI('outputTable', { id, followup: opened, study: !citation });
-          act.select(id);
-        }));
-      }
+  // A redraw can reuse the same comparison. A fresh check always has its own choices.
+  const validationSelections = new WeakMap();
+
+  function rememberColumns(choices, page) {
+    for (const source of [page.source, page.baseline]) {
+      if (!source?.file_sha256) continue;
+      const choice = choices.find(c => c.run === source.run && c.output === source.output
+        && c.sha256 === source.file_sha256);
+      if (choice) choice.columns = source.columns;
     }
+  }
+
+  function validationTables(box, comparison, act, kind, screen) {
+    if (comparison.state !== 'matched') return;
+    let selection = validationSelections.get(comparison);
+    if (!selection) {
+      const choices = comparison.files
+        .filter(file => file.csv && comparison.validation.includes(file.target))
+        .map(file => ({ run: file.run, output: file.name, reference: file.target, sha256: file.sha256 }));
+      if (comparison.table) rememberColumns(choices, comparison.table);
+      selection = { choices, changed: '', baseline: '' };
+      validationSelections.set(comparison, selection);
+    }
+    const { choices } = selection;
+    function open({ run, output }, control) {
+      const id = 'table:' + run + ':' + output;
+      const draft = control && { run: control.run, output: control.output };
+      act.keepUI('outputTable', { id, evidence: { kind, screen, choices }, draft });
+      act.go('train', id);
+    }
+    if (choices.length > 1) box.appendChild(predictionPair(selection, open));
+    for (const choice of choices) {
+      box.appendChild(button('btn sm', 'Inspect CSV · ' + choice.reference + ' · ' + choice.output, () => open(choice)));
+    }
+  }
+
+  function predictionPair(selection, open) {
+    const title = 'Compare validation predictions';
+    const { choices } = selection;
+    const group = h('div', 'csv-form'), fields = h('div', 'csv-fields csv-pair');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', title);
+    const options = [['', 'Choose…'], ...choices.map((c, i) => [String(i), outputLabel(c)])];
+    const next = button('btn primary', 'Choose columns', () => open(choices[selection.changed], choices[selection.baseline]));
+    function enable() {
+      next.disabled = !selection.changed || !selection.baseline;
+    }
+    for (const [key, label] of [['changed', 'Changed output'], ['baseline', 'Baseline output']]) {
+      const box = h('label', null, label);
+      box.appendChild(select(label, options, selection[key], value => {
+        selection[key] = value;
+        enable();
+      }, 'pair-' + key));
+      fields.appendChild(box);
+    }
+    enable();
+    fields.appendChild(next);
+    group.append(h('h3', null, title), h('p', 'small csv-explain',
+      'For classification CSVs, an improvement means only the changed model was right. A regression means only the baseline was right.'), fields);
+    return group;
+  }
+
+  function checkedReport(note, opened, act, changePage) {
+    const { citation, state, validation } = note.comparison;
+    const box = comparisonEvidence(note, changePage, name => act.openBenchmark(name));
+    validationTables(box, note.comparison, act, citation ? 'follow-up' : 'study', 'train');
     if (state === 'needs-build') {
       box.appendChild(h('p', 'small', 'Validation only · ' + validation.join(', ')));
       box.appendChild(opened.request
@@ -2119,31 +2184,57 @@
     return box;
   }
 
-  function openCaseNote(state, act) {
+  function openFollowup(act, note, followup, origin) {
+    startCase(act, async () => ({
+      origin, checksum: note.checksum, followups: note.followups,
+      comparison: await P.call('resume', { receipt: note.receipt, followup })
+    }));
+    act.go('train');
+  }
+
+  function reportPicker(state, act) {
     let opened = state.ui.openedCase || {};
     const preview = h('div');
     if (opened.preview) preview.appendChild(opened.preview);
     const box = h('div', 'case-note'), controls = h('div', 'filters'), file = h('input'), result = h('div');
-    file.type = 'file'; file.accept = '.md,.markdown'; file.hidden = true;
-    file.setAttribute('aria-label', 'Validation note file');
-    const open = button('btn sm', 'Open case note', () => file.click());
-    const study = file.cloneNode();
-    study.accept = '.json,.md,.markdown';
-    study.setAttribute('aria-label', 'Study or receipt file');
-    const view = button('btn sm', 'Open study or receipt', () => study.click());
-    controls.append(view, study, open, file, h('span', 'small',
-      'Read a Markdown or JSON file locally. Choose Check validation for saved CSV rows or include final results.'));
+    file.type = 'file'; file.accept = '.json,.md,.markdown'; file.hidden = true;
+    file.setAttribute('aria-label', 'Report file');
+    controls.append(button('btn sm', 'Open report', () => file.click()), file, h('span', 'small',
+      'Read a study, receipt or case note locally. Choose Check validation for saved rows and paired predictions.'));
     result.setAttribute('role', 'status');
+    const previous = button('btn sm ghost receipt-source', '', () => {
+      const prior = state.ui.previousReport;
+      if (!prior || state.ui.openedCase !== opened) return;
+      switchReport(prior);
+      if (previous.hidden) controls.querySelector('button').focus();
+    });
+    controls.insertBefore(previous, file);
+    function showReport() {
+      turn(result);  // Invalidate an outstanding case read before displaying local content.
+      const { actions, output } = opened.receiptPanel;
+      const prior = state.ui.previousReport;
+      previous.hidden = !prior;
+      previous.textContent = prior ? 'Previous check · ' + prior.receiptPanel.name : '';
+      result.replaceChildren(...[actions, output].filter(Boolean));
+    }
+    function switchReport(next) {
+      // Retain only the previous completed receipt, never a case or rebuild plan.
+      // Reuse the panel itself, including its check time and expanded evidence.
+      if (opened.receiptPanel?.checkedAt) act.keepUI('previousReport', opened);
+      else if (next === state.ui.previousReport) act.keepUI('previousReport', null);
+      opened = next;
+      if (state.ui.outputTable?.evidence) act.keepUI('outputTable', null);
+      act.keepUI('openedCase', opened);
+      act.keepUI('runtimePlan', null);
+      preview.replaceChildren(...[opened.preview].filter(Boolean));
+      if (state.sel.train) act.select(null);
+      showReport();
+    }
     function changePage(offset) {
       opened = startCase(act, opened.load, offset, opened.preview);
       display(true);
     }
     const display = (paging = false) => noteResult(result, opened, 'Checking the note and local evidence…', note => {
-      if (note.receiptPanel) {
-        const { actions, output } = note.receiptPanel;
-        result.replaceChildren(...[actions, output].filter(Boolean));
-        return;
-      }
       if (note.trialTable) {
         result.replaceChildren(trialComparison(note, opened, act));
         return;
@@ -2154,14 +2245,7 @@
         if (paging) result.querySelector('.saved-rows [role="status"]')?.focus();
         return;
       }
-      const card = decisionCard(note, followup => {
-        const origin = opened;
-        startCase(act, async () => ({
-          origin, checksum: note.checksum, followups: note.followups,
-          comparison: await P.call('resume', { receipt: note.receipt, followup })
-        }));
-        act.go('train');
-      });
+      const card = decisionCard(note, followup => openFollowup(act, note, followup, opened));
       if (page) {
         const a = page.source, b = page.baseline;
         const id = 'table:' + a.run + ':' + a.output;
@@ -2187,37 +2271,26 @@
       card.appendChild(followupEditor(note, state, act));
       result.replaceChildren(card);
     });
-    function openStudy(selected) {
-      const panel = selectedReceipt(selected, [], (text, comparison) => {
-        if (state.ui.openedCase !== selection) return;
-        // Keep the checked result for the study and rebuild drawer. Only another
-        // explicit check or page request should inspect these products again.
-        const note = result => ({ ...result.study, comparison: result });
-        startCase(act, async offset => note(await readReceipt(text, false, offset)), 0, panel.preview, note(comparison));
-      });
-      panel.actions?.prepend(h('strong', 'small receipt-source', selected.name));
-      const selection = startCase(act, async () => ({ receiptPanel: panel }), 0, panel.preview);
-      return selection;
-    }
-    for (const input of [file, study]) input.addEventListener('change', () => {
-      const selected = input.files[0];
+    file.addEventListener('change', () => {
+      const selected = file.files[0];
       if (!selected) return;
-      input.value = '';
-      if (input === study) opened = openStudy(selected);
-      else {
-        const { read } = noteSource(selected);
-        opened = startCase(act, async () => {
-          const receipt = await read();
-          return { ...await P.call('open_case_note', { receipt }), receipt };
-        });
+      file.value = '';
+      function onDecision(text, comparison) {
+        if (state.ui.openedCase !== selection) return;
+        // Use the same check in the case or study and its rebuild drawer.
+        const note = result => result.decision
+          ? { ...result.decision, receipt: text }
+          : { ...result.study, comparison: result };
+        startCase(act, async offset => note(await readReceipt(text, false, offset)), 0, panel.preview, note(comparison));
       }
-      preview.replaceChildren();
-      if (opened.preview) preview.appendChild(opened.preview);
-      act.keepUI('runtimePlan', null);
-      if (state.sel.train) act.select(null);
-      display();
+      const panel = selectedReceipt(selected, { act, screen: 'train', onDecision });
+      panel.actions?.prepend(h('strong', 'small receipt-source', selected.name));
+      const selection = { receiptPanel: panel, preview: panel.preview };
+      switchReport(selection);
     });
-    display();
+    previous.hidden = true;
+    if (opened.receiptPanel) showReport();
+    else display();
     box.append(controls, preview, result); return box;
   }
 
@@ -2236,7 +2309,7 @@
         progress: data.progressOf, endpoint, served };
     }, (frag, { runs, requests, envs, progress, endpoint, served }) => {
       const deviceOf = new Map(envs.map(e => [e.reference, e.device]));
-      frag.appendChild(openCaseNote(state, act));
+      frag.appendChild(reportPicker(state, act));
       // Planned (spec-w3 section 3.2): the drafts of this page, then the models never built.
       const drafts = g.nodes.filter(m => m.draft);
       const never = recipes.filter(m => m.planned);
@@ -2448,7 +2521,10 @@
       const meta = h('div', 'ins-meta'); if (m) meta.appendChild(h('span', 'chip ' + m.kind, P.kindLabel(m.kind))); meta.appendChild(runState(r.state)); if (r.scratch) meta.appendChild(h('span', 'small faint', 'from the code as it is')); hd.appendChild(meta); ins.appendChild(hd);
       if (m) { const acts = h('div', 'actions'); acts.appendChild(button('btn sm ghost', 'On the map', () => act.go('map', m.id))); acts.appendChild(button('btn sm ghost', 'Its model', () => act.select(m.id))); ins.appendChild(acts); }
       for (const output of r.csv_outputs || []) {
-        const open = button('btn sm primary', 'Inspect CSV · ' + output, () => act.select('table:' + r.id + ':' + output));
+        const open = button('btn sm primary', 'Inspect CSV · ' + output, () => {
+          if (state.ui.outputTable?.evidence) act.keepUI('outputTable', null);
+          act.select('table:' + r.id + ':' + output);
+        });
         open.dataset.key = 'table:' + r.id + ':' + output;
         ins.appendChild(open);
       }

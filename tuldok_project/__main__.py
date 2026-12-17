@@ -323,6 +323,8 @@ def _parser():
     building.add_argument('--connect', metavar='ENVIRONMENT=INTERPRETER', help=connect_help)
     resume.add_argument('--followup', type=int, metavar='N', help='check only report N in a linked validation case note')
     view = resume.add_mutually_exclusive_group()
+    view.add_argument('--report', action='store_true',
+                      help='inspect a paired decision, saved study or receipt, optionally with --include-final')
     view.add_argument('--view', action='store_true',
                       help='require the study’s saved CSV view on a match, optionally with --offset')
     view.add_argument('--view-if-present', dest='view', action='store_const', const='if-present',
@@ -1655,6 +1657,8 @@ def _comparison(arguments, dsn):
     trials = arguments.command == 'check-trials'
     selection = _trial_selection(arguments) if trials else None
     table = None if trials else _replay_table(arguments)
+    if not trials and arguments.report and arguments.build:
+        raise UsageError('Use --report for inspection only. Review the receipt separately before building.')
     if not trials and arguments.observations and not arguments.json:
         raise UsageError('Use --observations with --json for inspection only.')
     if not trials and arguments.from_plan and arguments.build:
@@ -1683,7 +1687,7 @@ def _comparison(arguments, dsn):
                 return replay.check_trials(project, **selected, cite_trials=arguments.cite_trials,
                                            connect=lambda: _local_runtime(project, binding))
             return replay.resume(project, receipt, arguments.include_final, followup=arguments.followup, table=table,
-                                 from_plans=arguments.from_plan, observations=arguments.observations,
+                                 from_plans=arguments.from_plan, observations=arguments.observations, report=arguments.report,
                                  connect=(lambda: _local_runtime(project, binding)) if binding is not None else None)
 
     result = inspect(arguments.connect, selected=selection)
@@ -1730,7 +1734,7 @@ def _comparison(arguments, dsn):
                 print('For CSV comparisons, tu table accepts steps/name on either side for the current product.')
         for report in result['assessments']:
             _print_assessment(report, with_receipt=True)
-        if page := result.get('table'):
+        if page := result.get('table') or result.get('decision', {}).get('page'):
             source = page['source']
             print('Matched CSV', source['reference'], source['output'], 'run', source['run'])
             print('The file bytes match. Your choice of columns and interpretation remain exploratory.')
@@ -2665,7 +2669,7 @@ def _script(arguments, dsn):
 def _receipt_only(arguments):
     return not (arguments.build or arguments.yes or arguments.connect is not None or arguments.env
                 or arguments.followup is not None or arguments.from_plan or arguments.table or arguments.view
-                or arguments.observations
+                or arguments.observations or arguments.report
                 or _table_options(arguments, 'target'))
 
 

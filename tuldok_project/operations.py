@@ -378,10 +378,11 @@ OPERATIONS = (
               ('state', 'plan', 'validation', 'final', 'trials', 'notes', 'files', 'coverage', 'assessments', 'receipt', 'review')),
     Operation('resume', 'Check receipt coverage by panel, with include_final for final work and optional '
               'from_plans for earlier builds, observations for matched rows or table.saved="if-present" '
-              'for validation with any saved CSV view.',
+              'for validation with any saved CSV view. Use report alone or with include_final to inspect '
+              'a receipt, saved study or paired case decision.',
               'inspect', False, _arguments(['receipt'], receipt=_RECEIPT,
                                            include_final=_FLAG, followup=_REPORT_NUMBER, from_plans=HISTORY_PLANS,
-                                           observations=_FLAG, table={'oneOf': [REPLAY_TABLE, _SAVED_TABLE]}),
+                                           observations=_FLAG, report={'const': True}, table={'oneOf': [REPLAY_TABLE, _SAVED_TABLE]}),
               ('state', 'plan', 'files', 'validation', 'final', 'coverage', 'assessments', 'receipt_check')),
     Operation('estimates', 'List the stored estimates of disk and time for the definitions as they now are.',
               'inspect', False, _arguments(), ('estimates',)),

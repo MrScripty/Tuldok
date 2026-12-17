@@ -4,7 +4,7 @@
 
 At 66c3dec0 the quarter-step receipt triggered two refusals in
 Train. Its earlier reader could still inspect the subjects
-individually. From Train choose **Open study or receipt**. Use
+individually. From Train choose **Open report**. Use
 **Read selected file** for a local preview. Choose **Check validation**
 to verify the quarter-step extension or inspect a saved CSV selection.
 For the original frozen finding choose **Check validation and final**
@@ -136,3 +136,101 @@ The driver recorded the file selections and timed only resume.
 These observations show that verification can be deferred while
 preserving evidence quality. They do not establish faster work or
 human preference. The next test removes the separate picker.
+
+## One file picker at c28b01f2
+
+[Protocol 5136806f](../plan.md#open-a-report-without-choosing-its-format) · [Decision](../../../decisions/project-replay-coverage.md#open-a-report-without-guessing-the-document-type) · [Script contract](../../../contracts/script-v1.md#check-a-report)
+
+Train accepts every supported report with **Open report**. No
+verification runs on selection or local preview. An explicit check
+sends one resume request. The service reads the original decision,
+verifies its files and supplies the result to the appropriate view.
+A separate check of a linked follow-up uses its own receipt.
+
+The [case exercise](../case_note_check.py) compared a downloaded
+Digits note with the CLI and Python case reader. Case 1279 was
+an eight. The centroid predicted eight and five neighbors predicted
+one. Across 360 pairs the control missed 27 and the new method missed
+11. Opening the comparison and returning to the case left the report
+check count at one. A fresh store showed the decision with missing
+evidence. [Matched case](screens/report-case.png) · [Missing
+evidence](screens/report-pending.png)
+
+The [linked case exercise](../link_check.py) used a simulated
+discovery reply to show the separate-file controls on Overview.
+It checked the real decision and third linked report against the
+private Digits products. Returning to the original comparison left
+the total at two checks. The Lab exercises for linked receipts,
+preview refusals and scope passed. Digits retained the saved rows,
+controls and pending review. No build started.
+
+The initial unit test failed on the unknown report option and then
+referenced an unassigned result. The first implementation treated
+an empty list of study blocks in plain Markdown as a study object.
+After correction all four targeted checks passed, including rejection
+of a modified observation with a valid checksum. The wider run passed
+36 case tests, 37 replay and history tests and 40 HTTP, export and
+shared input tests. All 18 workspace read tests passed. Eight focused
+and contract tests passed again after integration. The existing 5,808
+statistics and 25 objective outcomes were unchanged.
+
+### Independent checks with one picker
+
+Two fresh GPT-6.2 Sol Low readers used the [same brief](../train-brief.md)
+and browser restrictions. Times cover the first through last input.
+Request times end at response headers.
+
+| Reader | Inputs | Span | Original | Quarter step | Original again |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| M | 19 | 42.70 s | 0.66 s | 0.69 s | 0.64 s |
+| N | 18 | 54.42 s | 0.67 s | 0.41 s | 0.42 s |
+
+Both chose the full scope each time. Both distinguished the 360
+matched original observations, including frozen final, from 72
+matched validation observations with no declared final. They found
+the two fit IDs, bank and recorder across all five panels. Both
+identified the spatial and time consumers and the absence of
+recorded inputs for the discrete controls. They rejected independent
+training and proposed fresh grids and waves with a common continuum
+reference. Both reported high confidence in recorded evidence,
+brief or negligible waits and no help.
+
+M initially expected selecting a file to reveal its text and
+noticed final was undeclared on the extension. N reported a broken
+pipe filtering the driver's text. Neither hit a case refusal. The
+driver recorded six successful requests, each explicitly selected.
+Both returned to the original file for its input list. Reopening
+lost the earlier check, so both checked it again. All 19 local
+runs remained unchanged. A single picker resolved the earlier
+format error in these two sessions. Timing and preference remain
+open. The next change should let readers revisit both results
+without another verification.
+
+## Return to a comparison at a19a7c48
+
+[Protocol e8016adf](../plan.md#return-to-the-previous-comparison-in-train) · [Decision](../../../decisions/project-replay-coverage.md#return-to-a-checked-receipt) · [Signed-in test](../train_receipt_check.py)
+
+Open the extension, check validation and expand the input runs.
+Open the original, include final and expand its input runs. Choose
+**Previous check** twice. At c28b01f2 the test timed out waiting
+for that button. At a19a7c48 both expanded results reappeared
+with their earlier check times. Two file reads and two verification
+requests covered the whole sequence. Switching did not list products
+or request a table. A separate explicit recheck sent a new request.
+
+![Returning to the original with the extension available](screens/return-report.png)
+
+Two checks of HANDOFF.md with different scopes retained distinct
+results. A third file displaced the oldest check. One assertion
+initially failed because I used 72 rows to identify the extension.
+The original validation panel also has 72 rows. Comparing the
+whole displayed result confirmed the right targets and scope
+survived the delayed reply. A refused document did not become the
+previous result. A simulated change of session cleared both files.
+
+The preview, linked receipt, matched and pending Digits case,
+linked follow-up and saved study checks passed. All 18 workspace
+read tests and the signed-in return test passed on the integrated
+revision. All 19 Lab runs stayed unchanged. This scripted check
+demonstrates two requests suffice. Whether new readers find the
+control and prefer it remains open.

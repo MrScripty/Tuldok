@@ -50,7 +50,7 @@ def check(page, folder, shots):
         with page.expect_response('**/api/project/resume') as response:
             action.press('Enter')
         assert response.value.request.post_data_json == dict(
-            receipt=linked.read_text(), include_final=False, table={'saved': 'if-present', 'offset': 0})
+            receipt=linked.read_text(), include_final=False, report=True)
         result = response.value.json()
         assert result['receipt_check']['matched_observation_rows'] == 72
         assert result['coverage'] == {'validation': 'matched', 'final': 'undeclared'}
@@ -99,10 +99,11 @@ def check(page, folder, shots):
         'slow.md', 'test.json', 'external.md', 'big.md', 'invalid.md']
     assert len([r for r in calls if r.url.endswith('/api/project/resume')]) == 3
     page.get_by_role('link', name='Train', exact=True).click()
-    page.get_by_role('button', name='Open study or receipt', exact=True).wait_for()
-    for label, data, message in [('Validation note file', b'\xff', 'UTF-8'),
-                                 ('Study or receipt file', bytes(256 * 1024 + 1), '256 KiB')]:
-        page.get_by_label(label).set_input_files(dict(name='local.md', mimeType='text/markdown', buffer=data))
+    page.get_by_role('button', name='Open report', exact=True).wait_for()
+    for data, message in [(b'\xff', 'UTF-8'), (bytes(256 * 1024 + 1), '256 KiB')]:
+        page.get_by_label('Report file').set_input_files(dict(name='local.md', mimeType='text/markdown', buffer=data))
+        if message == 'UTF-8':
+            page.get_by_text('Read selected file', exact=True).press('Enter')
         page.locator('.case-note .failure').filter(has_text=message).first.wait_for()
     assert page.evaluate('reads').count('local.md') == 1
     assert not [r for r in calls if r.url.endswith('/api/project/open_case_note')]

@@ -101,7 +101,7 @@ def check_view(page, client, study, alternate, shots):
     panel = page.get_by_role('region', name='Validation study comparison')
     if alternate.is_file():
         page.get_by_role('link', name='Train', exact=True).click()
-        control = page.get_by_role('button', name='Open study or receipt', exact=True)
+        control = page.get_by_role('button', name='Open report', exact=True)
         control.wait_for()
         expected = client.resume(alternate.read_text(), table={'saved': True})
         operation = 'resume'
@@ -179,7 +179,7 @@ def check_view(page, client, study, alternate, shots):
         saved_path = alternate.with_name('validation-case.md')
         check_pages(page, visible, calls, operation, table, shots)
         with page.expect_file_chooser() as chooser:
-            page.get_by_role('button', name='Open study or receipt', exact=True).press('Enter')
+            page.get_by_role('button', name='Open report', exact=True).press('Enter')
         with page.expect_response('**/api/project/resume') as reply:
             chooser.value.set_files(saved_path)
             page.get_by_role('button', name='Check validation', exact=True).press('Enter')
