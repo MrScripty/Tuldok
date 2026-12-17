@@ -42,7 +42,7 @@ def check(page, folder, shots, voting_note):
         else:
             page.locator(f'button.row.run[data-run="{source["run"]}"]').press('Enter')
             button('Inspect CSV · cases').press('Enter')
-            field('Baseline output').select_option(label='steps/neighbors · cases · fe47c80b')
+            field('Baseline output').select_option(label='steps/neighbors · cases · ' + baseline['run'][:8])
             for label, key in [('Case ID', 'key'), ('Reference', 'truth'),
                                ('Selected prediction', 'prediction'), ('Baseline prediction', 'baseline')]:
                 field(label).select_option(columns[key])
@@ -58,13 +58,26 @@ def check(page, folder, shots, voting_note):
             return reply.url.endswith('/api/project/output_table') and reply.request.post_data_json.get('review')
 
         prepare = button('Prepare validation study')
+
+        def different_pair(route):
+            assert route.request.post_data_json.get('review')
+            response = route.fetch()
+            data = response.json()
+            data['baseline']['file_sha256'] = '0' * 64
+            route.fulfill(response=response, json=data)
+
+        prepare.wait_for()
+        page.route('**/api/project/output_table', different_pair, times=1)
+        prepare.press('Enter')
+        page.get_by_text('The reviewed predictions differ', exact=False).wait_for()
+        assert not field('Study filename').count() and not drafts and len(reviews) == 1
         with page.expect_response(review_response) as response:
             prepare.press('Enter')
         compare = dict(run=baseline['run'], output='cases', **columns)
         options = dict(include=original['validation'], controls=study['view']['controls'],
                        outcome='regressed') if controlled else {}
         checked = client.table(source['run'], 'cases', compare=compare, review=True, **options)
-        assert response.value.json() == checked and len(reviews) == 1 and not drafts
+        assert response.value.json() == checked and len(reviews) == 2 and not drafts
         if controlled:
             assert checked['total'] == 2
             for item in checked['controls']:
@@ -117,7 +130,7 @@ def check(page, folder, shots, voting_note):
         preview.wait_for()
         assert preview.input_value() == expected
         assert drafts[-1]['review'] == checked['review'] and drafts[-1]['study'] == prose
-        assert len(drafts) == 3 and len(reviews) == 1
+        assert len(drafts) == 3 and len(reviews) == 2
         with page.expect_download() as file:
             download.press('Enter')
         assert file.value.suggested_filename == name

@@ -79,7 +79,7 @@ window.TuldokMarkdown = (() => {
           if (end > 0) {
             const label = text.slice(open + 1, close), target = text.slice(close + 2, end).trim().split(/\s+/)[0] || '';
             flush();
-            const span = h('span', 'link'); span.title = target;
+            const span = h('span', c === '!' ? 'link image' : 'link'); span.title = target;
             if (c === '!') span.appendChild(document.createTextNode('image: ' + (label || target)));
             else inline(label, span);
             parent.appendChild(span); i = end + 1; continue;

@@ -430,6 +430,10 @@ def _parser():
     for field in ('reasoning', 'limitation', 'next-experiment'):
         draft.add_argument('--' + field, required=True, help='text to include in the shared decision')
     for view in (table, resume):
+        view.add_argument('--where', nargs=2, action='append', metavar=('COLUMN', 'VALUE'),
+                          help='match exact text in a single CSV before paging. Repeat to require all conditions')
+        view.add_argument('--different', nargs=2, action='append', metavar=('COLUMN', 'OTHER'),
+                          help='keep single CSV rows where two columns differ as text. Repeatable')
         view.add_argument('--outcome', help='filter by improved, regressed, both_correct, both_wrong or unpaired')
         view.add_argument('--offset', type=int, help='first row in the filtered selection, starting at zero')
     request = add('request', [database], 'read one build request and its runs')
@@ -1545,6 +1549,13 @@ def _table_options(arguments, identity):
     if arguments.compare:
         keys = (identity, 'output', 'key', 'truth', 'prediction', 'baseline')
         options['compare'] = dict(zip(keys, arguments.compare, strict=True))
+    conditions = [dict(column=column, value=value) for column, value in getattr(arguments, 'where', None) or ()]
+    conditions.extend(dict(column=left, different_from=right)
+                      for left, right in getattr(arguments, 'different', None) or ())
+    if conditions:
+        if options.keys() & {'compare', 'case', 'outcome'} or getattr(arguments, 'save_review', None) is not None:
+            raise UsageError('Use --where and --different on one CSV without pairing or saving a review.')
+        options['where'] = conditions
     return options
 
 

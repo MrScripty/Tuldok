@@ -8,7 +8,7 @@ from .store import ProjectError
 
 ROWS = 20_000
 COLUMNS = 64
-CELL = 1024
+CELL = operations.TABLE_CELL_SIZE
 
 
 def captured(inspection, selections, args, *, validate_all=False):
@@ -123,6 +123,24 @@ def _display(page, args, validate_rows):
         [_percentage(row[i], name) if convert else row[i] for i, name, convert in indices] for row in page['rows']])
 
 
+def _matching_rows(columns, rows, conditions):
+    """Select physical rows in file order. Repeated examples stay separate."""
+    matches, differences = [], []
+    for rule in conditions:
+        name = rule['column']
+        if name not in columns or ('different_from' in rule and rule['different_from'] not in columns):
+            raise ProjectError('Choose existing CSV columns to filter rows.', 'invalid')
+        index = columns.index(name)
+        if 'value' in rule:
+            matches.append((index, rule['value']))
+        else:
+            if name == rule['different_from']:
+                raise ProjectError('Choose two different columns to compare values.', 'invalid')
+            differences.append((index, columns.index(rule['different_from'])))
+    return [row for row in rows if all(row[i] == value for i, value in matches)
+            and all(row[i] != row[j] for i, j in differences)]
+
+
 def inspect(selected, args, *, captured=None, validate_all=False):
     if 'compare' not in args and ('outcome' in args or 'case' in args):
         raise ProjectError('Select both prediction columns before filtering cases.', 'invalid')
@@ -142,6 +160,8 @@ def inspect(selected, args, *, captured=None, validate_all=False):
             if (outcome is None or row[-1] == outcome) and (case is None or row[0] == case):
                 rows.append(row)
         summary = _summary(counts, args['compare'])
+    elif 'where' in args:
+        rows = _matching_rows(columns, rows, args['where'])
     offset = int(args.get('offset', 0))
     limit = int(args.get('limit', operations.TABLE_PAGE_SIZE))
     end = offset + limit

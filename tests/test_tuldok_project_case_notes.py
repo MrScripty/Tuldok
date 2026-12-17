@@ -37,6 +37,28 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
                 compare=dict(target='gpu-one', output='times', key='id', truth='label',
                              prediction='new', baseline='old'))
 
+    def test_exploratory_rows_use_the_verified_replay_file(self):
+        c = self.client
+        receipt = c.handoff([SELECTED], study=self.study)
+        rules = [dict(column='old', different_from='new'), dict(column='id', value='01')]
+        page = c.table(self.run_id, 'times', where=rules)
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as read:
+            result = c.resume(receipt, table=dict(target=SELECTED, output='times', where=rules))
+            read.assert_called_once()
+        self.assertEqual(result['state'], 'matched')
+        self.assertEqual(result['table'], page)
+        self.assertEqual(page['rows'], [['01', 'private', 'private', 'changed']])
+        path = self.temporary / 'rows.md'
+        path.write_text(receipt)
+        args = ['resume', self.folder, path, '--table', SELECTED, 'times', '--json',
+                '--where', 'id', '01', '--different', 'old', 'new']
+        self.assertEqual(json.loads(run(*args).stdout)['table'], page)
+        self.assertNotEqual(run(*args, '--case', '01').returncode, 0)
+        with self.assertRaises(v1.Error):
+            c.table(self.run_id, 'times', where=rules, review=True, columns=['id'])
+        with self.assertRaises(v1.Error):
+            c.resume(receipt, table=dict(self.view, where=rules))
+
     def test_one_case_cites_two_separately_checkable_studies(self):
         notes = self.folder / 'notes'
         notes.mkdir(exist_ok=True)

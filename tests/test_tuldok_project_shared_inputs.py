@@ -16,6 +16,22 @@ DATA = 'datasets/numbers'
 
 
 class Selection(TestCase):
+    def test_unavailable_local_input_history_does_not_request_the_cited_side(self):
+        file = dict(run='selected', target=STEP, subject='', commit='rev', producer='different-run',
+                    original=dict(run='original', commit='old'))
+        local = dict(run_id='selected', reference=STEP, subject='', commit='rev', scratch=False,
+                     state='succeeded', inputs={'input': dict(run_id='missing', reference=MODEL)})
+        for products, issue in [({}, 'local-producer'), ({STEP: local}, 'local-inputs')]:
+            inspection = SimpleNamespace(project=None, products=products)
+            with self.subTest(issue=issue), patch.object(run_lineage, '_read_missing') as read:
+                row, = run_lineage.receipt_inputs(inspection, [file])['input_history']
+                read.assert_not_called()
+                self.assertEqual(row['state'], 'unavailable')
+                self.assertEqual(row['history_issue'], issue)
+                self.assertIn('Local', row['description'])
+                self.assertEqual(row['shared'], [])
+                self.assertEqual(row['target'], STEP)
+
     def test_only_distinct_producers_count_and_missing_evidence_cannot_suggest_independence(self):
         def record(run, *inputs):
             return dict(run_id=run, reference='steps/' + run, commit='rev', subject='', scratch=False,
@@ -155,6 +171,7 @@ pathlib.Path(sys.argv[2], 'times.json').write_bytes(pathlib.Path(sys.argv[3]).re
         self.assertEqual(same['state'], 'matched')
         comparison, = same['input_history']
         self.assertEqual(comparison['state'], 'shared')
+        self.assertNotIn('history_issue', comparison)
         self.assertEqual(comparison['cited_run'], self.cited)
         self.assertEqual(comparison['run'], same['files'][0]['run'])
         self.assertEqual(comparison['shared'], [
@@ -207,7 +224,18 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('{}')
         self.rebuild(MODEL, 'weights.json')
         foreign = json.loads(json.dumps(self.receipt))
         foreign['runs'][STEP]['run'] = 'f' * 32
-        self.assertEqual(self.client.resume(foreign)['input_history'][0]['state'], 'unavailable')
+        with patch.object(run_lineage, '_read_missing', wraps=run_lineage._read_missing) as read:
+            missing, = self.client.resume(foreign)['input_history']
+            read.assert_called_once()
+        self.assertEqual(missing['state'], 'unavailable')
+        self.assertEqual(missing['history_issue'], 'cited-producer')
+        self.assertIn('Cited run', missing['description'])
+        self.assertEqual(missing['shared'], [])
+        path = self.temporary / 'other-workspace.json'
+        path.write_text(json.dumps(foreign))
+        shown = run('resume', self.folder, path)
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertIn(missing['description'], shown.stdout)
         with self.opened() as project:
             for clause in ("state = 'adopted'", 'scratch = true', "inputs = '{}'::jsonb",
                            "inputs = jsonb_set(inputs, '{data,run_id}', to_jsonb('missing'::text))"):
@@ -218,6 +246,8 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('{}')
                     self.assertEqual(result['state'], 'matched')
                     row, = result['input_history']
                     self.assertEqual(row['state'], 'unavailable')
+                    self.assertEqual(row['history_issue'], 'cited-inputs')
+                    self.assertIn('Cited input', row['description'])
                     self.assertEqual(row['shared'], [])
 
     def test_historical_target_uses_the_selected_inputs_even_when_current_inputs_change(self):

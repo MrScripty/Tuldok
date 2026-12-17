@@ -310,6 +310,17 @@ retires old links. Neither the question nor a path authorizes a read.
 The local file shortcut keeps its original permissions and preview.
 Sessions without project note access still open the file picker.
 
+A Lab author cited a validation receipt from an experiment README.
+The link used to show a path only. For rendered experiment notes,
+compare literal Markdown destinations with the relative paths of
+studies already in this Git listing. An exact reference offers the
+same named Open report action. The workspace never requests a file
+from a Markdown destination. Images, external URLs and unavailable
+reports provide no action. The source note and selected report together
+identify the button to focus on return, even if several notes cite
+one study. Refresh discards both identities. Remove the citation
+buttons to restore the previous plain display.
+
 This is a desktop change. No API, migration or file format changes.
 Reverting the workspace restores the former button labels and separate
 project browser. Existing reports are unaffected.
@@ -494,3 +505,57 @@ Links keep their original target scope and do not automatically
 load a table. This changes no persisted or API formats. Rolling back
 loses the comparison check for linked requirements, so check the
 study directly with older clients.
+
+## Separate row selection from pairing
+
+Some validation outputs contain both predictions and repeat IDs
+across splits. Pairing by ID rejects duplicates to prevent spurious
+joins. Readers tried unrelated columns as substitute IDs when only
+a single-file inspection was needed.
+
+The operation schemas share the exploratory selection rules.
+The table reader applies conditions to parsed, checked rows before
+pagination, whether reading a run or inspecting bytes captured by
+replay. The browser sends column names and text only on submission.
+A change of page keeps the filters. A change of filter starts at the
+first match. The file count and matching count remain distinct.
+Pairing still requires unique IDs. Control checks and saved reviews
+continue to cover their original selections. No filter goes into a
+receipt or changes its assessment. Older clients can omit the new
+argument and page through the same file. No data migration is needed.
+
+## Check a returned CSV before using its rows or columns
+
+A simulated reply with a changed digest lost the column shortcut
+but still displayed rows under a checked report. All exploratory
+table requests in Train now enter one reader. For a report it binds
+each reply to the selected run, output and checked file digest,
+including the assigned roles in a pair. It accepts the whole reply
+before either retaining column names or showing rows. The reader
+also checks a proposed study review against the displayed pair,
+including the original column mapping. A mismatch leaves the draft
+unavailable and allows a fresh check. This uses fields already
+present in the response and requires no extra product read.
+
+The service still verifies the product bytes. The browser check
+protects against a mismatched response, and does not authenticate
+a server or validate scientific conclusions. Standalone run previews
+have no prior report to match. Reverting this browser change leaves
+the service and stored receipts intact but removes this refusal.
+
+## Identify the incomplete input history
+
+After a Git handoff the two readers saw the same generic message
+for an absent cited producer as for incomplete local data. The
+existing lineage walk already knows which chain stopped and
+whether its root was verified. Receipt comparisons now expose
+that reason and a shared explanation to all callers. The target
+and subject come from the selected comparison so an unavailable
+root can still be reported. No new query or product read is needed.
+
+The general unavailable state remains authoritative. A missing
+record and a rejected record both prevent a conclusion. Keep
+the same limit on traversal and never report partial overlap.
+The optional reason affects read results only. Older clients
+can use the general state. Reverting drops the detail and leaves
+the Git history, run database and scientific checks unchanged.

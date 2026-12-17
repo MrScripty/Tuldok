@@ -812,17 +812,17 @@
     };
     const request = { run, output, offset: ui.offset || 0 };
     if (ui.compare) request.compare = ui.compare;
+    if (ui.where?.length) request.where = ui.where;
     if (ui.outcome) request.outcome = ui.outcome;
     if (ui.case) request.case = ui.case;
     const back = () => button('btn sm', 'Back to run', () => act.select('run:' + run));
     paint(main, async () => {
       try {
         const [page, list] = await Promise.all([
-          P.call('output_table', request), ui.evidence ? null : P.read('products')
+          readOutputTable(request, ui.evidence), ui.evidence ? null : P.read('products')
         ]);
         const choices = ui.evidence?.choices || list.products.flatMap(product =>
           (product.csv_outputs || []).map(output => ({ run: product.run_id, output, reference: product.reference })));
-        if (ui.evidence) rememberColumns(choices, page);
         return { page, choices };
       } catch (error) { return { error }; }
     }, (frag, { page, choices, error }) => {
@@ -834,7 +834,7 @@
       frag.appendChild(top);
       if (error) {
         failure(frag, error);
-        if (ui.compare) frag.appendChild(button('btn', 'Return to preview', () => act.setUI('outputTable', { id, evidence: ui.evidence })));
+        if (ui.compare || ui.where?.length) frag.appendChild(button('btn', 'Return to preview', () => act.setUI('outputTable', { id, evidence: ui.evidence })));
         return;
       }
       const a = page.source, b = page.baseline;
@@ -871,7 +871,10 @@
       }
       const host = frag.appendChild(h('div'));
       const compare = () => predictionControls(host, page, choices, ui, act, change);
-      if (!ui.evidence || ui.compare || ui.draft) compare();
+      if (!page.counts) frag.appendChild(rowFilters(a, ui.where || [], page.total, change));
+      if (ui.where?.length) {
+        host.appendChild(h('p', 'small muted', 'Clear filters to compare classification predictions across the full file.'));
+      } else if (!ui.evidence || ui.compare || ui.draft) compare();
       else {
         // A linked CSV can also contain aggregates. Show pairing controls only on request.
         host.appendChild(button('btn sm', 'Compare classification predictions', () => {
@@ -898,6 +901,74 @@
         frag.appendChild(h('p', 'note csv-explain', 'Find one shared case by exact ID to prepare a validation note.'));
       }
     });
+  }
+
+  // Draft conditions stay local. The CSV reader resolves each one against the entire file.
+  function rowFilters(source, rules, total, change) {
+    const box = h('section', 'csv-form'), conditions = h('div', 'filters csv-conditions');
+    box.appendChild(h('h3', null, 'Filter rows'));
+    const apply = where => {
+      status.focus({ preventScroll: true });
+      change({ where, offset: 0 });
+    };
+    if (rules.length) {
+      rules.forEach((rule, index) => {
+        const label = rule.column + ('value' in rule ? ' = ' + JSON.stringify(rule.value) : ' ≠ ' + rule.different_from);
+        const remove = button('btn sm', label + ' ×', () => apply(rules.filter(item => item !== rule)));
+        remove.setAttribute('aria-label', 'Remove filter ' + (index + 1) + ' · ' + label);
+        remove.title = 'Remove ' + label;
+        conditions.appendChild(remove);
+      });
+      conditions.appendChild(button('btn sm ghost', 'Clear filters', () => apply([])));
+      box.appendChild(conditions);
+    }
+    const status = h('p', 'small csv-explain', rules.length
+      ? 'Matching rows · ' + total + ' of ' + source.rows + ' · All filters apply. Repeated IDs are shown separately.'
+      : 'Search all ' + source.rows + ' rows by exact text' + (source.columns.length > 1 ? ' or find differences between columns.' : '.'));
+    status.setAttribute('role', 'status');
+    status.tabIndex = -1;
+    status.dataset.key = 'csv-filter-result';
+    box.appendChild(status);
+    if (rules.length >= 16) return box;
+    const form = h('form', 'csv-fields csv-filter');
+    const choices = [['', 'Choose…'], ...source.columns.map(name => [name, name])];
+    const column = select('Filter column', choices, '', enable, 'csv-filter-column');
+    const kinds = [['value', 'Equals text']];
+    if (source.columns.length > 1) kinds.push(['different_from', 'Differs from column']);
+    const kind = select('Condition', kinds, 'value', draw, 'csv-filter-kind');
+    const other = select('Other column', choices, '', enable, 'csv-filter-other');
+    const text = h('input');
+    text.type = 'text';
+    text.placeholder = 'Blank matches empty cells';
+    text.maxLength = 1024;
+    text.dataset.key = 'csv-filter-value';
+    const submit = h('button', 'btn primary', 'Add filter');
+    submit.dataset.key = 'csv-filter-add';
+    const field = (title, control) => {
+      const label = h('label', null, title);
+      label.appendChild(control);
+      return label;
+    };
+    function enable() {
+      submit.disabled = !column.value || (kind.value === 'different_from' && (!other.value || column.value === other.value));
+    }
+    form.append(field('Filter column', column), field('Condition', kind), submit);
+    const literal = field('Exact text', text), comparison = field('Other column', other);
+    function draw() {
+      const exact = kind.value === 'value';
+      (exact ? comparison : literal).remove();
+      submit.before(exact ? literal : comparison);
+      enable();
+    }
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      const value = kind.value === 'value' ? text.value : other.value;
+      apply([...rules, { column: column.value, [kind.value]: value }]);
+    });
+    draw();
+    box.appendChild(form);
+    return box;
   }
 
   // Saved studies open an exploratory table. Only the table itself owns active filters.
@@ -979,9 +1050,8 @@
       if (c.columns) return draw(c.columns);
       alerts.textContent = 'Checking the baseline…';
       try {
-        const baseline = await P.call('output_table', { run: c.run, output: c.output });
+        const baseline = await readOutputTable({ run: c.run, output: c.output }, ui.evidence);
         if (revision !== token || !form.isConnected) return;
-        if (ui.evidence) rememberColumns(available, baseline);
         alerts.replaceChildren(); draw(baseline.source.columns);
       } catch (error) {
         if (revision === token && form.isConnected) { alerts.replaceChildren(); failure(alerts, error); }
@@ -1076,7 +1146,7 @@
     const bar = h('div', 'filters'), panel = h('div');
     panel.setAttribute('aria-live', 'polite');
     const prepare = button('btn sm', 'Prepare validation study', () => {
-      owner.read = P.call('output_table', request);
+      owner.read = readOutputTable(request, ui.evidence, pair);
       drafts.studyReview = owner;
       display(true);
     });
@@ -1862,6 +1932,19 @@
       comparison && note(comparison));
   }
 
+  // Compare literal Markdown references with known Git paths. Never open a path from the text.
+  function citedReports(body, source, studies) {
+    const paths = new Set(Array.from(body.querySelectorAll('.link[title]:not(.image)'), link => link.title));
+    const directory = source.path.split('/').slice(0, -1);
+    return studies.filter(study => {
+      const parts = study.path.split('/');
+      let shared = 0;
+      while (shared < directory.length && directory[shared] === parts[shared]) shared++;
+      const relative = '../'.repeat(directory.length - shared) + parts.slice(shared).join('/');
+      return paths.has(relative) || paths.has('./' + relative);
+    });
+  }
+
   // Both views share a requested Git revision. A report check never reads or endorses these notes.
   function experimentNotes(state, act, picker) {
     const saved = state.ui.experimentNotes || { selection: null, expanded: new Set() };
@@ -1872,11 +1955,11 @@
     panel.setAttribute('aria-live', 'polite');
     const current = report => box.isConnected && state.ui.experimentNotes === saved &&
       (!report || saved.value?.notes?.includes(report));
-    function openReport(report, fromList = false) {
+    function openReport(report, source) {
       if (!current(report)) return;
       opener = report && document.activeElement;
-      const previous = saved.selection?.report;
-      saved.selection = { report, fromList };
+      const previous = saved.selection;
+      saved.selection = { report, source };
       if (!saved.read) load();
       else display(previous);
       if (report) {
@@ -1926,6 +2009,9 @@
       showLinks();
       return related.links;
     }
+    function reportLink(note, source) {
+      return button('btn sm report-choice', 'Open report · ' + note.study.question, () => openReport(note, source));
+    }
     function showLinks() {
       if (!related || related.revision === saved.value) return;
       related.revision = saved.value;
@@ -1935,7 +2021,7 @@
         if (!note.study || note.study.checksum === study.checksum ||
             !note.targets.some(target => study.comparison.validation.includes(target))) continue;
         if (!links.childElementCount) links.appendChild(h('span', 'small', 'Other studies of these steps · unchecked'));
-        links.appendChild(button('btn sm', 'Open report · ' + note.study.question, () => openReport(note)));
+        links.appendChild(reportLink(note));
       }
       links.hidden = !links.childElementCount;
     }
@@ -1963,7 +2049,7 @@
       const card = h('div', 'linked-report delivered-finding');
       const label = saved.selection.report ? 'Author report' : 'Author reports';
       card.append(h('strong', null, label + ' · unchecked'), h('p', 'note', 'Git ' + commit));
-      const { report, fromList } = saved.selection;
+      const { report, source } = saved.selection;
       if (report) {
         const study = studyCard(report.study, report.path.split('/').pop(), () => {
           if (!current(report) || saved.selection?.report !== report) return;
@@ -1972,8 +2058,8 @@
           openReceiptDecision(act, report.text);
           act.go('train');
         });
-        card.append(study, button('btn sm ghost', fromList ? 'Back to reports' : 'Close report', () => {
-          if (fromList) return openReport();
+        card.append(study, button('btn sm ghost', source ? 'Back to reports' : 'Close report', () => {
+          if (source) return openReport();
           close();
           (opener?.isConnected ? opener : toggle).focus();
         }));
@@ -1987,8 +2073,8 @@
       if (studies.length) card.appendChild(h('p', 'note', 'Choose a validation study'));
       for (const note of studies) {
         const row = h('div', 'report-row');
-        const choice = button('btn report-choice', note.study.question, () => openReport(note, true));
-        if (note === restore) focus = choice;
+        const choice = button('btn report-choice', note.study.question, () => openReport(note, note));
+        if (note === restore?.source) focus = choice;
         row.append(choice, h('div', 'small muted', note.targets.join(' · ')));
         card.appendChild(row);
       }
@@ -2008,10 +2094,15 @@
           else {
             const report = reportBody(note.text, true);
             if (heading && report.firstElementChild?.textContent === heading[1]) report.firstElementChild.remove();
+            for (const cited of citedReports(report, note, studies)) {
+              const link = reportLink(cited, note);
+              if (note === restore?.source && cited === restore.report) focus = link;
+              body.appendChild(link);
+            }
             body.appendChild(report);
           }
         }
-        item.open = saved.expanded.has(note.path);
+        item.open = note === restore?.source || saved.expanded.has(note.path);
         reveal();
         item.addEventListener('toggle', () => {
           if (!item.isConnected) return;
@@ -2512,11 +2603,25 @@
       && c.sha256 === source.file_sha256);
   }
 
-  function rememberColumns(choices, page) {
-    for (const source of [page.source, page.baseline]) {
-      const choice = checkedChoice(choices, source);
-      if (choice) choice.columns = source.columns;
+  // Check the whole response before displaying rows or reusing any column names.
+  async function readOutputTable(request, evidence, reviewedPair) {
+    const page = await P.call('output_table', request);
+    if (reviewedPair && pairKey(page) !== reviewedPair) {
+      throw new Error('The reviewed predictions differ from the displayed pair. Open the comparison again.');
     }
+    if (evidence) rememberColumns(evidence.choices, page, request);
+    return page;
+  }
+
+  function rememberColumns(choices, page, request) {
+    const selected = checkedChoice(choices, page.source), baseline = checkedChoice(choices, page.baseline);
+    const matches = (choice, spec) => choice && choice.run === spec.run && choice.output === spec.output;
+    if (request && (!matches(selected, request) ||
+        (request.compare ? !matches(baseline, request.compare) : page.baseline))) {
+      throw new Error('This CSV differs from the checked selection. Return to the report and check it again.');
+    }
+    if (selected) selected.columns = page.source.columns;
+    if (baseline) baseline.columns = page.baseline.columns;
   }
 
   function validationOutputs(box, comparison, act, kind, screen, study = comparison.study) {

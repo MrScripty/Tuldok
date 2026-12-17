@@ -122,6 +122,12 @@ For example, `tu vary project variant final --append=--final --save-only`.
 Review and commit the method before running `tu build project steps/final`.
 The toy example above has no final mode.
 
+If the same ID occurs in several splits of one CSV, use
+`tu table project steps/scaled cases --different prediction truth`
+to find errors and add `--where case ID` for a particular example.
+[Single-file filters](contracts/script-v1.md#find-rows-in-one-csv)
+keep every matching occurrence.
+
 ## Hand off a deterministic comparison
 
 In the example directory initialize Git if needed. Review the staged

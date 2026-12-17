@@ -468,6 +468,10 @@ class Clients(Served):
         client.bootstrap()
         args = dict(run=run, output='cases')
         compare = dict(args, key='item', truth='answer', prediction='a', baseline='b')
+        filtered = client.call('project.output_table', dict(args, where=[
+            dict(column='item', value='0007'), dict(column='a', different_from='b')]))
+        self.assertEqual(filtered['status'], 200, filtered)
+        self.assertEqual(filtered['result']['rows'], [['0007', 'X', 'Y', 'X']])
         reply = client.call('project.output_table', dict(args, compare=compare))
         self.assertEqual(reply['status'], 200, reply)
         self.assertEqual(reply['result']['rows'], [['0007', 'X', 'X', 'Y', 'regressed']])

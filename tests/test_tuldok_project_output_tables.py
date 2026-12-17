@@ -93,6 +93,46 @@ class OutputTables(unittest.TestCase):
                 client.table(selector, 'cases')
             self.assertEqual(damaged.exception.code, 'stale')
 
+    def test_filter_single_csv_before_paging_without_pairing_repeated_ids(self):
+        trial = self.trial('repeats', 'id,truth,first,last\n01,A,A,A\n1,A,X,Y\n01,A,X,A\n01,A,X,\n01, A,B,C\n')
+        key = trial['run']
+        rules = [dict(column='truth', value='A'), dict(column='id', value='01'),
+                 dict(column='first', different_from='last')]
+        with v1.Project(self.folder) as client:
+            with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as read:
+                first = client.table(key, 'cases', where=rules, limit=1)
+                read.assert_called_once()
+            self.assertEqual(first['rows'], [['01', 'A', 'X', 'A']])
+            self.assertEqual((first['source']['rows'], first['total'], first['next']), (5, 2, 1))
+            self.assertIsNone(first['counts'])
+            second = client.table(key, 'cases', where=rules, limit=1, offset=1)
+            self.assertEqual(second['rows'], [['01', 'A', 'X', '']])
+            self.assertEqual((second['previous'], second['next']), (0, None))
+            self.assertEqual(client.table(key, 'cases', where=[dict(column='last', value='')])['rows'], second['rows'])
+            empty = client.table(key, 'cases', where=[dict(column='id', value='001')])
+            self.assertEqual((empty['rows'], empty['total'], empty['next']), ([], 0, None))
+            for invalid in [[], rules * 10, [dict(column='id', value=1)], [dict(column='bad', value='')],
+                            [dict(column='id', different_from='bad')], [dict(column='id', different_from='id')],
+                            [dict(column='id', value='', different_from='last')]]:
+                with self.subTest(invalid=invalid), self.assertRaises(v1.Error):
+                    client.table(key, 'cases', where=invalid)
+            for option in [dict(compare=self.args), dict(review=True), dict(case='01'), dict(outcome='improved')]:
+                with self.subTest(option=option), self.assertRaises(v1.Error):
+                    client.table(self.current['run'], 'cases', where=[dict(column='id', value='1')], **option)
+            with self.assertRaisesRegex(v1.Error, 'unique case ID'):
+                client.table(key, 'cases', compare=dict(run=key, output='cases', key='id', truth='truth',
+                                                        prediction='first', baseline='last'))
+            raw = Path(trial['outputs']['cases'])
+            raw.chmod(0o600)
+            raw.write_bytes(raw.read_bytes().replace(b'A,A,A', b'A,B,B'))
+            with self.assertRaises(v1.Error) as damaged:
+                client.table(key, 'cases', where=rules)
+            self.assertEqual(damaged.exception.code, 'stale')
+        cli = run('table', self.folder, self.current['run'], 'cases', '--where', 'label', 'X',
+                  '--where', 'id', '4', '--different', 'new', 'old')
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertEqual(json.loads(cli.stdout)['rows'], [['4', 'X', 'X', 'Y']])
+
     def test_one_example_preserves_headers_and_full_comparison(self):
         key = self.current['run']
         with v1.Project(self.folder) as client:

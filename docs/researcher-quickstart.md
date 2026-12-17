@@ -205,12 +205,17 @@ Avoid replacing earlier work.
   that report. Look above **Compare validation predictions** for
   other loaded studies of the same steps. The cited runs may differ.
   **Close report** returns to the earlier evidence.
+- An expanded experiment note can also have **Open report ·** followed
+  by a question above its text. This appears when the author links
+  to a study already in the list. **Back to reports** returns to
+  that link with the note still open.
 - **Choose file** opens a separate report from this computer. If you
   lack access to project notes, **Open report** opens the file picker.
 
 Reading a report leaves its evidence unchecked. Choose **Check
-validation study and show rows** for a project study or **Check
-validation** for a file. A match checks the files. The interpretation
+validation study** for a project study. If the author saved a CSV
+view, the button also says **and show rows**. For a local file,
+choose **Check validation**. A match checks the files. The interpretation
 still needs scientific review.
 
 ## Check a validation study
@@ -275,6 +280,14 @@ second report then tells you how repeatable the calculation was on
 that data. Testing another sample takes a separate experiment.
 If local history is incomplete, the check leaves overlap open.
 
+**Cited run unavailable in this workspace** means the original
+producer record could not be verified here. This is common after
+receiving a Git project with a fresh database. Check that run in
+the original workspace if available. For an issue with the local
+run, check this workspace first. If the message names upstream
+producers, follow those inputs from the indicated run. A file match
+can still stand while shared inputs remain unknown.
+
 Expand **Expected local inputs** to see which step definition supplies
 each file or directory digest. A name supplied by the author alone
 requires checking the project code. You can inspect this information
@@ -297,12 +310,31 @@ and final** directly. It includes validation in the same check.
 A case note opens the recorded prediction, its control and any
 follow-ups. Each linked follow-up needs its own check.
 For a matching study use **Inspect CSV**, then **Back to study**.
+
+### Find rows in a single CSV
+
+Open **Inspect CSV** from a checked report or run. Under **Filter
+rows**, choose a column. Use **Equals text** for an exact value
+or **Differs from column** to find disagreements between two
+columns in each row. Press **Add filter**. The count covers the
+entire file. Add another filter to narrow those matches. Remove
+one filter with its × or use **Clear filters** to start over.
+
+For repeated examples, search the ID on its own to see every
+appearance. Check the split and reference label on each row.
+The filters compare text, so 01 and 1 differ. Empty text matches
+empty cells. **Back to follow-up** returns to the report without
+checking it again. Filtering leaves the saved evidence unchanged.
+
+### Compare classification predictions
+
 A receipt without a saved view can still lead to individual cases.
 Under **Compare validation predictions**, choose the changed model’s
 output and the baseline output. Choose the same file twice if it has
 both predictions. Select **Choose columns**. The changed model is
 called **Selected** in the table. Pick the case ID, shared reference
-label and both prediction columns. Select **Compare predictions**,
+label and both prediction columns. Each ID must appear only once
+per file. Select **Compare predictions**,
 then **Regressed** to inspect cases that only the baseline got right.
 For a single CSV, first use **Inspect CSV** and **Compare
 classification predictions**. **Back to

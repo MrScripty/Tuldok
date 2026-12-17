@@ -364,7 +364,9 @@ class Project:
     def table(self, run, output, *, compare=None, **selection):
         """Preview a CSV or pair by run ID or steps/name for the current product on either side.
 
-        Use review=True to bind the exact committed producers for handoff.
+        For a single CSV use where=[dict(column='fold', value='1'),
+        dict(column='new', different_from='old')] to filter before paging.
+        Use review=True without where to bind the exact committed producers for handoff.
         """
         if compare is not None:
             selection['compare'] = compare

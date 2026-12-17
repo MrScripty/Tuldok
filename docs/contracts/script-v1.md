@@ -494,6 +494,41 @@ Use the returned offsets with the same limit. A smaller page retains
 all integrity checks, counts and controls. A handoff review always
 covers the full selection and leaves the recipient's page size unchanged.
 
+### Find rows in one CSV
+
+For an exploratory preview pass a `where` array of 1–16 conditions.
+Each names a `column` and either a literal `value` or another column
+in `different_from`. Every condition must hold on the same row.
+Text comparison preserves leading zeros, whitespace and case.
+An empty string matches an empty cell. The reader checks the whole
+file, then filters before pagination, preserving order and duplicates.
+`source.rows` counts the file, `total` counts matching rows, and
+`rows` contains the requested page. A zero count is valid. Each row
+is an observation, and multiple rows can represent one example.
+
+```python
+with v1.Project("project") as project:
+    where = [dict(column="split", value="3"),
+             dict(column="weighted", different_from="uniform")]
+    page = project.table("steps/votes", "cases", where=where)
+    print(page["total"], page["source"]["rows"], page["rows"])
+```
+
+```sh
+tu table project steps/votes cases --where split 3 --different weighted uniform
+tu resume project report.md --table steps/votes cases --where split 3 --different weighted uniform
+```
+
+Repeat either flag to combine conditions. Use the same `where` inside
+a manual replay `table` selection in Python or agent requests. The
+agent operation for a local run is `project.output_table`. Filtering
+is exploratory and supplies no classification counts. Unknown columns,
+comparing a column with itself or combining this selection with pairing,
+a case, an outcome, a saved view or a handoff review are invalid.
+Clear the filters to review the full evidence.
+
+### Pair predictions by unique ID
+
 The other operation arguments are `run`, `output`, optional `compare`
 with all six fields above, optional `offset` starting at zero and,
 when comparing, optional exact `case` and `outcome` filters. The
@@ -693,6 +728,15 @@ has one row with `target`, `subject`, local `run`, `cited_run`, `state`,
 | no-input-runs | Neither producer records an input run. External inputs may exist. |
 | unavailable | Missing or inconsistent local records prevent a comparison. |
 | truncated | At least one history exceeds 64 runs including its producer. Overlap is unknown. |
+
+An unavailable comparison can include `history_issue`. Values
+`local-producer` and `cited-producer` mean this workspace could
+not verify the corresponding run record. Values `local-inputs`
+and `cited-inputs` mean its upstream records were incomplete or
+inconsistent. Check local history first. The cited side is only
+examined after the local chain is complete. These reasons cover
+unusable as well as absent records. Earlier clients may give only
+the general state. Keep overlap unknown in each case.
 
 Only the shared state lists inputs. A missing field supplies no
 information about overlap. This read uses local records and opens no

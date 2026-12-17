@@ -29,6 +29,7 @@ from dataclasses import dataclass
 
 WHO = ('inspect', 'edit', 'cancel', 'request', 'owner')
 TABLE_PAGE_SIZE = 20
+TABLE_CELL_SIZE = 1024
 TABLE_OUTCOMES = ('improved', 'regressed', 'both_correct', 'both_wrong', 'unpaired')
 REQUEST_PENDING = ('awaiting-approval', 'queued')
 REQUEST_ENDED = ('succeeded', 'failed', 'cancelled', 'declined', 'expired')
@@ -120,10 +121,17 @@ _SCRIPT = _arguments(['name', 'command', 'outputs'], name=_NAME,
 
 _COLUMNS = dict(key=_NAME, truth=_NAME, prediction=_NAME, baseline=_NAME)
 _COMPARE = _arguments(['run', 'output', *_COLUMNS], run=_RUN, output=_NAME, **_COLUMNS)
-_TABLE_FILTERS = dict(offset=_OFFSET, case=_TEXT, outcome={'type': 'string', 'enum': list(TABLE_OUTCOMES)})
+_ROW_FILTERS = {'type': 'array', 'minItems': 1, 'maxItems': 16, 'items': {'oneOf': [
+    _arguments(['column', 'value'], column=_NAME, value={'type': 'string', 'maxLength': TABLE_CELL_SIZE}),
+    _arguments(['column', 'different_from'], column=_NAME, different_from=_NAME),
+]}}
+_TABLE_FILTERS = dict(offset=_OFFSET, case=_TEXT, outcome={'type': 'string', 'enum': list(TABLE_OUTCOMES)},
+                      where=_ROW_FILTERS)
+_SINGLE_CSV = {'where': {'properties': dict.fromkeys(['compare', 'review', 'case', 'outcome'], False)}}
 _REPLAY_COMPARE = _arguments(['target', 'output', *_COLUMNS], target=_REFERENCE, output=_NAME, **_COLUMNS)
 REPLAY_TABLE = {**_arguments(['target', 'output'], target=_REFERENCE, output=_NAME,
                              compare=_REPLAY_COMPARE, **_TABLE_FILTERS),
+                'dependentSchemas': _SINGLE_CSV,
                 'dependentRequired': {'case': ['compare'], 'outcome': ['compare']}}
 _PROSE = {'type': 'string', 'minLength': 1, 'maxLength': 2000, 'pattern': r'\S'}
 _DECISION = dict(case=_ARRAY, reasoning=_PROSE, limitation=_PROSE, next_experiment=_PROSE)
@@ -284,9 +292,11 @@ OPERATIONS = (
               _arguments(['run', 'output'], run=_RUN, output=_NAME, sha256=_REFRESH_KEY),
               ('source', 'width', 'height', 'title', 'svg_base64')),
     Operation('output_table', 'Inspect a CSV or pair by run ID or steps/name for the current product on either side, '
-              'with review=true for a committed handoff.', 'inspect', False,
+              'using review=true for a committed handoff or where for exact values or differing columns '
+              'in one exploratory CSV before paging.', 'inspect', False,
               {**_arguments(['run', 'output'], run=_RUN, output=_NAME, compare=_COMPARE,
                             limit=_limit(TABLE_PAGE_SIZE), review={'const': True}, **_TABLE_FILTERS, **_REVIEW_OPTIONS),
+               'dependentSchemas': _SINGLE_CSV,
                'dependentRequired': {key: ['review'] for key in _REVIEW_OPTIONS}},
               ('exploratory', 'source', 'baseline', 'columns', 'counts', 'summary', 'rows', 'total', 'offset',
                'previous', 'next')),
