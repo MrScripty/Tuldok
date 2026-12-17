@@ -1135,6 +1135,13 @@ p.csv-explain { max-width: none; margin: 6px 0 10px; }
 .followup-report details, .case-followup { margin-top: 12px; }
 .followup-report summary, .case-followup summary { cursor: pointer; color: var(--accent); font-weight: 600; }
 .case-followup[open] summary { margin-bottom: 8px; }
+.case-followup select { max-width: 100%; }
+.followup-report > .btn { margin: 12px 8px 0 0; }
+.linked-report { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+.linked-report > .btn { margin: 12px 8px 0 0; }
+.linked-report > h3 { font-size: 16px; }
+.linked-report > details { margin: 10px 0; }
+.linked-report > details summary { color: var(--accent); cursor: pointer; }
 .decision-grid h3 { font-size: 18px; }
 .decision-grid .decision-text:last-child { margin-bottom: 0; }
 .decision-scores { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 16px; max-width: 360px; margin: 12px 0 0; }

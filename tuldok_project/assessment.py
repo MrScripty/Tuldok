@@ -2,7 +2,7 @@
 from collections import defaultdict
 import math
 
-from . import builds, documents, folder, results, snapshot
+from . import builds, documents, folder, result_rows, results, snapshot
 
 EXAMPLES = 10  # Keep the response bounded even for thousands of failed cases.
 
@@ -34,10 +34,11 @@ def _cited_producers(root, name, commit):
     return producers
 
 
-def _published(root, name, document):
+def _published(root, name, document, revision=None):
     """Read only the committed CSV. Saving a local rerun cannot move this baseline."""
     try:
-        revision = snapshot.head(root)
+        if revision is None:
+            revision = snapshot.head(root)
         found = snapshot.file_at(root, revision, f'results/{name}.csv', folder.RESULTS_LIMIT)
     except snapshot.SnapshotError as exc:
         return None, None, f'Cannot read the committed summary ({exc.code}).'
@@ -76,6 +77,8 @@ def _compare(metric, limits, subjects, count, statistics, published, observed):
     actual = {(r.subject, r.group): r for r in observed if r.metric == metric}
     mismatches = comparisons = 0
     examples = []
+    single = len(expected) == len(actual) == len(statistics) == 1
+    statistic = None
 
     def miss(field, before, after):
         nonlocal mismatches
@@ -100,7 +103,12 @@ def _compare(metric, limits, subjects, count, statistics, published, observed):
             comparisons += 1
             if abs(after - before) > max(limits['absolute'], limits['relative'] * abs(before)):
                 miss(field, before, after)
-    return dict(metric=metric, **limits, comparisons=comparisons, mismatches=mismatches, examples=examples)
+            elif single:
+                statistic = dict(subject=subject, group=group, field=field, published=before, local=after)
+    result = dict(metric=metric, **limits, comparisons=comparisons, mismatches=mismatches, examples=examples)
+    if statistic is not None and not mismatches:
+        result['statistic'] = statistic
+    return result
 
 
 def _objective(rule, cases, values):
@@ -120,7 +128,9 @@ def _objective(rule, cases, values):
             target = None
         elif (value <= target if upper else value >= target):
             passed += 1
-            continue
+            # For a single panel the actual measurement is the evidence for either outcome.
+            if cases != 1 or not complete:
+                continue
         if len(examples) < EXAMPLES:
             examples.append(dict(case=case, value=value, target=target))
     status = 'incomplete' if not complete else 'met' if passed == cases else 'missed'
@@ -144,16 +154,34 @@ def _observations(project, name, rules):
 def assess(project, name):
     """Read under the project lock. Missing evidence is distinct from a scientific miss."""
     document = project._require_benchmark(name)
+    inspection = builds.Inspection(project)
+    if document.get('assessment'):
+        builds.status(project, reproduction_targets=['benchmarks/' + name], inspection=inspection)
+    return _report(inspection, name, document)
+
+
+def reviewed(inspection, plan):
+    """Only explicitly selected studies, using the inputs and Git revision bound by replay."""
+    reports = []
+    for ref in plan['targets']:
+        document = inspection.definitions[ref]
+        if ref.startswith('benchmarks/') and document.get('assessment'):
+            reports.append(_report(inspection, ref.split('/')[1], document, plan.review['commit']))
+    return reports
+
+
+def _report(inspection, name, document, revision=None):
     policy = document.get('assessment', {})
     tolerances = policy.get('tolerances', {})
     rules = policy.get('objectives', [])
-    report = dict(benchmark=name, commit=None, reproduction='undeclared', reason=None, metrics=[], objectives=[])
+    report = dict(benchmark=name, commit=None, reproduction='undeclared', reason=None,
+                  statistics=[], metrics=[], objectives=[])
     if not policy:
         return report
+    project = inspection.project
+    entry = inspection.reproduction.get('benchmarks/' + name, {})
     subjects, _, _, statistics = results._benchmark_names(document)
     count = document.get('cases', {}).get('count')
-    reference = 'benchmarks/' + name
-    entry = builds.status(project, reproduction_targets=[reference]).get(reference, {})
     ready = entry.get('state') == 'built' and set(entry.get('subjects', {})) == subjects
     if not ready:
         reason = next(iter(entry.get('causes', [])), 'Build every subject from a committed source snapshot.')
@@ -177,12 +205,14 @@ def assess(project, name):
         report.update(reproduction='pending', reason=f'{subject} needs {required[metric]} distinct cases for {metric} '
                       'with at least one measured value. Check the benchmark output.')
         return report
-    root = project._state()['folder']
-    report['commit'], published, report['reason'] = _published(root, name, document)
+    root = inspection.state['folder']
+    report['commit'], published, report['reason'] = _published(root, name, document, revision)
     if published is None:
         report['reproduction'] = 'unavailable'
         return report
-    observed = [item.row for item in project.result_summaries(name) if item.origin == 'values']
+    summaries = result_rows.summaries(project._connection, project.schema, name)
+    observed = [item.row for item in summaries if item.origin == 'values']
+    report['statistics'] = statistics
     report['metrics'] = [_compare(metric, limits, subjects, required[metric], statistics, published, observed)
                          for metric, limits in sorted(tolerances.items())]
     actual = {row.subject: row.identity for row in observed}

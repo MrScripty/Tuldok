@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from test_tuldok_project_builds import BuildCase
 from test_tuldok_project_cli import run
-from tuldok_project import builds, integrity, store, v1
+from tuldok_project import builds, case_notes, integrity, snapshot, store, v1
 
 SELECTED, CONTROL = 'steps/gpu-two', 'steps/gpu-one'
 PROSE = dict(reasoning='Review this miss.\n```\n<script>no</script>', limitation='One split.',
@@ -109,6 +109,138 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
         self.assertEqual(checked['followups'], [first, second])
         self.assertEqual(checked['validation'], [SELECTED, CONTROL])
         self.assertEqual(self.client.resume(two), self.client.resume(base))
+        self.assertEqual(len(self.runs()), 2)
+
+    def test_check_one_link_without_verifying_the_case_or_other_reports(self):
+        base = self.client.case_note(**self.args)
+        report = dict(outcome='Pilot', evidence='See prose only', limitation='One split.', next_experiment='Test')
+        one = self.client.case_followup(base, **report)
+        receipt = self.client.evidence([CONTROL])
+        other = self.client.evidence([SELECTED])
+        self.write_code('check.json', json.dumps(receipt))
+        self.write_code('other.json', json.dumps(other))
+        (self.code / 'review').mkdir()
+        self.write_code('review/one check.md', self.client.handoff([CONTROL]))
+        self.commit('Record two separate checks.')
+        with patch.object(integrity, 'verified_files', side_effect=AssertionError):
+            self.assertEqual(self.client.case_link(one, 1, 'review/one check.md')['validation'], [CONTROL])
+            draft = self.client.case_link(one, 1, 'check.json')
+            self.assertEqual(draft['validation'], [CONTROL])
+            first = draft['markdown']
+            self.assertTrue(first.startswith(one))
+            two = self.client.case_followup(first, **dict(report, outcome='Second'))
+            text = self.client.case_link(two, 2, 'other.json')['markdown']
+            with patch.object(case_notes, '_parse', wraps=case_notes._parse) as parsed, \
+                    patch.object(case_notes, '_comparison', wraps=case_notes._comparison) as compared:
+                combined = self.client.case_followup(first, comparison='other.json', **dict(report, outcome='Second'))
+                self.assertEqual(combined, text)
+                self.assertEqual((parsed.call_count, compared.call_count), (1, 1))
+            with self.assertRaisesRegex(v1.Error, 'already'):
+                self.client.case_followup(first, comparison='other.json', **report)
+            path = self.folder / 'notes/validation-case.md'
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(text)
+            self.commit('Include both reports.')
+            with patch.object(builds, 'opened', side_effect=AssertionError):
+                record = self.client.saved_case()['decision']
+            self.assertEqual(record['followups'][0]['comparison']['path'], 'check.json')
+            self.assertEqual(record['followups'][1]['comparison']['path'], 'other.json')
+            self.assertEqual(record['state'], 'unchecked')
+        self.assertEqual(self.client.resume(text), self.client.resume(base))
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
+            linked = self.client.resume(text, followup=1)
+            self.assertEqual(reads.call_count, 1)
+        direct = self.client.resume(receipt)
+        self.assertEqual(linked['citation']['runs'], receipt['runs'])
+        self.assertEqual({k: v for k, v in linked.items() if k != 'citation'}, direct)
+        selected = self.client.saved_case(check=record['checksum'], followup=1)['decision']
+        self.assertEqual(selected['comparison'], linked)
+        self.assertEqual(selected['state'], 'unchecked')
+        self.assertNotIn('page', selected)
+        self.assertEqual(json.loads(run('resume', self.folder, path, '--followup', '1', '--json').stdout), linked)
+        original = self.temporary / 'original.md'
+        original.write_text(one)
+        cli = run('case-link', self.folder, original, '1', 'check.json')
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertEqual(cli.stdout, first)
+        original.write_text(base)
+        args = [part for key, value in report.items() for part in ('--' + key.replace('_', '-'), value)]
+        cli = run('case-followup', self.folder, original, *args, '--comparison', 'check.json')
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertEqual(cli.stdout, first)
+        self.assertEqual(original.read_text(), base)
+        Path(self.products(SELECTED)[0]['directory'], 'cases.csv').unlink()
+        self.assertEqual(self.client.resume(text, followup=1)['state'], 'matched')
+        self.assertEqual(self.client.resume(text, followup=2)['state'], 'needs-build')
+        self.assertEqual(self.client.resume(text)['state'], 'needs-build')
+        self.assertEqual(len(self.runs()), 2)
+
+    def test_links_refuse_wrong_notes_paths_receipts_scope_and_revision(self):
+        base = self.client.case_note(**self.args)
+        fields = dict(outcome='Pilot', evidence='No path', limitation='One split.', next_experiment='Test')
+        one = self.client.case_followup(base, **fields)
+        receipt = self.client.evidence([CONTROL])
+        self.write_code('check.json', json.dumps(receipt))
+        self.write_code('other.json', json.dumps(dict(receipt, project='other')))
+        self.write_code('final.json', json.dumps(self.client.evidence([CONTROL], final=[SELECTED])))
+        self.write_code('bad.json', '[]')
+        (self.code / 'link.json').symlink_to('check.json')
+        self.commit('Commit candidates.')
+        invalid = ['check.txt', 'other.json', 'final.json', 'bad.json', 'link.json', 'missing.json',
+                   '/tmp/check.json', '../code/check.json', 'https://example.com/x.json', '*.json', ':x.json']
+        for path in invalid:
+            with self.subTest(path=path), self.assertRaises(v1.Error):
+                self.client.case_link(one, 1, path)
+            with self.subTest(path=path), self.assertRaises(v1.Error):
+                self.client.case_followup(base, comparison=path, **fields)
+        linked = self.client.case_link(one, 1, 'check.json')['markdown']
+        alt = self.client.case_followup(base, **dict(fields, outcome='Other'))
+        with self.assertRaises(v1.Error):
+            self.client.case_link(linked, 1, 'check.json')
+        with self.assertRaises(v1.Error):
+            self.client.case_link(one, 2, 'check.json')
+        with self.assertRaises(v1.Error):
+            self.client.saved_case(followup=1)
+        with self.assertRaises(v1.Error):
+            self.client.resume(linked, followup=1, include_final=True)
+        for bad in [one, linked.replace('check.json', 'other.json'), alt + linked[len(one):],
+                    linked + linked[len(one):], linked[:-4]]:
+            with self.assertRaises(v1.Error):
+                self.client.resume(bad, followup=1)
+        path = self.folder / 'notes/validation-case.md'
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(linked)
+        key = self.client.saved_case()['decision']['checksum']
+        path.write_text(one)
+        with self.assertRaisesRegex(v1.Error, 'saved decision changed'):
+            self.client.saved_case(check=key, followup=1)
+        read = snapshot.file_at
+
+        def change_revision(*args, **kwargs):
+            blob = read(*args, **kwargs)
+            if args[2] == 'check.json':
+                self.commit('Another change while reading the receipt.')
+            return blob
+
+        with patch.object(snapshot, 'file_at', change_revision), self.assertRaisesRegex(v1.Error, 'project changed'):
+            self.client.resume(linked, followup=1)
+        path.write_text(linked)
+        self.commit('Share the linked comparison.')
+        with patch.object(integrity, 'verified_files', side_effect=AssertionError):
+            self.assertFalse(any('follow-up' in w for w in v1.preview(self.folder)['warnings']))
+            self.assertTrue(any('cited revisions' in w for w in v1.preview(self.folder, current_only=True)['warnings']))
+        self.write_code('check.json', json.dumps(receipt) + '\n')
+        self.commit('Only the receipt bytes changed.')
+        with self.assertRaises(v1.Error) as stale:
+            self.client.resume(linked, followup=1)
+        self.assertEqual(stale.exception.code, 'stale')
+        self.assertTrue(any('follow-up 1' in w and 'changed' in w for w in v1.preview(self.folder)['warnings']))
+        (self.code / 'check.json').unlink()
+        self.commit('Withdraw the receipt.')
+        with self.assertRaises(v1.Error) as missing:
+            self.client.resume(linked, followup=1)
+        self.assertEqual(missing.exception.code, 'not-found')
+        self.assertTrue(any('follow-up 1' in w and 'Restore' in w for w in v1.preview(self.folder)['warnings']))
         self.assertEqual(len(self.runs()), 2)
 
     def test_followup_refuses_tampering_mixing_and_overflow(self):

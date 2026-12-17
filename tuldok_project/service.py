@@ -464,6 +464,8 @@ class Service:
                 raise
             if operation.mutation:
                 target = result.get('id', '') if name == 'request_build' else _target(arguments)
+                if name == 'draft_script':
+                    target = result['target']
                 self._record_activity(actor, name, target, 'done', _detail(name, result))
             return result
 
@@ -652,7 +654,15 @@ class Service:
 
     def _case_followup(self, arguments, actor):
         from . import case_notes
+        if 'comparison' in arguments:
+            with self._lock, self._open() as project:
+                return case_notes.followup(self.project_id, project=project, **arguments)
         return case_notes.followup(self.project_id, **arguments)
+
+    def _case_link(self, arguments, actor):
+        from . import case_notes
+        with self._open() as project:
+            return case_notes.link(project, **arguments)
 
     def _saved_case(self, arguments, actor):
         from . import case_notes
@@ -668,7 +678,7 @@ class Service:
         with self._lock:
             text = workspace.read_note(self.folder, path)['text']
             with self._open() as project:
-                note, _ = case_notes.inspect_note(project, text, expected=expected)
+                note, _ = case_notes.inspect_note(project, text, expected=expected, followup=arguments.get('followup'))
         return dict(path=path, decision=dict(**note, receipt=text))
 
     def _open_case_note(self, arguments, actor):
@@ -1253,6 +1263,14 @@ class Service:
 
     # ------------------------------------------------------------- changes
 
+    def _draft_script(self, arguments, actor):
+        from . import scripts
+        packages = arguments.pop('packages', None)
+        python = arguments.pop('python', None)
+        target, definition = scripts.declare(**arguments)
+        with self._open() as project:
+            return scripts.stage(project, target, definition, packages=packages, python=python)
+
     def _set_definition(self, arguments, actor):
         with self._open() as project:
             project.set_definition(arguments['reference'], arguments['text'],
@@ -1555,9 +1573,10 @@ class Service:
         last = max(line.get('at', 0) for line in lines)
         produced = datetime.datetime.fromtimestamp(last, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
         commit = session.get('commit') or ''
-        text = json.dumps({'format': 'tuldok_results_v1', 'benchmark': benchmark, 'subject': subject['name'],
-                           'commit': commit if len(commit) == 40 else '', 'produced': produced,
-                           'values': values}, indent=1) + '\n'
+        from . import measurements_v1
+        observed = measurements_v1.document(benchmark, subject['name'], values, produced=produced,
+                                             commit=commit if len(commit) == 40 else '')
+        text = json.dumps(observed, indent=1) + '\n'
         path = os.path.join(self.serving.directory(create=True), session['id'],
                             f'values-{benchmark}-{subject["name"]}.json')
         os.makedirs(os.path.dirname(path), exist_ok=True)

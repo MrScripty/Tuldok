@@ -99,7 +99,9 @@ def _parser():
     ordinary.add_argument('argv', nargs='+', help='after -- give python, script and arguments')
 
     script = commands.add_parser('script', parents=[ordinary],
-                                 help='save an ordinary CPU Python command as a new step. See docs/agent-quickstart.md')
+                                 help='save a CPU Python command as a new step or benchmark. See docs/agent-quickstart.md')
+    script.add_argument('--title', help='display name or research question')
+    script.add_argument('--study', metavar='FILE', help='benchmark fields as JSON, or - for stdin. Declare --output results=PATH')
     script.add_argument('--package', action='append', default=[], metavar='NAME=VERSION')
     script.add_argument('--python', help='Python version for a new environment, defaults to this major.minor')
     trial = commands.add_parser('trial', parents=[ordinary],
@@ -225,6 +227,7 @@ def _parser():
     connect_help = 'connect an unbound runtime to a trusted local Python before review'
     building.add_argument('--connect', metavar='ENVIRONMENT=INTERPRETER', help=connect_help)
     resume.add_argument('--connect', metavar='ENVIRONMENT=INTERPRETER', help=connect_help + ' (requires --build)')
+    resume.add_argument('--followup', type=int, metavar='N', help='check only report N in a linked validation case note')
     resume.add_argument('--include-final', action='store_true', help='also check the frozen final comparison')
     resume.add_argument('--build', action='store_true', help='ask before running missing work and checking files')
     resume.add_argument('--yes', action='store_true', help='confirm reviewed work without prompting (requires --build)')
@@ -258,7 +261,14 @@ def _parser():
     followup.add_argument('receipt', help='existing Markdown case note')
     for field in ('outcome', 'evidence', 'limitation', 'next-experiment'):
         followup.add_argument('--' + field, required=True, help='author text, checked separately from the original case')
+    followup.add_argument('--comparison', metavar='PATH',
+                          help='link the new report to a committed validation receipt relative to the code root')
+    link = add('case-link', [database], 'print a note with a numbered report linked to a committed validation receipt')
+    link.add_argument('receipt', help='existing Markdown case note')
+    link.add_argument('followup', type=int, help='report number starting at 1')
+    link.add_argument('path', help='committed JSON or Markdown receipt relative to the code root')
     saved = add('saved-case', [database], 'show the recorded validation decision in notes/validation-case.md as JSON')
+    saved.add_argument('--followup', type=int, metavar='N', help='with --check inspect only the linked report N')
     saved.add_argument('--check', metavar='CHECKSUM', help='check this recorded decision against local evidence')
     opening_note = add('open-case-note', [database], 'read a Markdown decision and check its local evidence as JSON')
     opening_note.add_argument('receipt', help='Markdown file from case-note')
@@ -517,25 +527,30 @@ def _bare(text, directory):
     return name
 
 
+def _print_assessment(report):
+    print(f"{report['benchmark']}  reproduction {report['reproduction']}  {report['commit'] or ''}".rstrip())
+    if report['reason']:
+        print(report['reason'])
+    for row in report['metrics']:
+        print(f"{row['metric']}  {_plural(row['comparisons'], 'statistic')}, "
+              f"{_plural(row['mismatches'], 'difference')}  {', '.join(report['statistics'])}")
+        for sample in ([row['statistic']] if 'statistic' in row else row['examples']):
+            print(f"  {sample['subject']} {sample['group']} {sample['field']}  "
+                  f"published {sample['published']}  local {sample['local']}")
+    for row in report['objectives']:
+        passed = '-' if row['passed'] is None else row['passed']
+        print(f"{row['status']}  {passed}/{row['cases']}  {row['rule']['title']}")
+        for sample in row['examples']:
+            print(f"  {sample['case']}  measured {sample['value']}  limit {sample['target']}")
+
+
 def _assess(project, arguments):
     from .assessment import assess
     report = assess(project, arguments.benchmark)
     if arguments.json:
         _json(report)
     else:
-        print(f"{report['benchmark']}  reproduction {report['reproduction']}  {report['commit'] or ''}".rstrip())
-        if report['reason']:
-            print(report['reason'])
-        for row in report['metrics']:
-            print(f"{row['metric']}  {row['comparisons']} statistics, {row['mismatches']} differences")
-            for sample in row['examples']:
-                print(f"  {sample['subject']} {sample['group']} {sample['field']}  "
-                      f"published {sample['published']}  local {sample['local']}")
-        for row in report['objectives']:
-            passed = '-' if row['passed'] is None else row['passed']
-            print(f"{row['status']}  {passed}/{row['cases']}  {row['rule']['title']}")
-            for sample in row['examples']:
-                print(f"  {sample['case']}  measured {sample['value']}  limit {sample['target']}")
+        _print_assessment(report)
     met = report['objectives'] and all(r['status'] == 'met' for r in report['objectives'])
     if report['reproduction'] == 'undeclared':
         return 0 if met else 1
@@ -1264,15 +1279,16 @@ def _resume(arguments, dsn):
 
     def inspect(binding=None):
         with builds.opened(arguments.folder, dsn, wait=OPEN_WAIT_SECONDS) as project:
-            saved = replay.read_receipt(project.project_id, receipt)
-            runtime = _local_runtime(project, binding)
-            return replay.check(project, saved, arguments.include_final, runtime=runtime)
+            return replay.resume(project, receipt, arguments.include_final, followup=arguments.followup,
+                                 connect=lambda: _local_runtime(project, binding))
 
     result = inspect(arguments.connect)
     if arguments.json:
         _json(result)
     else:
         made = result['plan']
+        if 'citation' in result:
+            print('Follow-up', arguments.followup, '·', result['citation']['path'], '· author interpretation unchecked')
         print('Including frozen final steps.' if arguments.include_final else 'Validation only.')
         for line in _plan_lines(made):
             print(line.rstrip())
@@ -1286,6 +1302,8 @@ def _resume(arguments, dsn):
         for item in result['files']:
             label = 'matched' if item['expected'] == item['sha256'] else 'different'
             print(label, item['target'], item['subject'] or '-', item['name'], item['path'])
+        for report in result['assessments']:
+            _print_assessment(report)
     return int(result['state'] == 'different' or (arguments.build and result['state'] != 'matched'))
 
 
@@ -1335,17 +1353,19 @@ def _table(arguments, dsn):
     keeping = arguments.command == 'case-variant' and arguments.keep is not None
     with v1.Project(arguments.folder, dsn=dsn, edit=keeping) as client:
         if arguments.command == 'saved-case':
-            _json(client.saved_case(check=arguments.check))
+            _json(client.saved_case(check=arguments.check, followup=arguments.followup))
             return 0
-        if arguments.command in ('open-case-note', 'case-variant', 'case-followup'):
+        if arguments.command in ('open-case-note', 'case-variant', 'case-followup', 'case-link'):
             try:
                 text = _read_receipt(arguments.receipt).decode('utf-8')
             except UnicodeError:
                 raise UsageError('Choose a UTF-8 Markdown case note.') from None
-            if arguments.command == 'case-followup':
+            if arguments.command == 'case-link':
+                print(client.case_link(text, arguments.followup, arguments.path)['markdown'], end='')
+            elif arguments.command == 'case-followup':
                 print(client.case_followup(text, outcome=arguments.outcome, evidence=arguments.evidence,
-                                           limitation=arguments.limitation, next_experiment=arguments.next_experiment),
-                      end='')
+                                           limitation=arguments.limitation, next_experiment=arguments.next_experiment,
+                                           comparison=arguments.comparison), end='')
             elif arguments.command == 'case-variant':
                 try:
                     command = json.loads(arguments.argv)
@@ -1890,6 +1910,23 @@ def _trial(arguments, options):
     return 1
 
 
+def _study(path):
+    if path is None:
+        return None
+    limit = folder_reader.DEFINITION_LIMIT
+    try:
+        if path == '-':
+            raw = sys.stdin.buffer.read(limit + 1)
+        else:
+            with open(path, 'rb') as source:
+                raw = source.read(limit + 1)
+        if len(raw) > limit:
+            raise UsageError('The study exceeds the project definition size limit.')
+        return documents.decode(raw)
+    except (OSError, ValueError, RecursionError) as exc:
+        raise UsageError(f'Cannot read the study. {exc}') from None
+
+
 def _script(arguments, dsn):
     from . import v1
 
@@ -1908,7 +1945,8 @@ def _script(arguments, dsn):
     if arguments.command == 'trial':
         return _trial(arguments, options)
     _json(v1.script(arguments.folder, arguments.name, arguments.argv, python=arguments.python,
-                    packages=pairs(arguments.package) or None, seconds=arguments.seconds, **options))
+                    packages=pairs(arguments.package) or None, seconds=arguments.seconds,
+                    title=arguments.title, study=_study(arguments.study), **options))
     return 0
 
 
@@ -1937,7 +1975,7 @@ def _database_command(arguments):
             return _stop(arguments, dsn)
         if arguments.command == 'estimate':
             return _estimate(arguments, dsn)
-        if arguments.command in ('table', 'case-note', 'saved-case', 'open-case-note', 'case-variant', 'case-followup'):
+        if arguments.command in ('table', 'case-note', 'saved-case', 'open-case-note', 'case-variant', 'case-followup', 'case-link'):
             return _table(arguments, dsn)
         if arguments.command == 'request':
             return _request(arguments, dsn)

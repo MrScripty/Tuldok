@@ -11,6 +11,7 @@
 // the Overview's list of every definition are editor.js's (window.LabEditor).
 window.LabScreens = (() => {
   const P = window.TuldokProject, Tree = window.LabTree, C = window.LabCharts, h = C.h;
+  const plural = (n, one, many) => n.toLocaleString('en-GB') + ' ' + (n === 1 ? one : many || one + 's');
   const svgNS = 'http://www.w3.org/2000/svg';
   const ICONS = {
     check: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1.3 14.2-3.6-3.6 1.4-1.4 2.2 2.2 5.1-5.1 1.4 1.4z',
@@ -289,6 +290,10 @@ window.LabScreens = (() => {
     const status = {matched: 'Registered statistics match', different: 'Registered statistics differ',
       pending: 'Reproduction pending', unavailable: 'Comparison unavailable'}[report?.reproduction];
     if (status) evidence.push(status);
+    for (const outcome of ['missed', 'incomplete']) {
+      const total = report?.objectives?.filter(row => row.status === outcome).length;
+      if (total) evidence.push(plural(total, 'objective') + ' ' + outcome);
+    }
     if (counts.differs_from_file) {
       evidence.push('Local summary differs from the file');
       if (assessed && !status) evidence.push('Open study to check registered statistics');
@@ -326,7 +331,7 @@ window.LabScreens = (() => {
       const matches = studyMatches(list, search.value);
       rows.replaceChildren();
       rows.classList.toggle('single-study', matches.length === 1);
-      amount.textContent = matches.length + ' of ' + list.length + ' studies';
+      amount.textContent = matches.length + ' of ' + plural(list.length, 'study', 'studies');
       if (!matches.length) rows.appendChild(h('p', 'note', 'No matching study. Try fewer words or clear the search.'));
       for (const study of matches.slice(0, ui.studyLimit || 3)) {
         const ref = study.reference, countsForStudy = counts.get(ref);
@@ -335,8 +340,8 @@ window.LabScreens = (() => {
         open.type = 'button'; open.dataset.key = 'open-study:' + ref;
         open.addEventListener('click', () => act.openBenchmark(ref.slice('benchmarks/'.length)));
         const heading = h('h3'); heading.appendChild(open);
-        meta.append(modelState(study.state), h('span', null, study.subject_count + ' subjects'));
-        if (study.case_count != null) meta.appendChild(h('span', null, study.case_count + ' cases'));
+        meta.append(modelState(study.state), h('span', null, plural(study.subject_count, 'subject')));
+        if (study.case_count != null) meta.appendChild(h('span', null, plural(study.case_count, 'case')));
         if (study.environment) meta.appendChild(h('span', null, study.environment.slice('environments/'.length)));
         if (study.assessed) meta.appendChild(h('span', null, 'Criteria registered'));
         if (countsForStudy) {
@@ -463,7 +468,7 @@ window.LabScreens = (() => {
   };
 
   // The Data, Train, Benchmarks and Analysis screens are added by tabs.js, which builds with these parts.
-  const parts = { studyMatches, studyEvidence, progressReading, sect, cell, block, time, bytes, failure, modelState, graphFor, putInPlace, putDrawer, turn };
+  const parts = { plural, studyMatches, studyEvidence, progressReading, sect, cell, block, time, bytes, failure, modelState, graphFor, putInPlace, putDrawer, turn };
   const S = { map, overview, inspectorModel, needsList, icon, stateEl, theme, parts };
   return S;
 })();

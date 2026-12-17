@@ -20,7 +20,11 @@ identities. Inspect the grants before using them.
 | status.recovery | For failed, expired or cancelled requests, an object with message (string) and run (local run ID or null). Otherwise null. Absent on older servers. Also returned by wait. |
 | status.runs[] | Ordered local run records with id, reference, state, seconds, bytes and problem. Use run for details and progress for each log's next offset |
 | Project.handoff(validation, final=(), variables=()) | Markdown string with one [portable comparison](project-folder.md#portable-comparison). Supply sequences of references and variable names. No file is written. |
-| Project.resume(receipt, include_final=False) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final and files. Each file has target, subject, name, run, comparison, path, sha256 and expected. Keep local paths private. |
+| Project.resume(receipt, include_final=False, followup=None) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final, files and assessments. Each file has target, subject, name, run, comparison, path, sha256 and expected. Keep local paths private. |
+| resume.assessments[] | One assess report per selected benchmark with criteria. Validation only unless include_final is true. An empty list makes no scientific claim. Older versions omit this list. |
+| assess | benchmark, commit or null, reproduction (pending, unavailable, undeclared, different or matched), reason or null, statistics (names selected for comparison), metrics and objectives. Older versions omit statistics. |
+| assess.metrics[] | metric, absolute and relative limits, optional observations, comparisons, mismatches and up to ten difference examples with subject, group, field, published and local values. For a single comparison with no differences, optional `statistic` contains those five fields. Within tolerance the two values can differ. Always check `reproduction` for provenance. |
+| assess.objectives[] | rule, status (pending, incomplete, missed or met), passed count or null, cases and up to ten examples with case, value and target. A complete one-case objective includes its measured value for either outcome. Check availability before interpreting a value. |
 | compare | rows for the requested page, total, summary, selected case and trace when available. Inspect reason when no trace exists |
 
 `Project.status(request)` reads immediately. `Project.wait(request, seconds=20)`
@@ -64,6 +68,89 @@ v1.export("project", "../review.bundle", reviewed=review)
 Share separately through an authorized channel. A bundle does not
 include your private profile. Supply approved data and installed runtime
 requirements separately. Never send credentials, receipts or logs.
+
+## Register an evaluator
+
+Use this after creating a CPU environment and a step called baseline
+that writes a named cases file. Suppose score.py reads that table and
+reports one validation error rate between zero and one. Decide the
+cutoff, controls, split, measurement and tolerances before scoring.
+
+```python
+from tuldok_project import v1
+
+study = dict(
+    subjects=[dict(name="control")], cases=dict(count=1),
+    metrics=[dict(id="error", title="Error rate", better="lower")],
+    summary=dict(statistics=["mean"]),
+    assessment=dict(tolerances=dict(error=dict(absolute=0, relative=0)),
+                    objectives=[dict(title="At most 5% error", subject="control",
+                                     metric="error", at_most=0.05)]))
+args = dict(name="audit", title="Is the validation error at most 5%?",
+            command=["python", "score.py", "audit", "{subject.name}",
+                     "{inputs.cases}", "{output}/values.json"],
+            inputs={"cases": ["steps/baseline", "cases"]}, seconds=60,
+            outputs={"results": "values.json"}, sources=["measurements_v1.py"], study=study)
+created = v1.script("project", **args)
+print(created["target"], created["notes"])
+```
+
+For a self-contained evaluator, copy [measurements_v1.py](../../tuldok_project/measurements_v1.py)
+beside score.py. Declare both files in Git. After computing the rate
+from the input table, score.py can write it with the standard library.
+
+```python
+from measurements_v1 import write_results
+
+# name, subject, input_path and output_path come from the four command arguments.
+write_results(output_path, benchmark=name, subject=subject,
+              values=[dict(case="validation", metric="error", value=rate)])
+```
+
+Pass an iterable of case, metric and value records for one subject.
+The writer creates a new file, rejects empty, nonfinite or oversized
+data and includes UTC time and TULDOK_SNAPSHOT_COMMIT when present.
+Standalone runs have no managed revision by default. The ordinary
+results reader checks the rows and identities against the study.
+The writer confers no provenance or approval.
+
+Choose one registration route. For the CLI, put just the study object
+in study.json or pipe it to `--study -`.
+
+```bash
+tu script --study study.json --title "Is the validation error at most 5%?" \
+    --seconds 60 --source measurements_v1.py --input cases=steps/baseline:cases \
+    --output results=values.json project audit -- python score.py audit \
+    '{subject.name}' '{inputs.cases}' '{output}/values.json'
+```
+
+Both local forms save the new definition. In an existing workspace
+use `client.call("draft_script", **args)` on a v1.Project with edit
+access or send args to the advertised `project.draft_script` agent
+operation. This stages an unsaved edit. Neither route runs the
+command, connects a runtime, requests a build or publishes results.
+All return target and environment references, a definition object
+and a list of review notes. Local saves also return the save report
+under saved.
+
+Use the [benchmark fields](project-folder.md#benchmark) subjects and
+metrics plus optional description, cases, summary and assessment.
+The results output receives the results role only with a study.
+Other outputs remain ordinary files. Use the full definition editor
+for richer benchmarks. Review dependencies, commit, then run
+`tu build project benchmarks/audit`. Inspect `tu assess project audit`.
+After owner review, `tu save project --publish-results audit` writes
+a summary for Git. Commit the reviewed summary. On replay compare
+reproduction and the objective separately.
+
+On `exists` inspect the existing definition or use a new name. On
+`invalid` check the fields, subject, metrics, runtime and inputs.
+For a `conflict` inspect status and runtime pins. Resolve pending
+work with its author first. A replay can leave an assessed summary
+in results_unsaved. Ordinary saves protect the publication, so that
+difference alone allows registration. A changed file on disk still
+requires review. After a write interruption inspect status and files
+before retrying save. Do not submit the same declaration again.
 
 ## Ordinary CSV outputs
 
@@ -246,6 +333,16 @@ tu case-followup project project/notes/validation-case.md \
   --next-experiment "$QUESTION"
 ```
 
+If you have a committed validation receipt, add
+`--comparison pair-replay.json` to that command or pass
+`comparison="pair-replay.json"` to the Python method. In Train, open
+the case note and fill the optional receipt path in **Record a follow-up**.
+Use a literal path under the code root. The preview binds the receipt
+to the new report in the same draft. It uses the checks below and
+returns no draft if the link fails. The inspect response also includes
+`validation` and `runs` as in `project.case_link`. Omit the path to
+draft the text alone without opening a project or reading a receipt.
+
 Use a separate file for the draft. Review the diff against the latest
 note before saving and committing. Never redirect output onto the
 input. A duplicate report gives `conflict`. The 256 KiB limit applies
@@ -259,6 +356,77 @@ report, receipt and producer run IDs. Nothing fetches a citation or
 executes a command from it. Follow-ups leave the validation targets
 unchanged. A local match covers only the original case. Review the
 follow-up's own evidence and acceptance criteria separately.
+
+### Check a linked report
+
+A link records a separate validation comparison for one report. The
+original decision and previous reports stay intact. Ordinary resume
+still selects the original pair. Number the reports from 1 in the
+order they were added, including any without links.
+
+From the code root, choose an existing report and a committed validation
+receipt. Example for report 2 with audit-replay.json in the code root
+
+```bash
+note=project/notes/validation-case.md
+tu case-link project "$note" 2 audit-replay.json
+```
+
+Review the printed Markdown in a separate file. Check the report,
+path, hash, proposed scope and producing revisions. Save and commit
+the reviewed note. In Train, open a case note and expand **Link a
+comparison to a report** to preview and download the same update.
+Drafting checks the receipt format and project identity. It never
+checks local outputs, modifies the note or requests work.
+
+From Overview, choose **Check follow-up 2** in the earlier reports.
+Use **Sources and runs** to distinguish producing revisions and runs
+from local ones. In the CLI use one of the following.
+
+```bash
+tu resume project "$note" --followup 2
+tu saved-case project --check "$CHECKSUM" --followup 2
+```
+
+The second form requires the checksum from a fresh `tu saved-case
+project`. If a build is needed, inspect the plan before submitting
+it or using the interactive `--build` option of resume. The ordinary
+approval rules apply. Passing `--include-final` with a report is invalid.
+
+```python
+from tuldok_project import v1
+
+with v1.Project("project") as client:
+    decision = client.saved_case()["decision"]
+    result = client.saved_case(check=decision["checksum"], followup=2)["decision"]
+    check = result["comparison"]
+    print(check["state"], check["validation"], check["assessments"])
+    # For an explicit note use client.resume(markdown_text, followup=2).
+```
+
+| Inspect operation | Inputs and return fields |
+| --- | --- |
+| project.case_link | receipt is Markdown text, followup a positive integer and path a committed receipt under the code root. Python uses client.case_link(text, number, path). Returns updated markdown, suggested note path, validation targets and original runs. |
+| project.saved_case | Discovery adds comparison with path and sha256 to each linked entry. With check and followup, the original decision state stays unchecked. decision.comparison is the selected resume result. |
+| project.resume | With receipt and followup, returns the usual plan, state, files, validation, final and assessments plus citation. No original case or sibling outputs are checked. |
+| citation | followup, path, sha256, revision checked, runs keyed by the original target and subject with run ID, commit and file hashes. studies maps assessed benchmark names to their name, title and metrics at review. |
+
+A link binds the report checksum and exact bytes of one .json or .md
+receipt. Use normal relative paths up to 512 characters without
+wildcards, backslashes, colons or control characters. Git links are
+excluded. The whole note and each receipt have separate 256 KiB limits.
+A second link to the same report gives conflict. Append another report
+for new evidence. An absent receipt gives not-found. A changed checksum,
+revision or input gives stale. Restore the reviewed files or open a fresh
+review. A malformed receipt or foreign project gives invalid. Check
+the capability schema before using followup with older clients.
+
+A file match is separate from the comparison to published statistics,
+the registered objective and the author's interpretation. With no
+assessment inspect the cited analysis yourself. Preview of a Git
+export checks the linked receipts of the saved case and includes
+producer revisions in the history warnings. It cannot establish a
+local reproduction.
 
 ## Branch a matched validation case
 

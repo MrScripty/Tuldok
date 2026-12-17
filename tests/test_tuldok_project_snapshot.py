@@ -92,6 +92,14 @@ class Repository(unittest.TestCase):
 
 
 class CommittedFiles(Repository):
+    def test_regular_blob_lookup_excludes_git_symlinks(self):
+        root = self.repo / 'lab'
+        (root / 'receipt.json').symlink_to('train.py')
+        self.git('add', 'lab/receipt.json')
+        self.git('commit', '-qm', 'Commit link')
+        self.assertEqual(snapshot.file_at(root, self.head(), 'receipt.json', 100)[1], b'train.py')
+        self.assertIsNone(snapshot.file_at(root, self.head(), 'receipt.json', 100, regular_only=True))
+
     def test_order_limits_literal_names_and_missing_paths(self):
         root = self.repo / 'lab'
         commit = self.head()

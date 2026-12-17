@@ -102,12 +102,42 @@ At least two examples were shared in 44 of 300 control pairs, above the
 Two clean profiles reproduced all three stages. The checks were
 scripted. Independent comprehension of the updated handoff remains open.
 
-**Next experiment.** Let a recipient review a project's own scientific
-check alongside the relevant evidence. The overlap audit still requires
-extracting a local CSV path from JSON and invoking a separate script.
-Measure whether an explicitly reviewed project step can remove that
-manual work, keep a failed prediction visible after successful replay
-and refuse a changed or missing input. Never run commands from a citation.
+The [independent audit](walkthrough.md#review-the-independent-audit)
+now runs under ordinary project approval. Two desktop profiles and
+one CLI profile recovered all five jobs. The original audit still
+works independently. A match against the published mean appears
+beside the missed objective. A receipt now uses the bytes that passed
+product verification, closing a race reproduced on the previous tip.
+
+The [script registration check](walkthrough.md#register-a-scientific-check-from-python)
+recreated the existing audit through Python with an identical definition
+object and producer identity. The new label study found zero hits in
+29 pairs. Standalone, local approval and a clean recipient agreed.
+The original failed prediction and its publication survived. See
+[the decision](../../../decisions/project-script-studies.md).
+
+The [case history](walkthrough.md#check-evidence-from-the-case-history)
+now links three reports to their own validation checks. Two clean
+profiles distinguished a reproduced miss from a reproduced success.
+The first report still required a separate local log audit. No new
+independent agent or human trial covers this change.
+
+The [fourth report](walkthrough.md#verify-a-diagnostic-without-its-logs)
+reproduces the first observation in two reviewed jobs. The earlier
+route required five jobs and a log audit. Two clean profiles and
+ordinary code agreed on two shared examples, both ones. Readers can
+compare the measured and published values directly. Authors can
+attach the receipt in one draft. All previous reports and definitions
+remain intact. This is a known validation observation. Overlap is
+common among controls and cannot explain these errors on its own.
+
+**Next experiment.** Test whether an unfamiliar researcher can
+distinguish a reproduced measurement from a failed prediction and
+decide what to try next without assistance. Use the [reader
+exercise](../reader-study.md) on the same checkout with both routes.
+Record where the reader first loses the thread. That observation
+should guide the next change to how Tuldok presents the evidence.
+The scripts confirm both paths work. No human has yet chosen one.
 
 ## Review order
 
@@ -137,6 +167,16 @@ and refuse a changed or missing input. Never run commands from a citation.
    Review protocols 580cdf68 and 58fbae01 before the request fix
    8667a90c and validation rebuild 4639eaa7. Review the follow-up
    protocol 27b15dfb before 40c98213 and the capture at aa92191c.
+   After b205dc4d review the scientific protocol 387571dc, the
+   product capture fix 6c9efa96, assessment reporting 48469916
+   and the generated instructions at 661a82d0. After 8dd7baf8,
+   review registration protocol d237d33b and implementation b51fd2bd.
+   After ba3d5d74, review the case link protocol 22421851, shared
+   comparison 24acb3d7 and single-case measurement 79d37e55.
+   After 16a4a743 review protocol f6b16073, draft operation d33f5b08,
+   read inventory 995f02ae, comparison display 08094b66 and summary
+   correction 0a2e99a0. Read e16ab7dd before the reader exercise,
+   the two clean recipients at 02f1f283 and GUI harness d967c789.
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
 3. Review digit rc/finding at a71863e and Lab rc/finding at d323f3db9.
    The local bundles are digits-view.bundle with history and
@@ -154,7 +194,18 @@ and refuse a changed or missing input. Never run commands from a citation.
    protocol 4a191eb before 70a2b15 in digits-followup.bundle (32,998
    bytes). Then review f8547f8 before the implementation and audit
    1366f53, followed by the result 3659417 in digits-overlap.bundle
-   (40,452 bytes). Both include full history and were cloned locally.
+   (40,452 bytes). The audit extension has protocol 376acf4, project
+   code b5c8aac, receipt 30d15b4 and instructions 27b39ac in
+   digits-audit.bundle (47,031 bytes). These bundles include full
+   history and were cloned locally. The new digits-labels.bundle
+   (55,805 bytes) extends 27b39ac. Read protocol a804432 before code
+   f07f820, publication 38386fe and the case history at e9d346e.
+   Review b2bbbd8 in digits-links.bundle (57,862 bytes) after e9d346e.
+   Only the case note and instructions changed at that step.
+   The separate digits-pair.bundle (65,795 bytes) extends b2bbbd8.
+   Review protocol 1dde698 before the evaluator at 7f5f957,
+   summary and receipt 671906f and fourth report 6c7f931.
+   The new bundle contains the complete Git history.
    Supply the local archive and installed tools separately. Preserve full
    Lab history for older shear provenance. Text remains b959669e.
    No Rheon changes.
@@ -162,6 +213,59 @@ and refuse a changed or missing input. Never run commands from a citation.
    or external publication is authorized by this review.
 
 ## Verification boundaries
+
+The diagnostic reproduction has passing results for 144 selected
+project tests across runs. The long process printed 135 successes,
+two failures and a desktop skip before ending with status 143
+during a replay test. The cause of the signal is unknown. The
+registry fixture omitted the existing case link operation, and the
+new operation description violated its one-sentence contract. Both
+were corrected and passed separately. The interrupted replay test,
+four more replay tests and the CLI conflict check passed together.
+The skipped picker test passed under Xvfb. Matching the discovered
+test IDs against successful results left none missing. This combines
+runs across revisions. There was no single green run of all 144.
+
+A further 28 assessment tests passed, bringing the distinct project
+test total to 172. The overlapping 30 and 33 test runs on committed
+revisions covered both fixes, the agent contract and replay.
+Ten JavaScript checks and all 21 digit tests passed. The
+[desktop exercise](walkthrough.md#verify-a-diagnostic-without-its-logs)
+passed preview, decline, approval and repeat. A repeat on d967c789
+kept the same run. On 02f1f283 the engine reassessed stored products
+at unchanged tolerances. The 594 shear, 234 transfer, 3,186 wave,
+12 text and 1,782 equal-duration statistics all matched. The harness
+and documentation changes after that revision leave the engine intact.
+No new final evaluations or historical training campaigns were run.
+
+The linked comparison checks passed 60 snapshot and replay tests
+and an overlapping 57 covering cases, HTTP, service registry,
+desktop, export, Git links and approval invalidation. The first
+57-test run had one fixture error. Creating the missing directory
+for a Markdown path with spaces fixed it. Four objective checks
+passed after retaining the measured value for single-case successes.
+The old success response had no example. The new one displays zero
+against five from assessment in both interfaces. Status, comparison
+thresholds and multi-case example selection are unchanged.
+Reassessment at 79d37e55 matched the original 594 shear, 234 transfer,
+3,186 wave, 12 text and 1,782 equal-duration statistics without any
+change to tolerances. These checks used stored products.
+Both clean desktop profiles used the same installed runtime and data.
+The [walkthrough](walkthrough.md#before-and-after-linking-the-reports) records the interrupted
+navigation, declines and an initial browser assertion failure.
+
+For b51fd2bd, 50 script, reporting, CLI, service, permission and trial
+checks passed. Another 39 covered assessment, result saves and measured
+subjects. An overlapping 27 ran on the integrated commit. The documented
+example built and assessed in a disposable profile. The client rejected
+an unauthorized argument before an expected HTTP response. A raw
+request confirmed 400 and a read-only caller received 403. A combined
+storage fixture saved its own pending changes when removing protection.
+Separate fixtures now demonstrate preservation and refusal independently.
+The cleaned-up suites passed. The example project passed 17 tests in
+both profiles. Reassessment of stored products matched all 5,808
+statistics including 1,782 equal-duration statistics with prior
+tolerances. No historical training jobs were started.
 
 These are overlapping focused suites, not counts of unique tests.
 The shared review suite passed 166 CLI, plan, build, request and service
@@ -196,6 +300,22 @@ held responses, refusal, navigation and both themes passed. A fresh
 digit profile rebuilt all 18 statistics. Reassessment at the shared
 display change matched all prior statistics. See the
 [trace and limitations](walkthrough.md#opening-and-report-audit).
+
+The audit passed 40 integrity and receipt checks, 87 interface and
+plan checks, 44 assessment and replay checks including two repeats,
+six revision and export checks, and 26 JavaScript checks. At the
+integrated revision 15 focused checks and the comparison browser
+suite passed. The actions browser suite saw only its 16 deliberate
+refusals. All 16 digit tests and four generated handoff checks passed.
+At 48469916, reassessing the same stored products gave zero differences
+across 594 shear, 234 transfer, 3,186 wave, 12 text and 1,782
+equal-duration comparisons. The original tolerances were unchanged.
+
+A combined 53-test run ended with status 143 after 42 successes.
+The process stopped during the selective rebuild comparison and gave
+no assertion failure. The cause is unconfirmed. That test passed
+separately across seven revisions and independent clones in 155.87 s.
+The ten remaining dependency and Python v1 tests also passed.
 
 **Offline incident.** A separate coordinator publication check launched
 rustup in a disposable profile. The worker did not inherit the parent's

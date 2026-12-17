@@ -1,10 +1,9 @@
 """Public local Python interface for trusted research scripts. See docs/agent-quickstart.md."""
 import json
 from pathlib import Path
-import sys
 from typing import Callable, TypedDict
 
-from . import dependencies, documents, folder, snapshot, store
+from . import folder, scripts, store
 
 Error = store.ProjectError
 VERSION = 1
@@ -19,73 +18,24 @@ def initialize(directory, name, *, code_root='..'):
 
 
 def script(directory, name, command, *, outputs, sources=(), inputs=None, environment='cpu',
-           packages=None, python=None, seconds=None, title=None, dsn=None):
-    """Save a new CPU step without running it. Use a new name for each variant.
+           packages=None, python=None, seconds=None, title=None, study=None, dsn=None):
+    """Save a new CPU Python step or benchmark without running it. Never replaces an existing definition.
 
-    Pass a python argument array, outputs mapping names to relative paths, and
-    optional inputs mapping names to (reference, output name) pairs. Supply
-    exact package versions to define an environment on first use.
+    Use a Python argument array, relative outputs and optional inputs mapping names to
+    (reference, output name) pairs. Supply exact package versions for a new runtime.
+    To register an evaluator, name its values file "results" and pass study with
+    subjects, metrics and optional cases, summary, description and assessment.
     """
-    if not documents.is_name(name) or not documents.is_name(environment):
-        raise Error('Use a short lowercase step and environment name.', 'invalid')
-    if (not isinstance(command, (list, tuple)) or not command or command[0] != 'python'
-            or not all(isinstance(word, str) for word in command)):
-        raise Error('Supply an argument array beginning with python.', 'invalid')
-    if any(word.partition('=')[-1].startswith('/') or word.startswith('/') for word in command):
-        raise Error('Keep absolute paths local. Use named inputs or a checked local data adapter.', 'invalid')
-    if not isinstance(outputs, dict) or not outputs or isinstance(sources, str):
-        raise Error('Declare named outputs and supply sources as a sequence of paths.', 'invalid')
-    if seconds is not None and (type(seconds) is not int or seconds < 1):
-        raise Error('Use a positive integer for the wall limit in seconds.', 'invalid')
-    links = {}
-    for key, pair in (inputs or {}).items():
-        if not isinstance(pair, (list, tuple)) or len(pair) != 2:
-            raise Error('Each input needs a reference and an output name.', 'invalid')
-        links[key] = {'from': pair[0], 'output': pair[1]}
+    target, definition = scripts.declare(name, command, outputs=outputs, sources=sources, inputs=inputs,
+                                         environment=environment, seconds=seconds, title=title, study=study)
     root = Path(directory).absolute()
     if not (root / folder.PROJECT_FILE).exists():
         if not packages:
             raise Error('Supply package versions for the new CPU environment.', 'invalid')
         initialize(root, root.name)
-    runtime = 'environments/' + environment
-    target = 'steps/' + name
     with store.open_project(root, dsn=dsn) as project:
-        additions = {}
-        try:
-            existing = project.definition_record(runtime)['document']
-        except Error as exc:
-            if exc.code != 'not-found':
-                raise
-            if not packages:
-                raise Error(f'Declare packages for {runtime} or select an existing environment.', 'invalid') from exc
-            existing = {'format': documents.DEFINITION_FORMAT, 'kind': 'environment', 'title': environment,
-                        'python': python or f'{sys.version_info.major}.{sys.version_info.minor}',
-                        'device': 'cpu', 'packages': packages}
-            additions[runtime] = existing
-        if (existing['device'] != 'cpu' or (packages is not None and packages != existing['packages'])
-                or (python is not None and python != existing['python'])):
-            raise Error(f'{runtime} differs. Select another environment or review its definition.', 'conflict')
-        code = root / project._state()['code_root']
-        try:
-            paths = list(dict.fromkeys([*dependencies.command_files(command, str(code)), *sources]))
-        except snapshot.SnapshotError as exc:
-            raise Error(str(exc), exc.code) from exc
-        resources = {'cpu_threads': 1}
-        if seconds is not None:
-            resources['wall_hours'] = seconds / 3600
-        run = {'command': list(command), 'environment': runtime, 'resources': resources,
-               'env': {'OPENBLAS_NUM_THREADS': '1', 'OMP_NUM_THREADS': '1', 'MKL_NUM_THREADS': '1'},
-               'outputs': {key: {'path': path, 'role': 'file'} for key, path in outputs.items()}}
-        if paths:
-            run['sources'] = paths
-        if links:
-            run['inputs'] = links
-        additions[target] = {'format': documents.DEFINITION_FORMAT, 'kind': 'step', 'title': title or name, 'run': run}
-        project.create_definitions({ref: json.dumps(doc, indent=2) + '\n' for ref, doc in additions.items()})
-        saved = project.save()
-    return {'target': target, 'environment': runtime, 'definition': additions[target], 'saved': saved,
-            'notes': ['Review imports, data checks and package pins. Only literal entry points are inferred.',
-                      'Connect the local interpreter, commit sources and definitions, then plan before building.']}
+        draft = scripts.stage(project, target, definition, packages=packages, python=python)
+        return {**draft, 'saved': project.save()}
 
 
 class TrialReview(TypedDict):
@@ -196,9 +146,11 @@ class Project:
         return self.call('handoff', validation=list(validation), final=list(final),
                          variables=list(variables))['markdown']
 
-    def resume(self, receipt, *, include_final=False):
+    def resume(self, receipt, *, include_final=False, followup=None):
+        """Read a plan, local file state and assessments. Pass followup=N for just that linked validation report."""
         text = receipt if isinstance(receipt, str) else json.dumps(receipt)
-        return self.call('resume', receipt=text, include_final=include_final)
+        return self.call('resume', receipt=text, include_final=include_final,
+                         **({} if followup is None else {'followup': followup}))
 
     def submit(self, plan, *, key):
         """Use the same key and plan after a lost reply. Always awaits owner approval on first receipt."""
@@ -226,14 +178,21 @@ class Project:
         return self.call('case_note', run=run, output=output, compare=compare, case=case, reasoning=reasoning,
                          limitation=limitation, next_experiment=next_experiment)['markdown']
 
-    def case_followup(self, markdown, *, outcome, evidence, limitation, next_experiment):
-        """Return the expanded note for review. Cited evidence is author text and remains unchecked."""
-        return self.call('case_followup', receipt=markdown, outcome=outcome, evidence=evidence,
-                         limitation=limitation, next_experiment=next_experiment)['markdown']
+    def case_followup(self, markdown, *, outcome, evidence, limitation, next_experiment, comparison=None):
+        """Draft a report, optionally linked to a committed validation receipt under the code root."""
+        args = dict(receipt=markdown, outcome=outcome, evidence=evidence, limitation=limitation,
+                    next_experiment=next_experiment)
+        if comparison is not None:
+            args['comparison'] = comparison
+        return self.call('case_followup', **args)['markdown']
 
-    def saved_case(self, *, check=None):
-        """Read the saved case without inspecting products. Pass its checksum to verify the same decision locally."""
-        return self.call('saved_case', **({} if check is None else {'check': check}))
+    def case_link(self, markdown, followup, path):
+        """Draft a link from a numbered report to a committed validation receipt under the code root."""
+        return self.call('case_link', receipt=markdown, followup=followup, path=path)
+
+    def saved_case(self, *, check=None, followup=None):
+        """Discover a case, or pass its checksum to check the original pair or one numbered follow-up."""
+        return self.call('saved_case', **{k: v for k, v in (('check', check), ('followup', followup)) if v is not None})
 
     def open_case_note(self, markdown):
         """Return the saved decision and, only on a matching replay, the local case table."""

@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from test_tuldok_project_cli import DATABASE, run
-from tuldok_project import store
+from tuldok_project import store, v1
 
 
 @unittest.skipUnless(DATABASE, 'Use a disposable project database.')
@@ -51,6 +51,81 @@ class Script(unittest.TestCase):
         self.assertEqual(linked['run']['inputs'], {'control': {'from': 'steps/control', 'output': 'cases'}})
         self.assertEqual(previous.read_bytes(), original)
         self.assertEqual(run('check', self.folder).returncode, 0)
+
+    def test_one_declaration_for_cli_workspace_and_local_python(self):
+        self.create()
+        study = dict(subjects=[dict(name='control', argument=''), dict(name='new', argument='--a\n--b')],
+                     metrics=[dict(id='loss', title='Loss', better='lower')], cases=dict(count=2),
+                     summary=dict(statistics=['mean']), description='Validation only',
+                     assessment=dict(tolerances=dict(loss=dict(absolute=1e-12, relative=0)),
+                                     objectives=[dict(title='Improve', subject='new', metric='loss',
+                                                      baseline='control', at_most=0.95)]))
+        command = ['python', '-B', 'fit.py', '{subject}', '{inputs.data}', '{output}/values.json']
+        args = dict(name='score', title='A question?', command=command, seconds=60, study=study,
+                    outputs={'results': 'values.json', 'trace': 'trace.csv'}, inputs={'data': ['steps/control', 'cases']})
+        ref = 'benchmarks/score'
+        with v1.Project(self.folder, edit=True) as project:
+            draft = project.call('draft_script', **args)
+            self.assertEqual(draft['target'], ref)
+            self.assertFalse((self.folder / (ref + '.json')).exists())
+            self.assertEqual(project.call('status')['unsaved'], [ref])
+            self.assertEqual(project.call('runs')['runs'], [])
+            self.assertEqual(project.call('activity')['items'][0]['target'], ref)
+            with self.assertRaises(v1.Error) as pending:
+                v1.script(self.folder, 'another', command, outputs={'results': 'values.json'}, study=study)
+            self.assertEqual(pending.exception.code, 'conflict')
+            project.call('revert_definition', reference=ref)
+        saved = v1.script(self.folder, **args)
+        self.assertEqual(saved['definition'], draft['definition'])
+        doc = saved['definition']
+        self.assertEqual(doc['kind'], 'benchmark')
+        self.assertEqual({field: doc[field] for field in study}, study)
+        self.assertEqual(doc['run']['command'], command)
+        self.assertEqual(doc['run']['sources'], ['fit.py'])
+        self.assertEqual(doc['run']['outputs']['results']['role'], 'results')
+        self.assertEqual(doc['run']['outputs']['trace']['role'], 'file')
+        self.assertEqual(doc, json.loads((self.folder / (ref + '.json')).read_text()))
+        cli = run('script', '--study', '-', '--title', args['title'], '--seconds', '60',
+                  '--input', 'data=steps/control:cases', '--output', 'results=values.json', '--output', 'trace=trace.csv',
+                  self.folder, 'other-score', '--', *command, stdin=json.dumps(study))
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertEqual(json.loads(cli.stdout)['definition'], doc)
+        with self.assertRaises(v1.Error) as duplicate:
+            v1.script(self.folder, **args)
+        self.assertEqual(duplicate.exception.code, 'exists')
+        self.assertEqual(run('check', self.folder).returncode, 0)
+
+    def test_invalid_studies_cannot_become_steps_or_leave_partial_edits(self):
+        study = dict(subjects=[dict(name='one')], metrics=[dict(id='loss', title='Loss', better='lower')])
+        with self.assertRaises(v1.Error):
+            v1.script(self.folder, 'bad', self.command, outputs={'results': 'cases.csv'}, study=dict(study, run={}),
+                      packages={'numpy': '2.5.4'})
+        self.assertFalse(self.folder.exists())
+        self.create()
+        for invalid in [{}, dict(study, subjects=[]), dict(study, kind='step'), dict(study, format='other'),
+                        dict(study, cases=dict(count=1), assessment=dict(objectives=[
+                            dict(title='Bound', metric='unknown', subject='one', at_most=0)]))]:
+            with self.subTest(invalid=invalid), self.assertRaises(v1.Error) as refused:
+                v1.script(self.folder, 'score', self.command, outputs={'results': 'values.json'}, study=invalid)
+            self.assertEqual(refused.exception.code, 'invalid')
+        with self.assertRaises(v1.Error):
+            v1.script(self.folder, 'score', self.command, outputs={'paper': 'values.json'}, study=study)
+        with self.assertRaises(v1.Error):
+            v1.script(self.folder, 'score', self.command, outputs={'results': 'values.json'}, study=study,
+                      inputs={'data': ('steps/missing', 'cases')}, environment='new', packages={'numpy': '2.5.4'})
+        for invalid in [dict(sources=[[]]), dict(sources=None), dict(seconds=10**500)]:
+            with self.assertRaises(v1.Error) as refused:
+                v1.script(self.folder, 'score', self.command, outputs={'results': 'values.json'}, study=study, **invalid)
+            self.assertEqual(refused.exception.code, 'invalid')
+        for text in ['{"count":' + '9' * 5000 + '}', 'null', '{"metrics":[],"metrics":[]}', '[1]', '{"cases":{"count":1e999}}']:
+            result = run('script', '--study', '-', '--output', 'results=values.json', self.folder, 'score', '--',
+                         *self.command, stdin=text)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn('Traceback', result.stderr)
+        with store.open_project(self.folder) as project:
+            self.assertEqual({d['reference'] for d in project.definitions()}, {'steps/control', 'environments/cpu'})
+        ordinary = v1.script(self.folder, 'score', self.command, outputs={'results': 'cases.csv'})
+        self.assertEqual(ordinary['definition']['run']['outputs']['results']['role'], 'file')
 
     def test_collisions_and_pending_edits_never_save_other_work(self):
         self.create()

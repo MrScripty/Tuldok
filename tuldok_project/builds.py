@@ -309,26 +309,6 @@ def _source_problem(settings, expected, code=None):
     return None
 
 
-class FileCapture:
-    """Collect selected step files during verification, addressed by producing run and output."""
-
-    def __init__(self, selected, limit):
-        self.selected = selected
-        self.limit = limit
-        self.data = {}
-
-    def verify(self, product):
-        paths = {name: output['path'] for name, output in product['outputs'].items()
-                 if (product['reference'], name) in self.selected}
-        try:
-            files = integrity.verified_files(product['directory'], product['content_sha256'], paths.values(),
-                                             limit=self.limit)
-        except ValueError:
-            raise store.ProjectError(f'Choose a file no larger than {self.limit} bytes.', 'unsupported') from None
-        for name, path in paths.items():
-            self.data[product['run_id'], name] = files[path]
-
-
 def _product_problem(product, code=None, *, capture=None):
     """Explain missing files first, then verify the complete product."""
     root = product['directory']
@@ -368,7 +348,7 @@ def _product_problem(product, code=None, *, capture=None):
     if not product['content_sha256']:
         return 'this earlier product has no content digest. Rebuild or re-adopt it'
     try:
-        if capture is not None and any(ref == product['reference'] for ref, _ in capture.selected):
+        if capture is not None and product['reference'] in capture.targets:
             capture.verify(product)
         elif integrity.tree_digest(root) != product['content_sha256']:
             return f'its output content changed since run {_short(product["run_id"])}'
@@ -799,6 +779,7 @@ class Inspection:
         self.project = project
         self.files = files
         self.products = {}
+        self.reproduction = {}
         self._proposal = None
         self._sources = {}
 
@@ -999,6 +980,8 @@ def status(project, *, reproduction_targets=(), recover=False, focus=(), inspect
             out_of_date.add(reference)
         if entry['state'] is not None:
             found[reference] = entry
+    if reproduction_targets:
+        inspection.reproduction = found
     return found
 
 

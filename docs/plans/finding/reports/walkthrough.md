@@ -932,3 +932,407 @@ checks passed, as did 26 JavaScript checks, 15 digit tests and six
 integrated export, case and client checks. Suites overlap. These
 observations are scripted, with no new independent preference,
 comprehension or productivity measurement.
+
+## Review the independent audit
+
+**The calculation reproduced and the prediction failed.** In the
+control group, 44 of 300 pairs shared at least two training neighbors.
+That is 14.67%, above the predicted maximum of 5%. The pairs reuse
+25 correctly classified eights. The study has one validation panel.
+It cannot explain the errors or predict performance on new writers.
+
+1. Clone digits-audit.bundle locally and read AUDIT.md, OVERLAP.md
+   and the registered protocol. The bundle contains full Git history
+   through 27b39ac. Supply the original digits.csv.gz from scikit-learn
+   1.9.1 separately. Use the registered digest and an installed Python
+   3.12 with NumPy 2.5.4. Place the archive at
+   `~/.local/share/digits.csv.gz` in the private desktop profile.
+2. Open project/tuldok.json. In Overview select the question about
+   the 5% limit. The [published value](screens/science-pending.png)
+   is readable immediately. Reproduction remains pending on a new machine.
+3. Review study plan. Expect data, baseline, validation, overlap and
+   the audit. Check that audit_study.py takes the archive and counts
+   from their named producers. Connect the CPU interpreter and review
+   again. The plan declares one thread and one minute per job, with
+   disk unknown. Leave scratch off. Save for approval. Decline to stop
+   without running anything or approve the reviewed work in Train.
+4. Choose Inspect results. The [registered mean](screens/science-result.png)
+   matches exactly. The objective shows 0/1 and the measurement beside
+   the limit. The table and subject drawer start on mean. Change to
+   median to explore. The assessment stays on mean. Return to Overview
+   to see the missed objective on the study. No new summary is needed.
+
+For the CLI use `tu resume project audit-replay.json` from the Git
+root. Follow AUDIT.md for the build with the archive supplied as DATA.
+Read the last four lines even when every file matches. Use
+`tu assess project overlap-audit --require-objectives` to require
+success on the stated rule. Its exit 1 is expected here.
+
+### What changed for this handoff
+
+| Check | Previous route | Candidate |
+| --- | --- | --- |
+| Verify the overlap result from a clean store | Four managed jobs, then save private JSON, extract a path with Python and invoke the separate audit | Five reviewed jobs. The fifth invokes the same independent calculation. No path extraction or extra interpreter command |
+| Read the same audit receipt on the author machine | At b205dc4d resume ended with the matched file. A separate assess was needed | At 48469916 the identical receipt, commit and run add the publication, statistic, missed objective and measured example in one response |
+| Replace an output immediately after verification | The fixture cited the replacement digest starting 5283c0ad. Two digest lookups for that output | The receipt retains the verified digest starting bfb47fd4. One lookup and a new decision requires a rebuild |
+
+The digest counts measure calls, not physical disk reads. Both original
+race assertions failed before the fix. The replacement test also passed
+for benchmark observations after the fix. Withdrawing a publication
+during a read left that comparison on its reviewed commit. The next
+read saw an unavailable publication and a matching receipt. The
+[decision record](../../../decisions/project-comparison-reads.md)
+describes ownership, compatibility and rollback.
+
+### Repeat and evidence
+
+The [plan](../plan.md#review-the-scientific-check-alongside-the-evidence)
+preceded the change. Project protocol 376acf4 preceded b5c8aac. Run
+b03ac339 reused the four original products and ran only the audit
+(0.3 s reported). The unchanged integer calculation checked bins
+182, 74, 29, 13, 1 and 1. The project refused altered counts, a
+changed prediction flag and missing or damaged archive copies. The
+published summary and receipt at 30d15b4 traveled without private data.
+
+Use [science_check.check](../science_check.py) on a signed-in
+Playwright page at Overview with an empty profile, project and
+screenshot directory Paths and the CPU interpreter path. Use
+phase='matched' to inspect an existing successful rebuild. The first
+desktop trial declined 5d1fef63 and approved d52f6392. Its screenshot
+exposed a median default and a bootstrap caption for a panel with
+no interval. The corrected screen was checked on the same products
+and then in a second empty profile at 48469916. At 1366 × 768,
+decline bcca23ec left no products or runs. Approval 3a64cc5c produced
+data c5a7f9aa, baseline f1dffc7d, validation 6cc52407, overlap 2a52ab82
+and audit 2f9b9fc4. CLI and Python agreed on both request records and
+the desktop assessment. Both the earlier case note and the overlap
+receipt matched. The two unrelated diagnostics stayed unbuilt.
+
+A separate fresh CLI profile declined with closed stdin. An approved
+repeat used DATA with no desktop archive. The five jobs reported
+0.3, 0.2, 0.6, 0.4 and 0.4 seconds. Audit 30ad427e produced the same
+miss. All three profiles planned zero further audit jobs and kept
+Git clean. Outside Tuldok the original programs reproduced the
+baseline, validation and overlap CSVs byte for byte at 27b39ac.
+The standalone verification agreed on all six bins. Only the original
+training and validation splits were used.
+
+At 661a82d0 the generated instructions explain the difference between
+a match and a miss. The 1,786-byte Markdown generated from the desktop
+products omitted local paths. Reading it back through CLI resume
+confirmed run 2f9b9fc4, the matched mean and the failed prediction
+with no jobs scheduled.
+
+These are scripted observations of the same panel and installed tools.
+No timing gate or user preference claim changes.
+
+## Register a scientific check from Python
+
+Open digits-labels.bundle at e9d346e in a private profile. Read
+LABELS.md first. The case history preserves the original two misses
+and the failed overlap prediction. The new question narrows the
+comparison to the 29 control pairs with exactly two neighbors in
+common. Among those pairs, do both shared neighbors vote for the
+same wrong digit? The cutoff is at most 5% (one pair).
+
+1. Use the installed CPU interpreter and local archive from README.md.
+   From the Git root run `tu resume project labels-replay.json`.
+   A fresh recipient should see pending reproduction and a pending
+   objective. Read the archive, baseline, validation, overlap and
+   label commands. No final split is requested. Each job declares
+   one thread and 60 seconds. Disk requirements are unknown.
+2. For the approved local build use `tu resume project labels-replay.json
+   --build --connect cpu="$CPU" --env DATA="$DATA"`. Repeat the first
+   command. Check for zero jobs, a matching file, three matching means
+   and the met objective. Use `tu resume project audit-replay.json
+   --build` to review and approve the older one-job audit separately.
+3. Open project/tuldok.json. From Overview use Enter on the question
+   about votes for the same wrong digit. The row shows **0 hits out
+   of 29 pairs, 0%**. Cases is one because this is a single validation
+   panel. Return to Overview and choose the question about two or
+   more neighbors. The old result is **44 of 300, 14.67%**. Its
+   reproduction also matches, but its 5% prediction still misses.
+
+![Desktop showing the three measurements and the met objective](screens/label-controls.png)
+
+Keep both models. The controls were selected for correct predictions
+and the pairs share examples. Independent implementations agreed on
+each eligible pair and its classification. That checks the arithmetic.
+It cannot establish why the original errors occurred. Register a new
+panel matched on overlap and wrong-vote counts before testing that idea.
+
+### How the study was created
+
+The [registration protocol](../plan.md#register-a-project-audit-from-ordinary-python)
+used the earlier study as a fixed reference. Starting with a clean
+disposable checkout at 376acf4, run [register_check.py](../register_check.py)
+with `register ORIGINAL project` using Tuldok's Python. ORIGINAL is an
+absolute path to a separate checkout at 27b39ac. Review and commit the
+copied evaluator and generated definition. Approve the five-job build
+of benchmarks/overlap-audit, explicitly publish overlap-audit and
+commit its summary. Run the same harness with `verify ORIGINAL project`.
+
+| Fixed audit | Handwritten at 27b39ac | Generated by b51fd2bd |
+| --- | --- | --- |
+| Author declaration | 28 lines of JSON | 12 lines of Python, reusing description text |
+| Evaluator | 38 lines | Same 38 lines |
+| Definition stored in Git | 28 lines | 85 lines with expanded formatting |
+| Result | 14.67%, missed | Identical observations, producer identity and decision |
+
+The full parity harness is 62 lines including assertions. The definition
+objects matched including exact inputs, arguments, order and numeric
+settings. Formatting changed the bytes. The old receipt correctly
+refused the new definition as stale. Run 3fc6f2c3 at 283a036 matched
+the original measurement digest 982ea3f04cd1. A new receipt at 2c9506a
+matched with zero jobs. These are size and parity observations.
+The experiment did not measure author effort.
+
+For the new question, review a804432 before f07f820. The latter
+contains register_labels.py (30 lines), the optional standard-library
+writer (26 lines), the generated benchmark (120 lines) and two
+project-specific calculations. The evaluator runs independently using
+the last block in LABELS.md. All three values agreed outside and inside
+the project. Registration initially refused after reproducing the
+older study. The workspace saw a different local summary and assumed
+an ordinary save could replace the publication. Sharing the
+[publication protection rule](../../../decisions/project-script-studies.md)
+let the addition proceed. The earlier CSV hash stayed unchanged and
+the original five runs remained intact.
+
+The author ran one additional job, 6fef8be4. Before publication the
+criterion held and reproduction was unavailable. After explicit
+publication at 38386fe, reproduction matched. An attempted receipt
+check while the tracked note was edited refused the dirty checkout.
+After reviewing and committing the appended report, both study
+receipts, the original case and the overlap counts matched with
+zero jobs. The 55,805-byte bundle includes Git history. Supply the
+runtime and archive separately.
+
+A clean clone with an empty profile, database and product store ran
+the five jobs and the separate older audit. [The keyboard check](../label_check.py)
+compared desktop, CLI and Python reports for runs 127349ca and
+1bc2ae79, checked all three displayed values, and returned to Overview
+without creating another run. The case and counts also matched. Two
+unrelated diagnostic jobs remained unbuilt. The initial exact cell
+test counted a row header as an ordinary cell. Checking the visible
+row corrected the test. No product change was needed. This is scripted
+reproduction on the same machine. Independent interpretation of this
+new result and human preference remain open.
+
+## Check evidence from the case history
+
+Open digits-links.bundle at b2bbbd8 with a private profile. Start with
+CHECKS.md and the original case. Two models disagree about a handwritten
+eight. The later questions use different evidence. Each report names
+what the author concluded. To challenge it, check the specific comparison.
+
+1. In Overview choose **Check follow-up 3**. The study counts pairs
+   with exactly two common training examples. Read the question,
+   reported outcome, limitation and pending evidence. Inspect **Sources
+   and runs** to identify the original receipt and producers.
+2. Choose **Review follow-up rebuild**. Inspect commands, the pinned
+   archive, four prerequisite steps, one benchmark and the limits.
+   For the desktop copy the reviewed archive to the worker profile
+   as described in README.md. Connect the installed CPU interpreter.
+   Review again before requesting approval. Declining leaves all
+   files alone. Approve only after reviewing the inputs.
+3. After completion return from the request to check evidence.
+   The three published statistics agree. The observed percentage
+   is zero against a 5% limit. Inspect label-controls for the
+   numerator and denominator. Keep the training data and models fixed.
+4. Return to the history, expand **Earlier reports** and check
+   follow-up 2. Expect a single additional job. This is a later
+   audit of the original counts. The observed 14.67% exceeds
+   the 5% limit. Matching the publication reproduces the miss.
+5. Check follow-up 1. It needs the two diagnostics. It has no
+   registered objective. Use DIAGNOSTICS.md to check the local
+   logs separately. The files in this receipt are predictions.
+   A file match alone cannot tell you which training examples
+   supplied the votes.
+
+![Reviewing the linked validation rebuild](screens/linked-review.png)
+
+![The measured zero and the met prediction](screens/linked-3.png)
+
+![The earlier missed prediction and its matching evidence](screens/linked-2.png)
+
+### Before and after linking the reports
+
+At ba3d5d74 the note at e9d346e had three prose citations. The second
+cited overlap-replay.json for counts. A reader looking only there
+could miss audit-replay.json, which checks the prediction. The author
+now explicitly associates reports 1, 2 and 3 with diagnostics-replay,
+audit-replay and labels-replay respectively. The [link contract](../../../contracts/script-v1.md#check-a-linked-report)
+describes authoring, review and compatibility.
+
+The note grew from 4,402 to 5,288 bytes. All prior bytes remained
+intact. Only the note, README and CHECKS.md changed. The [browser
+exercise](../link_check.py) compared the editor draft with Python
+and checked that changing the report discarded the old preview.
+No requests, runs or file writes occurred during linking.
+The exported Git bundle is 57,862 bytes. A second export through
+v1.preview and v1.export was 57,863 bytes. Both contain the same
+revision and full history. Preview counted 52 tracked entries and
+94,231 bytes of uncompressed current blobs. A snapshot would omit
+cited commits. The archive and installed runtime travel separately.
+
+On two empty profiles, one explicit check selected the linked plan
+and assessment. Discovery did no product checks. Opening the drawer
+made no additional plan, assessment or case inspection request.
+Holding a follow-up response and opening the original note showed
+only the original three-step plan after the held response arrived.
+An interaction at 480 pixels checked the unassessed report without
+horizontal overflow. Desktop, CLI, direct receipt and Python agreed.
+
+| Profile | Decline | Approved requests in order | Local label and overlap audit runs |
+| --- | --- | --- | --- |
+| First clone | b4b81ac6 | 3578dbfe, dc44d46e | a80dec99, 74a6402b |
+| Python export | cad999fb | 0b4947f6, ecc8b066 | 00e3905c, 73df13b7 |
+
+Both declines left zero runs and zero products. After the two approvals,
+five jobs plus one, each repeat scheduled zero. The original case
+matched with truth 8, centroid 8 and five-neighbor prediction 1.
+The first browser test listened for any saved-case response as it
+returned to Overview. It failed on the final case assertion. Direct
+inspection confirmed the case. Restricting the listener to requests
+with the decision checksum passed on the same products and in the
+second profile. Switching back to the opened history in Train
+preserved the selected case without another verification.
+
+Only the first clone then ran the two extra diagnostics. Closed stdin
+declined and preserved all six completed runs. After approval, runs
+06505302 and cf8649f8 reproduced both CSVs. The independent log check
+reported two shared examples, both labeled 1. All three reports
+then matched and planned zero jobs. The second clone still requires
+the two diagnostics. Neither touched final data.
+
+These checks use the original panel and do not change the science.
+They are scripted. No fresh evaluator measured comprehension, wrong
+turns, time saved or preference in this workflow.
+
+## Verify a diagnostic without its logs
+
+Open the project in **digits-pair.bundle** at 6c7f931. Use a new
+private profile with the pinned archive and installed interpreter
+described in the project's README. Start on Overview. The latest
+report revisits two handwritten eights called ones. It asks whether
+the predictions have any training examples in common. Both cases
+were selected after seeing the validation errors.
+
+1. Read the latest follow-up. Expand **Earlier reports** and check
+   the original prediction. Report 1 links four prediction tables.
+   The logs contain the actual votes. A match on the tables alone
+   cannot prove overlap. Leave those jobs pending.
+2. Return to the history and choose **Check follow-up 4**. Examine
+   **Sources and runs**, then **Review follow-up rebuild**. The plan
+   stages a pinned archive and runs the project evaluator. Each job
+   declares one CPU thread and one minute. Disk use is unknown.
+   Connect the interpreter if necessary and review the updated plan.
+3. Choose **Save for approval**. Decline and return to the case.
+   Nothing has run. Review the plan again and approve only these
+   validation jobs. Return to the case to check the local outputs.
+4. Compare both columns. The threshold concerns the total shared
+   examples. The split by label is a separate measurement. All three
+   means have zero tolerance. Read the limitation before deciding
+   what the evidence supports.
+
+![The two proposed jobs and the pending prediction](screens/pair-review.png)
+
+![Two shared examples, two ones and zero eights in the published and local columns](screens/linked-4.png)
+
+For the CLI, from the trusted checkout use the commands below.
+On an already matched profile skip the build. Keep the archive
+and the generated products outside Git.
+
+```bash
+note=project/notes/validation-case.md
+tu resume project "$note" --followup 4
+tu resume project "$note" --followup 4 --build --connect cpu="$CPU" --env DATA="${DATA:?}"
+tu assess project shared-votes --require-objectives
+tu resume project "$note" --followup 4
+```
+
+### What changed for the recipient
+
+| Work to verify shared votes from an empty profile | Original report 1 | Reproduction in report 4 |
+| --- | --- | --- |
+| Managed jobs in the reviewed plan | 5 | 2 |
+| Additional analysis | Run diagnostics.py against two local logs | Included in the evaluator |
+| Declared output bytes, including the same 57,523-byte archive | 75,650 | 57,858 |
+| Statistics checked against Git | None | Three exact means |
+| Git bundle with complete history | 57,862 bytes | 65,795 bytes |
+
+The original jobs also preserve four useful prediction tables.
+The two-job path verifies their expected hashes in memory. It
+does not populate those four outputs or recover the historical logs.
+The sizes exclude logs, temporary files, database and Git storage.
+The two plans were inspected on the same empty profile. Original
+output sizes came from the earlier completed replay. This is a
+comparison of required work for one question, with no timing claim.
+
+### Verification record
+
+The [protocol](../plan.md#reproduce-the-first-diagnostic-without-the-authors-logs)
+preceded the new replay. The Git history in the research bundle starts
+this extension at 1dde698. Evaluator 7f5f957 uses the unchanged classifier
+and checks the two neighbor sets using integer distances and independent
+selection. It reuses the original intersection function and cross-checks
+the counts by label. Only the first 1,440 rows enter evaluation. No
+attempt was made to discover new errors or inspect the reserved split.
+
+The original local log audit at b2bbbd8 reported two shared examples
+of digit 1. The new standalone evaluator, managed run c9245a55 and
+both clean recipients reproduced the same counts. Before publication
+the author saw a met objective and unavailable reproduction. After
+committing the summary and receipt at 671906f the comparison matched.
+Both output streams for the new managed evaluator were empty.
+
+At 671906f the author drafted report 4 from the three-report note.
+The CLI produced identical bytes with the former two calls and
+with `case-followup --comparison pair-replay.json`. The desktop
+preview matched those bytes. Clearing the field discarded the link.
+The final 6,423-byte note preserved all 5,288 original bytes. The
+export preview showed 59 tracked entries, 109,539 current blob bytes
+and no warnings. The verified full-history bundle cloned at the same
+commit. The archive, local settings, generated predictions, logs and
+training IDs were absent from the new Git material.
+
+* Desktop request e10a6de8 was declined with zero runs or products.
+  Approval b4ab311c ran d7e3c37a and 85f3feeb. Repeating planned
+  zero jobs. The desktop, CLI, direct receipt and Python agreed.
+  All earlier reports still needed four jobs each if selected alone.
+* A second clean clone used the CLI. Runs 739dc83b and b2b13463
+  matched. The desktop showed the same runs. Then checking report 2
+  took four more jobs including 32c4a553. Report 3 needed only the
+  extra run 61122562. All three comparisons matched with zero further
+  jobs. Report 2 still missed at 44 of 300 against 5%. Report 3 still
+  met at zero of 29. The original case reopened at 1279. Both historical
+  diagnostic jobs stayed pending. The older control workflow still
+  runs its own validation diagnostic for 1095 and keeps that log private.
+
+The first desktop result showed only the total. The stated label
+breakdown required trusting the report or inspecting another file.
+The revised view and CLI use both values already in the assessment
+for a metric with one matching statistic. The browser exercised the
+table at 1,366 and 480 pixels and the earlier reports on the old bundle.
+No separate plan or assessment request was needed.
+
+For a repeat use the [desktop commands](../../../researcher-quickstart.md#repeat-the-gui-checks).
+The harness calls [link_check.py](../link_check.py) after sign-in. Use `pair-approve` on an empty profile and
+`pair-matched` after the two jobs alone. Use `matched` on the earlier
+three-report profile with six jobs. For `pair-draft` use the author
+checkout at 671906f and put the reviewed note from 6c7f931 beside the
+shots directory as combined.md. All phases expect a clean Git tree.
+
+The repository's GUI harness passed the author preview in a new clone
+at 671906f. In a third clean recipient, preview completed, request
+08424666 was declined and approval 9b0447ab produced run 71eb2c9b.
+The repeat found the same measurement and required zero jobs.
+
+The [reader exercise](../reader-study.md) is ready for independent
+use. A separate ordinary clone ran pair.py, both validation commands,
+overlap.py, audit_overlap.py and label_controls.py with the installed
+CPU interpreter. The three CSVs were byte-identical to the managed
+outputs. All seven values across the three studies matched the local
+measurements and published means. These were scripted checks with
+known answers. No new participant has rated the two experiences.

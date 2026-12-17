@@ -1,7 +1,7 @@
 # Ordinary code to a defensible finding
 
 Active · acceptance partial · [handoff repeat recorded](reports/handoff.md).
-Next focus **Review the scientific check alongside the evidence**. [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
+Next focus **Observe an unfamiliar reader challenging a claim**. [Reader exercise](reader-study.md) · [Reproduction without logs](reports/walkthrough.md#verify-a-diagnostic-without-its-logs). [Linked comparisons](reports/walkthrough.md#check-evidence-from-the-case-history). [Study registration](reports/walkthrough.md#register-a-scientific-check-from-python). [Scientific review](reports/walkthrough.md#review-the-independent-audit). [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
 
 Measure whether Tuldok earns adoption for both starting and extending a
 study. Keep the original commands, freedom of implementation and explicit
@@ -878,3 +878,130 @@ two and repeat the original log audit. Require two shared examples, both
 1, unchanged original files and definitions, zero further jobs and clean
 Git. No new scientific inference, final evaluation or timing claim.
 Keep scripted completion separate from human comprehension and preference.
+
+## Review the scientific check alongside the evidence
+
+At b205dc4d a match in resume tells the recipient nothing about a
+benchmark's declared objective. In digits-overlap.bundle at 3659417,
+after replay the user must locate a private file in JSON and pass it
+to a separate interpreter. A project benchmark can already take
+named inputs, run under approval and publish measurements. Use that
+interface to make the independent audit a reviewed part of the study.
+Keep the original scripts, validation receipts, decision and logs.
+
+In a private clone start with the overlap result intact. Expect one
+new job, no original changes, unchanged run history and no use of
+final data. A negative result remains a successful audit. Require
+44 of 300, the previous six counts, and a missed objective of at
+most 5%. Check the commands, exact input binding, limits and unknowns.
+Register the project protocol separately. Commit a reviewable summary
+and receipt, then transfer a full local Git bundle without products.
+Require a fresh profile to see pending evidence before rebuilding.
+Review and decline a request and require zero runs. Approve another
+reviewed request, require the archive, both prediction tables, overlap
+and audit only. Require agreement across desktop, CLI and public
+Python on the same runs, original receipt reuse, matched statistics,
+missed prediction, no repeat jobs and no project edits.
+
+Test that replay and assessment use one dependency inspection within a
+decision. Assess only selected benchmark targets with declared criteria.
+Keep the exact receipt comparison, published summary and scientific
+objective distinct. Preserve approval and refusal checks. Gate final
+assessments behind the existing explicit selection. Check missing,
+altered and stale evidence, including changed Git inputs. Count file
+reads in a fixture. Move an output after the product walk to check
+whether the receipt can bind unverified bytes from a second read. A
+receipt may describe the verified snapshot or refuse, and must never
+cite the replacement. The next inspection must see the damage.
+Measure manual handoff steps separately from compute. No inference
+about productivity, preference or new science from this scripted check.
+
+## Register a project audit from ordinary Python
+
+At 8dd7baf8 the public script path creates steps with file outputs only.
+The audit in digits-audit.bundle required 28 lines of benchmark JSON
+and 38 lines of evaluator code. Keep its observations, cutoff and
+independent calculation fixed. Use its definition as the reference.
+Compare command arguments, runtime, limits, source names and ordering,
+inputs, outputs, subjects, metrics, cases, summary fields, assessment,
+producer identity and measured values. A byte-different definition
+needs a new receipt. Never relax the old receipt's fingerprint.
+
+Use one script declaration path for the local Python helper, CLI and
+a delegated editor. Keep the current ordinary step defaults and trial
+semantics. The agent may stage a new definition. Require editing
+authority, no overwrite, no other pending changes, no command execution,
+no connection, publication or new build permission. Keep validation in
+the project checker. Exercise malformed inputs, invalid references,
+existing names, interrupted writes, rollback and parity on one study.
+Check ordinary outputs named results. Provide an optional small writer
+usable with the scientific interpreter and no database dependencies.
+
+In a separate project branch commit a protocol for the open label
+question before examining any more cases. Use the published project
+and validation data only. Test ordinary code outside Tuldok, declare
+the study through public Python, check the proposed commands and
+prerequisites, then run from committed sources. Require an independent
+calculation, original receipt reuse, public assessment, a portable
+summary and fresh local replay with a clean Git checkout. Measure
+author declarations separately from generated files and vendored
+code. Report refusals and failed trials. Keep timing judgments intact.
+
+## Check a cited comparison from the case history
+
+At ba3d5d74 the three reports at e9d346e cite studies in prose.
+A reader needs the separate instructions and a choice among several
+receipts. Checking case 1279 only checks the two original tables.
+The second report cites the raw counts while the later audit assesses
+the failed prediction. Link that assessment explicitly. Keep the
+original citations, claims, measurements and cutoffs untouched.
+
+Allow an author to append a link to an existing numbered report using
+a reviewed receipt committed inside the project's code root. Bind it
+to that report and exact receipt bytes. No inferred paths, web links,
+commands, final work or extra product reads during discovery. Preserve
+the old note and ordinary resume. Make selected checks use one ordinary
+replay inspection and the existing assessment and plan. Separate the
+reported claim, the local files and the scientific objective. Use the
+same selection and refusals from the desktop, inspect agent, CLI and
+Python. Show pending work before a request. Preserve explicit approval.
+
+Refuse malformed, missing, changed, foreign or mixed references, unsafe
+paths and stale selections. Test interrupted navigation, keyboard use,
+narrow displays, old notes and independent scope. On an isolated branch
+of the existing digit bundle use only validation. In a fresh profile
+expect five jobs for report 3 and one more for report 2, no new jobs
+on repeats, identical statistics and both the met and missed objectives.
+Report 1 should still need its two diagnostics. Check original table
+recovery and full history handoff. Record wrong turns and limitations.
+No new scientific, efficiency or preference claim from scripted checks.
+
+## Reproduce the first diagnostic without the author's logs
+
+At 16a4a743 and b2bbbd8, report 1 verifies identical prediction tables
+even if the local logs needed to inspect the actual votes are missing.
+Preserve its receipt and the two later controls. In a separate clone
+add a measured reproduction with its own link, using the original
+validation model, both table hashes and an independent neighbor check.
+Declare the protocol in the research repository first. Keep identifiers
+of training examples out of logs and exports.
+
+Compare against the original audit. Require exact counts outside and
+inside Tuldok and a visible objective for the original prediction. In a
+clean recipient expect only the archive and one study, no change after
+declining, no jobs on repeat and the original diagnostic still pending.
+Check desktop, CLI and Python agreement, package contents, previous
+links and legacy comparisons. Record failures. This is a scripted test
+of reproducibility, with the prior answer known. Leave timing and
+preference decisions alone.
+
+## Check the materials for an unfamiliar reader
+
+Keep the [participant brief](reader.md) separate from the
+[observer's rubric](reader-study.md). Both outcomes are known.
+Confirm on the committed example that the supplied ordinary scripts
+can reproduce the shared votes and the failed control without Tuldok.
+Require all reported counts and comparison values to agree exactly
+with a clean managed replay and preserve the original files. Stop
+on any discrepancy. Record scripted results separately from human
+preference and independent comprehension.

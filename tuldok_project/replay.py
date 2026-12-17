@@ -8,7 +8,7 @@ import json
 import os
 import re
 
-from . import build_requests, dependencies, documents, folder, integrity, operations, plan, result_rows, snapshot
+from . import assessment, build_requests, dependencies, documents, folder, integrity, operations, plan, result_rows, snapshot
 from .store import ProjectError
 
 
@@ -78,6 +78,8 @@ def _inputs(inspection, made, subset, validation, final):
 
 
 def _review(project, validation, final, include_final, *, runtime=None, capture=None):
+    if capture is None:
+        capture = FileCapture(validation + final if include_final else validation)
     made, subset, inspection = plan.review_comparison(project, validation, final if include_final else [],
                                                       runtime=runtime, files=capture)
     validation_inputs, selected = _inputs(inspection, made, subset, validation, final)
@@ -99,14 +101,45 @@ def _expected(definitions, targets):
     return expected
 
 
-def _observations(path):
+def _observations(raw):
     """Only the producing revision and clock change on an unchanged results replay."""
-    with open(path, 'rb') as source:
-        raw = source.read(result_rows.VALUES_LIMIT + 1)
-    if len(raw) > result_rows.VALUES_LIMIT:
-        raise OSError('Oversized benchmark results')
-    document = documents.decode(raw)
+    document = documents.decode(bytes(raw))
     return dependencies.fingerprint({k: v for k, v in document.items() if k not in ('commit', 'produced')})
+
+
+class FileCapture:
+    """One verified product at a time. Retain only receipt hashes and requested case files."""
+
+    def __init__(self, targets, selected=(), limit=0):
+        self.targets = set(targets)
+        self.selected = selected
+        self.limit = limit
+        self.data = {}
+        self.digests = {}
+
+    def verify(self, product):
+        ref, run = product['reference'], product['run_id']
+        outputs = product['outputs']
+        leaves = dict.fromkeys(output['path'] for output in outputs.values())
+        results = {name for name, output in outputs.items() if product['subject'] and output['role'] == 'results'}
+        paths = [output['path'] for name, output in outputs.items() if name in results or (ref, name) in self.selected]
+        limit = result_rows.VALUES_LIMIT if results else self.limit
+        try:
+            files = integrity.verified_files(product['directory'], product['content_sha256'], paths,
+                                              limit=limit, digests=leaves)
+        except ValueError:
+            raise ProjectError(f'Choose a file no larger than {limit} bytes.', 'unsupported') from None
+        for name, output in outputs.items():
+            path = output['path']
+            if (ref, name) in self.selected:
+                self.data[run, name] = files[path]
+            if name in results:
+                try:
+                    self.digests[run, name] = _observations(files[path])
+                except (ValueError, RecursionError):
+                    raise OSError('Invalid measurement output') from None
+            else:
+                self.digests[run, name] = leaves[path]
 
 
 def committed_run(product):
@@ -130,14 +163,9 @@ def _files(inspection, made, expected):
             for name, output in product['outputs'].items():
                 path = os.path.join(product['directory'], output['path'])
                 observations = subject and output['role'] == 'results'
-                try:
-                    key_file = product['run_id'], name
-                    if inspection.files and key_file in inspection.files.data:
-                        digests[name] = hashlib.sha256(inspection.files.data[key_file]).hexdigest()
-                    else:
-                        digests[name] = _observations(path) if observations else integrity.file_digest(path).hex()
-                except (OSError, ValueError, RecursionError):
-                    raise ProjectError(f'Check {key} output {name}. Replay requires regular files.', 'invalid') from None
+                digests[name] = inspection.files.digests.get((product['run_id'], name))
+                if not digests[name]:
+                    raise ProjectError(f'Check {key} output {name}. Replay requires regular files.', 'invalid')
                 files.append({'target': ref, 'subject': subject, 'name': name, 'path': path,
                               'comparison': 'observations' if observations else 'bytes',
                               'run': product['run_id'], 'sha256': digests[name]})
@@ -198,7 +226,8 @@ def handoff(project, validation, final, variables=()):
                   'For inspection alone, preview without connecting a runtime or running project code.', '',
                   '```bash', preview, '```', '',
                   'If the files already match, skip the build. Stop on a difference.',
-                  'Check the scientific criteria separately.', '',
+                  'Read any reported assessments. A matched file can still accompany a missed objective.',
+                  'For studies without a report, check the scientific criteria separately.', '',
                   '### Rebuild missing validation products', ''])
     runtimes = [step['reference'] for step in made['steps'] if step['kind'] == 'environment']
     args = [preview, '--build']
@@ -274,8 +303,15 @@ def read_receipt(project_id, receipt):
     return read_handoff(project_id, receipt)[0]
 
 
-def resume(project, receipt, include_final=False):
-    return check(project, read_receipt(project.project_id, receipt), include_final)
+def resume(project, receipt, include_final=False, *, followup=None, connect=None):
+    if followup is not None:
+        from . import case_notes
+        if include_final:
+            raise ProjectError('A case follow-up covers validation only.', 'invalid')
+        note, _ = case_notes.recorded(project.project_id, receipt)
+        return case_notes.check_link(project, note, followup, connect=connect)
+    saved = read_receipt(project.project_id, receipt)
+    return check(project, saved, include_final, runtime=connect() if connect else None)
 
 
 def check(project, saved, include_final, *, runtime=None):
@@ -299,4 +335,5 @@ def inspect_comparison(project, saved, include_final, *, runtime=None, capture=N
             item['expected'] = saved['runs'][_key(item['target'], item['subject'])]['files'][item['name']]
         matched = all(row['files'] == saved['runs'][ref]['files'] for ref, row in runs.items())
         result.update(state='matched' if matched else 'different', files=files)
+    result['assessments'] = assessment.reviewed(inspection, made)
     return result, inspection

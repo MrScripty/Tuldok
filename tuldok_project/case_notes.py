@@ -1,12 +1,17 @@
 """Carry one exploratory classification decision alongside an ordinary validation receipt."""
+import hashlib
+import os
+import re
+
 import jsonschema
 
-from . import builds, dependencies, operations, output_tables, replay
+from . import dependencies, documents, operations, output_tables, replay, snapshot
 from .store import ProjectError
 
 SAVED_PATH = 'validation-case.md'
 _FENCE = '```tuldok-case-v1'
 _FOLLOWUP = '```tuldok-followup-v1'
+_LINK = '```tuldok-case-link-v1'
 _DESCRIPTION = """## Validation decision
 
 Exploratory classification by exact text. Review the reasoning, limitation
@@ -18,7 +23,7 @@ is missing, review the project prerequisites and preview with
 
 
 def _capture(refs, selection):
-    return builds.FileCapture({(refs[0], selection['output']), (refs[-1], selection['control'])}, output_tables.BYTES)
+    return replay.FileCapture(refs, {(refs[0], selection['output']), (refs[-1], selection['control'])}, output_tables.BYTES)
 
 
 def _observation(page):
@@ -94,43 +99,180 @@ def _read(decisions, saved):
 def _followups(entries, note):
     """Each entry commits to its predecessor, starting at the original case checksum."""
     note['followups'] = entries
-    if not entries:
-        return
+    parents = []
     validator = jsonschema.Draft202012Validator(operations.CASE_FOLLOWUP)
     try:
         for entry in entries:
             note['checksum'] = _verify(note['checksum'], entry)
+            parents.append(note['checksum'])
             if not validator.is_valid(entry):
                 raise ValueError
     except (KeyError, ValueError, RecursionError):
         raise ProjectError('Restore the follow-ups in order with their original case note.', 'invalid') from None
+    return parents
 
 
-def followup(project_id, receipt, **entry):
-    """Append author text only. The citation is never opened or run."""
-    note, _ = recorded(project_id, receipt)
-    if entry in note['followups']:
+def followup(project_id, receipt, *, comparison=None, project=None, **entry):
+    """Append author text and optionally bind a separate, explicit Git receipt."""
+    note, _, parents = _parse(project_id, receipt)
+    if any(all(old[k] == v for k, v in entry.items()) for old in note['followups']):
         raise ProjectError('This follow-up is already in the case note.', 'conflict')
-    block = replay.block(_FOLLOWUP, _entry(note['checksum'], entry))
-    return _draft(receipt + '\n\n### Follow-up · author report, check the cited evidence separately\n\n' + block)
+    # A link can be added after any report. Keep the original v1 prose chain readable.
+    report = _entry(parents[-1] if parents else note['checksum'], entry)
+    block = replay.block(_FOLLOWUP, report)
+    text = receipt + '\n\n### Follow-up · author report, check the cited evidence separately\n\n' + block
+    if comparison is None:
+        return _draft(text)
+    return _append_link(project, text, len(parents) + 1, report['checksum'], comparison)
 
 
-def recorded(project_id, text):
-    # No project opening or product access is needed for an author's observation.
-    saved, blocks = replay.read_handoff(project_id, text, _FENCE, _FOLLOWUP)
+def _report(note, number):
+    if type(number) is not int or not 1 <= number <= len(note['followups']):
+        raise ProjectError('Choose an existing follow-up number, starting at 1.', 'invalid')
+    return note['followups'][number - 1]
+
+
+def _path(path):
+    # Only literal Git paths. Never interpret prose, URLs, pathspecs or local file links.
+    if (documents.relative_path_problem(path) or len(path) > 512 or not path.isprintable()
+            or not path.endswith(('.json', '.md')) or any(c in path for c in ':*?[]\\')):
+        raise ProjectError('Choose a committed .json or .md receipt relative to the code root.', 'invalid')
+    return path
+
+
+def _parse(project_id, text):
+    saved, blocks = replay.read_handoff(project_id, text, _FENCE, _FOLLOWUP, _LINK)
     note = _read(blocks[_FENCE], saved)
-    _followups(blocks[_FOLLOWUP], note)
-    return dict(**note, validation=saved['validation']), saved
+    parents = _followups(blocks[_FOLLOWUP], note)
+    links = blocks[_LINK]
+    try:
+        for block in links:
+            number = block['followup']
+            entry = _report(note, number)
+            _verify(parents[number - 1], block)
+            if (set(block) != {'followup', 'path', 'sha256'} or 'comparison' in entry
+                    or not re.fullmatch('[0-9a-f]{64}', block['sha256'])):
+                raise ValueError
+            entry['comparison'] = dict(path=_path(block['path']), sha256=block['sha256'])
+    except (KeyError, TypeError, ValueError, RecursionError):
+        raise ProjectError('Restore the comparison links with their original follow-ups.', 'invalid') from None
+    if links:
+        note['checksum'] = _checksum(note['checksum'], links)
+    return dict(**note, validation=saved['validation']), saved, parents
+
+
+def recorded(project_id, text, *, expected=None):
+    # No project opening or product access is needed for an author's observation.
+    note, saved, _ = _parse(project_id, text)
+    if expected is not None and note['checksum'] != expected:
+        raise ProjectError('The saved decision changed. Return to Overview and review it again.', 'stale')
+    return note, saved
+
+
+def _comparison(project, path, expected=None):
+    path = _path(path)
+    state = project._state()
+    root = os.path.join(state['folder'], state['code_root'])
+    try:
+        revision = snapshot.head(root)
+        blob = snapshot.file_at(root, revision, path, operations.RECEIPT_LIMIT, regular_only=True)
+    except snapshot.SnapshotError as exc:
+        raise ProjectError(str(exc), exc.code) from exc
+    saved, digest = _read_comparison(project.project_id, blob)
+    if expected is not None:
+        _require_digest(digest, expected)
+    return saved, digest, revision
+
+
+def _require_digest(digest, expected):
+    if digest != expected:
+        raise ProjectError('The cited receipt changed. Restore the reviewed file from Git.', 'stale')
+
+
+def _read_comparison(project_id, blob):
+    if blob is None:
+        raise ProjectError('Restore the cited receipt in Git before checking this report.', 'not-found')
+    raw = blob[1]
+    digest = hashlib.sha256(raw).hexdigest()
+    saved = replay.read_receipt(project_id, raw)
+    if saved['final']:
+        raise ProjectError('Choose a validation-only receipt for a follow-up.', 'invalid')
+    return saved, digest
+
+
+def review_links(project_id, directory, root, revision, warnings):
+    """Check the note and its unique committed receipts at the export revision, without opening products."""
+    commits = set()
+    try:
+        entry = snapshot.file_at(directory, revision, 'notes/' + SAVED_PATH, operations.RECEIPT_LIMIT, regular_only=True)
+        if not entry or _LINK.encode() not in entry[1]:
+            return commits
+        note, _ = recorded(project_id, entry[1])
+        by_path = {}
+        for n, report in enumerate(note['followups'], 1):
+            if link := report.get('comparison'):
+                by_path.setdefault(link['path'], []).append((n, link['sha256']))
+        limits = dict.fromkeys(by_path, operations.RECEIPT_LIMIT)
+        selected = snapshot.files_at(root, revision, limits, regular_only=True)
+        for references, blob in zip(by_path.values(), selected):
+            try:
+                saved, digest = _read_comparison(project_id, blob)
+            except ProjectError as exc:
+                warnings.extend(f'Check follow-up {n} in {SAVED_PATH}. {exc}' for n, _ in references)
+                continue
+            for n, expected in references:
+                try:
+                    _require_digest(digest, expected)
+                except ProjectError as exc:
+                    warnings.append(f'Check follow-up {n} in {SAVED_PATH}. {exc}')
+                else:
+                    commits.update(run['commit'] for run in saved['runs'].values())
+    except (ProjectError, snapshot.SnapshotError) as exc:
+        warnings.append(f'Could not check the comparison links in {SAVED_PATH}. {exc}')
+    return commits
+
+
+def link(project, receipt, followup, path):
+    """Bind an existing report to a committed receipt. No evidence is checked here."""
+    note, _, parents = _parse(project.project_id, receipt)
+    if 'comparison' in _report(note, followup):
+        raise ProjectError('This report already has a comparison. Add a new follow-up for new work.', 'conflict')
+    return _append_link(project, receipt, followup, parents[followup - 1], path)
+
+
+def _append_link(project, receipt, followup, checksum, path):
+    saved, digest, _ = _comparison(project, path)
+    content = dict(followup=followup, path=path, sha256=digest)
+    block = replay.block(_LINK, _entry(checksum, content))
+    draft = _draft(receipt + f'\n\n### Comparison for follow-up {followup} · validation only\n\n' + block)
+    return dict(**draft, validation=saved['validation'], runs=saved['runs'])
+
+
+def check_link(project, note, number, *, connect=None):
+    citation = _report(note, number).get('comparison')
+    if not citation:
+        raise ProjectError('This report has no linked comparison. Review its citation separately.', 'invalid')
+    saved, _, revision = _comparison(project, citation['path'], citation['sha256'])
+    result, inspection = replay.inspect_comparison(project, saved, False, runtime=connect() if connect else None)
+    if result['plan'].review['commit'] != revision:
+        raise ProjectError('The project changed while reading the citation. Review the comparison again.', 'stale')
+    studies = {}
+    for report in result['assessments']:
+        name = report['benchmark']
+        doc = inspection.definitions['benchmarks/' + name]
+        studies[name] = dict(name=name, title=doc['title'], metrics=doc['metrics'])
+    result['citation'] = dict(**citation, followup=number, runs=saved['runs'], revision=revision, studies=studies)
+    return result
 
 
 def open_note(project, text):
     return inspect_note(project, text)[0]
 
 
-def inspect_note(project, text, *, expected=None):
-    note, saved = recorded(project.project_id, text)
-    if expected is not None and note['checksum'] != expected:
-        raise ProjectError('The saved decision changed. Return to Overview and review it again.', 'stale')
+def inspect_note(project, text, *, expected=None, followup=None):
+    note, saved = recorded(project.project_id, text, expected=expected)
+    if followup is not None:
+        return dict(**note, state='unchecked', comparison=check_link(project, note, followup)), None
     selection, refs = note['selection'], saved['validation']
     capture = _capture(refs, selection)
     result, inspection = replay.inspect_comparison(project, saved, False, capture=capture)

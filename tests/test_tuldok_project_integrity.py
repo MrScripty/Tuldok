@@ -10,6 +10,22 @@ from tuldok_project import integrity
 
 
 class LocalProducts(unittest.TestCase):
+    def test_publish_only_selected_file_digests_from_a_complete_verified_walk(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name in ('data', 'counts', 'log'):
+                (root / name).write_text(name)
+            expected = integrity.tree_digest(root)
+            leaves = dict.fromkeys(['data', 'counts'])
+            captured = integrity.verified_files(root, expected, ['counts'], limit=8, digests=leaves)
+            self.assertEqual(captured, {'counts': b'counts'})
+            self.assertEqual(leaves, {name: hashlib.sha256(name.encode()).hexdigest() for name in ('data', 'counts')})
+            (root / 'log').write_text('old')
+            leaves = {'data': None}
+            with self.assertRaises(OSError):
+                integrity.verified_files(root, expected, [], limit=0, digests=leaves)
+            self.assertEqual(leaves, {'data': None})
+
     def test_large_file_warm_reuse_and_replacement_with_old_timestamp(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

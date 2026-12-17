@@ -18,11 +18,10 @@
 // metrics and text come from the project.
 (() => {
   const S = window.LabScreens, P = window.TuldokProject, Tree = window.LabTree, C = window.LabCharts, h = C.h, A = window.LabActions;
-  const { sect, cell, block, time, bytes, failure, modelState, graphFor, putInPlace, putDrawer, turn } = S.parts;
+  const { plural, sect, cell, block, time, bytes, failure, modelState, graphFor, putInPlace, putDrawer, turn } = S.parts;
   const fmt = C.fmtSci;
   const STATISTICS = ['median', 'mean', 'p10', 'p90', 'min', 'max'];
   const COMPARE_MOST = 4;   // models in the compare set (app.js keeps the same bound; spec-t3 section 5.1)
-  const plural = (n, one, many) => n.toLocaleString('en-GB') + ' ' + (n === 1 ? one : many || one + 's');
   const nameOfRef = ref => ref.slice(ref.indexOf('/') + 1);
   const seconds = s => s == null ? '' : s < 1 ? '<1 s' : s < 90 ? Math.round(s) + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : (s / 3600).toFixed(1) + ' h';
   const button = (cls, text, onClick) => { const b = h('button', cls, text); b.type = 'button'; if (onClick) b.addEventListener('click', onClick); return b; };
@@ -159,7 +158,9 @@
     for (const r of rows) { const s = byName.get(r.subject); if (!s) continue; s.values[r.metric] = r; s.count = Math.max(s.count || 0, r.count); if (r.origin === 'values') s.perCase = true; }
     const ORDER = ['tradeoff', 'progression', 'ranking', 'comparison'];   // the mockup leads with accuracy against time
     const mine = charts.filter(c => c.benchmark === name).sort((a, b) => ORDER.indexOf(a.form) - ORDER.indexOf(b.form) || a.title.localeCompare(b.title));
-    return { name, problem, history, runnable: !!doc.run?.command, title: doc.title || name, description: doc.description || '', metrics, subjects, byName, byKey: new Map(subjects.map(s => [s.key, s])), charts: mine, cases: doc.cases || null, evidence: doc.evidence || null, assessed: !!doc.assessment };
+    const required = doc.summary?.statistics;
+    const defaultStat = required?.length === 1 && STATISTICS.includes(required[0]) ? required[0] : 'median';
+    return { name, problem, history, defaultStat, runnable: !!doc.run?.command, title: doc.title || name, description: doc.description || '', metrics, subjects, byName, byKey: new Map(subjects.map(s => [s.key, s])), charts: mine, cases: doc.cases || null, evidence: doc.evidence || null, assessed: !!doc.assessment };
   }
   const valueOf = (s, metric, stat) => { const r = s.values[metric]; return r && r.count > 0 && r[stat] != null ? r[stat] : null; };
   const visibleSubject = (state) => s => (!state.kinds || state.kinds.has(s.kind)) && (!state.query || [s.full, s.name, s.title, s.recipe].some(t => t && t.toLowerCase().includes(state.query.toLowerCase())));
@@ -167,18 +168,18 @@
   // ---- Benchmarks: the screen -------------------------------------------------
   function benchmarks(main, aside, state, act, data) {
     const sel = state.sel.benchmarks || null, ui = state.ui;
-    const stat0 = STATISTICS.includes(ui.stat) ? ui.stat : 'median';
     const reading = (async () => {
       const list = await benchmarkList(), b = pickBenchmark(list, state.benchmark);
       if (!b) return { list, view: null, picked: b };
       const view = await benchmarkView(b.benchmark, data.map);
-      return { list, view, picked: b };
+      const stat = STATISTICS.includes(ui.stat) ? ui.stat : view.defaultStat;
+      return { list, view, picked: b, stat };
     })();
     if (main._benchmark !== state.benchmark) main._painted = null;
     main._benchmark = state.benchmark;
-    paint(main, () => reading, (frag, { list, view, picked }, width) => {
+    paint(main, () => reading, (frag, { list, view, picked, stat }, width) => {
       if (!view) { frag.appendChild(h('p', 'empty', 'This project defines no benchmark.')); return; }
-      const stat = stat0, cmp = state.cmp.filter(k => view.byKey.has(k));
+      const cmp = state.cmp.filter(k => view.byKey.has(k));
       const generation = main._paint, benchmark = view.name;
       const current = () => main._paint === generation && main._view === 'benchmarks/';
       // Share in-flight reads across redraws. Only replace this section in the
@@ -276,7 +277,12 @@
           })));
       }
       if (pickedSubject && view.metrics.length) frag.appendChild(window.LabCases.section(view, pickedSubject, ui, act));
-      if (ivs.rows) frag.appendChild(h('p', 'small faint bench-desc bench-iv', 'Intervals: 95 % percentile bootstrap, ' + iv.resamples.toLocaleString('en-GB') + ' resamples of each subject\'s per-case values held here (seed ' + iv.seed + '); a dashed ring on the frontier: not told apart from a neighbour on both metrics.'));
+      if (ivs.available) {
+        const frontier = view.charts.some(c => c.form === 'tradeoff')
+          ? ' A dashed ring marks a frontier point indistinguishable from a neighbor on both metrics.' : '';
+        frag.appendChild(h('p', 'small faint bench-desc bench-iv', '95% percentile bootstrap intervals use '
+          + iv.resamples.toLocaleString('en-GB') + ' resamples of each subject’s local case values (seed ' + iv.seed + ').' + frontier));
+      }
       // Parallel coordinates over the metrics and the recipe settings that vary (parallel.js, spec-t3 section 5.2).
       if (!view.problem && window.LabParallel && view.subjects.length >= 2) {
         frag.appendChild(section('benchmark_axes', { benchmark, statistic: stat }, 'Loading settings and metrics…',
@@ -307,6 +313,24 @@
     benchmarkDrawer(aside, sel, state, act, reading);
     return true;
   }
+  function statisticTable(view, metrics) {
+    const table = h('table', 'tv');
+    table.setAttribute('aria-label', 'Compared values');
+    const body = h('tbody');
+    table.append(headRow([['Metric'], ['Published', 'n'], ['Local', 'n']]), body);
+    for (const metric of metrics) {
+      const def = view.metrics.find(m => m.id === metric.metric);
+      const value = metric.statistic;
+      const row = h('tr');
+      const title = h('th', null, def.title + units(def));
+      title.scope = 'row';
+      title.appendChild(h('span', 'muted', ' · ' + [value.subject, value.group, value.field].filter(Boolean).join(' · ')));
+      row.append(title, h('td', 'n', String(value.published)), h('td', 'n', String(value.local)));
+      body.appendChild(row);
+    }
+    return wrapTable(table);
+  }
+
   function assessmentSection(view, changed, report) {
     const box = h('section', 'assessment');
     box.setAttribute('aria-label', 'Research assessment');
@@ -319,6 +343,7 @@
       const summary = h('details'), checked = report.metrics.reduce((n, m) => n + m.comparisons, 0);
       const differences = report.metrics.reduce((n, m) => n + m.mismatches, 0);
       const toggle = h('summary', null, plural(checked, 'statistic') + ' compared with ' + report.commit.slice(0, 12)
+        + (report.statistics?.length ? ' · ' + report.statistics.join(', ') : '')
         + ' · ' + report.metrics.length + ' of ' + plural(view.metrics.length, 'metric')
         + ' · ' + plural(differences, 'difference') + ' · View tolerances');
       toggle.dataset.key = 'tolerances:' + view.name;
@@ -333,6 +358,7 @@
           + ' · published ' + e.published + ' · local ' + e.local));
       }
       box.appendChild(summary);
+      if (report.metrics.every(m => m.statistic)) box.appendChild(statisticTable(view, report.metrics));
       const unchecked = view.metrics.filter(m => !report.metrics.some(check => check.metric === m.id));
       if (unchecked.length) box.appendChild(h('p', 'small', 'Outside the statistical comparison · ' +
         unchecked.map(m => m.title).join(', ')));
@@ -344,9 +370,13 @@
       const target = rule.at_most != null ? ' ≤ ' + rule.at_most : ' ≥ ' + rule.at_least;
       info.appendChild(h('p', 'muted', rule.subject + ' · ' + def.title + units(def) + target + (rule.baseline ? ' × ' + rule.baseline : '')));
       if (row.examples.length) {
-        const cases = h('details'), toggle = h('summary', null, 'Inspect ' + plural(row.examples.length, 'case'));
-        toggle.dataset.key = 'examples:' + view.name + ':' + i;
-        cases.appendChild(toggle);
+        const single = row.cases === 1 && ['met', 'missed'].includes(row.status);
+        const cases = h(single ? 'div' : 'details');
+        if (!single) {
+          const toggle = h('summary', null, 'Inspect ' + plural(row.examples.length, 'case'));
+          toggle.dataset.key = 'examples:' + view.name + ':' + i;
+          cases.appendChild(toggle);
+        }
         for (const e of row.examples) cases.appendChild(h('p', 'mono', e.case +
           (e.target == null ? ' · unavailable' : ' · measured ' + fmt(e.value) + ' · limit ' + fmt(e.target))));
         info.appendChild(cases);
@@ -370,9 +400,9 @@
   }
   /** The plot and drawer must describe the same subject, even for two arguments of one recipe. */
   function benchmarkDrawer(aside, sel, state, act, reading) {
-    const key = 'benchmark:' + (state.benchmark || '') + ':' + sel;
+    const key = 'benchmark:' + (state.benchmark || '') + ':' + (state.ui.stat || '') + ':' + sel;
     const where = sel.startsWith('subject:') ? 'subject' : 'benchmarks';
-    drawer(aside, key, () => reading, (ins, {view}) => {
+    drawer(aside, key, () => reading, (ins, {view, stat}) => {
       const s = view?.byKey.get(sel);
       if (!s) { ins.appendChild(h('p', 'empty', 'Choose a subject in this benchmark.')); return; }
       const hd = h('header');
@@ -384,10 +414,10 @@
         ins.appendChild(button('btn sm primary', 'Inspect cases', () => window.LabCases.focus()));
         const dl = h('dl', 'metrics');
         for (const m of view.metrics) {
-          const value = valueOf(s, m.id, 'median');
+          const value = valueOf(s, m.id, stat);
           if (value != null) dl.appendChild(cell(m.title, fmt(value), units(m) + ' · ' + plural(s.values[m.id].count, 'case')));
         }
-        if (dl.children.length) ins.append(h('h3', null, 'Medians · ' + view.title), dl);
+        if (dl.children.length) ins.append(h('h3', null, stat[0].toUpperCase() + stat.slice(1) + ' · ' + view.title), dl);
         else ins.appendChild(h('p', 'note', 'No comparable measurements for this subject.'));
       }
       compareActs(ins, sel, state, act, where);
@@ -417,7 +447,8 @@
   function intervalIndex(iv) {
     const by = new Map(), frontiers = new Map();
     if (iv) { for (const r of iv.intervals) by.set(r.subject + '\u0000' + r.metric, r); for (const f of iv.frontiers) frontiers.set(f.chart, f); }
-    return { rows: by.size, frontiers, of: (subject, metric, stat) => { const r = by.get(subject + '\u0000' + metric); return r && r[stat] ? r[stat] : null; } };
+    const available = iv?.intervals.some(row => STATISTICS.some(stat => row[stat] != null));
+    return { available, frontiers, of: (subject, metric, stat) => { const r = by.get(subject + '\u0000' + metric); return r && r[stat] ? r[stat] : null; } };
   }
   /** One chart: its heading and population in words, the drawing by form (a panel per group value), and its table when asked. */
   function chartSection(c, view, o) {
@@ -917,7 +948,8 @@
   const decisionFields = [['reasoning', 'Decision and reasoning'], ['limitation', 'Limitation'], ['next_experiment', 'Next experiment']];
 
   const followupFields = [['outcome', 'What happened'], ['evidence', 'Evidence and run references'],
-    ['limitation', 'Limitation'], ['next_experiment', 'Next question']];
+    ['limitation', 'Limitation'], ['next_experiment', 'Next question'],
+    ['comparison', 'Validation receipt path from the code root (optional)', { required: false, maxLength: 512 }]];
 
   // A redraw subscribes to the current read. Editing or selecting another note supersedes it.
   function noteResult(result, owner, message, show, action) {
@@ -952,7 +984,7 @@
   function followupEditor(note, state, act) {
     const box = h('details', 'case-followup');
     box.append(h('summary', null, 'Record a follow-up'),
-      h('p', 'note', 'Cite the study, revision and runs. This adds your report to a copy of the note. Check the evidence separately and remove sensitive details before sharing.'));
+      h('p', 'note', 'Cite the study, revision and runs. To let readers check this report, link a committed validation receipt. Previewing checks the receipt only. Review the draft for sensitive details.'));
     const key = note.receipt;
     return noteEditor(box, state, act, {
       key, view: { receipt: key }, slot: 'followupDraft', op: 'case_followup', inputs: followupFields,
@@ -960,7 +992,7 @@
     });
   }
 
-  function noteEditor(box, state, act, { key, view, slot, op, inputs, label, busy }) {
+  function noteEditor(box, state, act, { key, view, slot, op, inputs, label, busy, pick }) {
     const saved = state.ui[slot];
     const draft = saved?.key === key ? saved : { key, fields: {} };
     const fields = draft.fields;
@@ -977,19 +1009,25 @@
     result.setAttribute('role', 'status');
     const form = h('form');
     const action = h('button', 'btn primary', label);
-    for (const [name, label] of inputs) {
+    function change(name, value) {
+      draft.read = null; action.disabled = false; result.replaceChildren();
+      if (value) fields[name] = value;
+      else delete fields[name];
+      act.keepUI(slot, draft);
+    }
+    if (pick) {
+      fields.followup = Number(pick.value);
+      pick.addEventListener('change', () => change('followup', Number(pick.value)));
+    }
+    for (const [name, label, { required = true, maxLength = 2000 } = {}] of inputs) {
       const field = h('label', null, label), input = h('textarea');
-      input.dataset.key = 'decision-' + name; input.required = true; input.maxLength = 2000;
+      input.dataset.key = 'decision-' + name; input.required = required; input.maxLength = maxLength;
       input.rows = 2; input.value = fields[name] || '';
-      input.addEventListener('input', () => {
-        draft.read = null; action.disabled = false; result.replaceChildren();
-        fields[name] = input.value;
-        act.keepUI(slot, draft);
-      });
+      input.addEventListener('input', () => change(name, input.value));
       field.appendChild(input); form.appendChild(field);
     }
     form.appendChild(action);
-    const display = focus => noteResult(result, draft, busy, ({ markdown, path }) => {
+    const display = focus => noteResult(result, draft, busy, ({ markdown, path, validation }) => {
       const preview = h('textarea');
       preview.setAttribute('aria-label', 'Markdown preview');
       preview.rows = 9; preview.readOnly = true; preview.value = markdown;
@@ -1000,9 +1038,10 @@
         setTimeout(() => URL.revokeObjectURL(a.href), 30000);
       });
       result.replaceChildren(h('p', 'note', 'Review before adding to Git. Save as notes/' + path + ' to show this decision in Overview. Nothing has been saved.'), preview, save);
+      if (validation) result.prepend(h('p', 'small', 'Linked validation targets · ' + validation.join(', ')));
       if (focus) {
         preview.focus();
-        if (op === 'case_followup') preview.scrollTop = preview.scrollHeight;
+        if (op === 'case_followup' || op === 'case_link') preview.scrollTop = preview.scrollHeight;
       }
     }, action);
     form.addEventListener('submit', e => {
@@ -1114,8 +1153,7 @@
     draw(); return panel;
   }
 
-  function followupReport(entry, number = null) {
-    const latest = number === null;
+  function followupReport(entry, number, latest, inspect) {
     const panel = h('section', 'followup-report');
     panel.append(h('h3', null, latest ? 'Latest follow-up' : 'Earlier follow-up ' + number),
       h('p', 'small muted', 'Author report · check the cited evidence separately'),
@@ -1126,10 +1164,15 @@
     citation.append(h('summary', null, latest ? 'Evidence and run references' : 'Evidence for follow-up ' + number),
       h('p', 'decision-text', entry.evidence));
     panel.appendChild(citation);
+    if (entry.comparison) {
+      const check = button('btn sm', 'Check follow-up ' + number, () => inspect(number));
+      check.dataset.key = 'check-followup-' + number;
+      panel.append(check, h('span', 'small muted', entry.comparison.path));
+    }
     return panel;
   }
 
-  function decisionCard({ selection: s, observation: o, validation, followups = [] }) {
+  function decisionCard({ selection: s, observation: o, validation, followups = [] }, inspect) {
     const card = h('div', 'csv-form decision-card');
     const grid = h('div', 'decision-grid'), comparison = h('div'), prose = h('div');
     comparison.append(h('h3', null, 'Case ' + s.case + ' · ' + o.outcome.replace('_', ' ') + ' · exploratory'),
@@ -1149,11 +1192,11 @@
     grid.append(comparison, prose);
     if (followups.length) {
       grid.classList.add('has-followup');
-      const latest = followupReport(followups.at(-1));
+      const latest = followupReport(followups.at(-1), followups.length, true, inspect);
       if (followups.length > 1) {
         const earlier = h('details');
         earlier.appendChild(h('summary', null, 'Earlier reports (' + (followups.length - 1) + ')'));
-        followups.slice(0, -1).forEach((entry, i) => earlier.appendChild(followupReport(entry, i + 1)));
+        followups.slice(0, -1).forEach((entry, i) => earlier.appendChild(followupReport(entry, i + 1, false, inspect)));
         latest.appendChild(earlier);
       }
       grid.appendChild(latest);
@@ -1178,11 +1221,12 @@
         return;
       }
       if (!decision) { box.hidden = true; return; }
-      const card = decisionCard(decision);
-      const check = button('btn sm primary', 'Check local evidence', () => {
-        startCase(act, () => P.call('saved_case', { check: decision.checksum }).then(answer => answer.decision));
+      function inspect(followup) {
+        startCase(act, () => P.call('saved_case', { check: decision.checksum, followup }).then(answer => answer.decision));
         act.go('train');
-      });
+      }
+      const card = decisionCard(decision, inspect);
+      const check = button('btn sm primary', 'Check local evidence', () => inspect());
       check.dataset.key = 'check-saved-case';
       card.prepend(h('p', 'small muted', 'Saved decision · notes/' + path + ' · Local evidence unchecked'));
       card.append(check, h('span', 'small muted', ' Opens Train without running a build.'));
@@ -1206,15 +1250,22 @@
     act.select(plan);
   }
 
+  function rebuildKey(note) {
+    return 'rebuild:' + note.checksum + (note.comparison ? ':' + note.comparison.citation.followup : '');
+  }
+
   function rebuildDrawer(aside, sel, state, act) {
     const opened = state.ui.openedCase;
     drawer(aside, sel, () => opened?.read || Promise.resolve(null), (ins, note) => {
-      const plan = note?.rebuild;
-      if (!plan?.recover || !plan.review || sel !== 'rebuild:' + note.checksum || opened.request) {
+      const plan = note?.comparison
+        ? (note.comparison.state === 'needs-build' ? note.comparison.plan : null)
+        : note?.rebuild;
+      if (!plan?.recover || !plan.review || sel !== rebuildKey(note) || opened.request) {
         ins.appendChild(h('p', 'note', 'Check the case again before reviewing a rebuild. Open the saved decision on Overview or choose a note in Train.'));
         return;
       }
-      ins.appendChild(h('p', 'small', 'Validation only · case ' + note.selection.case + ' · plan at the last case check'));
+      const scopeLabel = note.comparison ? 'follow-up ' + note.comparison.citation.followup : 'case ' + note.selection.case;
+      ins.appendChild(h('p', 'small', 'Validation only · ' + scopeLabel + ' · plan at the last case check'));
       A.fillPlan(ins, plan, {
         key: 'request:case:' + plan.review,
         scope: { targets: plan.targets, every: plan.every, recover: plan.recover },
@@ -1230,6 +1281,72 @@
     });
   }
 
+  function linkEditor(note, state, act) {
+    const box = h('details', 'case-followup');
+    box.append(h('summary', null, 'Link a comparison to a report'),
+      h('p', 'note', 'Choose a validation receipt committed under the code root. Review the targets and appended link before saving.'));
+    const choices = note.followups.flatMap((entry, index) => entry.comparison ? [] : [index + 1]);
+    const key = note.receipt, draft = state.ui.linkDraft;
+    const pick = h('select');
+    pick.setAttribute('aria-label', 'Report to link');
+    for (const n of choices) {
+      const option = h('option', null, 'Follow-up ' + n + ' · ' + note.followups[n - 1].outcome.slice(0, 60));
+      option.value = n;
+      pick.appendChild(option);
+    }
+    pick.value = draft?.key === key ? draft.fields.followup : choices.at(-1);
+    box.appendChild(pick);
+    return noteEditor(box, state, act, {
+      key, view: { receipt: key }, slot: 'linkDraft', op: 'case_link', inputs: [['path', 'Receipt path from the code root', { maxLength: 512 }]],
+      label: 'Preview link', busy: 'Reading the committed receipt…', pick
+    });
+  }
+
+  function checkedReport(note, opened, act) {
+    const { citation, state, plan, files, assessments, validation } = note.comparison;
+    const n = citation.followup, report = note.followups[n - 1];
+    const box = h('section', 'linked-report');
+    box.setAttribute('aria-label', 'Follow-up comparison');
+    box.append(h('h3', null, 'Follow-up ' + n + ' · ' + citation.path),
+      h('p', 'small muted', 'Author report · interpretation unchecked'), h('p', 'decision-text', report.outcome),
+      h('p', 'small', report.limitation));
+    const messages = { matched: 'The local outputs match the receipt.',
+      different: 'Local outputs differ from the receipt. Check inputs and runtime before relying on this report.',
+      'needs-build': plural(plan.counts.build, 'step') + ' to build before the comparison is available.' };
+    box.append(h('strong', null, messages[state]));
+    const source = h('details');
+    source.append(h('summary', null, 'Sources and runs'), h('p', 'small', report.evidence),
+      h('p', 'mono', 'Receipt at ' + citation.revision + ' · SHA-256 ' + citation.sha256));
+    for (const [target, run] of Object.entries(citation.runs)) {
+      source.appendChild(h('p', 'mono', target + ' · original ' + run.run + ' · commit ' + run.commit));
+    }
+    for (const file of files) {
+      source.appendChild(h('p', 'mono', [file.target, file.subject, file.name].filter(Boolean).join(' · ') +
+        ' · local ' + file.run + ' · ' + (file.expected === file.sha256 ? 'matched' : 'different')));
+    }
+    box.appendChild(source);
+    for (const result of assessments) {
+      const view = citation.studies[result.benchmark];
+      box.append(h('h3', null, view.title), assessmentSection(view, false, result));
+      if (state !== 'needs-build') box.appendChild(button('btn sm', 'Inspect ' + view.name, () => act.openBenchmark(view.name)));
+    }
+    if (!assessments.length) box.appendChild(h('p', 'note', 'No scientific objective was assessed. Check the cited analysis separately.'));
+    if (state === 'needs-build') {
+      box.appendChild(h('p', 'small', 'Validation only · ' + validation.join(', ')));
+      box.appendChild(opened.request
+        ? button('btn sm', 'View rebuild request', () => act.select(opened.request))
+        : button('btn sm primary', 'Review follow-up rebuild', () => act.select(rebuildKey(note))));
+    }
+    box.append(button('btn sm ghost', 'Check follow-up again', () => recheckCase(opened, act)),
+      button('btn sm ghost', 'Back to case history', () => {
+        if (note.origin) {
+          act.keepUI('openedCase', note.origin);
+          act.go('train');
+        } else act.go('overview');
+      }));
+    return box;
+  }
+
   function openCaseNote(state, act) {
     let opened = state.ui.openedCase || {};
     const box = h('div', 'case-note'), controls = h('div', 'filters'), file = h('input'), result = h('div');
@@ -1240,7 +1357,18 @@
     result.setAttribute('role', 'status');
     const display = () => noteResult(result, opened, 'Checking the note and local evidence…', note => {
       const { selection: s, page } = note;
-      const card = decisionCard(note);
+      if (note.comparison) {
+        result.replaceChildren(checkedReport(note, opened, act));
+        return;
+      }
+      const card = decisionCard(note, followup => {
+        const origin = opened;
+        startCase(act, async () => ({
+          origin, checksum: note.checksum, followups: note.followups,
+          comparison: await P.call('resume', { receipt: note.receipt, followup })
+        }));
+        act.go('train');
+      });
       if (page) {
         const a = page.source, b = page.baseline;
         const id = 'table:' + a.run + ':' + a.output;
@@ -1256,12 +1384,13 @@
         if (opened.request) {
           card.appendChild(button('btn sm', 'View rebuild request', () => act.select(opened.request)));
         } else if (note.rebuild) {
-          const review = button('btn sm primary', 'Review validation rebuild', () => act.select('rebuild:' + note.checksum));
+          const review = button('btn sm primary', 'Review validation rebuild', () => act.select(rebuildKey(note)));
           review.dataset.key = 'review-validation-rebuild';
           card.appendChild(review);
         }
         card.appendChild(button('btn sm ghost', 'Check case again', () => recheckCase(opened, act)));
       }
+      if (note.followups.some(entry => !entry.comparison)) card.appendChild(linkEditor(note, state, act));
       card.appendChild(followupEditor(note, state, act));
       result.replaceChildren(card);
     });
