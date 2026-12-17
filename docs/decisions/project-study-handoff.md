@@ -68,3 +68,32 @@ additional columns. A projection is a display choice, never a
 permission boundary. There is no catalog or database migration.
 Earlier readers can use the original receipt in place and ignore
 the extra block. For rollback omit the new flag in instructions.
+
+## Local inputs have one execution authority
+
+The Digits script checks the registered archive. Its author supplied
+DATA when generating instructions, but the name only survived in
+prose. Export reported nothing. In Lab two steps pin the same tree.
+Export repeated the warning for each step.
+
+Group step declarations by name and content identity in local_inputs.
+Plans retain that grouping for handoff and replay. The exporter uses
+the same rule across all saved definitions. Preflight verifies each
+distinct selected binding once. Rechecking at launch and acceptance
+is still necessary because the files can change. No private path is
+resolved by discovery, export or preview.
+
+The optional [study block](../contracts/script-v1.md#study-prerequisites)
+is an advisory projection. It carries additional names already supplied
+by the author. Replay rederives the pinned kinds from the reviewed
+definitions. A contradiction fails the check. Only the definitions
+control worker eligibility and digest checks. The exporter also
+reports author requirements from the designated saved study. It
+cannot infer hidden requirements in arbitrary source or other prose.
+Catalog imports retain their own approvals.
+
+Older readers can omit the block and replay the original receipt.
+A missing optional block loses the hints and changes the decision
+checksum. Preserve the original note in Git. Revert the reader and
+writer together or restore the previous note to roll back. No
+migration of definitions, products, or request records is required.

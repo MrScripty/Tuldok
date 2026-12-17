@@ -5,7 +5,7 @@ import re
 
 import jsonschema
 
-from . import dependencies, documents, operations, output_tables, replay, snapshot
+from . import dependencies, documents, local_inputs, operations, output_tables, replay, snapshot
 from .store import ProjectError
 
 SAVED_PATH = 'validation-case.md'
@@ -14,7 +14,9 @@ _FOLLOWUP = '```tuldok-followup-v1'
 _LINK = '```tuldok-case-link-v1'
 STUDY_FENCE = '```tuldok-study-v1'
 VIEW_FENCE = '```tuldok-view-v1'
-DECISION_FENCES = (STUDY_FENCE, VIEW_FENCE, _FENCE, _FOLLOWUP, _LINK)
+INPUT_FENCE = '```tuldok-inputs-v1'
+STUDY_FENCES = (STUDY_FENCE, VIEW_FENCE, INPUT_FENCE)
+DECISION_FENCES = (*STUDY_FENCES, _FENCE, _FOLLOWUP, _LINK)
 _DESCRIPTION = """## Validation decision
 
 Exploratory classification by exact text. Review the reasoning, limitation
@@ -64,7 +66,7 @@ def validate_study(study, final):
             raise ProjectError('Percentage columns must be selected in the study view.', 'invalid')
 
 
-def study_intro(saved, study, path):
+def study_intro(saved, study, path, prerequisites):
     content = dict(study)
     view = content.pop('view', None)
     entry = _entry(saved, content)
@@ -72,9 +74,13 @@ def study_intro(saved, study, path):
              f'Read the summary with `tu saved-case {path} --summary`.', '',
              replay.block(STUDY_FENCE, entry)]
     if view:
+        entry = _entry(entry['checksum'], view)
         lines.extend(['### Exploratory CSV view', '',
                       'Use `--view` to see local rows on a match. Omit it to check just the files.', '',
-                      replay.block(VIEW_FENCE, _entry(entry['checksum'], view))])
+                      replay.block(VIEW_FENCE, entry)])
+    if prerequisites:
+        inputs = _entry(entry['checksum'], dict(variables=prerequisites))
+        lines.extend(['### Local prerequisites for a fresh build', '', replay.block(INPUT_FENCE, inputs)])
     return lines
 
 
@@ -82,6 +88,7 @@ def study_blocks(saved, blocks):
     try:
         entry, = blocks.pop(STUDY_FENCE)
         views = blocks.pop(VIEW_FENCE)
+        inputs = blocks.pop(INPUT_FENCE)
         if not isinstance(entry, dict) or 'view' in entry or any(blocks.values()):
             raise ValueError
         checksum = _verify(saved, entry)
@@ -92,6 +99,16 @@ def study_blocks(saved, blocks):
         validate_study(entry, saved['final'])
         if views:
             replay.table_selection(saved['validation'], view)
+        if inputs:
+            item, = inputs
+            checksum = _verify(checksum, item)
+            variables = item['variables']
+            if (set(item) != {'variables'} or not isinstance(variables, dict) or not variables
+                    or any(not local_inputs.valid_name(name) or kind not in local_inputs.CHECKS
+                           for name, kind in variables.items())):
+                raise ValueError
+            entry['prerequisites'] = variables
+            entry['input_advice'] = local_inputs.advice(variables)
     except (ValueError, TypeError, KeyError, RecursionError):
         raise ProjectError('Use one intact study decision and its original validation receipt.', 'invalid') from None
     return {STUDY_FENCE: dict(**entry, checksum=checksum, validation=saved['validation'], state='unchecked')}
@@ -102,7 +119,8 @@ def inspect_study(project, saved, study, *, view, offset=0, connect=None):
         raise ProjectError('Choose a study with a saved CSV view or omit --view.', 'invalid')
     table = dict(study['view'], offset=offset) if view else None
     result, inspection = replay.inspect_comparison(project, saved, False, table=table,
-                                                   runtime=connect() if connect else None)
+                                                   runtime=connect() if connect else None,
+                                                   prerequisites=study.get('prerequisites'))
     return dict(**result, studies=_study_views(result, inspection), runs=saved['runs'])
 
 
@@ -302,7 +320,11 @@ def review_links(project_id, directory, root, revision, warnings):
         if not entry or not any(marker.encode() in entry[1] for marker in (STUDY_FENCE, _LINK)):
             return commits
         saved, blocks = replay.read_handoff(project_id, entry[1], _FENCE, _FOLLOWUP, _LINK)
-        if blocks.get(STUDY_FENCE):
+        if study := blocks.get(STUDY_FENCE):
+            for name, kind in study.get('prerequisites', {}).items():
+                if kind == 'author':
+                    warnings.append(f'{SAVED_PATH} needs local input {name}. Tuldok has no digest for this author requirement. '
+                                    'Check the project instructions and supply it separately.')
             return {row['commit'] for row in saved['runs'].values()}
         note, _, _ = _read_case(saved, blocks)
         by_path = {}

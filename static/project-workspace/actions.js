@@ -245,12 +245,21 @@ window.LabActions = (() => {
       for (const k of st.subjects.skipped) out.push('Skips ' + k.name + ': ' + k.reason + '.');
     }
     if (st.action === 'build') {
-      const r = st.resources || {}, said = [];
+      const r = st.trial_resources || st.resources || {}, said = [];
       if (r.cpu_threads != null) said.push(plural(r.cpu_threads, 'CPU thread', 'CPU threads'));
       if (r.memory_gb != null) said.push(gb(r.memory_gb) + ' of memory');
-      if (r.gpu === true) said.push('uses the GPU');
-      if (typeof r.disk_gb === 'number') said.push(gb(r.disk_gb) + ' of disk'); if (typeof r.wall_hours === 'number') said.push(hours(r.wall_hours));
-      out.push(said.length ? 'Declares: ' + said.join(', ') + '.' : 'No resource requirements declared.');
+      if (r.gpu === true) said.push('GPU');
+      if (st.limits) {
+        if (said.length) out.push('Requested ' + said.join(', ') + '.');
+        const per = st.kind === 'sweep' ? 'per trial' : 'per run';
+        const wall = st.limits.wall_seconds + ' seconds' + (r.wall_hours == null ? ' (default)' : '');
+        const disk = st.limits.disk_bytes.toLocaleString('en-US') + ' bytes' + (r.disk_gb == null ? ' (default)' : '');
+        out.push('Sampled limits ' + per + ' · ' + wall + ' · ' + disk + ' in the run directory.');
+      } else {
+        if (typeof r.disk_gb === 'number') said.push(gb(r.disk_gb) + ' of disk');
+        if (typeof r.wall_hours === 'number') said.push(hours(r.wall_hours));
+        out.push(said.length ? 'Declares: ' + said.join(', ') + '.' : 'No resource requirements declared.');
+      }
       const e = st.estimate;
       if (e) { const est = []; if (e.disk_bytes != null) est.push(gb(e.disk_bytes / 1e9) + ' of disk'); if (e.wall_seconds != null) est.push(hours(e.wall_seconds / 3600)); if (est.length) out.push('Estimated: ' + est.join(', ') + '.'); }
     }
@@ -268,6 +277,7 @@ window.LabActions = (() => {
       out.push(t);
     }
     if (plan.disk_unknown || plan.wall_unknown) out.push('Totals omit unknown requirements.');
+    if (plan.steps.some(st => st.limits)) out.push('The launcher checks time and disk periodically. CPU threads and memory are requests.');
     return out;
   }
   /**
@@ -332,34 +342,7 @@ window.LabActions = (() => {
       }
     }
     if (plan.request_problem) ins.appendChild(h('p', 'small', plan.request_problem));
-    if (plan.notes.length) {
-      const notes = h('details', 'plan-notes');
-      notes.appendChild(h('summary', null, eligible ? 'Review exclusions and dependencies' : 'Plan notes'));
-      for (const n of plan.notes) notes.appendChild(h('p', 'small', n));
-      notes.open = !eligible;
-      ins.appendChild(notes);
-    }
-    const tt = h('div'); tt.appendChild(h('h3', null, 'What it takes')); for (const line of totals(plan)) tt.appendChild(h('p', 'small', line)); ins.appendChild(tt);
-    const long = plan.steps.length > 12;
-    const d = h(long ? 'details' : 'div');
-    d.appendChild(h(long ? 'summary' : 'h3', null, long ? 'Review all ' + plan.steps.length + ' steps in order' : 'Steps, in the order they would run'));
-    if (!plan.steps.length) d.appendChild(h('p', 'note', 'No step: nothing here is built by Tuldok.'));
-    const ol = h('ol', 'steps');
-    for (const st of plan.steps) {
-      const [tone, word] = ACTION[st.action] || ['neutral', st.action];
-      const li = h('li', st.action === 'build' ? 'todo' : st.action === 'blocked' ? 'blocked' : 'done'); li.dataset.step = st.reference;
-      li.appendChild(window.LabScreens.stateEl(tone, ''));
-      const t = h('span'); t.appendChild(h('span', 'title', st.number + '. ' + word + ' · ' + (st.title || st.reference)));
-      t.appendChild(h('span', 'sub mono', st.reference + (st.action === 'build' && st.resources && st.resources.gpu === true ? ' · GPU' : '')));
-      for (const line of stepWords(st)) t.appendChild(h('span', 'sub', line));
-      if (st.kind === 'environment') {
-        const runtime = btn('btn sm', st.action === 'ready' ? 'Review runtime' : 'Connect runtime', 'plan-env:' + st.reference);
-        runtime.addEventListener('click', () => go('train', 'env:' + st.reference));
-        t.appendChild(runtime);
-      }
-      li.appendChild(t); ol.appendChild(li);
-    }
-    d.appendChild(ol); ins.appendChild(d);
+    appendPlanDetails(ins, plan, { go, eligible });
     if (may('request') && c.build && !plan.request_problem) {
       const s = slot(key);
       if (!recover) {
@@ -388,6 +371,76 @@ window.LabActions = (() => {
     }
   }
 
+  function appendPlanDetails(ins, plan, { go, eligible } = {}) {
+    if (plan.notes.length) {
+      const notes = h('details', 'plan-notes');
+      notes.appendChild(h('summary', null, eligible ? 'Review exclusions and dependencies' : 'Plan notes'));
+      for (const n of plan.notes) notes.appendChild(h('p', 'small', n));
+      notes.open = !eligible;
+      ins.appendChild(notes);
+    }
+    const tt = h('div'); tt.appendChild(h('h3', null, 'What it takes')); for (const line of totals(plan)) tt.appendChild(h('p', 'small', line)); ins.appendChild(tt);
+    const long = plan.steps.length > 12;
+    const d = h(long ? 'details' : 'div');
+    d.appendChild(h(long ? 'summary' : 'h3', null, long ? 'Review all ' + plan.steps.length + ' steps in order' : 'Steps, in the order they would run'));
+    if (!plan.steps.length) d.appendChild(h('p', 'note', 'No step: nothing here is built by Tuldok.'));
+    const ol = h('ol', 'steps');
+    for (const st of plan.steps) {
+      const [tone, word] = ACTION[st.action] || ['neutral', st.action];
+      const li = h('li', st.action === 'build' ? 'todo' : st.action === 'blocked' ? 'blocked' : 'done'); li.dataset.step = st.reference;
+      li.appendChild(window.LabScreens.stateEl(tone, ''));
+      const t = h('span'); t.appendChild(h('span', 'title', st.number + '. ' + word + ' · ' + (st.title || st.reference)));
+      t.appendChild(h('span', 'sub mono', st.reference + (st.action === 'build' && st.resources && st.resources.gpu === true ? ' · GPU' : '')));
+      for (const line of stepWords(st)) t.appendChild(h('span', 'sub', line));
+      if (go && st.kind === 'environment') {
+        const runtime = btn('btn sm', st.action === 'ready' ? 'Review runtime' : 'Connect runtime', 'plan-env:' + st.reference);
+        runtime.addEventListener('click', () => go('train', 'env:' + st.reference));
+        t.appendChild(runtime);
+      }
+      li.appendChild(t); ol.appendChild(li);
+    }
+    d.appendChild(ol); ins.appendChild(d);
+  }
+
+  function pendingReview(ins, id) {
+    const check = btn('btn sm', 'Review commands and limits', 'review-request:' + id);
+    const panel = h('section', 'plan-view request-preview');
+    panel.setAttribute('aria-label', 'Pending plan');
+    panel.hidden = true;
+    check.setAttribute('aria-expanded', 'false');
+    check.addEventListener('click', async () => {
+      if (!panel.hidden) {
+        panel.hidden = true;
+        panel.replaceChildren();
+        check.setAttribute('aria-expanded', 'false');
+        check.textContent = 'Review commands and limits';
+        return;
+      }
+      if (check.getAttribute('aria-disabled') === 'true') return;
+      check.setAttribute('aria-disabled', 'true');
+      check.textContent = 'Checking request…';
+      try {
+        const answer = await P.call('build_request', { request: id, preview: true });
+        if (!check.isConnected) return;
+        if (answer.preview) {
+          panel.appendChild(h('p', 'note', 'This plan matches the request. Tuldok checks again at approval.'));
+          appendPlanDetails(panel, answer.preview);
+        } else {
+          panel.appendChild(h('p', 'reason', answer.preview_problem || 'Preview unavailable. Check the current request.'));
+        }
+      } catch (error) {
+        panel.appendChild(refusal(error));
+      } finally {
+        check.removeAttribute('aria-disabled');
+      }
+      if (!check.isConnected) return;
+      panel.hidden = false;
+      check.setAttribute('aria-expanded', 'true');
+      check.textContent = 'Hide review';
+    });
+    ins.append(check, panel);
+  }
+
   // ---- The conflict panel --------------------------------------------------------
   /** The main area when a read was refused conflict: the server's sentence, the definitions, and the two ways out. */
   function conflictPanel(main, error) {
@@ -407,5 +460,5 @@ window.LabActions = (() => {
     main.appendChild(sec);
   }
 
-  return { may, isAgent, connect, group, slot, escape, refusal, stripSave, needControls, planView, fillPlan, conflictPanel, declineItem, checkItem, focusKey };
+  return { may, isAgent, connect, group, slot, escape, refusal, stripSave, needControls, planView, fillPlan, pendingReview, conflictPanel, declineItem, checkItem, focusKey };
 })();

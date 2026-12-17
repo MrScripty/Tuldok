@@ -1465,3 +1465,50 @@ disposable clone with a saved view or a separate correction.md it
 compares browser and Python rows, checks the narrow layout, exercises
 the file chooser or Overview action and records the displayed panel.
 The screenshots come from private trial clones of the proposed notes.
+
+## Check the limits before a rebuild
+
+On an empty Digits profile choose **Review validation rebuild**.
+Each of the three commands has a 60-second wall limit, a default
+50 GB allowance for its run directory and a request for one CPU
+thread. The launcher checks elapsed time and disk periodically.
+The allowance is per command. It predicts neither disk use nor
+the time to finish. Review the script for input checks such as
+the archive digest that are outside the project declaration.
+
+![One Digits step before submitting work](screens/run-limits.png)
+
+## Inspect another person’s request
+
+Open a pending request in Train. Choose **Review commands and limits**
+and check the commands against the intended input, time and disk
+allowance. Read the code revision and who asked for the work in the
+same drawer. **Hide review** closes the details. Opening again runs
+a fresh check. Approval always rechecks. If something changed, review
+the reason and decline or request an updated plan.
+
+![A deferred Digits build with its two commands](screens/pending-limits.png)
+
+To exercise this in the isolated desktop harness, use pending-check
+in place of study-check on an empty Digits profile. This mode saves
+one request for approval, inspects it and declines that request.
+It compares the browser with Python and checks the 480-pixel layout.
+Use a new output directory. No commands in the proposal run.
+
+## Find local data before running a command
+
+In Overview, read **For a fresh build** beside the outcome. Digits
+needs the original archive. Its own script verifies the bytes. Check
+the cited registration and script before choosing your copy.
+
+![The Digits archive is checked inside the project](screens/digits-input.png)
+
+Lab needs a training directory with a specified digest. Preview
+the validation rebuild for the exact identifier. Supply the path
+only to the local build. The two commands use the same bank.
+
+![The Lab study names a directory Tuldok checks](screens/lab-input.png)
+
+Export preview lists the bank once and names both steps. The recipient
+still needs the bank and an installed interpreter. An unchanged local
+comparison can reuse verified products without access to the bank.

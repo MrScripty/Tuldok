@@ -206,11 +206,55 @@ columns or converting units. Both still consulted raw data for
 controls. Lab recovered from two failed commands. Both readers
 finished later than the previous pair. The results are exploratory.
 
-**Next experiment.** Show the launcher’s exact per-run limits
-before approval. The Digits reader checked thread settings outside
-the plan. Use the same rule for review and execution. Distinguish
-requested resources and project checks from launcher enforcement.
-Timing and human preference still need their own evidence.
+## Command and limit review
+
+The Digits reader checked thread settings outside the plan. A copied
+step exposed another problem. The approval callback said 11 seconds
+and 50 GB. The actual launcher received 11.25 seconds and 0.125 GB.
+[One conversion](../../../decisions/project-plan-review.md#show-the-same-limits-at-review-and-launch)
+now supplies both. [Review the Digits plan](walkthrough.md#check-the-limits-before-a-rebuild)
+to see the 60-second threshold, default run-directory allowance and
+requested CPU thread.
+
+Four of five initial tests failed on missing or incorrect limits.
+The first desktop assertion found only the rounded minute. After the
+change 134 tests passed, including cancellation, timeout, sweeps and
+separate estimates. Six passed again after clarifying the CLI totals.
+Two further tests initially failed on missing request preview support.
+
+A [pending request](walkthrough.md#inspect-another-persons-request)
+can now show the same commands and limits. Ordinary status performed
+zero plan coverage checks. Each explicit preview performed one.
+A changed definition withheld the plan without deciding the request.
+Approval still declined it. The new suite passed 135 tests including
+registry and service checks, plus a scratch review and ten JavaScript
+checks. The suites overlap. The first screenshot cropped a step, so
+the repeat used a taller capture. Both also checked 480-pixel width.
+
+At 0f0eafdd twelve focused checks and both desktop exercises passed.
+Each of the three pending desktop exercises saved and declined one
+private request without running anything. All 5,808 stored comparisons
+agreed at their existing tolerances. The bundle observer initially
+looked for files under the wrong suffix, then assumed three Lab runs.
+Only the two needed for the correction were present. The original
+study requested just the missing bank baseline. Run a72f7f55 matched
+standalone, preserving validation b340c24c and correction 0bd6966a.
+The two Lab plans and Digits plan then repeated with zero jobs.
+No fresh reader or productivity comparison has tested these new
+approval changes. Human preference remains open.
+
+**Local data.** [Both fresh readers](local-requirements.md) identified
+the missing data and the responsible check before seeing the paths.
+The exporter now flags each requirement once. In separate damage
+checks Lab refused before launch and Digits failed in its data script.
+Both recovered with the original inputs. All three comparisons
+repeated with zero jobs.
+
+**Next experiment.** Show controls alongside the checked comparison.
+Readers in two successive exercises opened raw files to audit them.
+Test whether they can verify majority agreement and Fourier bounds
+and notice a failing control from the saved view alone. Keep the
+meaning of each control and the decision rule with the project.
 
 ## Review order
 
@@ -284,17 +328,25 @@ Timing and human preference still need their own evidence.
    Review the rejection protocol 4a7d6bcf and challenge exercise
    17cedea9, then the wording check 34e394dd and CLI c6b45050.
    After ec823f25 review the view protocol 0c25ffe7, shared replay
-   7e18d2ca and desktop 91072c18.
+   7e18d2ca and desktop 91072c18. After 5f27fac7 review the limits
+   protocol b1e15adb and conversion 16d74ea1, then the pending
+   request protocol 2a85c5ad and preview 0f0eafdd.
+   After 99a606da review the input protocol 4c09037b and implementation
+   4cb8c7cf, then the transcript protocol 8a9e7ab2 and fix cc91fbf2.
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
 3. Review Digits through a71863e, handoff protocol b2f14d5 and
    delivery 924d8a1, then paired replay protocol 5201a50 and
    9586b7c. Review ac3c412 before the saved view at ba0daf5.
+   Follow with the input protocol 0195bac and note 7825a38.
    In Lab review d323f3db9 through 77664fe39,
    then protocol dbc6860aa, bank replay ed90a76ca and delivery
    at 07219e969 for the original handoff. Review protocol 857396db5
    and correction step dc7da34c2 before the separate receipt at
    9113cc151. Review 15622c01b before the saved view at da1df59f5.
-   The [current exports](evidence-view.md#exports-and-regressions)
+   Follow with the input protocol 0a6e1f80a and notes 6b5256de4.
+   The [current exports](local-requirements.md#exports-and-regressions)
+   are digits-inputs13.bundle and lab-inputs13.bundle. The
+   [previous exports](evidence-view.md#exports-and-regressions)
    are digits-view11.bundle and lab-view11.bundle.
    Lab 77664fe39 preserves the independent validation
    result from dec15c979 and 8732e71f in lab-followup.bundle at

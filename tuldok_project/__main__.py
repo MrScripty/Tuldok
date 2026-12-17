@@ -340,7 +340,9 @@ def _parser():
         view.add_argument('--offset', type=int, help='first row in the filtered selection, starting at zero')
     request = add('request', [database], 'read one build request and its runs')
     request.add_argument('request', help='request id, or an unambiguous prefix for an immediate read')
-    request.add_argument('--wait', type=int, metavar='SECONDS', help='wait 1 to 120 seconds for a full request id')
+    inspection = request.add_mutually_exclusive_group()
+    inspection.add_argument('--preview', action='store_true', help='check a pending plan without approving it')
+    inspection.add_argument('--wait', type=int, metavar='SECONDS', help='wait 1 to 120 seconds for a full request id')
     request.add_argument('--json', action='store_true', help='print the full result as JSON')
     approving = add('approve', [opening], 'show what a build request covers, ask, then approve it')
     approving.add_argument('request', help='a request id, or at least its first six characters')
@@ -855,6 +857,21 @@ def _wrapped(text, indent, width=78):
                          break_long_words=False, break_on_hyphens=False) or [indent]
 
 
+def _launch_details(step):
+    limits = step['limits']
+    resources = step.get('trial_resources', step['resources'])
+    seconds = limits['wall_seconds']
+    wall = int(seconds) if isinstance(seconds, float) and seconds.is_integer() else seconds
+    suffix = 'per trial' if step['kind'] == 'sweep' else 'per run'
+    yield f'Launcher limits {suffix} (sampled)'
+    yield f'  {wall} seconds' + (' (default)' if resources['wall_hours'] is None else '')
+    yield f'  {limits["disk_bytes"]:,} bytes' + (' (default)' if resources['disk_gb'] is None else '')
+    if resources['cpu_threads'] is not None:
+        yield 'Requested ' + _plural(resources['cpu_threads'], 'CPU thread')
+    if resources['memory_gb'] is not None:
+        yield f'Requested {resources["memory_gb"]} GB memory'
+
+
 def _step_details(step):
     """The short lines under a step: what it uses, where it runs, its subjects, what blocks it."""
     details = []
@@ -865,6 +882,8 @@ def _step_details(step):
         details.append(f'Local input --env {key}=PATH matching {pin}')
     if step['environment']:
         details.append(f'in {step["environment"]}')
+    if 'limits' in step:
+        details.extend(_launch_details(step))
     if step['kind'] == 'environment' and step['state'] == 'failing':
         details.append('its last check failed; see environments')
     subjects = step.get('subjects')
@@ -947,17 +966,16 @@ def _totals(plan):
              'Disk: ' + declared(plan['disk_gb'], plan['disk_unknown'], ' GB'),
              'Time: ' + declared(plan['wall_hours'], plan['wall_unknown'], ' h')]
     disk_steps, wall_steps = plan.get('estimated_disk_steps', 0), plan.get('estimated_wall_steps', 0)
-    if not (disk_steps or wall_steps):
-        return lines + ['Figures are as the definitions declare them; no command was run.']
+    lines.append('Totals use declared figures only.')
     parts = []
     if disk_steps:
         parts.append(f'disk ~{_size(round(plan["estimated_disk_gb"] * 1000 ** 3))} ({disk_steps} of {build} steps)')
     if wall_steps:
         parts.append(f'time ~{_duration(plan["estimated_wall_hours"] * 3600)} ({wall_steps} of {build} steps)')
-    return lines + ['Estimated: ' + '; '.join(parts) + '.',
-                    *_wrapped('Declared figures are as the definitions declare them; figures marked est. are what '
-                              'their estimate commands printed when estimate last ran them. No command was run '
-                              'now.', '')]
+    if parts:
+        lines.append('Estimated: ' + '; '.join(parts) + '.')
+        lines.append('Figures marked est. come from earlier estimate commands.')
+    return lines
 
 
 def _plan_lines(plan):
@@ -1580,6 +1598,8 @@ def _decision_summary(folder, record):
         print('Validation study · author interpretation unchecked')
         for key in STUDY_NOTE['required']:
             print(key.replace('_', ' ').capitalize(), json.dumps(study[key]))
+        for line in study.get('input_advice', ()):
+            print(line)
         if view := study.get('view'):
             print('Exploratory CSV view on a match ·', json.dumps(view))
             preview.append('--view')
@@ -1642,18 +1662,27 @@ def _table(arguments, dsn):
     return 0
 
 
+def _print_request_preview(shown):
+    if shown.get('preview_problem'):
+        print(shown['preview_problem'])
+    elif shown.get('preview'):
+        for line in _plan_lines(shown['preview']):
+            print(line.rstrip())
+
+
 def _request(arguments, dsn):
     from . import v1
 
     with v1.Project(arguments.folder, dsn=dsn) as client:
         if arguments.wait is None:
-            shown = client.status(arguments.request)
+            shown = client.status(arguments.request, preview=arguments.preview)
         else:
             shown = client.wait(arguments.request, seconds=arguments.wait)
     if arguments.json:
         _json(shown)
         return 0
     print(shown['id'], shown['state'], _request_targets(shown))
+    _print_request_preview(shown)
     if shown.get('ended') is False:
         print('Still pending. Check the same request again.')
     if shown['cancel_requested']:
@@ -1730,11 +1759,12 @@ def _decided(arguments, dsn, operation, decide, *, record_done=True):
 def _approve(arguments, dsn):
     from . import build_requests
 
-    shown = _decided(arguments, dsn, 'approve_build', lambda project: build_requests.show(project, arguments.request),
-                     record_done=False)
+    shown = _decided(arguments, dsn, 'approve_build', lambda project: build_requests.show(
+        project, arguments.request, preview=not arguments.yes), record_done=False)
     for line in _covers_lines(shown):
         print(line)
     if shown['state'] == 'awaiting-approval' and not arguments.yes:
+        _print_request_preview(shown)
         print()
         sys.stdout.write('Approve this? [y/N] ')
         sys.stdout.flush()
@@ -2139,7 +2169,6 @@ def _trial(arguments, options):
         print(f'Using {review["interpreter"]} with Python {review["python"]}', json.dumps(review['packages']))
         print('Sources', json.dumps(review['sources']), 'Local variable names', json.dumps(review['variables']))
         print('Named outputs', json.dumps(review['outputs']))
-        print(f'Launcher limits {review["seconds"]} seconds and {review["disk_gb"]} GB.')
         print(scripts.SOURCE_ADVICE)
         for line in _plan_lines(review['plan']):
             print(line.rstrip())

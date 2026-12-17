@@ -203,6 +203,11 @@ class Steps(PlanCase):
                                           'training': {'reference': 'datasets/waves', 'output': None}})
         self.assertEqual(step['resources'], {name: None for name in plan.RESOURCES})
         self.assertIsNone(step['estimate'])
+        self.assertEqual(step['limits'], dict(wall_seconds=86400, disk_bytes=50_000_000_000))
+        self.assertEqual(_step(made, 'recipes/stepper-k1')['limits'],
+                         dict(wall_seconds=1800, disk_bytes=100_000_000))
+        self.assertNotIn('limits', _step(made, 'environments/lab-cpu'))
+        self.assertNotIn('limits', _step(self.make('recipes/early-fit'), 'recipes/early-fit'))
         self.assertEqual((step['blocked_by'], step['blocked_by_more']), ([], 0))
         self.assertNotIn('subjects', step)
         self.assertEqual(_step(made, 'recipes/stepper-k1')['resources'],

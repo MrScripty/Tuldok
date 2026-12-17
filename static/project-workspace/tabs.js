@@ -1268,6 +1268,10 @@
       h('strong', null, 'Proposed next experiment'), h('p', 'decision-text', study.next_experiment));
     grid.append(result, prior);
     const label = study.view ? 'Check validation study and show rows' : 'Check validation study';
+    if (study.input_advice?.length) {
+      result.appendChild(h('strong', null, 'For a fresh build'));
+      for (const line of study.input_advice) result.appendChild(h('p', 'decision-text', line));
+    }
     card.append(grid, button('btn sm primary', label, inspect),
       h('span', 'small muted', ' Opens Train without running a build.'));
     return card;
@@ -1932,6 +1936,7 @@
         ins.appendChild(button('btn primary', 'Inspect results', () => act.openBenchmark(nameOfRef(r.targets[0]))));
       }
       if (r.state === 'declined' && r.problem) ins.appendChild(h('p', 'reason', 'Declined: ' + r.problem));
+      if (waiting) A.pendingReview(ins, r.id);
       // Approve and Decline while it awaits approval; Cancel while it awaits approval, is queued or runs.
       ins.appendChild(A.group('request:' + r.id, [
         { id: 'approve', label: 'Approve', cls: 'btn primary', who: 'owner', op: 'approve_build', args: () => ({ request: r.id }), busy: 'Approving…', hidden: !waiting },

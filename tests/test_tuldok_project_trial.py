@@ -121,6 +121,30 @@ print('one miss')
         self.assertFalse((self.folder / 'steps/later.json').exists())
         self.assertEqual(len(self.rows()), 1)
 
+    def test_variant_review_matches_launcher_with_custom_limits(self):
+        self.assertEqual(self.trial('--yes').returncode, 0)
+        parent = self.folder / 'steps/control.json'
+        doc = json.loads(parent.read_bytes())
+        doc['run']['resources'].update(wall_hours=0.003125, disk_gb=0.125)
+        parent.write_text(json.dumps(doc))
+        reviews = []
+
+        def accept(review):
+            reviews.append(review)
+            return True
+
+        with patch.object(builds.launcher, 'run', wraps=builds.launcher.run) as launch:
+            result = v1.vary(self.folder, 'control', 'second', append=['--new'], confirm=accept,
+                             extra_env={'DATA': 'local-only'})
+        self.assertEqual(result['state'], 'succeeded')
+        launch.assert_called_once()
+        actual = launch.call_args.kwargs['limits']
+        self.assertEqual(actual, dict(wall_seconds=11.25, disk_bytes=125_000_000))
+        review, = reviews
+        self.assertEqual((review['seconds'], review['disk_gb']), (11.25, 0.125))
+        step, = (s for s in review['plan']['steps'] if s['action'] == 'build')
+        self.assertEqual(step['limits'], actual)
+
     def test_variant_keeps_data_identity_and_decline_never_launches(self):
         self.file.write_text('import pathlib, sys\npathlib.Path(sys.argv[3]).write_bytes(pathlib.Path(sys.argv[2]).read_bytes())')
         data = self.root / 'data'

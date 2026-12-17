@@ -329,8 +329,9 @@ OPERATIONS = (
               _arguments(reference=_REFERENCE), ('products',)),
     Operation('build_requests', 'List the build requests, newest first, optionally in one state.', 'inspect', False,
               _arguments(state={'type': 'string', 'enum': list(REQUEST_STATES)}, limit=_limit(500)), ('requests',)),
-    Operation('build_request', 'Read one build request with what it covers and the runs of its build.', 'inspect',
-              False, _arguments(['request'], request=_REQUEST), REQUEST + ('runs',)),
+    Operation('build_request', 'Read one request and its runs, optionally checking a pending plan and limits '
+              'with preview before approval.', 'inspect', False,
+              _arguments(['request'], request=_REQUEST, preview={'type': 'boolean'}), REQUEST + ('runs',)),
     Operation('wait_build', 'Wait for a build request by full ID and return current details, runs and whether '
               'it ended, even on timeout.', 'inspect', False,
               _arguments(['request', 'seconds'], request={'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32},

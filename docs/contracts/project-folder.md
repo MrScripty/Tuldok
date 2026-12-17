@@ -1716,7 +1716,7 @@ $ .venv/bin/python -m tuldok_project plan FOLDER recipes/stepper-k2
 To build: 4 steps, 0 on a GPU.
 Disk: 0.1 GB declared; 3 of 4 declare none.
 Time: 0.6 h declared; 2 of 4 declare none.
-Figures are as the definitions declare them; no command was run.
+Totals use declared figures only.
 $ .venv/bin/python -m tuldok_project plan FOLDER recipes/early-fit
 0 steps to build, 0 to set up, 1 blocked: recipes/early-fit cannot be built.
 
@@ -1762,6 +1762,8 @@ Each step:
 | `action` | `build`, `set-up`, `blocked`, `ready` or `built` |
 | `command`, `environment` | from `run`, placeholders not filled in; null when absent |
 | `inputs` | each input name to `{"reference", "output"}`; `output` is null for a whole product |
+| `limits` | For a build action, [launcher thresholds](#limits) per command, including defaults. `wall_seconds` is a number and `disk_bytes` is an integer. Applies separately to each benchmark subject and sweep trial. |
+| `trial_resources` | For a sweep to build, the recipe declarations behind each trial’s limits. The sweep’s overall time budget stays in `resources`. |
 | `resources` | `gpu`, `cpu_threads`, `memory_gb`, `wall_hours`, `disk_gb` as declared; null when not declared (a null `gpu` means no GPU is needed) |
 | `estimate` | the stored estimate, `{"disk_bytes", "wall_seconds", "items", "measured_at"}` with null for a figure the command did not print, while the measured definition, inputs and estimator code agree, otherwise null |
 | `reasons` | why a `build` step is out of date, failed or running; empty otherwise |
@@ -2566,7 +2568,7 @@ built.
 To build: 3 steps, 0 on a GPU.
 Disk: 0.01 GB declared; 2 of 3 declare none.
 Time: 0.05 h declared; 2 of 3 declare none.
-Figures are as the definitions declare them; no command was run.
+Totals use declared figures only.
 start  datasets/numbers  run 8064e90ac31441bfb72ae1a892fde0b8
 end    datasets/numbers  run 8064e90ac31441bfb72ae1a892fde0b8  succeeded  0.0 s
 start  recipes/fit-a  run a14415f556a645d8aa209af956504b82
@@ -2773,10 +2775,9 @@ can be built.
 To build: 2 steps, 0 on a GPU.
 Disk: no step declares it.
 Time: 0.1 h declared; 1 of 2 declares none.
+Totals use declared figures only.
 Estimated: disk ~4.8 KB (1 of 2 steps); time ~2 s (1 of 2 steps).
-Declared figures are as the definitions declare them; figures marked est. are
-what their estimate commands printed when estimate last ran them. No command
-was run now.
+Figures marked est. come from earlier estimate commands.
 ```
 
 A measured time reads in seconds below 100 s, in minutes below 100 minutes,
@@ -2924,7 +2925,7 @@ and result keys of each operation are in its contract.
 | `progress` | inspect | Read a run's latest progress event and its logs from the given offsets; to read on, pass each log's returned offset back as `stdout_offset` and `stderr_offset`. |
 | `products` | inspect | List the current products, optionally of one definition. |
 | `build_requests` | inspect | List the build requests, newest first, optionally in one state. |
-| `build_request` | inspect | Read one build request with what it covers and the runs of its build. |
+| `build_request` | inspect | Read one request with its coverage and runs. Optional [preview](script-v1.md#preview-a-pending-request) checks a pending plan against that request. |
 | `wait_build` | inspect | Wait for a full request ID with an integer seconds limit from 1 to 120. Return the current build_request detail plus ended. [Collection and timeout](script-v1.md). |
 | `activity` | inspect | List the changes asked of this project through the interface, newest first, and how each ended. |
 | `map` | inspect | Read the map of the project: its groups, every recipe as a model with its group, kind of change, state and track value, the lines between them and the comparisons. |
@@ -4216,6 +4217,8 @@ Keep logs and results local. User code can print private data.
 The trial saves definitions and the local binding before confirmation.
 Review the proposed working files, selected runtime, inputs, commands,
 output roles, variable names and limits. Unknown costs stay unknown.
+TrialReview.seconds and disk_gb can include fractional values.
+The plan supplies the exact run-directory threshold in bytes.
 Limits apply to the new command. The launcher checks elapsed time
 and disk usage periodically. One requested CPU thread is advisory.
 No sandbox is implied. The callback must return True to start. Source

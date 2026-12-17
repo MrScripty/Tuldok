@@ -10,6 +10,7 @@
 · [Read the validation decision before setup](reports/study-handoff.md)
 · [Challenge the interpretation](reports/counterexamples.md)
 · [Carry the author’s comparison](reports/evidence-view.md)
+· [Discover missing data before a rebuild](reports/local-requirements.md)
 
 For new agents using Tuldok as authors, recipients or readers,
 use GPT-6.2 Sol with low reasoning effort and a fresh conversation.

@@ -56,7 +56,10 @@ and dependencies before you proceed.
    `python -c "import sys; print(sys.executable)"` in its terminal. Paste
    that path into Connect runtime. Check the package versions and choose
    Review updated plan. Leave scratch off. Request build queues work now. Save for approval
-   lets an owner approve or decline later in Train. Inspect a running job
+   lets an owner approve or decline later in Train. Open the pending
+   request and choose **Review commands and limits**. Inspect the input
+   references, requested threads and launcher limits. A changed plan
+   needs a fresh request. Inspect a running job
    for progress and logs. The strip and the open run update from the
    same progress reading. **Read at** gives the last project inspection
    time. Progress can advance between inspections. A first training run

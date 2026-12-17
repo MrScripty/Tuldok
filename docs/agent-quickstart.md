@@ -7,8 +7,12 @@ editor. Keep the final data reserved. A delegated agent should use
 [workspace requests](#ask-a-running-workspace). The commands below
 are for a local owner or an explicitly authorized local operator.
 
-**Reviewing a shared project?** Start with `tu saved-case project --summary`.
-This needs only the checkout and installed Tuldok. In Python use
+**Reviewing a shared project?** From the Git root run
+`git ls-files '*tuldok.json'`. Use the folder containing the study’s
+manifest in place of `project` below. For example, Lab uses
+`tu saved-case projects/surrogate-lab --summary` and Digits uses
+`tu saved-case project --summary`. This needs only the checkout and
+installed Tuldok. In Python pass the same folder to
 `v1.read_decision("project")`. Read the reported outcomes and
 limitations before connecting a database. Choose the preview command
 for the question you want to check. Keep `--view` to display the
@@ -229,6 +233,13 @@ control, prior rejections and where to check them. Check the printed
 preview and commit the reviewed note. A recipient can use the same
 summary or open Overview. The caller still chooses whether to build.
 
+If project code expects a local variable, add `--variable DATA`
+using its name alone. Tuldok already includes declared file and
+directory inputs. Review **For a fresh build** in Overview or read
+`tu saved-case project --summary`. A name supplied by an author
+does not establish a digest. Explain the required contents and any
+script check in the evidence. See [local prerequisites](contracts/script-v1.md#study-prerequisites).
+
 To preserve the evidence view, add `--view view.json` to the study
 handoff command. Supply the step, CSV output and ordered columns.
 For example, use `{"target":"validation","output":"cases","columns":["case","error"],"percent":["error"]}`
@@ -322,7 +333,10 @@ Inspect the proposed command and dependencies before confirming.
 Closed standard input declines work. An owner who has reviewed and
 authorized that exact local build can pass --yes without a prompt.
 Delegated agents should request work through the running workspace. The
-launcher enforces a wall limit per step. Numerical thread variables
+plan shows the launcher’s periodic checks per run. Read
+`steps[].limits` for seconds and bytes, including defaults. Compare
+`resources` for declarations and `estimate` for forecasts. The launcher
+does not enforce CPU thread or memory requests. Numerical thread variables
 request one thread. They cannot constrain arbitrary code. Missing
 forecasts are unknown. Use run details for measured time and bytes.
 See [the folder contract](contracts/project-folder.md) for disk limits,
@@ -350,6 +364,9 @@ local program with your OS access. A delegated agent should use the
 authenticated project_folder tools with inspect and execute grants.
 Leave edit and cancel off unless required. The request is visible in
 Train. The owner reviews and approves, declines or stops it there.
+To inspect a pending request once, use `tu request project ID --preview`
+or `project.status(request["id"], preview=True)`. Check preview_problem
+before reading preview.steps. Leave preview off when polling.
 Keep the desktop worker open. Closing the Python client leaves the
 request with the worker.
 

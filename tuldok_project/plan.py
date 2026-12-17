@@ -31,7 +31,7 @@ built.
 from collections import deque
 import math
 
-from . import documents, graph
+from . import documents, graph, local_inputs, run_limits
 from . import local as machine   # make_plan's argument local is the recorded states
 from .store import ProjectError
 
@@ -320,7 +320,9 @@ def make_plan(definitions, targets, *, every=False, eligible=False, local=None, 
             notes.append(f'{reference} is {done} through a Pumas endpoint, and none is set on this machine.')
             steps.append(step)
             continue
-        if action == 'blocked':
+        if action == 'build':
+            step['limits'] = run_limits.for_run(step['resources'])
+        elif action == 'blocked':
             found = causes(definitions, edges_from, reference)
             step['blocked_by'] = found[:CAUSE_LIMIT]
             step['blocked_by_more'] = max(0, len(found) - CAUSE_LIMIT)
@@ -364,8 +366,8 @@ class ReviewedPlan(dict):
     def __init__(self, inspection, made):
         from . import build_requests
         super().__init__(made)
-        names = sorted({key for step in made['steps'] if step['action'] == 'build'
-                        for key in step.get('local_inputs', {})})
+        self.input_bindings = local_inputs.bindings(made['steps'])
+        names = sorted({name for name, _ in local_inputs.needed(self.input_bindings)})
         if names:
             args = ' '.join(f'--env {name}=PATH' for name in names)
             self['request_problem'] = (
@@ -455,6 +457,11 @@ def _finish_review(project, made, working_files, runtime):
     if runtime:
         # This explicit local binding belongs only to the direct executor.
         made.interpreters = {runtime['reference']: runtime['interpreter']}
+    return add_advice(project, made, working_files=working_files)
+
+
+def add_advice(project, made, *, working_files):
+    """Explain a fresh plan without generating another approval token."""
     if made['counts']['build']:
         free = machine.free_bytes(machine.home(project.project_id))
         if free is None:

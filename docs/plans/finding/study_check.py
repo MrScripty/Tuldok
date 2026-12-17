@@ -8,6 +8,15 @@ def check(page, folder, shots):
         before = client.call('runs')
         study = client.saved_case()['study']
         assert study['state'] == 'unchecked' and 'comparison' not in study
+        if study.get('prerequisites'):
+            card = page.get_by_role('region', name='Saved validation decision')
+            for hint in study['input_advice']:
+                card.get_by_text(hint, exact=True).wait_for()
+            assert 'For a fresh build' in card.inner_text()
+            card.locator('.decision-grid').screenshot(path=shots / 'requirements.png', animations='disabled')
+            page.set_viewport_size(dict(width=480, height=780))
+            assert card.evaluate('el=>el.scrollWidth <= el.clientWidth')
+            page.set_viewport_size(dict(width=1366, height=768))
         alternate = folder / 'notes/correction.md'
         if study.get('view') or alternate.is_file():
             check_view(page, client, study, alternate, shots)
@@ -93,7 +102,25 @@ def check_view(page, client, study, alternate, shots):
     if result['state'] == 'needs-build':
         assert result['table'] is None
         panel.get_by_role('button', name='Review validation rebuild').press('Enter')
-        page.locator('#aside .plan-view').wait_for()
+        plan = page.locator('#aside .plan-view')
+        plan.wait_for()
+        for hint in study.get('input_advice', []):
+            assert hint in plan.inner_text()
+        for step in expected['plan']['steps']:
+            if step['action'] != 'build':
+                continue
+            row = plan.locator(f'[data-step="{step["reference"]}"]')
+            limits = step['limits']
+            assert f'{limits["wall_seconds"]:g} seconds' in row.inner_text(), row.inner_text()
+            assert f'{limits["disk_bytes"]:,} bytes' in row.inner_text()
+            if step['resources']['disk_gb'] is None:
+                assert 'bytes (default)' in row.inner_text()
+            if step['resources']['cpu_threads'] == 1:
+                assert '1 CPU thread' in row.inner_text()
+        page.set_viewport_size(dict(width=480, height=780))
+        assert plan.evaluate('el=>el.scrollWidth <= el.clientWidth')
+        page.set_viewport_size(dict(width=1366, height=768))
+        plan.locator('.todo').first.screenshot(path=shots / 'limits.png', animations='disabled')
     else:
         table = result['table']
         assert result['state'] == 'matched'
@@ -115,3 +142,49 @@ def check_view(page, client, study, alternate, shots):
     assert calls.count(operation) == 1, calls
     assert not {'plan', 'request_build', 'output_table'}.intersection(calls), calls
     assert not errors, errors
+
+
+def pending(page, folder, shots):
+    """Save one deferred Digits request, inspect by ID and decline only that request."""
+    page.set_default_timeout(12000)
+    calls = []
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.on('request', lambda req: calls.append(req.url.rsplit('/', 1)[-1]))
+    aside = page.locator('#aside')
+
+    def press(label):
+        aside.get_by_role('button', name=label, exact=True).press('Enter')
+
+    with v1.Project(folder) as client:
+        assert not client.call('runs')['runs']
+        page.evaluate("location.hash = '#train/plan%3Asteps%2Fbaseline'")
+        with page.expect_response('**/api/project/request_build') as saved:
+            press('Save for approval')
+        request = saved.value.json()
+        assert request['state'] == 'awaiting-approval'
+        aside.get_by_text('build request ' + request['id'], exact=True).wait_for()
+        calls.clear()
+        with page.expect_response('**/api/project/build_request') as answer:
+            press('Review commands and limits')
+        preview = answer.value.json()['preview']
+        expected = client.status(request['id'], preview=True)['preview']
+        assert preview['steps'] == expected['steps']
+        panel = aside.get_by_role('region', name='Pending plan')
+        panel.wait_for()
+        assert '60 seconds' in panel.inner_text() and 'local_archive.py' in panel.inner_text()
+        assert not panel.get_by_role('button').count()
+        assert calls.count('build_request') == 1 and not set(calls) & {'plan', 'approve_build', 'request_build'}
+        page.set_viewport_size(dict(width=1366, height=1100))
+        panel.screenshot(path=shots / 'pending.png', animations='disabled')
+        page.set_viewport_size(dict(width=480, height=780))
+        assert panel.evaluate('el=>el.scrollWidth <= el.clientWidth')
+        press('Hide review')
+        assert not panel.is_visible()
+        press('Decline')
+        with page.expect_response('**/api/project/decline_build') as decision:
+            press('Confirm')
+        declined = decision.value.json()
+        assert declined['state'] == 'declined' and declined['id'] == request['id']
+        assert not client.call('runs')['runs'] and not client.call('products')['products']
+        assert not errors, errors

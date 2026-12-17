@@ -2,7 +2,7 @@
 from copy import deepcopy
 import os
 
-from . import builds, dependencies, environments, plan, snapshot, store
+from . import builds, dependencies, environments, plan, run_limits, snapshot, store
 
 
 def _sources(project, target, variables):
@@ -34,10 +34,11 @@ def execute(directory, step, *, interpreter, variables, confirm, dsn, on_event, 
         runtime = environments.ensure_connected(project, step['environment'], interpreter)
         made, sources = _review(project, step, variables, runtime)
     run = step['definition']['run']
+    limits, = (row['limits'] for row in made['steps'] if row['action'] == 'build')
     review = dict(target=target, plan=made, sources=sorted(sources['files']), variables=sorted(variables),
                   interpreter=runtime['interpreter'], python=runtime['python'], packages=runtime['packages'],
-                  outputs=run['outputs'], seconds=round(run['resources']['wall_hours'] * 3600),
-                  disk_gb=builds.DEFAULT_DISK_GB, scratch=True)
+                  outputs=run['outputs'], seconds=limits['wall_seconds'],
+                  disk_gb=limits['disk_bytes'] / run_limits.GB, scratch=True)
     if variant is not None:
         review['variant'] = variant
 

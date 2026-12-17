@@ -40,7 +40,7 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
     def test_study_view_reuses_the_receipt_verification(self):
         study = dict(self.study, view=self.view)
         with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
-            text = self.client.handoff([SELECTED, CONTROL], study=study)
+            text = self.client.handoff([SELECTED, CONTROL], study=study, variables=['DATA'])
             self.assertEqual(reads.call_count, 2)
         self.assertNotIn('hidden', text)
         self.assertNotIn('"private"', text)
@@ -50,6 +50,7 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
         self.commit('Record the columns and filter without copying any examples.')
         found = v1.read_decision(self.folder)['study']
         self.assertEqual(found['view'], self.view)
+        self.assertEqual(found['prerequisites'], {'DATA': 'author'})
         self.assertNotIn('table', self.client.resume(text))
         manual = self.client.resume(text, table=self.view)
         with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
@@ -57,6 +58,7 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
             self.assertEqual(reads.call_count, 2)
         self.assertEqual(replayed['table'], manual['table'])
         self.assertEqual(replayed['study'], found)
+        self.assertEqual(replayed['plan']['prerequisites'], manual['plan']['prerequisites'])
         with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
             checked = self.client.saved_case(check=found['checksum'], view=True)['study']
             self.assertEqual(reads.call_count, 2)

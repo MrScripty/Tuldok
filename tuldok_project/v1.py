@@ -76,8 +76,8 @@ class TrialReview(TypedDict):
     python: str
     packages: dict[str, str]
     outputs: dict[str, dict[str, str]]
-    seconds: int
-    disk_gb: int
+    seconds: float
+    disk_gb: float
     scratch: bool
 
 
@@ -247,8 +247,9 @@ class Project:
         return self.call('request_build', targets=plan['targets'], recover=plan.get('recover', False),
                          review=plan['review'], client_key=key)
 
-    def status(self, request):
-        return self.call('build_request', request=request)
+    def status(self, request, *, preview=False):
+        """Optionally recheck a pending request without deciding it. Inspect preview_problem first."""
+        return self.call('build_request', request=request, **({'preview': preview} if preview is not False else {}))
 
     def wait(self, request, *, seconds=20):
         """Wait up to 1–120 seconds for a full request ID. Check ended before treating it as final."""

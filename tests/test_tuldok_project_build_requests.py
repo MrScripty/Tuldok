@@ -156,6 +156,42 @@ class Requesting(RequestCase):
         self.assertEqual(self.shown(asked['id'])['state'], 'declined')
         self.assertEqual(self.runs(), [])
 
+    def test_scratch_preview_keeps_its_working_file_scope(self):
+        served = self.service(start=False)
+        asked = self.call(served, 'request_build', dict(SCORE, scratch=True, defer=True))
+        shown = self.call(served, 'build_request', dict(request=asked['id'], preview=True))
+        self.assertIsNone(shown['covers']['commit'])
+        self.assertIn('Using working files', ' '.join(shown['preview']['notes']))
+        self.assertEqual(self.call(served, 'decline_build', dict(request=asked['id']))['state'], 'declined')
+        self.assertEqual(self.runs(), [])
+
+    def test_preview_is_explicit_and_cannot_decide_the_request(self):
+        served = self.service(start=False)
+        asked = self.call(served, 'request_build', SCORE, actor=AGENT)
+        query = dict(request=asked['id'], preview=True)
+        with mock.patch.object(build_requests, 'covers', wraps=build_requests.covers) as coverage, \
+                mock.patch.object(build_requests, 'bind_external', side_effect=AssertionError):
+            self.assertNotIn('preview', self.shown(asked['id']))
+            self.assertEqual(coverage.call_count, 0)
+            proposal = self.call(served, 'build_request', query, actor=AGENT)
+            self.assertEqual(coverage.call_count, 1)
+            self.assertIsNone(proposal['preview_problem'])
+            self.assertNotIn('review', proposal['preview'])
+            self.assertEqual(proposal['preview']['steps'][-1]['limits']['disk_bytes'], 50_000_000_000)
+            self.assertEqual(self.refused(served, 'approve_build', {'request': asked['id']}, AGENT).code, 'forbidden')
+            self.edit('recipes/fit-a', lambda doc: doc['run'].update(resources={'disk_gb': 0.25}))
+            stale = self.call(served, 'build_request', query)
+            self.assertIsNone(stale['preview'])
+            self.assertIn('recipes/fit-a', stale['preview_problem'])
+            self.assertEqual(coverage.call_count, 2)
+            self.assertEqual(self.shown(asked['id'])['state'], 'awaiting-approval')
+        self.assertEqual(self.refused(served, 'approve_build', {'request': asked['id']}).code, 'stale')
+        ended = self.call(served, 'build_request', query)
+        self.assertEqual(ended['state'], 'declined')
+        self.assertIsNone(ended['preview'])
+        self.assertIn('declined', ended['preview_problem'])
+        self.assertEqual(self.runs(), [])
+
     def test_one_coverage_per_submission_approval_and_worker_pickup(self):
         served = self.service(start=False)
         selection = dict(targets=['steps/gpu-two', 'steps/gpu-one'], recover=True)
@@ -701,7 +737,14 @@ class Commands(RequestCase):
         self.assertEqual([row['id'] for row in rows], [second['id'], first['id']])
         self.assertNotIn('covers', rows[0])
 
+        from tuldok_project import v1
+        with v1.Project(self.folder) as client:
+            preview = client.status(first['id'], preview=True)['preview']
+        read = self.run_cli('request', self.folder, first['id'], '--preview', '--json')
+        self.assertEqual(read.returncode, 0, read.stderr)
+        self.assertEqual(json.loads(read.stdout)['preview']['steps'], preview['steps'])
         refused = self.run_cli('approve', self.folder, first['id'][:8], stdin='n\n')
+        self.assertIn('Launcher limits per run', refused.stdout)
         self.assertEqual(refused.returncode, 1, refused.stderr)
         self.assertIn('benchmarks/score  subjects fit-a, zero', refused.stdout)
         self.assertTrue(refused.stdout.endswith('Approve this? [y/N] \nNothing was approved.\n'), refused.stdout)

@@ -1,7 +1,7 @@
 # Ordinary code to a defensible finding
 
 Active · acceptance partial · [handoff repeat recorded](reports/handoff.md) · [trial comparison](reports/trial-comparison.md).
-Next focus **Show the exact run limits before approval**. [Shared CSV views](reports/evidence-view.md). [Counterexamples](reports/counterexamples.md). [Study handoff](reports/study-handoff.md). [File comparisons](reports/evidence.md). [Trial variants and storage](reports/variants.md). [Comparison and handoff](reports/pairs.md). [Source review](reports/sources.md). [Ordinary command adoption](reports/adopt.md). [Reader observations](reports/readers.md). [Reader exercise](reader-study.md) · [Reproduction without logs](reports/walkthrough.md#verify-a-diagnostic-without-its-logs). [Linked comparisons](reports/walkthrough.md#check-evidence-from-the-case-history). [Study registration](reports/walkthrough.md#register-a-scientific-check-from-python). [Scientific review](reports/walkthrough.md#review-the-independent-audit). [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
+Next focus **Review controls with the comparison**. [Local input checks](reports/local-requirements.md). [Command and limit review](reports/review.md#command-and-limit-review). [Shared CSV views](reports/evidence-view.md). [Counterexamples](reports/counterexamples.md). [Study handoff](reports/study-handoff.md). [File comparisons](reports/evidence.md). [Trial variants and storage](reports/variants.md). [Comparison and handoff](reports/pairs.md). [Source review](reports/sources.md). [Ordinary command adoption](reports/adopt.md). [Reader observations](reports/readers.md). [Reader exercise](reader-study.md) · [Reproduction without logs](reports/walkthrough.md#verify-a-diagnostic-without-its-logs). [Linked comparisons](reports/walkthrough.md#check-evidence-from-the-case-history). [Study registration](reports/walkthrough.md#register-a-scientific-check-from-python). [Scientific review](reports/walkthrough.md#review-the-independent-audit). [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
 
 Measure whether Tuldok earns adoption for both starting and extending a
 study. Keep the original commands, freedom of implementation and explicit
@@ -1577,3 +1577,75 @@ digit losses, the oblique exception with percentages and its rule,
 unchanged controls and zero repeat jobs. Observe remaining manual
 steps and whether either reader has to supply columns or convert
 the displayed units. No speed or preference claim.
+
+## Show the exact run limits before approval
+
+The Digits reader inspected thread declarations separately. A local
+variant review also reports the default disk allowance unconditionally
+and rounds wall seconds even when the copied step specifies other
+values. Compare what a reviewer sees with the launcher's arguments
+for a variant with a fractional wall limit and a custom disk limit.
+Test the mismatch on the current branch before changing the code.
+
+Let a single pure conversion of validated resources supply both the
+plan and the worker. Execution must still derive the limits from the
+approved definition. Keep forecast totals, default allowances, reuse,
+approval binding, estimate commands and scientific inputs unchanged.
+Show seconds and run-directory bytes per launch. Distinguish sampled
+stopping conditions from declared CPU threads and memory. Preserve
+the separate sweep budget and show limits per recipe trial.
+
+Exercise the CLI, Python review and desktop rebuild preview, including
+an unbuilt Digits checkout without submitting work. Check existing
+requests, stale refusals, timeouts, estimates, sweeps and zero-job
+plans. Do not infer timing or preference from these checks.
+
+## Inspect a pending request without deciding it
+
+A separate reviewer sees step names but lacks the proposed commands
+and effective limits. Offer an explicit preview against the pending
+request. Keep list, status, waiting and background refresh free of
+new plan checks. Share the existing coverage comparison at preview,
+approval and pickup. Keep each decision independent and preserve
+the original stale, permissions, commit and external-input rules.
+
+Show the same plan details in the CLI, agent and Train. Include no
+new request control in the preview. Check a matching request, a
+changed definition, approval after preview, decline and a finished
+request. Measure coverage calls. In an isolated desktop, save for
+approval and inspect before declining. Require zero launches and
+no additional automatic plan read. No new timing or scientific claim.
+
+## Explain which inputs the project checks
+
+The Digits export had no warning about the local archive. Its author
+already named DATA in the handoff. The Lab exporter produced two
+warnings for the same training bank. Preserve all definitions and
+receipts. Use the reviewed plan for pinned inputs and the existing
+author variable list for additional requirements. Never infer private
+values or machine paths. Keep the advisory list distinct from
+execution authority. Do not change worker eligibility or file checks.
+
+Exercise handoff, discovery with no database, replay, export, desktop
+and CLI. Require matching output across callers, one warning per
+distinct binding, validation of saved declarations against the
+reviewed plan, checks for altered notes, retained old receipts and
+no new data reads. Keep author-only inputs visible even when a
+separate script performs its own check.
+
+Give one fresh Sol Low reader per exported project the input exercise
+and a new profile. Before disclosing the data location require the
+input name, kind, responsible check, commands and per-run limits.
+Then reproduce the original comparison and counterexample under
+the existing validation budget. Check the original bytes and zero
+repeat jobs. Record failures. No productivity or preference claim.
+
+## Separate the plan from a launch
+
+A recipient saw the shared plan footer deny a launch just before
+the first run started. Keep the footer about the source of the
+figures. Reserve execution status for the events and outcome.
+Test an actual declined and accepted replay, with no new job on
+repeat, plus plans with current, missing and stale estimates.
+Recover both damaged profiles using the original inputs and compare
+the resulting plans with the previous reader.

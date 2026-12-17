@@ -12,6 +12,7 @@ identities. Inspect the grants before using them.
 | plan.review | SHA256 string for this selection, excluding changing free space |
 | plan.counts | Action name to integer count. build counts scheduled steps |
 | plan.steps[] | reference, kind, action and state strings. command is an argument array or null. inputs maps names to reference and optional output name. resources gives declared values, estimate gives forecast or null. scratch and adopted flag exploratory inputs |
+| steps[].limits | For a build action, wall_seconds (number) and disk_bytes (integer) per launch, including defaults. Check trial_resources for the recipe of a sweep. Earlier versions omit these fields. |
 | steps[].blocked_by[] | reference, rebuild and reason. Review blocked_by_more for omissions |
 | request.id, state | String identifier and state. Read status by ID after reconnect |
 | request.covers | commit or null, steps with reference and list of subjects, definitions mapping references to digests, products mapping reused references to run IDs |
@@ -28,6 +29,24 @@ identities. Inspect the grants before using them.
 | assess.metrics[] | metric, absolute and relative limits, optional observations, comparisons, mismatches and up to ten difference examples with subject, group, field, published and local values. For a single comparison with no differences, optional `statistic` contains those five fields. Within tolerance the two values can differ. Always check `reproduction` for provenance. |
 | assess.objectives[] | rule, status (pending, incomplete, missed or met), passed count or null, cases and up to ten examples with case, value and target. A complete one-case objective includes its measured value for either outcome. Check availability before interpreting a value. |
 | compare | rows for the requested page, total, summary, selected case and trace when available. Inspect reason when no trace exists |
+
+## Preview a pending request
+
+`Project.status(request, preview=True)`, the project_folder operation
+`build_request` with preview true, and `tu request project ID --preview --json`
+add two fields. On a matching pending request, preview has the plan
+fields above except review, and preview_problem is null. If the request
+has changed or is no longer awaiting approval, preview is null and
+preview_problem explains why. Operation errors such as an unknown
+request remain errors. A preview cannot submit or approve work.
+Earlier servers may lack this option. Check the argument schema first.
+
+The CLI shows the plan at the interactive approval prompt. With
+`--yes` it skips the interactive preview. Approval always checks the
+request again. The owner can still decline a stale request. A scratch
+request uses working files, so check uncommitted code separately.
+
+## Inspect or wait for completion
 
 `Project.status(request)` reads immediately. `Project.wait(request, seconds=20)`
 uses `wait_build` with a full 32-character lowercase hex ID and 1 to
@@ -282,6 +301,36 @@ interpretation remains unchecked even on a match. No numbered
 follow-ups apply. A stale checksum requires reading the new decision.
 Use the generated resume command for an authorized local rebuild.
 Earlier readers can replay the ordinary receipt using resume.
+
+## Study prerequisites
+
+Use `variables=["DATA"]` with `Project.handoff` or `--variable DATA`
+with the CLI to name additional local requirements. Never pass values
+or secrets here. Declared local arguments are included automatically.
+For a validation study with local inputs the generator adds one
+optional `tuldok-inputs-v1` block after the study and any saved view.
+Its checksum covers the previous checksum and the names and kinds.
+
+Study discovery returns optional `prerequisites` and `input_advice`
+(a list of display strings). `prerequisites` maps each variable name
+to one of the following values. Discovery reads the note alone.
+Inspect the matching plan to verify the declarations.
+
+| Kind | Meaning for a fresh build |
+| --- | --- |
+| author | The author names a local requirement. Check the project instructions and code. Tuldok has no digest for it. |
+| file | The step declares the digest of a local file. |
+| tree | The step declares the digest of a local directory. |
+| multiple | Different steps require different contents for one name. Review them individually and build separately. |
+
+Replay checks the saved kinds against the plan and returns
+`plan.prerequisites` plus advice in `plan.notes`. See each step's
+`local_inputs` for digests. Matching files can be reused without
+supplying data again. Explicit paths remain subject to verification.
+A mismatch between the note and declarations requires checking Git
+and regenerating the note from the original products. A note never
+provides a local path, a trusted digest or execution permission.
+An absent block leaves requirements unknown beyond the definitions.
 
 ## Saved CSV views
 

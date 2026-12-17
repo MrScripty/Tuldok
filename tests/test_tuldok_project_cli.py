@@ -374,6 +374,10 @@ class PlanCommand(FolderCase):
             ['6', 'build', 'benchmarks/rollout']])
         self.assertIn(['4', 'build', '-', '0.1', 'GB', '0.5', 'h', 'recipes/stepper-k1'], rows)
         self.assertIn(['2', 'build', '-', '?', '0.1', 'h', 'steps/solver'], rows)  # no gpu declared: none needed
+        self.assertIn('1800 seconds', ' '.join(lines))
+        self.assertIn('50,000,000,000 bytes (default)', ' '.join(lines))
+        self.assertIn('4 CPU threads', ' '.join(lines))
+        self.assertIn('2 GB memory', ' '.join(lines))
         reference_column = header.index('reference')
         self.assertTrue(all(line.index('environments/lab-cpu') == reference_column
                             for line in lines if line.startswith('1 ')))
@@ -382,7 +386,7 @@ class PlanCommand(FolderCase):
         self.assertEqual(lines[-4:], ['To build: 5 steps, 0 on a GPU.',
                                       'Disk: 0.1 GB declared; 4 of 5 declare none.',
                                       'Time: 0.6 h declared; 3 of 5 declare none.',
-                                      'Figures are as the definitions declare them; no command was run.'])
+                                      'Totals use declared figures only.'])
         self.assertTrue(all(len(line) <= 80 for line in lines), lines)
 
     def test_a_blocked_target_names_its_cause_and_still_exits_0(self):

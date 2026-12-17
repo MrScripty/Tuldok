@@ -49,8 +49,13 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         original.unlink()
         with v1.Project(self.folder) as project, patch('tuldok_project.local_inputs._identity',
                                                        side_effect=AssertionError):
-            saved = project.handoff([CONTROL])
-            self.assertIn('--env DATA="${DATA:?}"', saved)
+            study = dict(question='Ready?', outcome='Yes', evidence='One file',
+                         limitation='One split', next_experiment='Repeat')
+            saved = project.handoff([CONTROL], variables=['DATA'], study=study)
+            self.assertEqual(saved.count('--env DATA="${DATA:?}"'), 1)
+            self.assertIn('"DATA": "file"', saved)
+            self.assertIn('Tuldok checks the file', saved)
+            self.assertEqual(project.resume(saved)['plan']['prerequisites'], {'DATA': 'file'})
             self.assertNotIn(str(original), saved)
             again = project.resume(saved)
             self.assertEqual(again['state'], 'matched')
@@ -65,6 +70,41 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         alternate.write_bytes(b'different')
         self.assertNotEqual(run(*args).returncode, 0)
         self.assertEqual(len(self.runs()), 3)
+
+    def test_shared_local_inputs_use_one_warning_and_one_preflight_per_binding(self):
+        from tuldok_project import desktop_git, local_inputs
+        data = self.temporary / 'private'
+        data.write_bytes(b'first')
+        pin = 'file:' + hashlib.sha256(data.read_bytes()).hexdigest()
+
+        def declare(doc):
+            doc['run']['command'].append('{env.DATA}')
+            doc['run']['local_inputs'] = dict(DATA=pin)
+
+        for ref in (CONTROL, FINAL):
+            self.edit(ref, declare)
+        self.commit('Both steps use the same file.')
+        variables = dict(DATA=str(data))
+        steps = self.plan(CONTROL, FINAL)['steps']
+        with patch.object(local_inputs, '_identity', wraps=local_inputs._identity) as reads:
+            local_inputs.verify_selection(steps, variables)
+            reads.assert_called_once_with('DATA', str(data))
+        warnings = [w for w in desktop_git.sharing_review(self.folder)[1] if 'local input DATA' in w]
+        self.assertEqual(len(warnings), 1)
+        self.assertTrue(all(ref in warnings[0] for ref in (CONTROL, FINAL)))
+        self.assertTrue(self.build(CONTROL, extra_env=variables)['ok'])
+        data.write_bytes(b'second')
+        pin = 'file:' + hashlib.sha256(data.read_bytes()).hexdigest()
+        self.edit(FINAL, lambda doc: doc['run']['local_inputs'].update(DATA=pin))
+        self.commit('The second step now needs another file.')
+        self.assertTrue(self.build(FINAL, extra_env=variables)['ok'])
+        warnings = [w for w in desktop_git.sharing_review(self.folder)[1] if 'local input DATA' in w]
+        self.assertEqual(len(warnings), 2)
+        with v1.Project(self.folder) as client:
+            note = client.handoff([CONTROL, FINAL])
+            self.assertIn('different pins', note)
+            self.assertNotIn('--build', note)
+            self.assertEqual(client.resume(note)['state'], 'matched')
 
     def test_new_handoff_commits_do_not_retain_execution_archives(self):
         from tuldok_project import local
@@ -206,6 +246,8 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         self.assertEqual(len(self.runs()), 2)
         first = run(*args, '--build', '--yes')
         self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertNotIn('No command was run', first.stdout)
+        self.assertIn('File comparison matched', first.stdout)
         self.assertEqual(len(self.runs(FINAL)), 1)
         for _ in range(2):
             repeat = run(*args, '--include-final', '--build', '--yes')
@@ -366,9 +408,14 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
             found = record['study']
             self.assertEqual(found['state'], 'unchecked')
             self.assertEqual(found['validation'], [CONTROL])
+            self.assertEqual(found['prerequisites'], dict(DATA='author'))
+            summary = run('saved-case', self.folder, '--summary', database=False).stdout
+            self.assertIn('DATA', summary)
+            self.assertIn('Tuldok has no digest', summary)
+            self.assertIn('local input DATA', ' '.join(desktop_git.sharing_review(self.folder)[1]))
+            self.assertEqual(client.resume(note)['plan']['prerequisites'], found['prerequisites'])
             self.assertNotIn('comparison', found)
             self.assertEqual({k: found[k] for k in study}, study)
-            summary = run('saved-case', self.folder, '--summary', database=False).stdout
             self.assertEqual(record, v1.read_decision(self.folder))
             self.assertTrue(all(x in summary for x in study.values()))
             self.assertNotIn('--build', summary)
@@ -394,6 +441,36 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
             Path(self.products(CONTROL)[0]['directory'], 'times.json').write_text('damaged')
             self.assertEqual(client.saved_case(check=found['checksum'])['study']['comparison']['state'], 'needs-build')
         self.assertEqual(len(self.runs()), 2)
+
+    def test_prerequisites_cannot_override_the_plan_or_be_injected_into_commands(self):
+        from tuldok_project import case_notes
+        study = dict(question='Ready?', outcome='Yes', evidence='One file',
+                     limitation='One split', next_experiment='Repeat')
+        with v1.Project(self.folder) as client:
+            plain = client.handoff([CONTROL], study=study)
+            note = client.handoff([CONTROL], variables=['DATA', 'DATA'], study=study)
+            self.assertNotIn('prerequisites', client.resume(plain)['plan'])
+            self.assertEqual(note.count('--env DATA="${DATA:?}"'), 1)
+            receipt = client.evidence([CONTROL])
+            parent = case_notes._entry(receipt, study)['checksum']
+
+            def attach(content):
+                return plain + replay.block(case_notes.INPUT_FENCE, case_notes._entry(parent, content))
+
+            for bad in [note.replace('"author"', '"file"'), attach({'variables': {'DATA=x': 'author'}}),
+                        attach({'variables': {'DATA': 'unsafe'}}), attach({'variables': {}, 'note': 'unknown'}),
+                        note + replay.block(case_notes.INPUT_FENCE, {})]:
+                with self.assertRaises(v1.Error):
+                    client.resume(bad)
+            with self.assertRaisesRegex(v1.Error, 'prerequisites'):
+                client.resume(attach({'variables': {'DATA': 'file'}}))
+            path = self.folder / 'notes/validation-case.md'
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(note)
+            checksum = client.saved_case()['study']['checksum']
+            path.write_text(plain)
+            with self.assertRaisesRegex(v1.Error, 'changed'):
+                client.saved_case(check=checksum)
 
     def test_study_refuses_final_work_mixed_notes_and_substituted_text(self):
         study = dict(question='Test?', outcome='One observation', evidence='See prior.md',

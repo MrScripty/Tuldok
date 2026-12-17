@@ -1,8 +1,52 @@
 """Bind explicit local data arguments to portable content identities."""
 import os
+import re
 import stat
 
 from . import documents, integrity
+
+
+def bindings(steps):
+    """Group identical pins without reading any data. Reuse a pin only within a decision."""
+    groups = {}
+    for step in steps:
+        for name, digest in step.get('local_inputs', {}).items():
+            groups.setdefault((name, digest), []).append(step)
+    return groups
+
+
+def needed(groups, supplied=()):
+    """Only jobs to run need data. Also check any explicit input on reuse."""
+    for (name, digest), steps in groups.items():
+        if name in supplied or any(step['action'] == 'build' for step in steps):
+            yield name, digest
+
+
+def prerequisites(groups, variables=()):
+    """Publish names and kinds only. An author hint can never replace a definition pin."""
+    kinds = dict.fromkeys(variables, 'author')
+    for name, digest in groups:
+        if kinds.get(name, 'author') != 'author':
+            kinds[name] = 'multiple'
+        else:
+            kinds[name] = digest.split(':', 1)[0]
+    return kinds
+
+
+def valid_name(name):
+    return isinstance(name, str) and re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,199}', name) is not None
+
+
+CHECKS = {
+    'author': 'the author requests this value. Tuldok has no digest for it. Review the project code.',
+    'file': 'Tuldok checks the file digest when rebuilding. Supply an absolute file path.',
+    'tree': 'Tuldok checks the directory digest when rebuilding. Supply an absolute directory path.',
+    'multiple': 'different pins use this name. Review each step and supply matching paths separately.',
+}
+
+
+def advice(required):
+    return [f'Local input {name} · {CHECKS[kind]}' for name, kind in required.items()]
 
 
 def _identity(name, value):
@@ -37,9 +81,5 @@ def verify(expected, variables):
 
 def verify_selection(steps, variables):
     """Preflight once per binding before any job. With no build, check only explicitly supplied paths."""
-    seen = set()
-    for step in steps:
-        for name, digest in step.get('local_inputs', {}).items():
-            if (name, digest) not in seen and (step['action'] == 'build' or name in variables):
-                verify({name: digest}, variables)
-                seen.add((name, digest))
+    for name, digest in needed(bindings(steps), variables):
+        verify({name: digest}, variables)

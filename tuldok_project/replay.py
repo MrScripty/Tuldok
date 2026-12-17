@@ -6,9 +6,8 @@ and run records supply commands and paths. No receipt authorizes work.
 import hashlib
 import json
 import os
-import re
 
-from . import assessment, build_requests, builds, dependencies, documents, folder, integrity, operations, output_tables, plan, result_rows, snapshot
+from . import assessment, build_requests, builds, dependencies, documents, folder, integrity, local_inputs, operations, output_tables, plan, result_rows, snapshot
 from .store import ProjectError
 
 
@@ -209,15 +208,11 @@ def handoff(project, validation, final, variables=(), *, study=None):
     if study is not None:
         case_notes.validate_study(study, final)
     if len(variables) > operations.TARGET_LIMIT or any(
-            not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,199}', key) for key in variables):
+            not local_inputs.valid_name(key) for key in variables):
         raise ProjectError('Use variable names only, without values.', 'invalid')
-    variables = list(dict.fromkeys(variables))
     view = study.get('view') if study else None
     saved, made, _ = capture_evidence(project, validation, final, table=view)
-    for step in made['steps']:
-        for key in step.get('local_inputs', {}):
-            if key not in variables:
-                variables.append(key)
+    required = local_inputs.prerequisites(made.input_bindings, variables)
     try:
         _, prefix = snapshot._repository(project._state()['folder'])
     except snapshot.SnapshotError as exc:
@@ -237,7 +232,7 @@ def handoff(project, validation, final, variables=(), *, study=None):
     lines = ['## Reproduce the comparison', '',
              'From the Git root, use `tu` for `python -m tuldok_project` in a private profile.']
     if study is not None:
-        lines[:0] = case_notes.study_intro(saved, study, path)
+        lines[:0] = case_notes.study_intro(saved, study, path, required)
     if variable:
         lines.append('Set PROJECT to the folder containing tuldok.json.')
     lines.extend(['', '### Inspect validation', '',
@@ -256,12 +251,15 @@ def handoff(project, validation, final, variables=(), *, study=None):
         args.append(f'--connect {name}="$CPU"')
     elif runtimes:
         lines.append('Connect these runtimes first with `tu connect`. ' + files(runtimes))
-    if variables:
-        lines.append('Supply local values for ' + ', '.join(f'`{key}`' for key in variables) + '.')
-        args.extend(f'--env {key}="${{{key}:?}}"' for key in variables)
-    lines.extend(['The build shows the current plan and asks for confirmation.', '',
-                  '```bash', ' '.join(args), '```', '',
-                  'Expect `matched`. Stop on a difference.'])
+    if required:
+        lines.extend(local_inputs.advice(required))
+        args.extend(f'--env {key}="${{{key}:?}}"' for key in required)
+    if 'multiple' in required.values():
+        lines.append('Build steps with different input pins separately using `tu build`, then repeat the preview.')
+    else:
+        lines.extend(['The build shows the current plan and asks for confirmation.', '',
+                      '```bash', ' '.join(args), '```'])
+    lines.extend(['', 'Expect `matched`. Stop on a difference.'])
     if final:
         lines.extend(['', 'Only for authorized, unchanged final replay, append `--include-final`.',
                       'This adds ' + files(final) + '.'])
@@ -306,7 +304,7 @@ def read_handoff(project_id, receipt, *extra):
         if not extra and receipt.lstrip().startswith('{'):
             saved, blocks = documents.decode(receipt), {}
         else:
-            has_decision = case_notes.STUDY_FENCE in receipt or case_notes.VIEW_FENCE in receipt
+            has_decision = any(marker in receipt for marker in case_notes.STUDY_FENCES)
             fences = case_notes.DECISION_FENCES if has_decision else extra
             blocks = _blocks(receipt, (FENCE, *fences))
             saved, = blocks.pop(FENCE)
@@ -318,7 +316,7 @@ def read_handoff(project_id, receipt, *extra):
     _targets(validation, final)
     if saved['project'] != project_id:
         raise ProjectError('Check the project and producing runs in the handoff.', 'invalid')
-    if blocks.get(case_notes.STUDY_FENCE) or blocks.get(case_notes.VIEW_FENCE):
+    if any(blocks.get(marker) for marker in case_notes.STUDY_FENCES):
         blocks = case_notes.study_blocks(saved, blocks)
     return saved, blocks
 
@@ -328,23 +326,23 @@ def read_receipt(project_id, receipt):
 
 
 def resume(project, receipt, include_final=False, *, followup=None, connect=None, table=None):
-    if table and table.get('saved'):
-        from . import case_notes
-        if include_final or followup is not None:
-            raise ProjectError('Use the saved view with its original validation study only.', 'invalid')
-        saved, blocks = read_handoff(project.project_id, receipt)
-        study = blocks.get(case_notes.STUDY_FENCE, {})
-        result = case_notes.inspect_study(project, saved, study, view=True, offset=table.get('offset', 0),
-                                          connect=connect)
-        return dict(**result, study=study)
+    from . import case_notes
+    use_view = table and table.get('saved')
+    if use_view and (include_final or followup is not None):
+        raise ProjectError('Use the saved view with its original validation study only.', 'invalid')
     if followup is not None:
-        from . import case_notes
         if include_final:
             raise ProjectError('A case follow-up covers validation only.', 'invalid')
         note, _ = case_notes.recorded(project.project_id, receipt)
         return case_notes.check_link(project, note, followup, connect=connect, table=table)
-    saved = read_receipt(project.project_id, receipt)
-    return inspect_comparison(project, saved, include_final, runtime=connect() if connect else None, table=table)[0]
+    saved, blocks = read_handoff(project.project_id, receipt)
+    study = blocks.get(case_notes.STUDY_FENCE, {})
+    if use_view:
+        result = case_notes.inspect_study(project, saved, study, view=True, offset=table.get('offset', 0),
+                                          connect=connect)
+        return dict(**result, study=study)
+    return inspect_comparison(project, saved, include_final, runtime=connect() if connect else None, table=table,
+                              prerequisites=study.get('prerequisites'))[0]
 
 
 def table_selection(targets, table):
@@ -365,7 +363,7 @@ def table_capture(targets, table):
     return FileCapture(targets, table_selection(targets, table), output_tables.BYTES)
 
 
-def inspect_comparison(project, saved, include_final, *, runtime=None, table=None):
+def inspect_comparison(project, saved, include_final, *, runtime=None, table=None, prerequisites=None):
     """Share the inspection only within this locked read. Never return it to a client."""
     validation, final = saved['validation'], saved['final']
     targets = validation + final if include_final else validation
@@ -374,6 +372,12 @@ def inspect_comparison(project, saved, include_final, *, runtime=None, table=Non
                                                     capture=capture)
     if inputs != saved['all_inputs' if include_final else 'validation_inputs']:
         raise ProjectError('Study inputs changed. Restore the reviewed definitions and code before replay.', 'stale')
+    if prerequisites:
+        actual = local_inputs.prerequisites(made.input_bindings, prerequisites)
+        if actual != prerequisites:
+            raise ProjectError('Study prerequisites disagree with the plan. Regenerate the handoff.', 'stale')
+        made['prerequisites'] = actual
+        made['notes'].extend(local_inputs.advice(actual))
     for key, outputs in expected.items():
         if key not in saved['runs'] or set(saved['runs'][key]['files']) != outputs:
             raise ProjectError(f'Check the producing run and named files for {key} in the handoff.', 'invalid')

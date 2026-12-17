@@ -747,7 +747,7 @@ class Service:
         with self._open() as project:
             if project.project_id != self.project_id:
                 raise store.ProjectError('The project changed. Reopen it before reading this request.', 'conflict')
-            return build_requests.show(project, arguments['request'])
+            return build_requests.show(project, arguments['request'], preview=arguments.get('preview', False))
 
     def _wait_build(self, arguments, actor):
         build_requests.wait(self.dsn, self.schema, arguments['request'], arguments['seconds'])
