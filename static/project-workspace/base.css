@@ -1100,3 +1100,71 @@ div.trn-thumb { display: grid; place-items: center; text-align: center; padding:
 .paired .improved { color: var(--good); }
 .paired .regressed { color: var(--serious); }
 .delta-bar { display: block; height: 4px; margin: 3px 0 0 auto; background: currentColor; border-radius: 2px; }
+
+/* Explicit selections for exploratory classification tables on Train. */
+.csv-form { margin: 16px 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.csv-form h3 { margin: 0; }
+.csv-fields { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
+.csv-fields label { display: grid; flex: 1 1 130px; min-width: 0; gap: 5px; font-size: 12px; color: var(--ink-2); }
+.csv-fields label:first-child { flex: 2 1 225px; max-width: 400px; }
+.csv-fields select { width: 100%; max-width: 100%; min-width: 0; height: 34px; color: var(--ink); }
+.csv-count[aria-pressed=true] { color: var(--accent-ink); background: var(--accent); }
+.csv-table { background: var(--surface); }
+.csv-table td, .csv-table th { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 320px; min-width: 90px; }
+.csv-table td.regressed { color: var(--serious); background: var(--serious-wash); }
+.csv-table td.improved { color: var(--good); background: var(--good-wash); }
+p.csv-explain { max-width: none; margin: 6px 0 10px; }
+.csv-form [role=status]:not(:empty) { margin-top: 10px; font-size: 13px; }
+.csv-rates { display: grid; gap: 8px; padding: 12px 0; }
+.csv-rate { display: grid; grid-template-columns: minmax(100px, 180px) minmax(70px, 1fr) 68px 100px; align-items: center; gap: 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.csv-rate strong { text-align: right; }
+.csv-track { background: var(--line); border-radius: 3px; overflow: hidden; }
+.csv-track span { background: var(--ink-2); display: block; height: 9px; }
+.csv-rate.selected .csv-track span { background: var(--accent); }
+.csv-results { margin-top: 14px; }
+.csv-find { display: flex; gap: 4px; }
+@media (max-width: 520px) {
+  .csv-rate { grid-template-columns: 1fr 1fr 64px; }
+  .csv-rate .small { grid-column: 1/-1; }
+}
+
+/* Portable validation decisions in Overview and Train */
+.decision-grid { display: grid; gap: 16px 32px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 375px), 1fr)); }
+.decision-grid.has-followup { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
+.followup-report { border-top: 2px solid var(--accent); padding-top: 10px; }
+.followup-report details, .case-followup { margin-top: 12px; }
+.followup-report summary, .case-followup summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.case-followup[open] summary { margin-bottom: 8px; }
+.decision-grid h3 { font-size: 18px; }
+.decision-grid .decision-text:last-child { margin-bottom: 0; }
+.decision-scores { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 16px; max-width: 360px; margin: 12px 0 0; }
+.decision-scores dt span { display: block; }
+.decision-scores dd { margin: 0; text-align: right; font-size: 20px; font-weight: 600; }
+.saved-decision:empty { display: none; }
+.saved-decision .decision-card { border-left: 3px solid var(--accent); }
+.saved-decision .decision-card > p:first-child { margin: 0 0 8px; }
+.saved-decision .decision-card .btn { margin-right: 6px; }
+.case-note { margin: 0 0 16px; overflow-wrap: anywhere; }
+.csv-form.case-note { margin-top: 18px; }
+.case-note form { display: grid; gap: 12px; }
+.case-note label { display: grid; gap: 4px; font-size: 13px; }
+.case-note button { justify-self: start; }
+.case-note textarea { width: 100%; box-sizing: border-box; padding: 8px; resize: vertical; color: var(--ink); background: var(--surface); font: inherit; border: 1px solid var(--line); border-radius: 5px; }
+.case-note textarea[readonly] { font-family: monospace; margin-bottom: 10px; }
+.case-note .decision-text { margin: 4px 0 12px; white-space: pre-wrap; }
+.case-note [role=status]:not(:empty) { margin-top: 12px; }
+.case-note .decision-card p { max-width: 85ch; }
+.case-note .decision-card h3 { margin-bottom: 8px; }
+.case-note .decision-card .btn { margin-top: 12px; }
+
+.case-variant { margin-top: 6px; }
+.case-variant form { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.case-variant pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px; background: var(--surface); border: 1px solid var(--line); }
+.case-variant .variant-args { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
+.case-variant .variant-args > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.case-variant summary { cursor: pointer; margin: 10px 0; }
+.case-variant input { box-sizing: border-box; min-width: 0; width: 100%; padding: 7px; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); }
+.case-variant .variant-args button { margin: 0; font-size: 18px; color: var(--ink-2); }
+.case-variant .variant-args input { font-family: var(--mono); }
+.case-variant pre.variant-change { border-left: 3px solid var(--accent); background: var(--accent-wash); font: 14px var(--mono); }
+.case-variant [role=status]:not(:empty) { border-top: 1px solid var(--line); padding-top: 16px; }

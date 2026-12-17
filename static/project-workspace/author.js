@@ -469,13 +469,15 @@ window.LabAuthor = (() => {
     const active = definitions.filter(d => !d.removed);
     const has = kind => active.some(d => d.kind === kind);
     const panel = h('section', 'author-start'), intro = h('div');
+    const scripts = has('step') && !has('recipe');
     const next = !active.length ? 'Start your first study' :
       active.some(d => d.unsaved) ? 'Save your changes before sharing' :
+      scripts ? 'Review your script steps' :
       !has('dataset') ? 'Add data or connect a data preparation command' :
       !has('recipe') ? 'Connect a script and its runtime' :
       !has('benchmark') ? 'Define how to evaluate the model' : 'Run and review your study';
     intro.append(h('h3', null, next), h('p', 'small muted',
-      !has('recipe') ? 'Add files in your editor. Use Dataset to import records, Environment for dependencies, Step for tests and Recipe for training.'
+      !has('recipe') && !scripts ? 'Add files in your editor. Use Dataset to import records, Environment for dependencies, Step for tests and Recipe for training.'
         : 'Save and commit code and definitions. Plan one target to review its inputs, runtime and work before approving it.'));
     const add = h('button', 'btn primary', 'New definition');
     add.type = 'button'; add.dataset.key = 'new-definition';

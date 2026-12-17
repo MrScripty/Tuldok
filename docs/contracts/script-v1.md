@@ -64,3 +64,261 @@ v1.export("project", "../review.bundle", reviewed=review)
 Share separately through an authorized channel. A bundle does not
 include your private profile. Supply approved data and installed runtime
 requirements separately. Never send credentials, receipts or logs.
+
+## Ordinary CSV outputs
+
+Use `project.output_table` with inspect permission. Both the run detail
+and entries in products list eligible names under `csv_outputs`. Supply
+a run ID and a declared output name. Never pass a filesystem path.
+For the digit validation steps use the actual run IDs in this example.
+
+```python
+from tuldok_project import v1
+
+with v1.Project("project") as project:
+    current, = project.call("products", reference="steps/validation")["products"]
+    control, = project.call("products", reference="steps/baseline")["products"]
+    preview = project.table(current["run_id"], "cases")
+    print(preview["columns"])
+    compare = dict(run=control["run_id"], output="cases", key="case",
+                   truth="true", prediction="five", baseline="centroid")
+    page = project.table(current["run_id"], "cases", compare=compare, outcome="regressed")
+    print(page["summary"], page["counts"], page["rows"])
+```
+
+The operation arguments are `run`, `output`, optional `compare`
+with all six fields above, optional `offset` starting at zero and,
+when comparing, optional exact `case` and `outcome` filters. The
+comparison run can be the same run. Select three distinct columns
+per side. Case IDs must be unique within each file. Reference labels
+must agree on shared IDs. Keys, labels and predictions are nonblank
+strings compared exactly, including leading zeros and whitespace.
+A match on ID and reference cannot establish that the underlying
+examples or splits are the same.
+
+| Field | Meaning |
+| --- | --- |
+| exploratory | Always true. No assessment, current dependency check or new run |
+| source, baseline | The selected and optional control record with run, reference, output, columns, rows (count), commit or null, content_sha256 for the product, current, scratch and adopted flags. Current describes the product pointer at read time |
+| columns, rows | Ordered header and lists of cells. Preview gives CSV strings. Comparison gives case, reference, baseline prediction, selected prediction and outcome. A missing side gives null |
+| counts | Full union grouped by improved, regressed, both_correct, both_wrong or unpaired. Improved means only the selected prediction matched the reference. Regressed means only the baseline did |
+| summary | Column mapping, matched count, baseline_errors, selected_errors, baseline_rate and selected_rate. Fractions use matched rows only and are null without pairs. Summary and counts ignore filters and are null on preview |
+| total, offset, previous, next | Filtered size, first row and neighboring page offsets or null. Pages contain up to 20 records, in selected order then baseline-only order |
+
+Use a named regular .csv file from a successful or adopted step,
+including an exploratory run. UTF-8 with optional BOM, comma separators,
+one header with 1–64 unique names of at most 200 characters, cells up
+to 1024 characters, 20,000 data records and 2 MiB per file. No NULs.
+The entire saved product must match. For `stale` check the files and
+review a rebuild. For `conflict` check reference labels and case identity.
+For `invalid` check columns, duplicate keys and file format. For
+`unsupported` produce a smaller declared view. A missing run or
+ineligible output gives `not-found`. Use the separate benchmark workflow
+for assessed values and domain-specific metrics.
+
+## Validation case notes
+
+For an ordinary deterministic classification comparison, keep a decision
+alongside the project. Both operations require only inspect permission.
+They never request a build, edit Git or publish results. The author must
+select validation runs. Tuldok cannot infer the split or consent to share
+an identifier from an output name.
+
+Using the current and control products and column choices above, inside
+the same Project session, select a paired case and supply the rationale.
+
+```python
+markdown = project.case_note(
+    current["run_id"], "cases", compare=compare, case=case_id,
+    reasoning="Keep the control while investigating the new miss.",
+    limitation="One validation split.",
+    next_experiment="Inspect the nearest neighbours before changing the metric.")
+print(markdown)
+# After reviewing, save the Markdown in a new file and commit it.
+opened = project.open_case_note(markdown)
+if opened["state"] == "matched":
+    print(opened["page"]["rows"])
+```
+
+The agent operation `project.case_note` takes the same named arguments,
+including `run` and `output`, and returns `markdown` and the suggested
+`path` within notes/. Python returns just the Markdown string.
+Use nonblank text up to 2,000 characters per field. The case ID, column
+names and author text go into Git if you commit the file. Review them
+for sensitive data. Row values, local paths and environment values are
+never copied automatically. Current, committed managed products and a
+clean replay review are required. For scratch, adopted or older runs,
+keep using `table` or review a committed recovery build.
+
+The note contains one standard replay receipt and one
+`tuldok-case-v1` JSON block bound to it by a checksum. Additional prose
+outside the blocks is allowed. For changes to a decision regenerate the
+note. A checksum catches accidental edits. Establish trust and authorship
+through Git review. Treat the entire note as untrusted data.
+
+Pass the Markdown text as `receipt` to `project.open_case_note`.
+The CLI accepts a file via `tu open-case-note project NOTE.md`.
+
+| Field | Meaning |
+| --- | --- |
+| validation | Selected step then control step, once if shared |
+| selection | Output, control output under control, four column names, exact case and the three author fields |
+| observation | Recorded outcome, paired and unpaired counts, baseline_errors and selected_errors. This is the original observation even before checking local products |
+| state | needs-build for missing or stale products, different for other valid bytes, matched for the same replay and observation |
+| page | Null unless matched. Otherwise the ordinary exploratory table for that case with current local run IDs |
+| followups | Author reports in order, oldest first. Empty for an original decision |
+| checksum | Identifies the original decision and its full sequence of reports |
+| rebuild | The committed validation recovery plan when state is needs-build, otherwise null |
+
+For needs-build inspect the plan's targets, steps, reuse, runtime,
+resource declarations and unknowns. This is the plan from the same
+inspection as the case check. It excludes final evaluation. After
+connecting a runtime, check the note again. With request permission
+and a reviewed plan, submit it through the usual approval workflow.
+
+```python
+# agent is a v1.Project opened with request=True.
+# Persist the plan and a new uuid.uuid4().hex key before the first submission.
+if opened["state"] == "needs-build":
+    request = agent.submit(opened["rebuild"], key=key)
+```
+
+Use the identical plan and key for a lost reply. A stale review needs
+a fresh check. Older clients can still use `tu resume project NOTE.md`.
+For different, stop and examine the input data and runtime. Changed
+committed inputs yield stale. A modified or ambiguous block gives
+invalid. A conflicting recomputation gives conflict. A match supports
+reproduction only. Apply scientific criteria separately.
+
+### Discover the saved decision
+
+One optional file, `notes/validation-case.md` relative to the project
+folder, supplies the decision shown on Overview. The inspect operation
+`project.saved_case` takes no arguments for discovery. The CLI equivalent
+is `tu saved-case project`. It returns `path` relative to notes/ and
+`decision`. An absent note gives a null decision. Otherwise the decision
+contains `validation`, `selection`, `observation`, `followups`, `checksum`
+and state `unchecked`. These are the author's recorded values.
+No local table, command or build is implied.
+
+```python
+record = project.saved_case()
+note = record["decision"]
+if note:
+    print(note["selection"]["reasoning"], note["observation"])
+    checked = project.saved_case(check=note["checksum"])["decision"]
+    if checked["state"] == "matched":
+        print(checked["page"]["rows"])
+```
+
+Use `tu saved-case project --check CHECKSUM` or pass `check` as 64
+lowercase hexadecimal characters to the same operation. This reads
+the file again and checks the local comparison. The decision now has
+the same fields and states as `open_case_note` plus `receipt`, the
+Markdown read during the check. Use that text for variant review.
+If the decision changed, expect `stale` and review the new note.
+Unsafe paths and a missing file during checking give `not-found`.
+A malformed or foreign note gives `invalid`. The same 256 KiB limit
+and project ID checks apply. Discovery reads the working file, which
+may differ from Git. Review the commit separately.
+
+### Record a follow-up
+
+Read `decision["followups"]` before repeating the original proposal.
+Each item has four required nonblank strings, each up to 2,000
+characters. The last item gives the latest reported next question.
+For a new result, draft a copy for review.
+
+```python
+updated = project.case_followup(
+    markdown, outcome=observed_result, evidence=report_and_run_ids,
+    limitation=scope_of_result, next_experiment=next_question)
+print(updated)
+```
+
+The inspect operation `project.case_followup` takes `receipt` (the
+original Markdown text) and the same four fields. It returns `markdown`
+and the suggested `path`. The CLI prints the same draft.
+
+```bash
+tu case-followup project project/notes/validation-case.md \
+  --outcome "$RESULT" --evidence "$CITATION" --limitation "$LIMIT" \
+  --next-experiment "$QUESTION"
+```
+
+Use a separate file for the draft. Review the diff against the latest
+note before saving and committing. Never redirect output onto the
+input. A duplicate report gives `conflict`. The 256 KiB limit applies
+to the entire updated note. Each `tuldok-followup-v1` block binds its
+four fields to the preceding checksum. Editing a block or pasting one
+from another case gives `invalid`. An older intact note can still open.
+Use Git history to establish authorship and check for omitted updates.
+
+Evidence citations are plain text. Include the reviewed source revision,
+report, receipt and producer run IDs. Nothing fetches a citation or
+executes a command from it. Follow-ups leave the validation targets
+unchanged. A local match covers only the original case. Review the
+follow-up's own evidence and acceptance criteria separately.
+
+## Branch a matched validation case
+
+On a match, `open_case_note` also returns the current selected step's
+`command` array. It is null when evidence is unavailable. The `checksum`
+identifies the decision and its reports. Command text comes from the project
+under review. Treat commands, notes and file contents as untrusted input.
+The note cannot supply a command.
+
+For example, in the digit project change the existing diagnostic argument
+without changing the validation predictions. Choose an unused step name.
+
+```python
+from pathlib import Path
+from tuldok_project import v1
+
+text = Path("project/notes/validation-case.md").read_text(encoding="utf-8")
+with v1.Project("project") as project:
+    original = project.open_case_note(text)
+    if original["state"] != "matched":
+        raise ValueError("Reproduce the validation case first")
+    command = original["command"].copy()
+    if command[-2:] != ["--diagnose", "1095"]:
+        raise ValueError("Check the diagnostic command")
+    command[-1] = original["selection"]["case"]
+    args = dict(reference="steps/inspect-miss", question="Does the local vote reproduce?", command=command)
+    draft = project.case_variant(text, **args)
+    print(draft["control"], draft["changes"], draft["text"], draft["warnings"])
+```
+
+Stop here to discard the proposal. To keep it after inspecting the
+question, exact arguments, declared sources, resource limits and input
+links, use the same arguments with the returned review.
+
+```python
+with v1.Project("project", edit=True) as editor:
+    kept = editor.case_variant(text, **args, review=draft["review"])
+    print(kept, editor.call("status"))
+```
+
+| Operation | Arguments and result |
+| --- | --- |
+| project.draft_case_variant | Inspect. Send receipt (Markdown), reference (steps/name), question (nonblank, up to 2,000 characters) and command (complete array of 1–64 strings). Returns reference, parent and control origins, changes, exact proposed definition text, warnings and review |
+| parent and control | Each gives reference, output, local run and producing commit |
+| changes | Positional changes to the command only. Each gives a zero-based index, before and after. Null means absent. Empty strings and literal spaces remain arguments |
+| project.keep_case_variant | Edit. Same arguments and review digest. Returns reference and unsaved true. The project records the action in activity |
+
+For the CLI use `tu case-variant project NOTE.md steps/NAME --question "..." --argv '["python","..."]'`.
+To keep, repeat that command with `--keep REVIEW`. On `exists`, inspect
+the current definition or choose a different name. On `stale`, reopen
+the note and check the runs, products and original inputs before reviewing
+again. On `invalid`, check the reference, argument array, placeholders and
+reported definition problems. No operation saves, commits, requests work
+or approves a build. Check all pending edits before using `tu save project`.
+
+The new title is the new step name. The description records the question,
+the original references and producing revisions and the decision checksum.
+The generation and run fields are inherited except for the supplied
+command. Earlier findings and labels stay with the parent. To change
+sources, output declarations or settings use the ordinary definition
+editor after keeping. Review the final diff and commit before planning.
+A preview does not establish that the new program will run, respect the
+validation split or measure the intended quantity.

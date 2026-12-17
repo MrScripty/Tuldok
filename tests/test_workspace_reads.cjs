@@ -289,6 +289,7 @@ test('Idle requires an answer about both runs and requests', () => {
     assert.equal(P.standing(map, runs, requests).word, 'Checking activity…');
   }
   assert.equal(P.standing(map, [], []).word, 'Idle');
+  assert.equal(P.standing(map, [], []).text, 'Nothing is running.');
   assert.equal(P.standing(map, [], [{state: 'queued'}]).word, 'Queued');
   assert.equal(P.standing(map, [], [{state: 'running'}]).word, 'Building');
 });

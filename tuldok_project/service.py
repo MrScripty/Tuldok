@@ -69,7 +69,7 @@ import psycopg
 
 from . import (activity, annotation_records, annotation_review, annotation_rows, annotations, benchmark_evidence,
                build_requests, builds, charts, check, comparing, dependencies, documents, embeddings, environments, inside, inside_fields, inside_graph,
-               inside_weights, launcher, local, operations, plan, pumas, result_rows, serve_protocol, serving, snapshot, store,
+               inside_weights, launcher, local, operations, output_tables, plan, pumas, result_rows, serve_protocol, serving, snapshot, store,
                sweeps, training, workspace)
 from .documents import Problem
 
@@ -153,7 +153,7 @@ SERVING_CALLS = ('served', 'serve_session', 'serve_start', 'serve_approve', 'ser
                  'serve_values')
 OUTSIDE_LOCK = ANNOTATION_READS + COMPARING_READS + SERVING_CALLS + (
     'keep_annotation', 'endpoint', 'set_endpoint', 'find_endpoints', 'suggestion_models', 'suggest_annotation',
-    'embeddings', 'set_embedder', 'wait_build')
+    'embeddings', 'set_embedder', 'wait_build', 'output_table', 'saved_case', 'case_followup')
 POLL_SECONDS = 1.0          # how often the worker looks for a queued request
 CLOSE_SECONDS = 30.0        # how long close() waits for the worker
 WORKER_LOCK = 'build-requests.lock'
@@ -403,8 +403,8 @@ class Service:
             if problems:
                 raise store.ProjectError(f'The arguments of project.{name} do not match its schema.', 'invalid',
                                          problems=problems)
-            with self._lock:
-                found = {key: self._product(arguments[key]) for key in PRODUCT_ARGUMENTS if key in arguments}
+            with self._lock, self._open() as project:
+                found = {key: self._product(project, arguments[key]) for key in PRODUCT_ARGUMENTS if key in arguments}
             return _plain(INSIDE_READS[name](found, dict(arguments)))
         if name in TRAINING_READS:
             problems = _argument_problems(operation, arguments)
@@ -645,6 +645,47 @@ class Service:
             return replay.handoff(project, arguments['validation'], arguments.get('final', []),
                                   arguments.get('variables', []))
 
+    def _case_note(self, arguments, actor):
+        from . import case_notes
+        with self._open() as project:
+            return case_notes.draft(project, arguments)
+
+    def _case_followup(self, arguments, actor):
+        from . import case_notes
+        return case_notes.followup(self.project_id, **arguments)
+
+    def _saved_case(self, arguments, actor):
+        from . import case_notes
+        path = case_notes.SAVED_PATH
+        expected = arguments.get('check')
+        # Discovery is a single file read. Only verification needs the project lock.
+        if expected is None:
+            found = workspace.read_note(self.folder, path, optional=True)
+            if found is None:
+                return dict(path=path, decision=None)
+            note, _ = case_notes.recorded(self.project_id, found['text'])
+            return dict(path=path, decision=dict(**note, state='unchecked'))
+        with self._lock:
+            text = workspace.read_note(self.folder, path)['text']
+            with self._open() as project:
+                note, _ = case_notes.inspect_note(project, text, expected=expected)
+        return dict(path=path, decision=dict(**note, receipt=text))
+
+    def _open_case_note(self, arguments, actor):
+        from . import case_notes
+        with self._open() as project:
+            return case_notes.open_note(project, arguments['receipt'])
+
+    def _draft_case_variant(self, arguments, actor):
+        from . import case_variants
+        with self._open() as project:
+            return case_variants.draft(project, **arguments)
+
+    def _keep_case_variant(self, arguments, actor):
+        from . import case_variants
+        with self._open() as project:
+            return case_variants.keep(project, **arguments)
+
     def _resume(self, arguments, actor):
         from . import replay
         with self._open() as project:
@@ -669,6 +710,7 @@ class Service:
     def _run(self, arguments, actor):
         with self._open() as project:
             row = builds.run_details(project, arguments['run'])
+        row['csv_outputs'] = output_tables.names(row['reference'], row['product'])
         env = row.pop('env') or {}
         row['env_names'] = sorted(env)  # the values may be secrets: they are never sent
         return row
@@ -688,7 +730,10 @@ class Service:
 
     def _products(self, arguments, actor):
         with self._open() as project:
-            return {'products': builds.products(project, arguments.get('reference'))}
+            products = builds.products(project, arguments.get('reference'))
+        for product in products:
+            product['csv_outputs'] = output_tables.names(product['reference'], product)
+        return {'products': products}
 
     def _build_requests(self, arguments, actor):
         with self._open() as project:
@@ -740,28 +785,21 @@ class Service:
 
     # ------------------------------------------------------ inside a product
 
-    def _product(self, run):
-        """The inside.Product of a finished run (succeeded or adopted), read with the project open for a moment.
+    def _output_table(self, arguments, actor):
+        with self._lock, self._open() as project:
+            sources = output_tables.sources(project, arguments)
+        return output_tables.inspect(sources, arguments)
 
-        It carries the outputs its products row records (with their roles), so that inside_weights knows which
-        files are the run's weights without opening the project.
-        """
-        with self._open() as project:
-            run_id = builds.find_run(project, run)
-            state, directory, reference = project._execute(
-                'SELECT state, directory, reference FROM {schema}.runs WHERE id = %s', (run_id,)).fetchone()
-            recorded = project._execute('SELECT outputs FROM {schema}.products WHERE run_id = %s',
-                                        (run_id,)).fetchone()
-            view = None
-            if reference.startswith('datasets/'):
-                row = project._execute('SELECT document FROM {schema}.definitions WHERE directory = %s AND name = %s '
-                                       'AND NOT removed', ('datasets', reference.split('/', 1)[1])).fetchone()
-                view = row[0].get('view') if row and isinstance(row[0], dict) else None
-        if state not in ('succeeded', builds.ADOPTED) or not directory:
-            raise store.ProjectError(f'Run {run_id} is {state}; only a finished run has a product to look inside.',
-                                     'not-found')
-        return inside.Product(run_id, os.path.join(directory, builds.OUTPUT), view,
-                              recorded[0] if recorded else None)
+    @staticmethod
+    def _product(project, run):
+        record = builds.inspection_product(project, run)
+        reference = record['reference']
+        view = None
+        if reference.startswith('datasets/'):
+            row = project._execute('SELECT document FROM {schema}.definitions WHERE directory = %s AND name = %s '
+                                   'AND NOT removed', ('datasets', reference.split('/', 1)[1])).fetchone()
+            view = row[0].get('view') if row and isinstance(row[0], dict) else None
+        return inside.Product(record['id'], record['directory'], view, record['outputs'])
 
     def _embeddings(self, arguments, actor):
         """A dataset's embeddings sets (spec-t5.md section 3): the products are found under the lock, read after."""
@@ -839,7 +877,8 @@ class Service:
             if isinstance(address, str) and address.startswith(training.DIRECTORY + '/') and '!' not in address:
                 product = self._training_run(run).product()
             else:
-                product = self._product(run)
+                with self._open() as project:
+                    product = self._product(project, run)
         return inside.file_response(product, address, range_header)
 
     # ---------------------------------------------------------- annotations

@@ -377,12 +377,12 @@ def build_plan(project, targets, *, every=False, eligible=False, recover=False):
     return made
 
 
-def _plans(project, targets, *, every=False, eligible=False, recover=False, validation=()):
+def _plans(project, targets, *, every=False, eligible=False, recover=False, validation=(), files=None):
     """Inspect once. A recovery receipt may need a second graph over a subset of the same targets."""
     from . import builds, environments
     if eligible and (every or targets):
         raise ProjectError('Choose eligible targets alone.', 'invalid')
-    inspection = builds.Inspection(project)
+    inspection = builds.Inspection(project, files=files)
     definitions = inspection.definitions
     for reference in targets:
         if documents.parse_reference(reference) is None:
@@ -432,9 +432,9 @@ def review(project, targets, *, every=False, eligible=False, recover=False, work
     return _finish_review(project, made, working_files, runtime)
 
 
-def review_comparison(project, validation, final, *, runtime=None):
+def review_comparison(project, validation, final, *, runtime=None, files=None):
     """Only the selected union gets a review. The subset supplies no execution authority."""
-    made, subset, inspection = _plans(project, validation + final, recover=True, validation=validation)
+    made, subset, inspection = _plans(project, validation + final, recover=True, validation=validation, files=files)
     require_unblocked(subset)
     require_unblocked(made)
     return _finish_review(project, made, False, runtime), subset, inspection

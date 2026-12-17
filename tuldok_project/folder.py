@@ -78,11 +78,17 @@ class Unsafe(Exception):
     """A file that the format does not allow; the message is one sentence for the owner."""
 
 
+class Missing(Unsafe):
+    """An absent file can be distinguished from an unsafe entry for optional reads."""
+
+
 def read(directory_fd, name, limit):
     """Return the bytes of a regular file, refusing links, other file types and oversize files."""
     try:
         fd = os.open(name, _FILE_FLAGS, dir_fd=directory_fd)
     except OSError as exc:
+        if isinstance(exc, FileNotFoundError):
+            raise Missing(f'The file cannot be opened: {exc.strerror}.') from None
         if exc.errno == errno.ELOOP:
             raise Unsafe('This is a symbolic link; replace it with a regular file.') from None
         raise Unsafe(f'The file cannot be opened: {exc.strerror}.') from None

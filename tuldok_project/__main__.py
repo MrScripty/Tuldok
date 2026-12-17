@@ -252,6 +252,33 @@ def _parser():
     estimating.add_argument('--env', action='append', default=[], metavar='NAME=VALUE',
                             help="add a variable to every command's environment; may be repeated")
     add('requests', [reading], 'list the build requests asked through the app, newest first')
+    table = add('table', [database], 'inspect an exploratory CSV from a completed step as JSON')
+    draft = add('case-note', [database], 'print a Markdown decision for one paired validation case')
+    followup = add('case-followup', [database], 'print a case note with a later reported result for review')
+    followup.add_argument('receipt', help='existing Markdown case note')
+    for field in ('outcome', 'evidence', 'limitation', 'next-experiment'):
+        followup.add_argument('--' + field, required=True, help='author text, checked separately from the original case')
+    saved = add('saved-case', [database], 'show the recorded validation decision in notes/validation-case.md as JSON')
+    saved.add_argument('--check', metavar='CHECKSUM', help='check this recorded decision against local evidence')
+    opening_note = add('open-case-note', [database], 'read a Markdown decision and check its local evidence as JSON')
+    opening_note.add_argument('receipt', help='Markdown file from case-note')
+    variant = add('case-variant', [database], 'preview a variant from a validation note or keep a reviewed draft')
+    variant.add_argument('receipt', help='Markdown case note')
+    variant.add_argument('reference', help='new steps/name')
+    variant.add_argument('--question', required=True, help='question and prediction for the new step')
+    variant.add_argument('--argv', required=True, help='full proposed command as a JSON array of strings')
+    variant.add_argument('--keep', metavar='REVIEW', help='stage the exact preview as an unsaved edit')
+    for view in (table, draft):
+        view.add_argument('run', help='selected step run id')
+        view.add_argument('output', help='declared CSV output name')
+        view.add_argument('--compare', nargs=6, required=view is draft,
+                          metavar=('RUN', 'OUTPUT', 'KEY', 'TRUTH', 'PREDICTION', 'BASELINE'),
+                          help='compare exact labels against a baseline run and output using the four named columns')
+        view.add_argument('--case', required=view is draft, help='filter by exact case id')
+    for field in ('reasoning', 'limitation', 'next-experiment'):
+        draft.add_argument('--' + field, required=True, help='text to include in the shared decision')
+    table.add_argument('--outcome', help='filter by improved, regressed, both_correct, both_wrong or unpaired')
+    table.add_argument('--offset', type=int, default=0, help='first row in the filtered selection, starting at zero')
     request = add('request', [database], 'read one build request and its runs')
     request.add_argument('request', help='request id, or an unambiguous prefix for an immediate read')
     request.add_argument('--wait', type=int, metavar='SECONDS', help='wait 1 to 120 seconds for a full request id')
@@ -1215,8 +1242,17 @@ def _local_runtime(project, binding):
     return current
 
 
+def _read_receipt(path):
+    from . import operations
+    try:
+        with open(path, 'rb') as source:
+            return source.read(operations.RECEIPT_LIMIT + 1)
+    except OSError as exc:
+        raise UsageError(f'Cannot read the receipt. {exc.strerror}') from None
+
+
 def _resume(arguments, dsn):
-    from . import builds, operations, replay
+    from . import builds, replay
 
     if arguments.json and arguments.build:
         raise UsageError('Use --json for inspection or --build for an interactive replay.')
@@ -1224,15 +1260,11 @@ def _resume(arguments, dsn):
         raise UsageError('For a preview use tu resume PROJECT RECEIPT with optional --include-final or --json. '
                          'Use --yes, --env and --connect only with --build.')
     extra_env = _extra_env(arguments.env)
-    try:
-        with open(arguments.receipt, 'rb') as source:
-            receipt = source.read(operations.RECEIPT_LIMIT + 1)
-    except OSError as exc:
-        raise UsageError(f'Cannot read the receipt. {exc.strerror}') from None
+    receipt = _read_receipt(arguments.receipt)
 
     def inspect(binding=None):
         with builds.opened(arguments.folder, dsn, wait=OPEN_WAIT_SECONDS) as project:
-            saved = replay.read_receipt(project, receipt)
+            saved = replay.read_receipt(project.project_id, receipt)
             runtime = _local_runtime(project, binding)
             return replay.check(project, saved, arguments.include_final, runtime=runtime)
 
@@ -1295,6 +1327,49 @@ def _build(arguments, dsn):
 
 def _request_targets(row):
     return ' '.join(row['targets']) + (' (all)' if row['every'] else '') if row['targets'] or row['every'] else '-'
+
+
+def _table(arguments, dsn):
+    from . import v1
+
+    keeping = arguments.command == 'case-variant' and arguments.keep is not None
+    with v1.Project(arguments.folder, dsn=dsn, edit=keeping) as client:
+        if arguments.command == 'saved-case':
+            _json(client.saved_case(check=arguments.check))
+            return 0
+        if arguments.command in ('open-case-note', 'case-variant', 'case-followup'):
+            try:
+                text = _read_receipt(arguments.receipt).decode('utf-8')
+            except UnicodeError:
+                raise UsageError('Choose a UTF-8 Markdown case note.') from None
+            if arguments.command == 'case-followup':
+                print(client.case_followup(text, outcome=arguments.outcome, evidence=arguments.evidence,
+                                           limitation=arguments.limitation, next_experiment=arguments.next_experiment),
+                      end='')
+            elif arguments.command == 'case-variant':
+                try:
+                    command = json.loads(arguments.argv)
+                except (ValueError, RecursionError):
+                    raise UsageError('Use --argv with a JSON array of strings.') from None
+                _json(client.case_variant(text, arguments.reference, question=arguments.question,
+                                          command=command, review=arguments.keep))
+            else:
+                _json(client.open_case_note(text))
+            return 0
+        options = {}
+        if arguments.case is not None:
+            options['case'] = arguments.case
+        if arguments.compare:
+            keys = ('run', 'output', 'key', 'truth', 'prediction', 'baseline')
+            options['compare'] = dict(zip(keys, arguments.compare, strict=True))
+        if arguments.command == 'case-note':
+            print(client.case_note(arguments.run, arguments.output, **options, reasoning=arguments.reasoning,
+                                   limitation=arguments.limitation, next_experiment=arguments.next_experiment), end='')
+        else:
+            if arguments.outcome:
+                options['outcome'] = arguments.outcome
+            _json(client.table(arguments.run, arguments.output, offset=arguments.offset, **options))
+    return 0
 
 
 def _request(arguments, dsn):
@@ -1862,6 +1937,8 @@ def _database_command(arguments):
             return _stop(arguments, dsn)
         if arguments.command == 'estimate':
             return _estimate(arguments, dsn)
+        if arguments.command in ('table', 'case-note', 'saved-case', 'open-case-note', 'case-variant', 'case-followup'):
+            return _table(arguments, dsn)
         if arguments.command == 'request':
             return _request(arguments, dsn)
         if arguments.command == 'approve':

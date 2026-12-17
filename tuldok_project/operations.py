@@ -28,6 +28,7 @@ module imports only the standard library.
 from dataclasses import dataclass
 
 WHO = ('inspect', 'edit', 'cancel', 'request', 'owner')
+TABLE_OUTCOMES = ('improved', 'regressed', 'both_correct', 'both_wrong', 'unpaired')
 REQUEST_PENDING = ('awaiting-approval', 'queued')
 REQUEST_ENDED = ('succeeded', 'failed', 'cancelled', 'declined', 'expired')
 REQUEST_STATES = (*REQUEST_PENDING, 'running', *REQUEST_ENDED)
@@ -95,6 +96,19 @@ def _limit(most):
 
 def _arguments(required=(), **properties):
     return {'type': 'object', 'properties': properties, 'required': list(required), 'additionalProperties': False}
+
+
+_COLUMNS = dict(key=_NAME, truth=_NAME, prediction=_NAME, baseline=_NAME)
+_COMPARE = _arguments(['run', 'output', *_COLUMNS], run=_RUN, output=_NAME, **_COLUMNS)
+_PROSE = {'type': 'string', 'minLength': 1, 'maxLength': 2000, 'pattern': r'\S'}
+_DECISION = dict(case=_ARRAY, reasoning=_PROSE, limitation=_PROSE, next_experiment=_PROSE)
+_FOLLOWUP = dict(outcome=_PROSE, evidence=_PROSE, limitation=_PROSE, next_experiment=_PROSE)
+CASE_FOLLOWUP = _arguments(_FOLLOWUP, **_FOLLOWUP)
+_RECEIPT = {'type': 'string', 'maxLength': RECEIPT_LIMIT}
+_VARIANT = dict(receipt=_RECEIPT, reference=_REFERENCE, question=_PROSE,
+                command={'type': 'array', 'minItems': 1, 'maxItems': 64, 'items': _TEXT})
+CASE_SELECTION = _arguments(['output', 'control', *_COLUMNS, *_DECISION],
+                            output=_NAME, control=_NAME, **_COLUMNS, **_DECISION)
 
 
 # --------------------------------------------------------------- result keys
@@ -193,6 +207,31 @@ OPERATIONS = (
     Operation('assess', 'Compare managed measurements to committed findings and evaluate per-case objectives.',
               'inspect', False, _arguments(['benchmark'], benchmark=_NAME),
               ('benchmark', 'commit', 'reproduction', 'reason', 'metrics', 'objectives')),
+    Operation('output_table', 'Preview a named step CSV or compare classification predictions by case ID '
+              'as an exploratory read.', 'inspect', False,
+              _arguments(['run', 'output'], run=_RUN, output=_NAME, offset=_OFFSET, case=_TEXT,
+                         outcome={'type': 'string', 'enum': list(TABLE_OUTCOMES)},
+                         compare=_COMPARE),
+              ('exploratory', 'source', 'baseline', 'columns', 'counts', 'summary', 'rows', 'total', 'offset',
+               'previous', 'next')),
+    Operation('case_note', 'Draft a Markdown decision for a paired case from current committed validation runs.',
+              'inspect', False, _arguments(['run', 'output', 'compare', *_DECISION],
+                                           run=_RUN, output=_NAME, compare=_COMPARE, **_DECISION), ('markdown',)),
+    Operation('case_followup', 'Draft a Markdown follow-up to a validation decision without checking cited evidence.',
+              'inspect', False, _arguments(['receipt', *_FOLLOWUP], receipt=_RECEIPT, **_FOLLOWUP), ('markdown', 'path')),
+    Operation('saved_case', 'Read the saved validation decision and optionally check its checksum against local evidence.',
+              'inspect', False, _arguments(check={'type': 'string', 'pattern': '^[0-9a-f]{64}$'}),
+              ('path', 'decision')),
+    Operation('open_case_note', 'Check a Markdown case decision against local validation evidence without building.',
+              'inspect', False, _arguments(['receipt'], receipt=_RECEIPT),
+              ('state', 'selection', 'observation', 'page', 'validation', 'checksum', 'command', 'rebuild', 'followups')),
+    Operation('draft_case_variant', 'Review a new command step against the matching case and control without edits.',
+              'inspect', False, _arguments(_VARIANT, **_VARIANT),
+              ('reference', 'parent', 'control', 'changes', 'text', 'review', 'warnings')),
+    Operation('keep_case_variant', 'Stage a reviewed command variant as a new unsaved step without starting a build.',
+              'edit', True, _arguments([*_VARIANT, 'review'], **_VARIANT,
+                                       review={'type': 'string', 'pattern': '^[0-9a-f]{64}$'}),
+              ('reference', 'unsaved')),
     Operation('inspect_cases', 'Trace ranked cases to inputs and the selected and baseline predictions.',
               'inspect', False, _arguments(['benchmark', 'subject', 'metric'], benchmark=_NAME,
                                            subject=_TEXT, metric=_TEXT, group=_TEXT, offset=_OFFSET,
@@ -222,7 +261,7 @@ OPERATIONS = (
                                            variables={'type': 'array', 'items': _NAME, 'maxItems': TARGET_LIMIT}),
               ('markdown',)),
     Operation('resume', 'Check a receipt or handoff and plan validation, optionally including frozen final steps.',
-              'inspect', False, _arguments(['receipt'], receipt={'type': 'string', 'maxLength': RECEIPT_LIMIT},
+              'inspect', False, _arguments(['receipt'], receipt=_RECEIPT,
                                            include_final=_FLAG), ('state', 'plan', 'files', 'validation', 'final')),
     Operation('estimates', 'List the stored estimates of disk and time for the definitions as they now are.',
               'inspect', False, _arguments(), ('estimates',)),

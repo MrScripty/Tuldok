@@ -1,0 +1,164 @@
+"""Inspect an ordinary script's predictions without creating a benchmark."""
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from test_tuldok_project_cli import DATABASE, run
+from tuldok_project import builds, integrity, store, v1
+
+
+@unittest.skipUnless(DATABASE, 'Use a disposable project database.')
+class OutputTables(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.folder = self.root / 'project'
+        self.addCleanup(self.drop)
+        self.current = self.trial('change', 'id,label,new,old\n01,A,B,A\n1,B,B,C\n2,C,C,C\n3,Q,X,Y\n4,X,X,Y\n')
+        self.args = dict(run=self.current['run'], output='cases', key='id', truth='label',
+                         prediction='new', baseline='old')
+
+    def drop(self):
+        manifest = self.folder / 'tuldok.json'
+        if manifest.exists():
+            store.drop_project(json.loads(manifest.read_text())['id'])
+
+    def trial(self, name, content):
+        script = self.root / (name + '.py')
+        script.write_text(f'import sys\nfrom pathlib import Path\nPath(sys.argv[1]).write_text({content!r})\n')
+        result = v1.trial(self.folder, name, ['python', script.name, '{output}/rows.csv'], outputs={'cases': 'rows.csv'},
+                          interpreter=sys.executable, use=['psycopg'], confirm=lambda review: True)
+        self.assertEqual(result['state'], 'succeeded', result)
+        return result
+
+    def test_reordered_and_unpaired_rows_in_cli_and_python(self):
+        control = self.trial('control', 'id,label,old\n1,B,C\n2,C,C\n3,Q,Y\n01,A,A\n5,X,X\n')
+        compare = dict(self.args, run=control['run'])
+        with v1.Project(self.folder) as client:
+            with (patch.object(client._service, '_open', wraps=client._service._open) as opened,
+                  patch.object(builds, 'reap_orphans', side_effect=AssertionError)):
+                result = client.table(self.current['run'], 'cases', compare=compare)
+            self.assertEqual(opened.call_count, 1)
+            self.assertEqual(result['counts'], dict(improved=1, regressed=1, both_correct=1, both_wrong=1, unpaired=2))
+            self.assertEqual(result['total'], 6)
+            self.assertEqual(result['summary']['matched'], 4)
+            self.assertEqual(result['summary']['baseline_rate'], 0.5)
+            self.assertEqual(result['summary']['selected_rate'], 0.5)
+            self.assertEqual(result['rows'][0], ['01', 'A', 'A', 'B', 'regressed'])
+            self.assertEqual(result['rows'][-1], ['5', 'X', 'X', None, 'unpaired'])
+            self.assertTrue(result['source']['scratch'])
+            self.assertEqual(result['baseline']['run'], control['run'])
+            self.assertTrue(result['exploratory'])
+            detail = client.table(self.current['run'], 'cases', compare=compare, outcome='regressed')
+            self.assertEqual(detail['rows'], result['rows'][:1])
+            self.assertEqual(detail['counts'], result['counts'])
+            self.assertEqual(len(client.call('runs')['runs']), 2)
+        answer = run('table', self.folder, self.current['run'], 'cases', '--compare', control['run'],
+                     'cases', 'id', 'label', 'new', 'old', '--outcome', 'regressed')
+        self.assertEqual(answer.returncode, 0, answer.stderr)
+        self.assertEqual(json.loads(answer.stdout), detail)
+
+    def test_preview_page_same_run_reuse_permission_and_damage(self):
+        with v1.Project(self.folder) as client:
+            key = self.current['run']
+            self.assertEqual(client.call('run', run=key)['csv_outputs'], ['cases'])
+            self.assertEqual(client.call('products')['products'][0]['csv_outputs'], ['cases'])
+            preview = client.table(key, 'cases', offset=1)
+            self.assertEqual(preview['columns'], ['id', 'label', 'new', 'old'])
+            self.assertEqual(preview['rows'][0][0], '1')
+            self.assertIsNone(preview['counts'])
+            with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as read:
+                result = client.table(key, 'cases', compare=self.args, case='01')
+                self.assertEqual(read.call_count, 1)
+            self.assertEqual(result['rows'], [['01', 'A', 'A', 'B', 'regressed']])
+            with self.assertRaises(store.ProjectError) as denied:
+                client._service.call('output_table', dict(run=key, output='cases'), dict(kind='agent', scopes=[]))
+            self.assertEqual(denied.exception.code, 'forbidden')
+            with self.assertRaises(v1.Error) as missing:
+                client.table(key, 'other')
+            self.assertEqual(missing.exception.code, 'not-found')
+            file = Path(self.current['outputs']['cases'])
+            file.chmod(0o600)
+            file.write_bytes(file.read_bytes().replace(b'01,A,B', b'01,A,A'))
+            with self.assertRaises(v1.Error) as changed:
+                client.table(key, 'cases')
+            self.assertEqual(changed.exception.code, 'stale')
+            file.unlink()
+            with self.assertRaises(v1.Error) as missing:
+                client.table(key, 'cases')
+            self.assertEqual(missing.exception.code, 'stale')
+
+    def test_mismatched_labels_duplicate_keys_and_ambiguous_columns_refuse(self):
+        for index, (text, message) in enumerate([
+                ('id,label,old\n01,B,A\n', 'reference'), ('id,label,old\n01,A,A\n01,A,B\n', 'unique'),
+                ('id,label,label\n01,A,A\n', 'header')]):
+            other = self.trial('other' + str(index), text)
+            with v1.Project(self.folder) as client, self.assertRaisesRegex(v1.Error, message):
+                client.table(self.current['run'], 'cases', compare=dict(self.args, run=other['run']))
+
+    def test_no_shared_ids_cannot_claim_perfect_rates(self):
+        other = self.trial('different', 'id,label,old\n9,A,A\n')
+        with v1.Project(self.folder) as client:
+            result = client.table(self.current['run'], 'cases', compare=dict(self.args, run=other['run']))
+        self.assertEqual(result['counts']['unpaired'], 6)
+        self.assertEqual(result['summary']['matched'], 0)
+        self.assertIsNone(result['summary']['selected_rate'])
+        self.assertIsNone(result['summary']['baseline_rate'])
+
+
+class Files(unittest.TestCase):
+    def test_verified_capture_checks_the_whole_product_and_reads_selected_bytes_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            chosen = root / 'file.csv'
+            chosen.write_bytes(b'x,y\n123,abc\n')
+            extra = root / 'other'
+            extra.write_bytes(b'1')
+            expected = integrity.tree_digest(root)
+            with patch.object(integrity, '_digest', wraps=integrity._digest) as read:
+                result = integrity.verified_files(root, expected, ['file.csv'], limit=1024)
+                self.assertEqual(read.call_count, 1)
+            self.assertEqual(result['file.csv'], chosen.read_bytes())
+            with self.assertRaises(ValueError):
+                integrity.verified_files(root, expected, ['file.csv'], limit=2)
+            extra.write_bytes(b'2')
+            with self.assertRaises(OSError):
+                integrity.verified_files(root, expected, ['file.csv'], limit=1024)
+            chosen.unlink()
+            chosen.symlink_to(extra)
+            with self.assertRaises(OSError):
+                integrity.verified_files(root, expected, ['file.csv'], limit=1024)
+
+    def test_bounds_and_malformed_records(self):
+        from tuldok_project import output_tables
+        for raw in [b'c,d\n1\n', b'c,d\n1,\xff', b'c\n"unfinished', b'c\n' + b'0'*1025,
+                    b'c\n' + b'x\n'*20001, b'c\n\0', b'c,,d', b'']:
+            with self.subTest(length=len(raw)), self.assertRaises(store.ProjectError):
+                output_tables._parse(raw)
+        self.assertEqual(output_tables._parse(b'\xef\xbb\xbfcase,label\r\n01,"a,b"\r\n'),
+                         (['case', 'label'], [['01', 'a,b']]))
+
+
+class VariantText(unittest.TestCase):
+    def test_only_command_changes_even_with_nested_names_and_exact_number_tokens(self):
+        from tuldok_project.case_variants import _text
+        raw = r'''{
+          "format": "tuldok_definition_v1",
+          "kind": "step", "title": "parent", "description": "old evidence",
+          "generation": "original",
+          "run": {"settings":{"command":["other"],"n":9007199254740993,"k":0.10000000000000001},
+                  "env":{"Q":"\"command\": []"},"command":["python", "", "a\rb", " space "],
+                  "resources":{"wall_hours":1.0000e-4}}
+        }'''
+        command = [*json.loads(raw)['run']['command'], '--test']
+        text = _text(raw, json.loads(raw), 'child', 'new question', command)
+        expected = json.loads(raw)
+        expected.update(title='child', description='new question')
+        expected['run']['command'] = command
+        self.assertEqual(json.loads(text), expected)
+        for token in ['9007199254740993', '0.10000000000000001', '1.0000e-4']:
+            self.assertIn(token, text)

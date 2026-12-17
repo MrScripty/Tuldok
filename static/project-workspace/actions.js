@@ -289,90 +289,100 @@ window.LabActions = (() => {
     if (!same) { aside.textContent = ''; aside.appendChild(h('p', 'note', 'Reading…')); }
     P.call('plan', scope).then(plan => {
       if (!live()) return;
-      const ins = h('div', 'inspector plan-view');
-      const hd = h('header'); hd.appendChild(h('span', 'kicker', 'plan · nothing runs until it is requested'));
-      const selection = eligible ? plural(plan.targets.length, 'eligible target', 'eligible targets')
-        : every ? 'all project targets' : plan.targets.join(', ');
-      const title = h('h2', null, (recover ? 'Committed rebuild of ' : 'A build of ') + selection); title.tabIndex = -1; hd.appendChild(title);
-      const c = plan.counts, meta = h('div', 'ins-meta');
-      const [tone, status] = !plan.buildable ? ['serious', 'cannot be built']
-        : !c.build ? ['neutral', 'nothing to build']
-        : c['set-up'] ? ['warn', 'environment setup required'] : ['good', 'can be built'];
-      meta.appendChild(window.LabScreens.stateEl(tone, status));
-      hd.appendChild(meta); ins.appendChild(hd);
-      if (back) { const a = h('div', 'actions'); const b = btn('btn sm ghost', '← Back', 'plan-back'); b.addEventListener('click', back); a.appendChild(b); ins.appendChild(a); }
-      const parts = [plural(c.build, 'step', 'steps') + ' to build', c['set-up'] + ' to set up', c.blocked + ' blocked'];
-      if (c.ready) parts.push(plural(c.ready, 'environment', 'environments') + ' ready');
-      if (c.built) parts.push(c.built + ' built already');
-      ins.appendChild(h('p', 'plan-lead', parts.join(', ') + '.'));
-      if (plan.blocked_targets.length) {
-        const why = h('details', 'failure');
-        why.appendChild(h('summary', null, plural(plan.blocked_targets.length, 'target is', 'targets are') + ' blocked. Review exclusions.'));
-        why.appendChild(h('p', null, plan.blocked_targets.join(', ')));
-        ins.appendChild(why);
-        if (every) {
-          const available = btn('btn sm', 'Plan eligible targets', 'plan-eligible');
-          available.addEventListener('click', () => go('train', 'plan:eligible'));
-          ins.appendChild(available);
-        }
-      }
-      if (plan.notes.length) {
-        const notes = h('details', 'plan-notes');
-        notes.appendChild(h('summary', null, eligible ? 'Review exclusions and dependencies' : 'Plan notes'));
-        for (const n of plan.notes) notes.appendChild(h('p', 'small', n));
-        notes.open = !eligible;
-        ins.appendChild(notes);
-      }
-      const tt = h('div'); tt.appendChild(h('h3', null, 'What it takes')); for (const line of totals(plan)) tt.appendChild(h('p', 'small', line)); ins.appendChild(tt);
-      const long = plan.steps.length > 12;
-      const d = h(long ? 'details' : 'div');
-      d.appendChild(h(long ? 'summary' : 'h3', null, long ? 'Review all ' + plan.steps.length + ' steps in order' : 'Steps, in the order they would run'));
-      if (!plan.steps.length) d.appendChild(h('p', 'note', 'No step: nothing here is built by Tuldok.'));
-      const ol = h('ol', 'steps');
-      for (const st of plan.steps) {
-        const [tone, word] = ACTION[st.action] || ['neutral', st.action];
-        const li = h('li', st.action === 'build' ? 'todo' : st.action === 'blocked' ? 'blocked' : 'done'); li.dataset.step = st.reference;
-        li.appendChild(window.LabScreens.stateEl(tone, ''));
-        const t = h('span'); t.appendChild(h('span', 'title', st.number + '. ' + word + ' · ' + (st.title || st.reference)));
-        t.appendChild(h('span', 'sub mono', st.reference + (st.action === 'build' && st.resources && st.resources.gpu === true ? ' · GPU' : '')));
-        for (const line of stepWords(st)) t.appendChild(h('span', 'sub', line));
-        if (st.kind === 'environment') {
-          const runtime = btn('btn sm', st.action === 'ready' ? 'Review runtime' : 'Connect runtime', 'plan-env:' + st.reference);
-          runtime.addEventListener('click', () => go('train', 'env:' + st.reference));
-          t.appendChild(runtime);
-        }
-        li.appendChild(t); ol.appendChild(li);
-      }
-      d.appendChild(ol); ins.appendChild(d);
-      if (may('request') && c.build) {
-        const key = 'request:' + sel, s = slot(key);
-        if (!recover) {
-          const f = h('div', 'form');
-          const lab = h('label', 'check'); const box = h('input'); box.type = 'checkbox'; box.checked = !!s.text.scratch; box.dataset.key = key + ':scratch';
-          box.addEventListener('change', () => { s.text.scratch = box.checked; });
-          lab.appendChild(box); lab.appendChild(document.createTextNode(' Run from the code as it is on disk; the product is marked scratch'));
-          f.appendChild(lab); ins.appendChild(f);
-        }
-        const label = isAgent() ? 'Ask the owner for this build' : 'Request build';
-        const request = { id: 'request', label, cls: 'btn primary', who: 'request', op: 'request_build', busy: isAgent() ? 'Asking…' : 'Requesting…',
-          extra: error => {
-            if (error.code !== 'stale') return null;
-            const refresh = btn('btn sm', 'Review a fresh plan', key + ':refresh');
-            refresh.addEventListener('click', () => {
-              s.refusal = null;
-              aside._again = true;
-              planView(aside, sel, go, back);
-            });
-            return refresh;
-          },
-          args: st => ({ ...scope, review: plan.review, scratch: !recover && !!st.text.scratch }), done: r => go('train', 'request:' + r.id) };
-        ins.appendChild(group(key, [request, {...request, id: 'defer', who: 'owner', label: 'Save for approval',
-          cls: 'btn', busy: 'Saving…', args: st => ({...request.args(st), defer: true})}]));
-        ins.appendChild(h('p', 'note', isAgent() ? 'The owner must approve before work starts.' :
-          'Request build queues work immediately. Save for approval keeps it on hold until you approve or decline in Train.'));
-      }
+      const ins = h('div', 'inspector');
+      fillPlan(ins, plan, { scope, key: 'request:' + sel, go, back, refreshPlan: () => {
+        aside._again = true;
+        planView(aside, sel, go, back);
+      } });
       S.parts.putDrawer(aside, ins);
     }, error => { if (live()) S.parts.putDrawer(aside, refusal(error)); });
+  }
+
+  // A caller supplies the reviewed plan and how to obtain a fresh one.
+  // All displays use the same command, resource and request controls.
+  function fillPlan(ins, plan, { scope, key, go, back, refreshPlan }) {
+    const { recover, eligible, every } = scope;
+    ins.classList.add('plan-view');
+    const hd = h('header'); hd.appendChild(h('span', 'kicker', 'plan · nothing runs until it is requested'));
+    const selection = eligible ? plural(plan.targets.length, 'eligible target', 'eligible targets')
+      : every ? 'all project targets' : plan.targets.join(', ');
+    const title = h('h2', null, (recover ? 'Committed rebuild of ' : 'A build of ') + selection); title.tabIndex = -1; hd.appendChild(title);
+    const c = plan.counts, meta = h('div', 'ins-meta');
+    const [tone, status] = !plan.buildable ? ['serious', 'cannot be built']
+      : !c.build ? ['neutral', 'nothing to build']
+      : c['set-up'] ? ['warn', 'environment setup required'] : ['good', 'can be built'];
+    meta.appendChild(window.LabScreens.stateEl(tone, status));
+    hd.appendChild(meta); ins.appendChild(hd);
+    if (back) { const a = h('div', 'actions'); const b = btn('btn sm ghost', '← Back', 'plan-back'); b.addEventListener('click', back); a.appendChild(b); ins.appendChild(a); }
+    const parts = [plural(c.build, 'step', 'steps') + ' to build', c['set-up'] + ' to set up', c.blocked + ' blocked'];
+    if (c.ready) parts.push(plural(c.ready, 'environment', 'environments') + ' ready');
+    if (c.built) parts.push(c.built + ' built already');
+    ins.appendChild(h('p', 'plan-lead', parts.join(', ') + '.'));
+    if (plan.blocked_targets.length) {
+      const why = h('details', 'failure');
+      why.appendChild(h('summary', null, plural(plan.blocked_targets.length, 'target is', 'targets are') + ' blocked. Review exclusions.'));
+      why.appendChild(h('p', null, plan.blocked_targets.join(', ')));
+      ins.appendChild(why);
+      if (every) {
+        const available = btn('btn sm', 'Plan eligible targets', 'plan-eligible');
+        available.addEventListener('click', () => go('train', 'plan:eligible'));
+        ins.appendChild(available);
+      }
+    }
+    if (plan.notes.length) {
+      const notes = h('details', 'plan-notes');
+      notes.appendChild(h('summary', null, eligible ? 'Review exclusions and dependencies' : 'Plan notes'));
+      for (const n of plan.notes) notes.appendChild(h('p', 'small', n));
+      notes.open = !eligible;
+      ins.appendChild(notes);
+    }
+    const tt = h('div'); tt.appendChild(h('h3', null, 'What it takes')); for (const line of totals(plan)) tt.appendChild(h('p', 'small', line)); ins.appendChild(tt);
+    const long = plan.steps.length > 12;
+    const d = h(long ? 'details' : 'div');
+    d.appendChild(h(long ? 'summary' : 'h3', null, long ? 'Review all ' + plan.steps.length + ' steps in order' : 'Steps, in the order they would run'));
+    if (!plan.steps.length) d.appendChild(h('p', 'note', 'No step: nothing here is built by Tuldok.'));
+    const ol = h('ol', 'steps');
+    for (const st of plan.steps) {
+      const [tone, word] = ACTION[st.action] || ['neutral', st.action];
+      const li = h('li', st.action === 'build' ? 'todo' : st.action === 'blocked' ? 'blocked' : 'done'); li.dataset.step = st.reference;
+      li.appendChild(window.LabScreens.stateEl(tone, ''));
+      const t = h('span'); t.appendChild(h('span', 'title', st.number + '. ' + word + ' · ' + (st.title || st.reference)));
+      t.appendChild(h('span', 'sub mono', st.reference + (st.action === 'build' && st.resources && st.resources.gpu === true ? ' · GPU' : '')));
+      for (const line of stepWords(st)) t.appendChild(h('span', 'sub', line));
+      if (st.kind === 'environment') {
+        const runtime = btn('btn sm', st.action === 'ready' ? 'Review runtime' : 'Connect runtime', 'plan-env:' + st.reference);
+        runtime.addEventListener('click', () => go('train', 'env:' + st.reference));
+        t.appendChild(runtime);
+      }
+      li.appendChild(t); ol.appendChild(li);
+    }
+    d.appendChild(ol); ins.appendChild(d);
+    if (may('request') && c.build) {
+      const s = slot(key);
+      if (!recover) {
+        const f = h('div', 'form');
+        const lab = h('label', 'check'); const box = h('input'); box.type = 'checkbox'; box.checked = !!s.text.scratch; box.dataset.key = key + ':scratch';
+        box.addEventListener('change', () => { s.text.scratch = box.checked; });
+        lab.appendChild(box); lab.appendChild(document.createTextNode(' Run from the code as it is on disk; the product is marked scratch'));
+        f.appendChild(lab); ins.appendChild(f);
+      }
+      const label = isAgent() ? 'Ask the owner for this build' : 'Request build';
+      const request = { id: 'request', label, cls: 'btn primary', who: 'request', op: 'request_build', busy: isAgent() ? 'Asking…' : 'Requesting…',
+        extra: error => {
+          if (error.code !== 'stale') return null;
+          const refresh = btn('btn sm', 'Review a fresh plan', key + ':refresh');
+          refresh.addEventListener('click', () => {
+            s.refusal = null;
+            refreshPlan();
+          });
+          return refresh;
+        },
+        args: st => ({ ...scope, review: plan.review, scratch: !recover && !!st.text.scratch }), done: r => go('train', 'request:' + r.id) };
+      ins.appendChild(group(key, [request, {...request, id: 'defer', who: 'owner', label: 'Save for approval',
+        cls: 'btn', busy: 'Saving…', args: st => ({...request.args(st), defer: true})}]));
+      ins.appendChild(h('p', 'note', isAgent() ? 'The owner must approve before work starts.' :
+        'Request build queues work immediately. Save for approval keeps it on hold until you approve or decline in Train.'));
+    }
   }
 
   // ---- The conflict panel --------------------------------------------------------
@@ -394,5 +404,5 @@ window.LabActions = (() => {
     main.appendChild(sec);
   }
 
-  return { may, isAgent, connect, group, slot, escape, refusal, stripSave, needControls, planView, conflictPanel, declineItem, checkItem, focusKey };
+  return { may, isAgent, connect, group, slot, escape, refusal, stripSave, needControls, planView, fillPlan, conflictPanel, declineItem, checkItem, focusKey };
 })();

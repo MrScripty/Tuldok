@@ -186,7 +186,7 @@ def _current(project, row):
                                    recover=row['covers'].get('recover', False))
     except store.ProjectError as exc:
         return None, None, str(exc)
-    now = covers(project, made, row['targets'], every=row['every'], scratch=row['scratch'])
+    now = _request_coverage(project, made, row['targets'], every=row['every'], scratch=row['scratch'])
     if 'external' in row['covers'] and now['definitions'] == row['covers']['definitions']:
         bind_external(project, now)
     return now, made, None
@@ -292,12 +292,30 @@ def show(project, request_id):
 
 # -------------------------------------------------------------- requests
 
+def _pin_commit(project, made):
+    """Plans without reused products defer the Git read until review."""
+    if not made.review.get('commit'):
+        made.review['commit'] = _head(project, False)
+
+
 def review_id(project, made):
     """Match the exact plan displayed by a client, excluding advisory free space."""
-    reviewed = made.review
-    if not reviewed.get('commit'):
-        reviewed = {**reviewed, 'commit': _head(project, False)}
-    return covers_sha256(reviewed)
+    _pin_commit(project, made)
+    return covers_sha256(made.review)
+
+
+def _request_coverage(project, made, targets, *, every, scratch, review=None):
+    """Bind this decision's fresh plan once. Never reread HEAD after comparing the token."""
+    if review is not None:
+        if review != review_id(project, made):
+            raise store.ProjectError('The dependencies of ' + ', '.join(made['targets'][:5]) +
+                                     ' changed after planning. Review a fresh plan before requesting a build.', 'stale')
+    elif not scratch:
+        _pin_commit(project, made)
+    # Requests retain the original scope (including "every") and scratch
+    # choice. Owner-only external digests must never enter the public review.
+    return dict(made.review, targets=list(targets), every=bool(every), scratch=bool(scratch),
+                commit=None if scratch else made.review['commit'])
 
 
 def _reconnect(project, actor, key, targets, review, recover):
@@ -340,13 +358,11 @@ def request(project, targets, *, every, scratch, actor, eligible=False, recover=
     made = planning.build_plan(project, list(targets), every=every, eligible=eligible, recover=recover)
     if client_key is not None and list(targets) != made['targets']:
         raise store.ProjectError('Use the resolved targets returned by plan with client_key.', 'invalid')
-    if review is not None and review != review_id(project, made):
-        raise store.ProjectError('The dependencies of ' + ', '.join(made['targets'][:5]) +
-                                 ' changed after planning. Review a fresh plan before requesting a build.', 'stale')
     if eligible:
         # Approval and later rechecks cover this exact list, even when another
         # target becomes runnable before the worker gets to the request.
         targets = made['targets']
+    covered = _request_coverage(project, made, targets, every=every, scratch=scratch, review=review)
     planning.require_unblocked(made)
     if made['counts']['build'] == 0:
         raise store.ProjectError('Nothing would be built: everything asked for is built already.', 'nothing-to-build')
@@ -355,7 +371,6 @@ def request(project, targets, *, every, scratch, actor, eligible=False, recover=
     if pending >= PENDING_LIMIT:
         raise store.ProjectError(f'{pending} build requests already await approval or are queued; at most '
                                  f'{PENDING_LIMIT} may. Wait for them, or cancel some.', 'too-many')
-    covered = covers(project, made, targets, every=every, scratch=scratch)
     queue_now = actor.get('kind') == 'owner' and not defer
     if queue_now:
         bind_external(project, covered)

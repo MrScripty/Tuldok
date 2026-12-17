@@ -92,6 +92,84 @@ and dependencies before you proceed.
    runtimes and generated products stay local. The recipient uses Git to
    clone the bundle, opens the manifest, reads the finding and rebuilds.
 
+## Compare predictions before publishing
+
+In **Train**, select a completed step in **Runs**. Choose **Inspect CSV**
+for its named output. Check the headers and preview. You can compare
+two prediction columns from the same file or choose a different baseline
+output. Use a validation split and check that the two runs used the
+same cases and label definitions.
+
+Choose the shared case ID, reference label and each prediction column.
+Press **Compare predictions**. Error rates use only matched IDs. Select
+**Regressed** to see new misses or **Both wrong** to investigate persistent
+ones. Use **Exact case ID** and Enter to find one example across all
+outcomes. Open a source run and return with browser Back. Changing a
+column takes effect when you compare again.
+
+The files are checked against the recorded runs. This leaves the study
+and Git history unchanged. Keep the [digit walkthrough](plans/finding/reports/walkthrough.md#compare-two-ordinary-csv-files)
+handy for a worked example. Use a declared evaluator for numerical
+tolerances, objectives, uncertainty and publication.
+
+## Keep a decision with the comparison
+
+Find one paired case in **Train**. Under the row, write the decision
+and reasoning, one limitation and the next experiment. Use **Preview
+validation note** only for validation outputs from current committed
+runs. Review the case ID, column names and your text for sensitive
+information. **Download case note** saves a Markdown file. Review it
+before adding it to Git. To feature one decision, save the file at
+`notes/validation-case.md` inside the folder containing `tuldok.json`.
+Keep datasets and predictions local. Review any existing note before
+replacing it. Commit the note with the project.
+
+A recipient can read the recorded comparison on **Overview** before
+rebuilding. **Check local evidence** opens the case in **Train**. It
+checks the same decision against local products without starting a
+build. For a different file use **Train → Open case note**.
+
+If evidence is missing, choose **Review validation rebuild**. Check the
+selected step, control, inputs, commands and limits. Supply the local
+data described by the project. If needed, **Connect runtime** and
+**Review updated plan**. Choose **Save for approval** to hold the
+request. An owner can approve or decline. **Request build** as owner
+queues work immediately. Once the request ends, choose **Return to
+case and check evidence**. After a reload, reopen the note instead.
+
+On a match, **Explore comparison** restores the row and column choices.
+The decision stays exploratory. See the [worked example](plans/finding/reports/walkthrough.md#review-a-validation-rebuild).
+
+## Read and record a follow-up
+
+On Overview, compare **Original proposal** with **Latest follow-up**.
+Open **Evidence and run references** and check that study before acting
+on **Next question**. Checking the original case only verifies the
+paired predictions. Earlier reports remain available in the same card.
+
+On Train open **Record a follow-up** under the case. Describe what
+happened, cite the revision, evidence and run IDs, and explain what
+remains uncertain and what to investigate next. **Preview follow-up**
+shows the updated note. **Download case note** saves a copy. Review the
+diff against the current Git note before replacing it. Commit the update
+and revisit Overview. [Worked example](plans/finding/reports/walkthrough.md#follow-a-decision-through-a-later-result).
+
+## Redirect the next validation run
+
+Open a matched case note on **Train** and choose **Propose a variant**.
+Give the new step a distinct ID and describe the question and prediction.
+Change the arguments in their individual fields. The first field names
+the program. Keep secrets and private paths out of the proposal.
+
+Press **Review variant**. Check the control and selected run IDs and
+the changed arguments. Expand **Exact definition and inherited inputs**
+to inspect sources, inputs, declared limits and outputs. **Discard
+proposal** leaves the original decision open. **Keep new step** requires
+edit access and stages a separate definition. Review pending edits,
+save, then commit the protocol and changes. Use **Overview → Review
+plan** for the new step. Decline if it would rebuild an unexpected input
+or touch a reserved split. See the [diagnostic example](plans/finding/reports/walkthrough.md#branch-from-the-recovered-case).
+
 ## Repeat the GUI checks
 
 Use Python 3.12 with Tk, Pillow, Playwright and Tuldok dependencies,

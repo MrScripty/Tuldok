@@ -31,6 +31,19 @@ failure inspect `tu runs project` and `tu progress project RUN_ID`.
 Fix the cause and use `tu build project steps/baseline --scratch`
 with any needed --env. Keep the first run.
 
+To inspect a named CSV before authoring a benchmark, substitute the
+two run IDs. For classification with shared `case` and `truth`
+columns and a `prediction` in each file, try
+
+```bash
+tu table project VARIANT_ID cases
+tu table project VARIANT_ID cases --compare BASELINE_ID cases case truth prediction prediction --outcome regressed
+```
+
+This pairs exact case IDs and compares labels as text. Check unmatched
+cases and confirm the split yourself. The [Python and agent operation](contracts/script-v1.md#ordinary-csv-outputs)
+returns both run IDs and error counts. The comparison stays exploratory.
+
 When the method is ready, review the diff, commit the protocol, scripts
 and definitions, then rebuild the selected validation steps from Git.
 Only committed inputs can support a [handoff](#hand-off-a-deterministic-comparison).
@@ -39,6 +52,38 @@ Verify the case IDs, controls and metrics again before final scoring.
 ```bash
 tu build project steps/baseline steps/variant --recover --env DATA="$DATA"
 ```
+
+For one paired validation case, use the current committed run IDs and
+the same columns as the table. Review the case ID and author text for
+sensitive information before saving the printed Markdown to a new file.
+
+```bash
+tu case-note project VARIANT_ID cases --case CASE_ID \
+  --compare BASELINE_ID cases case truth prediction prediction \
+  --reasoning "Keep the control and inspect the miss" \
+  --limitation "One validation split" --next-experiment "Inspect neighbours"
+tu open-case-note project NOTE.md
+```
+
+Save the reviewed note as `project/notes/validation-case.md` to show it
+in Overview. Run `tu saved-case project` for the recorded comparison
+and `tu saved-case project --check CHECKSUM` to verify it locally using
+the returned decision checksum. Neither starts a build. If the checked
+decision says `needs-build`, review its `rebuild` plan. You can submit
+that exact plan with request access and a saved retry key. Check again
+after runtime setup or a stale review.
+
+Before repeating a proposal, read the last entry of `decision.followups`
+when present. Verify the cited study separately. Use
+[`tu case-followup`](contracts/script-v1.md#record-a-follow-up) to draft
+an updated note with the result, evidence, limitation and next question.
+
+The [case note](contracts/script-v1.md#validation-case-notes) works with
+`tu resume project NOTE.md`. A matching recipient sees the same case with
+their own run IDs. Check the scientific claim separately. To change
+one command while preserving its original inputs, [preview a variant](contracts/script-v1.md#branch-a-matched-validation-case).
+Keep and save only after reviewing the diff. Commit the question and
+method before running the new step.
 
 For existing work, start long prerequisites early. The following build
 connects an unbound runtime before presenting the plan. It refuses to

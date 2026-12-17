@@ -108,7 +108,9 @@ test('only a structured event can supply a progress fraction', () => {
 
 test('only concurrent inspections share work and invalidation isolates a new request', async () => {
   const pending = [];
+  let manifests = 0;
   const window = {TuldokAuth: {fetch(url) {
+    if (url.endsWith('/capabilities')) manifests++;
     if (url.endsWith('/capabilities')) return {ok: true, json: () => ({
       operations: [{id: 'project.inspect_cases', contracts: [{version: 1, sha256: 'sha'}]}]})};
     return new Promise(resolve => pending.push(value => resolve({ok: true, json: () => value})));
@@ -122,6 +124,7 @@ test('only concurrent inspections share work and invalidation isolates a new req
   const next = inspect();
   assert.notEqual(first, next);
   await new Promise(resolve => setImmediate(resolve));
+  assert.equal(manifests, 1);
   pending.shift()('original');
   assert.equal(await first, 'original');
   assert.equal(inspect(), next);

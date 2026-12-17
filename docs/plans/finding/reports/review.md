@@ -12,7 +12,7 @@ the default on the registered timing criteria.
 | Scientific integrity | The registered claims held on these cases. The digit result cannot predict new writers. All eight Lab gaps narrowed but none reached .001. A follow-up spatial correction failed its prediction. Repeated runs use the same panels. |
 | Independent use | Both clean bundle recipients explained the result before running, reproduced controls and added validation variants. The unchanged digit script produced identical tables before, during and after adoption. Two independent agents interpreted the text finding. [UI and handoff evidence](walkthrough.md). |
 | Architecture | [Shared review decision](../../../decisions/project-plan-review.md). Actual CLI and service tests cover matching plans and refusals, stale approvals, selective recovery and decline. Reconnection uses the existing project lock. The [display decision](../../../decisions/project-display-reads.md) shares verification during opening and report generation. The [comparison decision](../../../decisions/project-comparison-reads.md) shares the source archive and selected product checks within one review. No new approval authority. |
-| Human experience | The digit comparison shows both predictions for an individual miss. Keyboard and source return checks passed. Generic script tables still need an evaluator. Agent comprehension was observed. No human enjoyment or route preference result. |
+| Human experience | The digit comparison shows both predictions for an individual miss. Keyboard and source return checks passed. Ordinary step CSVs now support exploratory classification comparisons. Agent comprehension was observed. No human enjoyment or route preference result. |
 
 **Independent handoff.** The [recipient-only repeat](replay.md)
 showed faster median replays on earlier shared projects. The [full
@@ -66,11 +66,48 @@ use the request engine's link to the interrupted run. All four managed
 prerequisites including the earlier version's jobs reopened with the
 original run and zero new jobs.
 
-**Next experiment.** Let an agent and researcher inspect a validation
-table from an ordinary script before writing a project-specific benchmark.
-Use the two digit tables to check case identity and compare an actual
-regression. Keep exploratory records separate from assessed results.
-Preserve explicit metric direction, pairing and verification decisions.
+[Ordinary step outputs](walkthrough.md#compare-two-ordinary-csv-files)
+now expose the two digit regressions without a benchmark reader. A
+clean clone from before that reader existed matched the same cases
+with two adopted CSVs and zero jobs. The comparison is local and
+exploratory. A [portable decision](walkthrough.md#recover-a-validation-decision)
+now restores the selected columns and case after a clean rebuild.
+The follow-up rejected a tie explanation for both validation misses.
+The two original models remain unchanged.
+
+A [branch from the recovered case](walkthrough.md#branch-from-the-recovered-case)
+kept the original pair intact while the desktop and CLI each changed
+one diagnostic argument. Both errors shared two training examples
+labeled 1. A fresh clone recovered the result from the local logs.
+This post hoc observation does not establish why the model failed.
+
+[Overview](walkthrough.md#read-a-decision-on-overview) now shows a saved
+decision before the workspace summary arrives. The desktop, CLI and
+Python agreed on missing evidence and the restored comparison. One
+explicit action opens the case on Train without selecting a file.
+In that version the note still proposed checking neighbors after
+the investigation had already been completed.
+
+The [validation rebuild](walkthrough.md#review-a-validation-rebuild)
+now stays in Train. Declining preserved the note and ran nothing. A
+separate approval ran the three required steps and recovered the miss.
+The next plan had zero jobs. A forced Git change also exposed a request
+race. The request now retains the revision covered by the review.
+
+The [follow-up handoff](walkthrough.md#follow-a-decision-through-a-later-result)
+now shows the result, citation, limitation and next question while
+preserving the original decision. The new validation prediction failed.
+At least two examples were shared in 44 of 300 control pairs, above the
+5% cutoff. The standalone and managed outputs matched byte for byte.
+Two clean profiles reproduced all three stages. The checks were
+scripted. Independent comprehension of the updated handoff remains open.
+
+**Next experiment.** Let a recipient review a project's own scientific
+check alongside the relevant evidence. The overlap audit still requires
+extracting a local CSV path from JSON and invoking a separate script.
+Measure whether an explicitly reviewed project step can remove that
+manual work, keep a failed prediction visible after successful replay
+and refuse a changed or missing input. Never run commands from a citation.
 
 ## Review order
 
@@ -92,13 +129,32 @@ Preserve explicit metric direction, pairing and verification decisions.
    Then review the single opening at ff02ebd5 and the pending activity
    label at c042d8fd. Review the recipient preview at 1d31a998,
    then the request collection protocol at 9f2c38f5, the shared
-   wait at 6c637add and the interrupted request guidance.
+   wait at 6c637add and the interrupted request guidance at b9ff7106.
+   Review the table protocols 8ec2db8a and 77ab6faa before the CSV reader
+   45bc00ee. Review case protocol 1fb20276 before d539b5dc.
+   Review variant protocol 0cc14661 before fe905dc1.
+   Review discovery protocol 58608784 before 0f18020c.
+   Review protocols 580cdf68 and 58fbae01 before the request fix
+   8667a90c and validation rebuild 4639eaa7. Review the follow-up
+   protocol 27b15dfb before 40c98213 and the capture at aa92191c.
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
 3. Review digit rc/finding at a71863e and Lab rc/finding at d323f3db9.
    The local bundles are digits-view.bundle with history and
    lab-replay.bundle at snapshot 2ef6603ae. Both verified and cloned
    with identical trees. The digit view adds e2d1137 and its summary
    on top of the 0603d48 replay receipt. Keep the original exports and timing results.
+   The separate local case example is digits-case.bundle at 91ac4f7
+   (25,930 bytes). Review its extension protocol 524ded7 before
+   7fdc828 and the result at 54e823e in digits-votes.bundle (30,750
+   bytes). These are isolated recipient branches with full Git history.
+   The second extension from 91ac4f7 is digits-diagnostics.bundle
+   (31,309 bytes). Review the question at 596ee29, the second step
+   at 340d59f, the audit at 78dbdc9 and the finding at 78e4124.
+   The separate local recipient branches extend that bundle. Review
+   protocol 4a191eb before 70a2b15 in digits-followup.bundle (32,998
+   bytes). Then review f8547f8 before the implementation and audit
+   1366f53, followed by the result 3659417 in digits-overlap.bundle
+   (40,452 bytes). Both include full history and were cloned locally.
    Supply the local archive and installed tools separately. Preserve full
    Lab history for older shear provenance. Text remains b959669e.
    No Rheon changes.
