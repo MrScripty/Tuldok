@@ -1672,6 +1672,26 @@ with the named output in brackets), the environment it runs in, a benchmark's
 subjects, and for a blocked step what blocks it. Then come the causes of each
 blocked target with their reasons, and the totals last.
 
+Buildable steps display command templates as argument arrays. Use JSON
+for exact spacing. Free space is advisory. These examples omit command
+templates and live notes for brevity.
+
+### Edit during a committed build
+
+Keep HEAD and tracked files fixed until work finishes. Even an unrelated
+staged file or commit can cost an entire rebuild. In a second terminal
+from the repository root, use a new path and branch per experiment.
+
+```bash
+git worktree add -b experiment/trial-b ../trial-b HEAD
+```
+
+Edit and commit in that worktree. Keep the original workspace connected
+to the running build. Opening another copy of the same project ID in
+that database can move its binding. Review the branch diff once the
+build ends. Integrate the intended changes in Git, reopen and plan again.
+Never transfer approval from the old plan to changed inputs.
+
 ```
 $ .venv/bin/python -m tuldok_project plan FOLDER recipes/stepper-k2
 4 steps to build, 1 to set up, 0 blocked: recipes/stepper-k2 can be built.
@@ -1726,7 +1746,9 @@ With `--json`, `plan` prints one object:
 | `wall_hours`, `wall_unknown` | the same for `wall_hours` |
 | `estimated_disk_gb`, `estimated_disk_steps` | the sum of the estimated `disk_bytes` over build steps, in units of 10^9 bytes, and how many build steps have one |
 | `estimated_wall_hours`, `estimated_wall_steps` | the same for the estimated `wall_seconds`, in hours |
-| `notes` | sentences about targets that are not built themselves: a model, or a chart replaced by its benchmark |
+| `notes` | target explanations, live capacity, checkout and exploratory reuse guidance |
+| `review` | digest of the review material for a served build request. Live capacity is excluded |
+| `recover` | present and true for an explicit recovery plan |
 | `steps` | the steps in order |
 
 Each step:
@@ -2246,10 +2268,23 @@ in history and adopted source files stay untouched. If a recipe is blocked,
 restore its sources and address its rebuild label first. Reopen the
 benchmark to inspect the resulting runs. An unchanged plan should be empty.
 
-For the service, pass `recover: true` with explicit benchmark targets to
+For the service, pass `recover: true` with explicit step or benchmark targets to
 both `plan` and `request_build`. Recovery refuses scratch execution and
 records this choice in the approved request. Requests without the flag
 retain ordinary reuse, including exploratory work for unassessed targets.
+
+The CLI offers the same selective rebuild. Review the scope first.
+
+```bash
+python -m tuldok_project plan FOLDER steps/trial --recover --json
+python -m tuldok_project build FOLDER steps/trial --recover
+```
+
+The first command shows the jobs and review digest. The second plans
+again and asks before starting. An ordinary plan may reuse a draft after
+its source is committed. Recovery requests a new committed run instead.
+Declining leaves the draft available. Recovery excludes scratch execution
+and project-wide selection.
 
 An evaluator can write an optional `predictions.json` in its output root.
 For example, a two-checkpoint regression case could save
@@ -2452,7 +2487,7 @@ run's build is alive; use `cancel` for that.
 
 | Command | Does |
 | --- | --- |
-| `build TARGET... [--all] [--scratch] [--yes] [--env NAME=VALUE]...` | Prints the plan, asks to proceed unless `--yes`, and runs it. Prints a line when each run starts and ends, with the run id, and a closing line. |
+| `build TARGET... [--all] [--scratch] [--recover] [--yes] [--env NAME=VALUE]...` | Prints the plan, asks to proceed unless `--yes`, and runs it. Prints a line when each run starts and ends, with the run id, and a closing line. |
 | `runs [REFERENCE]` | The runs, newest first: run id, reference, subject, state, when it started and how long it took. |
 | `run RUN` | One run: its row (state, plan, code, environment, command, directory, build process, times, exit status, seconds, size, strays), what it used, its product and outputs when it made one, its last progress event and its problem. |
 | `progress RUN [--follow]` | The run's state, its last progress event and the last 8 KiB of each log. `--follow` looks again every two seconds and prints what is new, until the run is no longer `queued` or `running`. |
@@ -2907,13 +2942,13 @@ and result keys of each operation are in its contract.
 | `set_definition` | edit | Check a definition's text and keep it as an unsaved edit. Optional `create_only: true` refuses an existing name, including a pending removal. |
 | `remove_definition` | edit | Mark a definition that nothing uses as removed, until the project is saved. |
 | `revert_definition` | edit | Put back the file in the folder in place of a definition's unsaved edit or removal, or drop a definition the folder has no file for. |
-| `save` | edit | Write edits and ordinary results. Optionally pass one assessed benchmark name as `publish_results`. |
+| `save` | edit | Write edits and ordinary results. Only the owner may also pass one assessed benchmark name as `publish_results`. |
 | `resolve_conflict` | edit | Open a project whose files changed on disk where it has unsaved edits, keeping or discarding those edits. |
 | `import_values` | edit | Import one per-case values file, replacing that subject's values and summaries. |
 | `check_environment` | edit | Check an environment's recorded interpreter against its definition and keep the result. |
 | `connect_environment` | owner | Record an existing interpreter for an environment on this machine and check it. |
 | `disconnect_environment` | owner | Forget an environment's recorded interpreter on this machine; nothing is deleted. |
-| `request_build` | request | Ask for a build of the targets: the owner's request is queued, an agent's waits for the owner's approval (read `build_request` for its state), and a queued request not started by its `expires_at` expires. |
+| `request_build` | request | Ask for a build of the targets: the owner's request is queued, an agent's waits for the owner's approval (read `build_request` for its state), and a queued request not started by its `expires_at` expires. For [safe retries](script-v1.md) an agent may pass `client_key` with the committed review and resolved targets. |
 | `approve_build` | owner | Approve a build request awaiting approval, if what it covers is unchanged. |
 | `decline_build` | owner | Decline a build request awaiting approval, with a reason. |
 | `cancel_build` | cancel | Cancel a build request, stopping its build when it is running. |

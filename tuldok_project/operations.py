@@ -430,7 +430,7 @@ OPERATIONS = (
     Operation('revert_definition', 'Put back the file in the folder in place of a definition\'s unsaved edit or '
               'removal, or drop a definition the folder has no file for.', 'edit', True,
               _arguments(['reference'], reference=_REFERENCE), ('reference', 'dropped')),
-    Operation('save', 'Save edits and ordinary results, optionally publishing one assessed benchmark summary.',
+    Operation('save', 'Save edits and ordinary results, allowing only the owner to publish an assessed summary.',
               'edit', True, _arguments(publish_results=_NAME), SAVE),
     Operation('resolve_conflict', 'Open a project whose files changed on disk where it has unsaved edits, keeping '
               'or discarding those edits.', 'edit', True,
@@ -460,9 +460,9 @@ OPERATIONS = (
                          profile={'type': ['string', 'null'], 'minLength': 1, 'maxLength': 128},
                          prefix={'type': ['string', 'null'], 'maxLength': 1000}), EMBEDDER),
     Operation('request_build', "Queue an owner's build immediately or require owner approval for deferred and agent "
-              "requests, with any queued build expiring at expires_at if it has not started.", 'request', True,
+              "requests, deduplicating reviewed agent retries with client_key.", 'request', True,
               _arguments(['targets'], targets=_TARGETS, every=_FLAG, eligible=_FLAG, scratch=_FLAG, recover=_FLAG,
-                         defer=_FLAG,
+                         defer=_FLAG, client_key={'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32},
                          review={'type': 'string', 'pattern': '^[0-9a-f]{64}$'}), REQUEST),
     Operation('approve_build', 'Approve a build request awaiting approval, if what it covers is unchanged.', 'owner',
               True, _arguments(['request'], request=_REQUEST), REQUEST),

@@ -89,6 +89,18 @@ def _parser():
     database.add_argument('folder', help='the project folder (the one holding tuldok.json)')
     database.add_argument('--database-url', help=f'the Postgres database; default ${DATABASE_VARIABLE}')
 
+    script = commands.add_parser('script', parents=[database],
+                                 help='save an ordinary CPU Python command as a new step. See docs/agent-quickstart.md')
+    script.add_argument('--package', action='append', default=[], metavar='NAME=VERSION')
+    script.add_argument('--python', help='Python version for a new environment, defaults to this major.minor')
+    script.add_argument('--environment', default='cpu', help='environment name, defaults to cpu')
+    script.add_argument('--source', action='append', default=[], help='additional relative source path')
+    script.add_argument('--input', action='append', default=[], metavar='NAME=REFERENCE:OUTPUT')
+    script.add_argument('--output', action='append', required=True, metavar='NAME=PATH')
+    script.add_argument('--seconds', type=int, help='wall limit for this step')
+    script.add_argument('name', help='new step name')
+    script.add_argument('argv', nargs='+', help='after -- give python, script and arguments')
+
     opening = argparse.ArgumentParser(add_help=False, parents=[database])
     opening.add_argument('--rebind', action='store_true',
                          help='take the copy over from the folder it is bound to and bind it to this one')
@@ -179,6 +191,9 @@ def _parser():
     building.add_argument('targets', nargs='*', metavar='TARGET', help='references, for example recipes/pilot-dense-k1')
     building.add_argument('--all', action='store_true', help='build every dataset, recipe, step and benchmark')
     building.add_argument('--eligible', action='store_true', help='build all targets except blocked chains')
+    for command in (planning, building):
+        command.add_argument('--recover', action='store_true',
+                             help='rebuild scratch or adopted inputs of named steps or benchmarks from Git')
     building.add_argument('--scratch', action='store_true',
                           help='run from the code root as it is, uncommitted changes included; marks the products')
     building.add_argument('--yes', action='store_true', help='do not ask for confirmation')
@@ -829,6 +844,8 @@ def _plan_lines(plan):
             lines.append('  '.join(str(cell).ljust(widths[index]) for index, cell in enumerate(row[:5]))
                          + '  ' + str(row[5]))
             if step is not None:
+                if step['action'] == 'build' and step.get('command'):
+                    lines += _wrapped('command ' + json.dumps(step['command']), indent)
                 lines += [indent + detail for detail in _step_details(step)]
     blocked = {step['reference']: step for step in plan['steps'] if step['action'] == 'blocked'}
     for reference in plan['blocked_targets']:
@@ -842,7 +859,8 @@ def _plan_lines(plan):
 def _plan(project, arguments):
     from . import plan
 
-    made = plan.build_plan(project, arguments.targets, every=arguments.all, eligible=arguments.eligible)
+    made = plan.review(project, arguments.targets, every=arguments.all, eligible=arguments.eligible,
+                       recover=arguments.recover)
     if arguments.json:
         _json(made)
     else:
@@ -1147,7 +1165,8 @@ def _build(arguments, dsn):
     project = store.open_project(arguments.folder, rebind=arguments.rebind, on_conflict=arguments.on_conflict,
                                  dsn=dsn)
     try:
-        made = plan.build_plan(project, arguments.targets, every=arguments.all, eligible=arguments.eligible)
+        made = plan.review(project, arguments.targets, every=arguments.all, eligible=arguments.eligible,
+                           recover=arguments.recover)
     finally:
         project.close()
     for line in _plan_lines(made):
@@ -1634,6 +1653,25 @@ def _run_store(arguments, dsn):
         return _STORE_COMMANDS[arguments.command](project, arguments)
 
 
+def _script(arguments, dsn):
+    from . import v1
+
+    def pairs(values):
+        result = {}
+        for value in values:
+            key, equal, item = value.partition('=')
+            if not key or not equal or not item or key in result:
+                raise UsageError('Use NAME=VALUE with each name appearing once.')
+            result[key] = item
+        return result
+
+    inputs = {key: value.split(':', 1) for key, value in pairs(arguments.input).items()}
+    _json(v1.script(arguments.folder, arguments.name, arguments.argv, environment=arguments.environment,
+                    python=arguments.python, packages=pairs(arguments.package) or None, sources=arguments.source,
+                    outputs=pairs(arguments.output), inputs=inputs, seconds=arguments.seconds, dsn=dsn))
+    return 0
+
+
 def _database_command(arguments):
     import psycopg
     from metadata import StorageError
@@ -1645,6 +1683,8 @@ def _database_command(arguments):
         print(f'No database is set: pass --database-url or set {DATABASE_VARIABLE}.', file=sys.stderr)
         return 2
     try:
+        if arguments.command == 'script':
+            return _script(arguments, dsn)
         if arguments.command == 'forget':
             return _forget(arguments, dsn)
         if arguments.command == 'build':

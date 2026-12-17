@@ -18,10 +18,11 @@ from PIL import ImageGrab
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tuldok_project import v1  # noqa: E402
 from tuldok_project.desktop import Picker  # noqa: E402
 
 # Declarations in the two study clones. Counts exclude descriptive timing.
-CHECKS = {'wave-direction': 1350, 'wave-reserved': 918, 'wave-half': 918,
+CHECKS = {'equal-duration': 1782, 'wave-direction': 1350, 'wave-reserved': 918, 'wave-half': 918,
           'shear-transfer': 234, 'shear-resolution-v2': 594, 'strong-routing': 12}
 
 
@@ -223,6 +224,9 @@ class Journey:
         if name == 'strong-routing':
             recipe, baseline = 'strong-smoothing', 'laplace'
             expected, case = '1 improved · 8 regressed', 'messages.txt__6'
+        elif name == 'equal-duration':
+            recipe, baseline = 'shear-grid-time', 'spatial'
+            expected, case = '32 improved · 0 regressed', 'n26-m2-a13-64-axial'
         elif name.startswith('wave-'):
             recipe, baseline = 'shear-grid-time', 'spatial'
             expected, case = {
@@ -237,7 +241,11 @@ class Journey:
         self.key('cases:baseline').select_option(baseline)
         pairs = self.page.locator('.paired')
         pairs.locator('strong').first.wait_for()
-        pairs.scroll_into_view_if_needed()
+        jump = self.key('cases:pairs')
+        assert expected in jump.inner_text()
+        jump.focus()
+        self.page.keyboard.press('Enter')
+        pairs.locator('strong:focus').first.wait_for()
         summary = self.record(name + '-pairs', pairs)
         assert expected in summary and '0 unpaired' in summary
         self.tap(case, pairs.get_by_role('button', name=case, exact=True))
@@ -279,7 +287,28 @@ class Journey:
         restored.wait_for()
         assert restored.get_attribute('data-key') == key
 
-    def replay(self, name):
+    def cancel_running(self, name, client):
+        self.tap('Request build', self.aside.get_by_role('button', name='Request build', exact=True))
+        heading = self.aside.locator('header .kicker').filter(has_text='build request ')
+        request = heading.inner_text().split()[-1]
+        deadline = time.monotonic() + 90
+        while time.monotonic() < deadline:
+            row = client.status(request)
+            if any(run['state'] == 'running' for run in row['runs']):
+                break
+            time.sleep(0.2)
+        else:
+            raise AssertionError('No running job to cancel')
+        client.cancel(request)
+        self.aside.locator('header').get_by_text('cancelled', exact=True).wait_for(timeout=90000)
+        shown = self.record(name + '-cancelled', self.aside)
+        row = client.status(request)
+        assert row['id'] in shown and row['state'] == 'cancelled'
+        assert any(run['state'] == 'cancelled' for run in row['runs']), row['runs']
+        self.tap('Review a fresh plan')
+        self.aside.locator('.plan-lead').wait_for()
+
+    def replay(self, name, client=None, *, cancel=False):
         self.find(name)
         assert 'Reproduction pending' in self.assessment.inner_text()
         self.record(name + '-before', self.page.locator('#main'))
@@ -289,10 +318,30 @@ class Journey:
         plan = self.record(name + '-plan', self.aside)
         assert '0 to set up, 0 blocked' in plan and '0 on the GPU' in plan
         assert self.aside.locator('li.todo').last.get_attribute('data-step') == 'benchmarks/' + name
+        if cancel:
+            self.cancel_running(name, client)
         self.build(name)
+        if client:
+            request = self.aside.locator('header .kicker').inner_text().split()[-1]
+            row = client.status(request)
+            assert row['state'] == 'succeeded' and row['runs']
+            details = self.aside.locator('details').filter(has_text='Run IDs and local paths')
+            assert not details.locator('pre').is_visible()
+            details.locator('summary').click()
+            detail = details.locator('pre').inner_text()
+            assert all(run['id'] in detail and run['state'] == 'succeeded' for run in row['runs'])
+            details.locator('summary').click()
+            assert client.plan('benchmarks/' + name)['counts']['build'] == 0
         self.inspect(name)
         self.record(name + '-assessment', self.assessment)
         self.compare(name)
+        if name == 'strong-routing':
+            self.key('stat').select_option('mean')
+            jump = self.key('all-subjects').filter(has_text='All subjects · mean')
+            jump.focus()
+            self.page.keyboard.press('Enter')
+            table = self.page.locator('.bench-all:focus')
+            assert 'mean of each metric' in self.record(name + '-mean', table)
         lead = self.plan(name)
         assert lead.startswith('0 steps to build, 0 to set up, 0 blocked'), lead
         assert not self.aside.get_by_text('Request build', exact=True).count()
@@ -422,6 +471,7 @@ def main():
     parser.add_argument('manifest', type=Path)
     parser.add_argument('out', type=Path)
     parser.add_argument('targets', nargs='*')
+    parser.add_argument('--cancel-first', action='store_true', help='cancel and retry the first long build')
     args = parser.parse_args()
     if not __debug__ or os.getenv('TULDOK_TEST_DESKTOP') != '1' or not os.getenv('TULDOK_DATABASE_URL'):
         parser.error('Use debug assertions, TULDOK_TEST_DESKTOP=1 and a disposable TULDOK_DATABASE_URL.')
@@ -445,9 +495,9 @@ def main():
             assert_same_controls(json.loads(original), json.loads(source.with_name('copy-check.json').read_bytes()))
             print('Verified shear-transfer source and all saved copy controls.')
         else:
-            with desktop.browser(1640, 980) as app:
-                for name in args.targets:
-                    app.replay(name)
+            with desktop.browser(1640, 980) as app, v1.Project(args.manifest.parent, cancel=args.cancel_first) as client:
+                for index, name in enumerate(args.targets):
+                    app.replay(name, client, cancel=args.cancel_first and index == 0)
     finally:
         desktop.close()
 

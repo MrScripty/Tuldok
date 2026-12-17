@@ -383,8 +383,8 @@ def build_plan(project, targets, *, every=False, eligible=False, recover=False):
                                references=[reference])
         if reference not in definitions:
             raise ProjectError(f'There is no definition {reference}.', 'not-found', references=[reference])
-    if recover and (every or eligible or not targets or any(_kind(ref) != 'benchmark' for ref in targets)):
-        raise ProjectError('Choose explicit benchmark targets for committed recovery.', 'invalid')
+    if recover and (every or eligible or not targets or any(_kind(ref) not in ('benchmark', 'step') for ref in targets)):
+        raise ProjectError('Choose explicit step or benchmark targets for committed recovery.', 'invalid')
     if any(reference.startswith('sweeps/') for reference in targets):   # a sweep is planned alone (spec-t7.md)
         from . import sweeps
         return ReviewedPlan(project, sweeps.plan(project, list(targets), every=every))
@@ -400,3 +400,37 @@ def build_plan(project, targets, *, every=False, eligible=False, recover=False):
         made['notes'].append('Rebuild from committed code, including scratch and adopted dependencies. '
                              'Previous runs stay in the history. Blocked subjects need their original sources.')
     return ReviewedPlan(project, made)
+
+
+def require_build_mode(*, recover, scratch):
+    if recover and scratch:
+        raise ProjectError('Recovery requires a committed build.', 'invalid')
+
+
+def require_unblocked(made):
+    blocked = made['blocked_targets']
+    if blocked:
+        raise ProjectError('These targets cannot be built: ' + ', '.join(blocked)
+                           + '. See plan for why.', 'blocked', references=blocked)
+
+
+def review(project, targets, *, every=False, eligible=False, recover=False):
+    """Prepare the same decision for local and served callers. Advisory notes never authorize work."""
+    from . import build_requests
+    made = build_plan(project, targets, every=every, eligible=eligible, recover=recover)
+    made['review'] = build_requests.review_id(project, made)
+    if made['counts']['build']:
+        free = machine.free_bytes(machine.home(project.project_id))
+        if free is None:
+            message = 'Free space on the product disk is unknown. Check it before requesting work.'
+        else:
+            message = f'Product disk has {free / 1e9:.3g} GB free now.'
+            if max(made['disk_gb'], made['estimated_disk_gb']) * 1e9 > free:
+                message += ' Known disk budgets or estimates exceed free space. Review storage before running.'
+        made['notes'].insert(0, message)
+        made['notes'].append('During a committed build, changing HEAD or staging edits can invalidate completed '
+                             'work. Keep this checkout clean. Use a separate Git worktree for parallel edits.')
+    if any(step['action'] == 'built' and (step.get('scratch') or step.get('adopted')) for step in made['steps']):
+        made['notes'].append('Reusing exploratory work. To rebuild from committed inputs, select a step or '
+                             'benchmark and plan with recover enabled (CLI --recover).')
+    return made

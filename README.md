@@ -10,7 +10,8 @@ Built-in training covers CPU classification of images, text and audio
 intervals. The workspace also supports validation and export. Speech
 recognition and general 3D training are outside the built-in workflows.
 
-For research with your own code, a [project folder](docs/contracts/project-folder.md)
+For research with your own code, [start from an ordinary Python script](docs/agent-quickstart.md).
+A [project folder](docs/contracts/project-folder.md)
 keeps dataset definitions, recipes, benchmarks and charts in Git alongside
 your code. Tuldok works out which steps depend on each other and can run
 them in order. Benchmark summaries travel with the project. Generated

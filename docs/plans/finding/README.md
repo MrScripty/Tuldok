@@ -1,5 +1,8 @@
 # Repeat the comparison
 
+[Local review decision](reports/review.md)
+
+See [measured candidate results](reports/candidate.md).
 Read [brief.md](brief.md) before provisioning anyone. Use the registered
 scientific commits and compatible local runtimes. Set absolute paths for
 APP (trusted Tuldok checkout), TU_PYTHON (its interpreter), CPU (the
@@ -30,6 +33,8 @@ bash prepare.sh "$ROOT/pd1s" "$author" "$(git -C "$author" rev-parse HEAD)" stan
 cp recipient.md "$ROOT/pd1s/"
 ```
 
+Reserve setup, marks, compute and observations for the harness. Record
+host sleep as an interruption and retain the incomplete attempt.
 Capture setup seconds, marks, compute, observations, Git revisions, source
 and infrastructure lines and local storage. Use git diff --numstat from
 the protocol and du -sb excluding Git and the private database (report

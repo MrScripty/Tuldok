@@ -1,5 +1,8 @@
 # From a question to a shared finding
 
+See the [worked examples](plans/finding/reports/walkthrough.md) for a reproducible miss,
+a difficult message and a validation-only follow-up.
+
 Start with a trusted Git checkout, a compatible installed interpreter
 and [Tuldok’s local desktop setup](research-projects.md). Approving a
 build runs project code on your machine. Check the commands, data rights
@@ -99,7 +102,16 @@ xvfb-run -a python tests/research_workspace_gui.py replay \
 
 Export writes both a history bundle and snapshot.bundle. The Lab snapshot
 supports the three wave studies. Use the history bundle for the two older
-shear studies so Tuldok can check their cited producer commits. The replay checks
+shear studies so Tuldok can check their cited producer commits. For a Lab checkout containing equal-duration, append that study ID to
+the replay command. Add --cancel-first to cancel a running cold build
+through the Python client and re-plan in the browser. Use a fresh clone
+with a long recorder build. The CLI and GUI filter the process environment.
+For offline compilation put a local cargo launcher first on PATH, use
+the installed compiler directly and set CARGO_HOME and CARGO_NET_OFFLINE
+inside the launcher. Test under a filtered environment before approval.
+See [the trial harness](plans/finding/README.md).
+
+The replay checks
 sign-in, the pending finding before any work, plans, approval by request,
 registered counts, case comparisons on the new studies, navigation and
 zero repeat work. For the timed route use a disposable Lab clone at

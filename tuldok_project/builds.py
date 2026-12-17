@@ -1802,11 +1802,9 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
     state, problem, seconds}], skipped: [references already built]}.
     """
     folder = os.fspath(project_folder)
-    if plan.get('recover') and scratch:
-        raise store.ProjectError('Recovery requires a committed build.', 'invalid')
-    if plan['blocked_targets']:
-        raise store.ProjectError('These targets cannot be built: ' + ', '.join(plan['blocked_targets'])
-                                 + '. See plan for why.', 'blocked', references=plan['blocked_targets'])
+    from . import plan as planning
+    planning.require_build_mode(recover=plan.get('recover', False), scratch=scratch)
+    planning.require_unblocked(plan)
     to_build = [step for step in plan['steps'] if step['action'] == 'build']
     running = [step['reference'] for step in to_build if step['state'] == 'running']
     if running:
@@ -1845,7 +1843,6 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
     result['confirmed'] = True
     with opened(folder, dsn) as project:
         if not to_build:
-            from . import plan as planning
             current = planning.build_plan(project, plan['targets'], recover=plan.get('recover', False))
             if current['counts']['build'] or current['blocked_targets']:
                 raise store.ProjectError('Dependencies changed. Review a fresh plan before building.', 'stale')

@@ -111,6 +111,7 @@ window.LabCases = (() => {
     box.appendChild(scroller);
     provenance(box, c, route, 'baseline');
     panel.appendChild(box);
+    return {counts, changes};
   }
   function focus(target = document.querySelector('.case-inspection h3')) {
     if (!target) return;
@@ -232,10 +233,14 @@ window.LabCases = (() => {
       provenance(body, data, route);
       grid.append(list, body);
       panel.appendChild(grid);
-      comparison(panel, data, subject, baseline, metric, row => {
+      const pairs = comparison(panel, data, subject, baseline, metric, row => {
         act.keepUI('focusCase', true);
         change(data.offset, row);
       }, route);
+      if (pairs) {
+        const jump = action('View paired cases · ' + pairs.changes, 'pairs', () => focus(pairs.counts));
+        head.appendChild(jump);
+      }
       arrive(restoreSources(panel, choice, data) || body.querySelector('h4'));
     }).catch(error => {
       pending.remove();

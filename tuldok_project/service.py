@@ -585,20 +585,8 @@ class Service:
 
     def _plan(self, arguments, actor):
         with self._open() as project:
-            made = plan.build_plan(project, arguments['targets'], every=arguments.get('every', False),
-                                   eligible=arguments.get('eligible', False), recover=arguments.get('recover', False))
-            made['review'] = build_requests.review_id(project, made)
-            # Capacity changes during review. Keep it advisory and outside the approved build identity.
-            if made['counts']['build']:
-                free = local.free_bytes(local.home(project.project_id))
-                if free is None:
-                    message = 'Free space on the product disk is unknown. Check it before requesting work.'
-                else:
-                    message = f'Product disk has {free / 1e9:.3g} GB free now.'
-                    if max(made['disk_gb'], made['estimated_disk_gb']) * 1e9 > free:
-                        message += ' Known disk budgets or estimates exceed free space. Review storage before running.'
-                made['notes'].insert(0, message)
-            return made
+            return plan.review(project, arguments['targets'], every=arguments.get('every', False),
+                               eligible=arguments.get('eligible', False), recover=arguments.get('recover', False))
 
     def _estimates(self, arguments, actor):
         with self._open() as project:
@@ -1173,6 +1161,8 @@ class Service:
             return project.revert_definition(arguments['reference'])
 
     def _save(self, arguments, actor):
+        if 'publish_results' in arguments and actor.get('kind') != 'owner':
+            raise store.ProjectError('Ask the owner to review and publish the benchmark summary.', 'forbidden')
         name = _bare(arguments['publish_results'], 'benchmarks') if 'publish_results' in arguments else None
         with self._open() as project:
             return project.save(publish_results=name)
@@ -1203,7 +1193,8 @@ class Service:
             return build_requests.request(project, arguments['targets'], every=arguments.get('every', False),
                                           eligible=arguments.get('eligible', False), recover=arguments.get('recover', False),
                                           scratch=arguments.get('scratch', False), actor=actor,
-                                          review=arguments.get('review'), defer=arguments.get('defer', False))
+                                          review=arguments.get('review'), defer=arguments.get('defer', False),
+                                          client_key=arguments.get('client_key'))
 
     def _approve_build(self, arguments, actor):
         with self._open() as project:
