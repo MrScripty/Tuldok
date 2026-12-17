@@ -277,6 +277,10 @@ OPERATIONS = (
     Operation('assess', 'Compare managed measurements to committed findings and evaluate per-case objectives.',
               'inspect', False, _arguments(['benchmark'], benchmark=_NAME),
               ('benchmark', 'commit', 'reproduction', 'reason', 'statistics', 'metrics', 'objectives')),
+    Operation('output_figure', 'Preview a static SVG step output as a bounded image by run ID or steps/name, '
+              'optionally requiring the original file digest.', 'inspect', False,
+              _arguments(['run', 'output'], run=_RUN, output=_NAME, sha256=_REFRESH_KEY),
+              ('source', 'width', 'height', 'title', 'svg_base64')),
     Operation('output_table', 'Inspect a CSV or pair by run ID or steps/name for the current product on either side, '
               'with review=true for a committed handoff.', 'inspect', False,
               {**_arguments(['run', 'output'], run=_RUN, output=_NAME, compare=_COMPARE,

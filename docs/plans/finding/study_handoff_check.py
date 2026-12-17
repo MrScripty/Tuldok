@@ -35,7 +35,7 @@ def check(page, folder, shots, voting_note):
         page.get_by_role('link', name='Train', exact=True).press('Enter')
         if controlled:
             with page.expect_file_chooser() as picker:
-                button('Open report').press('Enter')
+                button('Choose file').press('Enter')
             picker.value.set_files(saved)
             button('Check validation').press('Enter')
             button('Regressed · 2').press('Enter')
@@ -175,7 +175,7 @@ def recipient(page, folder, shots, download):
         page.locator('.ov-row').first.wait_for()
         page.get_by_role('link', name='Train', exact=True).press('Enter')
         with page.expect_file_chooser() as picker:
-            page.get_by_role('button', name='Open report').press('Enter')
+            page.get_by_role('button', name='Choose file').press('Enter')
         picker.value.set_files(download)
         with page.expect_response('**/api/project/resume') as reply:
             page.get_by_role('button', name='Check validation', exact=True).press('Enter')

@@ -1378,7 +1378,7 @@
       for (const line of study.input_advice) result.appendChild(h('p', 'decision-text', line));
     }
     card.append(grid, button('btn sm primary', label, inspect),
-      h('span', 'small muted', ' Opens Train without running a build.'));
+      h('span', 'small muted', ' Checks local evidence without starting a build.'));
     return card;
   }
 
@@ -1595,7 +1595,7 @@
         const followup = number => openFollowup(act, { ...result.decision, receipt: receipt.text }, number);
         const checkedAt = new Date();
         const body = receiptResult(result, checkedAt, offset => inspect(false, offset), followup);
-        if (!result.decision) validationTables(body, result, act, result.study ? 'study' : 'receipt', screen);
+        if (!result.decision) validationOutputs(body, result, act, result.study ? 'study' : 'receipt', screen);
         output.replaceChildren(h('strong', 'receipt-source', receipt.name), body);
         panel.checkedAt = checkedAt;
         if (offset !== undefined) output.querySelector('.saved-rows [role="status"]')?.focus();
@@ -1736,10 +1736,15 @@
     return card;
   }
 
-  // Keep one completed receipt available across a file selection or a committed study.
+  // One previous selection for both sources. Never retain a pending or refused check.
+  function completedCheck(opened) {
+    const check = opened?.receiptPanel || opened?.studyCheck;
+    return check?.checkedAt ? check : null;
+  }
+
   function rememberReceipt(state, act, next) {
     const opened = state.ui.openedCase;
-    if (opened?.receiptPanel?.checkedAt) act.keepUI('previousReport', opened);
+    if (completedCheck(opened)) act.keepUI('previousReport', opened);
     else if (next === state.ui.previousReport) act.keepUI('previousReport', null);
     if (state.ui.outputTable?.evidence) act.keepUI('outputTable', null);
     act.keepUI('runtimePlan', null);
@@ -1754,23 +1759,42 @@
   }
 
   // Both views share a requested Git revision. A report check never reads or endorses these notes.
-  function experimentNotes(state, act) {
-    const saved = state.ui.experimentNotes || { open: false, expanded: new Set() };
+  function experimentNotes(state, act, picker) {
+    const saved = state.ui.experimentNotes || { selection: null, expanded: new Set() };
     act.keepUI('experimentNotes', saved);
-    const box = h('section', 'case-note'), controls = h('div', 'filters'), panel = h('div');
+    const box = h('section', 'case-note'), controls = picker?.controls || h('div', 'filters'), panel = h('div');
+    let related, opener;
     box.setAttribute('aria-label', 'Experiment notes');
     panel.setAttribute('aria-live', 'polite');
-    const toggle = button('btn sm', 'Experiment notes', () => {
-      saved.open = !saved.open;
-      if (saved.open && !saved.read) load();
+    const current = report => box.isConnected && state.ui.experimentNotes === saved &&
+      (!report || saved.value?.notes?.includes(report));
+    function openReport(report) {
+      if (!current(report)) return;
+      opener = report && document.activeElement;
+      saved.selection = { report };
+      if (!saved.read) load();
       else display();
+      if (report) {
+        const heading = panel.querySelector('h3');
+        heading.tabIndex = -1;
+        heading.focus();
+      }
+    }
+    function close() {
+      saved.selection = null;
+      display();
+    }
+    const toggle = button('btn sm', picker ? 'Open report' : 'Experiment notes', () => {
+      if (saved.selection && !saved.selection.report) close();
+      else openReport();
     });
     toggle.dataset.key = 'experiment-notes';
     const refresh = button('btn sm ghost', 'Refresh notes', load);
-    controls.append(toggle, h('span', 'small', 'See what others tried in this project.'), refresh);
+    controls.prepend(toggle, h('span', 'small', 'Browse studies and experiment notes in this project.'), refresh);
     box.append(controls, panel);
 
     function load() {
+      saved.selection = {};
       saved.value = null;
       saved.expanded.clear();
       saved.read = P.call('experiment_notes', {}).then(value => {
@@ -1779,10 +1803,33 @@
       }, error => { saved.value = { error }; });
       display();
     }
+    // Suggest only reports already discovered in this revision. A shared target is not a file match.
+    function relatedReports(study) {
+      related = { study, links: h('div', 'filters') };
+      related.links.hidden = true;
+      showLinks();
+      return related.links;
+    }
+    function showLinks() {
+      if (!related || related.revision === saved.value) return;
+      related.revision = saved.value;
+      const { study, links } = related;
+      links.replaceChildren();
+      for (const note of saved.value?.notes || []) {
+        if (!note.study || note.study.checksum === study.checksum ||
+            !note.targets.some(target => study.comparison.validation.includes(target))) continue;
+        if (!links.childElementCount) links.appendChild(h('span', 'small', 'Other studies of these steps · unchecked'));
+        links.appendChild(button('btn sm', 'Open report · ' + note.study.question, () => openReport(note)));
+      }
+      links.hidden = !links.childElementCount;
+    }
     function display() {
-      toggle.setAttribute('aria-expanded', String(saved.open));
-      panel.hidden = refresh.hidden = !saved.open;
-      if (!saved.open) return;
+      showLinks();
+      if (picker) picker.active.hidden = !!saved.selection?.report;
+      toggle.setAttribute('aria-expanded', String(!!saved.selection && !saved.selection.report));
+      panel.hidden = !saved.selection;
+      refresh.hidden = !saved.selection || !!saved.selection.report;
+      if (!saved.selection) return;
       refresh.disabled = !saved.value;
       if (!saved.value) {
         panel.replaceChildren(h('p', 'small muted', 'Reading committed experiment notes…'));
@@ -1798,7 +1845,25 @@
         return;
       }
       const card = h('div', 'linked-report delivered-finding');
-      card.append(h('strong', null, 'Author reports · unchecked'), h('p', 'note', 'Git ' + commit));
+      const label = saved.selection.report ? 'Author report' : 'Author reports';
+      card.append(h('strong', null, label + ' · unchecked'), h('p', 'note', 'Git ' + commit));
+      function reportCard(note) {
+        return studyCard(note.study, note.path.split('/').pop(), () => {
+          if (!current(note)) return;
+          saved.selection = null;
+          rememberReceipt(state, act);
+          openReceiptDecision(act, note.text);
+          act.go('train');
+        });
+      }
+      if (saved.selection.report) {
+        card.append(reportCard(saved.selection.report), button('btn sm ghost', 'Close report', () => {
+          close();
+          (opener?.isConnected ? opener : toggle).focus();
+        }));
+        panel.replaceChildren(card);
+        return;
+      }
       if (!notes.length) card.appendChild(h('p', 'note',
         'No committed experiment reports found. Check the project handoff for other reports.'));
       for (const note of notes) {
@@ -1811,14 +1876,7 @@
         function reveal() {
           if (!item.open || body.childElementCount) return;
           if (note.study) {
-            const inspect = () => {
-              if (state.ui.experimentNotes !== saved || saved.value?.commit !== commit) return;
-              saved.open = false;
-              rememberReceipt(state, act);
-              openReceiptDecision(act, note.text);
-              act.go('train');
-            };
-            body.appendChild(studyCard(note.study, note.path.split('/').pop(), inspect));
+            body.appendChild(reportCard(note));
             return;
           }
           if (heading) body.appendChild(h('p', 'note', note.path));
@@ -1843,7 +1901,7 @@
       panel.replaceChildren(card);
     }
     display();
-    return box;
+    return { box, relatedReports, close };
   }
 
   // One recording per visit. Redraws share the read, never a local match or authority to build.
@@ -1902,12 +1960,20 @@
     else saved.read.then(value => { if (box.isConnected && state.ui.savedDecision === saved) show(value); });
     if (!owner) return box;
     const fragment = document.createDocumentFragment();
-    fragment.append(box, experimentNotes(state, act));
+    fragment.append(box, experimentNotes(state, act).box);
     return fragment;
   }
 
   function startCase(act, load, offset, preview, initial) {
-    const opened = { load, offset, preview, read: initial ? Promise.resolve(initial) : load(offset) };
+    const opened = { load, offset, preview };
+    const read = initial ? Promise.resolve(initial) : load(offset);
+    opened.read = read.then(note => {
+      // Record completion even if the reader is away. A redraw must not change the check time.
+      if (note?.comparison && !note.comparison.citation && note.question) {
+        opened.studyCheck = { name: note.question, checkedAt: new Date() };
+      }
+      return note;
+    });
     // The main view and drawer subscribe to this same promise, possibly after navigation.
     opened.read.catch(() => {});
     if (initial) act.setUI('openedCase', opened);
@@ -2247,6 +2313,72 @@
     return box;
   }
 
+  // A matched file belongs to one receipt inspection. A recheck supplies new file objects.
+  const figureViews = new WeakMap();
+
+  function stepFigure(run, output, file) {
+    const view = file && figureViews.get(file) || {};
+    if (file) figureViews.set(file, view);
+    const box = h('section', 'step-figure'), bar = h('div', 'filters'), result = h('div');
+    const open = button('btn sm', '', () => {
+      view.open = !view.open;
+      display();
+    });
+    const refresh = button('btn sm', 'Check figure again', () => display(true));
+    const identity = (file ? file.target + ' · ' : '') + run.slice(0, 8);
+    open.dataset.key = 'figure:' + run + ':' + output;
+    bar.append(open, h('span', 'small muted', identity), refresh);
+    result.setAttribute('aria-live', 'polite');
+    box.append(bar, result);
+
+    function display(recheck = false) {
+      open.textContent = (view.open ? 'Hide' : 'Show') + ' figure · ' + output;
+      open.setAttribute('aria-expanded', String(!!view.open));
+      refresh.hidden = !view.open;
+      if (!view.open) {
+        turn(result);
+        result.replaceChildren();
+        return;
+      }
+      if (!view.read || recheck) {
+        const args = { run, output };
+        if (file) args.sha256 = file.sha256;
+        view.read = P.call('output_figure', args);
+      }
+      noteResult(result, view, 'Checking the figure and its product…', preview => {
+        const { source, title, width, height, svg_base64 } = preview;
+        if (source.run !== run || source.output !== output || (file && source.file_sha256 !== file.sha256)) {
+          throw new Error('This figure differs from the selected output. Check the comparison again.');
+        }
+        const figure = h('figure'), caption = h('figcaption', 'filters');
+        const frame = h('div', 'figure-frame'), image = h('img');
+        const size = button('btn sm', '', () => { view.full = !view.full; scale(); });
+        function scale() {
+          frame.classList.toggle('full', !!view.full);
+          size.textContent = view.full ? 'Fit to width' : 'Actual size';
+        }
+        scale();
+        frame.tabIndex = 0;
+        image.alt = title || output + ' from ' + source.reference;
+        image.width = width;
+        image.height = height;
+        image.addEventListener('error', () => {
+          frame.replaceChildren(h('p', 'failure', 'The browser could not display this figure. Check the local output.'));
+        });
+        // Only the reconstructed image reaches an image decoder. Never insert project XML into the page.
+        image.src = 'data:image/svg+xml;base64,' + svg_base64;
+        caption.append(h('strong', null, image.alt), h('span', 'small muted',
+          width + ' × ' + height + ' · ' + (file ? 'Matches checked file' : 'Matches run') + ' · '
+          + source.file_sha256.slice(0, 12)), size);
+        frame.appendChild(image);
+        figure.append(caption, frame);
+        result.replaceChildren(figure);
+      }, refresh);
+    }
+    display();
+    return box;
+  }
+
   // A redraw can reuse the same comparison. A fresh check always has its own choices.
   const validationSelections = new WeakMap();
 
@@ -2262,7 +2394,7 @@
     }
   }
 
-  function validationTables(box, comparison, act, kind, screen, study = comparison.study) {
+  function validationOutputs(box, comparison, act, kind, screen, study = comparison.study) {
     if (comparison.state !== 'matched') return;
     let selection = validationSelections.get(comparison);
     if (!selection) {
@@ -2273,6 +2405,15 @@
       selection = { choices, changed: '', baseline: '' };
       validationSelections.set(comparison, selection);
     }
+    const figures = document.createDocumentFragment();
+    for (const file of comparison.files) {
+      if (file.figure && file.sha256 && file.state === 'matched' && comparison.validation.includes(file.target)) {
+        figures.appendChild(stepFigure(file.run, file.name, file));
+      }
+    }
+    const savedRows = box.querySelector('.saved-rows');
+    if (savedRows) savedRows.after(figures);
+    else box.appendChild(figures);
     const { choices } = selection;
     function open({ run, output }, control, filter) {
       const id = 'table:' + run + ':' + output;
@@ -2330,10 +2471,17 @@
     return group;
   }
 
-  function checkedReport(note, opened, act, changePage) {
+  function checkedReport(note, opened, act, changePage, reports) {
     const { citation, state, validation } = note.comparison;
     const box = comparisonEvidence(note, changePage, name => act.openBenchmark(name));
-    validationTables(box, note.comparison, act, citation ? 'follow-up' : 'study', 'train', note);
+    if (opened.studyCheck) {
+      const { checkedAt } = opened.studyCheck;
+      const stamp = h('time', 'small muted', 'Last study check · ' + time(checkedAt));
+      stamp.dateTime = checkedAt.toISOString();
+      box.prepend(stamp);
+      if (reports) box.appendChild(reports.relatedReports(note));
+    }
+    validationOutputs(box, note.comparison, act, citation ? 'follow-up' : 'study', 'train', note);
     if (state === 'needs-build') {
       box.appendChild(h('p', 'small', 'Validation only · ' + validation.join(', ')));
       box.appendChild(opened.request
@@ -2423,28 +2571,33 @@
     const box = h('div', 'case-note'), controls = h('div', 'filters'), file = h('input'), result = h('div');
     file.type = 'file'; file.accept = '.json,.md,.markdown'; file.hidden = true;
     file.setAttribute('aria-label', 'Report file');
-    controls.append(button('btn sm', 'Open report', () => file.click()), file, h('span', 'small',
-      'Read a study, receipt or case note locally. Choose Check validation for saved rows and paired predictions.'));
+    const active = h('div');
+    active.append(preview, result);
+    const reports = A.may('owner') ? experimentNotes(state, act, { controls, active }) : null;
+    const choose = button('btn sm', reports ? 'Choose file' : 'Open report', () => file.click());
+    controls.append(choose, file, h('span', 'small', 'Read a study, receipt or case note from this computer.'));
     result.setAttribute('role', 'status');
     const previous = button('btn sm ghost receipt-source', '', () => {
       const prior = state.ui.previousReport;
       if (!prior || state.ui.openedCase !== opened) return;
       switchReport(prior);
-      if (previous.hidden) controls.querySelector('button').focus();
+      if (previous.hidden) choose.focus();
     });
-    controls.insertBefore(previous, file);
+    controls.appendChild(previous);
     function showPrevious() {
-      const prior = state.ui.previousReport;
+      const prior = completedCheck(state.ui.previousReport);
       previous.hidden = !prior;
-      previous.textContent = prior ? 'Previous check · ' + prior.receiptPanel.name : '';
+      previous.textContent = prior ? 'Previous check · ' + prior.name : '';
     }
     function showReport() {
+      showPrevious();
+      if (!opened.receiptPanel) return display();
       turn(result);  // Invalidate an outstanding case read before displaying local content.
       const { actions, output } = opened.receiptPanel;
-      showPrevious();
       result.replaceChildren(...[actions, output].filter(Boolean));
     }
     function switchReport(next) {
+      reports?.close();
       rememberReceipt(state, act, next);
       opened = next;
       act.keepUI('openedCase', opened);
@@ -2463,7 +2616,7 @@
       }
       const { selection: s, page } = note;
       if (note.comparison) {
-        result.replaceChildren(checkedReport(note, opened, act, changePage));
+        result.replaceChildren(checkedReport(note, opened, act, changePage, reports));
         if (paging) result.querySelector('.saved-rows [role="status"]')?.focus();
         return;
       }
@@ -2506,11 +2659,8 @@
       const selection = { receiptPanel: panel, preview: panel.preview };
       switchReport(selection);
     });
-    if (opened.receiptPanel) showReport();
-    else { showPrevious(); display(); }
-    box.appendChild(controls);
-    if (A.may('owner')) box.appendChild(experimentNotes(state, act));
-    box.append(preview, result);
+    showReport();
+    box.append(reports?.box || controls, active);
     return box;
   }
 
@@ -2740,6 +2890,7 @@
       const hd = h('header'); hd.appendChild(h('span', 'kicker', 'run ' + r.id)); const t2 = h('h2', null, (m ? Tree.nameOf(m) : r.reference) + (r.subject ? ' · ' + r.subject : '')); t2.tabIndex = -1; hd.appendChild(t2);
       const meta = h('div', 'ins-meta'); if (m) meta.appendChild(h('span', 'chip ' + m.kind, P.kindLabel(m.kind))); meta.appendChild(runState(r.state)); if (r.scratch) meta.appendChild(h('span', 'small faint', 'from the code as it is')); hd.appendChild(meta); ins.appendChild(hd);
       if (m) { const acts = h('div', 'actions'); acts.appendChild(button('btn sm ghost', 'On the map', () => act.go('map', m.id))); acts.appendChild(button('btn sm ghost', 'Its model', () => act.select(m.id))); ins.appendChild(acts); }
+      for (const output of r.figure_outputs || []) ins.appendChild(stepFigure(r.id, output));
       for (const output of r.csv_outputs || []) {
         const open = button('btn sm primary', 'Inspect CSV · ' + output, () => {
           if (state.ui.outputTable?.evidence) act.keepUI('outputTable', null);

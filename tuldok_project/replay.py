@@ -9,7 +9,7 @@ import json
 import os
 import sys
 
-from . import assessment, build_requests, builds, dependencies, documents, integrity, local_inputs, operations, output_tables, plan, result_rows, run_lineage, scripts, snapshot
+from . import assessment, build_requests, builds, dependencies, documents, integrity, local_inputs, operations, output_tables, plan, result_rows, run_lineage, scripts, snapshot, step_outputs
 from .store import ProjectError
 
 
@@ -202,7 +202,7 @@ def _files(inspection, made, expected):
                     or (not subject and product['run_id'] != made.review['products'].get(ref))):
                 raise ProjectError(f'Review and rebuild {ref} from Git before sharing.', 'stale')
             digests = {}
-            csv_outputs = output_tables.names(ref, product)
+            formats = step_outputs.formats(ref, product)
             for name, output in product['outputs'].items():
                 path = os.path.join(product['directory'], output['path'])
                 captured = inspection.files.output(product['run_id'], name)
@@ -211,7 +211,8 @@ def _files(inspection, made, expected):
                 digests[name] = captured.sha256
                 observations = captured.observation_rows is not None
                 files.append({'target': ref, 'subject': subject, 'name': name, 'path': path,
-                              'csv': name in csv_outputs, 'comparison': 'observations' if observations else 'bytes',
+                              'csv': formats.get(name) == 'csv', 'figure': formats.get(name) == 'svg',
+                              'comparison': 'observations' if observations else 'bytes',
                               'run': product['run_id'], 'commit': product['commit'], 'sha256': digests[name]})
             runs[key] = {'run': product['run_id'], 'commit': product['commit'], 'files': digests}
     if {key: set(row['files']) for key, row in runs.items()} != expected:
@@ -645,7 +646,7 @@ def table_selection(targets, table):
 
 
 def table_capture(targets, table):
-    return FileCapture(targets, table_selection(targets, table), output_tables.BYTES)
+    return FileCapture(targets, table_selection(targets, table), step_outputs.BYTES)
 
 
 def inspect_comparison(project, saved, include_final, *, runtime=None, table=None, prerequisites=None,
@@ -665,7 +666,7 @@ def inspect_comparison(project, saved, include_final, *, runtime=None, table=Non
             result['table'] = output_tables.captured(inspection, capture.selected, table)
         else:
             for ref, output in capture.selected:
-                if output not in output_tables.names(ref, inspection.definitions[ref]['run']):
+                if step_outputs.formats(ref, inspection.definitions[ref]['run']).get(output) != 'csv':
                     raise ProjectError('Choose a named CSV file from the selected step.', 'invalid')
             result['table'] = None
     return result, inspection

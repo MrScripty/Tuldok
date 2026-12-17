@@ -35,10 +35,10 @@ def check(page, folder, shots):
         before = client.call('runs')
         page.locator('.ov-row').first.wait_for()
         visit('Train')
-        button('Open report').wait_for()
+        button('Choose file').wait_for()
         if digits:
             with page.expect_file_chooser() as chooser:
-                button('Open report').press('Enter')
+                button('Choose file').press('Enter')
             chooser.value.set_files(folder.parent / 'study.json')
             button('Check validation').press('Enter')
             report.get_by_text('Validation matched', exact=True).wait_for()
@@ -47,7 +47,7 @@ def check(page, folder, shots):
         assert 'experiment_notes' not in calls
         calls.clear()
         page.set_viewport_size({'width': 1366, 'height': 768})
-        load('Experiment notes')
+        load('Open report')
         for i, note in enumerate(expected['notes']):
             item = notes.locator('details').nth(i)
             if not item.evaluate('d => d.open'):
@@ -62,7 +62,7 @@ def check(page, folder, shots):
         page.screenshot(path=shots / 'experiment-notes.png', animations='disabled')
         page.set_viewport_size({'width': 480, 'height': 852})
         assert page.locator('#main').evaluate('e => e.scrollWidth <= e.clientWidth')
-        button('Experiment notes').press('Enter')
+        button('Open report').press('Enter')
         assert not button('Refresh notes').is_visible()
         visit('Overview')
         page.locator('.ov-row').first.wait_for()
@@ -78,7 +78,7 @@ def check(page, folder, shots):
             report.get_by_text('Validation matched', exact=True).wait_for()
             assert report.inner_text() == original
         page.evaluate("window.dispatchEvent(new CustomEvent('tuldok-session'))")
-        page.locator('button[aria-expanded=false]').filter(has_text='Experiment notes').wait_for()
+        page.locator('button[aria-expanded=false]').filter(has_text='Open report').wait_for()
         assert not button('Refresh notes').is_visible()
         assert calls.count('experiment_notes') == 2
         assert not set(calls).intersection(('request_build', 'save', 'approve_build', 'resume', 'output_table'))

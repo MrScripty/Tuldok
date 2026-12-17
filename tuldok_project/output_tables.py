@@ -3,41 +3,12 @@ import csv
 from decimal import Decimal, InvalidOperation
 import io
 
-from . import builds, integrity, operations, table_controls
+from . import operations, step_outputs, table_controls
 from .store import ProjectError
 
-BYTES = 2 * 1024 * 1024
 ROWS = 20_000
 COLUMNS = 64
 CELL = 1024
-
-
-def names(reference, product):
-    """One eligibility rule for run details, the baseline chooser and inspection."""
-    if not reference.startswith('steps/') or not product:
-        return []
-    return [name for name, spec in product['outputs'].items()
-            if spec['role'] == 'file' and spec['path'].lower().endswith('.csv')]
-
-
-def sources(project, args):
-    """Resolve the selected outputs under one project lock, without reading their files."""
-    runs = {}
-    selected = []
-    for spec in (args, args.get('compare')):
-        if not spec:
-            continue
-        key = spec['run']
-        if key not in runs:
-            runs[key] = builds.table_product(project, key)
-        selected.append(source(runs[key], spec['output']))
-    return selected
-
-
-def source(run, name):
-    if name not in names(run['reference'], run):
-        raise ProjectError('Choose a named CSV file from a completed step run.', 'not-found')
-    return run, name, run['outputs'][name]['path']
 
 
 def captured(inspection, selections, args, *, validate_all=False):
@@ -45,7 +16,7 @@ def captured(inspection, selections, args, *, validate_all=False):
     selected = []
     for ref, name in selections:
         product = inspection.products[ref, '']
-        selected.append(source(dict(product, id=product['run_id']), name))
+        selected.append(step_outputs.source(dict(product, id=product['run_id']), name, 'csv'))
     return inspect(selected, args, captured=inspection.files, validate_all=validate_all)
 
 
@@ -70,39 +41,8 @@ def _parse(raw):
 
 
 def _read(selected, captured):
-    tables = {}
-    for run, _, _ in selected:
-        key = run['id']
-        if key in tables:
-            continue
-        names_by_path = {path: name for other, name, path in selected if other['id'] == key}
-        if captured is not None:
-            # Replay verified both bytes and file hashes in the same walk.
-            files, digests = {}, {}
-            for path, name in names_by_path.items():
-                output = captured.output(key, name)
-                if output.data is None:
-                    raise ProjectError('The selected table was not captured. Review the current products again.', 'stale')
-                files[path], digests[path] = output.data, output.sha256
-        else:
-            digests = dict.fromkeys(names_by_path)
-            try:
-                files = integrity.verified_files(run['directory'], run['content_sha256'], names_by_path,
-                                                  limit=BYTES, digests=digests)
-            except ValueError:
-                raise ProjectError('Choose a CSV no larger than 2 MiB.', 'unsupported') from None
-            except OSError:
-                raise ProjectError(f'Cannot verify the product of run {key}. Check the files or review a rebuild.',
-                                   'stale') from None
-        tables[key] = {path: (*_parse(raw), digests[path]) for path, raw in files.items()}
-    result = []
-    for run, name, path in selected:
-        columns, rows, file_sha256 = tables[run['id']][path]
-        meta = dict(run=run['id'], output=name, reference=run['reference'], columns=columns, rows=len(rows),
-                    current=run['current'], scratch=run['scratch'], adopted=run['adopted'],
-                    commit=run['commit'], content_sha256=run['content_sha256'], file_sha256=file_sha256)
-        result.append((meta, rows))
-    return result
+    for source, (columns, rows) in step_outputs.read(selected, _parse, captured=captured):
+        yield dict(source, columns=columns, rows=len(rows)), rows
 
 
 def _keyed(table, key_name, names):
@@ -186,7 +126,7 @@ def _display(page, args, validate_rows):
 def inspect(selected, args, *, captured=None, validate_all=False):
     if 'compare' not in args and ('outcome' in args or 'case' in args):
         raise ProjectError('Select both prediction columns before filtering cases.', 'invalid')
-    tables = _read(selected, captured)
+    tables = list(_read(selected, captured))
     source, rows = tables[0]
     baseline, columns, counts, summary = None, source['columns'], None, None
     controls = args.get('controls')

@@ -69,7 +69,7 @@ import psycopg
 
 from . import (activity, annotation_records, annotation_review, annotation_rows, annotations, benchmark_evidence,
                build_requests, builds, charts, check, comparing, dependencies, documents, embeddings, environments, inside, inside_fields, inside_graph,
-               inside_weights, launcher, local, operations, output_tables, plan, pumas, result_rows, serve_protocol, serving, snapshot, store,
+               inside_weights, launcher, local, operations, output_tables, plan, pumas, result_rows, serve_protocol, serving, snapshot, step_outputs, store,
                sweeps, training, workspace)
 from .documents import Problem
 
@@ -153,7 +153,7 @@ SERVING_CALLS = ('served', 'serve_session', 'serve_start', 'serve_approve', 'ser
                  'serve_values')
 OUTSIDE_LOCK = ANNOTATION_READS + COMPARING_READS + SERVING_CALLS + (
     'keep_annotation', 'endpoint', 'set_endpoint', 'find_endpoints', 'suggestion_models', 'suggest_annotation',
-    'embeddings', 'set_embedder', 'wait_build', 'output_table', 'saved_case', 'experiment_notes', 'case_followup')
+    'embeddings', 'set_embedder', 'wait_build', 'output_table', 'output_figure', 'saved_case', 'experiment_notes', 'case_followup')
 POLL_SECONDS = 1.0          # how often the worker looks for a queued request
 CLOSE_SECONDS = 30.0        # how long close() waits for the worker
 WORKER_LOCK = 'build-requests.lock'
@@ -733,7 +733,7 @@ class Service:
     def _run(self, arguments, actor):
         with self._open() as project:
             row = builds.run_details(project, arguments['run'])
-        row['csv_outputs'] = output_tables.names(row['reference'], row['product'])
+        row.update(step_outputs.choices(row['reference'], row['product']))
         env = row.pop('env') or {}
         row['env_names'] = sorted(env)  # the values may be secrets: they are never sent
         return row
@@ -755,7 +755,7 @@ class Service:
         with self._open() as project:
             products = builds.products(project, arguments.get('reference'))
         for product in products:
-            product['csv_outputs'] = output_tables.names(product['reference'], product)
+            product.update(step_outputs.choices(product['reference'], product))
         return {'products': products}
 
     def _build_requests(self, arguments, actor):
@@ -808,12 +808,21 @@ class Service:
 
     # ------------------------------------------------------ inside a product
 
+    def _output_figure(self, arguments, actor):
+        from . import figures
+        with self._lock, self._open() as project:
+            selected = step_outputs.sources(project, arguments, 'svg')
+        (source, data), = step_outputs.read(selected, bytes)
+        if 'sha256' in arguments and arguments['sha256'] != source['file_sha256']:
+            raise store.ProjectError('This figure differs from the selected output. Check the comparison again.', 'stale')
+        return dict(source=source, **figures.preview(data))
+
     def _output_table(self, arguments, actor):
         with self._lock, self._open() as project:
             if arguments.get('review'):
                 from . import case_notes
                 return case_notes.review_table(project, arguments)
-            sources = output_tables.sources(project, arguments)
+            sources = step_outputs.sources(project, arguments, 'csv')
         return output_tables.inspect(sources, arguments)
 
     @staticmethod

@@ -156,7 +156,7 @@ def _draft(page, project, result):
     assert file.suggested_filename == 'validation-case.md'
     assert file.path().read_text() == project.case_followup(result['receipt'], **fields)
     with page.expect_file_chooser() as chooser:
-        page.get_by_role('button', name='Open report').press('Enter')
+        page.get_by_role('button', name='Choose file').press('Enter')
     chooser.value.set_files(file.path())
     page.get_by_role('button', name='Check validation', exact=True).press('Enter')
     page.get_by_text(fields['outcome'], exact=True).wait_for()

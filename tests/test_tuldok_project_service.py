@@ -48,7 +48,7 @@ class Table(unittest.TestCase):
 
     def test_every_operation_is_declared_once(self):
         names = [operation.name for operation in operations.OPERATIONS]
-        self.assertEqual(len(names), 113)
+        self.assertEqual(len(names), 114)
         self.assertEqual(operations.by_name('check_trials').who, 'inspect')
         self.assertEqual(operations.by_name('inspect_cases').who, 'inspect')
         self.assertEqual(operations.by_name('assess').who, 'inspect')
@@ -207,6 +207,7 @@ class Reads(ServiceCase):
         receipt = self.call('evidence', selection, actor=agent('inspect'))
         arguments = {
             'output_table': {'run': run_id, 'output': 'cases'},
+            'output_figure': {'run': run_id, 'output': 'plot'},
             'case_note': dict(run=run_id, output='cases', case='1', reasoning='Review', limitation='One',
                               next_experiment='Test', compare=dict(run=run_id, output='cases', key='id',
                                                                   truth='true', prediction='new', baseline='old')),
@@ -284,7 +285,7 @@ class Reads(ServiceCase):
                 if operation.name in ('open_case_note', 'draft_case_variant', 'case_followup', 'case_link', 'check_trials'):
                     self.assertEqual(self.refused(operation.name, arguments[operation.name]).code, 'invalid')
                     continue
-                if operation.name in ('field_compare', 'benchmark_evidence', 'output_table', 'case_note'):  # no retained fields in this fixture
+                if operation.name in ('field_compare', 'benchmark_evidence', 'output_table', 'output_figure', 'case_note'):  # no retained fields in this fixture
                     self.assertEqual(self.refused(operation.name, arguments[operation.name]).code, 'not-found')
                     continue
                 if operation.name == 'weights_compare':  # fit-a's weights are JSON; test_tuldok_project_weights

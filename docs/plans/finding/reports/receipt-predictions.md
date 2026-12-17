@@ -12,7 +12,7 @@ has no saved view. From its Git root run
 tu resume project study.json --table neighbors cases --compare baseline cases case truth neighbors centroid --outcome regressed --json
 ```
 
-In **Train → Open report** choose study.json and **Check validation**.
+In **Train → Choose file** choose study.json and **Check validation**.
 Expand the file evidence. Select **Inspect CSV · steps/neighbors ·
 cases**, then **Compare classification predictions**. Select the
 baseline output from steps/baseline. Use case, truth, neighbors and

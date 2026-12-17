@@ -148,6 +148,11 @@ runs, add `--save-review ../choice.json` to the inspection. You can
 [reuse the selection](#pass-the-comparison-to-another-researcher)
 without typing the columns or targets again.
 
+To put a drawing beside those rows, declare a static SVG as another
+named file output of the step. Include a title. Check the [supported
+subset and original digest](contracts/script-v1.md#static-step-figures)
+with `project.figure(run, "plot")` before sharing the study.
+
 When the method is ready, review the diff, commit the protocol, scripts
 and definitions, then rebuild the selected validation steps from Git.
 Only committed inputs can support a [handoff](#hand-off-a-deterministic-comparison).

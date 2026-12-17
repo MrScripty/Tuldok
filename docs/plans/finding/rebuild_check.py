@@ -36,7 +36,7 @@ def check(page, folder, shots, cpu, *, phase='approve'):
 
         def choose(file):
             with page.expect_file_chooser() as chooser:
-                press('Open report')
+                press('Choose file')
             chooser.value.set_files(file)
             page.get_by_role('button', name='Check validation', exact=True).press('Enter')
 

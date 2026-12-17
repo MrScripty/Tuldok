@@ -97,7 +97,7 @@ def check(page, folder, shots, cpu, *, phase='matched'):
             page.route('**/api/project/saved_case', lambda route: route.fulfill(json={
                 'decision': None, 'handoff': {'commit': '1' * 40, 'text': '# Separate decision'}}))
             page.get_by_role('link', name='Train', exact=True).press('Enter')
-            page.get_by_role('button', name='Open report', exact=True).wait_for()
+            page.get_by_role('button', name='Choose file', exact=True).wait_for()
             page.get_by_role('link', name='Overview', exact=True).press('Enter')
             card = page.get_by_role('region', name='Git handoff')
             card.get_by_label('Separate receipt file').set_input_files(note)
@@ -227,7 +227,7 @@ def check(page, folder, shots, cpu, *, phase='matched'):
                 page.wait_for_timeout(50)
             assert len(held) == 1
             with page.expect_file_chooser() as chooser:
-                press('Open report')
+                press('Choose file')
             chooser.value.set_files(note)
             page.get_by_role('button', name='Check validation', exact=True).press('Enter')
             page.get_by_role('button', name='Review validation rebuild').wait_for()

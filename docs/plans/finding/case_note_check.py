@@ -75,7 +75,7 @@ def recipient(page, folder, shots, path, expected):
         calls = []
         page.on('request', lambda req: calls.append(req.url.rsplit('/', 1)[-1]) if '/api/project/' in req.url else None)
         with page.expect_file_chooser() as chooser:
-            page.get_by_role('button', name='Open report').press('Enter')
+            page.get_by_role('button', name='Choose file').press('Enter')
         chooser.value.set_files(path)
         preview = page.get_by_text('Read selected file', exact=True)
         preview.press('Enter')

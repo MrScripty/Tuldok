@@ -334,6 +334,10 @@
       delete state.ui.outputTable;
       // Retire all editors together, including pending previews, before any asynchronous redraw.
       state.drafts = {};
+      if (state.screen === 'train') {
+        $('aside')._for = null;
+        $('aside').replaceChildren();
+      }
       if (state.screen === 'train' || state.screen === 'overview') {
         const main = $('main');
         main._view = null;

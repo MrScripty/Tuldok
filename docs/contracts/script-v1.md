@@ -32,7 +32,7 @@ remain importable. See [environment compatibility](project-folder.md#environment
 | Project.evidence(validation, final=(), trials=(), count_above=()) | Portable receipt dict for committed products. See [case counts](#record-a-case-count). |
 | Project.handoff(validation=None, final=(), variables=(), study=None, note=None, review=None, trials=(), count_above=()) | Markdown string with one [portable comparison](project-folder.md#portable-comparison). Supply validation references or a [table review](#reuse-an-inspected-table). No file is written. |
 | Project.check_trials(run=None, control=None, review=None, cite_trials=False) | Inspect a working-file validation step and optional separate control. Returns the same comparison fields as resume plus trials, notes, private review and portable receipt. [Details](#check-a-local-trial). |
-| Project.resume(receipt, include_final=False, followup=None, table=None, from_plans=None, observations=False, report=False) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final, coverage, files and assessments. Each file has target, subject, name, run, commit, [original](project-folder.md#portable-comparison), comparison, path, sha256, expected, state (matched or different) and csv (named step CSV). Older versions may omit original, commit, state and csv. Keep local paths private. For [matched rows](#use-matched-benchmark-rows), request `observations=True`. |
+| Project.resume(receipt, include_final=False, followup=None, table=None, from_plans=None, observations=False, report=False) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final, coverage, files and assessments. Each file has target, subject, name, run, commit, [original](project-folder.md#portable-comparison), comparison, path, sha256, expected, state (matched or different) csv (named step CSV) and figure (named step SVG). Older versions may omit original, commit, state, csv and figure. Keep local paths private. For [matched rows](#use-matched-benchmark-rows), request `observations=True`. |
 | resume.report | Set true to [check a report](#check-a-report) in one inspection. Accepts only receipt and optional include_final alongside it. |
 | resume.from_plans | Optional list of local plan IDs. [Historical inspection](../agent-workflows.md#inspect-an-earlier-local-build) echoes the selection. Its plan omits review and cannot be submitted. |
 | resume.receipt_check | `all_files_matched` is true only if every declared panel was selected and all its recorded outputs matched. `inputs_sha256` is the selected committed input fingerprint that matched the receipt, including on a pending plan. Optional `matched_observation_rows` counts entries in the selected benchmark result files when the selected files all match. It includes unavailable entries and repeated cases across subjects and metrics. Older versions may omit this object. |
@@ -413,6 +413,42 @@ in results_unsaved. Ordinary saves protect the publication, so that
 difference alone allows registration. A changed file on disk still
 requires review. After a write interruption inspect status and files
 before retrying save. Do not submit the same declaration again.
+
+## Static step figures
+
+Use `Project.figure(run, output, sha256=None)`, the inspect operation
+`project.output_figure` or `tu figure project steps/validation plot`
+with optional `--sha256 DIGEST`. Run details and products list declared
+SVG file names under `figure_outputs`. Use a run ID, unique prefix or
+current step as for [tables](#ordinary-csv-outputs). For a matched
+validation file, pin both the local producer and the original digest.
+
+```python
+# checked is the result of project.resume(receipt) with validation only.
+if checked["state"] == "matched":
+    for file in checked["files"]:
+        if file.get("figure") and file["target"] in checked["validation"]:
+            image = project.figure(file["run"], file["name"], sha256=file["sha256"])
+            print(image["title"], image["width"], image["height"], image["source"])
+```
+
+The result includes integer pixel dimensions, a title (possibly empty),
+`svg_base64` for an image element and `source` with run, output, reference,
+current, scratch, adopted, commit, content_sha256 and file_sha256. File
+and product hashes identify the original evidence. The preview is
+reconstructed and can have different bytes. Supply an output name only.
+An unknown output or wrong format returns `not-found`. Missing or changed
+products and mismatched digest pins return `stale`. Recheck the study
+before relying on a different producer.
+
+A listed SVG can still return `unsupported`. Use UTF-8 with the SVG
+namespace, integer width and height from 1 to 4096, at most 2 MiB,
+10,000 elements, 32 levels and 2,048 characters per label. Use simple
+groups, paths, basic shapes, plain text, title and desc. Omit XML
+declarations, comments, styles, links, scripts and embedded images.
+Only selected geometry, color and typography attributes are supported.
+Private attributes and the chart exporter’s numeric alignment style
+are dropped. Keep a table with exact values alongside the illustration.
 
 ## Ordinary CSV outputs
 

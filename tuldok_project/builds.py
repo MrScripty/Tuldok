@@ -2284,7 +2284,7 @@ def trial_product(project, selector):
     return _inspection_product(project, rows[0][0])
 
 
-def table_product(project, selector):
+def step_product(project, selector):
     """Resolve steps/name to the current product and keep a run ID pinned to its producer."""
     parsed = documents.parse_reference(selector)
     if not parsed or parsed[0] != 'steps':

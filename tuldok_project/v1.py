@@ -345,6 +345,10 @@ class Project:
     def cancel(self, request):
         return self.call('cancel_build', request=request)
 
+    def figure(self, run, output, *, sha256=None):
+        """Preview a named static SVG, optionally pinned to a checked file's original SHA-256."""
+        return self.call('output_figure', run=run, output=output, **({'sha256': sha256} if sha256 is not None else {}))
+
     def table(self, run, output, *, compare=None, **selection):
         """Preview a CSV or pair by run ID or steps/name for the current product on either side.
 

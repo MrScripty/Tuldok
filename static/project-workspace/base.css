@@ -1150,6 +1150,13 @@ p.csv-explain { max-width: none; margin: 6px 0 10px; }
 .report-studies .assessment { box-sizing: border-box; width: 100%; flex: 1; }
 .linked-report > .btn { margin: 12px 8px 0 0; }
 .linked-report > h3 { font-size: 16px; }
+.step-figure { min-width: 0; margin: 12px 0; overflow-wrap: anywhere; }
+.step-figure figure { margin: 10px 0; padding: 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; }
+.step-figure figcaption { margin: 0 0 10px; }
+.step-figure figcaption .btn { margin-left: auto; }
+.figure-frame { overflow: auto; max-width: 100%; background: white; border-radius: 4px; }
+.figure-frame img { display: block; max-width: 100%; height: auto; margin: auto; }
+.figure-frame.full img { max-width: none; }
 .saved-rows { margin: 16px 0; min-width: 0; }
 .saved-rows h4 { margin-bottom: 8px; overflow-wrap: anywhere; }
 .csv-controls {

@@ -4,7 +4,7 @@
 
 At 66c3dec0 the quarter-step receipt triggered two refusals in
 Train. Its earlier reader could still inspect the subjects
-individually. From Train choose **Open report**. Use
+individually. From Train use **Choose file**. Use
 **Read selected file** for a local preview. Choose **Check validation**
 to verify the quarter-step extension or inspect a saved CSV selection.
 For the original frozen finding choose **Check validation and final**
@@ -141,7 +141,7 @@ human preference. The next test removes the separate picker.
 
 [Protocol 5136806f](../plan.md#open-a-report-without-choosing-its-format) · [Decision](../../../decisions/project-replay-coverage.md#open-a-report-without-guessing-the-document-type) · [Script contract](../../../contracts/script-v1.md#check-a-report)
 
-Train accepts every supported report with **Open report**. No
+At this revision Train accepted every supported report with **Open report**. No
 verification runs on selection or local preview. An explicit check
 sends one resume request. The service reads the original decision,
 verifies its files and supplies the result to the appropriate view.

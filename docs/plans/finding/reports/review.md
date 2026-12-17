@@ -594,10 +594,32 @@ An [unfamiliar author](experiment-notes.md#independent-study-author)
 completed the handoff under protocol 64156e64. The download travels
 in a separate Digits delivery at d0484fd.
 
-**Next experiment.** Follow the author's request to inspect the five
-training neighbors, distances and vote margins behind each of the
-three disputed cases. Test whether the explanation can travel as a
-reproducible project extension while training images stay local.
+The [three-case diagnostic](vote-evidence.md) answered the author's
+question in the separate Digits delivery at dfc2f95. Both studies
+travel together. The images stay in local products.
+
+[Two readers](vote-evidence.md#reading-the-evidence-independently)
+checked the drawing and the underlying rows in Train. X needed a
+replacement browser bridge. Y completed without help. Review
+b9489fa7 then 7cbd8076 for the viewer, 7287cd3e then 9524e1c9
+for the project and file choices.
+
+After f948cd47, [the return trip](vote-evidence.md#keep-two-studies-open-for-comparison)
+passed on 1a5718a9. Switching back preserved the drawing, the
+selected comparison page and the original check times.
+
+[Report selection](vote-evidence.md#open-a-specific-report-directly)
+at b95e6419 followed b6c98fd2. The new reader found the study
+without assistance and reconstructed the comparison manually.
+After 1d87f261, 7436400f put the related report before the
+column selectors. The direct route has browser coverage only.
+
+**Next experiment.** Ask a reader to keep the voting decision and
+propose a follow-up that another agent can act on. Test whether the
+existing case and study tools can carry both the explanation and
+the paired counts without transcribing run IDs. The two studies
+cite different producers for the same steps. Keep their identities
+distinct.
 
 ## Review order
 

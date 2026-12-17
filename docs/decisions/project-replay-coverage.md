@@ -279,10 +279,31 @@ block ends the request before inspection. Historical selection,
 builds and manual tables retain their own explicit operations.
 No change to the catalog, database, approval boundary or file formats.
 
-Old instructions may name either former picker. Use **Open report**
+Old instructions may name either former picker. Use **Choose file**
 for both, then choose the scope. Existing strict clients continue
 to work. Update the service before the desktop. Roll back the
 desktop first, then remove the opt-in report flag if needed.
+
+## Open a known report or let the reader choose
+
+Previously Open report always started a local file picker. Train and
+Overview already shared the owner’s explicit request for committed
+experiment notes. Train now uses that selection for Open report.
+With no report it displays the list. Given a report from that list
+it opens that exact object and focuses its question. Both use one
+study card and the same explicit validation action.
+
+The project reader already associates a report with its declared
+experiment targets. A checked study can offer links to other loaded
+reports on those steps. The link implies no matching run, hash or
+claim. Discovery is bounded, so this list can be incomplete. Refresh
+retires old links. Neither the question nor a path authorizes a read.
+The local file shortcut keeps its original permissions and preview.
+Sessions without project note access still open the file picker.
+
+This is a desktop change. No API, migration or file format changes.
+Reverting the workspace restores the former button labels and separate
+project browser. Existing reports are unaffected.
 
 ## Return to a checked receipt
 

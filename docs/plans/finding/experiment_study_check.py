@@ -23,8 +23,15 @@ def check(page, folder, shots):
         assert comparison['coverage']['final'] == 'undeclared'
         page.locator('.ov-row').first.wait_for()
         visit('Train')
+        button('Choose file').wait_for()
+        controls = page.locator('#main').inner_text()
+        assert controls.index('Open report') < controls.index('Choose file')
+        assert 'Browse studies and experiment notes' in controls and 'from this computer' in controls
+        assert not {'experiment_notes', 'resume', 'output_figure'}.intersection(calls)
+        sources = page.get_by_role('region', name='Experiment notes', exact=True)
+        sources.screenshot(path=shots / 'study-sources.png', animations='disabled')
         with page.expect_file_chooser() as picker:
-            button('Open report').press('Enter')
+            button('Choose file').press('Enter')
         picker.value.set_files(folder.parent / 'study.json')
         with page.expect_response('**/api/project/resume'):
             button('Check validation').press('Enter')
@@ -37,7 +44,7 @@ def check(page, folder, shots):
         assert 'experiment_notes' not in calls
         calls.clear()
         with page.expect_response('**/api/project/experiment_notes') as reply:
-            button('Experiment notes').press('Enter')
+            button('Open report' if before['runs'] else 'Experiment notes').press('Enter')
         assert reply.value.json() == expected
         notes = page.get_by_role('region', name='Experiment notes', exact=True)
         entry = notes.locator('summary').filter(has_text=study['study']['question'])
@@ -134,7 +141,33 @@ def check(page, folder, shots):
         button('Previous check · study.json').press('Enter')
         report.get_by_text('Final omitted', exact=True).wait_for()
         assert report.inner_text() == original
+        button('Previous check · ' + study['study']['question']).press('Enter')
+        evidence.wait_for()
+        if result['state'] == 'matched':
+            saved.get_by_text('21–40 of 360 rows', exact=True).wait_for()
+        else:
+            button('Review validation rebuild').wait_for()
+        button('Previous check · study.json').press('Enter')
+        report.get_by_text('Final omitted', exact=True).wait_for()
+        assert report.inner_text() == original
         assert not set(calls).intersection(('resume', 'experiment_notes', 'request_build', 'save', 'approve_build',
                                             'output_table'))
+        # A refused recheck cannot displace the completed file or become a return option.
+        previous = button('Previous check · ' + study['study']['question'])
+        previous.press('Enter')
+
+        def refuse(route):
+            args = dict(route.request.post_data_json, receipt='{}')
+            route.fulfill(response=route.fetch(post_data=args))
+
+        page.route('**/api/project/resume', refuse, times=1)
+        with page.expect_response('**/api/project/resume') as rejected:
+            button('Check study again').press('Enter')
+        assert rejected.value.status == 400
+        page.locator('#main .failure').first.wait_for()
+        button('Previous check · study.json').press('Enter')
+        report.get_by_text('Final omitted', exact=True).wait_for()
+        assert report.inner_text() == original and not previous.count()
+        assert calls.count('resume') == 1
         assert before == client.call('runs')
         assert not errors, errors

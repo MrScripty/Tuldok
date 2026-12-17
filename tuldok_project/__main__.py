@@ -368,6 +368,10 @@ def _parser():
     estimating.add_argument('--env', action='append', default=[], metavar='NAME=VALUE',
                             help="add a variable to every command's environment; may be repeated")
     add('requests', [reading], 'list the build requests asked through the app, newest first')
+    figure = add('figure', [database], 'preview a named static SVG step output as JSON with a base64 image')
+    figure.add_argument('run', help='run ID or steps/name for its current product')
+    figure.add_argument('output', help='declared SVG output name')
+    figure.add_argument('--sha256', help='require the original file digest from a checked report')
     table = add('table', [database], 'inspect an exploratory CSV from a completed step as JSON')
     table.add_argument('--limit', type=int, help=f'return 1–{TABLE_PAGE_SIZE} rows while checking the entire CSV')
     table.add_argument('--save-review', metavar='FILE', help='check committed outputs and save the selection for handoff')
@@ -1970,11 +1974,14 @@ def _print_history(result):
     print('Limitation ·', json.dumps(study['limitation']))
 
 
-def _table(arguments, dsn):
+def _inspection(arguments, dsn):
     from . import v1
 
     keeping = arguments.command == 'case-variant' and arguments.keep is not None
     with v1.Project(arguments.folder, dsn=dsn, edit=keeping) as client:
+        if arguments.command == 'figure':
+            _json(client.figure(arguments.run, arguments.output, sha256=arguments.sha256))
+            return 0
         if arguments.command == 'saved-case':
             if arguments.text and not (arguments.history or arguments.against_plan):
                 raise UsageError('Use --text with --history or --against-plan.')
@@ -2734,8 +2741,8 @@ def _database_command(arguments):
             return _stop(arguments, dsn)
         if arguments.command == 'estimate':
             return _estimate(arguments, dsn)
-        if arguments.command in ('table', 'case-note', 'saved-case', 'open-case-note', 'case-variant', 'case-followup', 'case-link'):
-            return _table(arguments, dsn)
+        if arguments.command in ('figure', 'table', 'case-note', 'saved-case', 'open-case-note', 'case-variant', 'case-followup', 'case-link'):
+            return _inspection(arguments, dsn)
         if arguments.command == 'inspect-case':
             return _inspect_case(arguments, dsn)
         if arguments.command == 'request':

@@ -1,7 +1,11 @@
 # Ordinary code to a defensible finding
 
 Active · acceptance partial · [handoff repeat recorded](reports/handoff.md) · [trial comparison](reports/trial-comparison.md).
-Next focus **Follow the researcher’s question from three predictions to their training examples**.
+Next focus **Preserve a reader’s decision across two related studies**.
+[Choose or directly open a report](reports/vote-evidence.md#open-a-specific-report-directly).
+[Return between two checked studies](reports/vote-evidence.md#keep-two-studies-open-for-comparison).
+[Read the figure and trace its rows](reports/vote-evidence.md#inspect-the-figure-in-train).
+[Trace the disputed votes](reports/vote-evidence.md).
 [Independent study author](reports/experiment-notes.md#independent-study-author).
 [Share displayed predictions](reports/experiment-notes.md#share-the-displayed-predictions).
 [Inspect a saved comparison](reports/experiment-notes.md#go-directly-to-the-rows-behind-the-result).
@@ -4200,3 +4204,112 @@ without a claim about comparative time or human preference.
 If a failure exposes a product issue, correct it under this slice, cover
 it with a regression and repeat with a new evaluator on the same brief.
 Separate driver limitations from product faults. Keep partial attempts.
+
+## Follow the researcher’s question from three predictions to their training examples
+
+Author W asked what gave the winning digits their margins. Work from
+the separate Digits delivery d0484fd. Register a project protocol before
+computing margins. Use only the fixed training and validation rows.
+Keep domain logic and experimental changes in that clone.
+
+Use ordinary Python and an additional named step with two upstream
+prediction files. Verify standalone and managed agreement, a saved
+CSV view in Train, a local illustration with the actual examples and
+replay in a fresh profile. Check that the earlier study still matches
+and an unchanged plan needs no jobs. Keep images, predictions,
+generated files and environment values outside Git. Do not reopen
+the final comparison or tune the voting rules.
+
+## Inspect a project-generated illustration alongside the checked evidence
+
+The Digits diagnostic at dfc2f95 requires leaving Train to locate
+examples.svg in a run directory. Keep the previous CSV route. Add
+explicit viewing of a named static SVG step output from the run or a
+matched validation comparison. The project owns the drawing.
+
+Register the following checks before trying the candidate.
+
+- Use the existing private author and rebuilt Digits stores. Follow the
+  study to the illustration, inspect at full size, return to the three
+  margins and the 15 neighbors, then reopen the run. Check the original
+  output hashes and the same rendering on the recipient. No final reads,
+  builds, project edits, or automatic figure requests.
+- Share step selection, file eligibility, producer metadata and integrity
+  checks with CSV inspection. At most one product verification pass for
+  one explicit image request. Never reopen a verified file to render it.
+  Test public Python, CLI, delegated inspect and signed-in clients. Check
+  stale digests, missing files, access refusal and untrusted content.
+- Limit the initial format to bounded static SVG geometry and plain
+  labels. Reconstruct a passive image. No project markup in the workspace
+  DOM, arbitrary path serving, active content, external loads or new
+  authority. Exercise narrow screens, keyboard navigation, delayed and
+  rejected responses, session changes and the existing study checks.
+- Ask a fresh Sol Low reader to explain whether the nearest example
+  always decides the vote, including which training rows they checked.
+  Supply only the public guide and guarded browser. Record wrong turns,
+  waits, confidence and limitations separately from scripted checks.
+
+## Distinguish project studies from files in Train
+
+The first illustration reader tried Open report before finding
+Experiment notes. The observation bridge also failed to clear the
+file chooser on Escape. Keep that assisted attempt. Fix the bridge,
+put the project route first and label both sources. Keep the existing
+permission checks, local file input and explicit checks. Ensure
+browsing Train requests neither the notes nor the report automatically.
+
+Repeat the [same task](figure-reader-brief.md) with one fresh Sol Low
+reader. Observe the first choice and whether the reader can find the
+study, view the drawing, check the neighbors and identify both sets of
+producers without assistance. Record mistakes regardless of outcome.
+Check the original local file route in Digits and Lab, with and without
+rebuilt products in the study check. No additional training or final
+evaluation.
+
+## Return to a checked study after inspecting another
+
+X followed the vote diagnostic to the original paired comparison.
+Train remembers one completed file check, but a study opened from
+Experiment notes has no matching return path. Extend the existing
+Previous check action to completed studies. Keep one previous view
+in the current session, including its check time, page and drawing.
+Avoid a second history or any implicit checks. Keep approvals and
+rebuild review separate.
+
+On both vote profiles open the drawing, check the other study, move
+to its next page and switch both ways by keyboard. Require the same
+page, time and picture with no new study, figure or table requests.
+Check a file and a study in the empty and rebuilt profiles. Exercise
+failed and late reads, explicit recheck, session change and the
+existing two-file checks. No new training or final work.
+
+## Open a report with or without a selection
+
+In Train, Open report with no selection should offer project reports
+and a file choice. A link to a known project report should go straight
+to that report. Keep the author's report distinct from checking local
+evidence. Keep the existing project notes discovery, permission gates,
+local file input and previous check. Do not guess a report from a
+filename, choose the latest, or silently substitute another report.
+
+Exercise both routes in the author and recipient vote projects. From
+the diagnostic, find the study about the weighted step. Open it
+directly, read the question and then check validation explicitly.
+Check counts of discovery and evidence requests, keyboard focus,
+a return to the original picture, refresh, session change, missing
+notes, existing local files and Lab. No extra training or final work.
+
+Repeat the [vote reader task](figure-reader-brief.md) once with a
+new Sol Low reader on the integrated chooser. Give no navigation tips.
+Record whether the reader uses the chooser, follows the named link,
+checks the earlier comparison or reconstructs it, and whether they
+distinguish file matches from agreement with the claim. Retain wrong
+turns, missing answers and help. This tests discovery, without a
+timing target or a preference claim.
+
+Z chose to reconstruct the comparison. The link followed the manual
+controls and even the end of the study. Place related reports before
+manual pairing so the reader can consider both routes at the same
+decision. Check tab order and the existing direct route in both vote
+profiles. Preserve unrestricted manual column choices. Leave the
+effect on discovery unverified until a reader tries the new placement.
