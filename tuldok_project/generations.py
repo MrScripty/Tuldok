@@ -23,9 +23,11 @@ class Resolved:
     """generation: {reference: name or None} for datasets, steps, recipes and benchmarks.
 
     problems: (reference, severity, pointer, message) tuples.
+    benchmark_crossings: {reference: message} for undeclared comparisons across generations.
     """
     generation: dict = field(default_factory=dict)
     problems: list = field(default_factory=list)
+    benchmark_crossings: dict = field(default_factory=dict)
 
 
 def _directory(reference):
@@ -164,6 +166,8 @@ def resolve(definitions):
         resolved.generation[reference] = value
         if value is not None:
             unlabelled(reference, inputs)
+        if document.get('generations') == MIXED:
+            continue
         subjects = document.get('subjects') if isinstance(document.get('subjects'), list) else []
         spanned = {}
         for subject in subjects:
@@ -171,12 +175,20 @@ def resolve(definitions):
             generation = resolved.generation.get(recipe) if isinstance(recipe, str) else None
             if generation is not None:
                 spanned.setdefault(generation, []).append(subject.get('name') or recipe)
-        if len(spanned) > 1 and document.get('generations') != MIXED:
+        if len(spanned) > 1:
             listed = '; '.join(f'{name}: {", ".join(str(s) for s in names)}' for name, names in sorted(spanned.items()))
-            resolved.problems.append((reference, 'warning', '/subjects',
-                                      f'The subjects come from different data generations ({listed}); measure one '
-                                      'generation, or declare "generations": "mixed" if comparing across them is '
-                                      'meant.'))
+            mismatch = f'The subjects come from different data generations ({listed})'
+        elif spanned and value is not None and value not in spanned:
+            generation, names = next(iter(spanned.items()))
+            listed = ', '.join(str(name) for name in names)
+            mismatch = (f'The benchmark cases come from data generation {value!r} '
+                        f'but its subjects ({listed}) come from {generation!r}')
+        else:
+            continue
+        message = (f'{mismatch}; measure one generation, or declare "generations": "mixed" '
+                   'if comparing across them is meant.')
+        resolved.benchmark_crossings[reference] = message
+        resolved.problems.append((reference, 'warning', '/subjects', message))
     return resolved
 
 

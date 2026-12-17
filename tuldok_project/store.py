@@ -1140,9 +1140,20 @@ class Project:
                                references=[f'benchmarks/{benchmark}'])
         return document
 
+    def _check_values(self, text, *, path):
+        definitions = self._documents(removed=False)
+        found, problems = result_rows.check_values(
+            text, lambda name: definitions.get(documents.reference('benchmarks', name)), path=path)
+        if found is not None:
+            reference = documents.reference('benchmarks', found.benchmark)
+            crossing = generations.resolve(definitions).benchmark_crossings.get(reference)
+            if crossing is not None:
+                problems.append(Problem('error', f'{reference}.json', '/subjects', crossing))
+        return found, problems
+
     def check_values(self, text, *, path=''):
-        """The problems of a tuldok_results_v1 values file against its benchmark (spec-m3.md section 1)."""
-        return result_rows.check_values(text, self._benchmark_document, path=path)[1]
+        """The problems of a tuldok_results_v1 values file against its benchmark and generations."""
+        return self._check_values(text, path=path)[1]
 
     def import_values(self, text, *, path=''):
         """Check a values file, then replace its (benchmark, subject)'s values and summaries in one transaction.
@@ -1152,7 +1163,7 @@ class Project:
         subject, and how many values and summary rows it now holds.
         """
         with self._connection.transaction():
-            found, problems = result_rows.check_values(text, self._benchmark_document, path=path)
+            found, problems = self._check_values(text, path=path)
             if problems:
                 raise ProjectError(f'{path or "The values file"} cannot be imported; see the problems.', 'invalid',
                                    problems=problems)

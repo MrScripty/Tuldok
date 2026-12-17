@@ -1,12 +1,36 @@
 # Tuldok
 
-A local dataset studio for turning source material into reviewed, reproducible datasets. Import images, text, audio or supported spatial data, annotate and inspect it, then freeze a release with its revisions and provenance intact.
+Tuldok is a local workspace for preparing datasets, running machine
+learning experiments and comparing models. You can trace a result back
+to the dataset, recipe and benchmark behind it.
 
-The **Data → Pipeline → Runs** workspace keeps that process connected: prepare records in Data, edit a saved recipe in Pipeline, and inspect results and downloadable artifacts in Runs. Built-in execution covers bounded CPU image, text and audio-interval classification, plus validation and export workflows. ASR and general 3D training are not available.
+In **Data → Pipeline → Runs**, review and annotate images, text, audio
+or supported spatial data, freeze a release and run a saved recipe.
+Built-in training covers CPU classification of images, text and audio
+intervals. The workspace also supports validation and export. Speech
+recognition and general 3D training are outside the built-in workflows.
+
+For research with your own code, a [project folder](docs/contracts/project-folder.md)
+keeps dataset definitions, recipes, benchmarks and charts in Git alongside
+your code. Tuldok works out which steps depend on each other and can run
+them in order. Benchmark summaries travel with the project. Generated
+datasets, trained weights and run logs stay on the machine that produced
+them.
 
 ![Tuldok Data workspace with an authored sample image and annotation controls](docs/images/workspaces-m2/catalog-data-1440.jpg)
 
 *Actual app capture using authored CC0 sample drawings. [Capture source and details](docs/images/workspaces-m2/README.md); more [image, text and audio views](docs/images/workspaces-combined-20261012/README.md).*
+
+## How the projects work together
+
+[Rheon](https://github.com/MrScripty/Rheon) simulates a scene → [Surrogate Lab](https://github.com/MrScripty/rheon-surrogate-lab) tests faster ways to simulate it → **Tuldok** compares the results.
+
+For example, the [lab's project](https://github.com/MrScripty/rheon-surrogate-lab/tree/main/projects/surrogate-lab)
+compares models that predict water pressure. The lab supplies the
+training and evaluation code. In Tuldok you can [plot pressure error
+against GPU time](https://github.com/MrScripty/rheon-surrogate-lab/blob/main/docs/images/tuldok-benchmarks.jpg),
+pick a model and read its training notes. That comparison helps decide
+which models to test in a longer simulation.
 
 ## Run locally
 
@@ -49,7 +73,8 @@ The [Python workflow client and CLI](docs/contracts/workflow-client.md) export e
 ## Go further
 
 - [Supported formats and workflow guides](docs/README.md)
-- [Open a local project](docs/contracts/projects.md)
+- [Project folder format and checker](docs/contracts/project-folder.md)
+- [Inspect an external project manifest](docs/contracts/projects.md)
 - [Local agents and MCP](docs/contracts/agent-operations.md)
 - [Execution permissions](docs/contracts/external-recipes.md)
 - [Training evaluation guide](docs/research/training-evaluation/README.md)
