@@ -32,7 +32,7 @@ def _replace_path(text, keys, value):
     return text[:start] + _replace_path(text[start:end], keys[1:], value) + text[end:]
 
 
-def copy_step(original, parent, name, description, command, outputs=None, *, sources=None):
+def copy_step(original, parent, title, description, command, outputs=None, *, sources=None):
     """Only the generation and the run belong to the new question. Do not inherit earlier findings."""
     start, end = _value_span(original, 'run')
     run = original[start:end]
@@ -44,7 +44,7 @@ def copy_step(original, parent, name, description, command, outputs=None, *, sou
             run = '{"sources": ' + json.dumps(sources, ensure_ascii=False) + ', ' + run[1:]
     for key, path in (outputs or {}).items():
         run = _replace_path(run, ('outputs', key, 'path'), path)
-    metadata = dict(format=parent['format'], kind='step', title=name, description=description)
+    metadata = dict(format=parent['format'], kind='step', title=title, description=description)
     if 'generation' in parent:
         metadata['generation'] = parent['generation']
     text = json.dumps(metadata, indent=2, ensure_ascii=False)[:-2] + ',\n  "run": ' + run + '\n}\n'
@@ -174,6 +174,20 @@ def is_benchmark(parent):
     return isinstance(parent, str) and parent.startswith('benchmarks/')
 
 
+def _metadata(doc, edits, diff):
+    values = {}
+    for field in ('title', 'description'):
+        if field not in edits:
+            continue
+        value = edits[field]
+        if not isinstance(value, str) or (field == 'title' and not value.strip()):
+            raise ProjectError(f'Supply a valid variant {field}.', 'invalid')
+        if doc.get(field) != value:
+            diff.append(dict(field=field, before=doc.get(field), after=value))
+        values[field] = value
+    return values
+
+
 def _benchmark_text(original, command, sources, edits, diff):
     # Carry the protocol, never the parent's recorded findings or presentation links.
     doc = documents.decode(original['text'], preserve_numbers=True)
@@ -181,15 +195,7 @@ def _benchmark_text(original, command, sources, edits, diff):
         if key in doc:
             del doc[key]
             diff.append(dict(field=key, removed=True))
-    for field in ('title', 'description'):
-        if field not in edits:
-            continue
-        value = edits[field]
-        if not isinstance(value, str) or (field == 'title' and not value.strip()):
-            raise ProjectError(f'Supply a valid benchmark {field}.', 'invalid')
-        if doc.get(field) != value:
-            diff.append(dict(field=field, before=doc.get(field), after=value))
-            doc[field] = value
+    doc.update(_metadata(doc, edits, diff))
     doc['run']['command'] = command
     if sources is not None:
         diff.append(dict(field='run.sources', before=doc['run'].get('sources', []), after=sources))
@@ -224,8 +230,8 @@ def propose(project, parent, name, *, replace=None, drop=(), append=(), outputs=
             raise ProjectError('Choose a benchmark with a Python evaluator and an environment.', 'invalid')
         if outputs:
             raise ProjectError('Keep the outputs fixed when varying a benchmark.', 'invalid')
-    elif title is not None or description is not None or cases is not None:
-        raise ProjectError('Use title, description and cases only with benchmarks/NAME.', 'invalid')
+    elif cases is not None:
+        raise ProjectError('Use cases only with benchmarks/NAME.', 'invalid')
     elif (not documents.is_python_command(run.get('command')) or not run.get('environment')
           or not run.get('resources', {}).get('wall_hours') or not run.get('outputs')):
         raise ProjectError('Choose a Python step with an environment, named outputs and a wall limit.', 'invalid')
@@ -243,12 +249,16 @@ def propose(project, parent, name, *, replace=None, drop=(), append=(), outputs=
     diff = changes(run['command'], command)
     if benchmark:
         edits.update(title=name if title is None else title, cases=cases)
-        if description is not None:
-            edits['description'] = description
+    elif title is not None:
+        edits['title'] = title
+    if description is not None:
+        edits['description'] = description
+    if benchmark:
         text = _benchmark_text(original, command, sources, edits, diff)
     else:
-        text = copy_step(original['text'], doc, name, 'Variant of ' + ref + '.', command, outputs,
-                         sources=sources)
+        labels = _metadata(doc, edits, diff)
+        text = copy_step(original['text'], doc, labels.get('title', name),
+                         labels.get('description', 'Variant of ' + ref + '.'), command, outputs, sources=sources)
     proposal = dict(parent=ref, target=directory + '/' + name, edits=edits, changes=diff, text=text)
     proposal['review'] = dependencies.fingerprint([project.project_id, original['text'], runtime['text'], proposal])
     return proposal
@@ -270,9 +280,9 @@ def stage(project, proposal, review):
 def reopen(project, saved):
     """Only replay validated edits. Never trust a file to supply the definition to write."""
     benchmark = isinstance(saved, dict) and is_benchmark(saved.get('parent'))
-    optional = {'script', 'module'}
+    optional = {'script', 'module', 'title', 'description'}
     if benchmark:
-        optional.update(('title', 'description', 'cases'))
+        optional.add('cases')
     if (not isinstance(saved, dict) or not isinstance(saved.get('edits'), dict)
             or saved['edits'].keys() - optional != {'replace', 'drop', 'append', 'outputs'}):
         raise ProjectError('Use the complete variant preview. For an older preview, repeat the edits.', 'invalid')

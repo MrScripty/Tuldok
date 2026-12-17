@@ -91,6 +91,10 @@ def _parser():
     note.add_argument('folder', help='the project folder (the one holding tuldok.json)')
     note.add_argument('path', help='the path relative to notes/, for example fits/early-fit.md')
 
+    notes = commands.add_parser('experiment-notes', help='read committed experiment reports without checking results')
+    notes.add_argument('folder', help='the project folder holding tuldok.json')
+    notes.add_argument('--json', action='store_true', help='include Git revision, paths, targets and unchecked text')
+
     experiment = commands.add_parser('experiment', help='start a separate experiment with a unique step or benchmark name',
                                      description='Create a directory for a new step or benchmark. Reuse the name for the '
                                                  'Python module, tests and note. Saves no definition and runs nothing.')
@@ -151,8 +155,8 @@ def _parser():
                                       '--from-preview FILE --save-only and plan the build separately.')
     vary.add_argument('parent', nargs='?', help='step name, steps/NAME or benchmarks/NAME')
     vary.add_argument('name', nargs='?', help='new name without a directory')
-    vary.add_argument('--title', help='new benchmark title (defaults to its new name)')
-    vary.add_argument('--description', help='describe the new benchmark instead of inheriting the parent description')
+    vary.add_argument('--title', help='step or benchmark title (defaults to the new name)')
+    vary.add_argument('--description', help='explain the purpose of the new step or benchmark')
     vary.add_argument('--cases', type=int, help='new benchmark case count, retaining the dataset and split')
     entry = vary.add_mutually_exclusive_group()
     entry.add_argument('--module', metavar='NAME.model',
@@ -2618,15 +2622,15 @@ def _script(arguments, dsn):
         return result
 
     if arguments.command == 'vary':
-        benchmark_edits = {key: getattr(arguments, key) for key in ('title', 'description', 'cases')
-                           if getattr(arguments, key) is not None}
+        metadata = {key: getattr(arguments, key) for key in ('title', 'description', 'cases')
+                    if getattr(arguments, key) is not None}
         if arguments.save_only and (arguments.yes or arguments.env or arguments.preview):
             raise UsageError('Use --save-only without --yes, --env or --preview. No command will run.')
         if arguments.from_preview is not None:
             if (arguments.parent is not None or arguments.name is not None or arguments.review is not None
                     or arguments.script is not None or arguments.module is not None
                     or arguments.replace or arguments.drop or arguments.append
-                    or arguments.output or arguments.preview or benchmark_edits):
+                    or arguments.output or arguments.preview or metadata):
                 raise UsageError('Use --from-preview without names, edits, --review or --preview.')
             options = dict(proposal=_read_object(arguments.from_preview, 'variant preview'), dsn=dsn)
         else:
@@ -2634,10 +2638,9 @@ def _script(arguments, dsn):
                 raise UsageError('Name the parent and new definition, or supply --from-preview FILE.')
             options = dict(replace=pairs(arguments.replace), drop=arguments.drop, append=arguments.append,
                            outputs=pairs(arguments.output), script=arguments.script, module=arguments.module, dsn=dsn)
-            if benchmark_edits:
-                if not (arguments.preview or arguments.save_only):
-                    raise UsageError('Use --preview or --save-only for a benchmark. Review its build separately.')
-                options.update(benchmark_edits)
+            if arguments.cases is not None and not (arguments.preview or arguments.save_only):
+                raise UsageError('Use --cases with --preview or --save-only for a benchmark.')
+            options.update(metadata)
         if arguments.preview:
             if arguments.yes or arguments.review is not None or arguments.env:
                 raise UsageError('Preview without --yes, --review or local --env bindings.')
@@ -2771,6 +2774,10 @@ def _print_experiment(arguments, item):
     else:
         print(f"Created {item['name']}/ under the code root. No definition saved.")
         print(f"Write {item['model']} and {item['test']}. Record the protocol and findings in {item['note']}.")
+        from . import scripts
+        if filename := scripts.experiment_study(item['name']):
+            print(f"To share a validation study, use tu handoff PROJECT --note {filename} with the study fields "
+                  f"and commit its output in PROJECT/notes/{filename}. Find it with tu experiment-notes PROJECT.")
         print(f"Use {item['name']} as the name in tu script for {item['target']}.")
         print(f"To adapt a saved step, use tu vary PROJECT PARENT {item['name']} "
               f"--module {item['command'][-1]} --preview")
@@ -2803,6 +2810,28 @@ def main(argv=None):
             _json(result)
         else:
             print(result['inventory'])
+        return 0
+    if arguments.command == 'experiment-notes':
+        from . import v1
+        try:
+            result = v1.read_experiment_notes(arguments.folder)
+        except v1.Error as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        if arguments.json:
+            _json(result)
+            return 0
+        print('Experiment notes · author reports unchecked · Git', result['commit'])
+        if not result['notes']:
+            print('No committed experiment reports found for this project.')
+        for note in result['notes']:
+            print(note['path'], '·', ', '.join(note['targets']))
+            if 'study' in note:
+                _decision_summary(arguments.folder, dict(path=os.path.basename(note['path']), study=note['study']))
+            else:
+                print(note.get('text', note.get('problem')))
+        if result['omitted']:
+            print(result['omitted'], 'additional notes omitted. Review them in Git.')
         return 0
     if arguments.command in ('experiment', 'sources'):
         from . import v1

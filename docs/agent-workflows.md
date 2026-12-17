@@ -371,10 +371,16 @@ for example `{"agreement":["majority"]}` for a pair.
 In the handoff below replace both `--validation` arguments with
 `--review ../choice.json` to carry that selection. Omit `--view`
 when using a review. If a producer changes, inspect again.
+For an experiment the printed page can suggest a `study_filename`.
+Use it with `--note` to link the study in Experiment notes. The
+private review file contains only the selection.
 
 For a separate follow-up set `note=correction.md` in the example.
 Use the same name when generating, saving and reading the study.
-Only `validation-case.md` appears on Overview.
+Overview shows `validation-case.md` by default. For a
+[separate experiment](#work-in-parallel) use `note="$name.md"`
+and include its validation target in the receipt. Commit the generated
+study to let other readers discover it in **Experiment notes**.
 
 ```bash
 note=validation-case.md

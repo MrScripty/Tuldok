@@ -533,7 +533,7 @@ table.tv.kinds td, table.tv.kinds th { white-space: nowrap; }
 .report-frame { display: block; width: 100%; height: calc(100vh - 210px); min-height: 360px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .report-bar { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
 @media (max-width: 1100px) { .ov-row { grid-template-columns: 1fr; } }
-@media (max-width: 900px) { .ov-cols { grid-template-columns: 1fr; } .tabs a { padding: 6px 7px; } }
+@media (max-width: 900px) { .ov-cols { grid-template-columns: minmax(0, 1fr); } .tabs a { padding: 6px 7px; } }
 
 /* A model's card, built as elements by markdown.js. */
 .card-md { font-size: 13.5px; line-height: 1.55; overflow-wrap: anywhere; }
@@ -1129,7 +1129,7 @@ p.csv-explain { max-width: none; margin: 6px 0 10px; }
 .csv-track span { background: var(--ink-2); display: block; height: 9px; }
 .csv-rate.selected .csv-track span { background: var(--accent); }
 .csv-results { margin-top: 14px; }
-.csv-find { display: flex; gap: 4px; }
+.filters .csv-find { display: flex; gap: 4px; flex-wrap: wrap; }
 @media (max-width: 520px) {
   .csv-rate { grid-template-columns: 1fr 1fr 64px; }
   .csv-rate .small { grid-column: 1/-1; }
@@ -1228,7 +1228,8 @@ p.csv-explain { max-width: none; margin: 6px 0 10px; }
 .case-note form { display: grid; gap: 12px; }
 .case-note label { display: grid; gap: 4px; font-size: 13px; }
 .case-note button { justify-self: start; }
-.case-note textarea { width: 100%; box-sizing: border-box; padding: 8px; resize: vertical; color: var(--ink); background: var(--surface); font: inherit; border: 1px solid var(--line); border-radius: 5px; }
+.study-editor > p.small { max-width: none; }
+.case-note textarea, .study-editor form input { width: 100%; box-sizing: border-box; padding: 8px; resize: vertical; color: var(--ink); background: var(--surface); font: inherit; border: 1px solid var(--line); border-radius: 5px; }
 .case-note textarea[readonly] { font-family: monospace; margin-bottom: 10px; }
 .case-note .decision-text { margin: 4px 0 12px; white-space: pre-wrap; }
 .case-note [role=status]:not(:empty) { margin-top: 12px; }

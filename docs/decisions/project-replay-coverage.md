@@ -358,3 +358,21 @@ matching, requests and filters. The service continues to verify
 both producers and compute the paired outcomes. No evidence is
 written or approved by choosing roles. Removing the pair controls
 restores single-file navigation without migration.
+
+## Inspect outcomes from a saved prediction comparison
+
+One [reader](../plans/finding/reports/experiment-notes.md#independent-review-of-the-rebuilt-study)
+paged through a validation study 17 times to find four errors. Keep
+the saved view intact for reading and review. Use the ordinary
+prediction filters in both the exploratory table and the saved view.
+Only offer direct inspection when both local producers, output names
+and SHA-256 digests agree with the checked validation files. Take the
+column mapping from that comparison. Use the same match rule for
+remembering the columns and restoring the pair.
+
+An explicit filter asks the table reader to check the selected
+products and compare those rows. It does not verify the whole
+receipt again or change the author's control selection. Returning
+restores the prior evidence. Rechecking the study still asks for a
+fresh inspection. Existing saved files and service contracts remain
+unchanged.

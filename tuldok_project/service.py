@@ -153,7 +153,7 @@ SERVING_CALLS = ('served', 'serve_session', 'serve_start', 'serve_approve', 'ser
                  'serve_values')
 OUTSIDE_LOCK = ANNOTATION_READS + COMPARING_READS + SERVING_CALLS + (
     'keep_annotation', 'endpoint', 'set_endpoint', 'find_endpoints', 'suggestion_models', 'suggest_annotation',
-    'embeddings', 'set_embedder', 'wait_build', 'output_table', 'saved_case', 'case_followup')
+    'embeddings', 'set_embedder', 'wait_build', 'output_table', 'saved_case', 'experiment_notes', 'case_followup')
 POLL_SECONDS = 1.0          # how often the worker looks for a queued request
 CLOSE_SECONDS = 30.0        # how long close() waits for the worker
 WORKER_LOCK = 'build-requests.lock'
@@ -658,6 +658,10 @@ class Service:
         from . import case_notes
         with self._open() as project:
             return case_notes.link(project, **arguments)
+
+    def _experiment_notes(self, arguments, actor):
+        from . import receipt_review
+        return receipt_review.experiment_notes(self.folder, self.project_id)
 
     def _saved_case(self, arguments, actor):
         from . import case_notes

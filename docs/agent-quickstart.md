@@ -16,7 +16,10 @@ step. See [how to retry](agent-workflows.md#get-a-validation-result).
 
 **Received a project?** From its Git root, find the manifest with
 `git ls-files '*tuldok.json'`. Replace `project` with its folder.
-Run `tu saved-case project --summary` before connecting a database.
+Run `tu experiment-notes project` to see what others have already tried.
+This lists [committed experiment reports](contracts/script-v1.md#find-earlier-experiment-notes).
+Check the evidence separately. Run `tu saved-case project --summary`
+before connecting a database.
 If it shows `HANDOFF.md`, read the full report at the printed revision.
 The author’s claim and any embedded panel names are unchecked. Look
 for instructions about separate evidence before choosing a preview.
@@ -68,13 +71,18 @@ before planning its build.
 **Working in parallel?** Run `tu experiment mixed` once from the code
 root. Use the printed name for the definition and keep the method, tests
 and note in its directory. [Register a validation extension](agent-workflows.md#work-in-parallel)
-without changing a shared handoff.
+without changing a shared handoff. To make a
+[reviewed validation study](agent-workflows.md#pass-the-comparison-to-another-researcher)
+discoverable, use `--note "$name.md"` with `tu handoff`, cite the
+experiment and commit the output as `project/notes/$name.md`.
 
 **Extending a shared result?** Editing shared code invalidates its
 original replay, even behind a new flag. Write a separate Python file
 with the same arguments. It can import the original script. From a
 validation step named baseline, try
 `tu vary project baseline alternative --script alternative.py --save-only`.
+Add `--title` and `--description` to the same command to record the
+[question and rationale](contracts/script-v1.md#change-a-saved-trial).
 [Check the inputs](agent-workflows.md#get-a-validation-result), commit
 the new file and step, and recheck the original receipt at the new tip.
 

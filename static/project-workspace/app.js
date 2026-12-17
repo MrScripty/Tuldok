@@ -17,7 +17,7 @@
   const TABS = [['map', 'Map'], ['data', 'Data'], ['annotate', 'Annotate'], ['train', 'Train'], ['sweeps', 'Sweeps'], ['benchmarks', 'Benchmarks'], ['compare', 'Compare'], ['analysis', 'Analysis'], ['overview', 'Overview']];
   const POLL_MS = 2000, IDLE_MS = P.INSPECTION_MS;
   const $ = id => document.getElementById(id);
-  const state = { screen: 'map', sel: {}, kinds: null, generations: null, query: '', zoom: 1, track: false, ui: {}, benchmark: null, cmp: [] };
+  const state = { screen: 'map', sel: {}, kinds: null, generations: null, query: '', zoom: 1, track: false, ui: {}, drafts: {}, benchmark: null, cmp: [] };
   const data = { summary: null, map: null, standing: null, needs: null, status: null, readAt: '', polling: false };
   let failed = null, conflict = null, pollTimer = null, inspectedAt = null, opener = null;
   const clock = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -330,7 +330,16 @@
       delete state.ui.savedDecision;
       delete state.ui.openedCase;
       delete state.ui.previousReport;
+      delete state.ui.experimentNotes;
       delete state.ui.outputTable;
+      // Retire all editors together, including pending previews, before any asynchronous redraw.
+      state.drafts = {};
+      if (state.screen === 'train' || state.screen === 'overview') {
+        const main = $('main');
+        main._view = null;
+        main._painted = null;
+        main.replaceChildren();
+      }
       if (failed) reread('focus');
       else {
         $('aside')._for = null;

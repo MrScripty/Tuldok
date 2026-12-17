@@ -3079,6 +3079,7 @@ and result keys of each operation are in its contract.
 | `revert_annotations` | edit | Put back the saved annotations of a task's named records, or of all its records, in place of their unsaved edits. |
 | `endpoint` | inspect | Read the Pumas endpoint this machine uses: its address, whether it answered, and each model and profile it serves with its modalities, its capabilities and what Tuldok can make with it. |
 | `set_endpoint` | owner | Set the Pumas endpoint this machine uses once it has answered what it serves, or clear it with null. |
+| `experiment_notes` | owner | Read committed experiment reports for this project without checking products. |
 | `find_endpoints` | owner | List the Pumas endpoints advertising themselves on this machine, for the owner to pick from. |
 | `set_embedder` | owner | Set the model this machine embeds with when a definition names none, and the text put before each record's text; null keeps EmbeddingGemma 2 and the default prefix. |
 | `suggestion_models` | inspect | List, for each kind of record in the product of a task's dataset, the models the Pumas endpoint serves that can suggest a value of the task. |
@@ -4024,6 +4025,11 @@ EmbeddingGemma 2), `profile` and `prefix` (null for the default), keeps them
 in the settings file once the endpoint serves the model with an embedding
 capability (refused `not-found` otherwise), writes an activity row (`set` or
 `default`), and answers `embedder`.
+
+**`experiment_notes`** takes no arguments and returns the
+[committed report list](script-v1.md#find-earlier-experiment-notes).
+Only an explicit owner request reads these files. This operation
+does not open the product store or assess the claims.
 
 **`find_endpoints`** takes nothing and answers `endpoints`, each `{address,
 version, component}`, the Pumas endpoints that advertise themselves on this

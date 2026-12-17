@@ -739,16 +739,54 @@ def files_at(directory, commit, limits, *, regular_only=False):
         yield _read_entry(directory, entry)
 
 
-def project_documents(directory, local, root):
-    """Read a set of regular documents at one revision. Do not open any blobs if one is absent."""
-    top, prefix = _repository(directory)
-    commit = head(top)
-    limits = {f'{prefix}/{name}' if prefix else name: size for name, size in local.items()}
-    limits.update(root)
-    entries = list(_file_entries(top, commit, limits, regular_only=True))
-    if None in entries:
-        return None
-    return commit, prefix, (_read_entry(top, entry) for entry in entries)
+class ProjectDocuments:
+    """One Git revision for a project manifest, its definitions and accompanying reports."""
+
+    def __init__(self, directory):
+        self.top, self.prefix = _repository(directory)
+        self.commit = head(self.top)
+
+    def required(self, local, root):
+        """Read in request order. No blob is needed if any required document is absent."""
+        limits = {self._local(name): size for name, size in local.items()}
+        limits.update(root)
+        entries = list(_file_entries(self.top, self.commit, limits, regular_only=True))
+        if None in entries:
+            return None
+        return (_read_entry(self.top, entry)[1] for entry in entries)
+
+    def _local(self, name):
+        return f'{self.prefix}/{name}' if self.prefix else name
+
+    def regular_names(self, directories):
+        """List immediate regular files only. Do not follow symlinks or descend into subtrees."""
+        paths = [self._local(name) + '/' for name in directories]
+        listed = _git(self.top, 'list project documents', 'ls-tree', '-z', self.commit, '--', *paths)
+        for line in listed.split(b'\0'):
+            header, _, name = line.partition(b'\t')
+            if header.startswith((b'100644 blob ', b'100755 blob ')):
+                yield os.fsdecode(name).removeprefix(self._local(''))
+
+    def optional(self, paths, *, count, per_file, budget):
+        """Read bounded regular documents together. None means present but over the byte budget."""
+        entries = _file_entries(self.top, self.commit, dict.fromkeys(paths), regular_only=True)
+        selected, sizes = {}, {}
+        omitted = 0
+        for path, entry in zip(paths, entries):
+            if entry is None:
+                continue
+            if len(selected) >= count:
+                omitted += 1
+                continue
+            blob, size, _ = entry
+            if size > min(per_file, budget):
+                selected[path] = None
+            else:
+                selected[path] = blob
+                sizes[blob] = size
+                budget -= size
+        data = dict(read_blobs(self.top, sizes))
+        return {path: data.get(blob) for path, blob in selected.items()}, omitted
 
 
 def _read_entry(directory, entry):

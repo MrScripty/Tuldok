@@ -222,6 +222,45 @@ Share separately through an authorized channel. Supply approved data
 and installed runtime requirements separately. Keep credentials,
 private request records and logs out of the bundle.
 
+## Find earlier experiment notes
+
+Use `tu experiment-notes project --json` or
+`v1.read_experiment_notes("project")` without a database. Check
+`v1.capabilities().get("read_experiment_notes")` on older installations.
+The result has a full Git `commit`, `state="unchecked"`, `notes` in path
+order and an integer `omitted`. Each note has a repository-relative
+`path`, a list of `targets` and either `text` or a `problem` string.
+
+The working manifest identifies the project. One committed revision
+must contain its matching manifest and a step or benchmark file
+named `exp_*.json` with a valid definition name. Two independent
+documents can appear for that name.
+
+- `exp_*/README.md` under the committed code root holds ordinary prose.
+  A matching name alone says nothing about the definition or its runs.
+- `notes/exp_*.md` under the project holds a [validation study](#validation-study-handoff).
+  Its full filename must fit the 120-character name limit. A valid
+  entry includes an unchecked `study` as in `read_decision`. Its receipt
+  must cover the matching step or benchmark. An invalid entry has
+  only a problem alongside its path and candidate targets. The README
+  remains independent. Older clients may list only the README.
+
+Use `project.resume(entry["text"], report=True)` on a study to inspect
+the exact Git copy and any saved rows. The printed `saved-case --check`
+command checks the study checksum against the local note. Review
+working edits before using a file-based preview or build.
+
+Only regular files in this Git repository qualify.
+No working edits, free-standing reports or earlier Git revisions are
+searched. A missing Git revision or mismatched project raises `v1.Error`.
+
+Up to 32 reports are listed. The count beyond that is `omitted`.
+Use printable UTF-8 with tabs and ordinary line endings, up to
+64 KiB per report and 256 KiB total. A problem on one report
+leaves the other readable reports available. Review omitted or
+oversize reports in Git. Treat text as author claims and check
+the relevant evidence before acting on it.
+
 ## Independent experiments
 
 The generated handoff and text replay show an optional way to extend
@@ -467,6 +506,12 @@ print(page["review"]["validation"], page["controls"], page["rows"])
 # After reviewing the evidence, supply the five study fields described below.
 markdown = project.handoff(study=study, review=page["review"])
 ```
+
+When the selected step follows the experiment convention and its
+study filename fits, the page includes an optional `study_filename`.
+Pass that suggestion as `note` to link the study in Experiment notes.
+Check for existing work before saving. This hint lives outside the
+review and grants no write access.
 
 The page includes a private `review` object with format
 `tuldok_table_review_v1`, project ID, ordered validation references,
@@ -1344,6 +1389,23 @@ tu vary project baseline variant --replace baseline=validation --output report=v
 tu vary project --from-preview ../variant.json --env DATA="$DATA"
 ```
 
+To preserve the question in the project, include `--title` and
+`--description` with the edits before previewing. For instance,
+`--title "Weighted voting" --description "Can closer examples recover the lost eights?"`.
+The title is a display label of up to 200 characters. It must contain
+visible text. It does not rename the step. The description can contain
+up to 4,000 characters. Use an empty string to clear it. Omitting
+these options keeps the step name as title and identifies the parent
+in the generated description. The command must still change.
+
+Python accepts `title=` and `description=` in `preview_variant`,
+`save_variant` and `vary`. Check
+`v1.capabilities()["local_trial"].get("variant_metadata", False)`
+before using these edits with an older client. Reopen a preview
+with the same or a compatible version. Older clients can read the
+saved definition. A later edit to a step description can require
+a rebuild under existing project identity rules.
+
 Read the private JSON file before using it. Keep it outside Git.
 The second command repeats the validated edits from the preview
 and requires an exact match before saving a new ordinary step.
@@ -1388,9 +1450,11 @@ Anyone with the inputs could generate a new proposal. The CLI
 reads JSON files up to 1 MiB. For larger previews use Python.
 
 * Variant has parent and target references, proposed definition text,
-  edits (replace and outputs maps, drop and append lists, optional script or module),
-  a review digest and a list of changes. Each gives the zero-based
-  command index, before and after strings, with null for absent entries.
+  edits (replace and outputs maps, drop and append lists, optional
+  script or module, title and description), a review digest and a list
+  of changes. Command changes give the zero-based index. Explicit
+  changes to title or description give the field name instead. Both
+  show before and after strings, with null for absent entries.
   The digest binds this project's parent text, declared environment
   and proposal. Working files and local data are checked at execution.
   Preview grants no execution rights.

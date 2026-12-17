@@ -35,3 +35,26 @@ requires a new source list. In that case declare a new trial.
 This adds no catalog or storage format. Older clients can read
 and run saved variants. Rollback can remove the convenience
 commands without migrating any project or altering evidence.
+
+## Carry an explicit question on a step
+
+Two [independent recipients](../plans/finding/reports/digits-full.md#friction)
+tried to record the purpose of their new command. The CLI treated
+any title or description as a benchmark option. The proposal builder
+also rejected these fields on a step, even though the step copier
+already wrote a generated title and description.
+
+The proposal builder now checks explicit text and records differences
+against the parent in one place for both kinds of definition. Each
+kind keeps its defaults. For a step, the name remains the target
+and the title is a display label. An omitted description still says
+which step was copied. No earlier scientific conclusion travels by
+default. A benchmark retains its own rules for counts and assessments.
+
+The review includes the supplied fields. Old step previews omit them
+and still reopen. Clients without this capability can use saved
+definitions, or repeat unsaved edits without those fields. The
+original step, command comparison, execution digest rules and approval
+boundary remain unchanged. In particular, editing a saved step
+description later can still invalidate a build. Changing that identity
+rule would require a separate compatibility decision for prior receipts.
