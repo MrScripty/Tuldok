@@ -1,6 +1,6 @@
 # Agent workflows
 
-[Short first run](agent-quickstart.md) · [Save a command](#save-a-command-without-running-it) · [Review and build](#review-and-run-locally-as-owner) · [Transfer a CSV view](#pass-the-comparison-to-another-researcher) · [Request work](#ask-a-running-workspace) · [Training logs](#report-from-training-without-a-database-client) · [Reproduce a result](#hand-off-a-deterministic-comparison)
+[Short first run](agent-quickstart.md) · [Work in parallel](#work-in-parallel) · [Save a command](#save-a-command-without-running-it) · [Review and build](#review-and-run-locally-as-owner) · [Transfer a CSV view](#pass-the-comparison-to-another-researcher) · [Request work](#ask-a-running-workspace) · [Training logs](#report-from-training-without-a-database-client) · [Reproduce a result](#hand-off-a-deterministic-comparison)
 
 Use a trusted local checkout and an [installed profile](research-projects.md).
 Here `tu` runs `python -m tuldok_project` with Tuldok on PYTHONPATH.
@@ -52,16 +52,32 @@ tu trial --cpu "$CPU" --use numpy --env DATA="$DATA" --output cases=cases.csv \
 tu vary project baseline variant --replace=--baseline=--variant --env DATA="$DATA"
 ```
 
-Use [vary](contracts/script-v1.md#change-a-saved-trial) when only
-arguments or output paths change. It keeps the saved CPU step's
+Use [vary](contracts/script-v1.md#change-a-saved-trial) for a different
+Python file, arguments or output paths. It keeps the saved CPU step's
 sources, limits and input pins. Check the diff and full command
 before approving. Change an exact argument with `--replace old=new`,
 remove one with `--drop=--baseline` or add one with `--append=--new`.
 If the first command used `'{output}/control.csv'` for the output
 named cases, `--output cases=variant.csv` changes that argument and
 path together. The name stays the same, so choose a name like
-`cases` or `report` for both. To change the script or source list,
-start a new trial.
+`cases` or `report` for both.
+
+To extend a frozen result, leave the shared files unchanged. Write a
+separate Python script alongside the original, outside any directory
+declared as a source. It can import the original functions. For example,
+if alternative.py takes the same arguments as the validation step,
+save its definition without executing it.
+
+```bash
+tu vary project variant alternative --script alternative.py --save-only
+```
+
+Review the command and sources. The new step tracks both files, even
+when the original entry was implicit. For additional local imports or
+different dependencies, start a new trial and declare the full list with
+`--source`. Commit the script and step before building. Preview the
+original receipt again. Editing shared code makes every step using it
+subject to review, even if the new behavior needs a flag.
 
 For separate review and approval, use these two commands in place
 of the vary command above. Review the proposed edits and command
@@ -228,6 +244,37 @@ Pass `'{inputs.weights}'` as a script argument. The trial requires
 current inputs. See [the trial contract](contracts/project-folder.md#local-trials)
 for Python, permissions and failure behavior.
 
+## Freeze a final command
+
+When a validated script has a separate final mode, save a new step
+without trying it on working files. This example assumes the variant
+uses a pinned local DATA file and accepts an extra `--final` argument.
+For an explicit split argument use `--replace validation=final` instead.
+
+```bash
+tu vary project variant final --append=--final --save-only
+git add project/steps/final.json
+git diff --cached
+```
+
+Check the full argument list, controls, inputs and limits. Commit the
+method, criteria and definitions before opening final data. Confirm the
+validation comparison from Git first. For an authorized evaluation
+review the final plan, build once and include both panels in a new
+receipt. Use a fresh name and keep the original validation receipt.
+
+```bash
+tu plan project steps/final
+tu build project steps/final --env DATA="$DATA"
+tu evidence project --validation steps/baseline --validation steps/variant --final steps/final > study.json
+tu resume project study.json --include-final
+```
+
+Inspect the scientific results and case counts separately. Tuldok
+cannot infer whether an arbitrary script respects the held-out split.
+After an interruption inspect the run and plan before retrying.
+[Python and preview handling](contracts/script-v1.md#change-a-saved-trial).
+
 ## Pass the comparison to another researcher
 
 For a validation study with ordinary files or benchmark observations,
@@ -369,6 +416,45 @@ To score the outputs with your own evaluator, pass `study=` and
 with `title=`. A workspace editor can stage the same declaration with
 `project.draft_script`. See [the Python example and CLI equivalent](contracts/script-v1.md#register-an-evaluator).
 Review and commit the criteria before inspecting new measurements.
+
+## Work in parallel
+
+From the code root, give each independent contribution its own
+directory. Authors in different clones can use the same label.
+Run this once per contribution and keep the printed name.
+
+```bash
+name=$(tu experiment mixed --name-only)
+echo "$name"
+```
+
+Write your own `$name/model.py` and `$name/test_model.py`. Put the
+prediction, criteria, later results, producing run and limitations in
+`$name/README.md`. Leave the shared handoff untouched. Run the module
+with `python -m "$name.model"` to keep imports from the code root.
+
+For example, suppose steps/baseline supplies a validation report
+named report, and the new module takes that input and one output
+path. Review the imports and correct the list in the private file
+before saving. Set the environment to the project's existing CPU
+environment. Use the same name for the step.
+
+```bash
+tu sources . -- python -m "$name.model" > "../$name.json"
+cat "../$name.json"
+tu script --environment cpu --seconds 60 --sources-from "../$name.json" \
+    --input data=steps/baseline:report --output report=new.json \
+    project "$name" -- python -m "$name.model" '{inputs.data}' '{output}/new.json'
+"$CPU" -B -m unittest "$name.test_model"
+git add "$name/model.py" "$name/test_model.py" "$name/README.md" "project/steps/$name.json"
+git diff --cached
+```
+
+Keep generated products and caches out of Git. Commit the method
+and criteria before evaluation. Review `tu plan project "steps/$name"`
+and run the approved build. Update the note in a separate commit.
+After merging, recheck the original receipt and plan both new targets.
+See [experiment paths in Python](contracts/script-v1.md#independent-experiments).
 
 ## Review and run locally as owner
 
@@ -562,6 +648,13 @@ tu resume project replay.json --include-final --build
 tu resume project replay.json --include-final --json
 ```
 
+Read the panel states beside the file result. A validation match with
+**Final omitted** leaves the declared final targets unchecked. A receipt
+with **Final undeclared** covers validation alone. For an authorized
+replay of a final decision, require both panels to match. Then compare
+the scientific criteria. Use the objective counts across all cases.
+Examples can stop at ten even when more cases missed the limit.
+
 ```python
 import json
 from pathlib import Path
@@ -569,7 +662,7 @@ from tuldok_project import v1
 
 with v1.Project("project") as project:
     check = project.resume(json.loads(Path("replay.json").read_text()))
-    print(check["validation"], check["plan"]["steps"], check["state"])
+    print(check["validation"], check["plan"]["steps"], check["state"], check["coverage"])
     for item in check["files"]:
         print(item["target"], item["subject"], item["name"], item["path"])
     for report in check["assessments"]:

@@ -5,7 +5,10 @@ Use an [installed profile](research-projects.md). Here `tu` runs
 Python interpreter. Only an authorized local operator should run the
 build commands. [Delegated agents request work](#ask-a-running-workspace).
 Use an interactive terminal for confirmation. Closed standard input
-declines work. A declined trial leaves a saved step. See [how to retry](agent-workflows.md#get-a-validation-result).
+declines work. In a noninteractive shell, use `--yes` only after
+reviewing the exact plan and obtaining authority to run it. Leave
+approval out of shared commands. A declined trial leaves a saved
+step. See [how to retry](agent-workflows.md#get-a-validation-result).
 
 **Received a project?** From its Git root, find the manifest with
 `git ls-files '*tuldok.json'`. Replace `project` with its folder.
@@ -14,6 +17,24 @@ For a separate study add `--note NAME.md`. Read the claim and limits,
 then run the printed preview. Keep `--view` to see the saved comparison.
 If the summary is empty, follow the delivery's replay instructions.
 A plain JSON receipt uses `tu resume project replay.json` without `--view`.
+Look at **Validation** and **Final** beside the file result. **Final
+omitted** means the receipt names final work you have yet to check.
+For authorized replication of a frozen finding, preview again with
+`--include-final`. Keep that flag if you approve a build. **Final
+undeclared** means this receipt supplies no final comparison.
+
+**Working in parallel?** Run `tu experiment mixed` once from the code
+root. Use the printed name for the step and keep the method, tests
+and note in its directory. [Register a validation extension](agent-workflows.md#work-in-parallel)
+without changing a shared handoff.
+
+**Extending a shared result?** Editing shared code invalidates its
+original replay, even behind a new flag. Write a separate Python file
+with the same arguments. It can import the original script. From a
+validation step named baseline, try
+`tu vary project baseline alternative --script alternative.py --save-only`.
+[Check the inputs](agent-workflows.md#get-a-validation-result), commit
+the new file and step, and recheck the original receipt at the new tip.
 
 ## Get a validation result
 
@@ -33,7 +54,11 @@ For NumPy use `--use numpy` instead. Read the validation counts and
 inspect the logs. The second trial keeps
 the original settings and adds one flag. Both use working files. For
 your own script, see [packages, private data and imported code](agent-workflows.md#get-a-validation-result).
-Keep final data reserved.
+Keep final data reserved. For a script with a final mode,
+[save the final step without running it](agent-workflows.md#freeze-a-final-command).
+For example, `tu vary project variant final --append=--final --save-only`.
+Review and commit the method before running `tu build project steps/final`.
+The toy example above has no final mode.
 
 ## Hand off a deterministic comparison
 
@@ -59,6 +84,11 @@ tu resume project replay.json --table scaled cases --compare baseline cases case
 
 This checks the files without launching jobs. Explain both gains and
 losses. These five constructed cases cannot establish general accuracy.
+
+For a study with a frozen final result, include it with
+`tu evidence project --validation steps/baseline --validation steps/variant --final steps/final > study.json`.
+Use a fresh filename. Check the whole receipt with
+`tu resume project study.json --include-final` before sharing.
 
 ## Pass the comparison to another researcher
 

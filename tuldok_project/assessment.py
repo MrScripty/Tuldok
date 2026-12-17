@@ -134,7 +134,8 @@ def _objective(rule, cases, values):
         if len(examples) < EXAMPLES:
             examples.append(dict(case=case, value=value, target=target))
     status = 'incomplete' if not complete else 'met' if passed == cases else 'missed'
-    return dict(rule=rule, status=status, passed=passed, cases=cases, examples=examples)
+    return dict(rule=rule, status=status, passed=passed, cases=cases,
+                misses=cases - passed if complete else None, examples=examples)
 
 
 def _observations(project, name, rules):
@@ -186,7 +187,7 @@ def _report(inspection, name, document, revision=None):
     if not ready:
         reason = next(iter(entry.get('causes', [])), 'Build every subject from a committed source snapshot.')
         report.update(reproduction='pending' if tolerances else 'undeclared', reason=reason)
-        report['objectives'] = [dict(rule=r, status='pending', passed=None, cases=count, examples=[]) for r in rules]
+        report['objectives'] = [dict(rule=r, status='pending', passed=None, cases=count, misses=None, examples=[]) for r in rules]
         return report
     values = _observations(project, name, rules)
     report['objectives'] = [_objective(r, count, values) for r in rules]

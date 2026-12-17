@@ -19,6 +19,11 @@
 · [Start with standard Python](reports/short-guide.md)
 · [Keep a completed build across an unrelated commit](reports/finished-command.md)
 · [Repeat the Lab handoff after the fix](reports/finished-repeat.md)
+· [Check replay coverage](reports/coverage.md)
+· [Freeze a variant and repeat Digits](reports/frozen-variant.md)
+· [Keep the original replay after extending a model](reports/separate-script.md)
+· [Preserve three competing Lab extensions](reports/lab-extension.md)
+· [Merge independently named experiments](reports/parallel.md)
 
 For new agents using Tuldok as authors, recipients or readers,
 use GPT-6.2 Sol with low reasoning effort and a fresh conversation.

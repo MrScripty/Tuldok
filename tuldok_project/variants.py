@@ -1,4 +1,4 @@
-"""Change only explicit command arguments and named output paths in a step."""
+"""Review explicit Python step edits before saving a new definition."""
 from itertools import zip_longest
 import json
 import re
@@ -32,11 +32,16 @@ def _replace_path(text, keys, value):
     return text[:start] + _replace_path(text[start:end], keys[1:], value) + text[end:]
 
 
-def copy_step(original, parent, name, description, command, outputs=None):
+def copy_step(original, parent, name, description, command, outputs=None, *, sources=None):
     """Only the generation and the run belong to the new question. Do not inherit earlier findings."""
     start, end = _value_span(original, 'run')
     run = original[start:end]
     run = _replace_path(run, ('command',), command)
+    if sources is not None:
+        if 'sources' in parent['run']:
+            run = _replace_path(run, ('sources',), sources)
+        else:
+            run = '{"sources": ' + json.dumps(sources, ensure_ascii=False) + ', ' + run[1:]
     for key, path in (outputs or {}).items():
         run = _replace_path(run, ('outputs', key, 'path'), path)
     metadata = dict(format=parent['format'], kind='step', title=name, description=description)
@@ -60,7 +65,22 @@ def changes(previous, command):
     return changes
 
 
-def _edits(run, replace, drop, append, outputs):
+def _script_sources(run, entry, script):
+    """Keep the previous entry as a dependency even when it was only implicit."""
+    previous = entry[1].removeprefix('./')
+    if (entry[0] != 'script' or documents.relative_path_problem(previous)
+            or not previous.endswith('.py') or '{' in previous):
+        raise ProjectError('Use a Python file step as the parent or declare a new trial.', 'invalid')
+    if (documents.relative_path_problem(script) or not script.endswith('.py') or script.startswith('-')
+            or any(char in script for char in '{}\\')):
+        raise ProjectError('Supply a relative Python file such as alternative.py.', 'invalid')
+    sources = list(dict.fromkeys([*run.get('sources', []), previous]))
+    if any(script == path or script.startswith(path + '/') for path in sources):
+        raise ProjectError('Choose a separate script outside the original sources to preserve replay.', 'invalid')
+    return [script, *sources]
+
+
+def _edits(run, replace, drop, append, outputs, script=None):
     """Match the original argument vector once. Never substitute inside another value."""
     if not all(isinstance(words, (tuple, list)) for words in (drop, append)) or not all(
             isinstance(mapping, dict) for mapping in (replace, outputs)):
@@ -97,11 +117,15 @@ def _edits(run, replace, drop, append, outputs):
     edited = (edits.get(word, word) for word in args)
     updated = command[:first] + [word for word in edited if word is not None]
     updated.extend(append)
+    sources = None
+    if script is not None:
+        sources = _script_sources(run, entry, script)
+        updated[entry[3]] = script
     scripts.require_portable_command(updated)
-    return updated
+    return updated, sources
 
 
-def trial(project, parent, name, *, replace, drop, append, outputs):
+def trial(project, parent, name, *, replace, drop, append, outputs, script=None):
     """Derive a new command from the saved definition. No product or run selection is implied."""
     source = documents.bare_name(parent, 'steps')
     if not documents.is_name(source) or not documents.is_name(name):
@@ -120,10 +144,13 @@ def trial(project, parent, name, *, replace, drop, append, outputs):
         raise ProjectError('Only local CPU steps can be tried this way.', 'invalid')
     outputs = {} if outputs is None else outputs
     edits = dict(replace={} if replace is None else replace, drop=drop, append=append, outputs=outputs)
-    command = _edits(run, **edits)
+    if script is not None:
+        edits['script'] = script
+    command, sources = _edits(run, **edits)
     edits.update(drop=list(drop), append=list(append))
     diff = changes(run['command'], command)
-    text = copy_step(original['text'], doc, name, 'Variant of ' + ref + '.', command, outputs)
+    text = copy_step(original['text'], doc, name, 'Variant of ' + ref + '.', command, outputs,
+                     sources=sources)
     proposal = dict(parent=ref, target='steps/' + name, edits=edits, changes=diff, text=text)
     proposal['review'] = dependencies.fingerprint([project.project_id, original['text'], runtime['text'], proposal])
     return proposal
@@ -132,7 +159,7 @@ def trial(project, parent, name, *, replace, drop, append, outputs):
 def reopen(project, saved):
     """Only replay validated edits. Never trust a file to supply the definition to write."""
     if (not isinstance(saved, dict) or not isinstance(saved.get('edits'), dict)
-            or saved['edits'].keys() != {'replace', 'drop', 'append', 'outputs'}):
+            or saved['edits'].keys() - {'script'} != {'replace', 'drop', 'append', 'outputs'}):
         raise ProjectError('Use the complete variant preview. For an older preview, repeat the edits.', 'invalid')
     name = documents.bare_name(saved.get('target'), 'steps')
     current = trial(project, saved.get('parent'), name, **saved['edits'])

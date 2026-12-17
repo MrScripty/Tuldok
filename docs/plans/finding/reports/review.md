@@ -5,12 +5,34 @@ useful when approvals, preserving variants, comparing individual cases
 and independently checking a shared result matter. It has not earned
 the default on the registered timing criteria.
 
+The [Digits repeat](frozen-variant.md#independent-repeat) completed
+3/3 pairs on the assigned route, up from 0/3. Median baseline was
+35.33 s against 34.88 and active effort was 166.80 s against 93.05.
+After the recipient extensions just one original receipt still matched
+at the new tip. The other two required returning to the frozen commit.
+
+The [separate script repeat](separate-script.md#independent-repeat)
+kept the same deliveries. All three fresh recipients kept the original
+comparison current after the new work. Two discovered the new option
+through replay and one copied a definition. Active recipient time was
+83.35 s versus 94.09 previously. Setup increased. Two recipients lost
+an attempt at the confirmation prompt. This repeat covers recipients
+only.
+
 The [Lab repeat](finished-repeat.md) after the recorder fix also missed
 both gates. Median baseline was 133.45 s and charged active effort
 was 291.03 s. All authors reported the right counts. Two recipients
 reproduced the final result. The third stopped at validation. No
 participant committed during compilation, so the [controlled overlap](finished-command.md)
 remains the direct test of the repair.
+
+On the [lightweight Lab handoff](lab-extension.md), 3/3 independent
+recipients reproduced both panels, tested a validation change and
+kept their original comparison current. All three chose the same
+filenames for different experiments. A private review copy retained
+all three outputs with manual renaming. This handoff and the Digits
+repeat establish independent use on those deliveries. The matched
+timing decisions stand. Human preference remains open.
 
 | Outcome | Evidence and remaining work |
 | --- | --- |
@@ -299,10 +321,36 @@ command ran zero jobs. [Acceptance and reuse](../../../decisions/project-finishe
 share dependency comparison for commands with explicit step sources.
 The next launch still checks the exact approval.
 
-**Next experiment.** Give a recipient a reproducible validation receipt
-with an omitted final panel and a wrong hand-written threshold count.
-Test whether they can tell which finding the evidence actually covers.
-A matching validation replay alone cannot establish the final decision.
+**Reviewing a decision.** [Both independent readers](coverage.md)
+recognized the omitted final evidence before rebuilding, then corrected
+the draft count from 12 to 13. The [replay decision](../../../decisions/project-replay-coverage.md)
+uses the existing inspection. Desktop and CLI agreed.
+
+[Confirmation guidance](separate-script.md#closed-input-during-replay)
+now appears before a buildable replay and after a closed prompt.
+No participant in the subsequent Lab exercise had a timed refusal.
+Different deliveries prevent attributing this to the guidance.
+
+The [parallel repeat](parallel.md) tested a common name for the
+step, module, test and note. Both recipients discovered the command
+and their submissions merged cleanly. All original file records
+survived and both outputs reproduced. They knew their work would be
+combined. Neither completed without an initial error.
+
+The [odd-grid correction](parallel.md#odd-grid-regression) passed direct
+stencil checks and preserved all original observations. The old receipt
+refused the separate scientific candidate as intended.
+
+The [shared validation reader](parallel.md#reading-the-validation-fit)
+gave both variants the same refusals and preserved both reports.
+The local delivery lab-validation26.bundle retains the submissions
+and the integrated version.
+
+**Next experiment.** [Returning to the old revision](parallel.md#returning-to-an-earlier-revision)
+left both panels unchecked despite intact earlier files. Test whether
+a researcher can inspect an earlier compatible comparison from run
+history before deciding to rebuild. Require the same provenance,
+dependency and byte checks. Leave current products and approvals intact.
 
 ## Review order
 
@@ -396,7 +444,13 @@ A matching validation replay alone cannot establish the final decision.
    1a809dc4 and guide 57a24775, then prompt protocol 2d99953c and b322fda3.
    After f4270bde read the Sol comparison protocol 2acbceea and [outcomes](sol.md).
    After f04a02ef review 89fa8ea9, repeat protocol 7f21ca4f and
-   the [Lab repeat](finished-repeat.md).
+   the [Lab repeat](finished-repeat.md). After 6f9d53a7 read
+   coverage protocol 70f0b679, implementation 0125b3fc and [reader
+   results](coverage.md). Review b20958d6 before save-only 3a672d41,
+   then the Digits repeat protocol 2450ee90 and [outcomes](frozen-variant.md).
+   Follow the separate script e47c9091 and confirmation guidance
+   371a7400 with the [parallel protocol and results](parallel.md)
+   at 0ae7ee9c, 5fecc75d and 3dfbc589.
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
 3. Review Digits through a71863e, handoff protocol b2f14d5 and
    delivery 924d8a1, then paired replay protocol 5201a50 and
@@ -409,9 +463,14 @@ A matching validation replay alone cannot establish the final decision.
    and correction step dc7da34c2 before the separate receipt at
    9113cc151. Review 15622c01b before the saved view at da1df59f5.
    Follow with the input protocol 0a6e1f80a and notes 6b5256de4,
-   then control protocol db271be and selection ca66d9375.
-   The [current exports](controls.md#exports-and-compatibility)
-   are digits-controls14.bundle and lab-controls14.bundle.
+   then control protocol db271be and selection ca66d9375. Follow
+   the replay protocol ac260bfc6 with the Lab decision at 79be7ddad.
+   Review Lab protocol 5dcd75d before reader 682810435. See the
+   [two-consumer delivery](parallel.md#delivery) at ac8ebe1. Review
+   the odd-grid branch separately at 1d1af4cb1.
+   The [validation exports](controls.md#exports-and-compatibility)
+   are digits-controls14.bundle and lab-controls14.bundle. The
+   [full decision snapshot](coverage.md#lightweight-export) is lab-decision22.bundle.
    The [input exports](local-requirements.md#exports-and-regressions)
    are digits-inputs13.bundle and lab-inputs13.bundle. The
    [earlier views](evidence-view.md#exports-and-regressions)

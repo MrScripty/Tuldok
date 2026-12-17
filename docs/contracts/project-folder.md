@@ -4128,11 +4128,21 @@ comparison or review the variant as new work. Built-in operations and
 annotations require separate review. Use plan and assess for work
 outside this contract. The receipt cannot approve or publish anything.
 
-Resume checks the receipt first. It also returns an `assessments` array
+Resume checks the receipt first. Its `coverage` object reports validation
+and final separately. Each selected panel is unchecked until the full
+selection is ready, then matched or different according to all its files.
+Final is omitted for an excluded final panel, undeclared when the
+receipt contains none. The top-level state still describes only the
+selection. For a final claim require a match on both panels. Selecting
+final work requires explicit opt-in even if all its products exist.
+
+Resume also returns an `assessments` array
 for explicitly selected benchmarks with assessment criteria. It omits
 dependencies and unselected final targets. Each report uses the reviewed
 Git revision. Read `statistics` for the summary fields compared, `metrics`
-for differences and `objectives` for scientific decisions. The array is
+for differences and `objectives` for scientific decisions. Complete
+objectives include the total `misses` across all required cases. Pending
+or incomplete objectives report null. Examples are bounded. The array is
 empty for ordinary steps. A matching file state and a matching publication
 can coexist with a missed prediction. A changed receipt digest alone
 does not change the local comparison against Git.

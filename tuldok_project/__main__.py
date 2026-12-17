@@ -86,6 +86,15 @@ def _parser():
     note.add_argument('folder', help='the project folder (the one holding tuldok.json)')
     note.add_argument('path', help='the path relative to notes/, for example fits/early-fit.md')
 
+    experiment = commands.add_parser('experiment', help='start independent work in a new directory with a unique step name',
+                                     description='Create an empty experiment directory. Use its name for the step, '
+                                                 'Python module, tests and note. Saves no definition and runs nothing.')
+    experiment.add_argument('label', help='short lowercase name for the idea, e.g. mixed-term')
+    experiment.add_argument('--code-root', default='.', help='existing code directory, defaults to the current directory')
+    display = experiment.add_mutually_exclusive_group()
+    display.add_argument('--name-only', action='store_true', help='print only the directory name for shell scripts')
+    display.add_argument('--json', action='store_true', help='print paths and Python command as JSON')
+
     sources = commands.add_parser('sources', help='suggest local Python dependencies as JSON without running code')
     sources.add_argument('code_root', help='source directory, often .')
     sources.add_argument('argv', nargs='+', help='after -- give python, script or -m module and arguments')
@@ -128,11 +137,13 @@ def _parser():
     trial.add_argument('--yes', action='store_true', help='confirm this local exploratory command without a prompt')
 
     vary = commands.add_parser('vary', parents=[database],
-                               help='try a new variant of a saved CPU step, keeping its inputs and limits',
+                               help='try a variant of a saved CPU step, or use --save-only before a frozen evaluation',
                                epilog='Example: vary project baseline second --replace baseline=validation '
                                       '--output rows=validation.csv --preview')
     vary.add_argument('parent', nargs='?', help='existing step name or steps/NAME')
     vary.add_argument('name', nargs='?', help='new step name')
+    vary.add_argument('--script', metavar='FILE.py',
+                      help='use a separate Python file and keep the original sources for replay')
     vary.add_argument('--replace', action='append', default=[], metavar='OLD=NEW',
                       help='change one exact application argument. For flags use --replace=--old=--new')
     vary.add_argument('--drop', action='append', default=[], metavar='ARG', help='remove one argument, e.g. --drop=--baseline')
@@ -140,6 +151,8 @@ def _parser():
     vary.add_argument('--output', action='append', default=[], metavar='NAME=PATH',
                       help='change an existing named output path and its exact {output}/PATH argument')
     vary.add_argument('--preview', action='store_true', help='print the proposed definition and review ID as JSON without saving')
+    vary.add_argument('--save-only', action='store_true',
+                      help='save the new step and print its JSON proposal without running it. Review and commit before building')
     vary.add_argument('--from-preview', metavar='FILE', help='use the saved preview instead of names and edits')
     vary.add_argument('--review', help='require this review ID when repeating the edits')
     vary.add_argument('--env', action='append', default=[], metavar='NAME=VALUE', help='supply local bindings again')
@@ -610,7 +623,10 @@ def _print_assessment(report):
                   f"published {sample['published']}  local {sample['local']}")
     for row in report['objectives']:
         passed = '-' if row['passed'] is None else row['passed']
-        print(f"{row['status']}  {passed}/{row['cases']}  {row['rule']['title']}")
+        score = f"{passed}/{row['cases']} passed"
+        if row['misses']:
+            score += ' · ' + _plural(row['misses'], 'case') + ' outside the limit'
+        print(f"{row['status']}  {score}  {row['rule']['title']}")
         for sample in row['examples']:
             print(f"  {sample['case']}  measured {sample['value']}  limit {sample['target']}")
 
@@ -1316,14 +1332,17 @@ def _extra_env(pairs):
     return found
 
 
+_CONFIRMATION = ('Use an interactive terminal to confirm. Closed input declines the build. '
+                 'Use --yes only if you have reviewed and are authorized to run this exact plan.')
+
+
 def _ask(plan):
     print()
     sys.stdout.write('Build this? [y/N] ')
     sys.stdout.flush()
     answer = sys.stdin.readline()
     if not answer:
-        print('Standard input ended before confirmation. Use an interactive terminal to review and confirm the build.',
-              file=sys.stderr)
+        print('Standard input ended before confirmation.', _CONFIRMATION, file=sys.stderr)
     if not sys.stdin.isatty():
         print()  # the answer was not echoed: end the question's line
     if answer.strip().lower() not in ('y', 'yes'):
@@ -1457,9 +1476,17 @@ def _replay_table(arguments):
 
 
 def _print_comparison(result):
-    print('File comparison', result['state'])
+    coverage = result['coverage']
+    print('File comparison', result['state'], '· Validation', coverage['validation'], '· Final', coverage['final'])
+    if coverage['final'] == 'omitted':
+        print('Final targets left unchecked:', ', '.join(result['final']))
+        print('After validation matches, preview authorized unchanged replay with --include-final.')
+    elif coverage['final'] == 'undeclared':
+        print('This comparison covers validation only. No final targets were declared.')
     if result['state'] == 'needs-build':
         print('No files compared. Review the plan before building.')
+        if result['plan']['buildable']:
+            print(_CONFIRMATION)
         return
     print('Check the scientific claim separately.')
     if any(item['comparison'] == 'observations' for item in result['files']):
@@ -1533,7 +1560,10 @@ def _comparison(arguments, dsn):
                 role = 'Control' if original['run'] == result['review'].get('control') else 'Selected'
                 print(role, original['target'], 'original run', original['run'],
                       'extra variables', json.dumps(original['variables']))
-        print('Including frozen final steps.' if not trials and arguments.include_final else 'Validation only.')
+        if result['coverage']['final'] not in ('omitted', 'undeclared'):
+            print('Including frozen final steps.')
+        else:
+            print('Validation only.')
         for line in _plan_lines(made):
             print(line.rstrip())
         if arguments.build and result['state'] == 'matched' and extra_env:
@@ -1546,6 +1576,11 @@ def _comparison(arguments, dsn):
                 return 1
             result = inspect(selected=dict(review=result['review']) if trials else None)
         _print_comparison(result)
+        if not trials and result['state'] in ('matched', 'needs-build'):
+            print('Planning an independent extension? Run tu experiment LABEL from the code root. '
+                  'Use its unique name for your step, code, tests and note. Leave shared files unchanged.')
+            if result['state'] == 'matched' and any(ref.startswith('steps/') for ref in result['validation']):
+                print('For Python file trials, use tu vary with --script alternative.py on a validation step.')
         for report in result['assessments']:
             _print_assessment(report)
         if page := result.get('table'):
@@ -2331,20 +2366,26 @@ def _script(arguments, dsn):
         return result
 
     if arguments.command == 'vary':
+        if arguments.save_only and (arguments.yes or arguments.env or arguments.preview):
+            raise UsageError('Use --save-only without --yes, --env or --preview. No command will run.')
         if arguments.from_preview is not None:
             if (arguments.parent is not None or arguments.name is not None or arguments.review is not None
-                    or arguments.replace or arguments.drop or arguments.append or arguments.output or arguments.preview):
-                raise UsageError('Use --from-preview alone with the project and local execution options.')
-            saved = _read_object(arguments.from_preview, 'variant preview')
-            return _trial(arguments, dict(proposal=saved, dsn=dsn))
-        if arguments.parent is None or arguments.name is None:
-            raise UsageError('Name the parent and new step, or supply --from-preview FILE.')
-        options = dict(replace=pairs(arguments.replace), drop=arguments.drop, append=arguments.append,
-                       outputs=pairs(arguments.output), dsn=dsn)
+                    or arguments.script is not None or arguments.replace or arguments.drop or arguments.append
+                    or arguments.output or arguments.preview):
+                raise UsageError('Use --from-preview without names, edits, --review or --preview.')
+            options = dict(proposal=_read_object(arguments.from_preview, 'variant preview'), dsn=dsn)
+        else:
+            if arguments.parent is None or arguments.name is None:
+                raise UsageError('Name the parent and new step, or supply --from-preview FILE.')
+            options = dict(replace=pairs(arguments.replace), drop=arguments.drop, append=arguments.append,
+                           outputs=pairs(arguments.output), script=arguments.script, dsn=dsn)
         if arguments.preview:
             if arguments.yes or arguments.review is not None or arguments.env:
                 raise UsageError('Preview without --yes, --review or local --env bindings.')
             _json(v1.preview_variant(arguments.folder, arguments.parent, arguments.name, **options))
+            return 0
+        if arguments.save_only:
+            _json(v1.save_variant(arguments.folder, arguments.parent, arguments.name, review=arguments.review, **options))
             return 0
         return _trial(arguments, options)
 
@@ -2421,13 +2462,28 @@ def _database_command(arguments):
         return 1
 
 
+def _print_experiment(arguments, item):
+    if arguments.json:
+        _json(item)
+    elif arguments.name_only:
+        print(item['name'])
+    else:
+        print(f"Created {item['name']}/ under the code root. No step saved.")
+        print(f"Write {item['model']} and {item['test']}. Record the protocol and findings in {item['note']}.")
+        print(f"Use {item['name']} as the name in tu script for {item['target']}.")
+        print('Review local imports from the code root with tu sources . --', *item['command'])
+    return 0
+
+
 def main(argv=None):
     arguments = _parser().parse_args(argv)  # exits with status 2 on a usage error
     if arguments.command == 'saved-case' and arguments.check is None:
         return _read_decision(arguments)
-    if arguments.command == 'sources':
+    if arguments.command in ('experiment', 'sources'):
         from . import v1
         try:
+            if arguments.command == 'experiment':
+                return _print_experiment(arguments, v1.experiment(arguments.code_root, arguments.label))
             _json(v1.sources(arguments.code_root, arguments.argv))
             return 0
         except v1.Error as exc:

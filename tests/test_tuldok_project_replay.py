@@ -308,6 +308,29 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
             self.assertEqual(len(session.resume(receipt, include_final=True)['files']), 2)
         self.assertEqual(len(self.runs()), 2)
 
+    def test_coverage_distinguishes_omitted_absent_and_different_final(self):
+        receipt = self.handoff()
+        with v1.Project(self.folder) as client:
+            selected = client.resume(receipt)
+            self.assertEqual(selected['coverage'], dict(validation='matched', final='omitted'))
+            self.assertEqual(client.resume(client.evidence([CONTROL]), include_final=True)['coverage'],
+                             dict(validation='matched', final='undeclared'))
+            self.assertEqual(client.resume(receipt, include_final=True)['coverage'],
+                             dict(validation='matched', final='matched'))
+            receipt['runs'][FINAL]['files']['times'] = '0' * 64
+            changed = client.resume(receipt, include_final=True)
+            self.assertEqual(changed['coverage'], dict(validation='matched', final='different'))
+            self.assertEqual(changed['state'], 'different')
+            receipt = client.evidence([CONTROL], final=[FINAL])
+            receipt['runs'][CONTROL]['files']['times'] = '0' * 64
+            self.assertEqual(client.resume(receipt, include_final=True)['coverage'],
+                             dict(validation='different', final='matched'))
+        args = ('resume', self.folder, self.receipt)
+        self.assertEqual(json.loads(run(*args, '--json').stdout)['coverage'], selected['coverage'])
+        self.assertIn('Final omitted', run(*args).stdout)
+        self.assertIn('Final matched', run(*args, '--include-final').stdout)
+        self.assertEqual(len(self.runs()), 2)
+
     def test_missing_product_decline_rebuild_and_no_repeat(self):
         self.handoff()
         for product in self.products():
@@ -315,18 +338,31 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         args = ('resume', self.folder, self.receipt)
         peek = run(*args, '--json')
         self.assertEqual(json.loads(peek.stdout)['state'], 'needs-build')
-        self.assertIn('No files compared', run(*args).stdout)
+        self.assertEqual(json.loads(peek.stdout)['coverage'], dict(validation='unchecked', final='omitted'))
+        both = run(*args, '--include-final', '--json')
+        self.assertEqual(json.loads(both.stdout)['coverage'], dict(validation='unchecked', final='unchecked'))
+        preview = run(*args)
+        self.assertIn('No files compared', preview.stdout)
+        self.assertIn('Closed input declines', preview.stdout)
+        self.assertIn('tu experiment LABEL', preview.stdout)
+        self.assertIn('--yes', preview.stdout)
+        self.assertIn('authorized', preview.stdout)
         closed = run(*args, '--build', stdin='')
         self.assertEqual(closed.returncode, 1)
         self.assertIn('Standard input ended before confirmation', closed.stderr)
+        self.assertIn('--yes', closed.stderr)
+        self.assertIn('authorized', closed.stderr)
         declined = run(*args, '--build', stdin='n\n')
         self.assertEqual(declined.returncode, 1, declined.stderr)
         self.assertNotIn('Standard input ended', declined.stderr)
+        self.assertNotIn('--yes', declined.stderr)
         self.assertEqual(len(self.runs()), 2)
         first = run(*args, '--build', '--yes')
         self.assertEqual(first.returncode, 0, first.stderr)
         self.assertNotIn('No command was run', first.stdout)
         self.assertIn('File comparison matched', first.stdout)
+        self.assertNotIn('Closed input declines', first.stdout)
+        self.assertIn('tu experiment LABEL', first.stdout)
         self.assertEqual(len(self.runs(FINAL)), 1)
         for _ in range(2):
             repeat = run(*args, '--include-final', '--build', '--yes')
@@ -438,12 +474,13 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         self.assertEqual(commands[0], ['tu', 'resume', 'project', 'HANDOFF.md'])
         self.assertEqual(commands[1], [*commands[0], '--build', '--connect', 'test-python=$CPU',
                                        '--env', 'DATA=${DATA:?}'])
-        self.assertEqual(len(commands), 2)
+        self.assertEqual(commands[2:], [[*commands[0], '--include-final']])
         self.assertNotIn('--include-final', commands[1])
         for ref in (CONTROL, FINAL, 'environments/test-python'):
             self.assertIn(f'`project/{ref}.json`', result.stdout)
         self.assertIn('before staging', result.stdout)
         self.assertIn('missed objective', result.stdout)
+        self.assertIn('Closed input declines', result.stdout)
         self.assertNotIn('--yes', result.stdout)
         doc = '# No improvement\n\nRevisit controls.\n\n' + result.stdout
         path = self.root / 'HANDOFF.md'

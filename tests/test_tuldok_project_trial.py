@@ -88,13 +88,54 @@ print('one miss')
         self.assertIn('File comparison matched', checked)
         command = ('tu resume project replay.json --table scaled cases --compare baseline cases '
                    'case truth prediction prediction --outcome regressed')
-        self.assertIn('regressed', example(command))
+        resumed = example(command)
+        self.assertIn('regressed', resumed)
+        self.assertIn('--script alternative.py', resumed)
         result = json.loads(invoke(sys.executable, '-m', 'tuldok_project', *shlex.split(command)[1:], '--json'))
         self.assertEqual(result['table']['rows'], [['5', 'A', 'A', 'B', 'regressed']])
         for file in result['files']:
             self.assertEqual(Path(file['path']).read_bytes(), standalone[file['target']])
         self.assertEqual(result['plan']['counts']['build'], 0)
         self.assertEqual(len(self.rows()), 4)
+
+    def test_save_only_preserves_command_and_never_requests_execution(self):
+        self.assertEqual(self.trial('--yes').returncode, 0)
+        original = (self.folder / 'steps/control.json').read_bytes()
+        args = ('vary', self.folder, 'control', 'frozen', '--append=--final')
+        preview = json.loads(run(*args, '--preview').stdout)
+        for invalid in [('--yes',), ('--env', 'DATA=local-only'), ('--preview',)]:
+            self.assertEqual(run(*args, '--save-only', *invalid).returncode, 2)
+        path = self.folder / 'steps/frozen.json'
+        self.assertFalse(path.exists())
+        saved = run(*args, '--save-only', '--review', preview['review'], stdin='')
+        self.assertEqual(saved.returncode, 0, saved.stderr)
+        self.assertEqual(json.loads(saved.stdout), preview)
+        self.assertEqual(path.read_text(), preview['text'])
+        self.assertEqual((self.folder / 'steps/control.json').read_bytes(), original)
+        self.assertNotEqual(run(*args, '--save-only').returncode, 0)
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_saved_variant_checks_the_same_proposal_without_running(self):
+        self.assertEqual(self.trial('--yes').returncode, 0)
+        proposal = v1.preview_variant(self.folder, 'control', 'other', append=['--final'])
+        command = ('vary', self.folder, '--from-preview', '-', '--save-only')
+        bad = dict(proposal, text=proposal['text'].replace('fit.py', 'other.py'))
+        self.assertNotEqual(run(*command, stdin=json.dumps(bad)).returncode, 0)
+        self.assertEqual(run(*command, '--yes', stdin=json.dumps(proposal)).returncode, 2)
+        self.assertFalse((self.folder / 'steps/other.json').exists())
+        self.assertEqual(json.loads(run(*command, stdin=json.dumps(proposal)).stdout), proposal)
+        later = v1.preview_variant(self.folder, 'other', 'later', append=['--fixed'])
+        with patch('tuldok_project.trials.execute', side_effect=AssertionError):
+            self.assertEqual(v1.save_variant(self.folder, proposal=later), later)
+        self.assertTrue(v1.capabilities()['local_trial']['save_variant'])
+        old = v1.preview_variant(self.folder, 'other', 'stale', append=['--fixed'])
+        parent = self.folder / 'steps/other.json'
+        parent.write_text(parent.read_text().replace('--final', '--other'))
+        with self.assertRaises(v1.Error) as refused:
+            v1.save_variant(self.folder, proposal=old)
+        self.assertEqual(refused.exception.code, 'stale')
+        self.assertFalse((self.folder / 'steps/stale.json').exists())
+        self.assertEqual(len(self.rows()), 1)
 
     def test_variant_run_from_file_and_python_rejects_edited_preview(self):
         self.assertEqual(self.trial('--yes').returncode, 0)
@@ -126,6 +167,74 @@ print('one miss')
         refused = v1.vary(self.folder, proposal=extra, confirm=lambda _: False)
         self.assertEqual(refused['state'], 'declined')
         self.assertEqual(len(self.rows()), 2)
+
+    def test_variant_separate_script_keeps_parent_sources_and_exact_arguments(self):
+        self.command[1:1] = ['-B', '-X', 'dev']
+        self.command.extend(['fit.py', '--mode', 'one'])
+        (self.root / 'helper.py').write_text('value = 7')
+        self.assertEqual(self.trial('--source', 'helper.py', '--yes').returncode, 0)
+        parent = self.folder / 'steps/control.json'
+        original = parent.read_bytes()
+        (self.root / 'second.py').write_text("import fit, helper\nprint('separate script')")
+        options = dict(script='second.py', replace={'one': 'two'}, outputs={'cases': 'new.csv'})
+        preview = v1.preview_variant(self.folder, 'control', 'second', **options)
+        args = ('vary', self.folder, 'control', 'second', '--script', 'second.py',
+                '--replace', 'one=two', '--output', 'cases=new.csv')
+        result = run(*args, '--preview')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), preview)
+        expected = json.loads(original)['run']
+        expected['command'][4:] = ['second.py', '{output}/new.csv', 'fit.py', '--mode', 'two']
+        expected['sources'].insert(0, 'second.py')
+        expected['outputs']['cases']['path'] = 'new.csv'
+        self.assertEqual(json.loads(preview['text'])['run'], expected)
+        self.assertEqual(preview['edits']['script'], 'second.py')
+        self.assertTrue(v1.capabilities()['local_trial']['variant_script'])
+        with self.assertRaises(v1.Error):
+            v1.save_variant(self.folder, proposal=preview, script='second.py')
+        bad = dict(preview, edits=dict(preview['edits'], script='other.py'))
+        with self.assertRaises(v1.Error) as refused:
+            v1.save_variant(self.folder, proposal=bad)
+        self.assertEqual(refused.exception.code, 'stale')
+        result = run('vary', self.folder, '--from-preview', '-', '--script', 'second.py',
+                     '--save-only', stdin=json.dumps(preview))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.folder / 'steps/second.json').exists())
+        reviews = []
+        result = v1.vary(self.folder, 'control', 'second', review=preview['review'], **options,
+                         confirm=lambda r: reviews.append(r) or True, extra_env={'DATA': 'local-only'})
+        self.assertEqual(result['state'], 'succeeded')
+        self.assertEqual(reviews[0]['sources'], sorted(expected['sources']))
+        self.assertEqual(parent.read_bytes(), original)
+
+    def test_variant_separate_script_checks_path_and_implicit_dependency(self):
+        self.assertEqual(self.trial('--yes').returncode, 0)
+        parent = self.folder / 'steps/control.json'
+        doc = json.loads(parent.read_text())
+        del doc['run']['sources']
+        parent.write_text(json.dumps(doc))
+        old = v1.preview_variant(self.folder, 'control', 'old', append=['--next'])
+        self.assertEqual(set(old['edits']), {'replace', 'drop', 'append', 'outputs'})
+        self.assertEqual(v1.save_variant(self.folder, proposal=old), old)
+        for script in ('fit.py', '-X.py', '../a.py', '/a.py', 'a', '{env.DATA}.py', '', 1, 'foo\\bar.py'):
+            with self.subTest(script=script), self.assertRaises(v1.Error) as error:
+                v1.save_variant(self.folder, 'control', 'new', script=script)
+            self.assertEqual(error.exception.code, 'invalid')
+        (self.root / 'alt.py').write_text('import fit')
+        result = run('vary', self.folder, 'control', 'new', '--script', 'alt.py', '--save-only')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(json.loads(result.stdout)['text'])['run']['sources'], ['alt.py', 'fit.py'])
+        self.assertEqual(len(self.rows()), 1)
+        (self.root / 'models').mkdir()
+        (self.root / 'models/earlier.py').write_text('import fit')
+        doc['run']['sources'] = ['models']
+        parent.write_text(json.dumps(doc))
+        with self.assertRaisesRegex(v1.Error, 'outside'):
+            v1.preview_variant(self.folder, 'control', 'other', script='models/new.py')
+        doc['run']['command'][1:2] = ['-m', 'fit']
+        parent.write_text(json.dumps(doc))
+        with self.assertRaises(v1.Error):
+            v1.preview_variant(self.folder, 'control', 'another', script='alt.py')
 
     def test_variant_preview_and_execution_share_the_exact_parent(self):
         self.assertEqual(self.trial('--seconds', '19', '--yes').returncode, 0)
