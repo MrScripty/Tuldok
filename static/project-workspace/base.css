@@ -1066,6 +1066,7 @@ div.trn-thumb { display: grid; place-items: center; text-align: center; padding:
 .trace-list .btn[aria-pressed=true] { background: var(--accent-wash); border-color: var(--accent); }
 .trace-detail { overflow-wrap: anywhere; min-width: 0; }
 .trace-scroll table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.trace-detail caption { padding: 10px 6px 2px; font-weight: 600; text-align: left; }
 .trace-scroll td, .trace-scroll th { padding: 6px; text-align: right; border-bottom: 1px solid var(--line); }
 .trace-source { margin-top: 14px; }
 .trace-source summary { cursor: pointer; margin-bottom: 8px; }

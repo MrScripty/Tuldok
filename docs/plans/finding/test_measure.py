@@ -1,6 +1,6 @@
 import unittest
 
-from measure import activity, score, summarize
+from measure import activity, phases, recipient_score, score, summarize
 
 
 class TrialTest(unittest.TestCase):
@@ -32,3 +32,26 @@ class TrialTest(unittest.TestCase):
         self.assertEqual(summarize(rows)['completed'], 2)
         with self.assertRaises(ValueError):
             summarize(rows[:2])
+
+    def test_recipient_repeat_counts_waits_only_once_and_charges_incomplete_trials(self):
+        self.review['recipient_waits'] = [[0, 3], [2, 5], [18, 20]]
+        success = recipient_score(self.peer, self.review)
+        self.assertEqual(success, dict(replay=20, active=33, complete=True))
+        for missing in ['explain', 'replay', 'finish']:
+            marks = dict(self.peer['marks'])
+            del marks[missing]
+            failed = recipient_score(dict(marks=marks), self.review)
+            self.assertEqual(failed, dict(replay=600, active=600, complete=False))
+        self.assertEqual(summarize([failed, success, success], recipient_only=True),
+                         dict(completed=2, attempts=3, replay=[20, 20, 600], active=[33, 33, 600]))
+
+    def test_handoff_windows_split_attended_and_elapsed_time_at_marks(self):
+        self.review['author_waits'].append([18, 24])
+        self.review['recipient_waits'] = [[4, 12], [19, 22], [21, 27]]
+        parts = phases(self.author, self.peer, self.review)
+        self.assertEqual(parts['handoff'], dict(elapsed=8, active=6))
+        self.assertEqual(parts['reproduction'], dict(elapsed=10, active=7))
+        self.assertEqual(parts['extension'], dict(elapsed=20, active=13))
+        self.assertEqual(sum(p['active'] for p in parts.values()),
+                         score(self.author, self.peer, self.review)['active'])
+        self.assertIsNone(phases(self.author, None, self.review))

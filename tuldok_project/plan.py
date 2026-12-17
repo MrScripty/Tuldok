@@ -414,11 +414,14 @@ def require_unblocked(made):
                            + '. See plan for why.', 'blocked', references=blocked)
 
 
-def review(project, targets, *, every=False, eligible=False, recover=False):
+def review(project, targets, *, every=False, eligible=False, recover=False, working_files=False, runtime=None):
     """Prepare the same decision for local and served callers. Advisory notes never authorize work."""
     from . import build_requests
     made = build_plan(project, targets, every=every, eligible=eligible, recover=recover)
     made['review'] = build_requests.review_id(project, made)
+    if runtime:
+        # This explicit local binding belongs only to the direct executor.
+        made.interpreters = {runtime['reference']: runtime['interpreter']}
     if made['counts']['build']:
         free = machine.free_bytes(machine.home(project.project_id))
         if free is None:
@@ -428,8 +431,11 @@ def review(project, targets, *, every=False, eligible=False, recover=False):
             if max(made['disk_gb'], made['estimated_disk_gb']) * 1e9 > free:
                 message += ' Known disk budgets or estimates exceed free space. Review storage before running.'
         made['notes'].insert(0, message)
-        made['notes'].append('During a committed build, changing HEAD or staging edits can invalidate completed '
-                             'work. Keep this checkout clean. Use a separate Git worktree for parallel edits.')
+        if working_files:
+            made['notes'].append('Using working files, including uncommitted changes. Avoid editing them during this run.')
+        else:
+            made['notes'].append('During a committed build, changing HEAD or staging edits can invalidate completed '
+                                 'work. Keep this checkout clean. Use a separate Git worktree for parallel edits.')
     if any(step['action'] == 'built' and (step.get('scratch') or step.get('adopted')) for step in made['steps']):
         made['notes'].append('Reusing exploratory work. To rebuild from committed inputs, select a step or '
                              'benchmark and plan with recover enabled (CLI --recover).')

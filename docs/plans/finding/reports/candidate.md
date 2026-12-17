@@ -137,7 +137,8 @@ Use Tuldok when a research group needs explicit approvals, durable
 input and run links, recovery, case comparison and unchanged-work reuse.
 The measurements support improved first results relative to starting
 Tuldok, with no demonstrated productivity advantage over standalone.
-Next test one command that can recover a reviewed comparison, verify its
+The [recipient repeat](replay.md) tests one command that can
+recover a reviewed comparison, verify its
 published per-case evidence and produce the exact validation-only branch
 point from Git. That targets the recurring cost of reconstructing product
 paths, numerical checks and safe changes during handoff.

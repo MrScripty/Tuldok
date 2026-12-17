@@ -588,6 +588,22 @@ class Service:
             return plan.review(project, arguments['targets'], every=arguments.get('every', False),
                                eligible=arguments.get('eligible', False), recover=arguments.get('recover', False))
 
+    def _evidence(self, arguments, actor):
+        from . import replay
+        with self._open() as project:
+            return replay.evidence(project, arguments['validation'], arguments.get('final', []))
+
+    def _handoff(self, arguments, actor):
+        from . import replay
+        with self._open() as project:
+            return replay.handoff(project, arguments['validation'], arguments.get('final', []),
+                                  arguments.get('variables', []))
+
+    def _resume(self, arguments, actor):
+        from . import replay
+        with self._open() as project:
+            return replay.resume(project, **arguments)
+
     def _estimates(self, arguments, actor):
         with self._open() as project:
             return {'estimates': builds.stored_estimates(project)}

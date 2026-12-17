@@ -18,6 +18,8 @@ identities. Inspect the grants before using them.
 | request.requested_by, decided_by | actor_id, kind and label. No decision yet gives null for decided_by |
 | request.problem, result | Failure or decline message and execution report, nullable |
 | status.runs[] | Ordered local run records with id, reference, state, seconds, bytes and problem. Use run for details and progress for each log's next offset |
+| Project.handoff(validation, final=(), variables=()) | Markdown string with one [portable comparison](project-folder.md#portable-comparison). Supply sequences of references and variable names. No file is written. |
+| Project.resume(receipt, include_final=False) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final and files. Each file has target, subject, name, run, comparison, path, sha256 and expected. Keep local paths private. |
 | compare | rows for the requested page, total, summary, selected case and trace when available. Inspect reason when no trace exists |
 
 Awaiting-approval needs owner action. Queued work can expire before

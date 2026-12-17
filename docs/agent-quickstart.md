@@ -1,12 +1,82 @@
 # Start from an ordinary script
 
-Use a trusted Git repository and an [installed local profile](research-projects.md).
-In an empty directory initialize Git, write and test your model in your
-editor and choose a validation split. The examples use a script that
-takes an output directory and writes cases.csv there. Keep final data
-reserved. Use a new step name for each variant.
+Use a trusted local checkout and an [installed profile](research-projects.md).
+Here `tu` runs `python -m tuldok_project` with Tuldok on PYTHONPATH.
+CPU is your scientific Python interpreter. Write the model in your
+editor. Keep the final data reserved. A delegated agent should use
+[workspace requests](#ask-a-running-workspace). The commands below
+are for a local owner or an explicitly authorized local operator.
 
-## Keep the command
+## Get a validation result
+
+Suppose fit.py reads a checked local file from DATA and writes cases.csv
+in the directory passed on its command line. From the source root try
+a baseline and a variant. Tuldok records the installed Python and
+NumPy versions and prints the plan before asking. Repeat --use for
+other packages and --source for local imports. Each trial prints the
+run ID, end of the logs and paths to its files.
+
+```bash
+tu trial --cpu "$CPU" --use numpy --env DATA="$DATA" --output cases=cases.csv \
+    project baseline -- python fit.py '{output}' --baseline
+tu trial --env DATA="$DATA" --output cases=cases.csv \
+    project variant -- python fit.py '{output}' --variant
+```
+
+For a **preauthorized** noninteractive trial put --yes before the
+project path. Closed stdin declines execution and leaves the step
+saved. Trials use working files with a default 60-second wall limit.
+Choose --seconds for a different limit. Never reuse a name. After a
+failure inspect `tu runs project` and `tu progress project RUN_ID`.
+Fix the cause and use `tu build project steps/baseline --scratch`
+with any needed --env. Keep the first run.
+
+When the method is ready, review the diff, commit the protocol, scripts
+and definitions, then rebuild the selected validation steps from Git.
+Only committed inputs can support a [handoff](#hand-off-a-deterministic-comparison).
+Verify the case IDs, controls and metrics again before final scoring.
+
+```bash
+tu build project steps/baseline steps/variant --recover --env DATA="$DATA"
+```
+
+For existing work, start long prerequisites early. The following build
+connects an unbound runtime before presenting the plan. It refuses to
+replace an existing connection. Review the commands and offline inputs
+first. Use a separate worktree for edits until the build finishes.
+
+```bash
+tu build project recipes/control --connect cpu="$CPU"
+```
+
+For a new trial with existing inputs, select the existing runtime with
+--environment and declare --input weights=recipes/control:weights.
+Pass `'{inputs.weights}'` as a script argument. The trial requires
+current inputs. See [the trial contract](contracts/project-folder.md#local-trials)
+for Python, permissions and failure behavior.
+
+## Pass the comparison to another researcher
+
+Write the question, decision, controls, evidence, a difficult case,
+limitations and next test in HANDOFF.md. Describe external prerequisites
+and how to check them. After building the committed study, **append once**
+from the Git root. Include --final steps/final only after the frozen
+evaluation. Use --variable for each local input name, never its value.
+
+```bash
+tu handoff project --validation steps/baseline --validation steps/variant \
+    --variable DATA >> HANDOFF.md
+tu resume project HANDOFF.md
+```
+
+Review the diff, check for `matched` and commit the handoff. In a fresh
+clone read the study and supply the installed CPU interpreter and local
+archive. The generated command prints the plan before asking to build.
+Only use --yes with explicit authorization. Without --build, resume
+only checks. The [JSON alternative](#hand-off-a-deterministic-comparison)
+works with existing receipts.
+
+## Save a command without running it
 
 Use the Tuldok interpreter with the app on PYTHONPATH. Supply the
 installed scientific interpreter separately as CPU. From your Git root,
@@ -169,3 +239,80 @@ arrays as separate outputs. The reader checks the terminal metric
 against the actual case measurement. A trace alone grants no verified
 status. See [the file contract](contracts/project-folder.md) for grouped
 and repeated cases.
+
+## Hand off a deterministic comparison
+
+From the Git root after committed builds, include every control and
+variant. Check that the validation commands cannot read final data.
+Use new receipt filenames. Review the JSON and commit it beside the
+protocol and decision. The example uses two validation stages and one
+frozen final. A target can also be a benchmark with multiple subjects.
+
+```bash
+tu evidence project --validation steps/baseline --validation steps/validation \
+    --final steps/final > replay.json
+tu resume project replay.json
+```
+
+For a fresh local build use `--connect cpu="$CPU"` on resume
+or connect the installed interpreter first. Read the
+handoff and the commands. The first inspection runs nothing. An owner
+can run missing validation work with the first command below. Use the
+second **only** for an unchanged final comparison. Pass any required
+local inputs with --env on the build. A local owner who has already
+reviewed and authorized the exact plan can append --yes. Closed stdin
+declines work. Leave --build off for JSON inspection.
+
+```bash
+tu resume project replay.json --build
+tu resume project replay.json --include-final --build
+tu resume project replay.json --include-final --json
+```
+
+```python
+import json
+from pathlib import Path
+from tuldok_project import v1
+
+with v1.Project("project") as project:
+    check = project.resume(json.loads(Path("replay.json").read_text()))
+    print(check["validation"], check["plan"]["steps"], check["state"])
+    for item in check["files"]:
+        print(item["target"], item["subject"], item["name"], item["path"])
+```
+
+A delegated agent uses project.evidence with validation and optional
+final arrays, or project.resume with the JSON receipt **text** and
+optional include_final. Both require inspect. Python project.evidence
+returns a dict and project.resume accepts that dict. For needs-build,
+review the returned plan and follow the request workflow above.
+Matched means the recorded outputs agree. Check the scientific criteria
+and limitations separately. For different, inspect the expected and
+actual hashes and check the evaluator and local data. Preserve the
+original run. Use the validation list and plan commands to create a
+new named step with the same inputs and a different source file.
+See the [receipt contract](contracts/project-folder.md#portable-comparison).
+
+### Inspect a paired prediction
+
+In the adopted digit project, build benchmarks/validation-errors
+after checking the plan. A trusted local client can read the same
+case as the workspace.
+
+```python
+from tuldok_project import v1
+
+with v1.Project("project") as project:
+    case = project.compare("validation-errors", "five", "centroid", "error", case="1279")
+    baseline = case.get("comparison", {})
+    print(case["trace"], case["reason"])
+    print(baseline.get("trace"), baseline.get("trace_reason") or baseline.get("reason"))
+```
+
+Select a case on the current page. For repeated IDs also pass
+case_group with its full group string. Each trace contains step,
+target, prediction and optional metric value. A missing trace can
+coexist with a valid paired count. Inspect reason for an unavailable
+comparison and trace_reason for a missing baseline prediction.
+Keep checkpoint sequences separate. Earlier clients can ignore the
+additional keys. On earlier servers there is no baseline trace.

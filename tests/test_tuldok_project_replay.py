@@ -1,0 +1,176 @@
+"""A fresh product store replays only the selected part of a Git handoff."""
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+from test_tuldok_project_builds import BuildCase
+from test_tuldok_project_cli import run
+from tuldok_project import replay, v1
+
+CONTROL = 'steps/gpu-one'
+FINAL = 'steps/gpu-two'
+
+
+class Replay(BuildCase):
+    def setUp(self):
+        super().setUp()
+        self.write_code('hold.py', """import pathlib, sys
+pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
+""")
+        self.commit('Write a deterministic file.')
+        self.assertTrue(self.build(CONTROL, FINAL)['ok'])
+        self.receipt = self.root / 'evidence.json'
+
+    def handoff(self):
+        result = run('evidence', self.folder, '--validation', CONTROL, '--final', FINAL)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn(str(self.root), result.stdout)
+        self.assertIn(hashlib.sha256(b'case 1095').hexdigest(), result.stdout)
+        self.receipt.write_text(result.stdout)
+        self.commit('Record a small handoff.')
+        return json.loads(result.stdout)
+
+    def test_receipt_matches_python_and_selects_validation_first(self):
+        receipt = self.handoff()
+        with v1.Project(self.folder) as session:
+            self.assertEqual(receipt, session.evidence([CONTROL], final=[FINAL]))
+            checked = session.resume(receipt)
+            self.assertEqual(checked['state'], 'matched')
+            self.assertEqual(checked['plan']['targets'], [CONTROL])
+            self.assertEqual(checked['plan']['counts']['build'], 0)
+            self.assertEqual(Path(checked['files'][0]['path']).read_text(), 'case 1095')
+            self.assertEqual(len(session.resume(receipt, include_final=True)['files']), 2)
+        self.assertEqual(len(self.runs()), 2)
+
+    def test_missing_product_decline_rebuild_and_no_repeat(self):
+        self.handoff()
+        for product in self.products():
+            Path(product['directory'], 'times.json').write_bytes(b'case 1096')
+        args = ('resume', self.folder, self.receipt)
+        peek = run(*args, '--json')
+        self.assertEqual(json.loads(peek.stdout)['state'], 'needs-build')
+        declined = run(*args, '--build', stdin='n\n')
+        self.assertEqual(declined.returncode, 1, declined.stderr)
+        self.assertEqual(len(self.runs()), 2)
+        first = run(*args, '--build', '--yes')
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(len(self.runs(FINAL)), 1)
+        for _ in range(2):
+            repeat = run(*args, '--include-final', '--build', '--yes')
+            self.assertEqual(repeat.returncode, 0, repeat.stderr)
+        self.assertEqual(len(self.runs()), 4)
+
+    def test_changed_source_refused_before_build(self):
+        self.handoff()
+        self.write_code('hold.py', 'raise AssertionError()')
+        self.commit('A different experiment.')
+        result = run('resume', self.folder, self.receipt, '--include-final', '--build', '--yes')
+        self.assertIn('changed', result.stderr)
+        self.assertEqual(len(self.runs()), 2)
+
+    def test_mismatched_digest_and_malformed_receipt(self):
+        receipt = self.handoff()
+        with v1.Project(self.folder) as session:
+            receipt['runs'][CONTROL]['files']['times'] = '0' * 64
+            self.assertEqual(session.resume(receipt)['state'], 'different')
+            receipt['final'] = [CONTROL]
+            with self.assertRaises(v1.Error):
+                session.resume(receipt)
+        self.receipt.write_text('{"format":1,"format":1}')
+        error = run('resume', self.folder, self.receipt, '--build', '--yes')
+        self.assertEqual(error.returncode, 1)
+        self.assertNotIn('Traceback', error.stderr)
+        self.assertEqual(len(self.runs()), 2)
+
+    def test_no_evidence_for_scratch_or_unbuilt_products(self):
+        self.write_code('hold.py', (self.code / 'hold.py').read_text() + '# exploratory change\n')
+        self.assertTrue(self.build(CONTROL, scratch=True)['ok'])
+        self.commit('Select the exploratory method.')
+        with v1.Project(self.folder) as session, self.assertRaisesRegex(v1.Error, 'recovery'):
+            session.evidence([CONTROL])
+
+    def test_all_benchmark_subjects_including_control_are_required(self):
+        self.build_all()
+        with v1.Project(self.folder) as session:
+            receipt = session.evidence(['benchmarks/score'])
+            self.assertEqual(set(receipt['runs']), {'benchmarks/score#fit-a', 'benchmarks/score#zero'})
+            result = session.resume(receipt)
+            self.assertEqual(result['state'], 'matched')
+            self.assertEqual({row['subject'] for row in result['files']}, {'fit-a', 'zero'})
+            row = result['files'][0]
+            self.assertEqual(row['comparison'], 'observations')
+            values = json.loads(Path(row['path']).read_bytes())
+            values.update(commit='a' * 40, produced='2020-01-01')
+            revised = self.temporary / 'revised.json'
+            revised.write_text(json.dumps(values, indent=4))
+            self.assertEqual(replay._observations(revised), row['sha256'])
+            values['values'][0]['value'] += 0.000001
+            revised.write_text(json.dumps(values))
+            self.assertNotEqual(replay._observations(revised), row['sha256'])
+            del receipt['runs']['benchmarks/score#zero']
+            with self.assertRaisesRegex(v1.Error, 'score#zero'):
+                session.resume(receipt)
+
+    def test_validation_cannot_consume_a_final_step(self):
+        self.edit(CONTROL, lambda doc: doc['run'].update(inputs={'leak': {'from': FINAL, 'output': 'times'}}))
+        self.commit('Create an unsafe data dependency.')
+        with v1.Project(self.folder) as session, self.assertRaisesRegex(v1.Error, 'depends on a final'):
+            session.evidence([CONTROL], final=[FINAL])
+
+    def test_share_one_reviewable_file_across_callers(self):
+        result = run('handoff', self.folder, '--validation', CONTROL, '--final', FINAL, '--variable', 'DATA')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn(str(self.root), result.stdout)
+        self.assertIn('tu resume project HANDOFF.md --build --connect test-python="$CPU"', result.stdout)
+        self.assertIn('--env DATA="${DATA:?}"', result.stdout)
+        self.assertIn('steps/gpu-one.json', result.stdout)
+        self.assertNotIn('--yes', result.stdout)
+        doc = '# No improvement\n\nRevisit controls.\n\n' + result.stdout
+        path = self.root / 'HANDOFF.md'
+        path.write_text(doc)
+        self.commit('Explain the result and attach replay instructions.')
+        with v1.Project(self.folder) as session:
+            self.assertEqual(session.handoff([CONTROL], final=[FINAL], variables=['DATA']), result.stdout)
+            checked = session.resume(doc)
+            self.assertEqual(checked['plan']['targets'], [CONTROL])
+            self.assertEqual(checked['state'], 'matched')
+            self.assertEqual(session.resume(doc, include_final=True)['state'], 'matched')
+            self.assertIn(checked['files'][0]['run'], doc)
+        self.assertEqual(run('resume', self.folder, path, '--build', '--yes').returncode, 0)
+        self.assertEqual(len(self.runs()), 2)
+
+    def test_prose_cannot_enable_final_or_run_commands(self):
+        marker = self.root / 'unexpected'
+        with v1.Project(self.folder) as session:
+            note = session.handoff([CONTROL], final=[FINAL])
+            doc = f'--include-final --yes\n```sh\ntouch {marker}\n```\n' + note
+            self.assertEqual(session.resume(doc)['plan']['targets'], [CONTROL])
+            for malformed in (note + note, note.split('```tuldok-replay-v1')[0], note.rsplit('```', 1)[0]):
+                with self.assertRaises(v1.Error):
+                    session.resume(malformed)
+            with self.assertRaises(v1.Error):
+                session.handoff([CONTROL], variables=['DATA=$(id)'])
+            with self.assertRaises(v1.Error):
+                session.resume('é' * (128 * 1024) + note)
+            with self.assertRaises(v1.Error):
+                session.resume(note.replace('tuldok_replay_v1', 'unknown_format'))
+        self.assertFalse(marker.exists())
+        self.assertEqual(len(self.runs()), 2)
+
+    def test_owner_connects_without_replacing_a_binding(self):
+        from tuldok_project import environments
+        self.handoff()
+        with self.opened() as project:
+            environments.disconnect(project, 'environments/test-python')
+        cmd = ('resume', self.folder, self.receipt, '--connect', 'test-python=' + sys.executable)
+        self.assertEqual(run(*cmd).returncode, 2)
+        malformed = self.root / 'bad.md'
+        malformed.write_text('# No receipt')
+        self.assertEqual(run('resume', self.folder, malformed, '--connect', cmd[-1], '--build').returncode, 1)
+        with self.opened() as project:
+            self.assertIsNone(environments.show(project, 'test-python')['interpreter'])
+        self.assertEqual(run(*cmd, '--build', '--yes').returncode, 0)
+        conflict = run(*cmd[:-1], 'test-python=/another/python', '--build', '--yes')
+        self.assertIn('another interpreter', conflict.stderr)
+        self.assertEqual(len(self.runs()), 2)

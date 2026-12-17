@@ -38,12 +38,31 @@ trust in the measurement. It does not justify switching to strong.
 
 ## Digits
 
-The small digit project uses ordinary steps. Open project/tuldok.json
-and read its companion HANDOFF.md. Inspect the steps and products on
-Train. The case tables are local CSV files. Follow README.md for the
-independent audit. This route still needs an editor or table viewer
-for case-by-case inspection. It does not provide an assessed benchmark
-drawer like Lab and text.
+Open project/tuldok.json at digit a71863e. Find validation-errors.
+Use a fresh profile, connect the CPU runtime and follow the digit
+README to supply the exact archive. Inspect the plan. It reads
+the two original validation tables, checks their hashes and labels,
+and computes a binary error for each prediction. No final step runs.
+The original standalone command, receipt and protocol are unchanged.
+
+Choose Five neighbors and compare against Nearest centroid. Mean error
+fell from 7.5% to 3.06%. View paired cases shows 18 improvements, two
+regressions, 340 equal and zero unpaired. Select 1279. The reference
+is eight. Five neighbors predict one. The centroid predicts eight.
+This is a real regression even though all 18 summary statistics match.
+Open Code, settings and inputs to find the producing runs. Back to
+case keeps the selection and comparison. Keep the archive and local
+predictions out of Git.
+
+![Selected row 1279 with both digit predictions](screens/validation-errors-pair.png)
+
+The Linux desktop test used keyboard input at 1640 × 980, checked
+the same row through Python v1 and confirmed zero steps to rebuild.
+The screenshot shows a second check at 1366 × 768. All 1,080 local
+predictions and error indicators matched the frozen validation CSV.
+The new workspace view uses a project-specific benchmark. An arbitrary
+step CSV still requires a reader. The original evaluator reports below
+precede the paired prediction display.
 
 ## What was checked
 

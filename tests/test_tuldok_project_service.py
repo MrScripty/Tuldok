@@ -48,7 +48,7 @@ class Table(unittest.TestCase):
 
     def test_every_operation_is_declared_once(self):
         names = [operation.name for operation in operations.OPERATIONS]
-        self.assertEqual(len(names), 95)
+        self.assertEqual(len(names), 98)
         self.assertEqual(operations.by_name('inspect_cases').who, 'inspect')
         self.assertEqual(operations.by_name('assess').who, 'inspect')
         self.assertEqual(operations.by_name('benchmark_evidence').who, 'inspect')
@@ -201,7 +201,11 @@ class Reads(ServiceCase):
     def test_every_read(self):
         self.build_all()
         run_id = self.runs('recipes/fit-a')[0]['id']
+        self.assertTrue(self.build('steps/gpu-one')['ok'])
+        selection = {'validation': ['steps/gpu-one']}
+        receipt = self.call('evidence', selection, actor=agent('inspect'))
         arguments = {
+            'evidence': selection, 'handoff': selection, 'resume': {'receipt': json.dumps(receipt)},
             'summary': {}, 'status': {}, 'check': {}, 'definitions': {'kind': 'recipe'},
             'definition': {'reference': 'recipes/fit-a'}, 'graph': {}, 'results_overview': {},
             'assess': {'benchmark': 'score'},

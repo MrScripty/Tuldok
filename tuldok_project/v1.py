@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import sys
+from typing import Callable, TypedDict
 
 from . import dependencies, documents, folder, snapshot, store
 
@@ -87,11 +88,67 @@ def script(directory, name, command, *, outputs, sources=(), inputs=None, enviro
                       'Connect the local interpreter, commit sources and definitions, then plan before building.']}
 
 
+class TrialReview(TypedDict):
+    target: str
+    plan: dict
+    sources: list[str]
+    variables: list[str]
+    interpreter: str
+    python: str
+    packages: dict[str, str]
+    outputs: dict[str, dict[str, str]]
+    seconds: int
+    disk_gb: int
+    scratch: bool
+
+
+class TrialLog(TypedDict):
+    text: str
+    offset: int
+    size: int | None
+    skipped: int
+
+
+class TrialResult(TypedDict):
+    target: str
+    state: str
+    run: str | None
+    seconds: float | None
+    problem: str | None
+    outputs: dict[str, str]
+    stdout: TrialLog | None
+    stderr: TrialLog | None
+
+
+def trial(directory, name, command, *, outputs, confirm: Callable[[TrialReview], bool], interpreter=None,
+          use=(), sources=(), inputs=None, environment='cpu', seconds=60, extra_env=None, dsn=None,
+          on_event=None) -> TrialResult:
+    """Save a new local step, then run it as exploratory work only after confirm(review) returns True.
+
+    Supply an absolute trusted interpreter and installed package names on first use.
+    Reuse an existing connection by omitting both. Never commits or replaces a step.
+    """
+    from . import environments, trials
+    if not callable(confirm) or type(seconds) is not int or seconds < 1:
+        raise Error('Provide an approval callback and a positive integer wall limit in seconds.', 'invalid')
+    variables = dict(extra_env or {})
+    if any(not isinstance(k, str) or not k or '=' in k or '\0' in k or not isinstance(v, str) or '\0' in v
+           for k, v in variables.items()):
+        raise Error('Pass environment variables as names mapped to text.', 'invalid')
+    python, packages = environments.installed_cpu(interpreter, use) if use else (None, None)
+    step = script(directory, name, command, outputs=outputs, sources=sources, inputs=inputs, environment=environment,
+                  packages=packages, python=python, seconds=seconds, dsn=dsn)
+    return trials.execute(directory, step, interpreter=interpreter, variables=variables, confirm=confirm,
+                          dsn=dsn, on_event=on_event)
+
+
 def capabilities():
     """Return the shared operation schemas, request states and common recovery actions."""
     from copy import deepcopy
-    from . import operations
+    from . import launcher, operations
     return {'version': VERSION, 'request_states': list(operations.REQUEST_STATES),
+            'local_trial': {'states': ['declined', *launcher.STATES], 'review_keys': list(TrialReview.__annotations__),
+                            'result_keys': list(TrialResult.__annotations__), 'log_keys': list(TrialLog.__annotations__)},
             'operations': {op.name: {'summary': op.summary, 'requires': op.who, 'mutation': op.mutation,
                                      'arguments': deepcopy(op.arguments), 'result_keys': list(op.result)}
                            for op in operations.OPERATIONS},
@@ -131,6 +188,17 @@ class Project:
 
     def plan(self, *targets, recover=False):
         return self.call('plan', targets=list(targets), recover=recover)
+
+    def evidence(self, validation, *, final=()):
+        return self.call('evidence', validation=list(validation), final=list(final))
+
+    def handoff(self, validation, *, final=(), variables=()):
+        return self.call('handoff', validation=list(validation), final=list(final),
+                         variables=list(variables))['markdown']
+
+    def resume(self, receipt, *, include_final=False):
+        text = receipt if isinstance(receipt, str) else json.dumps(receipt)
+        return self.call('resume', receipt=text, include_final=include_final)
 
     def submit(self, plan, *, key):
         """Use the same key and plan after a lost reply. Always awaits owner approval on first receipt."""

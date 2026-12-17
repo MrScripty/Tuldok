@@ -2,7 +2,9 @@
 
 [Local review decision](reports/review.md)
 
-See [measured candidate results](reports/candidate.md).
+See the [full repeat after trial support](reports/first-validation.md),
+[earlier candidate](reports/candidate.md) and [recipient repeat](reports/replay.md). Use the separate
+[recipient scoring instructions](recipient-repeat.md) for that repeat.
 Read [brief.md](brief.md) before provisioning anyone. Use the registered
 scientific commits and compatible local runtimes. Set absolute paths for
 APP (trusted Tuldok checkout), TU_PYTHON (its interpreter), CPU (the
@@ -85,3 +87,18 @@ tu build projects/surrogate-lab benchmarks/equal-duration \
 
 Use a trusted code checkout and review every command. The launcher
 covers the recorder build. It does not sandbox arbitrary project code.
+
+The current wrapper additionally records one entry timestamp and a
+known operation name or other in the local calls file. It discards
+arguments and unrecognized names. Use these observations to locate
+delays before the first command. The registered marks and timed
+commands remain the scoring inputs. Each wrapper call incurs a clock
+read and one file append.
+
+The [handoff comparison](plan.md#handoff-comparison) uses the same
+marks. For complete pairs the scorer also reports elapsed and active
+seconds for baseline to recovery, recovery to author finish, recipient
+start to explanation, explanation to replay and replay to finish.
+These diagnostics omit incomplete phases. The primary score always
+retains failed attempts and charges the original caps. The handoff
+interval includes scientific checks, tests and writing.

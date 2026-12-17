@@ -58,6 +58,12 @@ if [[ $route == tuldok ]]; then
         "$TU_PYTHON" "$APP/scripts/local_postgres.py" env --directory "$D/pg" >> "$D/env.sh"
         cat > "$D/tu" <<'WRAPPER'
 #!/bin/sh
+# No arguments, paths, environment values or unknown command names in timing records.
+case "$1" in
+    trial|build|script|connect|plan|runs|products|progress|evidence|handoff|resume|check|assess|--help) action=$1 ;;
+    *) action=other ;;
+esac
+printf '%s %s\n' "$(date +%s.%N)" "$action" >> "$D/calls"
 exec env PYTHONPATH="$APP" "$TU_PYTHON" -m tuldok_project "$@"
 WRAPPER
         chmod 700 "$D/tu"

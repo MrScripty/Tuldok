@@ -20,9 +20,10 @@ window.LabCases = (() => {
         ' · ' + fmt(miss.value) + '. This applies the case limit at sampled checkpoints.'));
     }
   }
-  function trace(body, data, metric) {
+  function trace(body, data, metric, title) {
     if (!data.trace.length) return;
     const wrap = h('div', 'trace-scroll'), table = h('table');
+    if (title) table.appendChild(h('caption', null, title));
     const header = h('tr');
     for (const name of ['Step', 'Reference', 'Prediction', metric.id]) header.appendChild(h('th', null, name));
     table.appendChild(header);
@@ -223,7 +224,14 @@ window.LabCases = (() => {
         const detail = [selected.case, selected.group, selected.reason || fmt(selected.value)];
         body.appendChild(h('h4', null, detail.filter(Boolean).join(' · ')));
         criteria(body, data);
-        trace(body, data, metric);
+        const other = data.comparison;
+        const paired = baseline && other && !other.reason;
+        trace(body, data, metric, paired ? subject.title : null);
+        if (paired) {
+          if (other.trace?.length) trace(body, other, metric, 'Baseline · ' + baseline.title);
+          else body.appendChild(h('p', 'note', 'Baseline · ' + baseline.title + ' · ' +
+            (other.trace_reason || 'No prediction available for this case.')));
+        }
       }
       const route = (run, side) => {
         act.keepUI('fromCase', {run, key: subject.key, inspection: {...args, statistic, source: {run, side},

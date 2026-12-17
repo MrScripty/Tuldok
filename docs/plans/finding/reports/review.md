@@ -7,18 +7,27 @@ the default on the registered timing criteria.
 
 | Outcome | Evidence and remaining work |
 | --- | --- |
-| Fast start | Missed on both tasks. Digit median 70.55 s versus 52.34 standalone. Lab 270.37 versus 176.98. The separate interrupted digit cohort is retained. |
-| Lasting advantage | Missed. Active seconds through handoff were 214.18 versus 191.99 and 429.41 versus 254.55. The largest Lab waste disappeared, with no recorder retry in the three new attempts. [All attempts and scoring](candidate.md). |
+| Fast start | Lab passed at 202.51 s versus 176.98 standalone, within the 212.38 ceiling. Digits missed at 69.47 versus 52.34, above 62.81. Native preparation took less time in this repeat. |
+| Lasting advantage | Missed. Active effort through handoff reached 287.98 versus 191.99 s for digits and 412.52 versus 254.55 s for Lab. [All six new pairs](first-validation.md) completed. Preserve the [earlier candidate and sleep interruption](candidate.md). |
 | Scientific integrity | The registered claims held on these cases. The digit result cannot predict new writers. All eight Lab gaps narrowed but none reached .001. A follow-up spatial correction failed its prediction. Repeated runs use the same panels. |
 | Independent use | Both clean bundle recipients explained the result before running, reproduced controls and added validation variants. The unchanged digit script produced identical tables before, during and after adoption. Two independent agents interpreted the text finding. [UI and handoff evidence](walkthrough.md). |
 | Architecture | [Shared review decision](../../../decisions/project-plan-review.md). Actual CLI and service tests cover matching plans and refusals, stale approvals, selective recovery and decline. Reconnection uses the existing project lock. No new agent approval authority. |
-| Human experience | Keyboard tests passed. Agent comprehension was observed. No human enjoyment or route preference result. The digit step workflow still requires local CSV inspection. |
+| Human experience | The digit comparison shows both predictions for an individual miss. Keyboard and source return checks passed. Generic script tables still need an evaluator. Agent comprehension was observed. No human enjoyment or route preference result. |
 
-**Next experiment** — make a single reviewed Git comparison easy to
-resume. Expose the exact missing inputs, expected case checks, product
-locations and a validation-only branch point in the public workflow.
-Measure the work of a fresh recipient again before investing in more
-workers. Keep the registered budgets and original failures.
+**Independent handoff.** The [recipient-only repeat](replay.md)
+showed faster median replays on earlier shared projects. The [full
+repeat](first-validation.md) included fresh authors, implementation
+choices and extensions. Its replay medians of 74.32 and 220.84
+seconds were slower than standalone at 42.34 and 132.83. These
+measurements are specific to their cohorts.
+
+**Next experiment.** Generate a reviewable handoff from a successful
+comparison, with exact commands, checked inputs and a validation-only
+starting point. Keep decisions and limitations in the author's words.
+Measure author time after diagnosis and recipient time through a
+tested change. The recipient alone exceeded both active ceilings.
+Automatic evidence collection must also reduce reconstruction work
+to make a material difference.
 
 ## Review order
 
@@ -28,16 +37,19 @@ workers. Keep the registered budgets and original failures.
 2. Review Tuldok changes from 35644ddc through 947b0c8b for plan
    review, 9c76a742 for ordinary scripts, 68550aed for request retries
    and Python operations, 1c377754 for the workspace and 427f4b24 for
-   training logs. The final review commit changes documentation only.
+   training logs. Review d06b62a9 for evidence and resume, then the
+   recipient scorer and reports. Review trial support at aebabd42,
+   the matched timing repeat at 2ec8ded3 and paired predictions at
+   c58be45f.
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
-3. Review digit rc/finding at 9f6cd03 and Lab rc/finding at e8f8494d2.
-   Code and evidence are unchanged since the independent handoffs.
-   The final local bundles are digits-candidate.bundle with history
-   and lab-candidate.bundle with a snapshot at e697f0b5. Both verified
-   and cloned with identical trees. The earlier handoff trials used
-   the pre-clarification versions. Supply the local archive and installed
-   tools separately. Keep the full original Lab history for older shear
-   provenance. The text reference remains b959669e. No Rheon changes.
+3. Review digit rc/finding at a71863e and Lab rc/finding at d323f3db9.
+   The local bundles are digits-view.bundle with history and
+   lab-replay.bundle at snapshot 2ef6603ae. Both verified and cloned
+   with identical trees. The digit view adds e2d1137 and its summary
+   on top of the 0603d48 replay receipt. Keep the original exports and timing results.
+   Supply the local archive and installed tools separately. Preserve full
+   Lab history for older shear provenance. Text remains b959669e.
+   No Rheon changes.
 4. Inspect the final integrated revisions locally. No upstream action
    or external publication is authorized by this review.
 
@@ -54,10 +66,19 @@ checks passed 12 plus one classifier holdout test after selecting a
 private CPU runtime. Default offline resolution lacked the pinned
 classifier. A local wheel directory supplied scikit-learn 1.7.2.
 At 427f4b24 all 28 reporting, training, script and reconnect checks
-passed. Digit tests passed 8 and Lab 18 at the final documentation
+passed. Digit tests passed 8 and Lab 18 at the earlier documentation
 updates. This is a Linux CPU evaluation with selected regressions.
-No full historical campaigns. The speed trials cover the two named
-intermediate commits, so speed on the integrated tip remains unverified.
+No full historical campaigns. The latest speed trials cover 2ec8ded3.
+The integrated paired prediction view remains untimed.
+
+Trial support passed 182 focused checks plus 12 interface regressions.
+The paired prediction change passed 63 service, case, adoption and v1
+tests. At c58be45f the local stores matched all 594 shear, 234 transfer,
+3,186 wave, 12 text and 1,782 equal-duration statistics at the original
+tolerances. This was reassessment of the prior products. A fresh
+desktop clone of digits-view.bundle rebuilt validation, matched all 18
+statistics and both predictions for case 1279, returned to the same
+selection and planned zero further jobs. All 11 digit tests passed.
 
 **Offline incident.** A separate coordinator publication check launched
 rustup in a disposable profile. The worker did not inherit the parent's

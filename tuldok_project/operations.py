@@ -33,6 +33,7 @@ KINDS = ('dataset', 'model', 'recipe', 'benchmark', 'step', 'environment', 'char
 CHANGES = ('training-policy', 'architecture', 'refinement', 'component')   # a recipe's kind of change
 RECORD_KINDS = ('text', 'image', 'audio', 'pointcloud', 'mesh', 'array', 'file')   # the kinds of a product's record
 TARGET_LIMIT = 50
+RECEIPT_LIMIT = 256 * 1024
 REASON_CHARACTERS = 400
 ANNOTATION_STATES = ('draft', 'accepted', 'needs-work', 'rejected')    # annotations.STATES
 # The counts of annotation_tasks, and the filters of annotated_records.
@@ -169,7 +170,7 @@ OPERATIONS = (
     Operation('assess', 'Compare managed measurements to committed findings and evaluate per-case objectives.',
               'inspect', False, _arguments(['benchmark'], benchmark=_NAME),
               ('benchmark', 'commit', 'reproduction', 'reason', 'metrics', 'objectives')),
-    Operation('inspect_cases', 'Trace a ranked page of current measurements to inputs and one prediction series.',
+    Operation('inspect_cases', 'Trace ranked cases to inputs and the selected and baseline predictions.',
               'inspect', False, _arguments(['benchmark', 'subject', 'metric'], benchmark=_NAME,
                                            subject=_TEXT, metric=_TEXT, group=_TEXT, offset=_OFFSET,
                                            case=_TEXT, case_group=_TEXT, baseline=_TEXT),
@@ -188,6 +189,16 @@ OPERATIONS = (
               'definitions.', 'inspect', False, _arguments(theme=_THEME), ('html',)),
     Operation('plan', 'Plan building the targets (or every buildable definition) without running anything.',
               'inspect', False, _arguments(['targets'], targets=_TARGETS, every=_FLAG, eligible=_FLAG, recover=_FLAG), PLAN),
+    Operation('evidence', 'Record the committed inputs and exact output hashes of deterministic steps and benchmarks.',
+              'inspect', False, _arguments(['validation'], validation=_TARGETS, final=_TARGETS),
+              ('format', 'project', 'validation', 'final', 'validation_inputs', 'all_inputs', 'runs')),
+    Operation('handoff', 'Draft Markdown replay instructions with the committed evidence for a Git handoff.',
+              'inspect', False, _arguments(['validation'], validation=_TARGETS, final=_TARGETS,
+                                           variables={'type': 'array', 'items': _NAME, 'maxItems': TARGET_LIMIT}),
+              ('markdown',)),
+    Operation('resume', 'Check a receipt or handoff and plan validation, optionally including frozen final steps.',
+              'inspect', False, _arguments(['receipt'], receipt={'type': 'string', 'maxLength': RECEIPT_LIMIT},
+                                           include_final=_FLAG), ('state', 'plan', 'files', 'validation', 'final')),
     Operation('estimates', 'List the stored estimates of disk and time for the definitions as they now are.',
               'inspect', False, _arguments(), ('estimates',)),
     Operation('environments', 'List the environments with the interpreter recorded on this machine and their last '

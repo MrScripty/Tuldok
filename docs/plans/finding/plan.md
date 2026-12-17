@@ -1,7 +1,7 @@
 # Ordinary code to a defensible finding
 
-Active · acceptance partial · current phase ordinary code.
-Next slice **Handoff cost**. [Issues](issues.md) · [trial rules](brief.md).
+Active · acceptance partial · [full repeat recorded](reports/first-validation.md).
+Next focus **Handoff preparation**. [Issues](issues.md) · [trial rules](brief.md).
 
 Measure whether Tuldok earns adoption for both starting and extending a
 study. Keep the original commands, freedom of implementation and explicit
@@ -16,10 +16,10 @@ Git projects. The following gates all run locally on Linux.
 | Slice and state | Write boundary and observable gate | Acceptance |
 | --- | --- | --- |
 | Matched starts · Accepted | This directory and isolated task clones. Register and observe independent validation runs and handoffs before modifying Tuldok. | A satisfied, [digits](reports/digits.md) and [Lab](reports/lab.md) |
-| Ordinary code · Active | tuldok_project, CLI, agent operations, tests and contract docs. Exercise both projects and preserve permissions, budgets, request recovery, interrupted and conflicting saves. | B pending, integration and refusal tests |
-| Research view · Planned | Workspace assets, public guides and GUI tests. Show decision and evidence through case, source, edit, cancellation and recovery. | C pending, browser evidence and unfamiliar evaluator |
-| Portable findings · Planned | Digit project, Lab equal-duration code, definitions and findings. Verify standalone adoption and independent clean export, variant isolation, invalidation and refusal. | D pending, replay and Git inspection |
-| Decision · Planned | This directory, ADR, regression tests. Repeat matched trials, test shared rules via two callers, reproduce 594/234/3186/12 original comparisons unchanged. | E pending, timings, suite results and recommendation |
+| Ordinary code · Active | tuldok_project, CLI, agent operations, tests and contract docs. Exercise both projects and preserve permissions, budgets, request recovery, interrupted and conflicting saves. | B partial, integration and refusal tests passed, speed unresolved |
+| Research view · Partial | Workspace assets, public guides and GUI tests. Show decision and evidence through case, source, edit, cancellation and recovery. | C partial, two evaluators and browser evidence, human preference open |
+| Portable findings · Verified | Digit project, Lab equal-duration code, definitions and findings. Verify standalone adoption and independent clean export, variant isolation, invalidation and refusal. | D demonstrated on both studies, [evidence](reports/replay.md) |
+| Decision · Partial | This directory, ADR, regression tests. Repeat matched trials, test shared rules via two callers, reproduce 594/234/3186/12 original comparisons unchanged. | E timing gates missed, [decision](reports/review.md) |
 
 ## Shared plan review
 
@@ -123,3 +123,199 @@ tables, and branching safely from a published comparison. First specify
 the validation-only selection and exact input contract with both studies.
 Keep the two prior candidate revisions and the failed cohort in the
 comparison. No human preference evidence yet.
+
+## Script evidence replay
+
+Continue Handoff cost on feat/finding-replay. Digit recipients used
+different ways to reconstruct validation checks. Lab recipients used
+rounded Git claims and independently repeated local files. Pin exact
+named case files for ordinary deterministic steps on both routes.
+Keep existing numerical assessment for benchmarks. A small receipt
+in Git identifies the validation and optional final steps, their
+producers and committed input fingerprints. Default to a read-only
+validation review. Never infer permission from a receipt or select a
+declared final through a validation dependency. Use the shared plan,
+owner build and delegated request path. Reject stale inputs before
+running. Distinguish reproduction from the scientific decision.
+
+Limit changes to project replay, CLI, public v1 and scoped operations,
+tests, guides and plan evidence. Verify exact bytes, changed source,
+damaged output, scratch work, refusals, isolated validation, unchanged
+reuse and a new profile. Revisit the design if this needs new execution
+authority or persistent storage. Compare independent attempts under
+the unchanged brief after testing both scripts. Preserve every cohort.
+
+Two of three Lab authors chose multi-subject benchmarks. Include every
+subject. Their results carry a variable production time and revision.
+Preserve these in local evidence and bind the original producer in Git.
+For portable agreement compare decoded observations exactly, omitting
+only those two provenance fields. All other file bytes must agree.
+The second Lab author's scratch validation was correctly refused.
+Use the existing committed recipient runs for this receipt after
+checking all nine original result sets for exact observation agreement.
+
+## Recipient evidence
+
+Continue Handoff cost in the study directory and guides. Score the
+registered recipient repeat independently, reusing the original
+600 second cap, overlap rule and success checks. Retain timing for
+preparation and failed attempts. Verify the scorer against synthetic
+failures, the full matched scoring tests and the six observed trials.
+Review branch tips, offline exports and remaining limits.
+
+All six recipients finished and preserved the science. The scorer
+reproduced both earlier cohorts' scores. See [results](reports/replay.md)
+for preparation cost, ranges, refusals and limitations. The first
+validation result remains expensive. No owner approval for upstream
+actions, human preference measurement or end-to-end speed win.
+
+## First validation result
+
+Continue on feat/finding-trial from cc2a1eb5. The three digit builds
+took 0.82 seconds each. Two authors recorded about two seconds each on
+separate setup, planning and first output discovery commands. All three
+read multiple help pages. Each Lab author connected a CPU environment
+and planned before starting the long prerequisite. Cut the number of
+decisions and lookups before the first observation. Do not relax the
+scientific gates, treat a draft as evidence or hide startup time.
+
+Add a trusted local trial to v1 and the CLI. Use the installed CPU probe,
+script writer, reviewed plan, launcher and run record. Let the owner
+connect an unbound environment during a build. Do not replace a binding.
+An exploratory command may consume current products but cannot silently
+rebuild a chain. Preserve declined definitions, errors and scratch runs.
+Keep delegated requests on the existing owner-reviewed path. Test new
+and existing scripts, denied and stale work, damaged dependencies,
+recovery, pins, limits and output links. Limit work to those project
+interfaces, tests, CLI and public guides. Verify on the installed digit
+and Lab studies before independent matched repeats under brief.md.
+
+The original interfaces remain available. The direct trial asks for
+a specific trusted interpreter, saves a new command, reviews the plan
+and runs against working files. Only the normal committed recovery path
+can promote it. The CPU probe never installs packages. Reviewers see
+the variable names, not values. Keep logs private. A local owner can
+connect a previously unbound runtime while building. No change to
+delegated authority.
+
+The first CLI regression failed before implementation. The environment
+suite then failed two fixed plan line numbers after the earlier checkout
+advice. Locate the environment row and check its full contents and error
+text. A real digit trial on unmodified d1r code matched both 360-row
+tables. Committed recovery preserved two drafts, rebuilt both tables
+identically and the next plan listed zero builds. A trial on l1c
+reused both fits and matched its original validation report byte for
+byte. These functional checks do not measure agent effort.
+
+## Full repeat after trial support
+
+Use the original [brief](brief.md), [recipient task](recipient.md),
+scientific source commits, hardware, uninterrupted and failure rules
+and scoring. Run three new authors and three independent recipients
+per task, in matched groups. Give them public instructions, no added
+recipe, and no help selecting the new commands. Retain old comparisons.
+Use the same interpreter versions, offline toolchain, CPU limits and
+fresh stores. Keep timing and outcomes even if the feature is not
+discovered. The local wrapper will additionally record the clock and
+operation class at entry, excluding arguments and unknown command
+names. This diagnostic does not change the scoring rule. Product and
+harness changes stay separate from the scientific checkout.
+
+## Inspect validation errors
+
+The text evaluator had to change subjects to see both predictions.
+The new digit comparison at a71863e makes 360 validation cases
+available through the same reader. At row 1279 the researcher can
+see the error change and the new prediction. Showing the centroid
+prediction requires leaving the comparison.
+
+Read the optional baseline trace through the same committed evidence
+checks and the same bounded trace reader. Match the exact case and full
+group independent of sort order. Keep different checkpoints separate.
+Preserve current measurements if a trace is absent or invalid. Show
+both subjects, references, predictions and sources. No authority or
+project format change. Limit implementation to case inspection, its
+operation description, workspace rendering, guide and tests. Check
+repeated IDs, missing pairs, corrupted and ambiguous traces, stale
+inputs and real browser navigation through the adopted digit project.
+
+The first paired test failed on the absent baseline trace. After
+adding it, 63 service, case, adoption and v1 tests passed. A separate
+browser replay at 1640 × 980 compared the same digit through the
+Python client and keyboard UI, returned from the source and checked
+the zero-job plan. The laptop screenshot shows both predictions.
+See [the validation comparison](reports/walkthrough.md#digits).
+The history bundle cloned cleanly at a71863e and contains 22,351 bytes.
+This is functional evidence. No new preference or timing claim.
+
+## Review the full repeat
+
+Score the matched repeat at 2ec8ded3 against the unchanged rules.
+Preserve the earlier comparisons, costs, failures and interruptions.
+Record all participant tips, wait deductions and unresolved timing
+targets. Verify the scores with measure.py and repeat the original
+assessment checks on the local candidate. Limit this review to
+the reports, index and plan. No new scientific evaluation.
+
+The six pairs finished with exact replay. Only Lab startup passed.
+The integrated product at c58be45f also matched the original 4,026
+statistics and the additional 1,782 Lab and 18 digit checks. All work
+remains local. See the [review order and next experiment](reports/review.md).
+
+## Handoff preparation
+
+At 2ec8ded3 recipients alone exceeded both active ceilings. Authors
+transcribed commands, checks, prerequisites, hashes and run IDs into
+Markdown. Generate the reproducibility section once from current
+committed outputs. Keep the interpretation and any external data,
+cache and access requirements explicit. Reuse the existing evidence
+review and parser. Never execute prose, infer scientific decisions,
+expose local variable values or change final selection on a replay.
+A local owner may supply the same explicit, non-replacing connection
+as for build. A delegated read must never attach a runtime or execute.
+
+Scope this change to project replay, CLI, public v1 and served reads,
+their tests, the contract and quickstart. Exercise the same document
+through each caller. Test refusal of malformed or ambiguous receipts,
+setup errors, stale and scratch runs, damage, decline, unchanged work,
+both project types and the original JSON route. Verify on fresh
+private profiles before registering a comparison. Keep the timing
+targets and earlier failures. Leave project mathematics untouched.
+
+The first test failed on the missing command. All 83 focused replay,
+v1, CLI, trial and service tests passed. Five profile and catalog
+checks passed. The digit document selected two steps and a benchmark.
+All eight files matched in a fresh clone. Lab selected validation
+only and matched the report. Only after that check did the explicit
+unchanged final replay compare all six benchmark files and 1,782
+statistics. Both repeat plans scheduled zero work. No local settings
+or approval flag appeared in either generated section. These are
+functional checks. They do not measure agent effort.
+
+## Handoff comparison
+
+Repeat the full [brief](brief.md) and [recipient study](recipient.md)
+after adding Markdown handoff. Keep the standalone, starting product
+and earlier candidate results frozen. Run three independent author and
+recipient pairs per task on a single fixed revision. All original gates,
+elapsed marks, rules for attendance, budgets, failure charges and
+scientific conditions stand. Do not tell participants which commands
+to use. Record whether they find the handoff operation. The wrapper
+adds its name to the recognized set. No arguments are recorded.
+
+Use recovery to finish, explanation to exact replay, and replay to
+finish as secondary measures. These intervals include scientific work
+and do not establish a causal effect. Compare active and elapsed time
+separately. Review each original output against the same independent
+calculations. A missing or incorrect stage costs the assigned budget.
+Review changes to validation separately from exact replay.
+
+Separately test preservation of competing ideas using the first
+complete digit author's exact Git commit as a common starting point
+for two additional agents. Each gets an isolated clone, its own local
+profile, the public instructions and one different validation question.
+Require independent work on new named steps and separate study notes.
+Retain both Git tips. Combine their additions on a disposable review
+branch and check both new products and the unchanged original inputs.
+Refuse a conflicting overwrite. This directed compatibility exercise
+is outside the timed sample. Never replace a failed timed participant.

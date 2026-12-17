@@ -11,6 +11,11 @@ intervals. The workspace also supports validation and export. Speech
 recognition and general 3D training are outside the built-in workflows.
 
 For research with your own code, [start from an ordinary Python script](docs/agent-quickstart.md).
+With an installed local profile, use `tu trial` to try a Python command
+on validation data and see the run, metrics printed by the script and
+output paths together. After checking committed results, `tu handoff`
+prints a replay section to append to HANDOFF.md. A recipient can
+check it with `tu resume project HANDOFF.md`.
 A [project folder](docs/contracts/project-folder.md)
 keeps dataset definitions, recipes, benchmarks and charts in Git alongside
 your code. Tuldok works out which steps depend on each other and can run

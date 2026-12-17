@@ -1,4 +1,4 @@
-"""Read a ranked page of current measurements with the producing runs and one optional prediction trace."""
+"""Read a ranked page of current measurements with the producing runs and optional prediction traces."""
 from collections import deque
 import json
 import math
@@ -60,6 +60,29 @@ def _trace(directory, case, metric, measurement, *, group='', repeated=False):
     if terminal is not None and measurement != terminal:
         return [], 'The last trace value disagrees with the case measurement. Check the evaluator and rebuild.'
     return rows, None
+
+
+def _read_trace(directory, case, metric, value, group, occurrences):
+    try:
+        return _trace(directory, case, metric, value, group=group, repeated=occurrences != 1)
+    except (ValueError, OverflowError, RecursionError):
+        return [], 'Invalid or ambiguous prediction trace. Check IDs, steps and finite values, then rebuild.'
+
+
+def _baseline_trace(project, run, name, baseline, metric, row):
+    if row['baseline'] is None:
+        return [], row['baseline_reason'] or 'No baseline measurement.'
+    # A case may repeat outside the selected group, independently on either side.
+    saved = project._execute('''SELECT p.directory, count(*) FROM {schema}.products p
+        JOIN {schema}.result_summaries s ON s.run_id = p.run_id AND s.grp = ''
+        JOIN {schema}.result_values v ON v.benchmark = s.benchmark AND v.subject = s.subject
+          AND v.metric = s.metric
+        WHERE p.current AND p.run_id = %s AND v.benchmark = %s AND v.subject = %s
+          AND v.metric = %s AND v.case_id = %s GROUP BY p.directory''',
+                             (run, name, baseline, metric, row['case'])).fetchone()
+    if not saved:
+        return [], 'Baseline product unavailable. Refresh the comparison.'
+    return _read_trace(saved[0], row['case'], metric, row['baseline'], row['group'], saved[1])
 
 
 def _lineage(project, run_id):
@@ -183,9 +206,11 @@ def inspect(project, name, subject, metric, *, group='', offset=0, case=None, ca
         if case_group is None and selected[5] != 1:
             return dict(result, reason='This case occurs in several groups. Select a row with its full group.')
     result['selected'], result['selected_group'] = selected[:2]
-    try:
-        result['trace'], result['reason'] = _trace(product[0], selected[0], metric, selected[2],
-                                                  group=selected[1], repeated=selected[5] != 1)
-    except (ValueError, OverflowError, RecursionError):
-        result['reason'] = 'Invalid or ambiguous prediction trace. Check IDs, steps and finite values, then rebuild.'
+    result['trace'], result['reason'] = _read_trace(product[0], selected[0], metric, selected[2],
+                                                   selected[1], selected[5])
+    comparison = result.get('comparison')
+    if comparison and not comparison.get('reason'):
+        row = next(r for r in result['rows'] if (r['case'], r['group']) == selected[:2])
+        comparison['trace'], comparison['trace_reason'] = _baseline_trace(
+            project, comparison['lineage'][0]['run'], name, baseline, metric, row)
     return result

@@ -21,9 +21,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tuldok_project import v1  # noqa: E402
 from tuldok_project.desktop import Picker  # noqa: E402
 
-# Declarations in the two study clones. Counts exclude descriptive timing.
+# Declarations in the study clones. Counts exclude descriptive timing.
 CHECKS = {'equal-duration': 1782, 'wave-direction': 1350, 'wave-reserved': 918, 'wave-half': 918,
-          'shear-transfer': 234, 'shear-resolution-v2': 594, 'strong-routing': 12}
+          'shear-transfer': 234, 'shear-resolution-v2': 594, 'strong-routing': 12, 'validation-errors': 18}
 
 
 class Desktop:
@@ -220,6 +220,31 @@ class Journey:
             assert 'agree within tolerance' in text
         assert f'{CHECKS[name]} statistics compared' in text and '0 differences' in text, text
 
+    def digit_cases(self, client):
+        observed = client.compare('validation-errors', 'five', 'centroid', 'error', case='1279')
+        assert observed['comparison']['counts'] == dict(lower=18, higher=2, equal=340, missing=0)
+        self.page.get_by_role('button', name='Five neighbors', exact=True).press('Enter')
+        self.key('cases:baseline').select_option('centroid')
+        self.key('cases:pairs').press('Enter')
+        pairs = self.page.locator('.paired')
+        assert '18 improved · 2 regressed · 340 equal · 0 unpaired' in pairs.inner_text()
+        pairs.get_by_role('button', name='1279', exact=True).press('Enter')
+        detail = self.page.locator('.trace-detail')
+        detail.locator('h4').filter(has_text='1279').wait_for()
+        for label, source, expected in [('Five neighbors', observed, 1),
+                                        ('Baseline · Nearest centroid', observed['comparison'], 8)]:
+            trace, = source['trace']
+            assert trace['target'] == 8 and trace['prediction'] == expected
+            table = detail.get_by_role('table', name=label, exact=True)
+            assert table.locator('td').all_text_contents() == ['—', '8', str(expected), str(int(expected != 8))]
+        detail.scroll_into_view_if_needed()
+        self.page.mouse.move(2, 2)
+        self.record('validation-errors-pair', detail)
+        self.tap('Source', detail.locator('.trace-source summary'))
+        assert 'validation_view.py' in detail.inner_text() and 'digits.py' in detail.inner_text()
+        self.return_to_source(detail, '1279', detail.locator('.trace-source button').first)
+        assert self.key('cases:baseline').input_value() == 'centroid'
+
     def compare(self, name):
         if name == 'strong-routing':
             recipe, baseline = 'strong-smoothing', 'laplace'
@@ -334,7 +359,10 @@ class Journey:
             assert client.plan('benchmarks/' + name)['counts']['build'] == 0
         self.inspect(name)
         self.record(name + '-assessment', self.assessment)
-        self.compare(name)
+        if name == 'validation-errors':
+            self.digit_cases(client)
+        else:
+            self.compare(name)
         if name == 'strong-routing':
             self.key('stat').select_option('mean')
             jump = self.key('all-subjects').filter(has_text='All subjects · mean')

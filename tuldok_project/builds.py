@@ -1095,6 +1095,7 @@ class _Build:
         self.dsn = dsn
         self.on_event = on_event or (lambda kind, item: None)
         self.expect = expect if expect is not None else getattr(plan, 'review', None)
+        self.interpreters = dict(getattr(plan, 'interpreters', {}))
         self.code = None
         self.environments = {}   # reference -> shown environment after a passing check in this build
         self.plan_id = uuid.uuid4().hex
@@ -1189,6 +1190,9 @@ class _Build:
         """The environment checked once in this build; StepProblem-free stop when it is not ready."""
         if reference in self.environments:
             return self.environments[reference]
+        if (reference in self.interpreters
+                and environments.show(project, reference)['interpreter'] != self.interpreters[reference]):
+            raise store.ProjectError(f'The interpreter for {reference} changed after review. Check it again.', 'stale')
         try:
             shown = environments.check(project, reference)
         except store.ProjectError as exc:

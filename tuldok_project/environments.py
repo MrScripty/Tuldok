@@ -312,6 +312,47 @@ def check(project, reference):
     return show(project, reference)
 
 
+def _require_executable(reference, interpreter):
+    if not isinstance(interpreter, str) or not os.path.isabs(interpreter):
+        raise store.ProjectError(f'{interpreter!r} is not an absolute path; name the interpreter by its full path.',
+                                 'invalid', references=[reference])
+    if not os.path.isfile(interpreter) or not os.access(interpreter, os.X_OK):
+        raise store.ProjectError(f'{interpreter} is not an executable file.', 'invalid', references=[reference])
+
+
+def installed_cpu(interpreter, packages):
+    """Read just the requested package versions using the isolated environment probe."""
+    _require_executable('environments/cpu', interpreter)
+    if not isinstance(packages, (list, tuple)) or not all(isinstance(name, str) for name in packages):
+        raise store.ProjectError('Name the installed packages as a list.', 'invalid')
+    specification = {'device': 'cpu', 'packages': dict.fromkeys(packages, '0')}
+    schema = documents.validator('environment')
+    if not schema.evolve(schema=schema.schema['properties']['packages']).is_valid(specification['packages']):
+        raise store.ProjectError('Check the package names for the CPU interpreter.', 'invalid')
+    found, errors = probe(interpreter, specification)
+    if not found:
+        raise store.ProjectError(' '.join(errors), 'not-ready')
+    missing = [name for name, version in found['packages'].items() if not version]
+    if missing:
+        raise store.ProjectError('Choose a local interpreter with ' + ', '.join(missing) + '.', 'not-ready')
+    return '.'.join(found['python'].split('.')[:2]), found['packages']
+
+
+def ensure_connected(project, reference, interpreter=None):
+    """Use the local binding or attach an explicitly selected interpreter without replacing another."""
+    current = show(project, reference)
+    if interpreter is not None:
+        if current['interpreter'] is None:
+            current = connect(project, reference, interpreter)
+        elif current['interpreter'] != interpreter:
+            raise store.ProjectError(f'{reference} already uses another interpreter. Review environments and '
+                                     'use connect explicitly to change it.', 'conflict')
+    if not current['ok']:
+        reason = ' '.join(current['problems'])
+        raise store.ProjectError(f'Connect and check {reference} first. {reason}'.strip(), 'not-ready')
+    return current
+
+
 def connect(project, reference, interpreter):
     """Record an existing interpreter for the environment (origin connected), then check it.
 
@@ -322,11 +363,7 @@ def connect(project, reference, interpreter):
     """
     reference = reference_of(reference)
     _definition(project, reference)
-    if not isinstance(interpreter, str) or not os.path.isabs(interpreter):
-        raise store.ProjectError(f'{interpreter!r} is not an absolute path; name the interpreter by its full path.',
-                                 'invalid', references=[reference])
-    if not os.path.isfile(interpreter) or not os.access(interpreter, os.X_OK):
-        raise store.ProjectError(f'{interpreter} is not an executable file.', 'invalid', references=[reference])
+    _require_executable(reference, interpreter)
     _store(project, _name(reference), interpreter, 'connected')
     return check(project, reference)
 

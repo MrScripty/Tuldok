@@ -4008,3 +4008,131 @@ delete old products, run directories or code snapshots, use `cpu_threads` or
 `memory_gb` (they are shown, not enforced), or read the contents of notes.
 
 Background: [the design notes for this format](../plans/definition-first-projects/).
+
+## Portable comparison
+
+[evidence and resume examples](../agent-quickstart.md#hand-off-a-deterministic-comparison)
+use the [v1 JSON schema](../../tuldok_project/schemas/replay.schema.json).
+A receipt is an ordinary Git file outside the project definitions.
+Keep local paths, data, credentials and the resume response private.
+Each runs key is a step reference or a benchmark reference followed by
+a hash sign and subject name. It records the producing run and revision
+and a digest per named file. Maximum 50 distinct targets in total and
+256 KiB per receipt. Treat receipts like source code. They are unsigned
+and can be replaced. Neither the panel names nor dependency checks can
+establish how arbitrary code uses private data. Review the split and
+the project code. Pin external data in project code.
+
+Replay supports deterministic command chains, regular named output
+files, all benchmark subjects and one Git repository for definitions
+and sources. Committed recovery rules check local products, current
+measurements and provenance. Per-panel input fingerprints cover target
+roles, exact selected definition texts, selected code root and paths,
+and the declared and discovered dependencies in the committed snapshot.
+An unrelated note or new variant can travel on a later commit.
+An input change fails with stale. Restore the original inputs for
+comparison or review the variant as new work. Built-in operations and
+annotations require separate review. Use plan and assess for work
+outside this contract. The receipt cannot approve or publish anything.
+
+For a single-file handoff use the inspect-only `project.handoff`
+operation with the evidence selection and optional `variables` list
+of external variable names. It returns a `markdown` string. The CLI
+prints that text. Append it once to the author's HANDOFF.md in the
+Git root. The commands point to the selected JSON definitions under
+the project folder. A project path outside the simple name syntax
+uses an explicit PROJECT variable. The generator does not inspect
+external values or infer cache requirements. Describe prerequisites,
+input identities and scientific decisions yourself.
+
+Pass the UTF-8 document as the receipt to resume. It must contain a
+single line of three backticks immediately followed by tuldok-replay-v1,
+the receipt object, then three backticks on a line by themselves.
+The whole document must fit in 256 KiB. For longer notes keep a
+separate receipt. Only the receipt object selects work. No surrounding
+instructions, environment values or commands in the text are executed.
+Inspect the definitions in Git before granting authority. On the local
+CLI, --connect with --build can bind an unbound runtime before plan
+review. It never replaces another interpreter. Declining the build
+leaves that explicit connection in place. Delegated callers can
+inspect a handoff and request approval through the ordinary plan.
+
+Resume returns validation and final arrays, a plan with the usual
+review token, state and files. By default only validation is selected.
+Validation cannot depend on any declared final target. With include_final,
+the plan covers both panels. The owner still reviews before execution.
+
+| State | Meaning and next action |
+| --- | --- |
+| needs-build | Missing, damaged or exploratory work. Review the plan and connect local prerequisites before building. Files is empty. |
+| matched | Every selected digest agrees. Check the scientific decision separately. |
+| different | A current file differs. Inspect the paths and hashes before taking further action. |
+
+Each files row has target, subject (empty for steps), name, path, run,
+comparison, expected and sha256. The last two are SHA-256 hex digests.
+The bytes comparison covers every byte. For benchmark outputs with
+role results, observations covers the decoded JSON in sorted-key compact
+ASCII form, omitting only top-level commit and produced. All case IDs,
+groups, values, flags, timing metrics and row order matter. The local
+product still passes the original full integrity check. Use assess
+separately for registered numerical tolerances and objectives.
+Inspection exits successfully for matched or needs-build. With --build
+only matched succeeds. A difference, refusal or failed check exits
+nonzero. Missing or changed files never produce a successful match.
+
+## Local trials
+
+A trial adds one new CPU step through the ordinary script writer.
+Use [the CLI example](../agent-quickstart.md#get-a-validation-result)
+or this equivalent Python call. The example expects Tuldok, CPU and
+DATA as in the quickstart.
+
+```python
+import os
+from tuldok_project import v1
+
+def review(proposal: v1.TrialReview) -> bool:
+    print(proposal)
+    return input("Run this exploratory command? [y/N] ").strip().lower() == "y"
+
+answer = v1.trial("project", "baseline", ["python", "fit.py", "{output}", "--baseline"],
+                  interpreter=os.environ["CPU"], use=["numpy"], outputs={"cases": "cases.csv"},
+                  extra_env={"DATA": os.environ["DATA"]}, confirm=review)
+print(answer["state"], answer["run"], answer["problem"], answer["outputs"])
+```
+
+The local operator explicitly selects a trusted interpreter and package
+names. The isolated metadata probe runs before the script review.
+Nothing is installed. The interpreter binding stays local. Definitions
+hold exact versions. If the runtime is already connected, omit interpreter
+and use. To change an existing binding, explicitly review and connect the
+replacement. Avoid secrets and machine paths in scripts and arguments.
+Keep logs and results local. User code can print private data.
+
+The trial saves definitions and the local binding before confirmation.
+Review the proposed working files, selected runtime, inputs, commands,
+output roles, variable names and limits. Unknown costs stay unknown.
+Limits apply to the new command. The launcher checks elapsed time
+and disk usage periodically. One requested CPU thread is advisory.
+No sandbox is implied. The callback must return True to start. Source
+and plan changes observed on confirmation stop the trial. Keep working
+files fixed during execution. Only declared and detected sources are
+tracked. Check external input identity in the script. A variable name
+alone does not identify a dataset.
+
+`v1.capabilities()["local_trial"]` lists the fields and states.
+TrialResult gives target, state, run ID, elapsed seconds and problem,
+a mapping from output names to local paths, and stdout and stderr.
+Each TrialLog carries text, byte offset, size if available and bytes
+skipped. The tail is bounded at 8,192 bytes. Decline returns no run
+or logs. A successful trial remains exploratory. For failed, timed-out,
+over-disk, cancelled or unknown attempts, inspect the retained run.
+A stale review, unready input or conflict raises v1.Error. Inspect
+status and runs before retry. The same step name cannot schedule a
+second trial. For a saved step review its plan and build explicitly.
+
+This is a trusted local owner interface. No delegated credential gains
+direct execution. Use the workspace request and approval flow for
+delegation. Use script to save without running. For an existing study,
+build --connect ENVIRONMENT=INTERPRETER preserves the same binding
+rule even when execution is declined.

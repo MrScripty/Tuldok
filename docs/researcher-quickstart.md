@@ -59,7 +59,11 @@ and dependencies before you proceed.
    baseline in the displayed units. The counts cover the full group
    selection. Bars cover the current page. Unpaired includes missing or
    unavailable values. Check Compare inputs and settings, then select a
-   case and open Code, settings and inputs. Follow a run and use Back to
+   case. Compare its reference and prediction with the baseline in
+   the table below it. Each table shows its own checkpoints. Confirm
+   the references and steps agree before interpreting differences.
+   A missing baseline prediction leaves the paired scores visible.
+   Open Code, settings and inputs. Follow a run and use Back to
    case to return to its source list. Baseline source works the same way.
    Without a saved trace, record predictions in project
    code and rebuild. A repeat plan should show zero steps to build.
@@ -98,6 +102,10 @@ xvfb-run -a python tests/research_workspace_gui.py replay \
 # Use the separate text bundle clone and a fresh profile for this command.
 xvfb-run -a python tests/research_workspace_gui.py replay \
   "$TEXT_PEER/project/tuldok.json" "$TEXT_LOG" strong-routing
+# In a new private digit profile, stage the registered archive for the local worker.
+install -D -m 600 "$DATA" "$HOME/.local/share/digits.csv.gz"
+xvfb-run -a python tests/research_workspace_gui.py replay \
+  "$DIGIT_PEER/project/tuldok.json" "$DIGIT_LOG" validation-errors
 ```
 
 Export writes both a history bundle and snapshot.bundle. The Lab snapshot
