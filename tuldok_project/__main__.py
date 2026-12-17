@@ -86,6 +86,10 @@ def _parser():
     note.add_argument('folder', help='the project folder (the one holding tuldok.json)')
     note.add_argument('path', help='the path relative to notes/, for example fits/early-fit.md')
 
+    sources = commands.add_parser('sources', help='suggest local Python dependencies as JSON without running code')
+    sources.add_argument('code_root', help='source directory, often .')
+    sources.add_argument('argv', nargs='+', help='after -- give python, script or -m module and arguments')
+
     database = argparse.ArgumentParser(add_help=False)
     database.add_argument('folder', help='the project folder (the one holding tuldok.json)')
     database.add_argument('--database-url', help=f'the Postgres database; default ${DATABASE_VARIABLE}')
@@ -93,6 +97,8 @@ def _parser():
     ordinary = argparse.ArgumentParser(add_help=False, parents=[database])
     ordinary.add_argument('--environment', default='cpu', help='environment name, defaults to cpu')
     ordinary.add_argument('--source', action='append', default=[], help='additional relative source path')
+    ordinary.add_argument('--sources-from', metavar='FILE',
+                          help='reuse reviewed JSON from sources . -- python fit.py, plus any --source paths')
     ordinary.add_argument('--input', action='append', default=[], metavar='NAME=REFERENCE:OUTPUT')
     ordinary.add_argument('--output', action='append', required=True, metavar='NAME=PATH')
     ordinary.add_argument('--seconds', type=int, help='wall limit for this step')
@@ -101,6 +107,8 @@ def _parser():
 
     script = commands.add_parser('script', parents=[ordinary],
                                  help='save a CPU Python command as a new step or benchmark. See docs/agent-quickstart.md')
+    script.add_argument('--local-input', action='append', default=[], metavar='NAME=PIN',
+                        help='declare a pinned data argument such as {env.DATA} with its file: or tree: digest')
     script.add_argument('--title', help='display name or research question')
     script.add_argument('--study', metavar='FILE', help='benchmark fields as JSON, or - for stdin. Declare --output results=PATH')
     script.add_argument('--package', action='append', default=[], metavar='NAME=VERSION')
@@ -112,7 +120,7 @@ def _parser():
     trial.add_argument('--cpu', help='absolute path of a trusted local Python interpreter')
     trial.add_argument('--use', action='append', default=[], metavar='PACKAGE',
                        help='pin an installed package from --cpu. Repeat for each package on first use')
-    trial.add_argument('--env', action='append', default=[], metavar='NAME=VALUE', help='local variable for this trial')
+    trial.add_argument('--env', action='append', default=[], metavar='NAME=VALUE', help='local variable. Use {env.DATA} as an argument to pin a file or directory passed with --env DATA=PATH')
     trial.add_argument('--yes', action='store_true', help='confirm this local exploratory command without a prompt')
 
     opening = argparse.ArgumentParser(add_help=False, parents=[database])
@@ -226,6 +234,7 @@ def _parser():
     resume.description += '.\n' + discover
     resume.formatter_class = argparse.RawDescriptionHelpFormatter
     trials = add('check-trials', [database], 'compare trial files with a committed validation rebuild')
+    trials.add_argument('--receipt', metavar='FILE', help='save matched JSON to a new file beside the project folder or under its notes/')
     trials.add_argument('run', help='working-file validation step run ID')
     trials.add_argument('--control', metavar='RUN', help='original run ID for a distinct control step')
     resume.add_argument('receipt', help='JSON file from evidence or Markdown containing one handoff block')
@@ -822,6 +831,8 @@ def _step_details(step):
     for name, given in step['inputs'].items():
         output = f' ({given["output"]})' if given['output'] else ''
         details.append(f'{name}: {given["reference"]}{output}')
+    for key, pin in step.get('local_inputs', {}).items():
+        details.append(f'Local input --env {key}=PATH matching {pin}')
     if step['environment']:
         details.append(f'in {step["environment"]}')
     if step['kind'] == 'environment' and step['state'] == 'failing':
@@ -1276,10 +1287,30 @@ def _read_receipt(path):
         raise UsageError(f'Cannot read the receipt. {exc.strerror}') from None
 
 
+def _write_receipt(path, receipt):
+    """Publish complete bytes only, with no replacement even if another writer won the race."""
+    import tempfile
+
+    try:
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=os.path.dirname(os.path.abspath(path))) as out:
+            json.dump(receipt, out, indent=2)
+            out.write('\n')
+            out.flush()
+            os.fsync(out.fileno())
+            os.link(out.name, path)
+    except OSError as exc:
+        raise UsageError(f'Cannot save the receipt. {exc.strerror}. Choose a new file and repeat the check.') from None
+
+
 def _comparison(arguments, dsn):
     from . import builds, replay
 
     trials = arguments.command == 'check-trials'
+    if trials and arguments.receipt is not None:
+        if os.path.lexists(arguments.receipt):
+            raise UsageError('Choose a new receipt file. Existing files are never replaced.')
+        if not folder_reader.allows_attachment(arguments.folder, arguments.receipt):
+            raise UsageError('Save the receipt outside the project folder or under its notes/ directory.')
     if arguments.json and arguments.build:
         raise UsageError('Use --json for inspection or --build for an interactive replay.')
     if not arguments.build and (arguments.env or arguments.yes or arguments.connect is not None):
@@ -1315,6 +1346,9 @@ def _comparison(arguments, dsn):
         print('Including frozen final steps.' if not trials and arguments.include_final else 'Validation only.')
         for line in _plan_lines(made):
             print(line.rstrip())
+        if arguments.build and result['state'] == 'matched' and extra_env:
+            from . import local_inputs
+            local_inputs.verify_selection(made['steps'], extra_env)
         if arguments.build and result['state'] == 'needs-build':
             done = builds.execute(arguments.folder, made, confirm=(lambda _: True) if arguments.yes else _ask,
                                   extra_env=extra_env, dsn=dsn, on_event=_build_event)
@@ -1334,6 +1368,10 @@ def _comparison(arguments, dsn):
                 print(json.dumps(row))
             if page['next'] is not None:
                 print('More rows available with tu table on this run and output. Next offset', page['next'])
+    if trials and arguments.receipt is not None:
+        if result['receipt'] is None:
+            return 1
+        _write_receipt(arguments.receipt, result['receipt'])
     return int(result['state'] == 'different' or (arguments.build and result['state'] != 'matched'))
 
 
@@ -1935,7 +1973,8 @@ def _run_store(arguments, dsn):
 
 
 def _trial(arguments, options):
-    from . import v1
+    import shlex
+    from . import scripts, v1
 
     def confirm(review):
         print(f'Exploratory working files. Saved {review["target"]}.')
@@ -1943,7 +1982,7 @@ def _trial(arguments, options):
         print('Sources', json.dumps(review['sources']), 'Local variable names', json.dumps(review['variables']))
         print('Named outputs', json.dumps(review['outputs']))
         print(f'Launcher limits {review["seconds"]} seconds and {review["disk_gb"]} GB.')
-        print('Review local imports and data checks. Only literal entry points are inferred.')
+        print(scripts.SOURCE_ADVICE)
         for line in _plan_lines(review['plan']):
             print(line.rstrip())
         return arguments.yes or _ask(review['plan'])
@@ -1960,14 +1999,16 @@ def _trial(arguments, options):
     for name, path in answer['outputs'].items():
         print(name, path)
     if answer['state'] == 'succeeded':
-        print('Exploratory only. Commit the definition and inputs, then plan and build with --recover.')
+        print('Exploratory only. Commit the project manifest, definitions and reviewed code. Keep local data private.')
+        print('For validation, preview the committed comparison. Add --control RUN_ID for a separate control.')
+        print(shlex.join(['tu', 'check-trials', arguments.folder, answer['run']]))
         return 0
     print(f'Saved {answer["target"]}. Review runs before retrying the saved step with build --scratch.',
           file=sys.stderr)
     return 1
 
 
-def _study(path):
+def _read_object(path, label):
     if path is None:
         return None
     limit = folder_reader.DEFINITION_LIMIT
@@ -1978,10 +2019,10 @@ def _study(path):
             with open(path, 'rb') as source:
                 raw = source.read(limit + 1)
         if len(raw) > limit:
-            raise UsageError('The study exceeds the project definition size limit.')
+            raise UsageError(f'The {label} exceeds the project definition size limit.')
         return documents.decode(raw)
     except (OSError, ValueError, RecursionError) as exc:
-        raise UsageError(f'Cannot read the study. {exc}') from None
+        raise UsageError(f'Cannot read the {label}. {exc}') from None
 
 
 def _script(arguments, dsn):
@@ -1997,13 +2038,20 @@ def _script(arguments, dsn):
         return result
 
     inputs = {key: value.split(':', 1) for key, value in pairs(arguments.input).items()}
-    options = dict(environment=arguments.environment, sources=arguments.source,
+    paths = []
+    if arguments.sources_from is not None:
+        review = _read_object(arguments.sources_from, 'source review')
+        paths = review.get('sources') if isinstance(review, dict) else None
+        if not isinstance(paths, list) or not all(isinstance(path, str) for path in paths):
+            raise UsageError('Use a reviewed JSON object with a sources array of paths.')
+    options = dict(environment=arguments.environment, sources=paths + arguments.source,
                    outputs=pairs(arguments.output), inputs=inputs, dsn=dsn)
     if arguments.command == 'trial':
         return _trial(arguments, options)
     _json(v1.script(arguments.folder, arguments.name, arguments.argv, python=arguments.python,
                     packages=pairs(arguments.package) or None, seconds=arguments.seconds,
-                    title=arguments.title, study=_study(arguments.study), **options))
+                    title=arguments.title, study=_read_object(arguments.study, 'study'),
+                    local_inputs=pairs(arguments.local_input) or None, **options))
     return 0
 
 
@@ -2064,6 +2112,14 @@ def _database_command(arguments):
 
 def main(argv=None):
     arguments = _parser().parse_args(argv)  # exits with status 2 on a usage error
+    if arguments.command == 'sources':
+        from . import v1
+        try:
+            _json(v1.sources(arguments.code_root, arguments.argv))
+            return 0
+        except v1.Error as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
     if arguments.command == 'check':
         return _check(arguments)
     if arguments.command == 'note':

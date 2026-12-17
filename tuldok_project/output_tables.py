@@ -46,7 +46,7 @@ def captured(inspection, selections, args):
     for ref, name in selections:
         product = inspection.products[ref, '']
         selected.append(source(dict(product, id=product['run_id'], current=True), name))
-    return inspect(selected, args, captured=inspection.files.data)
+    return inspect(selected, args, captured=inspection.files)
 
 
 def _parse(raw):
@@ -75,29 +75,31 @@ def _read(selected, captured):
         key = run['id']
         if key in tables:
             continue
-        paths = [path for other, _, path in selected if other['id'] == key]
+        names_by_path = {path: name for other, name, path in selected if other['id'] == key}
         if captured is not None:
-            # Replay already checked the project and captured the exact bytes hashed for this run.
+            # Replay verified both bytes and file hashes in the same walk.
             try:
-                tables[key] = {path: _parse(captured[key, name])
-                               for other, name, path in selected if other['id'] == key}
+                files = {path: captured.data[key, name] for path, name in names_by_path.items()}
+                digests = {path: captured.digests[key, name] for path, name in names_by_path.items()}
             except KeyError:
                 raise ProjectError('The selected run changed. Review the current products again.', 'stale') from None
-            continue
-        try:
-            files = integrity.verified_files(run['directory'], run['content_sha256'], paths, limit=BYTES)
-        except ValueError:
-            raise ProjectError('Choose a CSV no larger than 2 MiB.', 'unsupported') from None
-        except OSError:
-            raise ProjectError(f'Cannot verify the product of run {key}. Check the files or review a rebuild.',
-                               'stale') from None
-        tables[key] = {path: _parse(raw) for path, raw in files.items()}
+        else:
+            digests = dict.fromkeys(names_by_path)
+            try:
+                files = integrity.verified_files(run['directory'], run['content_sha256'], names_by_path,
+                                                  limit=BYTES, digests=digests)
+            except ValueError:
+                raise ProjectError('Choose a CSV no larger than 2 MiB.', 'unsupported') from None
+            except OSError:
+                raise ProjectError(f'Cannot verify the product of run {key}. Check the files or review a rebuild.',
+                                   'stale') from None
+        tables[key] = {path: (*_parse(raw), digests[path]) for path, raw in files.items()}
     result = []
     for run, name, path in selected:
-        columns, rows = tables[run['id']][path]
+        columns, rows, file_sha256 = tables[run['id']][path]
         meta = dict(run=run['id'], output=name, reference=run['reference'], columns=columns, rows=len(rows),
                     current=run['current'], scratch=run['scratch'], adopted=run['adopted'],
-                    commit=run['commit'], content_sha256=run['content_sha256'])
+                    commit=run['commit'], content_sha256=run['content_sha256'], file_sha256=file_sha256)
         result.append((meta, rows))
     return result
 

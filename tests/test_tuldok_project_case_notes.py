@@ -36,6 +36,7 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
         request = dict(target=CONTROL, output='times')
         current = self.products(CONTROL)[0]
         table = self.client.table(current['run_id'], 'times')
+        self.assertEqual(table['source']['file_sha256'], receipt['runs'][CONTROL]['files']['times'])
         path = self.temporary / 'review.json'
         path.write_text(json.dumps(receipt))
         args = ['resume', self.folder, path]

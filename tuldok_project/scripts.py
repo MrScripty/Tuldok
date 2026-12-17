@@ -6,14 +6,15 @@ import sys
 from . import dependencies, documents, folder, operations, snapshot
 from .store import ProjectError
 
+SOURCE_ADVICE = 'Review imports, data checks and package pins. Only entry points are added automatically.'
+
 
 def declare(name, command, *, outputs, sources=(), inputs=None, environment='cpu', seconds=None,
-            title=None, study=None):
+            title=None, study=None, local_inputs=None):
     """Construct a portable definition without opening a workspace or executing code."""
     if not documents.is_name(name) or not documents.is_name(environment):
         raise ProjectError('Use a short lowercase script and environment name.', 'invalid')
-    if (not isinstance(command, (list, tuple)) or not command or command[0] != 'python'
-            or not all(isinstance(word, str) for word in command)):
+    if not documents.is_python_command(command):
         raise ProjectError('Supply an argument array beginning with python.', 'invalid')
     if any(word.partition('=')[-1].startswith('/') or word.startswith('/') for word in command):
         raise ProjectError('Keep absolute paths local. Use named inputs or a checked local data adapter.', 'invalid')
@@ -50,6 +51,8 @@ def declare(name, command, *, outputs, sources=(), inputs=None, environment='cpu
            'env': {'OPENBLAS_NUM_THREADS': '1', 'OMP_NUM_THREADS': '1', 'MKL_NUM_THREADS': '1'},
            'outputs': {key: {'path': path, 'role': 'results' if study is not None and key == 'results' else 'file'}
                        for key, path in outputs.items()}}
+    if local_inputs is not None:
+        run['local_inputs'] = local_inputs
     if paths:
         run['sources'] = paths
     if links:
@@ -102,5 +105,5 @@ def stage(project, target, definition, *, packages=None, python=None):
     additions[target] = definition
     project.create_definitions({ref: _text(doc) for ref, doc in additions.items()})
     return {'target': target, 'environment': runtime, 'definition': definition,
-            'notes': ['Review imports, data checks and package pins. Only literal entry points are inferred.',
+            'notes': [SOURCE_ADVICE,
                       'Connect the local interpreter, commit sources and definitions, then plan before building.']}

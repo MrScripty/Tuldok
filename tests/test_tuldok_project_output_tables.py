@@ -1,4 +1,5 @@
 """Inspect an ordinary script's predictions without creating a benchmark."""
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -52,6 +53,10 @@ class OutputTables(unittest.TestCase):
             self.assertEqual(result['rows'][-1], ['5', 'X', 'X', None, 'unpaired'])
             self.assertTrue(result['source']['scratch'])
             self.assertEqual(result['baseline']['run'], control['run'])
+            for key, trial in (('source', self.current), ('baseline', control)):
+                expected = hashlib.sha256(Path(trial['outputs']['cases']).read_bytes()).hexdigest()
+                self.assertEqual(result[key]['file_sha256'], expected)
+                self.assertNotEqual(result[key]['content_sha256'], expected)
             self.assertTrue(result['exploratory'])
             detail = client.table(self.current['run'], 'cases', compare=compare, outcome='regressed')
             self.assertEqual(detail['rows'], result['rows'][:1])

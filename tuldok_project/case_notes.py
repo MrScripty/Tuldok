@@ -61,7 +61,7 @@ def draft(project, args):
     selection.update(control=compare['output'], **{k: v for k, v in compare.items() if k not in ('run', 'output')})
     capture = _capture(refs, selection)
     saved, _ = replay.capture_evidence(project, refs, [], capture=capture)
-    page = output_tables.inspect(sources, args, captured=capture.data)
+    page = output_tables.inspect(sources, args, captured=capture)
     content = _entry(saved, dict(selection=selection, observation=_observation(page)))
     markdown = '\n'.join([_DESCRIPTION, replay.block(_FENCE, content), '### Original runs and file checks', '',
                           replay.block(replay.FENCE, saved)])

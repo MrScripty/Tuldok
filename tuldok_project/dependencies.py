@@ -50,12 +50,12 @@ def _literal(word):
     return bool(word) and not os.path.isabs(word) and '{' not in word
 
 
-def _module_search(env, flags):
+def python_search(env, flags, *, directory=''):
     # -I implies both -E and -P. Safe path removes the implicit cwd only.
     # A literal dot or empty component in a nonempty PYTHONPATH still names it.
     if flags.intersection('EI'):
         env = {}
-    search = [] if flags.intersection('IP') or env.get('PYTHONSAFEPATH') else ['']
+    search = [] if flags.intersection('IP') or env.get('PYTHONSAFEPATH') else [directory]
     path = env.get('PYTHONPATH')
     for entry in path.split(os.pathsep) if path else ():
         if entry and (not _literal(entry) or '..' in entry.split('/')):
@@ -67,8 +67,8 @@ def _module_search(env, flags):
     return search
 
 
-def _module_files(root, module, search, committed_kind):
-    """Find local -m files without importing code or using the worker's sys.path."""
+def module_files(root, module, search, committed_kind, *, entry=True):
+    """Resolve imports and -m identically. Only an entry package needs __main__."""
     def kind(name):
         if committed_kind:
             try:
@@ -155,6 +155,8 @@ def _module_files(root, module, search, committed_kind):
                 raise _invalid(os.path.join(locations[0][0], part + '.py'))
             locations = portions
 
+    if not entry:
+        return
     for prefix, archive in locations:
         main = prefix + '/__main__.py'
         if exists(prefix + '/__main__/__init__.py', archive):
@@ -166,41 +168,19 @@ def _module_files(root, module, search, committed_kind):
     raise _invalid(locations[0][0] + '/__main__.py')
 
 
-def _python_files(args, root, env, committed_kind, actual):
-    # CPython allows combined options and attached arguments, including
-    # -Bmfoo, -Bm foo and -Xdev. -c, stdin and flags have no script operand.
-    flags = set()
-    words = iter(args)
-    for word in words:
-        if word == '--':
-            word = next(words, '')
-        elif word == '-':
-            return
-        elif word == '--check-hash-based-pycs':
-            next(words, None)
-            continue
-        elif word.startswith('--'):
-            continue
-        elif word.startswith('-'):
-            for i, flag in enumerate(word[1:], 2):
-                flags.add(flag)
-                if flag == 'c':
-                    return
-                if flag in 'mWX':
-                    argument = word[i:] or next(words, '')
-                    if flag == 'm':
-                        search = _module_search(env, flags)
-                        if actual is not None and search != _module_search(actual, flags):
-                            raise snapshot.SnapshotError('The Python module search differs from the project. '
-                                                         'Declare PYTHONPATH and PYTHONSAFEPATH in run.env.', 'invalid')
-                        yield from _module_files(root, argument, search, committed_kind)
-                        return
-                    break
-            continue
-        if _literal(word):
-            name = word.removeprefix('./')
-            yield name + '/__main__.py' if os.path.isdir(os.path.join(root, name)) else name
+def python_files(entry, root, env, committed_kind, actual):
+    if not entry:
         return
+    kind, argument, flags, _ = entry
+    if kind == 'module':
+        search = python_search(env, flags)
+        if actual is not None and search != python_search(actual, flags):
+            raise snapshot.SnapshotError('The Python module search differs from the project. '
+                                         'Declare PYTHONPATH and PYTHONSAFEPATH in run.env.', 'invalid')
+        yield from module_files(root, argument, search, committed_kind)
+    elif _literal(argument):
+        name = argument.removeprefix('./')
+        yield name + '/__main__.py' if os.path.isdir(os.path.join(root, name)) else name
 
 
 def _env_command(args, env):
@@ -244,7 +224,7 @@ def command_files(command, root, pythonpath='', *, safe_path='', committed_kind=
             _env_command(args, actual)
         program, *args = _env_command(args, env)
     if re.fullmatch(r'(?:python|pypy)(?:[0-9]+(?:\.[0-9]+)*)?[dt]?', interpreter):
-        yield from _python_files(args, root, env, committed_kind, actual)
+        yield from python_files(documents.python_entry(args), root, env, committed_kind, actual)
     elif interpreter in ('sh', 'bash', 'dash', 'zsh'):
         words = iter(args)
         for word in words:

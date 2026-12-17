@@ -17,8 +17,22 @@ def initialize(directory, name, *, code_root='..'):
         raise Error(str(exc), 'invalid') from exc
 
 
+class SourceReview(TypedDict):
+    sources: list[str]
+    notes: list[str]
+
+
+def sources(code_root, command) -> SourceReview:
+    """Suggest local sources without executing the command or opening a project.
+
+    Inspect notes and pass the reviewed sources to script, trial or draft_script.
+    """
+    from . import source_review
+    return source_review.review(Path(code_root), command)
+
+
 def script(directory, name, command, *, outputs, sources=(), inputs=None, environment='cpu',
-           packages=None, python=None, seconds=None, title=None, study=None, dsn=None):
+           packages=None, python=None, seconds=None, title=None, study=None, local_inputs=None, dsn=None):
     """Save a new CPU Python step or benchmark without running it. Never replaces an existing definition.
 
     Use a Python argument array, relative outputs and optional inputs mapping names to
@@ -27,7 +41,8 @@ def script(directory, name, command, *, outputs, sources=(), inputs=None, enviro
     subjects, metrics and optional cases, summary, description and assessment.
     """
     target, definition = scripts.declare(name, command, outputs=outputs, sources=sources, inputs=inputs,
-                                         environment=environment, seconds=seconds, title=title, study=study)
+                                         environment=environment, seconds=seconds, title=title, study=study,
+                                         local_inputs=local_inputs)
     root = Path(directory).absolute()
     if not (root / folder.PROJECT_FILE).exists():
         if not packages:
@@ -78,7 +93,7 @@ def trial(directory, name, command, *, outputs, confirm: Callable[[TrialReview],
     Supply an absolute trusted interpreter and installed package names on first use.
     Reuse an existing connection by omitting both. Never commits or replaces a step.
     """
-    from . import environments, trials
+    from . import environments, local_inputs, trials
     if not callable(confirm) or type(seconds) is not int or seconds < 1:
         raise Error('Provide an approval callback and a positive integer wall limit in seconds.', 'invalid')
     variables = dict(extra_env or {})
@@ -87,7 +102,8 @@ def trial(directory, name, command, *, outputs, confirm: Callable[[TrialReview],
         raise Error('Pass environment variables as names mapped to text.', 'invalid')
     python, packages = environments.installed_cpu(interpreter, use) if use else (None, None)
     step = script(directory, name, command, outputs=outputs, sources=sources, inputs=inputs, environment=environment,
-                  packages=packages, python=python, seconds=seconds, dsn=dsn)
+                  packages=packages, python=python, seconds=seconds, dsn=dsn,
+                  local_inputs=local_inputs.pin(command, variables) or None)
     return trials.execute(directory, step, interpreter=interpreter, variables=variables, confirm=confirm,
                           dsn=dsn, on_event=on_event)
 

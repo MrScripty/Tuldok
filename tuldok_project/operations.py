@@ -109,6 +109,7 @@ _SCRIPT = _arguments(['name', 'command', 'outputs'], name=_NAME,
                      inputs={'type': 'object', 'additionalProperties': {
                          'type': 'array', 'items': _TEXT, 'minItems': 2, 'maxItems': 2}},
                      sources={'type': 'array', 'items': _TEXT}, environment=_NAME,
+                     local_inputs={'type': 'object', 'additionalProperties': _TEXT},
                      python=_NAME, packages={'type': 'object', 'additionalProperties': _TEXT},
                      seconds={'type': 'integer', 'minimum': 1}, title=_TEXT,
                      study=_arguments(['subjects', 'metrics'], **STUDY_FIELDS))

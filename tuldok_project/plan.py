@@ -290,6 +290,8 @@ def make_plan(definitions, targets, *, every=False, eligible=False, local=None, 
                 'reasons': list((built or {}).get(reference, {}).get('causes', [])),
                 'scratch': bool((built or {}).get(reference, {}).get('scratch', False)),
                 'adopted': reference in adopted}
+        if run.get('local_inputs'):
+            step['local_inputs'] = dict(run['local_inputs'])
         if kind == 'environment':
             step['requirements'] = {key: document.get(key) for key in ('python', 'device', 'packages')}
         if kind == 'benchmark':
@@ -362,6 +364,13 @@ class ReviewedPlan(dict):
     def __init__(self, inspection, made):
         from . import build_requests
         super().__init__(made)
+        names = sorted({key for step in made['steps'] if step['action'] == 'build'
+                        for key in step.get('local_inputs', {})})
+        if names:
+            args = ' '.join(f'--env {name}=PATH' for name in names)
+            self['request_problem'] = (
+                f'The workspace worker has no path to the private data. After review, use {args} with '
+                'tu build or tu resume --build on the local machine. Supply absolute paths.')
         self.review = build_requests.covers(inspection.project, made, made['targets'], every=made['every'],
                                             scratch=False, planning=True, inspection=inspection)
 

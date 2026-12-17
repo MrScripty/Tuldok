@@ -290,6 +290,20 @@ class OpenResults(ResultsCase):
         checker.assert_called_once()
         self.assertEqual(self.stored(project)['stepper-k2', 'seconds', ''].row.median, 1.4)
 
+    def test_import_uses_the_bytes_checked_after_inventory(self):
+        self.close(self.open())
+        self.replace_row('stepper-k2', 'seconds', '', median=1.3)
+        original = check.folder_reader.read_folder
+
+        def changed(root):
+            self.replace_row('stepper-k2', 'seconds', '', median=1.4)
+            return original(root)
+
+        with patch.object(check.folder_reader, 'read_folder', side_effect=changed):
+            project = self.open()
+        self.assertEqual(self.stored(project)['stepper-k2', 'seconds', ''].row.median, 1.4)
+        self.assertEqual(project.status()['results_changed'], [])
+
     def test_removed_and_added_results_file(self):
         self.close(self.open())
         text = self.csv.read_text(encoding='utf-8')

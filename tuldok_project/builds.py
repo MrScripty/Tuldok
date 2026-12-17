@@ -58,7 +58,7 @@ import uuid
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
-from . import annotations, check, dependencies, documents, environments, graph, integrity, launcher, local, result_rows, snapshot, store
+from . import annotations, check, dependencies, documents, environments, graph, integrity, launcher, local, local_inputs, result_rows, snapshot, store
 from . import folder as folder_reader
 from . import steps as steps_module
 
@@ -1203,6 +1203,8 @@ class _Build:
         if document is None or dependencies.fingerprint(document) != dependencies.fingerprint(
                 documents.decode(prepared['definition'])):
             raise StepProblem(f'{reference} changed. Review a fresh plan and rebuild.')
+        if not estimate and (pins := _run_block(document).get('local_inputs')):
+            local_inputs.verify(pins, self.extra_env)
         if prepared['environment']:
             runtime = prepared['environment']
             current = environments.show(project, runtime['reference'])
@@ -1376,6 +1378,10 @@ class _Build:
             if step is not None:
                 argv = self._step_argv(project, reference, run, step, values, prepared)
             else:
+                if not estimate:
+                    for key in run.get('local_inputs', {}):
+                        if key in self.extra_env:
+                            values['env.' + key] = self.extra_env[key]
                 argv = [_fill(part, values, missing, f'The command word {part!r}') for part in command]
                 argv[0] = self._program(command, argv, environment_record)
             prepared['argv'] = argv
@@ -1921,6 +1927,7 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
     if not confirm(plan):
         return result
     result['confirmed'] = True
+    local_inputs.verify_selection(plan['steps'], build.extra_env)
     with opened(folder, dsn) as project:
         if not to_build:
             current = planning.build_plan(project, plan['targets'], recover=plan.get('recover', False))

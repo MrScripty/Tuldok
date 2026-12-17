@@ -196,6 +196,7 @@ object. It is required unless `earlier_work.rebuild` is `no`.
 | `step` | no | datasets only: `import`, `freeze`, `generate`, `embed` or `select`, a step Tuldok provides in place of a command; see [Steps Tuldok provides](#steps-tuldok-provides) |
 | `environment` | when the first string of `command` is `python` | reference to `environments/` |
 | `inputs` | no | at most 32 entries; keys `^[a-z][a-z0-9_]{0,31}$`; values are inputs from `datasets/`, `recipes/` or `steps/` |
+| `local_inputs` | no | ordinary steps only, up to 32 local data names mapped to file or tree digests, [details](script-v1.md#local-data-arguments) |
 | `settings` | no | object, free content, written to a file whose path replaces `{settings}`; not together with `settings_file` |
 | `settings_file` | no | code path of a settings file whose path replaces `{settings}` |
 | `env` | no | at most 32 environment variables; names `^[A-Z_][A-Z0-9_]*$`; string values |
@@ -222,6 +223,7 @@ directory) and may not lead outside it through a symbolic link.
 | `{inputs.<name>}` | the path of that input; `<name>` must be a key of `inputs` |
 | `{subject}` | benchmarks only: the current subject's `argument` |
 | `{subject.name}` | benchmarks only: the current subject's name |
+| `{env.DATA}` | ordinary steps only, the pinned local file or directory supplied for DATA. Use one full argument after a Python script or module. Excluded from estimates and env values |
 
 Any other placeholder is an error, and so is a brace without its partner. Write
 `{{` and `}}` for literal braces.

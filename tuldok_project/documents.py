@@ -220,7 +220,58 @@ def placeholders(text):
     return names
 
 
-def command_placeholder_problems(text, *, inputs, has_settings, benchmark):
+def python_entry(args):
+    """Locate the Python script or -m module, interpreter flags and first application argument."""
+    flags = set()
+    words = iter(enumerate(args))
+    for index, word in words:
+        if word == '--':
+            index, word = next(words, (index, ''))
+        elif word == '-':
+            return None
+        elif word == '--check-hash-based-pycs':
+            next(words, None)
+            continue
+        elif word.startswith('--'):
+            continue
+        elif word.startswith('-'):
+            # Combined and attached forms include -Bmfoo, -Bm foo and -Xdev.
+            for i, flag in enumerate(word[1:], 2):
+                flags.add(flag)
+                if flag == 'c':
+                    return None
+                if flag in 'mWX':
+                    argument = word[i:]
+                    if not argument:
+                        index, argument = next(words, (index, ''))
+                    if flag == 'm':
+                        return 'module', argument, flags, index + 1
+                    break
+            continue
+        return 'script', word, flags, index + 1
+    return None
+
+
+def is_python_command(command):
+    return (isinstance(command, (list, tuple)) and bool(command) and command[0] == 'python'
+            and all(isinstance(word, str) for word in command))
+
+
+def local_arguments(command):
+    """Only whole data arguments following a literal Python script or module."""
+    if not is_python_command(command):
+        return []
+    entry = python_entry(command[1:])
+    if not entry:
+        return []
+    _, name, _, offset = entry
+    if not name or name.startswith('/') or any('{' in word for word in command[:offset + 1]):
+        return []
+    return list(dict.fromkeys(match[1] for word in command[offset + 1:]
+                              if (match := re.fullmatch(r'\{env\.([A-Z_][A-Z0-9_]{0,199})\}', word))))
+
+
+def command_placeholder_problems(text, *, inputs, has_settings, benchmark, local_inputs=()):
     """Return sentences for each placeholder in text that 2.6 does not allow here.
 
     inputs is the set of declared input names; has_settings says whether the run
@@ -232,6 +283,10 @@ def command_placeholder_problems(text, *, inputs, has_settings, benchmark):
         return [f'The text {text!r} {exc}.']
     problems = []
     for name in names:
+        if name.startswith('env.'):
+            if name[4:] not in local_inputs or text != '{' + name + '}':
+                problems.append('Use a pinned {env.NAME} as one Python data argument with trial --env NAME=PATH.')
+            continue
         if name == 'output':
             continue
         if name == 'settings':

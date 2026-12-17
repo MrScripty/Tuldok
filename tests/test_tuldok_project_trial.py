@@ -1,4 +1,5 @@
 """Ordinary code first run, with a real local interpreter and disposable profile."""
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -46,6 +47,9 @@ print('one miss')
         result = self.trial('--yes')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('one miss', result.stdout)
+        self.assertIn('tu check-trials', result.stdout)
+        self.assertIn('--control', result.stdout)
+        self.assertNotIn('--recover', result.stdout)
         self.assertIn('Exploratory', result.stdout)
         self.assertIn('steps/control', result.stdout)
         self.assertIn('cases.csv', result.stdout)
@@ -94,6 +98,28 @@ print('one miss')
         self.assertIn('1095,4,9', Path(answer['outputs']['cases']).read_text())
         self.assertIn('one miss', answer['stdout']['text'])
 
+    def test_reviewed_import_is_in_the_plan_and_checked_at_approval(self):
+        self.file.write_text('import helper\n' + self.file.read_text())
+        helper = self.root / 'helper.py'
+        helper.write_text('value = 1')
+        review = v1.sources(self.root, self.command)
+        path = self.root / 'private-review.json'
+        path.write_text(json.dumps(review))
+        result = self.trial('--sources-from', path, stdin='')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('helper.py', result.stdout)
+
+        def edited(plan):
+            self.assertEqual(plan['sources'], ['fit.py', 'helper.py'])
+            helper.write_text('value = 2')
+            return True
+
+        with self.assertRaises(v1.Error) as refused:
+            v1.trial(self.folder, 'variant', self.command, outputs={'cases': 'cases.csv'},
+                     sources=review['sources'], confirm=edited)
+        self.assertEqual(refused.exception.code, 'stale')
+        self.assertEqual(self.rows(), [])
+
     def test_edited_source_at_approval_is_stale(self):
         def edited(_):
             self.file.write_text('raise RuntimeError("do not run")')
@@ -104,6 +130,66 @@ print('one miss')
                      interpreter=sys.executable, use=['jsonschema'], confirm=edited)
         self.assertEqual(refused.exception.code, 'stale')
         self.assertEqual(self.rows(), [])
+
+    def test_argument_binds_only_the_explicit_file_and_never_records_the_path_in_git(self):
+        data = self.root / 'personal {data}.csv'
+        data.write_text('input')
+        self.file.write_text("import pathlib,sys\npathlib.Path(sys.argv[2]).write_bytes(pathlib.Path(sys.argv[1]).read_bytes())")
+        args = ['trial', '--cpu', sys.executable, '--use', 'jsonschema', '--output', 'cases=cases.csv',
+                '--env', f'DATA={data}', self.folder, 'control', '--', 'python', '-B', 'fit.py',
+                '{env.DATA}', '{output}/cases.csv']
+        result = run(*args, stdin='y\n')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        saved = (self.folder / 'steps/control.json').read_text()
+        digest = hashlib.sha256(b'input').hexdigest()
+        self.assertEqual(json.loads(saved)['run']['local_inputs'], {'DATA': 'file:' + digest})
+        self.assertIn(digest, result.stdout)
+        self.assertNotIn(str(data), saved + result.stdout)
+        data.write_text('changed')
+        again = run('build', self.folder, 'steps/control', '--scratch', '--yes', '--env', f'DATA={data}')
+        self.assertNotEqual(again.returncode, 0)
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_directory_argument_requires_same_tree_at_approval_and_on_acceptance(self):
+        bank = self.root / 'training'
+        bank.mkdir()
+        case = bank / 'case'
+        case.write_text('one')
+        self.file.write_text("import pathlib,sys\np=pathlib.Path(sys.argv[1])/'case'\n"
+                             "pathlib.Path(sys.argv[2]).write_bytes(p.read_bytes())\np.write_text('changed')")
+        command = ['python', '-m', 'fit', '{env.DATA}', '{output}/cases.csv']
+        options = dict(interpreter=sys.executable, use=['jsonschema'], extra_env={'DATA': str(bank)},
+                       outputs={'cases': 'cases.csv'})
+
+        def replace_input(review):
+            self.assertNotIn(str(bank), json.dumps(review))
+            case.write_text('two')
+            return True
+
+        with self.assertRaisesRegex(v1.Error, 'DATA'):
+            v1.trial(self.folder, 'control', command, **options, confirm=replace_input)
+        self.assertEqual(self.rows(), [])
+        case.write_text('one')
+        failed = run('build', self.folder, 'steps/control', '--scratch', '--yes', '--env', 'DATA=' + str(bank))
+        self.assertEqual(failed.returncode, 1, failed.stderr)
+        self.assertEqual(case.read_text(), 'changed')
+        self.assertEqual(self.rows()[0]['state'], 'failed')
+        self.assertIn('DATA', failed.stdout + failed.stderr)
+
+    def test_no_ambient_binding_or_unsafe_path_or_program(self):
+        link = self.root / 'link'
+        link.symlink_to(self.file)
+        cmd = ['python', 'fit.py', '{env.DATA}', '{output}/cases.csv']
+        for command, values in [(cmd, {}), (cmd, {'DATA': 'relative'}), (cmd, {'DATA': str(link)}),
+                                (['python', '{env.DATA}'], {'DATA': str(self.file)}),
+                                (['python', '-m', '{env.DATA}'], {'DATA': str(self.file)}),
+                                (['python', 'fit.py', 'x{env.DATA}'], {'DATA': str(self.file)})]:
+            with self.subTest(command=command, values=values), patch.dict('os.environ', DATA=str(self.file)):
+                with self.assertRaises(v1.Error):
+                    v1.trial(self.folder, 'control', command, outputs={'cases': 'cases.csv'},
+                             interpreter=sys.executable, use=['jsonschema'], extra_env=values,
+                             confirm=lambda _: self.fail('invalid argument reached approval'))
+        self.assertFalse((self.folder / 'steps/control.json').exists())
 
     def test_error_keeps_the_attempt_and_diagnostic(self):
         self.file.write_text('raise RuntimeError("diagnostic preserved")')

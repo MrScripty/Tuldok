@@ -71,6 +71,42 @@ Share separately through an authorized channel. A bundle does not
 include your private profile. Supply approved data and installed runtime
 requirements separately. Never send credentials, receipts or logs.
 
+## Review local sources
+
+Run `tu sources . -- python -m package.fit` from the code root, or
+use `v1.sources(".", ["python", "-m", "package.fit"])`. The result
+has two lists of strings. `sources` contains suggested relative paths.
+`notes` gives review advice and any detected problems. A script such
+as `python tools/fit.py` starts its import search beside the script.
+A module starts at the code root. No database, project, package
+installation or execution of the selected command is needed.
+
+Check the list against the command and your checkout. Inspect imports
+inside functions and conditional branches. The scan follows ordinary
+local Python imports, including package initializers and relative
+imports. It also suggests existing adjacent JSON files named literally
+by `Path(__file__).with_name("rules.json")`. It cannot establish which
+branches execute or distinguish every attribute from a submodule.
+Check computed imports, plugins, path changes, other configuration,
+datasets and installed dependencies yourself. No search of ambient
+PYTHONPATH. Use a trusted, stable tree. Links and special files are
+skipped with advice. Python files over 1 MiB, unreadable files and
+syntax outside the local UTF-8 parser can leave gaps. An unavailable
+entry, more than 256 paths or paths deeper than 128 components require
+manual declaration.
+
+Supply the corrected list as `sources` to trial, script or the
+edit-authorized draft_script operation. CLI trial and script take
+`--sources-from FILE` with the reviewed JSON object and optional
+extra `--source PATH` arguments. Only the list is used. Keep this
+temporary file outside Git. The ordinary entry point is still added.
+Recheck the list before using it with a different command or after
+changing imports. Only the resulting definition travels and governs
+dependency checks. An omitted file can cause incorrect reuse.
+Drafting gives no new access to read files on a remote workspace.
+Existing projects need no migration. Removing the optional preview
+still leaves ordinary source declarations usable by older clients.
+
 ## Register an evaluator
 
 Use this after creating a CPU environment and a step called baseline
@@ -188,7 +224,7 @@ examples or splits are the same.
 | Field | Meaning |
 | --- | --- |
 | exploratory | Always true. No assessment, current dependency check or new run |
-| source, baseline | The selected and optional control record with run, reference, output, columns, rows (count), commit or null, content_sha256 for the product, current, scratch and adopted flags. Current describes the product pointer at read time |
+| source, baseline | The selected and optional control record with run, reference, output, columns, rows (count), commit or null, file_sha256 for the exact CSV bytes (compare with the receipt entry for that output), content_sha256 for the whole product tree including names, current, scratch and adopted flags. Older clients may omit file_sha256. Current describes the product pointer at read time |
 | columns, rows | Ordered header and lists of cells. Preview gives CSV strings. Comparison gives case, reference, baseline prediction, selected prediction and outcome. A missing side gives null |
 | counts | Full union grouped by improved, regressed, both_correct, both_wrong or unpaired. Improved means only the selected prediction matched the reference. Regressed means only the baseline did |
 | summary | Column mapping, matched count, baseline_errors, selected_errors, baseline_rate and selected_rate. Fractions use matched rows only and are null without pairs. Summary and counts ignore filters and are null on preview |
@@ -500,6 +536,52 @@ editor after keeping. Review the final diff and commit before planning.
 A preview does not establish that the new program will run, respect the
 validation split or measure the intended quantity.
 
+## Local data arguments
+
+An ordinary Python step can use `{env.DATA}` as a whole argument
+after the script or module. Use an uppercase variable name and an
+explicit absolute path. The CLI trial and local Python trial pin
+the data before saving the definition. For example, if fit.py
+accepts an archive and a CSV destination, use
+
+```bash
+tu trial --cpu "$CPU" --use numpy --env DATA="$DATA" --output cases=cases.csv \
+  project control -- python -B fit.py '{env.DATA}' '{output}/cases.csv'
+```
+
+In `v1.trial` pass the same argument array and `extra_env={"DATA": path}`.
+The local operator supplies the path with --env again at rebuild.
+Keep secrets out of argv and logs. No environment value is read
+implicitly. Supply a separate input directory containing only the
+files you intend to hash. The name and fingerprint travel in
+`run.local_inputs` and appear under the same key in the plan step.
+Review whether the digest itself is suitable to share.
+
+* `file:` precedes the lowercase SHA256 of a regular file. `tree:`
+  precedes the existing product tree digest over relative names,
+  types, directories and file bytes. Links inside the tree and
+  special files are refused. A copy at another path can match.
+* For a known pin use `tu script --local-input DATA=file:HEX`
+  or pass `local_inputs={"DATA": "file:HEX"}` to `v1.script` or
+  `project.draft_script` with the full 64 hex digits. Authoring
+  from a pin and inspecting a plan never read the local data.
+  A remote client cannot supply a host path through this operation.
+  If `plan.request_problem` is present, show it to the operator.
+  The request API returns `not-ready` before queueing a job. Use
+  an authorized local operator for a build requiring --env. This
+  restriction clears when the pinned step can be reused.
+* The executor checks supplied data before any job, at launch
+  and before publishing the output. Keep the source stable for
+  the whole run. These checks do not snapshot external files.
+  With no path supplied, a read or unchanged replay verifies the
+  recorded products against the committed pins. It says nothing
+  about any external copy currently on disk. Supplying a different
+  input to a build refuses reuse. Start a new trial for new data.
+* Existing commands that read environment variables directly retain
+  their previous behavior. Older clients cannot run a definition
+  that uses local_inputs. Keep the original script and previous
+  definitions for those clients.
+
 ## Check a local trial
 
 Use `project.check_trials` with inspect permission or the Python method
@@ -532,6 +614,16 @@ with v1.Project("project") as project:
   in any named file yields `different` with no receipt and CLI exit 1.
   Inspect the differing files before continuing. Repeating the check
   won't force an unchanged build.
+* Add `--receipt replay.json` to the CLI check or rebuild to save the
+  returned receipt alone, with no second inspection. Choose a new
+  destination beside the managed project directory or under an existing
+  notes/ directory. An existing file or a destination elsewhere inside
+  the project is refused before building. If an older client accepted
+  a loose receipt in the project root, move it beside the project,
+  update the handoff instructions and run `tu check project`. The
+  receipt bytes and recorded runs stay the same. A pending check with
+  --receipt exits 1 without saving. Earlier clients can extract
+  `receipt` from the local --json response after a match.
 * Only `matched` supplies a v1 evidence receipt for the **committed**
   runs. final and assessments are empty. Keep paths and the original
   run details local. Verify data, controls and scientific criteria

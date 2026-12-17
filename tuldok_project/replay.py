@@ -207,6 +207,10 @@ def handoff(project, validation, final, variables=()):
         raise ProjectError('Use variable names only, without values.', 'invalid')
     variables = list(dict.fromkeys(variables))
     saved, made = capture_evidence(project, validation, final)
+    for step in made['steps']:
+        for key in step.get('local_inputs', {}):
+            if key not in variables:
+                variables.append(key)
     try:
         _, prefix = snapshot._repository(project._state()['folder'])
     except snapshot.SnapshotError as exc:

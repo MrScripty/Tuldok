@@ -2,7 +2,8 @@
 
 [Local review decision](reports/review.md) · [Latest handoff comparison](reports/handoff.md)
 · [Display architecture](../../decisions/project-display-reads.md)
-· [Separate reader exercise](reader-study.md)
+· [Separate reader exercise](reader-study.md) · [Adopt ordinary commands](reports/adopt.md)
+· [Review sources and replay from Git](reports/sources.md)
 
 See the [full repeat after trial support](reports/first-validation.md),
 [earlier candidate](reports/candidate.md) and [recipient repeat](reports/replay.md). Use the separate

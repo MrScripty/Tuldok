@@ -33,6 +33,39 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         self.commit('Record a small handoff.')
         return json.loads(result.stdout)
 
+    def test_replay_binds_content_but_does_not_need_the_authors_machine(self):
+        from tuldok_project import desktop_git
+        original = self.temporary / 'private data'
+        original.write_bytes(b'unchanged')
+        pin = 'file:' + hashlib.sha256(original.read_bytes()).hexdigest()
+
+        def declare(doc):
+            doc['run']['command'].append('{env.DATA}')
+            doc['run']['local_inputs'] = {'DATA': pin}
+
+        self.edit(CONTROL, declare)
+        self.commit('Bind a local argument by content.')
+        self.assertTrue(self.build(CONTROL, extra_env={'DATA': str(original)})['ok'])
+        original.unlink()
+        with v1.Project(self.folder) as project, patch('tuldok_project.local_inputs._identity',
+                                                       side_effect=AssertionError):
+            saved = project.handoff([CONTROL])
+            self.assertIn('--env DATA="${DATA:?}"', saved)
+            self.assertNotIn(str(original), saved)
+            again = project.resume(saved)
+            self.assertEqual(again['state'], 'matched')
+            self.assertNotIn('request_problem', again['plan'])
+        self.assertIn('local input DATA', ' '.join(desktop_git.sharing_review(self.folder)[1]))
+        self.receipt.write_text(saved)
+        alternate = self.temporary / 'renamed'
+        alternate.write_bytes(b'unchanged')
+        args = ['resume', self.folder, self.receipt, '--build', '--yes', '--env', 'DATA=' + str(alternate)]
+        again = run(*args)
+        self.assertEqual(again.returncode, 0, again.stderr)
+        alternate.write_bytes(b'different')
+        self.assertNotEqual(run(*args).returncode, 0)
+        self.assertEqual(len(self.runs()), 3)
+
     def test_one_inspection_per_decision(self):
         with v1.Project(self.folder) as session, patch.object(builds, 'status', wraps=builds.status) as status, \
                 patch.object(snapshot, '_materialize', wraps=snapshot._materialize) as archives:

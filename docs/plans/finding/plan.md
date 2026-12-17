@@ -1,7 +1,7 @@
 # Ordinary code to a defensible finding
 
 Active · acceptance partial · [handoff repeat recorded](reports/handoff.md) · [trial comparison](reports/trial-comparison.md).
-Next focus **Help a new reader find the current comparison**. [Reader observations](reports/readers.md). [Reader exercise](reader-study.md) · [Reproduction without logs](reports/walkthrough.md#verify-a-diagnostic-without-its-logs). [Linked comparisons](reports/walkthrough.md#check-evidence-from-the-case-history). [Study registration](reports/walkthrough.md#register-a-scientific-check-from-python). [Scientific review](reports/walkthrough.md#review-the-independent-audit). [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
+Next focus **Identify local source dependencies for review**. [Ordinary command adoption](reports/adopt.md). [Reader observations](reports/readers.md). [Reader exercise](reader-study.md) · [Reproduction without logs](reports/walkthrough.md#verify-a-diagnostic-without-its-logs). [Linked comparisons](reports/walkthrough.md#check-evidence-from-the-case-history). [Study registration](reports/walkthrough.md#register-a-scientific-check-from-python). [Scientific review](reports/walkthrough.md#review-the-independent-audit). [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
 
 Measure whether Tuldok earns adoption for both starting and extending a
 study. Keep the original commands, freedom of implementation and explicit
@@ -1133,3 +1133,100 @@ and prerequisites. Record their first choice without prompting for
 a file or command. Score a discovery only if the reader identifies
 the combined scope unaided. Record directed or observer checks
 separately. Keep the prior timing and preference decisions unchanged.
+
+## Adopt ordinary validation commands
+
+At acce48ca observe one fresh GPT-6.2 Sol Low author per task with
+the [adoption brief](adopt.md). Give each the original standalone
+checkout, digits 156c0f9 or Lab 30b076717, and its existing local
+input. Keep the original archive and bank as private prerequisites.
+Use prepare.sh, isolated profiles, project CLI and public guides.
+Review the two registered commands before allowing local execution.
+No new scientific evaluation. Stop at 600 seconds per author.
+
+Require both working-file runs, a committed rebuild, exact agreement
+with the original standalone validation files, receipt, honest
+interpretation, portable instructions and zero jobs on repeat.
+Compare the original controls.csv and validate.csv or baseline.json
+and validation.json directly. Reject private files and machine paths
+in Git. Record setup, marks, compute, failures, assistance, changes to
+ordinary commands and extra code. Select the obstacle that prevents
+completion on both tasks first, otherwise the most frequent manual
+reconstruction. Check the correction with isolated fresh profiles,
+including refusals and an unchanged repeat. Keep exploratory findings
+separate from the registered productivity trials.
+
+## Carry local inputs into the handoff
+
+[Both authors](reports/adopt.md) reconstructed argument handling and
+extracted the same receipt by hand. Keep the existing trial review,
+comparison and launch decisions. Let a local operator pass a file
+or directory as one explicit Python argument without an adapter.
+Bind the bytes to the definition without storing the path. Reject
+missing, changed or unsafe inputs before running and recheck at
+publication. Discovery must never read ambient paths. Show requirements
+on review. A change of location alone must not require a new identity.
+
+Write only the portable receipt of a successful check when requested,
+without a second inspection. Never replace an existing destination or
+produce a receipt on refusal, failure or mismatch. Use the same public
+Python and agent comparison result. Repeat the adoption brief with
+fresh Sol Low authors on the original standalone tips, keeping the
+inputs and scoring rules. Verify their receipts in clean profiles.
+Keep all failed attempts. No timing claim from these observations.
+
+## Review Python sources once
+
+The second Lab author traced nine additional paths by hand for
+two trials of one module. Test a local, optional source review before
+opening a workspace. Resolve imports with the existing Python entry
+rules, show uncertainty and never import the project. Keep the
+reviewed list reusable across scripts and trials. Only the ordinary
+saved declaration governs later checks. No scan on display, planning,
+rebuild, resume or unrelated edits. Give delegated editors the same
+list via the existing sources argument without new file access.
+
+Compare suggestions against the two prior author lists at d7eee9cdd
+and d1ff231. Require all ten Lab files including the adjacent protocol
+and only digits.py for Digits. Report extras and omissions. Exercise
+unsafe paths, cycles, ambiguous imports and damaged files. Check
+that a changed declared input schedules the relevant work, an
+unrelated change schedules none and clean recipients match both
+original outputs. Keep the adoption brief, inputs, budgets and
+standalone tips. Observe one fresh Sol Low author per task without
+prompting them about the feature. Count manual source declarations,
+missed inputs and failed attempts. This diagnostic cannot establish
+the registered productivity targets or human preference.
+
+## Apply the same folder rules on reopen
+
+Retain the failed Lab handoff at 3f79f3515. An author moved the
+portable receipt to project/validation-receipt.json. Their existing
+profile reported a match. A new profile refused the unknown entry.
+Require the checker, initial import and attachment to agree on root
+entries. Reuse one root listing per disk inventory. Preserve the
+shortcut for valid unchanged folders and leave pending edits intact.
+Reject proposed receipt destinations inside the managed folder
+except under notes/ before any rebuild. Show the committed comparison
+route after trial success and keep local data private.
+
+Test the unchanged author and recipient copies. Correct only the
+receipt location and instructions in a separate clone. Require
+identical receipt bytes and both original outputs after replay,
+no jobs on repeat, two planned after a shared source edit and zero
+after an unrelated edit. Retain the author's failure in the result.
+
+Repeat the affected Lab adoption once with another fresh Sol Low
+author, the same brief, starting commit and limits. Count success
+only if a clean recipient can use the delivered tree without repair,
+rebuild just the specified pair and verify both outputs and an
+unchanged repeat. Keep observer recovery separate from author results.
+
+## Compare the selected CSV with its receipt
+
+The Digits author compared raw bytes manually after encountering
+different hashes for the product and the output file. Keep the
+existing product identity. Expose the selected file digest from
+the same verification in direct and replayed tables. Require exact
+agreement with the committed CSV receipt on both sides, no extra
+file walk, unchanged rejection of damage and no receipt change.

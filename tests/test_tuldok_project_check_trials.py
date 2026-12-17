@@ -78,6 +78,43 @@ p = pathlib.Path(sys.argv[2])
         self.assertEqual(run(*args, '--build', stdin='').returncode, 0)
         self.assertEqual(len(self.runs()), 4)
 
+    def test_write_only_matched_receipt_without_clobbering_a_destination(self):
+        dest = self.root / 'receipt.json'
+        args = ['check-trials', self.folder, self.candidate, '--control', self.control, '--receipt', dest]
+        self.assertEqual(run(*args).returncode, 1)
+        self.assertFalse(dest.exists())
+        self.assertEqual(run(*args, '--build', stdin='n\n').returncode, 1)
+        self.assertFalse(dest.exists())
+        dest.write_text('private')
+        self.assertEqual(run(*args, '--build', '--yes').returncode, 2)
+        self.assertEqual(dest.read_text(), 'private')
+        self.assertEqual(len(self.runs()), 2)
+        dest.unlink()
+        made = run(*args, '--build', '--yes')
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertEqual(json.loads(dest.read_text()), self.check()['receipt'])
+        self.assertNotIn(str(self.root), dest.read_text())
+        self.assertEqual(self.client.resume(dest.read_text())['state'], 'matched')
+        self.assertEqual(len(self.runs()), 4)
+
+    def test_receipt_cannot_break_the_next_import(self):
+        args = ['check-trials', self.folder, self.candidate, '--control', self.control, '--build', '--yes', '--receipt']
+        alias = self.root / 'alias'
+        alias.symlink_to(self.folder, target_is_directory=True)
+        for path in (self.folder / 'receipt.json', self.folder / 'steps' / 'extra.json', alias / 'receipt.json'):
+            refused = run(*args, path)
+            self.assertEqual(refused.returncode, 2, refused.stderr)
+            self.assertIn('notes/', refused.stderr)
+            self.assertFalse(path.exists())
+            self.assertEqual(len(self.runs()), 2)
+        notes = self.folder / 'notes'
+        notes.mkdir(exist_ok=True)
+        receipt = notes / 'receipt.json'
+        made = run(*args, receipt)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertEqual(run('check', self.folder).returncode, 0)
+        self.assertEqual(self.client.resume(receipt.read_text())['state'], 'matched')
+
     def test_existing_committed_control_is_reused_once(self):
         self.assertEqual(run('build', self.folder, CONTROL, '--recover', '--yes').returncode, 0)
         control = self.products(CONTROL)[0]['run_id']
@@ -108,7 +145,9 @@ p = pathlib.Path(sys.argv[2])
     def test_changed_score_does_not_yield_a_receipt_or_repeat_the_build(self):
         args = ['check-trials', self.folder, self.candidate]
         self.assertIn('control', ' '.join(self.client.check_trials(self.candidate)['notes']))
-        changed = run(*args, '--build', '--yes', '--env', 'SCORE=other')
+        dest = self.root / 'mismatch.json'
+        changed = run(*args, '--build', '--yes', '--env', 'SCORE=other', '--receipt', dest)
+        self.assertFalse(dest.exists())
         self.assertEqual(changed.returncode, 1, changed.stderr)
         result = run(*args, '--json')
         self.assertEqual(result.returncode, 1)
