@@ -267,23 +267,137 @@ window.LabScreens = (() => {
 
   // ---- Overview --------------------------------------------------------------
   // Read once and built off the page (tabs.js's paint), so the refresh while a build runs keeps the place.
+  function studyMatches(list, query) {
+    const text = query.toLowerCase().trim(), terms = text.split(/\s+/);
+    if (!text) return list;
+    function rank(d) {
+      const title = d.title.toLowerCase();
+      if ([d.reference, d.reference.slice(11), title].includes(text)) return 0;
+      if (terms.every(term => (title + ' ' + d.reference).includes(term))) return 1;
+      return 2;
+    }
+    return list.filter(d => {
+      const haystack = [d.title, d.reference, d.description, d.environment].join(' ').toLowerCase();
+      return terms.every(term => haystack.includes(term));
+    }).sort((a, b) => rank(a) - rank(b));
+  }
+
+  // File differences include metadata and metrics outside the replay contract.
+  // Only a current assessment can say whether registered statistics agree.
+  function studyEvidence(counts, assessed, report) {
+    const evidence = [];
+    if (counts.rows_file) evidence.push('Shared summary');
+    if (counts.subjects_with_values) evidence.push('Local measurements');
+    const status = {matched: 'Registered statistics match', different: 'Registered statistics differ',
+      pending: 'Reproduction pending', unavailable: 'Comparison unavailable'}[report?.reproduction];
+    if (status) evidence.push(status);
+    if (counts.differs_from_file) {
+      evidence.push('Local summary differs from the file');
+      if (assessed && !status) evidence.push('Open study to check registered statistics');
+    }
+    return evidence.join(' · ') || 'No summary';
+  }
+
+  // The strip and run list need sizes only. Keep log contents in the run drawer.
+  function progressReading(p) {
+    if (!p) return {activity: 'Progress unavailable'};
+    if (p.event) return {event: p.event};
+    const streams = [];
+    if (p.stdout?.size) streams.push(bytes(p.stdout.size) + ' on Standard output');
+    if (p.stderr?.size) streams.push(bytes(p.stderr.size) + ' on Standard error');
+    return {activity: streams.join(' · ') || 'Waiting for output or progress'};
+  }
+
+  function studies(definitions, results, ui, act) {
+    const list = definitions.filter(d => d.kind === 'benchmark' && !d.removed);
+    const counts = new Map(results.v?.benchmarks.map(b => ['benchmarks/' + b.benchmark, b]));
+    const area = h('section', 'studies'), head = h('div', 'filters');
+    const search = h('input'), amount = h('span', 'small muted'), rows = h('div');
+    search.type = 'search';
+    search.dataset.key = 'find-study';
+    search.placeholder = 'Search questions, findings and IDs';
+    search.setAttribute('aria-label', 'Find a study');
+    search.value = ui.studyQuery || '';
+    amount.setAttribute('role', 'status');
+    head.append(h('h2', null, 'Research questions'), search, amount);
+    area.append(head, rows);
+    if (results.error) failure(area, results.error);
+    list.sort((a, b) => Number(b.assessed) - Number(a.assessed)
+      || Number(!!counts.get(b.reference)?.rows) - Number(!!counts.get(a.reference)?.rows));
+    function update() {
+      const matches = studyMatches(list, search.value);
+      rows.replaceChildren();
+      rows.classList.toggle('single-study', matches.length === 1);
+      amount.textContent = matches.length + ' of ' + list.length + ' studies';
+      if (!matches.length) rows.appendChild(h('p', 'note', 'No matching study. Try fewer words or clear the search.'));
+      for (const study of matches.slice(0, ui.studyLimit || 3)) {
+        const ref = study.reference, countsForStudy = counts.get(ref);
+        const entry = h('article'), info = h('div'), meta = h('div', 'study-meta');
+        const open = h('button', 'linkish', study.title);
+        open.type = 'button'; open.dataset.key = 'open-study:' + ref;
+        open.addEventListener('click', () => act.openBenchmark(ref.slice('benchmarks/'.length)));
+        const heading = h('h3'); heading.appendChild(open);
+        meta.append(modelState(study.state), h('span', null, study.subject_count + ' subjects'));
+        if (study.case_count != null) meta.appendChild(h('span', null, study.case_count + ' cases'));
+        if (study.environment) meta.appendChild(h('span', null, study.environment.slice('environments/'.length)));
+        if (study.assessed) meta.appendChild(h('span', null, 'Criteria registered'));
+        if (countsForStudy) {
+          const report = P.peek('assess', {benchmark: ref.slice('benchmarks/'.length)});
+          meta.appendChild(h('strong', null, studyEvidence(countsForStudy, study.assessed, report)));
+        } else meta.appendChild(h('span', null, 'Summary status unavailable'));
+        info.append(heading, meta);
+        if (study.description) info.appendChild(h('p', null, study.description));
+        entry.appendChild(info);
+        if (window.LabActions.may('request')) {
+          const plan = h('button', 'btn sm', 'Review study plan');
+          plan.dataset.key = 'study-plan:' + ref;
+          plan.setAttribute('aria-label', 'Review plan for ' + study.title);
+          plan.addEventListener('click', () => act.go('train', 'plan:' + ref));
+          entry.appendChild(plan);
+        }
+        rows.appendChild(entry);
+      }
+      if (matches.length > (ui.studyLimit || 3)) {
+        const more = h('button', 'btn sm', 'Show all matches');
+        more.addEventListener('click', () => {
+          ui.studyLimit = list.length;
+          update();
+          rows.querySelectorAll('h3 button')[3].focus();
+        });
+        rows.appendChild(more);
+      }
+    }
+    search.addEventListener('input', () => {
+      ui.studyQuery = search.value;
+      delete ui.studyLimit;
+      update();
+    });
+    update();
+    return area;
+  }
+
   function overview(main, aside, state, act, data) {
     const E = window.LabEditor, sel = state.sel.overview || '';
     if (sel === 'report') { aside.textContent = ''; aside._for = null; return report(main, data); }
     const editing = !!(E && E.owns(sel, data));
     if (editing) E.drawer(aside, sel, act, data, 'overview'); else { aside.textContent = ''; aside._for = null; }
-    S.paint(main, () => Promise.all([P.read('definitions'), P.read('environments'), P.read('activity', { limit: 12 })].map(p => p.then(v => ({ v }), error => ({ error })))), (frag, [d, e, a]) => {
+    S.paint(main, () => Promise.all([P.read('definitions'), P.read('environments'), P.read('activity', { limit: 12 }), P.read('results_overview')].map(p => p.then(v => ({ v }), error => ({ error })))), (frag, [d, e, a, results]) => {
       const standing = data.standing;
       const top = h('section', 'ov-status');
       const line = h('div', 'ov-line'); line.appendChild(stateEl(standing.tone, standing.word)); line.appendChild(h('p', 'ov-text', standing.text)); top.appendChild(line);
       const at = h('p', 'small faint', 'Read at ' + data.readAt); at.dataset.readAt = '1'; top.appendChild(at);   // set in place on every reading (app.js)
-      frag.appendChild(top);
+      if (d.v && d.v.definitions.some(d => d.kind === 'benchmark' && !d.removed)) {
+        frag.appendChild(studies(d.v.definitions, results, state.ui, act));
+      } else frag.appendChild(top);
       if (E && window.LabAuthor && d.v && window.LabActions.may('edit')) {
         frag.appendChild(window.LabAuthor.guide(d.v.definitions, act, state));
       }
       const row = h('div', 'ov-row');
       const needs = h('section'); needs.appendChild(sect('Needs you', data.needs ? String(data.needs.length) : '…'));
       if (data.needs) needs.appendChild(needsList(data.needs, n => window.LabActions.needControls(n, act.go))); else needs.appendChild(h('p', 'note', 'Reading…'));
+      if (d.v?.definitions.some(d => d.kind === 'benchmark')) {
+        needs.insertBefore(h('p', 'small muted', 'These notices cover the whole project. Review a study plan to see only what that study needs.'), needs.children[1]);
+      }
       row.appendChild(needs);
       const facts = h('section'); facts.appendChild(sect('Project'));
       const dl = h('dl', 'facts'), s = data.summary;
@@ -343,7 +457,7 @@ window.LabScreens = (() => {
   };
 
   // The Data, Train, Benchmarks and Analysis screens are added by tabs.js, which builds with these parts.
-  const parts = { sect, cell, block, time, bytes, failure, modelState, graphFor, putInPlace, putDrawer, turn };
+  const parts = { studyMatches, studyEvidence, progressReading, sect, cell, block, time, bytes, failure, modelState, graphFor, putInPlace, putDrawer, turn };
   const S = { map, overview, inspectorModel, needsList, icon, stateEl, theme, parts };
   return S;
 })();

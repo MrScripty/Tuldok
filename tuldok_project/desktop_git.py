@@ -171,9 +171,38 @@ def sharing_review(directory, *, current_only=False):
             history = snapshot._git(top, 'check source history', 'rev-list', revision)
             absent = cited.difference(history.decode('ascii').splitlines())
             if absent:
-                warnings.insert(0, f'{len(absent)} cited revisions unavailable in this history, including '
+                label = 'revision' if len(absent) == 1 else 'revisions'
+                warnings.insert(0, f'{len(absent)} cited {label} unavailable in this history, including '
                                 + ', '.join(sorted(absent)[:3]) + '. Supply the source separately.')
     return revision, warnings
+
+
+def preview(directory, revision, warnings, *, current_only=False):
+    """Inventory the reviewed Git tree, never untracked files or local products."""
+    top, prefix = snapshot._repository(directory)
+    # Keep Git's quoting for unusual paths, including embedded newlines.
+    tree = snapshot._git(top, 'list the files to share', '-c', 'core.quotePath=false',
+                         'ls-tree', '-rl', revision).decode('utf-8', 'backslashreplace')
+    paths, total = [], 0
+    for line in tree.split('\n'):
+        if not line:
+            continue
+        meta, path = line.split('\t', 1)
+        size = meta.split()[-1]
+        if size != '-':
+            total += int(size)
+        paths.append((size + ' B' if size != '-' else 'Git link') + '   ' + path)
+    scope = ('One new commit with the current tree. Choose Git history for the original revisions and contributions.'
+             if current_only else 'Current tree and all earlier commits reachable from this revision. '
+             'Older commits may include deleted files. Review history in Git before sharing.')
+    notes = [scope, f'Project at {prefix or "."} · {len(paths):,} tracked entries · {total:,} bytes in current blobs',
+             'Check every tracked path for private material. The bundle covers the whole repository tree.',
+             'The recipient clones the bundle, opens the project and connects their own interpreter on Train. '
+             'Review the study plan to regenerate local data, fits, case measurements and logs. '
+             'The private product store, database and local runtime settings stay here.']
+    notes.extend(warnings)
+    notes.append('Current revision · uncompressed sizes\n' + '\n'.join(paths))
+    return '\n\n'.join(notes)
 
 
 def _current_tree(top, temporary, revision):

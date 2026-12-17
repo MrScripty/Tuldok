@@ -1,5 +1,6 @@
 # Research projects from a clean checkout
 
+For the interactive workflow, start with [From a question to a shared finding](researcher-quickstart.md).
 This guide covers the local Linux research workspace. Use a trusted Git
 checkout. A build executes project code with your user permissions.
 Read commands, installation instructions and data licences before approving

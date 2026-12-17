@@ -52,6 +52,9 @@ class Projects(unittest.TestCase):
         commit('Unreachable citations')
         _, issues = desktop_git.sharing_review(project)
         self.assertIn('unavailable', issues[0])
+        preview = desktop_git.preview(project, snapshot.head(project), ['warn ' + str(i) for i in range(8)])
+        for phrase in ('warn 7', 'project/results/routing.csv', 'classify.py', 'own interpreter', 'deleted files'):
+            self.assertIn(phrase, preview)
         summary.write_text(original.replace(original.splitlines()[1].split(',')[-2], source_revision))
         revision = commit('Cite the source in this history')
         self.assertEqual(desktop_git.sharing_review(project), (revision, []))
@@ -658,10 +661,34 @@ class Projects(unittest.TestCase):
         picker.questions.askstring.return_value = 'My first revision'
         picker.buttons['commit'].invoke()
         picker.files.asksaveasfilename.return_value = str(self.root / 'share.bundle')
+        def choose(cancel=False):
+            if not window.grab_current():
+                window.after(50, choose, cancel)
+                return
+            if cancel:
+                window.grab_current().focus_force()
+                window.grab_current().event_generate('<Escape>')
+                return
+
+            def visit(widget):
+                for child in widget.winfo_children():
+                    if child.winfo_class() == 'TButton' and child['text'] == 'Choose destination…':
+                        child.invoke()
+                        return True
+                    if visit(child):
+                        return True
+                return False
+            self.assertTrue(visit(window))
+
+        window.after(50, choose, True)
+        picker.buttons['export'].invoke()
+        picker.files.asksaveasfilename.assert_not_called()
+        window.after(200, choose)
         picker.buttons['export'].invoke()
         picker.dialog.showerror.assert_not_called()
         self.assertTrue((self.root / 'share.bundle').is_file())
         picker.files.asksaveasfilename.return_value = str(self.root / 'snapshot.bundle')
+        window.after(200, choose)
         picker.buttons['snapshot'].invoke()
         picker.dialog.showerror.assert_not_called()
         self.assertTrue((self.root / 'snapshot.bundle').is_file())

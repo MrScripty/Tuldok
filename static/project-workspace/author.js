@@ -9,6 +9,19 @@ window.LabAuthor = (() => {
   const referenceOptions = (all, kind) => all.filter(d => !d.removed && d.kind === kind)
     .map(d => [d.reference, d.title + ' · ' + d.reference]);
 
+  // A parsed response document has already rounded large integers. Parse the original
+  // text and retain tokens that a round-trip through Number would change, including 1.0.
+  function parseDefinition(text) {
+    return JSON.parse(text, (key, value, context) => {
+      if (typeof value !== 'number') return value;
+      if (typeof context?.source !== 'string' || !JSON.rawJSON || !JSON.isRawJSON) {
+        throw Error('Use a current browser with exact JSON number support to preserve study controls.');
+      }
+      return context.source === JSON.stringify(value) ? value : JSON.rawJSON(context.source);
+    });
+  }
+  const numberText = value => JSON.isRawJSON?.(value) ? value.rawJSON : String(value ?? '');
+
   function fieldBuilder(box, key, values) {
     return (name, label, initial = '', hint = '', options = null, rows = 0) => {
       const wrapper = h('label', null, label);
@@ -21,8 +34,9 @@ window.LabAuthor = (() => {
         if (!options.some(([v]) => v === values[name])) values[name] = options.find(([v]) => v === initial)?.[0] ?? options[0]?.[0] ?? '';
       } else if (rows) input.rows = rows;
       else input.type = 'text';
-      input.value = values[name] ?? initial;
-      values[name] = input.value;
+      // Controls can normalize line endings. Only user input should replace an existing value.
+      values[name] ??= initial;
+      input.value = values[name] ?? '';
       input.addEventListener(options ? 'change' : 'input', () => { values[name] = input.value; });
       wrapper.appendChild(input);
       if (hint) wrapper.appendChild(h('span', 'hint', hint));
@@ -158,7 +172,7 @@ window.LabAuthor = (() => {
     }
     if (kind === 'benchmark') {
       pick('recipe', 'Recipe to evaluate');
-      field('argument', 'Subject argument', '{recipe}', 'Use {recipe} for the output directory.');
+      field('argument', 'Subject argument', '{recipe}', 'Use {recipe} for the output directory.', null, 2);
       field('metric', 'Metric ID', 'error');
       field('better', 'Direction', 'lower', '', [['lower', 'Lower is better'], ['higher', 'Higher is better']]);
       field('count', 'Number of cases');
@@ -237,8 +251,11 @@ window.LabAuthor = (() => {
         controls.appendChild(advanced);
         controls.appendChild(A.group(key, [{ id: 'create', label: 'Keep new definition', cls: 'btn primary', who: 'edit',
           op: 'set_definition', busy: 'Checking…', args: () => {
-            const extra = raw.value.trim() ? JSON.parse(raw.value) : compose();
-            if (!extra || Array.isArray(extra) || typeof extra !== 'object') throw Error('Enter a JSON object.');
+            const parse = type === 'benchmark' ? parseDefinition : JSON.parse;
+            const extra = raw.value.trim() ? parse(raw.value) : compose();
+            if (!extra || Array.isArray(extra) || typeof extra !== 'object' || JSON.isRawJSON?.(extra)) {
+              throw Error('Enter a JSON object.');
+            }
             const doc = { ...extra, format: 'tuldok_definition_v1', kind: type, title: v.title.trim() };
             if (v.description.trim()) doc.description = v.description.trim();
             return { reference: type + 's/' + v.name.trim(), text: pretty(doc), create_only: true };
@@ -252,6 +269,171 @@ window.LabAuthor = (() => {
     return true;
   }
 
+  // A branch is an independent snapshot. Never carry evidence, findings or
+  // prior publication claims across to a new question.
+  function branchValues(parent) {
+    const rules = parent.assessment || {};
+    return {
+      source: parent, title: parent.title + ' variant',
+      count: numberText(parent.cases?.count), environment: parent.run.environment || '',
+      command: commandText(parent.run.command), sources: (parent.run.sources || []).join('\n'),
+      subjects: parent.subjects.map(s => ({...s, whenBlank: s.argument === undefined ? 'name' : 'empty'})),
+      metrics: parent.metrics.map(m => {
+        const tolerance = rules.tolerances?.[m.id];
+        return {...m, absolute: numberText(tolerance?.absolute), relative: numberText(tolerance?.relative),
+          observations: tolerance?.observations};
+      }),
+      objectives: (rules.objectives || []).map(o => ({
+        ...o, direction: 'at_most' in o ? 'at_most' : 'at_least', limit: numberText(o.at_most ?? o.at_least)
+      }))
+    };
+  }
+
+  // A line-based editor cannot distinguish an embedded newline from an argument boundary.
+  const multiline = command => command.some(arg => /[\r\n]/.test(arg));
+  const commandText = command => multiline(command) ? pretty(command) : command.join('\n');
+
+  function branchNumber(text, label) {
+    const value = numeric(text, label);
+    // Keep the previous shorthand for decimal fractions such as .5.
+    const token = text.trim().replace(/^\+/, '').replace(/^(-?)\./, (_, sign) => sign + '0.');
+    if (JSON.stringify(value) === token) return value;
+    // Preserve typed JSON numbers exactly, including large integer counts and limits.
+    try { return JSON.rawJSON(token); }
+    catch { throw Error('Enter a JSON number for ' + label + ', for example 0.5 or 1e-6.'); }
+  }
+
+  function branchDocument(v, reference) {
+    const {format, kind, summary, generation, generations} = v.source;
+    const run = {...v.source.run};
+    // Preserve literal spaces and empty arguments in an existing command.
+    if (v.command !== commandText(run.command)) {
+      run.command = multiline(run.command) ? JSON.parse(v.command) : v.command.split('\n');
+      if (!Array.isArray(run.command) || run.command.some(arg => typeof arg !== 'string')) {
+        throw Error('Enter a command as a JSON array of strings.');
+      }
+    }
+    if (v.sources !== (run.sources || []).join('\n')) run.sources = lines(v.sources);
+    if (v.environment) run.environment = v.environment;
+    else delete run.environment;
+    const cases = {...v.source.cases};
+    if (v.count.trim()) cases.count = branchNumber(v.count, 'case count');
+    else delete cases.count;
+    const subjects = v.subjects.map(({name, title, recipe, argument, whenBlank}) => {
+      const subject = {name: name.trim(), ...(title && {title}), ...(recipe && {recipe})};
+      if (argument || whenBlank === 'empty') subject.argument = argument ?? '';
+      return subject;
+    });
+    const tolerances = Object.create(null);
+    const metrics = v.metrics.map(({id, title, units, better, absolute, relative, observations}) => {
+      id = id.trim();
+      if (absolute !== '' || relative !== '') {
+        tolerances[id] = {absolute: branchNumber(absolute, id + ' absolute tolerance'),
+          relative: branchNumber(relative, id + ' relative tolerance'), ...(observations && {observations})};
+      }
+      return {id, title, better, ...(units != null && {units})};
+    });
+    const objectives = v.objectives.map(({title, subject, metric, baseline, direction, limit}) => ({
+      title, subject: subject.trim(), metric: metric.trim(), ...(baseline && {baseline: baseline.trim()}),
+      [direction]: branchNumber(limit, title || 'target')
+    }));
+    const doc = {format, kind, title: v.title.trim(), description: 'Derived from ' + reference + '.\n' + v.question.trim(),
+      summary, generation, generations, run, subjects, metrics};
+    if (v.source.cases || Object.keys(cases).length) doc.cases = cases;
+    if (objectives.length || Object.keys(tolerances).length) {
+      doc.assessment = {...(objectives.length && {objectives}), ...(Object.keys(tolerances).length && {tolerances})};
+    }
+    return doc;
+  }
+
+  function repeatFields(box, name, rows, build) {
+    const group = h('section', 'variant-list'), list = h('div');
+    const add = h('button', 'btn sm', 'Add ' + name);
+    group.append(list, add);
+    box.appendChild(group);
+    function render(focus) {
+      list.replaceChildren();
+      rows.forEach((row, i) => {
+        const item = h('details', 'author-subject'), label = h('summary');
+        const fields = h('div', 'form author-fields');
+        build(fieldBuilder(fields, name + ':' + i, row));
+        const title = () => { label.textContent = name[0].toUpperCase() + name.slice(1) + ' ' + (i + 1)
+          + ' · ' + (row.name || row.id || row.title || 'New'); };
+        title();
+        fields.addEventListener('input', title);
+        const remove = h('button', 'btn sm ghost', 'Remove ' + name + ' ' + (i + 1));
+        remove.onclick = () => { rows.splice(i, 1); render(); add.focus(); };
+        fields.appendChild(remove);
+        item.append(label, fields);
+        list.appendChild(item);
+        if (row === focus) { item.open = true; fields.querySelector('input').focus(); }
+      });
+    }
+    add.onclick = () => { const row = {}; rows.push(row); render(row); };
+    render();
+  }
+
+  function derive(aside, reference, act, data, swapInto) {
+    const key = 'derive:' + data.summary.project_id + ':' + reference;
+    if (aside._for === key && aside._again !== 'control') return true;
+    const turn = window.LabScreens.parts.turn(aside);
+    const current = () => aside._for === key && aside._turn === turn;
+    aside._for = key;
+    aside.replaceChildren(h('p', 'note', 'Reading…'));
+    Promise.all([P.read('definition', {reference}), P.read('definitions')]).then(([def, {definitions}]) => {
+      if (!current()) return;
+      const v = A.slot(key).text.variant ||= branchValues(parseDefinition(def.text));
+      const ins = h('div', 'inspector editor'), heading = h('h2', null, 'Branch study');
+      heading.tabIndex = -1;
+      const box = h('div', 'form author-fields'), field = fieldBuilder(box, 'variant', v);
+      ins.append(heading, h('p', 'note', 'From ' + reference + '. Keep creates a separate study. Charts and results stay with the original.'), box);
+      field('name', 'New study ID', '', 'Use lowercase letters, numbers, dots, hyphens or underscores.');
+      field('title', 'Study title');
+      field('question', 'Question and prediction', '', 'Describe the change and your decision rule.', null, 4);
+      field('count', 'Number of cases');
+      const choices = (kind, empty) => [['', empty], ...referenceOptions(definitions, kind)];
+      field('environment', 'Runtime', '', '', choices('environment', 'No runtime'));
+      field('command', 'Command and arguments', '', multiline(v.source.run.command)
+        ? 'An argument contains a line break. Edit the JSON array of strings to keep argument boundaries.'
+        : 'One argument per line. Check any literal study ID and subject names expected by your evaluator.', null, 7);
+      field('sources', 'Source paths', '', 'One relative file or directory per line. Include new code.', null, 4);
+      const inherited = h('details', 'author-subject');
+      const {command, sources, environment, ...fixed} = v.source.run;
+      inherited.append(h('summary', null, 'Inherited inputs, settings and outputs'), h('pre', null, pretty(fixed)));
+      box.append(inherited, h('h3', null, 'Subjects and controls'));
+      repeatFields(box, 'subject', v.subjects, f => {
+        f('name', 'Subject ID'); f('title', 'Display name');
+        f('recipe', 'Recipe', '', '', choices('recipe', 'Control without a recipe'));
+        const argument = f('argument', 'Subject argument', '', 'Use {recipe} for the recipe output directory. Line breaks are part of the argument.', null, 2);
+        const fallback = f('whenBlank', 'When the argument is blank', 'name', '',
+          [['name', 'Use the subject ID'], ['empty', 'Pass an empty string']]);
+        const showFallback = () => { fallback.parentElement.hidden = argument.value !== ''; };
+        argument.addEventListener('input', showFallback);
+        showFallback();
+      });
+      box.append(h('h3', null, 'Metrics and reproduction'), h('p', 'note', 'Leave both tolerances empty for a descriptive metric.'));
+      repeatFields(box, 'metric', v.metrics, f => {
+        f('id', 'Metric ID'); f('title', 'Display name'); f('units', 'Units', null);
+        f('better', 'Direction', 'lower', '', [['lower', 'Lower is better'], ['higher', 'Higher is better'], ['none', 'Neither']]);
+        f('absolute', 'Absolute tolerance'); f('relative', 'Relative tolerance');
+      });
+      box.append(h('h3', null, 'Scientific targets'), h('p', 'note', 'Use the IDs above. Targets apply to each case, independently of replay agreement.'));
+      repeatFields(box, 'objective', v.objectives, f => {
+        f('title', 'Target title'); f('subject', 'Subject ID'); f('metric', 'Metric ID');
+        f('baseline', 'Baseline subject ID (optional)');
+        f('direction', 'Rule', 'at_most', '', [['at_most', 'At most'], ['at_least', 'At least']]);
+        f('limit', 'Limit', '', 'With a baseline, enter a multiplier of its value.');
+      });
+      box.append(A.group(key, [{id: 'create', label: 'Keep new study', cls: 'btn primary', who: 'edit',
+        op: 'set_definition', busy: 'Checking…', args: () => ({
+          reference: 'benchmarks/' + v.name.trim(), text: pretty(branchDocument(v, reference)), create_only: true
+        }), done: r => act.select('edit:' + r.reference)}]),
+        h('p', 'note', 'Next, review all pending edits. Save writes them together. Commit the new study before running it.'));
+      swapInto(aside, ins);
+    }).catch(error => { if (current()) aside.replaceChildren(A.refusal(error)); });
+    return true;
+  }
+
   function addSubject(ref, doc, all, update) {
     const box = h('details', 'author-subject'), content = h('div', 'form author-fields');
     box.append(h('summary', null, 'Add a recipe to this benchmark'), content);
@@ -260,7 +442,7 @@ window.LabAuthor = (() => {
     const recipe = field('recipe', 'Recipe', '', '', referenceOptions(all, 'recipe'));
     const nameField = field('name', 'Subject name', recipe.value.slice(8));
     const pattern = doc.subjects.find(s => s?.recipe && typeof s.argument === 'string');
-    field('argument', 'Subject argument', pattern?.argument || '{recipe}', 'Check how the command accepts the trained product.');
+    field('argument', 'Subject argument', pattern?.argument ?? '{recipe}', 'Check how the command accepts the trained product.', null, 2);
     recipe.addEventListener('change', () => {
       v.name = recipe.value.slice(8);
       nameField.value = v.name;
@@ -303,9 +485,12 @@ window.LabAuthor = (() => {
     if (targets.length && A.may('request')) {
       const row = h('div', 'study-plan form');
       const options = targets.map(d => [d.reference, d.title + ' · ' + d.reference + ' · ' + P.stateWord(d.state)[0]]);
-      fieldBuilder(row, 'study', state.ui)('target', 'Test or build one target', '', '', options);
+      options.unshift(['', 'Choose a benchmark, dataset, recipe or step']);
+      const target = fieldBuilder(row, 'study', state.ui)('target', 'Test or build one target', '', '', options);
       const plan = h('button', 'btn sm', 'Review plan');
       plan.type = 'button'; plan.dataset.key = 'study:plan';
+      plan.disabled = !target.value;
+      target.addEventListener('change', () => { plan.disabled = !target.value; });
       plan.addEventListener('click', () => act.go('train', 'plan:' + state.ui.target));
       row.appendChild(plan);
       panel.appendChild(row);
@@ -324,5 +509,5 @@ window.LabAuthor = (() => {
     return panel;
   }
 
-  return { create, addSubject, finding, guide };
+  return { create, derive, parseDefinition, branchValues, branchDocument, addSubject, finding, guide };
 })();

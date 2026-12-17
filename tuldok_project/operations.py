@@ -172,7 +172,7 @@ OPERATIONS = (
     Operation('inspect_cases', 'Trace a ranked page of current measurements to inputs and one prediction series.',
               'inspect', False, _arguments(['benchmark', 'subject', 'metric'], benchmark=_NAME,
                                            subject=_TEXT, metric=_TEXT, group=_TEXT, offset=_OFFSET,
-                                           case=_TEXT, case_group=_TEXT),
+                                           case=_TEXT, case_group=_TEXT, baseline=_TEXT),
               ('group', 'summary', 'rows', 'total', 'offset', 'rules', 'lineage', 'truncated',
                'selected', 'selected_group', 'trace', 'reason')),
     Operation('results', "Read one page of a benchmark's summary rows, optionally for one subject, metric or group.",
@@ -459,10 +459,10 @@ OPERATIONS = (
               _arguments(['model'], model={'type': ['string', 'null'], 'minLength': 1, 'maxLength': 256},
                          profile={'type': ['string', 'null'], 'minLength': 1, 'maxLength': 128},
                          prefix={'type': ['string', 'null'], 'maxLength': 1000}), EMBEDDER),
-    Operation('request_build', "Ask for a build of the targets: the owner's request is queued, an agent's waits for "
-              "the owner's approval (read build_request for its state), and a queued request not started by "
-              'its expires_at expires.', 'request', True,
+    Operation('request_build', "Queue an owner's build immediately or require owner approval for deferred and agent "
+              "requests, with any queued build expiring at expires_at if it has not started.", 'request', True,
               _arguments(['targets'], targets=_TARGETS, every=_FLAG, eligible=_FLAG, scratch=_FLAG, recover=_FLAG,
+                         defer=_FLAG,
                          review={'type': 'string', 'pattern': '^[0-9a-f]{64}$'}), REQUEST),
     Operation('approve_build', 'Approve a build request awaiting approval, if what it covers is unchanged.', 'owner',
               True, _arguments(['request'], request=_REQUEST), REQUEST),

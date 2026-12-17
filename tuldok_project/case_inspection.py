@@ -3,7 +3,7 @@ from collections import deque
 import json
 import math
 
-from . import benchmark_evidence, builds, results
+from . import benchmark_evidence, builds, result_rows, results
 from .store import ProjectError
 
 PAGE = 50
@@ -84,8 +84,49 @@ def _lineage(project, run_id):
     return list(found.values()), bool(pending)
 
 
-def inspect(project, name, subject, metric, *, group='', offset=0, case=None, case_group=None):
+def _compare(project, name, subject, baseline, metric, states, page):
+    """Count the union in SQL. Only bring matches for the visible page across."""
+    entry = states.get('benchmarks/' + name, {})
+    other = (entry.get('subjects') or {}).get(baseline, {})
+    problems = result_rows.observation_problems(project, [name], committed=True, states=states)
+    for key in (subject, baseline):
+        if (name, key) in problems:
+            return dict(reason=problems[name, key])
+    if other.get('state') != 'built' or not other.get('run_id'):
+        return dict(reason=f'Rebuild {baseline} from committed code before comparing cases.')
+    lineage, truncated = _lineage(project, other['run_id'])
+    if not lineage:
+        return dict(reason=f'Rebuild {baseline} with committed inputs before comparing cases.')
+    counts = project._execute('''WITH pairs AS (
+        SELECT case_id, grp, max(value) FILTER (WHERE subject = %s) AS candidate,
+               max(value) FILTER (WHERE subject = %s) AS control
+        FROM {schema}.result_values
+        WHERE benchmark = %s AND metric = %s AND subject IN (%s, %s)
+          AND (%s = '' OR %s = ANY(string_to_array(grp, ';')))
+        GROUP BY case_id, grp
+    ) SELECT count(*) FILTER (WHERE candidate < control), count(*) FILTER (WHERE candidate > control),
+             count(*) FILTER (WHERE candidate = control),
+             count(*) FILTER (WHERE candidate IS NULL OR control IS NULL) FROM pairs''',
+                              (subject, baseline, name, metric, subject, baseline, page['group'], page['group'])).fetchone()
+    # The primary key includes the entire group. No positional matching or pooling.
+    rows = page['rows']
+    values = project._execute('''SELECT case_id, grp, value, reason FROM {schema}.result_values
+        WHERE benchmark = %s AND metric = %s AND subject = %s
+          AND (case_id, grp) IN (SELECT * FROM unnest(%s::text[], %s::text[]))''',
+                              (name, metric, baseline, [r['case'] for r in rows], [r['group'] for r in rows]))
+    lookup = {(case, group): (value, reason) for case, group, value, reason in values}
+    for row in rows:
+        row['baseline'], row['baseline_reason'] = lookup.get((row['case'], row['group']), (None, 'No matching row'))
+    return dict(counts=dict(zip(('lower', 'higher', 'equal', 'missing'), counts, strict=True)),
+                lineage=lineage, truncated=truncated)
+
+
+def inspect(project, name, subject, metric, *, group='', offset=0, case=None, case_group=None, baseline=None):
     doc = project._require_benchmark(name, subject)
+    if baseline is not None:
+        project._require_benchmark(name, baseline)
+        if baseline == subject:
+            raise ProjectError('Choose a different baseline subject.', 'invalid')
     spec = next((m for m in doc['metrics'] if m['id'] == metric), None)
     if spec is None:
         raise ProjectError('Choose a metric declared by the benchmark.', 'not-found')
@@ -99,7 +140,8 @@ def inspect(project, name, subject, metric, *, group='', offset=0, case=None, ca
     result = dict(group=group, summary=None, rows=[], total=0, offset=offset, rules=rules,
                   lineage=[], truncated=False,
                   selected=None, selected_group=None, trace=[], reason=None)
-    entry = builds.status(project, reproduction_targets=[reference]).get(reference, {})
+    states = builds.status(project, reproduction_targets=[reference], recover=baseline is not None)
+    entry = states.get(reference, {})
     item = (entry.get('subjects') or {}).get(subject, {})
     run_id = item.get('run_id')
     if not run_id or item['state'] != 'built' or entry.get('state') == 'running':
@@ -131,6 +173,8 @@ def inspect(project, name, subject, metric, *, group='', offset=0, case=None, ca
     if not result['lineage']:
         return dict(result, reason='Incomplete, adopted or scratch inputs. Rebuild from committed sources.')
     result.update(total=rows[0][4], rows=[dict(case=r[0], group=r[1], value=r[2], reason=r[3]) for r in rows])
+    if baseline is not None:
+        result['comparison'] = _compare(project, name, subject, baseline, metric, states, result)
     selected = rows[0]
     if case is not None:
         selected = next((r for r in rows if r[0] == case and (case_group is None or r[1] == case_group)), None)

@@ -1,0 +1,456 @@
+"""Linux acceptance via the desktop picker and Chromium. Use disposable profiles only.
+
+See docs/researcher-quickstart.md. Measure and feedback save a new benchmark.
+The export mode writes new bundles of the entire trusted repository.
+"""
+import argparse
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import time
+import tkinter as tk
+from unittest.mock import patch
+
+from PIL import ImageGrab
+from playwright.sync_api import sync_playwright
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tuldok_project.desktop import Picker  # noqa: E402
+
+# Declarations in the two study clones. Counts exclude descriptive timing.
+CHECKS = {'wave-direction': 1350, 'wave-reserved': 918, 'wave-half': 918,
+          'shear-transfer': 234, 'shear-resolution-v2': 594, 'strong-routing': 12}
+
+
+class Desktop:
+    def __init__(self, manifest, out):
+        self.out = out
+        self.window = tk.Tk()
+        self.picker = Picker(self.window)
+        self.window.update()
+        self.filename(manifest)
+        self.press('open')
+
+    def press(self, name):
+        self.picker.buttons[name].invoke()
+        self.window.update()
+
+    def modal(self, callback):
+        # Tk native file dialogs have Tcl paths rather than Python objects.
+        def poll():
+            path = self.window.tk.call('grab', 'current', '.')
+            if not path or not callback(str(path)):
+                self.window.after(100, poll)
+        self.window.after(100, poll)
+
+    def filename(self, path):
+        def enter(modal):
+            call = self.window.tk.call
+            name = call('focus', '-lastfor', modal)
+            if not str(name).endswith(('.ent', '.entry', '.!entry')):
+                return False
+            call('focus', '-force', name)
+            call(name, 'delete', 0, 'end')
+            call(name, 'insert', 0, str(path))
+            call('event', 'generate', name, '<Return>')
+            return True
+        self.modal(enter)
+
+    def close(self):
+        def confirm(modal):
+            call = self.window.tk.call
+            name = call('focus', '-lastfor', modal)
+            call('focus', '-force', name)
+            call('event', 'generate', name, '<Return>')
+            return True
+        self.modal(confirm)
+        self.press('close')
+        self.window.destroy()
+
+    def export(self, mode):
+        path = self.out / (mode + '.bundle')
+        if path.exists():
+            raise FileExistsError(path)
+
+        def widgets(parent):
+            for child in parent.winfo_children():
+                yield child
+                yield from widgets(child)
+
+        def approve(modal):
+            dialog = self.window.nametowidget(modal)
+            preview = next(w for w in widgets(dialog) if w.winfo_class() == 'Text')
+            text = preview.get('1.0', 'end').strip()
+            (self.out / (mode + '.txt')).write_text(text)
+            print(dialog.title(), text.split('Current revision ·')[0], flush=True)
+            x, y = dialog.winfo_rootx(), dialog.winfo_rooty()
+            ImageGrab.grab((x, y, x + dialog.winfo_width(), y + dialog.winfo_height()),
+                           xdisplay=os.environ['DISPLAY']).save(self.out / (mode + '.png'))
+            if 'tuldok.json' not in text or 'private product store' not in text:
+                dialog.destroy()
+                return True
+            self.filename(path)
+            next(w for w in widgets(dialog) if w.winfo_class() == 'TButton'
+                 and w['text'] == 'Choose destination…').invoke()
+            return True
+        self.modal(approve)
+        self.press(mode)
+        print(self.picker.status.get(), path.stat().st_size, flush=True)
+        assert 'Git verified' in self.picker.status.get()
+
+    @contextmanager
+    def browser(self, width, height):
+        urls = []
+        with patch('webbrowser.open', side_effect=lambda url: urls.append(url) or True):
+            self.press('browser')
+        self.press('login')
+        with sync_playwright() as pw:
+            chromium = pw.chromium.launch(executable_path=os.environ['BROWSER_BIN'], args=['--disable-gpu'])
+            page = chromium.new_page(viewport=dict(width=width, height=height))
+            page.set_default_timeout(120000)
+            errors = []
+            page.on('pageerror', lambda e: errors.append(str(e)))
+            page.goto(urls[0])
+            page.locator('#session-token').fill(self.picker.entry.get())
+            page.locator('#session-submit').click()
+            page.wait_for_selector('#needs-btn:enabled')
+            page.get_by_label('Find a study').wait_for()
+            try:
+                yield Journey(page, self.out)
+                assert not errors, errors
+            except Exception:
+                page.screenshot(path=self.out / 'failure.png')
+                print('Page errors', errors, page.locator('#aside').inner_text()[-1500:])
+                raise
+            finally:
+                chromium.close()
+
+
+class Journey:
+    def __init__(self, page, out):
+        self.page, self.out = page, out
+        self.aside = page.locator('#aside')
+        self.assessment = page.locator('.assessment')
+        self.actions = []
+        self.timings = []
+
+    def shot(self, name):
+        self.page.screenshot(path=self.out / (name + '.png'))
+
+    def tap(self, title, control=None):
+        if control is None:
+            control = self.page.get_by_text(title, exact=True).first
+        control.click()
+        self.actions.append(title)
+
+    def key(self, name):
+        return self.page.locator(f'[data-key="{name}"]')
+
+    def record(self, name, locator):
+        text = locator.inner_text()
+        print(name, text[:290], flush=True)
+        (self.out / (name + '.txt')).write_text(text + '\n')
+        self.shot(name)
+        return text
+
+    @contextmanager
+    def task(self, name):
+        self.actions = []
+        start = time.monotonic()
+        yield
+        item = dict(task=name, seconds=round(time.monotonic() - start, 3), actions=self.actions)
+        self.timings.append(item)
+        print(item, flush=True)
+        (self.out / 'route.json').write_text(json.dumps(self.timings, indent=2) + '\n')
+        self.shot(name)
+
+    def find(self, name, query=None):
+        if not self.page.get_by_label('Find a study').is_visible():
+            self.tap('Overview')
+        search = self.page.get_by_label('Find a study')
+        search.fill(query or name)
+        self.actions.append('Find ' + (query or name))
+        target = self.key('open-study:benchmarks/' + name)
+        target.wait_for()
+        assert self.page.locator('.studies article button').first.get_attribute('data-key') == target.get_attribute('data-key')
+        self.tap('Open ' + name, target)
+        self.assessment.wait_for()
+        assert self.page.get_by_role('combobox', name='Benchmark', exact=True).input_value() == name
+
+    def plan(self, name, label='Review study plan'):
+        self.tap(label)
+        self.aside.get_by_text('A build of benchmarks/' + name, exact=True).wait_for()
+        self.aside.locator('.plan-lead').wait_for()
+        return self.aside.locator('.plan-lead').inner_text()
+
+    def connect(self, name):
+        self.tap('Connect runtime', self.aside.get_by_text('Connect runtime', exact=True))
+        self.aside.get_by_text('python -c "import sys; print(sys.executable)"', exact=True).wait_for()
+        self.shot(name + '-runtime')
+        self.page.get_by_label('Interpreter (absolute path)').fill(os.environ['CPU'])
+        self.actions.append('Enter local CPU interpreter')
+        self.tap('Connect')
+        lead = self.plan(name, 'Review updated plan')
+        assert '0 to set up, 0 blocked' in lead, lead
+
+    def build(self, name, action='Request build', terminal='succeeded'):
+        assert 'benchmarks/' + name in self.aside.locator('header').inner_text()
+        started = time.monotonic()
+        self.tap(action, self.aside.get_by_role('button', name=action, exact=True))
+        self.aside.get_by_text(re.compile('^build request ', re.I)).first.wait_for()
+        self.shot(name + '-busy')
+        self.aside.locator('header').get_by_text(re.compile('^(succeeded|cancelled|failed|declined|expired)$')).wait_for(
+            timeout=1800000)
+        result = self.record(name + '-request', self.aside)
+        print('Request seconds', round(time.monotonic() - started, 3), flush=True)
+        assert terminal in self.aside.locator('header').inner_text(), result
+
+    def inspect(self, name):
+        self.tap('Inspect results')
+        self.assessment.wait_for()
+        heading = self.assessment.locator('h3').inner_text()
+        assert 'Local measurements match' in heading, self.assessment.inner_text()
+        self.key('tolerances:' + name).click()
+        text = self.assessment.inner_text().replace(',', '')
+        if 'Write summary for Git' in text:
+            assert 'agree within tolerance' in text
+        assert f'{CHECKS[name]} statistics compared' in text and '0 differences' in text, text
+
+    def compare(self, name):
+        if name == 'strong-routing':
+            recipe, baseline = 'strong-smoothing', 'laplace'
+            expected, case = '1 improved · 8 regressed', 'messages.txt__6'
+        elif name.startswith('wave-'):
+            recipe, baseline = 'shear-grid-time', 'spatial'
+            expected, case = {
+                'wave-direction': ('23 improved · 1 regressed', 'n20-m2-a05-axial'),
+                'wave-reserved': ('16 improved · 0 regressed', 'n22-m2-a14-oblique'),
+                'wave-half': ('15 improved · 1 regressed', 'n22-m2-a04-axial')
+            }[name]
+        else:
+            return
+        point = self.page.locator(f'svg [data-id="recipes/{recipe}"]').first
+        self.tap('Chart point', point)
+        self.key('cases:baseline').select_option(baseline)
+        pairs = self.page.locator('.paired')
+        pairs.locator('strong').first.wait_for()
+        pairs.scroll_into_view_if_needed()
+        summary = self.record(name + '-pairs', pairs)
+        assert expected in summary and '0 unpaired' in summary
+        self.tap(case, pairs.get_by_role('button', name=case, exact=True))
+        detail = self.page.locator('.trace-detail')
+        detail.locator('h4').filter(has_text=case).wait_for()
+        self.tap('Source', detail.locator('.trace-source summary'))
+        trace = self.record(name + '-source', detail)
+        assert 'recipes/' + recipe in trace
+        if name == 'strong-routing':
+            assert 'delivery' in trace and 'access' in trace and '"smoothing":3' in trace
+            # A redraw (also possible when intervals arrive) must not hide the run being read.
+            self.tap('Table view', self.key('tables'))
+            self.page.locator('[data-key="tables"][aria-pressed=true]').wait_for()
+            detail.locator('h4').filter(has_text=case).wait_for()
+            assert detail.get_by_text('recipes/' + recipe, exact=True).is_visible()
+            self.shot(name + '-table-source')
+        else:
+            assert '"time_term":1' in trace and 'datasets/shear-wave-v2-train' in trace
+        self.return_to_source(detail, case, detail.get_by_text('recipes/' + recipe, exact=True))
+        self.shot(name + '-return')
+        self.tap('Baseline source', pairs.locator('details[data-side=baseline] summary'))
+        self.return_to_source(pairs, case, pairs.locator('details[data-side=baseline] button').first)
+        self.shot(name + '-baseline-return')
+        pairs.locator('strong').first.wait_for()
+        assert case in detail.locator('h4').inner_text()
+        assert self.key('cases:baseline').input_value() == baseline
+        if name == 'strong-routing':
+            self.tap('Close source', pairs.locator('details[data-side=baseline] summary'))
+            self.tap('Chart view', self.key('tables'))
+            self.page.locator('[data-key="tables"][aria-pressed=false]').wait_for()
+            detail.locator('h4').filter(has_text=case).wait_for()
+            assert pairs.locator('details[data-side=baseline]').get_attribute('open') is None
+
+    def return_to_source(self, panel, case, run):
+        key = run.get_attribute('data-key')
+        self.tap('View run', run)
+        self.tap('Back to case · ' + case)
+        restored = panel.locator('.trace-source[open] button:focus')
+        restored.wait_for()
+        assert restored.get_attribute('data-key') == key
+
+    def replay(self, name):
+        self.find(name)
+        assert 'Reproduction pending' in self.assessment.inner_text()
+        self.record(name + '-before', self.page.locator('#main'))
+        lead = self.plan(name)
+        if '1 to set up' in lead:
+            self.connect(name)
+        plan = self.record(name + '-plan', self.aside)
+        assert '0 to set up, 0 blocked' in plan and '0 on the GPU' in plan
+        assert self.aside.locator('li.todo').last.get_attribute('data-step') == 'benchmarks/' + name
+        self.build(name)
+        self.inspect(name)
+        self.record(name + '-assessment', self.assessment)
+        self.compare(name)
+        lead = self.plan(name)
+        assert lead.startswith('0 steps to build, 0 to set up, 0 blocked'), lead
+        assert not self.aside.get_by_text('Request build', exact=True).count()
+        self.record(name + '-repeat', self.aside)
+
+    def measure(self):
+        name = 'shear-transfer'
+        point = self.page.locator('svg [data-id="recipes/shear-grid-time"]').first
+        with self.task('find'):
+            self.find(name, '3d diffusion')
+            point.wait_for()
+            assert 'only 7 met' in self.page.locator('.study-description').inner_text()
+        with self.task('plan'):
+            assert '4 steps to build, 1 to set up' in self.plan(name)
+        with self.task('connect'):
+            self.connect(name)
+        self.build(name)
+        with self.task('trace'):
+            self.tap('Inspect results')
+            self.assessment.wait_for()
+            assert '234 statistics' in self.assessment.inner_text()
+            self.tap('Shear grid time point', point)
+            self.page.locator('.trace-detail h4').wait_for()
+            assert 'step 4' in self.page.locator('.trace-detail').inner_text()
+            self.tap('Code, settings and inputs', self.page.locator('.trace-detail .trace-source summary'))
+            src = self.page.locator('.trace-detail').inner_text()
+            assert all(s in src for s in ['n16-m2-a12', 'recipes/shear-grid-time', 'datasets/shear-wave-v2-train',
+                                          'steps/shear-wave-v2-recorder', '"time_term":1', '8d22ea4a63c9']), src
+        (self.out / 'trace.txt').write_text(src)
+        with self.task('derive'):
+            self.tap('Branch study')
+            self.keep_copy()
+
+    def keep_copy(self):
+        self.key('variant:name').fill('copy-check')
+        self.actions.append('Enter copy-check')
+        self.tap('Keep new study')
+        scope = self.aside.locator('.save-scope')
+        assert 'Save writes all kept edits' in scope.inner_text()
+        assert not self.aside.locator('textarea.code').is_visible()
+        self.shot('save-scope')
+        self.tap('Save', self.aside.get_by_role('button', name='Save', exact=True))
+        self.aside.get_by_text('Open study', exact=True).wait_for()
+        assert 'benchmarks/copy-check' in self.aside.inner_text()
+
+    def feedback(self):
+        # Count reads without retaining request bodies, sign-in codes or service responses.
+        name, reads = 'shear-transfer', []
+
+        def observe(request):
+            if '/api/project/' in request.url:
+                reads.append(request.url.split('/')[-1])
+
+        self.page.on('request', observe)
+        self.find(name, '3d diffusion')
+        assert 'definitions' not in reads, reads
+        assert '1 to set up' in self.plan(name)
+        self.connect(name)
+        self.tap('Request build', self.aside.get_by_role('button', name='Request build', exact=True))
+        self.aside.locator('header').get_by_text('running', exact=True).wait_for()
+        self.aside.locator('button.row').filter(has_text='steps/shear-wave-v2-recorder').click()
+        self.aside.locator('[data-log=stderr]').filter(has_text='Compiling').wait_for()
+        progress = self.aside.locator('.progress-line')
+        progress.filter(has_text='on Standard error').wait_for()
+        assert 'Completion estimate unavailable' in progress.inner_text()
+        assert not progress.get_by_role('progressbar').count()
+        self.page.locator('.msg').filter(has_text='on Standard error').wait_for()
+        self.record('compilation', self.aside)
+        with self.task('overview'):
+            self.tap('Overview')
+            self.page.get_by_label('Find a study').wait_for()
+        reads.clear()
+        with self.task('study'):
+            self.find(name, '3d diffusion')
+            assert 'Reproduction pending' in self.assessment.inner_text()
+        print('Study requests', reads, flush=True)
+        with self.task('branch'):
+            self.tap('Branch study')
+            self.key('variant:name').wait_for()
+        self.key('variant:name').fill('retained-input')
+        self.tap('Train')
+        request = self.page.locator('button.request').filter(has_text='benchmarks/' + name).first
+        if request.get_attribute('aria-pressed') != 'true':
+            request.click()
+        self.aside.locator('header').get_by_text('succeeded', exact=True).wait_for(timeout=1200000)
+        self.record('finished', self.aside)
+        self.inspect(name)
+        assert 'Outside the statistical comparison · Speedup' in self.record('agreement', self.assessment)
+        pick = self.page.get_by_role('button', name='Inspect cases for Transferred shear fit', exact=True)
+        pick.focus()
+        self.page.locator('.hit.highlight[data-id="recipes/shear-grid-time"]').wait_for()
+        self.shot('named-points')
+        reads.clear()
+        pick.press('Enter')
+        detail = self.page.locator('.trace-detail')
+        detail.locator('h4').filter(has_text='n16-m2-a12').wait_for()
+        assert self.aside.locator('h2').inner_text() == 'Transferred shear fit'
+        assert 'recipe_results' not in reads, reads
+        print('Point requests', reads, flush=True)
+        self.shot('subject')
+        self.tap('Source', detail.locator('.trace-source summary'))
+        self.return_to_source(detail, 'n16-m2-a12', detail.get_by_text('recipes/shear-grid-time', exact=True))
+        self.shot('return')
+        self.tap('Edit study')
+        branch = self.aside.get_by_role('button', name='Branch study', exact=True)
+        branch.wait_for()
+        evidence = self.record('evidence', self.page.locator('.studies'))
+        assert 'Registered statistics match' in evidence and 'differs from the file' in evidence
+        self.tap('Branch study', branch)
+        assert self.key('variant:name').input_value() == 'retained-input'
+        self.keep_copy()
+        self.shot('saved')
+
+
+def assert_same_controls(original, copy):
+    # These fixtures inherit everything except the new study's title and description.
+    # Serialize to distinguish 1.0 from 1 and avoid any browser number conversion.
+    def controls(doc):
+        return json.dumps({k: v for k, v in doc.items() if k not in ('title', 'description')}, sort_keys=True)
+
+    assert controls(copy) == controls(original), (copy, original)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('mode', choices=('export', 'replay', 'measure', 'feedback'))
+    parser.add_argument('manifest', type=Path)
+    parser.add_argument('out', type=Path)
+    parser.add_argument('targets', nargs='*')
+    args = parser.parse_args()
+    if not __debug__ or os.getenv('TULDOK_TEST_DESKTOP') != '1' or not os.getenv('TULDOK_DATABASE_URL'):
+        parser.error('Use debug assertions, TULDOK_TEST_DESKTOP=1 and a disposable TULDOK_DATABASE_URL.')
+    if args.mode == 'replay' and (not args.targets or not set(args.targets) <= CHECKS.keys()):
+        parser.error('Specify one or more registered study IDs.')
+    args.out.mkdir(parents=True, exist_ok=False)
+    desktop = Desktop(args.manifest.resolve(strict=True), args.out.resolve())
+    try:
+        if args.mode == 'export':
+            for mode in ('snapshot', 'export'):
+                desktop.export(mode)
+        elif args.mode in ('measure', 'feedback'):
+            source = args.manifest.parent / 'benchmarks/shear-transfer.json'
+            original = source.read_bytes()
+            with desktop.browser(1366, 768) as app:
+                if args.mode == 'feedback':
+                    app.feedback()
+                else:
+                    app.measure()
+            assert source.read_bytes() == original
+            assert_same_controls(json.loads(original), json.loads(source.with_name('copy-check.json').read_bytes()))
+            print('Verified shear-transfer source and all saved copy controls.')
+        else:
+            with desktop.browser(1640, 980) as app:
+                for name in args.targets:
+                    app.replay(name)
+    finally:
+        desktop.close()
+
+
+if __name__ == '__main__':
+    main()

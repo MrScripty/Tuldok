@@ -686,8 +686,10 @@ characters; `units` is any string; `better` is `lower`, `higher` or `none`.
 
 A subject is `{"name", "title"?, "recipe"?, "argument"?}`: `name` follows the name
 rule and is unique in the benchmark; `title` is 1 to 200 characters; `recipe` is a
-reference to `recipes/`; `argument` is the string that replaces `{subject}`. The
-only placeholder an argument may hold is `{recipe}`, the path of that recipe's
+reference to `recipes/`; `argument` is the string that replaces `{subject}`.
+Omitting `argument` uses the subject name. An explicit `""` passes an empty
+string. Line breaks within an argument stay in that argument. The only
+placeholder an argument may hold is `{recipe}`, the path of that recipe's
 product, and only when the subject has a `recipe`.
 
 `summary.group_by` names the dimensions the summary is split by, written with the

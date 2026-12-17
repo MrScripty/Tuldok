@@ -168,16 +168,44 @@ class Picker:
             revision = desktop_git.commit_project(project, reviewed, message)
             self.status.set('Recorded ' + revision[:12] + '. Source files outside the project folder use your Git client.')
 
+    def review_export(self, revision, text, current_only):
+        from tkinter import Toplevel, ttk
+        from tkinter.scrolledtext import ScrolledText
+
+        dialog = Toplevel(self.window)
+        dialog.title('Export snapshot' if current_only else 'Export Git history')
+        dialog.transient(self.window)
+        panel = ttk.Frame(dialog, padding=16)
+        panel.pack(expand=True, fill='both')
+        ttk.Label(panel, text='Review what travels · ' + revision[:12],
+                  font=('TkDefaultFont', 14, 'bold')).pack(anchor='w', pady=(0, 10))
+        review = ScrolledText(panel, wrap='word', width=78, height=21, padx=10, pady=8)
+        review.insert('1.0', text)
+        review.configure(state='disabled')
+        review.pack(expand=True, fill='both')
+        ttk.Label(panel, text='Save the bundle outside the repository.').pack(anchor='w', pady=10)
+        accepted = False
+
+        def confirm():
+            nonlocal accepted
+            accepted = True
+            dialog.destroy()
+
+        proceed = ttk.Button(panel, text='Choose destination…', command=confirm)
+        proceed.pack(side='right')
+        cancel = ttk.Button(panel, text='Cancel', command=dialog.destroy)
+        cancel.pack(side='right', padx=8)
+        dialog.bind('<Escape>', lambda event: dialog.destroy())
+        dialog.wait_visibility()
+        dialog.grab_set()
+        cancel.focus_set()
+        self.window.wait_window(dialog)
+        return accepted
+
     def export(self, *, current_only=False):
         revision, warnings = desktop_git.sharing_review(self.workspace.directory, current_only=current_only)
-        review = '\n'.join(warnings[:5]) if warnings else 'Project files present. Check installation and data instructions.'
-        if len(warnings) > 5:
-            review += f'\nPlus {len(warnings) - 5} other warnings.'
-        explanation = ('This creates a new one-commit repository with every file in the current commit. '
-                       'Use full history for contributions back to this repository.' if current_only else
-                       'This includes every file and earlier revision in the history of the current commit.')
-        if not self.dialog.askokcancel('Export snapshot' if current_only else 'Export committed history',
-                f'Revision {revision[:12]}\n{review}\n\n' + explanation + ' Check for sensitive files before sharing. Save the bundle outside the repository.'):
+        text = desktop_git.preview(self.workspace.directory, revision, warnings, current_only=current_only)
+        if not self.review_export(revision, text, current_only):
             return
         path = self.files.asksaveasfilename(title='Export a Git bundle', defaultextension='.bundle')
         if path:

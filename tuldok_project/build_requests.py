@@ -269,14 +269,14 @@ def review_id(project, made):
     return covers_sha256(reviewed)
 
 
-def request(project, targets, *, every, scratch, actor, eligible=False, recover=False, review=None):
+def request(project, targets, *, every, scratch, actor, eligible=False, recover=False, review=None, defer=False):
     """Ask for a build of targets; return the request (with covers).
 
     Refused (ProjectError): not-found for a target that is not a definition,
     blocked when a target cannot be built, nothing-to-build when the plan has
     no build step, too-many when PENDING_LIMIT requests await approval or are
-    queued. The owner's request is queued, decided by the owner; an agent's
-    awaits approval.
+    queued. Only an owner may queue immediately. Deferred requests go through
+    the same dependency recheck at approval as agent requests.
     """
     from . import plan as planning
 
@@ -301,16 +301,16 @@ def request(project, targets, *, every, scratch, actor, eligible=False, recover=
         raise store.ProjectError(f'{pending} build requests already await approval or are queued; at most '
                                  f'{PENDING_LIMIT} may. Wait for them, or cancel some.', 'too-many')
     covered = covers(project, made, targets, every=every, scratch=scratch)
-    owner = actor.get('kind') == 'owner'
-    if owner:
+    queue_now = actor.get('kind') == 'owner' and not defer
+    if queue_now:
         bind_external(project, covered)
     request_id = uuid.uuid4().hex
     project._execute('''INSERT INTO {schema}.build_requests (id, state, targets, every, scratch, covers, covers_sha256,
                             requested_at, requested_by, decided_at, decided_by)
                         VALUES (%s, %s, %s, %s, %s, %s, %s, now(), %s, CASE WHEN %s THEN now() END, %s)''',
-                     (request_id, 'queued' if owner else 'awaiting-approval', Jsonb(list(targets)), bool(every),
-                      bool(scratch), Jsonb(covered), covers_sha256(covered), Jsonb(_who(actor)), owner,
-                      Jsonb(_who(actor)) if owner else None))
+                     (request_id, 'queued' if queue_now else 'awaiting-approval', Jsonb(list(targets)), bool(every),
+                      bool(scratch), Jsonb(covered), covers_sha256(covered), Jsonb(_who(actor)), queue_now,
+                      Jsonb(_who(actor)) if queue_now else None))
     return _shown(_row(project, request_id))
 
 

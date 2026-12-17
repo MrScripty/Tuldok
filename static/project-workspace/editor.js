@@ -53,8 +53,11 @@ window.LabEditor = (() => {
   const isDraft = ref => A.may('edit') && !!draftOf(ref);
 
   // ---- One text ---------------------------------------------------------------------
-  function parse(text) {
-    try { const doc = JSON.parse(text); return isObject(doc) ? { doc } : { error: 'The text is JSON but not an object.' }; }
+  function parse(text, study = false) {
+    try {
+      const doc = study ? window.LabAuthor.parseDefinition(text) : JSON.parse(text);
+      return isObject(doc) && !JSON.isRawJSON?.(doc) ? { doc } : { error: 'The text is JSON but not an object.' };
+    }
     catch (e) { return { error: e.message }; }
   }
   /** The indentation of the text: that of its first indented line, else two spaces. */
@@ -70,7 +73,7 @@ window.LabEditor = (() => {
   }
   /** A change made in the form: the text parsed, fn(document) applied, written back with the text's indentation. */
   function edit(ref, base, fn) {
-    const text = textOf(ref, base === null ? null : { text: base }), p = parse(text);
+    const text = textOf(ref, base === null ? null : { text: base }), p = parse(text, ref.startsWith('benchmarks/'));
     if (!p.doc) return;
     fn(p.doc);
     setText(ref, JSON.stringify(p.doc, null, indentOf(text)) + '\n', base);
@@ -87,12 +90,13 @@ window.LabEditor = (() => {
   }
 
   // ---- Selections -------------------------------------------------------------------
-  const prefixes = ['edit:', 'branch:'];
+  const prefixes = ['edit:', 'branch:', 'derive:'];
   /** The reference a selection is about: 'edit:<ref>' and 'branch:<ref>' are about <ref>. */
   function subject(sel) { for (const p of prefixes) if (sel && sel.startsWith(p)) return sel.slice(p.length); return sel; }
   /** Whether a selection is this module's drawer: the editor, the branch form or a draft, for a session that may edit. */
   function owns(sel, data) { return !!sel && A.may('edit') && (sel === 'new' || prefixes.some(p => sel.startsWith(p)) || !!draftOf(sel)); }
   function drawer(aside, sel, act, data, screen) {
+    if (sel.startsWith('derive:')) return window.LabAuthor.derive(aside, subject(sel), act, data, swapInto);
     if (sel === 'new') return window.LabAuthor.create(aside, act, data, swapInto);
     if (sel.startsWith('branch:')) return branchForm(aside, sel, sel.slice(7), act, data);
     return editor(aside, sel, subject(sel), act, data, screen);
@@ -125,7 +129,7 @@ window.LabEditor = (() => {
     return true;
   }
   function editorView(here, ref, def, all, act, data, screen, sel) {
-    const draft = draftOf(ref), kind = def ? def.kind : 'recipe', base = def ? def.text : null, text = textOf(ref, def), p = parse(text);
+    const draft = draftOf(ref), kind = def ? def.kind : 'recipe', base = def ? def.text : null, text = textOf(ref, def), p = parse(text, kind === 'benchmark');
     const doc = p.doc || (def && def.document) || {};
     const view = kind === 'recipe' && p.doc ? (views.get(ref) || 'form') : 'text';
     const ins = h('div', 'inspector editor'); ins.dataset.ref = ref;
@@ -155,21 +159,50 @@ window.LabEditor = (() => {
     // A draft opens with what keeping it would find, and with where its settings came from.
     if (draft && draft.problems.length) ins.appendChild(problemList(draft.problems, 'When it was drafted, keeping it would have found:'));
     if (draft && draft.inlined) ins.appendChild(h('p', 'note', 'The settings were copied from ' + draft.inlined + ' so that they can be changed here; that file is not changed.'));
-    if (kind === 'benchmark' && p.doc && Array.isArray(p.doc.subjects)) {
+    const study = kind === 'benchmark';
+    const box = h('div', study ? 'study-controls' : null);
+    if (study) ins.appendChild(box);
+    if (study && p.error) ins.appendChild(h('p', 'failure', p.error));
+    if (study && p.doc && Array.isArray(p.doc.subjects)) {
       const apply = fn => { edit(ref, base, fn); here.rebuild(); };
       ins.appendChild(window.LabAuthor.finding(ref, p.doc, apply));
       ins.appendChild(window.LabAuthor.addSubject(ref, p.doc, all, apply));
     }
-    ins.appendChild(view === 'form' ? recipeForm(ref, base, p.doc, all, data, act, sel) : textView(ref, base, text));
+    const fields = view === 'form' ? recipeForm(ref, base, p.doc, all, data, act, sel) : textView(ref, base, text);
+    if (study && p.doc) {
+      const source = h('details', 'author-subject');
+      source.open = buffers.has(ref);
+      source.append(h('summary', null, 'Definition source (JSON)'), fields);
+      ins.appendChild(source);
+    } else ins.appendChild(fields);
     if (draft) ins.appendChild(stepsBlock(ref, { kept: false }, act, data, null));
     else {
       // Keep, Discard edit, Remove and Save; drawn again when typing starts or ends (Discard edit then applies).
-      const box = h('div');
       const controls = () => {
         const typed = buffers.has(ref), edited = def.unsaved || def.removed;
         box.textContent = '';
+        if (study && !typed && !edited) {
+          if (doc.run?.command) box.appendChild(h('p', 'note', 'Editing here changes this study. Branch study starts a separate experiment.'));
+          box.appendChild(A.group('visit:' + ref, [
+            { id: 'branch', label: 'Branch study', hidden: !doc.run?.command, onClick: () => act.select('derive:' + ref) },
+            { id: 'study', label: 'Open study', onClick: () => act.openBenchmark(ref.slice(11)) },
+            { id: 'plan', label: 'Review study plan', who: 'request', hidden: !doc.run, onClick: () => act.go('train', 'plan:' + ref) }
+          ]));
+        }
+        if (study && edited && !typed) {
+          const other = all.filter(d => d.reference !== ref && (d.unsaved || d.removed)).map(d => d.reference);
+          const annotations = P.annotationsUnsaved(data.status);
+          const scope = h('div', 'save-scope');
+          scope.append(h('strong', null, def.removed ? 'Removal pending' : 'Kept in Tuldok'),
+            h('p', null, 'Save writes all kept edits and removals to the project folder, including annotations. Check the unsaved counts before saving.'));
+          if (other.length) scope.appendChild(h('p', null, 'Also pending when opened · ' + other.join(', ')));
+          if (annotations) scope.appendChild(h('p', null, 'Pending annotations when opened · ' + annotations));
+          if (!def.removed) scope.appendChild(h('p', null, 'Review and commit the saved files in Git before a reproducible build.'));
+          box.appendChild(scope);
+        }
         box.appendChild(A.group('edit:' + ref, [
-          { id: 'keep', label: 'Keep', cls: 'btn primary', who: 'edit', op: 'set_definition', busy: 'Keeping…', args: () => ({ reference: ref, text: textOf(ref, def) }), done: () => buffers.delete(ref) },
+          { id: 'keep', label: 'Keep', cls: 'btn primary', who: 'edit', op: 'set_definition', busy: 'Keeping…', hidden: study && !typed, args: () => ({ reference: ref, text: textOf(ref, def) }), done: () => buffers.delete(ref) },
+          { id: 'save', label: 'Save', cls: study ? 'btn primary' : 'btn', who: 'edit', op: 'save', busy: 'Saving…', hidden: !edited || (study && typed) },
           { id: 'discard', label: 'Discard edit', cls: 'btn', who: 'edit', busy: 'Discarding…', hidden: !typed && !edited,
             confirm: (typed && edited ? 'Drop what was typed here, and put back' : typed ? 'Drop what was typed here; the definition stays as it is kept.' : 'Put back') + (edited ? ' the file in the project folder in place of the unsaved ' + (def.removed ? 'removal' : 'edit') + '; a definition the folder has no file for is dropped.' : ''),
             // Whether there is an unsaved edit to put back is read afresh: this drawer may have been drawn before a Keep.
@@ -181,12 +214,12 @@ window.LabEditor = (() => {
             done: r => { if (r && r.dropped) act.select(null); } },
           { id: 'remove', label: 'Remove', cls: 'btn ghost', who: 'edit', op: 'remove_definition', busy: 'Removing…', hidden: !!def.removed, args: () => ({ reference: ref }),
             confirm: 'Remove ' + ref + ': it is marked removed and its file is deleted when the project is saved; one never saved is dropped now.',
-            done: () => { buffers.delete(ref); act.select(null); } },
-          { id: 'save', label: 'Save', cls: 'btn', who: 'edit', op: 'save', busy: 'Saving…', hidden: !edited }
+            done: () => { buffers.delete(ref); act.select(null); } }
         ]));
-        box.appendChild(h('p', 'note', 'Keep checks the text and keeps it in Tuldok as an unsaved edit; Save writes every unsaved edit to the project folder.'));
+        if (!study || typed) box.appendChild(h('p', 'note', 'Keep checks this edit and stores it in Tuldok. Save writes all kept edits to the project folder.'));
       };
-      here.controls = controls; controls(); ins.appendChild(box);
+      here.controls = controls; controls();
+      if (!study) ins.appendChild(box);
     }
     decorate(ins);
     return ins;
@@ -452,7 +485,7 @@ window.LabEditor = (() => {
     // One primary button, the next step; and Discard.
     const items = [];
     if (!f.kept) {
-      items.push({ id: 'keep', label: 'Keep', cls: 'btn primary', who: 'edit', op: 'set_definition', busy: 'Keeping…', args: () => ({ reference: ref, text: textOf(ref, null) }),
+      items.push({ id: 'keep', label: 'Keep', cls: 'btn primary', who: 'edit', op: 'set_definition', busy: 'Keeping…', args: () => ({ reference: ref, text: textOf(ref, null), create_only: true }),
         done: () => { drafts = drafts.filter(d => d.reference !== ref); if (!followed.includes(ref)) followed.push(ref); persist(); publish(); } });
       items.push({ id: 'discard', label: 'Discard', cls: 'btn ghost', who: 'edit', local: true, confirm: 'Drop this draft; nothing of it was kept.', run: async () => true,
         done: () => { const d = draftOf(ref); drafts = drafts.filter(x => x.reference !== ref); persist(); publish(); act.redraw().then(() => act.go('map', d ? d.parent : undefined)); } });

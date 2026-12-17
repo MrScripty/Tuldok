@@ -55,6 +55,13 @@
     /** Keeps a setting of the tab that a view has already drawn in place (fields.js's slider): into the address, and nothing drawn again. */
     keepUI: (k, v) => { state.ui[k] = v; if (ADDRESSED.includes(k)) address(); },
     // The compare set is the page's, of up to COMPARE_MOST models from any benchmark or the map (spec-t3 section 5.1): another benchmark keeps it.
+    openBenchmark: (name, subject) => {
+      state.benchmark = name;
+      state.query = '';
+      state.kinds = null;
+      address();
+      go('benchmarks', subject);
+    },
     setBenchmark: name => { state.benchmark = name; address(); render(); },
     toggleCompare: id => { const i = state.cmp.indexOf(id); if (i >= 0) state.cmp.splice(i, 1); else if (state.cmp.length < COMPARE_MOST) state.cmp.push(id); address(); render(); },
     clearCompare: () => { state.cmp = []; address(); render(); },
@@ -118,11 +125,11 @@
     if (failed) { want.push(part('state', 'failed ' + !!conflict, () => S.stateEl('serious', conflict ? 'Conflict' : 'Not read'))); want.push(part('msg', 'failed ' + failed, () => span('msg', failed))); }
     else if (!data.standing) want.push(part('msg', 'reading', () => span('msg', 'Reading the project…')));
     else {
-      const { tone, word, text } = data.standing, p = data.progress;
+      const { tone, word, text } = data.standing, p = data.progress?.event;
       want.push(part('state', tone + ' ' + word, () => S.stateEl(tone, word)));
       if (p) want.push(part('hair', [p.stage, p.completed, p.total].join(' '), () => hairline(p)));
       const m = part('msg', 'standing', () => { const s = span('msg', ''); s.append(document.createTextNode(''), document.createTextNode('')); return s; });
-      setText(m.firstChild, text + (p ? ' ' + p.stage + ': ' + p.completed + ' of ' + p.total + '.' : ''));
+      setText(m.firstChild, text + (p ? ' ' + p.stage + ': ' + p.completed + ' of ' + p.total + '.' : data.progress?.activity ? ' ' + data.progress.activity + '.' : ''));
       setText(m.lastChild, ' Read at ' + data.readAt + '.');
       want.push(m);
       const n = data.status ? data.status.unsaved.length + data.status.removed.length : 0, a = P.annotationsUnsaved(data.status);
@@ -223,7 +230,8 @@
       data.needs = P.needs({ summary: data.summary, status: read.status, requests: read.requests, environments: read.environments, runs: read.runs, shaped: data.map });
       // The latest progress of each running run: the first is the strip's, all are set into Train's rows (tabs.js's S.progress).
       const running = read.runs.filter(r => r.state === 'running');
-      data.progressOf = new Map(await Promise.all(running.map(r => P.call('progress', { run: r.id }).then(p => [r.id, p.event], () => [r.id, null]))));
+      data.progressOf = new Map(await Promise.all(running.map(r => P.call('progress', { run: r.id })
+        .then(p => [r.id, S.parts.progressReading(p)], () => [r.id, S.parts.progressReading(null)]))));
       data.progress = running.length ? data.progressOf.get(running[0].id) : null;
       data.readAt = clock();
       later(read.runs.some(r => ACTIVE_RUN.includes(r.state)) || read.requests.some(r => ACTIVE_REQUEST.includes(r.state)));

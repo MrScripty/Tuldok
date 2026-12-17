@@ -97,24 +97,25 @@
   // ---- Benchmarks: what is read --------------------------------------------
   async function allResults(name) {
     const rows = []; let offset = 0;
+    const history = [];
     let problem = null;
     for (;;) {
       const page = await P.read('results', { benchmark: name, group: '', offset, limit: 2000 });
       problem ||= page.comparison_problem;
       const historical = new Set(page.historical_subjects);
-      rows.push(...page.rows.filter(row => !historical.has(row.subject)));
+      for (const row of page.rows) (historical.has(row.subject) ? history : rows).push(row);
       offset += page.rows.length;
-      if (!page.rows.length || offset >= page.total) return { rows, problem };
+      if (!page.rows.length || offset >= page.total) return { rows, history, problem };
     }
   }
   /** Each chart definition's benchmark and form, read once. */
   async function chartIndex() {
-    const defs = (await P.read('definitions', { kind: 'chart' })).definitions.filter(d => !d.removed);
-    return Promise.all(defs.map(async d => { const full = await P.read('definition', { reference: d.reference }); const doc = full.document || {}; return { reference: d.reference, title: d.title, benchmark: typeof doc.benchmark === 'string' ? nameOfRef(doc.benchmark) : null, form: doc.form }; }));
+    const defs = (await P.read('definitions')).definitions.filter(d => d.kind === 'chart' && !d.removed);
+    return defs.map(d => ({ reference: d.reference, title: d.title, benchmark: nameOfRef(d.benchmark), form: d.form }));
   }
   async function benchmarkList() {
-    const [overview, defs, charts] = await Promise.all([P.read('results_overview'), P.read('definitions', { kind: 'benchmark' }), chartIndex()]);
-    const titles = new Map(defs.definitions.map(d => [nameOfRef(d.reference), d]));
+    const [overview, defs, charts] = await Promise.all([P.read('results_overview'), P.read('definitions'), chartIndex()]);
+    const titles = new Map(defs.definitions.filter(d => d.kind === 'benchmark').map(d => [nameOfRef(d.reference), d]));
     return overview.benchmarks.map(b => ({ ...b, title: titles.has(b.benchmark) ? titles.get(b.benchmark).title : b.benchmark, state: titles.has(b.benchmark) ? titles.get(b.benchmark).state : null,
       forms: charts.filter(c => c.benchmark === b.benchmark).map(c => c.form) }));
   }
@@ -135,11 +136,11 @@
    * here), and its charts' data.
    */
   async function benchmarkView(name, mapShaped) {
-    const [def, { rows, problem }, charts] = await Promise.all([P.read('definition', { reference: 'benchmarks/' + name }), allResults(name), chartIndex()]);
+    const [def, { rows, history, problem }, charts] = await Promise.all([P.read('definition', { reference: 'benchmarks/' + name }), allResults(name), chartIndex()]);
     const doc = def.document || {}, metrics = (doc.metrics || []).map(m => ({ id: m.id, title: m.title || m.id, units: m.units, better: m.better || 'none' }));
     const subjects = (doc.subjects || []).map(s => {
       const model = s.recipe && mapShaped.byId.get(s.recipe) || null;
-      return { name: s.name, title: s.title || s.name, recipe: s.recipe || null, model, key: model ? model.id : 'subject:' + s.name,
+      return { name: s.name, title: s.title || s.name, argument: s.argument, recipe: s.recipe || null, model, key: model ? model.id : 'subject:' + s.name,
         short: model ? Tree.refName(model) : s.name, full: model ? Tree.nameOf(model) : s.title || s.name, kind: model ? model.kind : 'other',
         group: model ? model.groupTitle || '' : '', values: {}, count: null, perCase: false };
     });
@@ -155,7 +156,7 @@
     const mine = charts.filter(c => c.benchmark === name).sort((a, b) => ORDER.indexOf(a.form) - ORDER.indexOf(b.form) || a.title.localeCompare(b.title));
     const data = await Promise.all(mine.map(c => P.read('chart', { chart: c.reference }).then(r => ({ ...c, data: r.data }), error => ({ ...c, error }))));
     const assessment = doc.assessment ? await P.read('assess', { benchmark: name }).catch(error => ({ error })) : null;
-    return { name, problem, title: def.title, description: doc.description || '', metrics, subjects, byName, byKey: new Map(subjects.map(s => [s.key, s])), charts: data, cases: doc.cases || null, evidence: doc.evidence || null, assessment };
+    return { name, problem, history, runnable: !!doc.run?.command, title: def.title, description: doc.description || '', metrics, subjects, byName, byKey: new Map(subjects.map(s => [s.key, s])), charts: data, cases: doc.cases || null, evidence: doc.evidence || null, assessment };
   }
   const valueOf = (s, metric, stat) => { const r = s.values[metric]; return r && r.count > 0 && r[stat] != null ? r[stat] : null; };
   const visibleSubject = (state) => s => (!state.kinds || state.kinds.has(s.kind)) && (!state.query || [s.full, s.name, s.title, s.recipe].some(t => t && t.toLowerCase().includes(state.query.toLowerCase())));
@@ -164,7 +165,7 @@
   function benchmarks(main, aside, state, act, data) {
     const sel = state.sel.benchmarks || null, ui = state.ui;
     const stat0 = STATISTICS.includes(ui.stat) ? ui.stat : 'median';
-    paint(main, async () => {
+    const reading = (async () => {
       const list = await benchmarkList(), b = pickBenchmark(list, state.benchmark);
       if (!b) return { list, view: null, picked: b };
       // Parallel coordinates (parallel.js) are read with the tab; the intervals, which may take seconds to make the
@@ -173,7 +174,8 @@
       if (view.problem) return { list, view, picked: b, axes: null, iv: null };
       const axes = window.LabParallel ? await P.read('benchmark_axes', { benchmark: b.benchmark, statistic: stat0 }).catch(error => ({ error })) : null;
       return { list, view, picked: b, axes, iv: P.peek('intervals', { benchmark: b.benchmark }) };
-    }, (frag, { list, view, picked, axes, iv }, width) => {
+    })();
+    paint(main, () => reading, (frag, { list, view, picked, axes, iv }, width) => {
       if (!view) { frag.appendChild(h('p', 'empty', 'This project defines no benchmark.')); return; }
       const stat = stat0, cmp = state.cmp.filter(k => view.byKey.has(k));
       if (iv === undefined) P.read('intervals', { benchmark: view.name }).then(() => { if (state.screen === 'benchmarks' && main._view === 'benchmarks/') act.setUI('ivFor', view.name); }, () => { /* no intervals: the tab stays as it is */ });
@@ -187,19 +189,48 @@
       bar.appendChild(toggle('Table view', ui.chartTables, () => act.setUI('chartTables', !ui.chartTables), 'tables'));
       bar.appendChild(searchBox(state, act, 'Find a subject'));
       frag.appendChild(bar);
+      const heading = h('div', 'study-heading');
+      heading.appendChild(h('h2', null, view.title));
+      if (A.may('request')) {
+        const plan = button('btn sm primary', 'Review study plan', () => act.go('train', 'plan:benchmarks/' + view.name));
+        plan.dataset.key = 'benchmark:plan';
+        heading.appendChild(plan);
+      }
+      if (A.may('edit') && view.runnable) heading.appendChild(button('btn sm', 'Branch study', () => act.go('overview', 'derive:benchmarks/' + view.name)));
+      if (A.may('edit')) heading.appendChild(button('btn sm', 'Edit study', () => act.go('overview', 'edit:benchmarks/' + view.name)));
+      frag.appendChild(heading);
       // Coverage: how many subjects have a result here, so the smaller plotted counts are explained.
       const every = view.subjects.filter(s => view.metrics.length && view.metrics.every(m => valueOf(s, m.id, stat) != null)).length;
       const some = view.subjects.filter(s => view.metrics.some(m => valueOf(s, m.id, stat) != null)).length - every;
       const none = view.subjects.length - every - some, perCase = view.subjects.filter(s => s.perCase).length;
       const cov = h('div', 'coverage'); const add = (n, t) => { const sp = h('span'); sp.appendChild(h('b', null, n.toLocaleString('en-GB'))); sp.appendChild(document.createTextNode(' ' + t)); cov.appendChild(sp); };
-      add(view.subjects.length, view.subjects.length === 1 ? 'subject' : 'subjects'); if (every) add(every, view.metrics.length === 1 ? 'with a result' : 'with every metric'); if (some) add(some, 'with some metrics'); if (none) add(none, 'with no result'); add(perCase, 'with per-case values on this machine');
+      add(view.subjects.length, view.subjects.length === 1 ? 'subject' : 'subjects'); if (every) add(every, view.metrics.length === 1 ? 'with a result' : 'with every metric'); if (some) add(some, 'with some metrics'); if (none) add(none, view.problem ? 'without comparable results' : 'with no result'); add(perCase, 'with per-case values on this machine');
       frag.appendChild(cov);
-      if (view.description) frag.appendChild(h('p', 'small muted bench-note', view.description));
+      if (view.description) frag.appendChild(h('p', 'study-description', view.description));
+      if (view.history.length) {
+        const archive = h('details', 'study-history');
+        archive.append(h('summary', null, 'Historical measurements · ' + view.history.length + ' summaries'),
+          h('p', null, 'Charts can include these recorded values. The comparison table excludes unverified measurements. Review the plan to rebuild them.'));
+        const table = h('table', 'tv');
+        table.appendChild(headRow([['Subject'], ['Metric'], [stat], ['Source commit']]));
+        const body = h('tbody');
+        for (const row of view.history) {
+          const metric = view.metrics.find(m => m.id === row.metric);
+          const tr = h('tr');
+          tr.append(h('td', null, row.subject), h('td', null, metric ? metric.title + units(metric) : row.metric),
+            h('td', 'mono', fmt(row[stat])), h('td', 'mono', row.commit || 'Unknown'));
+          body.appendChild(tr);
+        }
+        table.appendChild(body);
+        archive.appendChild(wrapTable(table));
+        frag.appendChild(archive);
+      }
       if (view.problem) frag.appendChild(h('p', 'bench-note comparison-problem', 'Historical results. ' + view.problem));
       if (view.assessment) frag.appendChild(assessmentSection(view, picked.differs_from_file));
       else if (picked.differs_from_file) frag.appendChild(h('p', 'small muted bench-note', 'The results held here differ from the results file of this benchmark.'));
       const show = visibleSubject(state);
       const inspect = (key, metric, group, statistic) => {
+        act.keepUI('focusCase', true);
         act.keepUI('inspection', {benchmark: view.name, subject: view.byKey.get(key).name, metric, group, statistic});
         act.select(key);
       };
@@ -225,7 +256,7 @@
       if (window.LabParallel) window.LabParallel.apply(frag, view, state);   // the ranges drawn on the axes
     });
     if (!sel) return closeDrawer(aside);
-    benchmarkDrawer(aside, sel, state, act, data);
+    benchmarkDrawer(aside, sel, state, act, reading);
     return true;
   }
   function assessmentSection(view, changed) {
@@ -255,6 +286,9 @@
           + ' · published ' + e.published + ' · local ' + e.local));
       }
       box.appendChild(summary);
+      const unchecked = view.metrics.filter(m => !report.metrics.some(check => check.metric === m.id));
+      if (unchecked.length) box.appendChild(h('p', 'small', 'Outside the statistical comparison · ' +
+        unchecked.map(m => m.title).join(', ')));
     }
     for (const [i, row] of report.objectives.entries()) {
       const rule = row.rule, line = h('div', 'objective'), info = h('div');
@@ -275,7 +309,10 @@
       box.appendChild(line);
     }
     if (changed) {
-      box.appendChild(h('p', 'muted', 'Local summaries differ from the project files. Save keeps this benchmark’s published summary intact.'));
+      const difference = report.reproduction === 'matched'
+        ? 'The registered statistics agree within tolerance. The files can still differ in timestamps, source revisions or untested metrics.'
+        : 'Local summaries differ from the project files.';
+      box.appendChild(h('p', 'muted', difference + ' Save keeps this benchmark’s published summary intact.'));
       if (report.reproduction !== 'pending' && !report.objectives.some(r => ['pending', 'incomplete'].includes(r.status))) {
         box.appendChild(A.group('publish:' + view.name, [{ id: 'summary', label: 'Write summary for Git', who: 'edit', op: 'save',
           confirm: 'Save project edits and write the current summary for ' + view.title + ' to the project folder. Review the changes before committing.',
@@ -284,24 +321,32 @@
     }
     return box;
   }
-  /** The drawer of a selected subject: the model's drawer when it is made from a recipe of the map, with Compare. */
-  function benchmarkDrawer(aside, sel, state, act, data) {
-    const isModel = data.map.byId.has(sel);
-    if (isModel) S.inspectorModel(aside, sel, act, data, ins => compareActs(ins, sel, state, act, 'benchmarks'));
-    else if (aside._for !== sel || aside._again) {
-      const name = sel.startsWith('subject:') ? sel.slice('subject:'.length) : sel;
-      drawer(aside, sel, async () => { const list = await benchmarkList(); const b = pickBenchmark(list, state.benchmark); return b ? benchmarkView(b.benchmark, data.map) : null; }, (ins, view) => {
-        const s = view && view.byName.get(name);
-        const hd = h('header'); hd.appendChild(h('span', 'kicker', 'benchmark subject · ' + name)); hd.appendChild(h('h2', null, s ? s.title : name)); ins.appendChild(hd);
-        if (!s) { ins.appendChild(h('p', 'empty', 'This benchmark has no subject ' + name + '.')); return; }
-        if (s.model) ins.appendChild(button('btn sm', 'View ' + s.recipe, () => act.go('map', s.recipe)));
-        else ins.appendChild(h('p', 'note', s.recipe ? 'Made from ' + s.recipe + ', which is not on the map.' : 'Not made from a recipe of this project.'));
-        const dl = h('dl', 'metrics'); for (const m of view.metrics) dl.appendChild(cell(m.title, fmt(valueOf(s, m.id, 'median')), m.units && m.units !== '1' ? m.units : '')); ins.appendChild(dl);
-        ins.appendChild(h('p', 'note', 'Medians over ' + (s.count == null ? 'no cases' : plural(s.count, 'case')) + ' of ' + view.title + '.'));
-        compareActs(ins, sel, state, act, 'subject');
-      });
-    }
-    const ins = aside.querySelector('.inspector'); if (ins) compareActs(ins, sel, state, act, isModel ? 'benchmarks' : 'subject');
+  /** The plot and drawer must describe the same subject, even for two arguments of one recipe. */
+  function benchmarkDrawer(aside, sel, state, act, reading) {
+    const key = 'benchmark:' + (state.benchmark || '') + ':' + sel;
+    const where = sel.startsWith('subject:') ? 'subject' : 'benchmarks';
+    drawer(aside, key, () => reading, (ins, {view}) => {
+      const s = view?.byKey.get(sel);
+      if (!s) { ins.appendChild(h('p', 'empty', 'Choose a subject in this benchmark.')); return; }
+      const hd = h('header');
+      hd.append(h('span', 'kicker', 'benchmark subject · ' + s.name), h('h2', null, s.title));
+      ins.appendChild(hd);
+      if (s.model && where === 'subject') ins.appendChild(button('btn sm', 'View ' + s.recipe, () => act.go('map', s.recipe)));
+      else ins.appendChild(h('p', 'note', s.recipe || 'No recipe specified.'));
+      if (view.metrics.length) {
+        ins.appendChild(button('btn sm primary', 'Inspect cases', () => window.LabCases.focus()));
+        const dl = h('dl', 'metrics');
+        for (const m of view.metrics) {
+          const value = valueOf(s, m.id, 'median');
+          if (value != null) dl.appendChild(cell(m.title, fmt(value), units(m) + ' · ' + plural(s.values[m.id].count, 'case')));
+        }
+        if (dl.children.length) ins.append(h('h3', null, 'Medians · ' + view.title), dl);
+        else ins.appendChild(h('p', 'note', 'No comparable measurements for this subject.'));
+      }
+      compareActs(ins, sel, state, act, where);
+    });
+    const ins = aside.querySelector('.inspector');
+    if (ins?.querySelector('header')) compareActs(ins, sel, state, act, where);
   }
   /**
    * Compare, kept current on every render (a drawer is built once per selection), in a model's drawer on the
@@ -356,6 +401,27 @@
         const front = !d.group && o.ivs.frontiers.get(c.reference), apart = p => front ? front.pairs.filter(q => q.separated === false && q.subjects.includes(p.subject)).map(q => q.subjects.find(x => x !== p.subject)) : [];
         const pts = s.points.map(p => { const away = p.frontier ? apart(p) : []; return { ...point(p), x: p.x, y: p.value, frontier: p.frontier, nsig: away.length > 0, rows: tipRows(p, [{ v: fmt(p.x), l: d.metric_x.title + units(d.metric_x) }, { l: p.frontier ? 'on the frontier' + (away.length ? ', not told apart from ' + away.join(', ') : '') : '' }]) }; });
         C.scatter(host, pts, { width: o.width, height: 340, xTitle: d.metric_x.title + units(d.metric_x), yTitle: d.metric.title + units(d.metric), xName: d.metric_x.title, yName: d.metric.title, xBetter: d.metric_x.better, yBetter: d.metric.better, selected, onSelect, dimOff: o.frontierOnly });
+        if (s.points.length <= 6) {
+          const choices = h('div', 'point-choices');
+          const hits = new Map(Array.from(host.querySelectorAll('.hit'), hit => [hit.dataset.id, hit]));
+          choices.appendChild(h('span', 'small', 'Inspect cases'));
+          for (const p of s.points) {
+            const subject = subjectOf(p);
+            if (!subject) continue;
+            const pick = toggle(subject.title, subject.key === selected, () => onSelect(subject.key),
+              'point:' + c.reference + ':' + group + ':' + subject.name);
+            pick.setAttribute('aria-label', 'Inspect cases for ' + subject.title);
+            pick.classList.add('chip', subject.kind);
+            const hit = hits.get(subject.key);
+            if (hit) {
+              pick.title = hit.getAttribute('aria-label');
+              const highlight = () => hit.classList.toggle('highlight', pick.matches(':hover, :focus'));
+              for (const event of ['focus', 'blur', 'mouseenter', 'mouseleave']) pick.addEventListener(event, highlight);
+            }
+            choices.appendChild(pick);
+          }
+          host.before(choices);
+        }
         host.appendChild(legend(pts, 'Line: the frontier, where no other subject is at least as good on both and better on one' + (pts.some(p => p.nsig) ? '; dashed ring: not told apart from a neighbour by the per-case values' : '')));
       } else if (d.form === 'progression') {
         const pts = s.points.map(p => ({ ...point(p), y: p.value, best: p.best_so_far, rows: tipRows(p, [{ v: fmt(p.best_so_far), l: 'best so far' }, { l: p.trained_at ? 'trained ' + P.day(p.trained_at) : 'no training date' }]) }));
@@ -635,11 +701,11 @@
   function train(main, aside, state, act, data) {
     const sel = state.sel.train || null;
     paint(main, async () => {
-      const [recipes, runs, requests, envs, endpoint, served] = await Promise.all([P.read('definitions', { kind: 'recipe' }), P.read('runs'), P.read('build_requests'), P.read('environments'),
+      const [recipes, runs, requests, envs, endpoint, served] = await Promise.all([P.read('definitions'), P.read('runs'), P.read('build_requests'), P.read('environments'),
         window.LabGenerate ? P.read('endpoint').catch(error => ({ error })) : null, window.LabServing ? P.call('served').catch(error => ({ error })) : null]);
-      const running = runs.runs.filter(r => r.state === 'running');
-      const progress = new Map(await Promise.all(running.map(r => P.call('progress', { run: r.id }).then(p => [r.id, p.event], () => [r.id, null]))));
-      return { recipes: recipes.definitions, runs: runs.runs, requests: requests.requests, envs: envs.environments, progress, endpoint, served };
+      // The status strip already reads each running job on every poll.
+      return { recipes: recipes.definitions.filter(d => d.kind === 'recipe'), runs: runs.runs, requests: requests.requests, envs: envs.environments,
+        progress: data.progressOf, endpoint, served };
     }, (frag, { recipes, runs, requests, envs, progress, endpoint, served }) => {
       const g = graphFor(data.map), deviceOf = new Map(envs.map(e => [e.reference, e.device]));
       // Planned (spec-w3 section 3.2): the drafts of this page, then the models never built.
@@ -702,9 +768,9 @@
           const m = g.byId.get(r.reference), li = h('li'), key = 'run:' + r.id, b = button('row run'); b.setAttribute('aria-pressed', String(key === sel)); b.dataset.key = 'open-' + key; b.dataset.run = r.id;
           b.appendChild(h('span', 'ck', m ? Tree.refName(m) : nameOfRef(r.reference)));
           const t = h('span'); t.appendChild(h('span', 'title', (m ? m.title : r.reference) + (r.subject ? ' · ' + r.subject : '')));
-          const when = r.finished_at || r.started_at || r.queued_at, ev = progress.get(r.id);
-          if (r.state === 'running' && ev) t.appendChild(rowProgress(ev));
-          else t.appendChild(h('span', 'sub', [r.state === 'running' ? 'started ' + time(r.started_at) + ' · no progress reported yet' : time(when), seconds(r.seconds), r.bytes != null ? bytes(r.bytes) : null, r.scratch ? 'from the code as it is' : null].filter(Boolean).join(' · ')));
+          const when = r.finished_at || r.started_at || r.queued_at, reading = progress?.get(r.id);
+          if (r.state === 'running') t.appendChild(rowProgress(reading));
+          else t.appendChild(h('span', 'sub', [time(when), seconds(r.seconds), r.bytes != null ? bytes(r.bytes) : null, r.scratch ? 'from the code as it is' : null].filter(Boolean).join(' · ')));
           b.appendChild(t);
           b.appendChild(m ? h('span', 'chip ' + m.kind, P.kindLabel(m.kind)) : h('span', 'small faint', nameOfRef(r.reference).length ? r.reference.split('/')[0].replace(/s$/, '') : ''));
           b.appendChild(h('span', 'sub', (r.environment && deviceOf.get(r.environment.reference)) || '—'));
@@ -738,8 +804,15 @@
     if (sel === 'endpoint' && window.LabGenerate) window.LabGenerate.drawer(aside, act);
     else if (sel.startsWith('run:')) runDrawer(aside, sel, act, data, state);
     else if (sel.startsWith('request:')) requestDrawer(aside, sel, act, data);
-    else if (sel.startsWith('plan:')) A.planView(aside, sel, act.go, () => { const one = sel.slice(5); act.select(data.map.byId.has(one) ? one : null); });
-    else if (sel.startsWith('env:')) envDrawer(aside, sel, act, data);
+    else if (sel.startsWith('plan:')) A.planView(aside, sel, (screen, id) => {
+      if (id?.startsWith('env:')) act.keepUI('runtimePlan', {env: id, plan: sel});
+      act.go(screen, id);
+    }, () => {
+      const one = sel.replace(/^plan:(recover:)?/, '');
+      if (one.startsWith('benchmarks/') && !one.includes(',')) act.openBenchmark(nameOfRef(one));
+      else act.select(data.map.byId.has(one) ? one : null);
+    });
+    else if (sel.startsWith('env:')) envDrawer(aside, sel, act, data, state.ui.runtimePlan);
     else if (sel.startsWith('serve:') && window.LabServing) window.LabServing.drawer(aside, sel, act);
     else if (window.LabEditor && window.LabEditor.owns(sel, data)) window.LabEditor.drawer(aside, sel, act, data, 'train');
     else if (data.map.byId.has(sel)) S.inspectorModel(aside, sel, act, data);
@@ -768,17 +841,32 @@
   // A running run's progress in its row of Train's list: a hairline and a line.
   const rowWidth = ev => Math.round(100 * ev.completed / Math.max(1, ev.total)) + '%';
   const rowText = ev => ev.stage + ' ' + ev.completed + ' of ' + ev.total + Object.entries(ev.metrics).slice(0, 2).map(([k, v]) => ' · ' + k + ' ' + fmt(v)).join('');
-  function rowProgress(ev) { const line = h('span', 'sub live'); const hair = h('span', 'hair'); const i = h('i'); i.style.width = rowWidth(ev); hair.appendChild(i); line.appendChild(hair); line.appendChild(document.createTextNode(rowText(ev))); return line; }
+  function rowProgress(reading) {
+    if (!reading?.event) return h('span', 'sub live', reading?.activity || 'Reading progress…');
+    const ev = reading.event;
+    const line = h('span', 'sub live'), hair = h('span', 'hair'), i = h('i');
+    i.style.width = rowWidth(ev);
+    hair.appendChild(i);
+    line.append(hair, document.createTextNode(rowText(ev)));
+    return line;
+  }
   /**
-   * Sets the latest progress of the running runs (a Map of run id to event,
+   * Sets the latest progress of the running runs (a Map of run id to reading,
    * app.js on every reading) into their rows of Train's list, in place: the
    * hairline's width and the line's text, when they differ (spec-w4 R7).
    */
-  S.progress = events => {
+  S.progress = readings => {
     for (const b of document.querySelectorAll('#main button.row.run[data-run]')) {
-      const ev = events.get(b.dataset.run); if (!ev) continue;
+      const reading = readings.get(b.dataset.run);
+      if (!reading) continue;
+      const ev = reading.event;
       const line = b.querySelector('.sub.live');
-      if (!line) { const sub = b.children[1] && b.children[1].querySelector('.sub'); if (sub) sub.replaceWith(rowProgress(ev)); continue; }   // its first progress
+      if (!line) continue;
+      if (!!ev !== !!line.querySelector('i')) { line.replaceWith(rowProgress(reading)); continue; }
+      if (!ev) {
+        if (line.textContent !== reading.activity) line.textContent = reading.activity;
+        continue;
+      }
       const i = line.querySelector('i'), width = rowWidth(ev), text = rowText(ev);
       if (i.style.width !== width) i.style.width = width;
       if (line.lastChild.data !== text) line.lastChild.data = text;
@@ -809,6 +897,14 @@
     const id = key.slice(4), T = window.LabTraining;
     drawer(aside, key, () => Promise.all([P.read('run', { run: id }), P.call('progress', { run: id }),
       T ? T.read(id, state.ui).catch(error => ({ error })) : null, T ? P.read('runs').then(a => a.runs, () => []) : []]), (ins, [r, pr, tr, runs]) => {
+      const origin = state.ui.fromCase;
+      if (origin?.run === id) {
+        ins.appendChild(button('btn sm primary', 'Back to case · ' + (origin.inspection.case || origin.inspection.subject), () => {
+          act.keepUI('inspection', origin.inspection);
+          act.keepUI('focusCase', true);
+          act.openBenchmark(origin.inspection.benchmark, origin.key);
+        }));
+      }
       const m = graphFor(data.map).byId.get(r.reference);
       const hd = h('header'); hd.appendChild(h('span', 'kicker', 'run ' + r.id)); const t2 = h('h2', null, (m ? Tree.nameOf(m) : r.reference) + (r.subject ? ' · ' + r.subject : '')); t2.tabIndex = -1; hd.appendChild(t2);
       const meta = h('div', 'ins-meta'); if (m) meta.appendChild(h('span', 'chip ' + m.kind, P.kindLabel(m.kind))); meta.appendChild(runState(r.state)); if (r.scratch) meta.appendChild(h('span', 'small faint', 'from the code as it is')); hd.appendChild(meta); ins.appendChild(hd);
@@ -844,14 +940,21 @@
         capacity.textContent = p.run?.free_bytes == null ? 'Product disk space unknown' : bytes(p.run.free_bytes) + ' free on the product disk';
       }
       if (active) { showDisk(pr); ins.appendChild(capacity); }
-      const showEvent = ev => { prog.textContent = ''; if (ev) { prog.appendChild(hairOf(ev)); prog.appendChild(h('span', 'small', eventText(ev))); } else prog.appendChild(h('p', 'note', active ? 'No progress reported yet.' : 'No progress was reported.')); };
-      showEvent(pr.event);
+      function showProgress(p) {
+        const {event, activity} = S.parts.progressReading(p);
+        if (event) prog.replaceChildren(hairOf(event), h('span', 'small', eventText(event)));
+        else prog.replaceChildren(h('p', 'note', activity + '. Completion estimate unavailable.'));
+      }
+      showProgress(pr);
       const progBlock = block('Latest progress', prog); if (!pr.event && !active) progBlock.hidden = true;
       // A run read live shows its progress and logs first; an ended one its record first.
       ins.appendChild(progBlock);
+      // When there is only process output, surface the logs before training details.
+      const showLogsFirst = active && !pr.event;
       // What its training script logged, drawn live while it runs (training.js, spec-t1.md section 6).
-      if (tr && tr.error) ins.appendChild(block('Training', h('p', 'note', 'Its training could not be read: ' + tr.error.message)));
-      else if (tr) ins.appendChild(T.block(tr, act, runLabel(runs, data), runs));
+      const training = tr?.error ? block('Training', h('p', 'note', 'Its training could not be read: ' + tr.error.message))
+        : tr && T.block(tr, act, runLabel(runs, data), runs);
+      if (training && !showLogsFirst) ins.appendChild(training);
       if (!active) ins.appendChild(su.dl);
       const logs = {};
       for (const [name, title] of [['stdout', 'Standard output'], ['stderr', 'Standard error']]) {
@@ -863,12 +966,13 @@
         b.appendChild(pre); b.appendChild(note); paintLog(); ins.appendChild(b);
         logs[name] = { head, title, add: text => { if (!text) return; lines = lines.concat(text.replace(/\n$/, '').split('\n')).slice(-LOG_LINES); paintLog(); } };
       }
+      if (training && showLogsFirst) ins.appendChild(training);
       if (active) ins.appendChild(su.dl);
       if (!active && live && live.key === key) live = null;   // drawn again once it ended
       if (active) {
         live = { key, run: r.id, offsets: { stdout: (pr.stdout || {}).offset || 0, stderr: (pr.stderr || {}).offset || 0 },
           update: p => {
-            showDisk(p); showEvent(p.event); progBlock.hidden = false;
+            showDisk(p); showProgress(p); progBlock.hidden = false;
             for (const name of ['stdout', 'stderr']) { const log = p[name]; if (!log) continue; logs[name].add(log.text); live.offsets[name] = log.offset; if (log.size != null) logs[name].head.textContent = logs[name].title + ' · ' + bytes(log.size); }
           },
           ended: () => act.refresh() };
@@ -881,6 +985,9 @@
     drawer(aside, key, () => P.read('build_request', { request: id }), (ins, r) => {
       const hd = h('header'); hd.appendChild(h('span', 'kicker', 'build request ' + r.id)); hd.appendChild(h('h2', null, 'A build of ' + covering(r)));
       const meta = h('div', 'ins-meta'); meta.appendChild(requestState(r.state)); hd.appendChild(meta); ins.appendChild(hd);
+      if (r.state === 'succeeded' && !r.every && r.targets.length === 1 && r.targets[0].startsWith('benchmarks/')) {
+        ins.appendChild(button('btn primary', 'Inspect results', () => act.openBenchmark(nameOfRef(r.targets[0]))));
+      }
       if (r.state === 'declined' && r.problem) ins.appendChild(h('p', 'reason', 'Declined: ' + r.problem));
       // Approve and Decline while it awaits approval; Cancel while it awaits approval, is queued or runs.
       const waiting = r.state === 'awaiting-approval', cancellable = ['awaiting-approval', 'queued', 'running'].includes(r.state);
@@ -1071,7 +1178,7 @@
   }
 
   /** An environment: what it asks, what was found on this machine, and Check again, Connect and Disconnect. */
-  function envDrawer(aside, key, act, data) {
+  function envDrawer(aside, key, act, data, origin) {
     const ref = key.slice(4);
     drawer(aside, key, () => P.read('environment', { reference: ref }), (ins, e) => {
       const hd = h('header'); hd.appendChild(h('span', 'kicker', 'environment · ' + e.reference)); const t = h('h2', null, e.title); t.tabIndex = -1; hd.appendChild(t);
@@ -1085,11 +1192,23 @@
       if (e.recorded_at) su.put('Recorded', time(e.recorded_at));
       ins.appendChild(su.dl);
       if (e.problems && e.problems.length) { const ul = h('ul', 'plain'); for (const p of e.problems) ul.appendChild(h('li', 'small warnline', typeof p === 'string' ? p : p.message || JSON.stringify(p))); ins.appendChild(block('What the check found', ul)); }
+      if (origin?.env === key) {
+        const back = button('btn primary', 'Review updated plan', () => {
+          act.keepUI('runtimePlan', null);
+          act.select(origin.plan);
+        });
+        back.dataset.key = 'review-runtime-plan';
+        ins.append(h('p', 'small', 'Return to ' + origin.plan.slice(5) + ' to check the work again before approval.'), back);
+      }
       const connected = !!e.interpreter;
       ins.appendChild(A.group('envcheck:' + ref, [Object.assign(A.checkItem(ref), { cls: 'btn', hidden: !connected })]));
       if (A.may('owner')) {
         const d = h('div'); d.appendChild(h('h3', null, connected ? 'Connect another interpreter' : 'Connect an interpreter'));
         d.appendChild(h('p', 'note', 'An existing Python on this machine, by its absolute path; Tuldok records it for this project and checks it. Nothing is installed.'));
+        if (!connected || e.ok === false) {
+          d.append(h('p', 'note', 'Activate a trusted environment with the required packages. Run this in its terminal and paste the printed path below.'),
+            h('code', 'mono', 'python -c "import sys; print(sys.executable)"'));
+        }
         const f = h('div', 'form');
         f.appendChild(A.group('envconnect:' + ref, [{ id: 'connect', label: 'Connect', cls: 'btn', who: 'owner', op: 'connect_environment', busy: 'Connecting…',
           input: { name: 'interpreter', label: 'Interpreter (absolute path)', placeholder: '/path/to/python', max: 4096, always: true },
