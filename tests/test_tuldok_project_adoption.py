@@ -231,6 +231,15 @@ class Adopting(AdoptionCase):
         self.assertEqual([(step['reference'], step['action']) for step in made['steps']], [('recipes/fit-a', 'built')])
         self.assertEqual(made['counts']['build'], 0)
 
+    def test_missing_adopted_files_restore_the_original_rebuild_block(self):
+        self.edit('recipes/fit-a', lambda doc: doc.update(
+            earlier_work={'rebuild': 'no', 'reason': 'The original training data is gone.'}))
+        done = self.adopt({'reference': 'recipes/fit-a', 'files': {'weights.json': str(self.weights)}})
+        weights = Path(done['entries'][0]['directory']) / 'weights.json'
+        weights.rename(weights.with_suffix('.lost'))
+        self.assertEqual(self.states()['recipes/fit-a'], 'cannot-rebuild')
+        self.assertEqual(self.plan('benchmarks/score')['steps'][-1]['subjects']['run'], ['zero'])
+
     def test_a_benchmark_subject_uses_an_adopted_recipe_held_by_its_label(self):
         self.edit('recipes/fit-a', lambda document: document.update(
             earlier_work={'rebuild': 'no', 'reason': 'Its code is lost.'}))

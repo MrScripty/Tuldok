@@ -15,10 +15,12 @@ Written with the standard library only. Into --out:
 It prints, as JSON, what the check compares the page with.
 """
 import argparse
+import hashlib
 import json
 import math
 import os
 import struct
+import zipfile
 
 SHAPE = (6, 5, 4)
 NOISE = [-0.5, -0.4, -0.3, -0.2, -0.1, -0.05, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5]   # median exactly 0
@@ -64,6 +66,47 @@ def write(path, value):
         handle.write('\n')
 
 
+def retained_evidence(out):
+    relative = 'notes/benchmark-evidence/cmp-bench'
+    directory = os.path.join(out, relative)
+    os.makedirs(directory, exist_ok=True)
+    archive_path = os.path.join(directory, 'worst.npz')
+    # Values vary on every axis and prediction differs in only half the X cells.
+    shape = (3, 4, 5)
+    coordinates = indexes(shape)
+    native = [100 * z + 10 * y + x for z, y, x in coordinates]
+    predicted = [value + (1 if x > 2 else 0) for value, (_, _, x) in zip(native, coordinates)]
+    with zipfile.ZipFile(archive_path, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+        for field in ('u', 'v', 'w', 'pressure', 'tracer'):
+            archive.writestr(f'reference_{field}.npy', npy(shape, native))
+            archive.writestr(f'predicted_{field}.npy', npy(shape, predicted))
+    with open(archive_path, 'rb') as handle:
+        fields = {'output': 9, 'path': 'worst.npz', 'sha256': hashlib.sha256(handle.read()).hexdigest()}
+
+    doc = {'format': 'rheon_surrogate_benchmark_v1', 'suite': {'id': 'cmp-bench'},
+           'produced': '2026-11-01T12:00:00Z',
+           'subjects': [{'id': name, 'label': r['title'], 'checkpoint_sha256': '1' * 64}
+                        for name, r in RECIPES.items()],
+           'cases': [{'id': name, 'solver_generation': 'rheon-v2', 'split': 'reserved'}
+                     for name in ('scene-a', 'scene-b')],
+           'results': [
+               {'subject': name, 'case': case, 'values': {'err': score},
+                'failure': None, **({'fields': fields} if score == 0.2 else {})}
+               for name in RECIPES for case, score in (('scene-a', 0.01), ('scene-b', 0.2))
+           ],
+           'replay': {'argv': ['python', '-m', 'surrogate.bench', 'run', 'cmp-bench']}}
+    path = f'{relative}/result.json'
+    write(os.path.join(out, path), doc)
+    with open(os.path.join(out, path), 'rb') as handle:
+        return {'path': path, 'sha256': hashlib.sha256(handle.read()).hexdigest(),
+                'result_format': doc['format'], 'axes': ['z', 'y', 'x'],
+                'metric': {'id': 'err', 'title': 'Frozen error', 'units': 'ratio',
+                           'worse': 'higher'},
+                'components': {'u': 'X velocity', 'pressure': 'Pressure', 'absent': 'An unavailable field'},
+                'case_replay': ['python', '-m', 'surrogate.bench.replay', '{result}',
+                                '--case', '{case}', '--subject', '{subject}']}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--out', required=True)
@@ -88,6 +131,7 @@ def main():
     write(os.path.join(out, 'benchmarks', 'cmp-bench.json'), {
         'format': 'tuldok_definition_v1', 'kind': 'benchmark', 'title': 'Compare bench',
         'description': 'Five models measured on twelve cases.',
+        'evidence': retained_evidence(out),
         'earlier_work': {'rebuild': 'no', 'reason': 'Measured before this format.'},
         'metrics': [{'id': 'err', 'title': 'Error', 'units': '1', 'better': 'lower'},
                     {'id': 'ms', 'title': 'Time', 'units': 'ms', 'better': 'lower'}],

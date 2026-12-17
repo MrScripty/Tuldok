@@ -96,8 +96,12 @@ def _q(schema, template):
 
 def recorded_states(connection, schema):
     """{reference: 'ready' | 'failing'} for every recorded environment; a record never checked is failing."""
-    rows = connection.execute(_q(schema, 'SELECT name, ok FROM {schema}.environments')).fetchall()
-    return {documents.reference(DIRECTORY, name): 'ready' if ok else 'failing' for name, ok in rows}
+    rows = connection.execute(_q(schema, '''
+        SELECT e.name, e.ok, e.found, d.document FROM {schema}.environments e
+        JOIN {schema}.definitions d ON d.name = e.name AND d.directory = 'environments'
+        WHERE NOT d.removed''')).fetchall()
+    return {documents.reference(DIRECTORY, name): 'ready' if ok and compare(document, found or {})[0] else 'failing'
+            for name, ok, found, document in rows}
 
 
 def forget(connection, schema, name):
@@ -231,6 +235,9 @@ def _record(project, name):
 
 def _shown(reference, definition, record):
     """One environment as the readers return it: the definition's asks, the record and its last check."""
+    if record and record['ok']:
+        ok, problems = compare(definition, record['found'] or {})
+        record = dict(record, ok=ok, problems=problems)
     state = 'not-set-up' if record is None else 'ready' if record['ok'] else 'failing'
     shown = {'reference': reference, 'title': definition.get('title'), 'state': state,
              'python': definition.get('python'), 'device': definition.get('device'),

@@ -268,7 +268,9 @@ class FullBuild(BuildCase):
         self.assertEqual(env[0]['CUDA_VISIBLE_DEVICES'], '')
         self.assertEqual((env[0]['PYTHONDONTWRITEBYTECODE'], env[0]['PYTHONUNBUFFERED']), ('1', '1'))
         self.assertEqual(env[0]['BUILDABLE_LABEL'], f'numbers in {products["datasets/numbers", ""]["directory"]}')
+        self.assertEqual(env[0]['TULDOK_SNAPSHOT_COMMIT'], commit)
         self.assertTrue(set(env[0]) <= {*builds.PASSED_VARIABLES, 'PYTHONDONTWRITEBYTECODE', 'PYTHONUNBUFFERED',
+                                        'TULDOK_SNAPSHOT_COMMIT',
                                         'CUDA_VISIBLE_DEVICES', 'BUILDABLE_LABEL'})
         settings_path = os.path.join(data['directory'], 'settings.json')
         self.assertEqual(json.loads(Path(settings_path).read_text()), {'count': 6, 'seed': 3})
@@ -347,6 +349,41 @@ class OutOfDate(BuildCase):
         self.assertEqual(self.step(made, 'datasets/numbers')['action'], 'built')
         self.rebuild([('recipes/fit-a', '', 'succeeded'), ('benchmarks/score', 'fit-a', 'succeeded')])
 
+    def test_lost_weights_and_truncated_subject_rebuild_only_their_consumers(self):
+        self.build_all()
+        weights = Path(self.products('recipes/fit-a')[0]['directory']) / 'weights.json'
+        weights.rename(weights.with_suffix('.lost'))
+        self.assertIn('weights.json', self.status()['recipes/fit-a']['causes'][0])
+        self.rebuild([('recipes/fit-a', '', 'succeeded'), ('benchmarks/score', 'fit-a', 'succeeded')])
+        zero = next(p for p in self.products('benchmarks/score') if p['subject'] == 'zero')
+        (Path(zero['directory']) / 'values.json').write_bytes(b'{}')
+        self.assertEqual(self.plan('benchmarks/score')['steps'][-1]['subjects']['run'], ['zero'])
+        self.rebuild([('benchmarks/score', 'zero', 'succeeded')])
+
+    def test_only_a_changed_subject_needs_rescoring(self):
+        self.build_all()
+        self.edit('benchmarks/score', lambda doc: doc['subjects'][1].update(argument='constant:1'))
+        self.rebuild([('benchmarks/score', 'zero', 'succeeded')])
+
+    def test_changed_runtime_requirements_invalidate_products(self):
+        self.build_all()
+        self.edit('environments/test-python', lambda doc: doc['packages'].update(jsonschema='0.0.0'))
+        self.assertIn('environments/test-python', self.status()['datasets/numbers']['causes'][0])
+        self.assertEqual(self.states()['environments/test-python'], 'failing')
+        with self.opened() as project:
+            self.assertFalse(environments.show(project, 'environments/test-python')['ok'])
+        self.assertEqual(self.plan('benchmarks/score')['counts']['build'], 3)
+
+    def test_product_lost_after_planning_stops_the_consumer_before_launch(self):
+        self.build('datasets/numbers')
+        made = self.plan('recipes/fit-a')
+        root = Path(self.products('datasets/numbers')[0]['directory'])
+        root.rename(root.with_name('unavailable'))
+        done = builds.execute(self.folder, made, confirm=lambda _: True)
+        self.assertFalse(done['ok'])
+        self.assertIn('Cannot use datasets/numbers', done['steps'][0]['problem'])
+        self.assertEqual(self.plan('recipes/fit-a')['counts']['build'], 2)
+
     def test_the_settings_file_changed(self):
         self.build_all()
         self.write_code('settings/fit-a.json', '{"steps": 2, "scale": 1.0}\n')
@@ -409,6 +446,24 @@ class OutOfDate(BuildCase):
 
 
 class Scratch(BuildCase):
+    def test_only_a_managed_archive_can_supply_the_snapshot_commit(self):
+        script = self.code / 'train.py'
+        self.write_code('train.py', script.read_text() + """
+import os
+print('revision=' + os.environ.get('TULDOK_SNAPSHOT_COMMIT', 'scratch'))
+""")
+        self.commit('Report the revision seen by a child.')
+        for scratch in (False, True):
+            self.write_code('train.py', script.read_text() + '# new revision\n')
+            if not scratch:
+                self.commit('Build a clean archive.')
+            done = self.build('recipes/fit-a', scratch=scratch, extra_env={'TULDOK_SNAPSHOT_COMMIT': 'forged'})
+            self.assertTrue(done['ok'], done)
+            run = self.runs('recipes/fit-a')[0]
+            self.assertEqual(run['scratch'], scratch)
+            log = (Path(run['directory']) / 'stdout.log').read_text()
+            self.assertIn('revision=' + ('scratch' if scratch else run['commit']), log.splitlines())
+
 
     def test_a_dirty_tree_is_refused_without_scratch(self):
         self.write_code('train.py', (self.code / 'train.py').read_text() + '# not committed\n')

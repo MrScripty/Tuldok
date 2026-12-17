@@ -166,6 +166,9 @@ OPERATIONS = (
               False, _arguments(), ('nodes', 'edges')),
     Operation('results_overview', 'List, per benchmark, how many subjects have results and whether they differ '
               'from the results file.', 'inspect', False, _arguments(), ('benchmarks',)),
+    Operation('assess', 'Compare managed measurements to committed findings and evaluate per-case objectives.',
+              'inspect', False, _arguments(['benchmark'], benchmark=_NAME),
+              ('benchmark', 'commit', 'reproduction', 'reason', 'metrics', 'objectives')),
     Operation('results', "Read one page of a benchmark's summary rows, optionally for one subject, metric or group.",
               'inspect', False,
               _arguments(['benchmark'], benchmark=_NAME, subject=_TEXT, metric=_TEXT, group=_TEXT, offset=_OFFSET,
@@ -178,7 +181,7 @@ OPERATIONS = (
     Operation('report', 'Read the HTML report of the project: where it stands, every chart, the results and the '
               'definitions.', 'inspect', False, _arguments(theme=_THEME), ('html',)),
     Operation('plan', 'Plan building the targets (or every buildable definition) without running anything.',
-              'inspect', False, _arguments(['targets'], targets=_TARGETS, every=_FLAG), PLAN),
+              'inspect', False, _arguments(['targets'], targets=_TARGETS, every=_FLAG, eligible=_FLAG), PLAN),
     Operation('estimates', 'List the stored estimates of disk and time for the definitions as they now are.',
               'inspect', False, _arguments(), ('estimates',)),
     Operation('environments', 'List the environments with the interpreter recorded on this machine and their last '
@@ -338,6 +341,12 @@ OPERATIONS = (
               _arguments(['recipes'], recipes={'type': 'array', 'items': _REFERENCE, 'minItems': 2,
                                                'maxItems': COMPARED_MOST}, statistic=_STATISTIC),
               ('statistic', 'resamples', 'level', 'seed', 'models', 'differs', 'same', 'more', 'benchmarks')),
+    Operation('benchmark_evidence', 'Read retained benchmark cases, provenance and prediction/reference slices.',
+              'inspect', False, _arguments(['benchmark', 'result_sha256'], benchmark=_NAME, subject=_NAME, case=_NAME,
+                                           local=_FLAG, local_sha256={'type': 'string', 'pattern': '^[a-f0-9]{64}$'},
+                                           result_sha256={'type': 'string', 'pattern': '^[a-f0-9]{64}$'},
+                                           component={'type': 'string', 'pattern': '^[a-z][a-z0-9_]{0,63}$'}, plane=_OFFSET),
+              ('evidence',)),
     Operation('benchmark_axes', "Read a benchmark's subjects as lines through axes: its metrics and the numeric or "
               'categorical recipe settings that vary between them, the settings that go most with the first metric '
               'first.', 'inspect', False, _arguments(['benchmark'], benchmark=_NAME, statistic=_STATISTIC),
@@ -414,8 +423,8 @@ OPERATIONS = (
     Operation('revert_definition', 'Put back the file in the folder in place of a definition\'s unsaved edit or '
               'removal, or drop a definition the folder has no file for.', 'edit', True,
               _arguments(['reference'], reference=_REFERENCE), ('reference', 'dropped')),
-    Operation('save', 'Write the unsaved edits and changed results files to the project folder.', 'edit', True,
-              _arguments(), SAVE),
+    Operation('save', 'Save edits and ordinary results, optionally publishing one assessed benchmark summary.',
+              'edit', True, _arguments(publish_results=_NAME), SAVE),
     Operation('resolve_conflict', 'Open a project whose files changed on disk where it has unsaved edits, keeping '
               'or discarding those edits.', 'edit', True,
               _arguments(['choice'], choice={'type': 'string', 'enum': ['keep', 'discard']}), SUMMARY),
@@ -446,7 +455,7 @@ OPERATIONS = (
     Operation('request_build', "Ask for a build of the targets: the owner's request is queued, an agent's waits for "
               "the owner's approval (read build_request for its state), and a queued request not started by "
               'its expires_at expires.', 'request', True,
-              _arguments(['targets'], targets=_TARGETS, every=_FLAG, scratch=_FLAG), REQUEST),
+              _arguments(['targets'], targets=_TARGETS, every=_FLAG, eligible=_FLAG, scratch=_FLAG), REQUEST),
     Operation('approve_build', 'Approve a build request awaiting approval, if what it covers is unchanged.', 'owner',
               True, _arguments(['request'], request=_REQUEST), REQUEST),
     Operation('decline_build', 'Decline a build request awaiting approval, with a reason.', 'owner', True,

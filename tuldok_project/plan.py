@@ -11,8 +11,8 @@ environment is not something to set up), explains each blocked
 step by its root causes, found over the whole graph (definitions whose own earlier_work.rebuild is no or
 needs-work), and adds up the figures the build steps declare in
 run.resources. build_plan reads the definitions from a Project's database copy
-and the recorded environment states and calls it. Making a plan runs nothing and opens no file: no command, no
-estimate command, nothing on disk. A step's estimate is what the estimate
+and the recorded environment states and calls it. Planning checks local
+products and source changes without running project commands. A step's estimate is what the estimate
 command printed when `estimate` last ran it (spec-m6.md section 7), read from
 the database and given only while the definition's text is the one it was
 measured for; otherwise null. The totals add up those estimates beside the
@@ -212,7 +212,8 @@ def _estimated(steps, field, scale):
     return math.fsum(values) / scale, len(values)
 
 
-def make_plan(definitions, targets, *, every=False, local=None, built=None, estimates=None, endpoint=False):
+def make_plan(definitions, targets, *, every=False, eligible=False, local=None, built=None, estimates=None,
+              endpoint=False):
     """The plan for targets over {reference: document}, as section 3 and 4 of spec-m4.md describe it.
 
     local is graph.states' mapping of references to the state recorded on
@@ -233,7 +234,9 @@ def make_plan(definitions, targets, *, every=False, local=None, built=None, esti
     and a note saying so. Raises ValueError naming any target that is not a
     definition.
     """
-    asked = list(targets) + (every_target(definitions) if every else [])
+    if eligible and (every or targets):
+        raise ValueError('Choose eligible targets alone.')
+    asked = list(targets) + (every_target(definitions) if every or eligible else [])
     unknown = [reference for reference in asked if reference not in definitions]
     if unknown:
         raise ValueError('There is no definition ' + ', '.join(unknown) + '.')
@@ -292,8 +295,18 @@ def make_plan(definitions, targets, *, every=False, local=None, built=None, esti
             if action == 'build' and not step['subjects']['run']:
                 # Nothing would run: blocked, though by no cause of its own.
                 step['action'] = action = actions[reference] = 'blocked'
+            # Describe the exact work the worker will request approval for.
+            current = (built or {}).get(reference, {}).get('subjects') or {}
+            step['subjects']['run'] = [name for name in step['subjects']['run']
+                                       if action == 'build' and current.get(name, {}).get('state') != 'built']
         if provided in ('freeze', 'annotate'):
             notes.extend(_task_notes(definitions, reference, document))
+        if provided == 'import':
+            settings = run.get('settings') or {}
+            source = settings.get('source') if isinstance(settings, dict) else None
+            if isinstance(source, str) and source.startswith('/'):
+                notes.append(f'{reference} requires an external directory on this machine: {source}. '
+                             'Verify its contents before running. Git does not track this input.')
         asks_pumas = provided in ('generate', 'embed') or (provided == 'annotate' and 'command' not in (document.get('run') or {}))
         if asks_pumas and action == 'build' and not has_endpoint():
             step['action'] = action = actions[reference] = 'blocked'
@@ -310,6 +323,18 @@ def make_plan(definitions, targets, *, every=False, local=None, built=None, esti
         steps.append(step)
 
     blocked = {step['reference'] for step in steps if step['action'] == 'blocked'}
+    if eligible:
+        # A missing endpoint can block a transitive input without changing the
+        # consumer's recorded state. Follow exactly the edges a build would use.
+        omitted = {ref for ref in resolved if ref in blocked or (
+            blocked and not blocked.isdisjoint(_closure(definitions, edges_from, states, [ref], adopted)))}
+        selected = [ref for ref in resolved if ref not in omitted]
+        made = make_plan(definitions, selected, local=local, built=built, estimates=estimates,
+                         endpoint=has_endpoint)
+        if omitted:
+            made['notes'].insert(0, f'Excluded {len(omitted)} blocked targets and dependents. '
+                                 'Review the full plan for causes. ' + ', '.join(sorted(omitted)))
+        return made
     # A generate held by the missing endpoint stops the build wherever it stands, as a target or not.
     held = [step['reference'] for step in steps if step['reference'] not in resolved
             and any(cause['rebuild'] == 'endpoint' for cause in step['blocked_by'])]
@@ -329,7 +354,7 @@ def make_plan(definitions, targets, *, every=False, local=None, built=None, esti
             'notes': notes, 'steps': steps}
 
 
-def build_plan(project, targets, *, every=False):
+def build_plan(project, targets, *, every=False, eligible=False):
     """The plan for targets in an open Project, from its database copy alone.
 
     Raises ProjectError (code not-found) naming the first target that is not a
@@ -337,6 +362,8 @@ def build_plan(project, targets, *, every=False):
     unless something was built (then Git is asked what changed, section 5).
     """
     from . import builds, environments
+    if eligible and (every or targets):
+        raise ProjectError('Choose eligible targets alone.', 'invalid')
     definitions = project._documents(removed=False)
     for reference in targets:
         if documents.parse_reference(reference) is None:
@@ -347,8 +374,8 @@ def build_plan(project, targets, *, every=False):
     if any(reference.startswith('sweeps/') for reference in targets):   # a sweep is planned alone (spec-t7.md)
         from . import sweeps
         return sweeps.plan(project, list(targets), every=every)
-    built = builds.status(project)
+    built = builds.status(project, reproduction_targets=every_target(definitions) if every or eligible else targets)
     local = {**environments.recorded_states(project._connection, project.schema),
              **{reference: entry['state'] for reference, entry in built.items()}}
-    return make_plan(definitions, targets, every=every, local=local, built=built,
+    return make_plan(definitions, targets, every=every, eligible=eligible, local=local, built=built,
                      estimates=builds.stored_estimates(project), endpoint=lambda: machine.pumas_endpoint() is not None)

@@ -417,6 +417,12 @@ class PlanCommand(FolderCase):
         self.assertEqual(every[:2], ['5 steps to build, 1 to set up, 1 blocked: 1 of 6 targets (every dataset,',
                                      'recipe, step and benchmark) cannot be built.'])
         self.assertFalse(self.run_json('plan', self.folder, '--all')['buildable'])
+        selected = self.run_json('plan', self.folder, '--eligible')
+        self.assertTrue(selected['buildable'])
+        self.assertEqual(len(selected['targets']), 5)
+        self.assertNotIn('recipes/early-fit', selected['targets'])
+        self.assertIn('recipes/early-fit', ' '.join(selected['notes']))
+        self.assertNotEqual(run('build', self.folder, '--eligible', '--all', '--yes').returncode, 0)
 
     def test_unknown_references_and_usage(self):
         done = run('plan', self.folder, 'steps/solver', 'datasets/nothing')

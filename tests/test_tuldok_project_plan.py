@@ -151,6 +151,15 @@ class Closure(PlanCase):
         with self.assertRaisesRegex(ValueError, 'There is no definition datasets/nothing.'):
             self.make('datasets/nothing')
 
+    def test_eligible_excludes_consumers_of_a_missing_endpoint(self):
+        self.documents['datasets/waves']['run'] = {'step': 'generate'}
+        made = plan.make_plan(self.documents, [], eligible=True, endpoint=False)
+        self.assertEqual(made['targets'], ['steps/solver'])
+        self.assertTrue(made['buildable'])
+        self.assertNotIn('datasets/waves', _references(made))
+        self.assertIn('benchmarks/rollout', ' '.join(made['notes']))
+        self.assertIn('benchmarks/rollout', plan.make_plan(self.documents, [], eligible=True, endpoint=True)['targets'])
+
 
 class Steps(PlanCase):
     """Order, actions and the fields of a step: section 3."""

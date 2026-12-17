@@ -23,7 +23,8 @@ const root = path.resolve(__dirname, '..');
 assert.ok(process.env.TULDOK_DATABASE_URL, 'TULDOK_DATABASE_URL must name a disposable PostgreSQL cluster');
 const venv = path.join(root, '.venv', 'bin');
 if (fs.existsSync(path.join(venv, 'python'))) process.env.PATH = venv + path.delimiter + process.env.PATH;   // auth_helpers runs python3
-const python = fs.existsSync(path.join(venv, 'python')) ? path.join(venv, 'python') : 'python3';
+const python = fs.existsSync(path.join(venv, 'python')) ? path.join(venv, 'python')
+  : execFileSync('python3', ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).trim();
 const WIDTH = 1440, HEIGHT = 900;
 
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'tuldok-actions-browser-'));
@@ -349,7 +350,11 @@ with open(os.path.join(out, 'weights.json'), 'w') as handle:
   assert.equal(await evaluate(`document.activeElement.dataset.key`), 'request:plan:*:request', 'The focus stays on the refused control');
   await evaluate(`document.querySelector('#aside .refusal').scrollIntoView({ block: 'center' })`);
   await shots('refusal');
-  check('Plan everything buildable says "' + blocked.slice(0, 90) + '…"; Request build was refused inline: "' + refusal.replace(/\n/g, ' ').slice(0, 160) + '"');
+  check('Plan all says "' + blocked.slice(0, 90) + '…"; Request build was refused inline: "' + refusal.replace(/\n/g, ' ').slice(0, 160) + '"');
+  await press(byKey('plan-eligible'));
+  await until(() => evaluate(`document.querySelector('#aside .plan-view h2')?.textContent.includes('eligible target')`), 'eligible targets');
+  assert.match(await evaluate(`document.querySelector('#aside .plan-notes').textContent`), /Excluded /);
+  assert.equal(await evaluate(`document.querySelectorAll('#aside .steps .blocked').length`), 0);
 
   // ---- Plan from a Train row, request, cancel ---------------------------------------------------
   await hash('train');

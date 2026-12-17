@@ -158,6 +158,117 @@
         }
       }
     },
+    "assessment": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "tolerances": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 64,
+          "propertyNames": {"$ref": "#/$defs/metric_id"},
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["absolute", "relative"],
+            "properties": {
+              "observations": {"type": "integer", "minimum": 1},
+              "absolute": {"type": "number", "minimum": 0, "maximum": 1.7976931348623157e308},
+              "relative": {"type": "number", "minimum": 0, "maximum": 1}
+            }
+          }
+        },
+        "objectives": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 128,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["title", "subject", "metric"],
+            "properties": {
+              "title": {"$ref": "#/$defs/title"},
+              "subject": {"$ref": "#/$defs/name"},
+              "metric": {"$ref": "#/$defs/metric_id"},
+              "at_most": {"type": "number", "minimum": -1.7976931348623157e308, "maximum": 1.7976931348623157e308},
+              "at_least": {"type": "number", "minimum": -1.7976931348623157e308, "maximum": 1.7976931348623157e308},
+              "baseline": {"$ref": "#/$defs/name"}
+            },
+            "oneOf": [{"required": ["at_most"]}, {"required": ["at_least"]}]
+          }
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "result_format", "metric", "axes", "components"],
+      "properties": {
+        "local": {
+          "description": "A named run output or a named input carrying a shared result file.",
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "maxProperties": 1,
+          "properties": {
+            "input": {"type": "string", "minLength": 1, "maxLength": 120},
+            "output": {"type": "string", "minLength": 1, "maxLength": 120}
+          }
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 1024,
+          "pattern": "^notes/benchmark-evidence/[^!]+[.]json$",
+          "description": "Project-relative path to the retained benchmark result."
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "result_format": {
+          "$ref": "#/$defs/metric_id"
+        },
+        "metric": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "title", "units", "worse"],
+          "properties": {
+            "id": {"$ref": "#/$defs/metric_id"},
+            "title": {"$ref": "#/$defs/title"},
+            "units": {"type": "string", "maxLength": 80},
+            "worse": {"enum": ["higher", "lower"]}
+          }
+        },
+        "axes": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1, "maxLength": 30}
+        },
+        "components": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 32,
+          "propertyNames": {"$ref": "#/$defs/metric_id"},
+          "additionalProperties": {"$ref": "#/$defs/title"}
+        },
+        "case_replay": {
+          "description": "Replay argument tokens from the project code root. The result, case and subject placeholders must appear as whole tokens.",
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 64,
+          "items": {"type": "string", "minLength": 1, "maxLength": 1024},
+          "allOf": [
+            {"contains": {"const": "{result}"}},
+            {"contains": {"const": "{case}"}},
+            {"contains": {"const": "{subject}"}}
+          ]
+        }
+      }
+    },
     "generation": {
       "type": "string",
       "pattern": "^(?!mixed$)[a-z0-9._-]{1,64}$",

@@ -350,6 +350,17 @@ table.tv td.nowrap, table.tv td.ck { white-space: nowrap; }
 .bench-chart h3.panel { font-size: 13px; color: var(--ink-2); margin: 14px 0 4px; }
 .bench-desc { margin: -4px 0 8px; }
 .bench-note { margin: 0 0 12px; }
+.assessment { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; margin: 16px 0; font-size: 13px; overflow-wrap: anywhere; }
+.assessment h3 { margin: 0 0 6px; font-size: 16px; }
+.assessment p { margin: 4px 0; }
+.assessment details { margin: 6px 0; }
+.assessment summary { cursor: pointer; color: var(--accent); width: fit-content; }
+.assessment summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.assessment .objective { display: flex; gap: 6px 16px; justify-content: space-between; align-items: baseline; flex-wrap: wrap; padding: 10px 0 6px; border-top: 1px solid var(--line); }
+.assessment .score { font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.assessment .score.met { color: var(--good); }
+.assessment .score.missed { color: var(--serious); }
+.assessment .act-group { margin-top: 10px; }
 .bench-cmp, .bench-all { margin-top: 28px; }
 .tv-wrap { overflow-x: auto; max-width: 100%; }
 table.tv th button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
@@ -585,6 +596,9 @@ textarea { font: inherit; resize: vertical; }
 .strip-note .refusal { max-width: 900px; }
 .reason { padding: 8px 10px; border-left: 3px solid var(--line-strong); background: var(--surface-2); border-radius: 0 var(--radius) var(--radius) 0; font-size: 13.5px; }
 .plan-lead { font-size: 14px; color: var(--ink); }
+.plan-view summary { cursor: pointer; font-weight: 500; }
+.plan-view details[open] > summary { margin-bottom: 12px; }
+.plan-view .plan-notes, .plan-view details.failure { overflow-wrap: anywhere; }
 .conflict { display: grid; gap: 14px; max-width: 760px; }
 .conflict h2 { font-size: 17px; }
 .conflict-refs { margin: 0; padding-left: 18px; }
@@ -1014,3 +1028,7 @@ div.trn-thumb { display: grid; place-items: center; text-align: center; padding:
 .cur-row .num { font-family: var(--mono); font-size: 12px; color: var(--ink-2); grid-row: 1 / span 2; grid-column: 2; align-self: center; }
 .cur-row .sub { grid-column: 1; }
 .frz-records { margin: 0 0 4px; overflow-wrap: anywhere; }
+
+.benchmark-evidence .setup dd, .benchmark-evidence .retained-checkpoint { min-width: 0; overflow-wrap: anywhere; }
+.benchmark-evidence pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.benchmark-evidence select { max-width: 100%; }

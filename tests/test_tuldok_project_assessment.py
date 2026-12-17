@@ -1,0 +1,162 @@
+"""Published CSV, local product provenance and scientific decisions are independent."""
+from contextlib import redirect_stdout
+import csv
+import io
+import json
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import test_tuldok_project_builds as fixture
+from tuldok_project import assessment, check, results, store
+from tuldok_project.__main__ import main
+
+
+def policy():
+    return {'tolerances': {'error': {'absolute': 0, 'relative': 0}}, 'objectives': [
+        {'title': 'Beat zero', 'subject': 'fit-a', 'metric': 'error', 'baseline': 'zero', 'at_most': 1},
+        {'title': 'Bound absolute error', 'subject': 'fit-a', 'metric': 'error', 'at_most': 2}]}
+
+
+class Criteria(unittest.TestCase):
+    def test_metric_subject_and_control_belong_to_the_benchmark(self):
+        doc = json.loads((fixture.FIXTURE / 'project/benchmarks/score.json').read_text())
+        for field, value in [('metric', 'not-measured'), ('subject', 'absent'), ('baseline', 'fit-a')]:
+            doc['assessment'] = policy()
+            doc['assessment']['objectives'][0][field] = value
+            problems = []
+            check._check_benchmark(doc, 'score.json', lambda *p: problems.append(p[:3]))
+            self.assertEqual(problems, [('error', 'score.json', '/assessment/objectives/0/' + field)])
+
+    def test_limits_are_inclusive_and_relative_to_the_publication(self):
+        def row(value):
+            return results.SummaryRow('zero', 'error', '', 1, 0, value, value, value, value, value, value, '', '')
+        for old, new, expected in [(8, 9, 0), (8, 9.125, 1), (0, -0.25, 0), (0, -0.251, 1)]:
+            report = assessment._compare('error', {'absolute': .25, 'relative': .125}, ['zero'], 1,
+                                         ['mean'], [row(old)], [row(new)])
+            self.assertEqual(report['mismatches'], expected)
+        for old, new in [([], []), ([row(1)], []), ([], [row(1)])]:
+            report = assessment._compare('error', {'absolute': 0, 'relative': 0}, ['zero'], 1, ['mean'], old, new)
+            self.assertEqual(report['mismatches'], 1)
+
+    def test_paired_cases_match_by_identity_and_unavailable_is_never_a_pass(self):
+        rule = policy()['objectives'][0]
+        measured = {('fit-a', 'error'): {'x': ('', 1), 'y': ('', 4)},
+                    ('zero', 'error'): {'y': ('', 3), 'x': ('', 2)}}
+        row = assessment._objective(rule, 2, measured)
+        self.assertEqual((row['status'], row['passed'], row['examples']),
+                         ('missed', 1, [{'case': 'y', 'value': 4, 'target': 3}]))
+        for other in [{'x': ('', 2)}, {'y': ('', None), 'x': ('', 2)}, {'x': ('', 2), 'y': ('other', 5)}]:
+            measured['zero', 'error'] = other
+            self.assertEqual(assessment._objective(rule, 2, measured)['status'], 'incomplete')
+
+
+class Research(fixture.BuildCase):
+    def setUp(self):
+        super().setUp()
+        self.edit('benchmarks/score', lambda doc: doc.update(assessment=policy()))
+        self.commit('Declare the error target.')
+        self.summary = self.folder / 'results/score.csv'
+
+    def report(self):
+        with self.opened() as project:
+            return assessment.assess(project, 'score')
+
+    def test_publication_is_explicit_and_local_save_cannot_move_the_baseline(self):
+        self.assertEqual(self.report()['reproduction'], 'pending')
+        self.build_all()
+        self.assertEqual(self.report()['reproduction'], 'unavailable')
+        with self.opened() as project:
+            self.assertEqual(project.save()['results_written'], [])
+            self.assertFalse(self.summary.exists())
+            self.assertEqual(project.save(publish_results='score')['results_written'], ['score'])
+        self.assertEqual(self.report()['reproduction'], 'unavailable')
+        self.commit('Publish the first measurements.')
+        self.assertEqual(self.report()['reproduction'], 'matched')
+        self.edit('benchmarks/score', lambda doc: doc.update(description='Record the interpretation of the comparison.'))
+        self.assertEqual(self.plan('benchmarks/score')['counts']['build'], 0)
+        self.assertEqual(self.report()['reproduction'], 'matched')
+        with self.summary.open() as f:
+            rows = list(csv.DictReader(f))
+        row = next(r for r in rows if r['metric'] == 'error' and r['subject'] == 'zero')
+        row['mean'] = '99'
+        with self.summary.open('w') as f:
+            writer = csv.DictWriter(f, fieldnames=results.COLUMNS, lineterminator='\n')
+            writer.writeheader()
+            writer.writerows(rows)
+        self.assertEqual(self.report()['reproduction'], 'matched')
+        self.commit('Independently alter the published mean.')
+        report = self.report()
+        self.assertEqual(report['reproduction'], 'different')
+        self.assertEqual(report['metrics'][0]['mismatches'], 1)
+        self.assertEqual(report['metrics'][0]['examples'][0]['published'], 99)
+        self.assertEqual(report['objectives'][1]['status'], 'met')
+        self.edit('benchmarks/score', lambda doc: doc['assessment']['objectives'][1].update(at_most=0))
+        self.assertEqual(self.plan('benchmarks/score')['counts']['build'], 0)
+        self.assertEqual(self.report()['objectives'][1]['status'], 'missed')
+        self.assertIn('99', self.summary.read_text())
+        with redirect_stdout(io.StringIO()) as captured:
+            self.assertEqual(main(['assess', str(self.folder), 'benchmarks/score', '--json']), 1)
+        self.assertEqual(json.loads(captured.getvalue())['reproduction'], 'different')
+
+    def test_tolerances_alone_still_require_coverage_before_first_publication(self):
+        self.edit('benchmarks/score', lambda doc: doc['assessment'].pop('objectives'))
+        self.edit('benchmarks/score', lambda doc: doc['cases'].update(count=99))
+        self.commit('Declare a larger dataset than the scorer reads.')
+        self.build_all()
+        self.assertEqual(self.report()['reproduction'], 'pending')
+        self.assertIn('99 distinct cases', self.report()['reason'])
+        with self.opened() as project, self.assertRaises(store.ProjectError):
+            project.save(publish_results='score')
+        self.assertFalse(self.summary.exists())
+
+    def test_observation_count_is_per_metric_and_does_not_replace_objective_cases(self):
+        def trials(doc):
+            doc.pop('cases')
+            doc['assessment'].pop('objectives')
+            doc['assessment']['tolerances']['error']['observations'] = 6
+
+        self.edit('benchmarks/score', trials)
+        self.commit('Six identified trials.')
+        self.build_all()
+        with self.opened() as project:
+            project.save(publish_results='score')
+        self.commit('Publish all trials.')
+        self.assertEqual(self.report()['reproduction'], 'matched')
+        self.edit('benchmarks/score', lambda doc: doc['assessment']['tolerances']['error'].update(observations=7))
+        self.assertEqual(self.plan('benchmarks/score')['counts']['build'], 0)
+        self.assertIn('7 distinct cases', self.report()['reason'])
+        doc = json.loads((self.folder / 'benchmarks/score.json').read_text())
+        doc['assessment']['objectives'] = policy()['objectives']
+        problems = []
+        check._check_benchmark(doc, 'score.json', lambda *p: problems.append(p[2]))
+        self.assertIn('/cases/count', problems)
+
+    def test_file_only_and_manually_replaced_values_do_not_count_as_a_reproduction(self):
+        self.build_all()
+        with self.opened() as project:
+            project.save(publish_results='score')
+        self.commit('Publish the score.')
+        product = next(p for p in self.products('benchmarks/score') if p['subject'] == 'zero')
+        with self.opened() as project:
+            project.import_values((Path(product['directory']) / 'values.json').read_bytes())
+            with self.assertRaises(store.ProjectError) as raised:
+                project.save(publish_results='score')
+            self.assertEqual(raised.exception.code, 'stale')
+        self.assertEqual(self.report()['reproduction'], 'pending')
+        self.assertEqual(self.ran(self.build_all()), [('benchmarks/score', 'zero', 'succeeded')])
+        self.assertEqual(self.report()['reproduction'], 'matched')
+        store.drop_project(self.project_id)
+        self.assertEqual(self.report()['reproduction'], 'pending')
+
+    def test_a_scratch_ancestor_does_not_attest_a_clean_benchmark(self):
+        self.assertTrue(self.build('benchmarks/score', scratch=True)['ok'])
+        self.assertEqual(self.report()['reproduction'], 'pending')
+        self.assertEqual(self.report()['objectives'][0]['status'], 'pending')
+        self.assertEqual(self.plan('benchmarks/score')['counts']['build'], 3)
+        self.assertEqual(len(self.ran(self.build_all())), 4)
+        self.assertEqual(self.report()['reproduction'], 'unavailable')
+        self.assertEqual(self.plan('benchmarks/score')['counts']['build'], 0)

@@ -36,6 +36,8 @@ TABLES = (
            commit text NOT NULL, produced text NOT NULL,
            origin text NOT NULL CHECK (origin IN ('file', 'values')),
            PRIMARY KEY (benchmark, subject, metric, grp))''',
+    # Imports and pre-assessment summaries have no managed run provenance.
+    'ALTER TABLE {schema}.result_summaries ADD COLUMN IF NOT EXISTS run_id text',
     '''CREATE TABLE IF NOT EXISTS {schema}.result_values (
            benchmark text NOT NULL, subject text NOT NULL, case_id text NOT NULL,
            metric text NOT NULL, grp text NOT NULL,
