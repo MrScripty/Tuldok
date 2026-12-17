@@ -76,6 +76,7 @@ p = pathlib.Path(sys.argv[2])
             origin = item['original']
             self.assertEqual(origin['run'], self.trials[item['target']])
             self.assertEqual(origin['source'], 'working-files')
+            self.assertNotIn('producer', item)
             self.assertIsNone(origin['commit'])
             self.assertNotEqual(origin['path'], item['path'])
             self.assertEqual(Path(origin['path']).read_bytes(), Path(item['path']).read_bytes())

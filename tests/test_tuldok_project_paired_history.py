@@ -1,0 +1,136 @@
+"""Two explicit validation selections must keep separate evidence and one source of truth."""
+import json
+from pathlib import Path
+from unittest.mock import patch
+
+from test_tuldok_project_assessment import policy
+from test_tuldok_project_builds import BuildCase
+from test_tuldok_project_cli import run
+from tuldok_project import integrity, run_lineage, snapshot, store, v1
+
+STEP, CONTROL, SCORE = 'steps/gpu-one', 'steps/gpu-two', 'benchmarks/score'
+STUDY = dict(question='Did the output repeat?', outcome='Check both.', evidence='Compare reports.',
+             limitation='Only validation.', next_experiment='Try another sample.')
+
+
+class PairedHistory(BuildCase):
+    def setUp(self):
+        super().setUp()
+        self.client = self.enterContext(v1.Project(self.folder))
+
+    def save(self, *targets):
+        note = self.folder / 'notes/validation-case.md'
+        note.parent.mkdir(exist_ok=True)
+        note.write_text(self.client.handoff(list(targets), study=STUDY))
+        self.key = self.client.saved_case()['study']['checksum']
+
+    def pair(self, first, second):
+        return self.client.saved_case(check=self.key, from_plans=first, against_plans=second)
+
+    def steps(self):
+        self.write_code('hold.py', """import os, pathlib, sys
+pathlib.Path(sys.argv[2], 'times.json').write_text(os.environ.get('VALUE', 'original'))
+""")
+        self.commit('Record optional sample.')
+        first = self.build(STEP)['plan_id']
+        control = self.build(CONTROL)['plan_id']
+        self.save(STEP, CONTROL)
+        return first, control
+
+    def repeat(self, value):
+        path = Path(self.products(STEP)[0]['directory'], 'times.json')
+        original = path.read_bytes()
+        path.unlink()
+        made = self.build(STEP, extra_env={'VALUE': value})
+        self.assertTrue(made['ok'], made)
+        path.write_bytes(original)
+        return made['plan_id']
+
+    def test_agreement_is_separate_from_receipt_and_unchanged_controls_are_checked_once(self):
+        cited, control = self.steps()
+        one = self.repeat('changed')
+        two = self.repeat('changed')
+        before = self.runs(), self.products()
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads, \
+                patch.object(snapshot, 'proposed', wraps=snapshot.proposed) as source, \
+                patch.object(snapshot, 'files_at', wraps=snapshot.files_at) as manifests, \
+                patch.object(run_lineage, '_read_missing') as history:
+            report = self.pair([one, control], [two, control])
+        history.assert_not_called()
+        source.assert_called_once()
+        manifests.assert_called_once()
+        self.assertEqual(reads.call_count, 3)
+        pair = report['study']['pair']
+        self.assertTrue(pair['agree'])
+        self.assertEqual([pair[k]['state'] for k in ('first', 'second')], ['different', 'different'])
+        step, unchanged = pair['files']
+        self.assertEqual(step['first']['producer'], 'different-run')
+        self.assertEqual(step['second']['producer'], 'different-run')
+        self.assertEqual(unchanged['first'], unchanged['second'])
+        self.assertEqual(unchanged['first']['producer'], 'cited-run')
+        self.assertNotIn(str(self.root), json.dumps(pair))
+        self.assertNotIn('review', pair['first'])
+        self.assertEqual(len(pair['inputs']), 1)
+        self.assertEqual(pair['inputs'][0]['state'], 'no-input-runs')
+        different = self.pair([cited, control], [one, control])
+        self.assertFalse(different['study']['pair']['agree'])
+        cmd = ['saved-case', self.folder, '--check', self.key]
+        args = ['--from-plan', cited, '--from-plan', control, '--against-plan', one, '--against-plan', control]
+        self.assertEqual(json.loads(run(*cmd, *args).stdout), different)
+        shown = run(*cmd, *args, '--text')
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertIn('Selections differ', shown.stdout)
+        self.assertIn('cited-run', shown.stdout)
+        self.assertIn('different-run', shown.stdout)
+        self.assertIn('same run', shown.stdout)
+        self.assertIn(cited, run(*cmd, '--history', '--text').stdout)
+        self.assertEqual(before, (self.runs(), self.products()))
+
+    def test_selection_and_authority_refusals(self):
+        first, control = self.steps()
+        second = self.repeat('changed')
+        args = dict(check=self.key, from_plans=[first, control], against_plans=[second, control])
+        with self.assertRaises(store.ProjectError) as refused:
+            self.client._service.call('saved_case', args, dict(kind='agent', scopes=[]))
+        self.assertEqual(refused.exception.code, 'forbidden')
+        for option in [dict(check='c'*64), dict(history=True), dict(view=True), dict(followup=1),
+                       dict(from_plans=None), dict(against_plans=[]), dict(against_plans=[control, first]),
+                       dict(against_plans=[second]), dict(against_plans=['e'*32]), dict(against_plans=[second, second])]:
+            with self.subTest(option=option), self.assertRaises(v1.Error):
+                self.client.saved_case(**{**args, **option})
+        Path(self.products(STEP)[0]['directory'], 'times.json').write_bytes(b'damaged')
+        with self.assertRaisesRegex(v1.Error, 'Second selection.*historical'):
+            self.client.saved_case(**args)
+        valid = self.client.saved_case(check=self.key, from_plans=[first, control])
+        self.assertEqual(valid['study']['comparison']['state'], 'matched')
+        self.write_code('hold.py', (self.code / 'hold.py').read_text() + '\n# changed\n')
+        self.commit('Change the declared code.')
+        with self.assertRaisesRegex(v1.Error, 'First selection.*historical'):
+            self.client.saved_case(**args)
+
+    def test_benchmark_measurements_are_isolated(self):
+        self.edit(SCORE, lambda d: d.update(assessment=policy()))
+        score = (self.code / 'score.py').read_text().replace('time.perf_counter() - started', '0.1')
+        self.write_code('score.py', score.replace('abs(number - constant)',
+                                                  "1000. if os.getenv('MISS') else abs(number - constant)"))
+        self.commit('Assess both subjects.')
+        first = self.build_all()['plan_id']
+        self.save(SCORE)
+        files = []
+        for product in self.products(SCORE):
+            for output in product['outputs'].values():
+                path = Path(product['directory'], output['path'])
+                files.append((path, path.read_bytes()))
+                path.unlink()
+        second = self.build(SCORE, extra_env={'MISS': '1'})['plan_id']
+        for path, data in files:
+            path.write_bytes(data)
+        pair = self.pair([first], [second])['study']['pair']
+        self.assertFalse(pair['agree'])
+        self.assertNotEqual(pair['first']['assessments'], pair['second']['assessments'])
+        for key, plan in [('first', first), ('second', second)]:
+            single = self.client.saved_case(check=self.key, from_plans=[plan])['study']['comparison']
+            self.assertEqual(pair[key]['assessments'], single['assessments'])
+        self.assertEqual(len(pair['first']['assessments']), 1)
+        self.assertIn('observations', [f['comparison'] for f in pair['files']])
+        self.assertTrue(any(row['state'] == 'shared' for row in pair['inputs']))

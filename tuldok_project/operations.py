@@ -69,6 +69,8 @@ class Operation:
 _REFERENCE = {'type': 'string', 'minLength': 1, 'maxLength': 200}
 _NAME = {'type': 'string', 'minLength': 1, 'maxLength': 200}   # a bare name or a <directory>/<name> reference
 _RUN = {'type': 'string', 'minLength': 6, 'maxLength': 128}
+HISTORY_PLANS = {'type': 'array', 'minItems': 1, 'maxItems': TARGET_LIMIT, 'uniqueItems': True,
+                 'items': {'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32}}
 _REQUEST = {'type': 'string', 'minLength': 6, 'maxLength': 128}
 _TEXT = {'type': 'string'}
 _FLAG = {'type': 'boolean'}
@@ -283,11 +285,21 @@ OPERATIONS = (
                                            followup=_REPORT_NUMBER, path=_COMPARISON_PATH),
               ('markdown', 'path', 'validation', 'runs')),
     Operation('saved_case', 'Read a study or case from notes/ (default validation-case.md) and use its checksum '
-              'to check validation or a linked case follow-up.',
+              'to check validation or a linked case follow-up, list unchecked study history or '
+              'verify from_plans without building, optionally comparing them to against_plans.',
               'inspect', False, {**_arguments(note=_TEXT, check={'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
-                                              followup=_REPORT_NUMBER, view=_FLAG, offset=_OFFSET),
-                                 'dependentRequired': {'followup': ['check'], 'view': ['check'], 'offset': ['view']},
-                                 'dependentSchemas': {'offset': {'properties': {'view': {'const': True}}}}},
+                                              followup=_REPORT_NUMBER, view=_FLAG, offset=_OFFSET,
+                                              history={'const': True}, from_plans=HISTORY_PLANS,
+                                              against_plans=HISTORY_PLANS),
+                                 'dependentRequired': {'followup': ['check'], 'view': ['check'], 'offset': ['view'],
+                                                       'history': ['check'], 'from_plans': ['check'],
+                                                       'against_plans': ['from_plans']},
+                                 'dependentSchemas': {
+                                     'offset': {'properties': {'view': {'const': True}}},
+                                     'history': {'properties': {'view': {'const': False}, 'from_plans': False,
+                                                                'followup': False}},
+                                     'from_plans': {'properties': {'followup': False}},
+                                     'against_plans': {'properties': {'view': {'const': False}}}}},
               ('path', 'decision')),
     Operation('open_case_note', 'Check a Markdown case decision against local validation evidence without building.',
               'inspect', False, _arguments(['receipt'], receipt=_RECEIPT),
@@ -334,9 +346,10 @@ OPERATIONS = (
     Operation('check_trials', 'Compare a trial and optional control by ID, unique steps/NAME or saved local review.',
               'inspect', False, _CHECK_TRIALS,
               ('state', 'plan', 'validation', 'final', 'trials', 'notes', 'files', 'coverage', 'assessments', 'receipt', 'review')),
-    Operation('resume', 'Check receipt coverage by panel, selecting final work only with include_final.',
+    Operation('resume', 'Check receipt coverage by panel, with include_final for final work and optional '
+              'from_plans for read-only comparison of earlier local builds.',
               'inspect', False, _arguments(['receipt'], receipt=_RECEIPT,
-                                           include_final=_FLAG, followup=_REPORT_NUMBER,
+                                           include_final=_FLAG, followup=_REPORT_NUMBER, from_plans=HISTORY_PLANS,
                                            table={'oneOf': [REPLAY_TABLE, _SAVED_TABLE]}),
               ('state', 'plan', 'files', 'validation', 'final', 'coverage', 'assessments')),
     Operation('estimates', 'List the stored estimates of disk and time for the definitions as they now are.',

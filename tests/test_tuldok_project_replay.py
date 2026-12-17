@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from test_tuldok_project_builds import BuildCase
 from test_tuldok_project_cli import run
-from tuldok_project import builds, dependencies, integrity, replay, snapshot, store, v1
+from tuldok_project import builds, dependencies, integrity, replay, result_rows, snapshot, store, v1
 
 CONTROL = 'steps/gpu-one'
 FINAL = 'steps/gpu-two'
@@ -308,6 +308,29 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
             self.assertEqual(len(session.resume(receipt, include_final=True)['files']), 2)
         self.assertEqual(len(self.runs()), 2)
 
+    def test_receipt_identity_is_separate_from_matching_file_contents(self):
+        saved = self.handoff()
+        record = saved['runs'][CONTROL]
+        with v1.Project(self.folder) as client:
+            file, = client.resume(saved)['files']
+            self.assertEqual(file['producer'], 'cited-run')
+            self.assertIn('Cited run', run('resume', self.folder, self.receipt).stdout)
+            record['commit'] = '0' * 40
+            with self.assertRaisesRegex(v1.Error, 'commit'):
+                client.resume(saved)
+            record['run'] = 'a' * 32
+            other, = client.resume(saved)['files']
+            self.assertEqual(other['producer'], 'different-run')
+            self.assertEqual(other['state'], 'matched')
+            self.receipt.write_text(json.dumps(saved))
+            text = run('resume', self.folder, self.receipt).stdout
+            self.assertIn('Different run', text)
+            self.assertIn('independent reproduction', text)
+            record['files']['times'] = '0' * 64
+            changed, = client.resume(saved)['files']
+            self.assertEqual(changed['producer'], 'different-run')
+            self.assertEqual(changed['state'], 'different')
+
     def test_coverage_distinguishes_omitted_absent_and_different_final(self):
         receipt = self.handoff()
         with v1.Project(self.folder) as client:
@@ -420,6 +443,12 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
             self.assertEqual(result['state'], 'matched')
             self.assertEqual(result['assessments'], [])
             self.assertEqual({row['subject'] for row in result['files']}, {'fit-a', 'zero'})
+            self.assertEqual({row['producer'] for row in result['files']}, {'cited-run'})
+            mixed = json.loads(json.dumps(receipt))
+            mixed['runs']['benchmarks/score#zero']['run'] = '0' * 32
+            checked = session.resume(mixed)
+            self.assertEqual({r['subject']: r['producer'] for r in checked['files']},
+                             {'fit-a': 'cited-run', 'zero': 'different-run'})
             row = result['files'][0]
             self.assertEqual(row['comparison'], 'observations')
             self.receipt.write_text(json.dumps(receipt))
@@ -431,10 +460,10 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
             values.update(commit='a' * 40, produced='2020-01-01')
             revised = self.temporary / 'revised.json'
             revised.write_text(json.dumps(values, indent=4))
-            self.assertEqual(replay._observations(revised.read_bytes()), row['sha256'])
+            self.assertEqual(replay._observations(result_rows.ValuesSource(revised.read_bytes())), row['sha256'])
             values['values'][0]['value'] += 0.000001
             revised.write_text(json.dumps(values))
-            self.assertNotEqual(replay._observations(revised.read_bytes()), row['sha256'])
+            self.assertNotEqual(replay._observations(result_rows.ValuesSource(revised.read_bytes())), row['sha256'])
             del receipt['runs']['benchmarks/score#zero']
             with self.assertRaisesRegex(v1.Error, 'score#zero'):
                 session.resume(receipt)

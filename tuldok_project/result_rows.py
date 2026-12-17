@@ -12,6 +12,7 @@ functions inside its own transactions; nothing here reads a file.
 """
 from collections import defaultdict
 from dataclasses import asdict, dataclass
+from functools import cached_property
 import hashlib
 import math
 
@@ -56,12 +57,12 @@ _SELECT_SUMMARY = 'SELECT benchmark, ' + ', '.join(_SUMMARY_COLUMNS) + """,
     CASE WHEN s.run_id IS NOT NULL THEN r.producer
          WHEN s.origin = 'file' THEN f.producers ->> s.subject
          ELSE s.imported_producer END AS producer, origin
-    FROM {schema}.result_summaries s
+    FROM {measurements}.result_summaries s
     LEFT JOIN {schema}.results_files f USING (benchmark)
     LEFT JOIN (SELECT id, COALESCE(inputs -> '{{recipe}}' ->> 'reference', '-') ||
                       COALESCE('@v1:' || measurement_identity, '') AS producer
                FROM {schema}.runs) r ON r.id = s.run_id"""
-_ORDER = ' ORDER BY subject COLLATE "C", metric COLLATE "C", grp COLLATE "C"'
+_ORDER = ' ORDER BY benchmark COLLATE "C", subject COLLATE "C", metric COLLATE "C", grp COLLATE "C"'
 
 _TOP_FIELDS = ('format', 'benchmark', 'subject', 'commit', 'produced', 'values')
 _VALUE_FIELDS = ('case', 'metric', 'value', 'reason', 'group')
@@ -103,8 +104,9 @@ class StoredSummary:
         return {**row, 'origin': self.origin}
 
 
-def _q(schema, template):
-    return sql.SQL(template).format(schema=sql.Identifier(schema))
+def _q(schema, template, *, measurements=None):
+    return sql.SQL(template).format(schema=sql.Identifier(schema),
+                                    measurements=sql.Identifier(measurements or schema))
 
 
 def sha256_text(text):
@@ -135,10 +137,23 @@ def _number(value):
     return number if math.isfinite(number) else None
 
 
+@dataclass(frozen=True)
+class ValuesSource:
+    """One bounded file shared by receipt hashing and historical row validation."""
+    raw: bytes | str
+
+    @cached_property
+    def document(self):
+        size = len(self.raw.encode('utf-8')) if isinstance(self.raw, str) else len(self.raw)
+        if size > VALUES_LIMIT:
+            raise documents.DocumentError(f'The file is {size} bytes; a values file is at most {VALUES_LIMIT} bytes.')
+        return documents.decode(self.raw)
+
+
 def check_values(text, find_benchmark, *, path=''):
     """Check a values file; return (ValuesFile or None, [Problem]).
 
-    text is the file's bytes or str. find_benchmark(name) returns that
+    text is bytes, str or a captured ValuesSource. find_benchmark(name) returns that
     benchmark's decoded definition, or None when the project has none. Every
     problem is an error; the ValuesFile is returned only when there is none.
     """
@@ -147,12 +162,9 @@ def check_values(text, find_benchmark, *, path=''):
     def add(pointer, message):
         problems.append(Problem('error', path, pointer, message))
 
-    size = len(text) if isinstance(text, (bytes, bytearray)) else len(text.encode('utf-8'))
-    if size > VALUES_LIMIT:
-        add('', f'The file is {size} bytes; a values file is at most {VALUES_LIMIT} bytes.')
-        return None, problems
+    source = text if isinstance(text, ValuesSource) else ValuesSource(text)
     try:
-        document = documents.decode(text)
+        document = source.document
     except documents.DocumentError as exc:
         add('', str(exc))
         return None, problems
@@ -370,24 +382,67 @@ def observation_problems(project, benchmarks, *, committed=False, states=None, r
     return problems
 
 
-def measurement_digest(project, benchmark, subject):
-    """Bind the observation rows and their derived summaries to one managed run.
+class Measurements:
+    """One source for a comparison's row digests, observations and summaries."""
 
-    Include every run link. Order by the primary keys to ignore insertion order.
-    Keep the original managed column order, excluding manual import metadata.
-    Return only hashes across the database boundary, even for large case sets.
-    """
-    row = project._execute('''SELECT
-        (SELECT sha256(convert_to(string_agg(row_to_json(v)::text, chr(10)
-                 ORDER BY case_id COLLATE "C", metric COLLATE "C", grp COLLATE "C"), 'UTF8'))
-         FROM {schema}.result_values v WHERE benchmark = %s AND subject = %s),
-        (SELECT sha256(convert_to(string_agg(row_to_json(s)::text, chr(10)
-                 ORDER BY metric COLLATE "C", grp COLLATE "C"), 'UTF8'))
-         FROM (SELECT benchmark, subject, metric, grp, count, unavailable, mean, median, p10, p90,
-                      min, max, commit, produced, origin, run_id
-               FROM {schema}.result_summaries WHERE benchmark = %s AND subject = %s) s)''',
-                           (benchmark, subject, benchmark, subject)).fetchone()
-    return hashlib.sha256(row[0] + row[1]).hexdigest() if all(row) else None
+    def __init__(self, project, *, historical=False):
+        self.connection = project._connection
+        self.project_schema = project.schema
+        self.schema = 'pg_temp' if historical else project.schema
+        self._prepared = False
+
+    def load_verified(self, values, run):
+        """Reconstruct only the selected products inside the historical read transaction."""
+        if self.schema != 'pg_temp' or not self.connection.info.transaction_status:
+            raise RuntimeError('Historical measurements require an isolated transaction.')
+        if not self._prepared:
+            for name in ('result_values', 'result_summaries'):
+                self.connection.execute(sql.SQL(
+                    'CREATE TEMP TABLE {} (LIKE {} INCLUDING INDEXES) ON COMMIT DROP'
+                ).format(sql.Identifier(name), sql.Identifier(self.project_schema, name)))
+            self._prepared = True
+        record_managed(self.connection, self.schema, values, run)
+
+    def _execute(self, template, parameters):
+        return self.connection.execute(_q(self.schema, template), parameters)
+
+    def observations(self, name, metrics):
+        return self._execute(
+            '''SELECT subject, metric, case_id, grp, value FROM {schema}.result_values
+               WHERE benchmark = %s AND metric = ANY(%s) ORDER BY subject, metric, case_id, grp''',
+            (name, metrics))
+
+    def coverage(self, name, metrics):
+        """Counts for metrics with distinct cases and at least one measured value."""
+        return {(subject, metric): size for subject, metric, size in self._execute(
+            '''SELECT subject, metric, count(*) FROM {schema}.result_values
+               WHERE benchmark = %s AND metric = ANY(%s) GROUP BY subject, metric
+               HAVING count(*) = count(DISTINCT case_id) AND count(value) > 0''',
+            (name, metrics))}
+
+    def summaries(self, benchmark):
+        return summaries(self.connection, self.project_schema, benchmark, measurements=self.schema)
+
+    def digest(self, benchmark, subject):
+        """Bind the observation rows and their derived summaries to one managed run.
+
+        Include every run link. Order by the primary keys to ignore insertion order.
+        Keep the original managed column order, excluding manual import metadata.
+        Return only hashes across the database boundary, even for large case sets.
+        """
+        if self.schema == 'pg_temp' and not self._prepared:
+            return None
+        row = self._execute('''SELECT
+            (SELECT sha256(convert_to(string_agg(row_to_json(v)::text, chr(10)
+                     ORDER BY case_id COLLATE "C", metric COLLATE "C", grp COLLATE "C"), 'UTF8'))
+             FROM {schema}.result_values v WHERE benchmark = %s AND subject = %s),
+            (SELECT sha256(convert_to(string_agg(row_to_json(s)::text, chr(10)
+                     ORDER BY metric COLLATE "C", grp COLLATE "C"), 'UTF8'))
+             FROM (SELECT benchmark, subject, metric, grp, count, unavailable, mean, median, p10, p90,
+                          min, max, commit, produced, origin, run_id
+                   FROM {schema}.result_summaries WHERE benchmark = %s AND subject = %s) s)''',
+                               (benchmark, subject, benchmark, subject)).fetchone()
+        return hashlib.sha256(row[0] + row[1]).hexdigest() if all(row) else None
 
 
 def subjects_with_values(connection, schema, benchmark):
@@ -427,6 +482,13 @@ def record_file(connection, schema, benchmark, sha):
     connection.execute(_q(schema, '''INSERT INTO {schema}.results_files (benchmark, file_sha256) VALUES (%s, %s)
                                      ON CONFLICT (benchmark) DO UPDATE SET file_sha256 = EXCLUDED.file_sha256'''),
                        (benchmark, sha))
+
+
+def record_managed(connection, schema, values, run):
+    """Link the checked values and summaries to their producer in the caller's transaction."""
+    replace_values(connection, schema, values)
+    connection.execute(_q(schema, 'UPDATE {schema}.result_summaries SET run_id = %s '
+                          'WHERE benchmark = %s AND subject = %s'), (run, values.benchmark, values.subject))
 
 
 def replace_values(connection, schema, values_file):
@@ -479,7 +541,7 @@ def _stored(record):
     return StoredSummary(results.SummaryRow(**fields), origin)
 
 
-def summaries(connection, schema, benchmark, subject=None, metric=None, group=None):
+def summaries(connection, schema, benchmark, subject=None, metric=None, group=None, *, measurements=None):
     """StoredSummary rows of a benchmark, sorted by subject, metric and group.
 
     group None means every group, '' only the ungrouped rows, and a key the
@@ -492,13 +554,25 @@ def summaries(connection, schema, benchmark, subject=None, metric=None, group=No
     if metric is not None:
         where.append('metric = %s')
         parameters.append(metric)
+    return [row for _, row in _summaries(connection, schema, where, parameters, group, measurements)]
+
+
+def subject_summaries(project, pairs, *, group):
+    """Read the same summary columns and group selection across benchmark subjects."""
+    where = ['(benchmark, subject) IN (SELECT * FROM unnest(%s::text[], %s::text[]))']
+    parameters = [[name for name, _ in pairs], [subject for _, subject in pairs]]
+    return _summaries(project._connection, project.schema, where, parameters, group)
+
+
+def _summaries(connection, schema, where, parameters, group, measurements=None):
     if group == '':
         where.append("grp = ''")
     elif group is not None:
         where.append("left(grp, length(%s) + 1) = %s || '=' AND strpos(grp, ';') = 0")
         parameters += [group, group]
     query = _SELECT_SUMMARY + ' WHERE ' + ' AND '.join(where) + _ORDER
-    return [_stored(record[1:]) for record in connection.execute(_q(schema, query), parameters)]
+    statement = _q(schema, query, measurements=measurements)
+    return [(record[0], _stored(record[1:])) for record in connection.execute(statement, parameters)]
 
 
 def values(connection, schema, benchmark, subject, metric=None, offset=0, limit=200):

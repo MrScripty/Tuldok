@@ -388,12 +388,12 @@ def build_plan(project, targets, *, every=False, eligible=False, recover=False):
     return made
 
 
-def _plans(project, targets, *, every=False, eligible=False, recover=False, validation=(), files=None):
+def _plans(project, targets, *, every=False, eligible=False, recover=False, validation=(), inspection=None):
     """Inspect once. A recovery receipt may need a second graph over a subset of the same targets."""
     from . import builds, environments
     if eligible and (every or targets):
         raise ProjectError('Choose eligible targets alone.', 'invalid')
-    inspection = builds.Inspection(project, files=files)
+    inspection = inspection or builds.Inspection(project)
     definitions = inspection.definitions
     for reference in targets:
         if documents.parse_reference(reference) is None:
@@ -418,7 +418,9 @@ def _plans(project, targets, *, every=False, eligible=False, recover=False, vali
 
     made = project_targets(targets)
     subset = project_targets(validation) if validation and validation != targets else made
-    if recover:
+    if inspection.from_plans:
+        made['notes'].append('Historical comparison only. Current products remain selected for builds.')
+    elif recover:
         made['recover'] = True
         made['notes'].append('Rebuild from committed code, including scratch and adopted dependencies. '
                              'Previous runs stay in the history. Blocked subjects need their original sources.')
@@ -444,11 +446,22 @@ def review(project, targets, *, every=False, eligible=False, recover=False, work
     return _finish_review(project, made, working_files, runtime, expected=expected)
 
 
-def review_comparison(project, validation, final, *, runtime=None, files=None):
+def review_comparison(inspection, validation, final, *, runtime=None):
     """Only the selected union gets a review. The subset supplies no execution authority."""
-    made, subset, inspection = _plans(project, validation + final, recover=True, validation=validation, files=files)
+    project = inspection.project
+    made, subset, inspection = _plans(project, validation + final, recover=True, validation=validation,
+                                      inspection=inspection)
     require_unblocked(subset)
     require_unblocked(made)
+    if inspection.from_plans:
+        for step in made['steps']:
+            if step['kind'] != 'environment' and step['action'] != 'built':
+                reason = next(iter(step['reasons']), 'Check the selected plans and their inputs.')
+                raise ProjectError(f"Cannot verify historical {step['reference']}. {reason[:1].upper() + reason[1:]}",
+                                   'stale')
+        # No public review identifier or direct execution authority for historical products.
+        made.pop('request_problem', None)
+        return made, subset, inspection
     return _finish_review(project, made, False, runtime), subset, inspection
 
 

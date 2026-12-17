@@ -3,12 +3,12 @@
 A receipt selects declared steps. Only the current project's reviewed plan
 and run records supply commands and paths. No receipt authorizes work.
 """
+from contextlib import contextmanager
 from dataclasses import dataclass
-import hashlib
 import json
 import os
 
-from . import assessment, build_requests, builds, dependencies, documents, folder, integrity, local_inputs, operations, output_tables, plan, result_rows, snapshot
+from . import assessment, build_requests, builds, dependencies, documents, integrity, local_inputs, operations, output_tables, plan, result_rows, run_lineage, snapshot
 from .store import ProjectError
 
 
@@ -34,16 +34,7 @@ def _inputs(inspection, made, subset, validation, final):
         if snapshot.head(root) != code.commit or made.review['commit'] not in (None, code.commit):
             raise ProjectError('Review the project and source at one Git revision.', 'stale')
         made.review['commit'] = code.commit
-        limits = {folder.PROJECT_FILE: folder.PROJECT_LIMIT}
-        limits.update({ref + '.json': folder.DEFINITION_LIMIT for ref in hashes})
-        entries = snapshot.files_at(root, code.commit, limits)
-        manifest = next(entries)
-        if not manifest or documents.decode(manifest[1]) != state['project']:
-            raise ProjectError('Commit the current project manifest first.', 'stale')
-        for ref, digest in hashes.items():
-            entry = next(entries)
-            if not entry or hashlib.sha256(entry[1]).hexdigest() != digest:
-                raise ProjectError(f'Save and commit {ref} before reviewing the handoff.', 'stale')
+        inspection.verify_definitions(code.commit, hashes)
         sources = {}
         for step in made['steps']:
             if step['kind'] == 'environment':
@@ -87,11 +78,16 @@ class _Review:
     inspection: builds.Inspection
 
 
-def _review(project, validation, final, include_final, *, runtime=None, capture=None):
+def _review(project, validation, final, include_final, *, runtime=None, capture=None, from_plans=()):
     if capture is None:
         capture = FileCapture(validation + final if include_final else validation)
-    made, subset, inspection = plan.review_comparison(project, validation, final if include_final else [],
-                                                      runtime=runtime, files=capture)
+    inspection = builds.Inspection(project, files=capture, from_plans=from_plans)
+    return _review_selection(inspection, validation, final, include_final, runtime)
+
+
+def _review_selection(inspection, validation, final, include_final, runtime=None):
+    made, subset, inspection = plan.review_comparison(inspection, validation, final if include_final else [],
+                                                      runtime=runtime)
     validation_inputs, selected = _inputs(inspection, made, subset, validation, final)
     return _Review(made, subset['steps'], validation_inputs, selected,
                    _expected(inspection.definitions, made['targets']), inspection)
@@ -112,9 +108,9 @@ def _expected(definitions, targets):
     return expected
 
 
-def _observations(raw):
+def _observations(source):
     """Only the producing revision and clock change on an unchanged results replay."""
-    document = documents.decode(bytes(raw))
+    document = source.document
     return dependencies.fingerprint({k: v for k, v in document.items() if k not in ('commit', 'produced')})
 
 
@@ -128,7 +124,7 @@ class FileCapture:
         self.data = {}
         self.digests = {}
 
-    def verify(self, product):
+    def verify(self, product, *, history=None):
         ref, run = product['reference'], product['run_id']
         outputs = product['outputs']
         leaves = dict.fromkeys(output['path'] for output in outputs.values())
@@ -145,10 +141,17 @@ class FileCapture:
             if (ref, name) in self.selected:
                 self.data[run, name] = files[path]
             if name in results:
+                source = result_rows.ValuesSource(bytes(files[path]))
                 try:
-                    self.digests[run, name] = _observations(files[path])
+                    self.digests[run, name] = _observations(source)
                 except (ValueError, RecursionError):
                     raise OSError('Invalid measurement output') from None
+                if history is not None:
+                    values, problem = builds.checked_results(history.project, source, product, outputs,
+                                                             definitions=history.definitions)
+                    if problem:
+                        raise ProjectError(problem, 'stale')
+                    history.measurements.load_verified(values, run)
             else:
                 self.digests[run, name] = leaves[path]
 
@@ -158,7 +161,7 @@ def committed_run(product):
 
 
 def _files(inspection, made, expected):
-    """Use the same current products status inspected under the project lock."""
+    """Use exactly the products status inspected under the project lock."""
     runs, files = {}, []
     selected = {ref: [] for ref in made['targets']}
     for (ref, subject), product in inspection.products.items():
@@ -366,7 +369,40 @@ def read_receipt(project_id, receipt):
     return read_handoff(project_id, receipt)[0]
 
 
-def resume(project, receipt, include_final=False, *, followup=None, connect=None, table=None):
+def resume(project, receipt, include_final=False, *, followup=None, connect=None, table=None, from_plans=None):
+    if from_plans is not None and connect:
+        raise ProjectError('Inspect historical files without connecting a runtime.', 'invalid')
+    return inspect_selected(project, from_plans, lambda plans: _resume(
+        project, receipt, include_final, followup, connect, table, plans))
+
+
+def inspect_selected(project, from_plans, inspect):
+    """Historical reads share a rollback boundary and never issue a build review."""
+    if from_plans is None:
+        return inspect(())
+    with _history_read(project, from_plans):
+        result = inspect(from_plans)
+        return dict(result, from_plans=from_plans, plan=dict(result['plan']))
+
+
+@contextmanager
+def _history_read(project, *selections):
+    import jsonschema
+    from psycopg.errors import InsufficientPrivilege, ReadOnlySqlTransaction
+    valid = jsonschema.Draft202012Validator(operations.HISTORY_PLANS).is_valid
+    if not all(valid(plans) for plans in selections):
+        raise ProjectError('Use distinct full local plan IDs from tu runs PROJECT --json.', 'invalid')
+    # Discard temporary measurements and housekeeping on success and refusal,
+    # including when a caller already has an open transaction.
+    try:
+        with project._connection.transaction(force_rollback=True):
+            yield
+    except (InsufficientPrivilege, ReadOnlySqlTransaction):
+        raise ProjectError('Historical inspection needs a local project database that allows temporary tables. '
+                           'Check the profile or use ordinary resume.', 'blocked') from None
+
+
+def _resume(project, receipt, include_final, followup, connect, table, from_plans):
     from . import case_notes
     use_view = table and table.get('saved')
     if use_view and (include_final or followup is not None):
@@ -375,15 +411,15 @@ def resume(project, receipt, include_final=False, *, followup=None, connect=None
         if include_final:
             raise ProjectError('A case follow-up covers validation only.', 'invalid')
         note, _ = case_notes.recorded(project.project_id, receipt)
-        return case_notes.check_link(project, note, followup, connect=connect, table=table)
+        return case_notes.check_link(project, note, followup, connect=connect, table=table, from_plans=from_plans)
     saved, blocks = read_handoff(project.project_id, receipt)
     study = blocks.get(case_notes.STUDY_FENCE, {})
     if use_view:
         result = case_notes.inspect_study(project, saved, study, view=True, offset=table.get('offset', 0),
-                                          connect=connect)
+                                          connect=connect, from_plans=from_plans)
         return dict(**result, study=study)
     return inspect_comparison(project, saved, include_final, runtime=connect() if connect else None, table=table,
-                              prerequisites=study.get('prerequisites'))[0]
+                              prerequisites=study.get('prerequisites'), from_plans=from_plans)[0]
 
 
 def table_selection(targets, table):
@@ -404,12 +440,32 @@ def table_capture(targets, table):
     return FileCapture(targets, table_selection(targets, table), output_tables.BYTES)
 
 
-def inspect_comparison(project, saved, include_final, *, runtime=None, table=None, prerequisites=None):
+def inspect_comparison(project, saved, include_final, *, runtime=None, table=None, prerequisites=None,
+                       from_plans=()):
     """Share the inspection only within this locked read. Never return it to a client."""
     validation, final = saved['validation'], saved['final']
     targets = validation + final if include_final else validation
     capture = table_capture(targets, table) if table is not None else None
-    checked = _review(project, validation, final, include_final, runtime=runtime, capture=capture)
+    checked = _review(project, validation, final, include_final, runtime=runtime, capture=capture,
+                      from_plans=from_plans)
+    result = _check_receipt(checked, saved, include_final, prerequisites)
+    inspection = checked.inspection
+    different = {item['run']: item for item in result['files'] if item['producer'] == 'different-run'}
+    if different:
+        result['input_history'] = run_lineage.Lineage(inspection).compare(different.values())
+    if table is not None:
+        if result['state'] == 'matched':
+            result['table'] = output_tables.captured(inspection, capture.selected, table)
+        else:
+            for ref, output in capture.selected:
+                if output not in output_tables.names(ref, inspection.definitions[ref]['run']):
+                    raise ProjectError('Choose a named CSV file from the selected step.', 'invalid')
+            result['table'] = None
+    return result, inspection
+
+
+def _check_receipt(checked, saved, include_final, prerequisites):
+    validation, final = saved['validation'], saved['final']
     made, inspection = checked.plan, checked.inspection
     if checked.selected_inputs != saved['all_inputs' if include_final else 'validation_inputs']:
         raise ProjectError('Study inputs changed. Restore the reviewed definitions and code before replay.', 'stale')
@@ -423,15 +479,76 @@ def inspect_comparison(project, saved, include_final, *, runtime=None, table=Non
         if key not in saved['runs'] or set(saved['runs'][key]['files']) != outputs:
             raise ProjectError(f'Check the producing run and named files for {key} in the handoff.', 'invalid')
     result, _ = _compare(inspection, made, checked.expected, saved['runs'], validation, final)
-    if table is not None:
-        if result['state'] == 'matched':
-            result['table'] = output_tables.captured(inspection, capture.selected, table)
-        else:
-            for ref, output in capture.selected:
-                if output not in output_tables.names(ref, inspection.definitions[ref]['run']):
-                    raise ProjectError('Choose a named CSV file from the selected step.', 'invalid')
-            result['table'] = None
-    return result, inspection
+    return result
+
+
+def compare_selections(project, saved, prerequisites, first, second):
+    """Two isolated measurement sets over a single locked validation study."""
+    targets = saved['validation']
+
+    def verify(label):
+        try:
+            checked = _review_selection(inspection, targets, [], False)
+            return _check_receipt(checked, saved, False, prerequisites)
+        except ProjectError as exc:
+            raise ProjectError(f'{label} selection. {exc}', exc.code, problems=exc.problems,
+                               references=exc.references, files=exc.files) from exc
+
+    with _history_read(project, first, second):
+        if set(first) == set(second):
+            raise ProjectError('Choose two different sets of local plans.', 'invalid')
+        inspection = builds.Inspection(project, files=FileCapture(targets), from_plans=first)
+        left = verify('First')
+        history = run_lineage.Lineage(inspection)
+        inspection.next_history(second)
+        right = verify('Second')
+        history.include(inspection)
+        return _pair(first, second, left, right, history), inspection
+
+
+def _pair(first, second, left, right, history):
+
+    def key(file):
+        return file['target'], file['subject'], file['name']
+
+    def output(file):
+        return {k: file[k] for k in ('run', 'commit', 'producer', 'state', 'sha256')}
+
+    def side(plans, result):
+        return dict(plans=plans, state=result['state'], assessments=result['assessments'])
+
+    # Each check requires the exact target, subject and output set from the same receipt.
+    others = {key(file): file for file in right['files']}
+    files, inputs = [], {}
+    for a in left['files']:
+        b = others[key(a)]
+        if a['comparison'] != b['comparison']:
+            raise ProjectError('The two builds use different comparison methods.', 'stale')
+        if a['run'] != b['run'] and a['run'] not in inputs:
+            inputs[a['run']] = history.between(a, b)
+        files.append(dict(target=a['target'], subject=a['subject'], name=a['name'], comparison=a['comparison'],
+                          expected=a['expected'], first=output(a), second=output(b), agree=a['sha256'] == b['sha256']))
+    return dict(first=side(first, left), second=side(second, right), files=files, inputs=list(inputs.values()),
+                agree=all(item['agree'] for item in files))
+
+
+def _producer(citation, run, commit):
+    """Compare identities within one target and subject, independently of output hashes."""
+    if citation is None:
+        return 'no-citation'
+    if citation['run'] != run:
+        return 'different-run'
+    return 'cited-run' if citation['commit'] == commit else 'commit-conflict'
+
+
+def study_history(project, saved):
+    """Annotate local metadata without opening a product or inspecting other panels."""
+    plans = builds.build_history(project, saved['validation'])
+    for plan in plans:
+        for row in plan['runs']:
+            citation = saved['runs'].get(_key(row['reference'], row['subject']))
+            row['producer'] = _producer(citation, row['run'], plan['commit'])
+    return plans
 
 
 def _original(original, name, products):
@@ -457,6 +574,11 @@ def _compare(inspection, made, expected, originals, validation, final, *, produc
         runs, files = _files(inspection, made, expected)
         for item in files:
             original = originals[_key(item['target'], item['subject'])]
+            if products is None:
+                item['producer'] = _producer(original, item['run'], item['commit'])
+                if item['producer'] == 'commit-conflict':
+                    raise ProjectError(f"The receipt cites run {item['run']} at a different commit. "
+                                       'Check the original receipt and local run history.', 'conflict')
             item['original'] = _original(original, item['name'], products)
             item['expected'] = original['files'][item['name']]
             item['state'] = 'matched' if item['sha256'] == item['expected'] else 'different'

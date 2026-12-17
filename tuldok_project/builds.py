@@ -142,6 +142,7 @@ TABLES = (
 _RUN_COLUMNS = ('id', 'reference', 'subject', 'plan_id', 'state', 'scratch', 'commit', 'inputs', 'environment',
                 'argv', 'directory', 'owner_pid', 'owner_boot', 'queued_at', 'started_at', 'finished_at',
                 'exit_status', 'seconds', 'bytes', 'strays', 'problem')
+_RUN_SUMMARY = ('id', 'reference', 'subject', 'state', 'started_at', 'seconds', 'scratch', 'commit')
 _DETAIL_COLUMNS = _RUN_COLUMNS + ('definition', 'settings', 'env', 'annotations', 'endpoint')
 
 
@@ -311,7 +312,7 @@ def _source_problem(settings, expected, code=None):
     return None
 
 
-def _product_problem(product, code=None, *, capture=None):
+def _product_problem(product, code=None, *, capture=None, history=None):
     """Explain missing files first, then verify the complete product."""
     root = product['directory']
     if not root or not os.path.isdir(root) or os.path.islink(root):
@@ -351,7 +352,7 @@ def _product_problem(product, code=None, *, capture=None):
         return 'this earlier product has no content digest. Rebuild or re-adopt it'
     try:
         if capture is not None and product['reference'] in capture.targets:
-            capture.verify(product)
+            capture.verify(product, history=history)
         elif integrity.tree_digest(root) != product['content_sha256']:
             return f'its output content changed since run {_short(product["run_id"])}'
     except (OSError, RecursionError):
@@ -378,7 +379,7 @@ def _own_causes(reference, product, current, changes, inspection):
             and settings_text(document, code_root) != product['settings']):
         causes.append(f'its settings file {settings_file} changed since run {_short(product["run_id"])}')
     recorded = product['inputs']
-    if not _recorded_inputs(document, product['subject'], recorded):
+    if not recorded_inputs(document, product['subject'], recorded):
         causes.append('its input evidence is missing or inconsistent. Check the input links and rebuild')
     else:
         causes.extend(_input_causes(document, product.get('subject_document'), recorded, current))
@@ -562,7 +563,8 @@ def _input_receipt(document, evidence, lines, source):
     return dependencies.fingerprint([documents.execution_digest(document), evidence, lines, source])
 
 
-def _recorded_inputs(document, subject, inputs):
+def recorded_inputs(document, subject, inputs):
+    """Check recorded links against the declared inputs and any subject recipe."""
     expected = _declared_inputs(document)
     if subject:
         entry = next((s for s in _subjects(document) if s['name'] == subject), None)
@@ -580,7 +582,7 @@ def _measurement_identity(project, prepared, line_files, *, known=None):
     """Bind only the product edges actually consumed, using their immutable run records."""
     document = documents.decode(prepared['definition'])
     identity = documents.execution_digest(document, prepared['subject'])
-    if not prepared.get('dependencies') or not _recorded_inputs(document, prepared['subject'], prepared['inputs']):
+    if not prepared.get('dependencies') or not recorded_inputs(document, prepared['subject'], prepared['inputs']):
         return identity  # A partial chain can only identify a local subject.
     receipts = {prepared['reference']: prepared['dependencies']}
     pending = {value['run_id'] for value in prepared['inputs'].values()}
@@ -599,7 +601,7 @@ def _measurement_identity(project, prepared, line_files, *, known=None):
         pending = set()
         for ref, raw, evidence, inputs, annotations_read, source, commit in rows:
             dependency = documents.decode(raw)
-            if (not evidence or not _recorded_inputs(dependency, None, inputs)
+            if (not evidence or not recorded_inputs(dependency, None, inputs)
                     or line_files.record_problem(dependency, annotations_read, commit)
                     or (_run_block(dependency).get('step') == 'import' and not source)):
                 return identity
@@ -618,7 +620,7 @@ def restore_measurement_identities(project, folder):
             AND r.measurements_sha256 IS NOT NULL AND r.state = 'succeeded' AND NOT r.scratch""").fetchall()
     line_files = _LineFiles(folder)
     for run_id, reference, subject, raw, evidence, inputs, measurements in rows:
-        if measurements != result_rows.measurement_digest(project, reference.split('/', 1)[1], subject):
+        if measurements != result_rows.Measurements(project).digest(reference.split('/', 1)[1], subject):
             continue
         prepared = dict(reference=reference, subject=subject, definition=raw, dependencies=evidence, inputs=inputs)
         identity = _measurement_identity(project, prepared, line_files)
@@ -773,15 +775,44 @@ def _input_chain(definitions, targets):
 class Inspection:
     """Facts shared by one locked project read. Never attach this object to a plan or a session."""
 
-    def __init__(self, project, *, files=None, executed=None):
+    def __init__(self, project, *, files=None, executed=None, from_plans=()):
         self.project = project
         self.executed = executed
         self.files = files
-        self.products = {}
-        self.reproduction = {}
         self._proposal = None
         self._sources = {}
         self._execution = {}
+        self._verified = {}
+        self._verified_definitions = None
+        self._changes = {}
+        self._dependencies = {}
+        self.from_plans = from_plans
+        self.measurements = result_rows.Measurements(project, historical=bool(from_plans))
+        self.products = {}
+        self.reproduction = {}
+
+    def next_history(self, plans):
+        """Reuse verified products in one transaction. Changed subjects replace their own temporary rows."""
+        if not self.from_plans or not plans:
+            raise ValueError('Two historical selections are required.')
+        self.from_plans = plans
+        self.products = {}
+        self.reproduction = {}
+
+    def product_problem(self, product):
+        run = product['run_id']
+        if self.from_plans and self._verified.get(run) == product:
+            return None
+        reason = _product_problem(product, capture=self.files, history=self if self.from_plans else None)
+        if self.from_plans and not reason:
+            self._verified[run] = product
+        return reason
+
+    def changes(self, commits):
+        missing = commits.difference(self._changes)
+        if missing:
+            self._changes.update(_changes(self.code_root, missing))
+        return self._changes
 
     def same_execution(self, ref, run, recorded, subject=None):
         if run not in self._execution:
@@ -820,12 +851,18 @@ class Inspection:
 
     def dependency_problem(self, reference, recorded):
         """Compare the current delivered files and tracked edits with what the command used."""
+        run = recorded['run_id'] if self.from_plans else None
+        if run in self._dependencies:
+            return self._dependencies[run]
         code, edits = self.proposal()
         env = recorded.get('env') or {}
         if _run_block(self.definitions[reference]).get('step') == 'annotate':
             env = {key: env.get('TULDOK_ANNOTATE_' + key) for key in ('PYTHONPATH', 'PYTHONSAFEPATH')}
         now, dirty = self.capture(reference, code, edits=edits, runtime_env=env)
-        return dependencies.difference(recorded['dependencies'], now, dirty)
+        problem = dependencies.difference(recorded['dependencies'], now, dirty)
+        if self.from_plans:
+            self._dependencies[run] = problem
+        return problem
 
     def capture(self, reference, code, *, edits=None, runtime_env=None):
         """Check every recorded runtime. A successful check also supplies the declared command's sources."""
@@ -838,6 +875,24 @@ class Inspection:
         if edits is None and not dirty:
             self._sources[reference] = code, evidence
         return evidence, dirty
+
+    def verify_definitions(self, commit, hashes):
+        """Read a given committed manifest and set of definition digests once per inspection."""
+        if self._verified_definitions == (commit, hashes):
+            return
+        state = self.state
+        root = state['folder']
+        limits = {folder_reader.PROJECT_FILE: folder_reader.PROJECT_LIMIT}
+        limits.update({ref + '.json': folder_reader.DEFINITION_LIMIT for ref in hashes})
+        entries = snapshot.files_at(root, commit, limits)
+        manifest = next(entries)
+        if not manifest or documents.decode(manifest[1]) != state['project']:
+            raise store.ProjectError('Commit the current project manifest first.', 'stale')
+        for ref, digest in hashes.items():
+            entry = next(entries)
+            if not entry or hashlib.sha256(entry[1]).hexdigest() != digest:
+                raise store.ProjectError(f'Save and commit {ref} before reviewing the handoff.', 'stale')
+        self._verified_definitions = commit, dict(hashes)
 
     def committed(self):
         """Replay requires a clean checkout even when status tolerated unrelated edits."""
@@ -852,6 +907,58 @@ class Inspection:
             snapshot.require_clean(self.code_root, code.prefix, paths)
         snapshot.verify_route(self.state['folder'], self.state['code_root'], self.code_root, code.commit)
         return code
+
+
+def _target_runs(project, targets, plans=None):
+    """Only successful committed runs for the named targets. No dependency or file checks."""
+    query = """SELECT r.id, r.plan_id, r.reference, r.subject, r.commit, r.finished_at, p.current
+               FROM {schema}.runs r LEFT JOIN {schema}.products p ON p.run_id = r.id
+               WHERE r.reference = ANY(%s) AND r.state = 'succeeded' AND NOT r.scratch"""
+    if plans is not None:
+        return project._execute(query + ' AND r.plan_id = ANY(%s)', (targets, plans)).fetchall()
+    return project._execute(query + ' ORDER BY r.finished_at DESC NULLS LAST, r.id', (targets,))
+
+
+def build_history(project, targets):
+    """Group candidates by plan in order of latest completion. A plan may cover only part of a study."""
+    plans = {}
+    for run, plan, ref, subject, commit, finished, current in _target_runs(project, targets):
+        if plan not in plans:
+            stamp = finished.astimezone(datetime.timezone.utc).isoformat() if finished else None
+            plans[plan] = dict(plan_id=plan, finished_at=stamp, commit=commit, runs=[])
+        plans[plan]['runs'].append(dict(run=run, reference=ref, subject=subject, current=current))
+    return list(plans.values())
+
+
+def _product_rows(inspection, scope, targets):
+    """Current products, or explicit local target runs and their exact recorded inputs."""
+    project = inspection.project
+    query = """SELECT p.run_id, p.reference, p.subject, p.outputs, r.scratch, r.commit, r.definition,
+                      r.settings, r.inputs, r.state, r.annotations, p.directory, r.environment,
+                      CASE WHEN r.state = 'adopted' THEN r.bytes ELSE p.directory_bytes END,
+                      p.content_sha256, p.source_sha256, r.dependencies, r.measurements_sha256,
+                      r.measurement_identity, r.env, r.finished_at, p.current
+               FROM {schema}.products p JOIN {schema}.runs r ON r.id = p.run_id"""
+    if not inspection.from_plans:
+        return project._execute(query + ' WHERE p.current AND p.reference = ANY(%s)', (list(scope),))
+    # Select roots only for the requested panels. Follow input IDs, never the
+    # most recent run of a prerequisite, even if it has the same definition.
+    roots = _target_runs(project, targets, inspection.from_plans)
+    if ({row[1] for row in roots} != set(inspection.from_plans)
+            or {row[2] for row in roots} != set(targets)):
+        raise store.ProjectError('Choose local plans with committed runs for the selected targets. '
+                                 'Check plan_id in tu runs PROJECT --json.', 'not-found')
+    chain = """WITH RECURSIVE selected(id) AS (
+                   SELECT unnest(%s::text[])
+                   UNION
+                   SELECT item.value ->> 'run_id' FROM selected s
+                   JOIN {schema}.runs parent ON parent.id = s.id
+                   CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(parent.inputs) = 'object'
+                                                      THEN parent.inputs ELSE '{{}}'::jsonb END) item
+                   WHERE parent.reference = ANY(%s)
+               ) """
+    return project._execute(chain + query + ' JOIN selected ON selected.id = r.id WHERE p.reference = ANY(%s)',
+                            ([row[0] for row in roots], list(scope), list(scope)))
 
 
 def status(project, *, reproduction_targets=(), recover=False, focus=(), inspection=None):
@@ -882,17 +989,16 @@ def status(project, *, reproduction_targets=(), recover=False, focus=(), inspect
     recorded = {}
     for (run_id, reference, subject, outputs, scratch, commit, definition, settings, inputs, state,
          read, directory, environment, size, digest, source_digest, evidence, measurements, identity,
-         env, finished_at) in connection.execute(_q(
-            schema, '''SELECT p.run_id, p.reference, p.subject, p.outputs, r.scratch, r.commit, r.definition,
-                              r.settings, r.inputs, r.state, r.annotations, p.directory, r.environment,
-                              CASE WHEN r.state = 'adopted' THEN r.bytes ELSE p.directory_bytes END,
-                              p.content_sha256, p.source_sha256, r.dependencies, r.measurements_sha256,
-                              r.measurement_identity, r.env, r.finished_at
-                       FROM {schema}.products p JOIN {schema}.runs r ON r.id = p.run_id WHERE p.current
-                         AND p.reference = ANY(%s)'''), (list(scope),)):
+         env, finished_at, is_current) in _product_rows(inspection, scope, targets):
+        if inspection.from_plans:
+            if (reference, subject) in current:
+                raise store.ProjectError(f'Multiple runs for {reference}. Select unambiguous local plans.', 'invalid')
+            if state != 'succeeded' or scratch or not commit:
+                raise store.ProjectError(f'Choose a successful committed build of {reference}.', 'stale')
         if state == 'succeeded' and not scratch:
             recorded[run_id] = reference, definition, evidence, inputs, read, source_digest, commit
         current[reference, subject] = {'run_id': run_id, 'reference': reference, 'subject': subject, 'identity': identity,
+                                       'current': is_current, 'state': state,
                                        'outputs': outputs, 'scratch': scratch, 'commit': commit,
                                        'definition': definition, 'settings': settings, 'inputs': inputs,
                                        'adopted': state == ADOPTED, 'annotations': read,
@@ -904,16 +1010,13 @@ def status(project, *, reproduction_targets=(), recover=False, focus=(), inspect
                    ORDER BY reference, queued_at DESC, id''')).fetchall()}
     active = {reference for (reference,) in connection.execute(_q(
         schema, 'SELECT DISTINCT reference FROM {schema}.runs WHERE state = ANY(%s)'), (list(ACTIVE),))}
-    code_root = inspection.code_root if current else None
-    changes = _changes(code_root, {product['commit'] for product in current.values()
-                                   if not product['scratch'] and product['commit']}) if current else {}
-    missing = {key: reason for key, product in current.items()
-               if (reason := _product_problem(product, capture=inspection.files))}
+    changes = inspection.changes({p['commit'] for p in current.values() if not p['scratch'] and p['commit']})
+    missing = {key: reason for key, product in current.items() if (reason := inspection.product_problem(product))}
     inspection.products = current
     held = graph.states(definitions, {ref: 'built' for (ref, subject), product in current.items()
                                       if not subject and (ref, subject) not in missing
                                       and not (ref in reproduce and product['adopted'])})
-    line_files = _LineFiles(inspection.state['folder'], code_root) if current else None
+    line_files = _LineFiles(inspection.state['folder'], inspection.code_root) if current else None
 
     found = {}
     out_of_date = set()
@@ -941,7 +1044,7 @@ def status(project, *, reproduction_targets=(), recover=False, focus=(), inspect
         if subject and ('assessment' in document or product['measurements'] or (recover and reference in reproduce)):
             benchmark = documents.parse_reference(reference)[1]
             if (not product['measurements'] or product['measurements'] !=
-                    result_rows.measurement_digest(project, benchmark, subject['name'])):
+                    inspection.measurements.digest(benchmark, subject['name'])):
                 causes.append('its local measurements changed or are not linked to this run. Rebuild this subject')
             elif not causes and not product['scratch']:
                 identity = _measurement_identity(project, product, line_files, known=recorded)
@@ -1009,10 +1112,11 @@ def local_states(project, focus=(), *, checked=None):
 
 # ------------------------------------------------------------------ listings
 
-def runs(project, reference=None, *, limit=None):
+def runs(project, reference=None, *, limit=None, summary=False):
     """The runs, newest first, as dicts (after marking orphaned ones unknown)."""
     reap_orphans(project._connection, project.schema)
-    query = 'SELECT ' + ', '.join(_RUN_COLUMNS) + ' FROM {schema}.runs'
+    columns = _RUN_SUMMARY if summary else _RUN_COLUMNS
+    query = 'SELECT ' + ', '.join(columns) + ' FROM {schema}.runs'
     parameters = ()
     if reference is not None:
         query += ' WHERE reference = %s'
@@ -1021,7 +1125,7 @@ def runs(project, reference=None, *, limit=None):
     if limit is not None:
         query += ' LIMIT %s'
         parameters += (limit,)
-    return [dict(zip(_RUN_COLUMNS, row)) for row in project._execute(query, parameters).fetchall()]
+    return [dict(zip(columns, row)) for row in project._execute(query, parameters).fetchall()]
 
 
 def products(project, reference=None):
@@ -1782,19 +1886,14 @@ class _Build:
                     with open(path, 'rb') as handle:
                         results_text = handle.read(result_rows.VALUES_LIMIT + 1)
         if state == 'succeeded' and results_text is not None:
-            problem = _results_problem(project, results_text, prepared, outputs)
+            values, problem = checked_results(project, results_text, prepared, outputs)
             if problem is not None:
                 state = 'failed'
         with project._connection.transaction():
             if state == 'succeeded':
                 if results_text is not None:
-                    project.import_values(results_text, path=os.path.join(output, outputs_path(outputs)))
-                    project._execute('UPDATE {schema}.result_summaries SET run_id = %s '
-                                     'WHERE benchmark = %s AND subject = %s',
-                                     (prepared['id'], documents.parse_reference(prepared['reference'])[1],
-                                      prepared['subject']))
-                    benchmark = documents.parse_reference(prepared['reference'])[1]
-                    measurements = result_rows.measurement_digest(project, benchmark, prepared['subject'])
+                    result_rows.record_managed(project._connection, project.schema, values, prepared['id'])
+                    measurements = result_rows.Measurements(project).digest(values.benchmark, values.subject)
                     identity = _measurement_identity(project, prepared, _LineFiles(project._state()['folder']))
                     project._execute('UPDATE {schema}.runs SET measurements_sha256 = %s, measurement_identity = %s '
                                      'WHERE id = %s', (measurements, identity, prepared['id']))
@@ -1834,10 +1933,10 @@ def outputs_path(outputs):
     return next((item['path'] for item in outputs.values() if item['role'] == 'results'), '')
 
 
-def _results_problem(project, text, prepared, outputs):
-    """None when the results file is a values file for this benchmark and subject, else the first problems."""
+def checked_results(project, text, prepared, outputs, *, definitions=None):
+    """Check a managed values file against its actual benchmark and subject."""
     path = outputs_path(outputs)
-    found, problems = project._check_values(text, path=path)
+    found, problems = project._check_values(text, path=path, definitions=definitions)
     messages = [f'{problem.pointer or "-"}: {problem.message}' for problem in problems]
     if found is not None:
         name = documents.parse_reference(prepared['reference'])[1]
@@ -1846,10 +1945,10 @@ def _results_problem(project, text, prepared, outputs):
         if found.subject != prepared['subject']:
             messages.append(f'/subject: the file is for subject {found.subject!r}, not {prepared["subject"]!r}.')
     if not messages:
-        return None
+        return found, None
     shown = '; '.join(messages[:PROBLEMS_SHOWN]) + (f'; and {len(messages) - PROBLEMS_SHOWN} more'
                                                      if len(messages) > PROBLEMS_SHOWN else '')
-    return f'The results file {path} was refused: {shown}'
+    return None, f'The results file {path} was refused: {shown}'
 
 
 def _outcome_problem(outcome, prepared):

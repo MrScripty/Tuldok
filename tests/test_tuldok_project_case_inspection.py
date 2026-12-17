@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -80,6 +81,10 @@ with open(os.path.join(arguments.out, 'predictions.json'), 'w') as handle:
     def test_trace_uses_linked_runs_and_rejects_stale_input(self):
         self.assertFalse(self.inspect()['rows'])
         self.build_all()
+        with patch.object(cases.run_lineage, 'MAX_RUNS', 2):
+            bounded = self.inspect()
+        self.assertTrue(bounded['truncated'])
+        self.assertEqual(len(bounded['lineage']), 2)
         report = self.inspect()
         self.assertTrue(report['rows'], report)
         values = [r['value'] for r in report['rows'] if r['value'] is not None]
@@ -108,7 +113,9 @@ with open(os.path.join(arguments.out, 'predictions.json'), 'w') as handle:
         with self.opened() as project:
             def compare(**options):
                 return cases.inspect(project, 'score', 'fit-a', 'error', baseline='zero', **options)
-            both = compare()
+            with patch.object(project, '_execute', wraps=project._execute) as queries:
+                both = compare()
+            self.assertFalse(any('FROM {schema}.runs WHERE id =' in call.args[0] for call in queries.call_args_list))
             self.assertEqual(both['comparison']['counts'], dict(lower=1, higher=1, equal=0, missing=2))
             self.assertEqual([r['baseline'] for r in both['rows']], [2, None, 5])
             self.assertEqual(compare(group='region=west')['comparison']['counts'],

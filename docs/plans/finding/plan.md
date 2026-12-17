@@ -1,7 +1,7 @@
 # Ordinary code to a defensible finding
 
 Active · acceptance partial · [handoff repeat recorded](reports/handoff.md) · [trial comparison](reports/trial-comparison.md).
-Next focus **Inspect earlier evidence after a revision change**. [Shared validation reader](reports/parallel.md#reading-the-validation-fit). [Parallel work](reports/parallel.md). [Lightweight Lab handoff](reports/lab-extension.md). [Separate scripts](reports/separate-script.md). [Digits repeat](reports/frozen-variant.md). [Lab decision coverage](reports/coverage.md). [Lab repeat](reports/finished-repeat.md). [Completed builds](reports/finished-command.md). [Matched comparison](reports/sol.md). [First run](reports/short-guide.md). [Input provenance](reports/input-sources.md). [Build selection transfer](reports/build-selection.md). [Inspected table transfer](reports/table-review.md). [Author and recipient results](reports/control-authors.md). [Checking controls](reports/controls.md). [Local input checks](reports/local-requirements.md). [Command and limit review](reports/review.md#command-and-limit-review). [Shared CSV views](reports/evidence-view.md). [Counterexamples](reports/counterexamples.md). [Study handoff](reports/study-handoff.md). [File comparisons](reports/evidence.md). [Trial variants and storage](reports/variants.md). [Comparison and handoff](reports/pairs.md). [Source review](reports/sources.md). [Ordinary command adoption](reports/adopt.md). [Reader observations](reports/readers.md). [Reader exercise](reader-study.md) · [Reproduction without logs](reports/walkthrough.md#verify-a-diagnostic-without-its-logs). [Linked comparisons](reports/walkthrough.md#check-evidence-from-the-case-history). [Study registration](reports/walkthrough.md#register-a-scientific-check-from-python). [Scientific review](reports/walkthrough.md#review-the-independent-audit). [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
+Next focus **Check which comparisons travel in Git**. [Paired history](reports/paired-history.md). [Shared inputs](reports/shared-inputs.md). [Producer identity](reports/producer.md). [Saved study history](reports/history.md#choosing-a-build-from-overview). [Historical comparisons](reports/history.md). [Shared validation reader](reports/parallel.md#reading-the-validation-fit). [Parallel work](reports/parallel.md). [Lightweight Lab handoff](reports/lab-extension.md). [Separate scripts](reports/separate-script.md). [Digits repeat](reports/frozen-variant.md). [Lab decision coverage](reports/coverage.md). [Lab repeat](reports/finished-repeat.md). [Completed builds](reports/finished-command.md). [Matched comparison](reports/sol.md). [First run](reports/short-guide.md). [Input provenance](reports/input-sources.md). [Build selection transfer](reports/build-selection.md). [Inspected table transfer](reports/table-review.md). [Author and recipient results](reports/control-authors.md). [Checking controls](reports/controls.md). [Local input checks](reports/local-requirements.md). [Command and limit review](reports/review.md#command-and-limit-review). [Shared CSV views](reports/evidence-view.md). [Counterexamples](reports/counterexamples.md). [Study handoff](reports/study-handoff.md). [File comparisons](reports/evidence.md). [Trial variants and storage](reports/variants.md). [Comparison and handoff](reports/pairs.md). [Source review](reports/sources.md). [Ordinary command adoption](reports/adopt.md). [Reader observations](reports/readers.md). [Reader exercise](reader-study.md) · [Reproduction without logs](reports/walkthrough.md#verify-a-diagnostic-without-its-logs). [Linked comparisons](reports/walkthrough.md#check-evidence-from-the-case-history). [Study registration](reports/walkthrough.md#register-a-scientific-check-from-python). [Scientific review](reports/walkthrough.md#review-the-independent-audit). [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
 
 Measure whether Tuldok earns adoption for both starting and extending a
 study. Keep the original commands, freedom of implementation and explicit
@@ -2163,3 +2163,154 @@ reports from the same input and an unchanged seven-file receipt with
 zero original jobs. Review the declared sources of both consumers.
 Do not widen the original bank correction contract or run new final
 cases. Keep code and notes in Git with products in private storage.
+
+## Inspect earlier evidence after a revision change
+
+At 47ead2d4 the repaired Lab receipt at e2e08f37b had two unchecked
+targets after the original filter was rebuilt. All four producing
+runs still existed locally in one earlier plan. Repeating the ordinary
+preview in this state reproduced two scheduled targets. The original
+receipt previously needed 7.97 s of work in the opposite direction.
+
+Add explicit historical inspection to resume. Limit implementation to
+the definition-first comparison, product selection, measurement reads,
+plan review, CLI, Python and operation contract, associated tests,
+guides and decision record. Keep the current product choice unchanged.
+Use only selected local plans for target runs and follow actual run IDs
+through inputs. Never trust paths from a receipt. Do not substitute
+current measurements or grant build authority. Share the existing
+Git, dependency, file, assessment and permission checks.
+
+Require Python and CLI agreement, current results unchanged through
+success and refusal, no extra runs, no final files for validation alone,
+and matching objective misses and statistics against the original
+inspection. Refuse stale inputs, missing or ambiguous selections,
+exploratory builds, corrupt files and altered measurement evidence.
+Test on a small project with genuinely different measurements and the
+real Lab study. Repeat affected regressions and historical comparisons.
+No performance or participant claim from this engineering check.
+
+## Choose earlier evidence from the saved study
+
+At c4ec2082 a researcher must leave the desktop and join the receipt
+to a full run listing to choose a local plan. Make the saved validation
+study the starting point for discovery and inspection in Overview, the
+CLI and the Python and agent interfaces. Limit changes to saved study
+inspection, shared history selection, those surfaces, tests and guides.
+
+Keep ordinary opening independent of history. Only list candidates on
+request, by date, revision, plan and validation target. Read no product
+files when listing. Require the recorded checksum and explicit selection
+before checking. Preserve the same historical verification, rows and
+refusals as resume, with no build authority, current-only actions or
+final files. Exercise changed notes, incomplete and incompatible plans,
+empty history and a displaced run. Compare with the full listing in
+the existing private Lab store and verify keyboard use, back navigation,
+errors and layout at laptop and desktop sizes. Repeat affected regressions
+and legacy comparisons. These checks measure behavior and information
+volume. Keep productivity and human preference separate.
+
+## Distinguish a cited run from another local match
+
+At c3d60051 two builds in the [saved Lab study](reports/history.md#choosing-a-build-from-overview)
+have identical output bytes and revision 79be7ddad. Use the unchanged
+private fixture bcc8b706c. The receipt cites adb1cf12. Run 1143e515 is
+an earlier build. Neither a local recheck of the cited run nor a file
+match from another run establishes independent replication.
+
+Give two fresh Sol Low readers the [same brief](identity-reader.md)
+before changing the product and two after. Use the same read-only
+store, public CLI, installed runtime and 180 seconds per reader.
+Measure correct identification before checking, explicit verification
+of both after, correct interpretation, commands, failures, manual
+joins across records and elapsed times. Record help and uncertainty.
+Keep every attempt. This is a comprehension test with a small sample.
+No timing gate, human preference or productivity claim.
+
+If readers must reconstruct identity, expose it through the shared
+comparison and candidate query, CLI, Python, agent and desktop. Keep
+file agreement separate from the producer recorded in the receipt.
+Test changed commit, different run, missing citation, mixed subjects,
+current and earlier outputs, release compatibility and empty stores.
+Do not introduce checks on discovery, authorize builds or claim
+independence. Verify against the original study and legacy counts.
+
+## Find the revision in run history
+
+A baseline reader and a candidate reader both searched the standard
+tu runs table for 79be7ddad and got no matches. At b5256664 the
+validation step's table has three rows and zero revision matches.
+Two of those runs were built at the specified commit.
+
+Append the producing Git revision to the text table. Share the rule
+for scratch, adopted and committed code with the single-run view.
+Use the existing listing query and select just the columns printed.
+Leave JSON, the service, order, reference selection and orphan handling
+alone. Check the two recorded searches against the same store, require
+the two correct run IDs, compare full JSON before and after and test
+the three code sources. Limit this change to listing, tests and guides.
+
+## Identify shared inputs behind two matching runs
+
+At 8b1199d2 all four [producer readers](reports/producer.md) compared
+two reports by hand. Only one mentioned the common training bank.
+Reuse the unchanged bcc8b706c Lab checkout and private history.
+Follow the [same brief](identity-reader.md) with two fresh Sol Low
+readers on a frozen candidate. Retain the 180 second limit and CLI
+access. Record whether they identify the cited producer before
+checking files, check both reports, identify the shared training
+bank run without a hint and avoid assuming independence. Count
+commands, failed searches, extra lookups, times and help. Compare
+with the prior observations descriptively. No productivity claim.
+
+Show common direct and transitive input runs between a different
+local producer and the cited one in the same checked comparison.
+Use only recorded links. Distinguish missing, inconsistent and
+bounded history from complete records with no overlap. Exclude
+paths, settings and logs from that comparison. Leave discovery,
+browsing, file verification, approval and receipt format unchanged.
+Avoid reading other products or checking the same input again.
+Use one recorded input traversal for case inspection and replay.
+Limit this change to project run reads, comparison, case inspection,
+CLI and desktop display, affected guides, tests and evidence.
+
+Exercise shared data after a model rebuild, a separate dataset run,
+an unavailable original producer, missing and inconsistent links,
+scratch and adopted ancestry, and the history bound. Check that
+folders without products still support ordinary replay. Require
+browser and CLI agreement on the Lab data and the two actual
+producers. Repeat current and historical assessments, including
+all legacy counts and authorization, recovery and export checks.
+
+## Compare two selected runs in one report
+
+All six [readers](reports/shared-inputs.md) joined two checked
+responses manually. At dbaee6e0 both final readers used five CLI
+calls and encountered missing jq. Give two fresh Sol Low readers the
+same [brief](identity-reader.md), 180 seconds, local checkout bcc8b706c,
+private store and access to the public guide on one frozen candidate.
+Keep the cited producer, checks of both plans, shared training input,
+validation scope and caution about independence as acceptance criteria.
+Record the three marks, CLI calls, help, failed searches, manual joins
+and parser use. Check whether they can answer from a single comparison
+without a custom parser. Small descriptive exercise only.
+
+Allow two explicit selections against one saved validation study through
+saved_case, Python, CLI and desktop. Each can combine separate plans.
+Keep existing one-selection checks and CSV views. Pair by target,
+subject and output. Compare file digests to each other and to the
+citation separately. Explain common inputs between the selections even
+when neither was cited. Preserve observation semantics and limits on
+claims. Give a concise text route through discovery and comparison.
+Do no new work when reading the note or listing history. Use one
+locked read and share verified inputs within it. Keep the two sets
+of temporary benchmark measurements isolated. Do not issue a build
+review or modify stored results.
+
+Limit edits to comparison and inspection, saved study clients and
+contracts, tests, documentation and evidence. Exercise identical
+and different outputs, shared controls, stale code and checksum,
+missing and repeated plans, arguments and permissions. Check the
+desktop against CLI and Python on the same Lab history. Recheck
+current and empty Digits, assessment, export, recovery, dependencies
+and the original comparison counts before integrating the evidence.

@@ -669,8 +669,7 @@ class Service:
             found = case_notes.read_saved(self.folder, arguments.get('note'), required=True)
             with self._open() as project:
                 return case_notes.saved_record(self.project_id, **found, project=project, expected=expected,
-                                               followup=arguments.get('followup'), view=arguments.get('view', False),
-                                               offset=arguments.get('offset', 0))
+                                               **{k: v for k, v in arguments.items() if k not in ('note', 'check')})
 
     def _open_case_note(self, arguments, actor):
         from . import case_notes

@@ -21,7 +21,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from tuldok_project import adoption, builds, case_inspection, local, operations, plan  # noqa: E402
+from tuldok_project import adoption, builds, case_inspection, local, operations, plan, v1  # noqa: E402
 from tuldok_project.service import Service  # noqa: E402
 import test_tuldok_project_builds as builds_base  # noqa: E402
 import test_tuldok_project_service as service_base  # noqa: E402
@@ -122,7 +122,7 @@ class Adopting(AdoptionCase):
     def test_recovery_rebuilds_adopted_inputs_without_replacing_the_source(self):
         original = self.numbers.read_bytes()
         self.adopt(self.numbers_entry())
-        self.build_all()
+        exploratory = self.build_all()['plan_id']
         targets = ['benchmarks/score']
         with self.opened() as project:
             self.assertFalse(case_inspection.inspect(project, 'score', 'fit-a', 'error')['lineage'])
@@ -134,6 +134,11 @@ class Adopting(AdoptionCase):
         with self.opened() as project:
             self.assertEqual(len(case_inspection.inspect(project, 'score', 'fit-a', 'error')['lineage']), 3)
             self.assertEqual(plan.build_plan(project, targets, recover=True)['counts']['build'], 0)
+        with v1.Project(self.folder) as client:
+            receipt = client.evidence(targets)
+            with self.assertRaisesRegex(v1.Error, 'datasets/numbers'):
+                client.resume(receipt, from_plans=[exploratory])
+            self.assertEqual(client.resume(receipt, from_plans=[done['plan_id']])['state'], 'matched')
 
     def test_a_dataset_that_declares_no_outputs_is_adopted_as_a_directory(self):
         def whole(document):  # use the dataset's directory as a whole
@@ -378,6 +383,7 @@ class Shown(AdoptionCase):
 
         runs = self.run_cli('runs', self.folder).stdout.splitlines()
         self.assertEqual(runs[1].split()[1:4], ['datasets/numbers', '-', 'adopted'])
+        self.assertEqual(runs[1].split()[-1], 'adopted')
         products = self.run_cli('products', self.folder).stdout.splitlines()
         self.assertTrue(products[1].endswith('(adopted)'), products)
         self.assertTrue(json.loads(self.run_cli('products', self.folder, '--json').stdout)[0]['adopted'])

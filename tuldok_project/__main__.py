@@ -292,6 +292,8 @@ def _parser():
                         help='show the study’s saved CSV view on a match, optionally with --offset')
     resume.add_argument('--table', nargs=2, metavar=('STEP', 'OUTPUT'),
                         help='preview a named CSV on a match, e.g. --table steps/overlap counts or --table overlap counts')
+    resume.add_argument('--from-plan', action='append', metavar='ID',
+                        help='inspect earlier local files only. Repeat for separate builds. Use plan_id from runs --json')
     resume.add_argument('--include-final', action='store_true', help='also check the frozen final comparison')
     for comparison in (resume, trials):
         comparison.add_argument('--json', action='store_true', help='print inspection as one JSON document')
@@ -300,7 +302,7 @@ def _parser():
         comparison.add_argument('--yes', action='store_true', help='confirm reviewed work without prompting (requires --build)')
         comparison.add_argument('--env', action='append', default=[], metavar='NAME=VALUE',
                                 help='local build variable (requires --build)')
-    listing_runs = add('runs', [reading], 'list the runs, newest first')
+    listing_runs = add('runs', [reading], 'list runs with their Git revisions, newest first')
     listing_runs.add_argument('reference', nargs='?', help='only the runs of this definition')
     listing_products = add('products', [reading], 'list the current products')
     listing_products.add_argument('reference', nargs='?', help='only the products of this definition')
@@ -347,6 +349,12 @@ def _parser():
     mode = saved.add_mutually_exclusive_group()
     mode.add_argument('--summary', action='store_true', help='list unchecked outcomes and preview commands as text')
     mode.add_argument('--check', metavar='CHECKSUM', help='check this recorded decision against local evidence')
+    saved.add_argument('--history', action='store_true', help='with --check list unchecked local study builds')
+    saved.add_argument('--from-plan', metavar='ID', action='append',
+                       help='with --check verify a study against a local plan from --history (repeat for split builds)')
+    saved.add_argument('--against-plan', metavar='ID', action='append',
+                       help='compare --from-plan to a second selection (repeat for split builds)')
+    saved.add_argument('--text', action='store_true', help='print --history or --against-plan for reading')
     saved.add_argument('--followup', type=int, metavar='N', help='with --check inspect only the linked report N')
     saved.add_argument('--view', action='store_true', help='with --check show the saved CSV view on a match')
     saved.add_argument('--offset', type=int, help='with --check and --view skip this many filtered rows')
@@ -1076,19 +1084,33 @@ def _seconds(value):
     return '-' if value is None else f'{value:.1f} s'
 
 
+def _run_code(row, *, detail=False):
+    from . import builds
+
+    if row['scratch']:
+        if not detail:
+            return 'scratch'
+        head = f' at commit {row["commit"][:12]}' if row['commit'] else ''
+        return 'scratch run, the code root as it was' + head
+    if row['state'] == builds.ADOPTED:
+        return 'none: adopted, not built here' if detail else 'adopted'
+    revision = row['commit'][:12]
+    return f'commit {revision}, from its snapshot' if detail else revision
+
+
 def _runs(project, arguments):
     from . import builds
 
-    rows = builds.runs(project, arguments.reference)
+    rows = builds.runs(project, arguments.reference, summary=not arguments.json)
     if arguments.json:
         _json(rows)
         return 0
     if not rows:
         print('Nothing has been run' + (f' for {arguments.reference}.' if arguments.reference else '.'))
         return 0
-    _columns([('run', 'reference', 'subject', 'state', 'started', 'seconds'),
+    _columns([('run', 'reference', 'subject', 'state', 'started', 'seconds', 'revision'),
               *((row['id'], row['reference'], row['subject'] or '-', row['state'], _when(row['started_at']),
-                 _seconds(row['seconds'])) for row in rows)])
+                 _seconds(row['seconds']), _run_code(row)) for row in rows)])
     return 0
 
 
@@ -1136,11 +1158,7 @@ def _run_name(row):
 def _show_run(row, event):
     import shlex
 
-    from . import builds
-
-    code = ('scratch run, the code root as it was' + (f' at commit {row["commit"][:12]}' if row['commit'] else '')
-            if row['scratch'] else 'none: adopted, not built here' if row['state'] == builds.ADOPTED
-            else f'commit {row["commit"][:12]}, from its snapshot')
+    code = _run_code(row, detail=True)
     builder = '-' if row['owner_pid'] is None else (
         f'process {row["owner_pid"]}' + (' (running)' if row['builder_alive'] else ''))
     environment = row['environment']
@@ -1475,7 +1493,7 @@ def _replay_table(arguments):
     return table
 
 
-def _print_comparison(result):
+def _print_comparison(result, *, trials=False):
     coverage = result['coverage']
     print('File comparison', result['state'], '· Validation', coverage['validation'], '· Final', coverage['final'])
     if coverage['final'] == 'omitted':
@@ -1485,10 +1503,20 @@ def _print_comparison(result):
         print('This comparison covers validation only. No final targets were declared.')
     if result['state'] == 'needs-build':
         print('No files compared. Review the plan before building.')
+        if not trials:
+            print('To check earlier local runs, find plan_id in tu runs PROJECT --json and use resume --from-plan ID.')
         if result['plan']['buildable']:
             print(_CONFIRMATION)
         return
     print('Check the scientific claim separately.')
+    if not trials:
+        print('A file match alone cannot establish independent reproduction.')
+    for row in result.get('input_history', ()):
+        print('Input history', row['target'], row['subject'] or '-', '· local', row['run'], '· cited', row['cited_run'])
+        print(' ', row['description'])
+        for shared in row['shared']:
+            print('   ', shared['reference'], '· run', shared['run'],
+                  '· input depth (local, cited)', shared['selected_depth'], shared['cited_depth'])
     if any(item['comparison'] == 'observations' for item in result['files']):
         print('Observations compare normalized JSON excluding commit and produced at the top level.')
     sources = {'receipt': 'Receipt', 'working-files': 'Working files', 'git': 'Original Git'}
@@ -1499,6 +1527,9 @@ def _print_comparison(result):
         producer = sources[original['source']] + ' run ' + original['run']
         if original['commit']:
             producer += ' at ' + original['commit']
+        if identity := item.get('producer'):
+            print('  Cited run · rechecking the recorded output' if identity == 'cited-run'
+                  else '  Different run · check shared inputs before claiming independence')
         print('  ' + producer)
         if original['path']:
             print('   ', original['path'])
@@ -1517,6 +1548,8 @@ def _comparison(arguments, dsn):
     trials = arguments.command == 'check-trials'
     selection = _trial_selection(arguments) if trials else None
     table = None if trials else _replay_table(arguments)
+    if not trials and arguments.from_plan and arguments.build:
+        raise UsageError('Historical inspection cannot build. Remove --build to compare earlier files.')
     if trials and arguments.receipt is not None:
         if os.path.lexists(arguments.receipt):
             raise UsageError('Choose a new receipt file. Existing files are never replaced.')
@@ -1538,7 +1571,8 @@ def _comparison(arguments, dsn):
             if trials:
                 return replay.check_trials(project, **selected, connect=lambda: _local_runtime(project, binding))
             return replay.resume(project, receipt, arguments.include_final, followup=arguments.followup, table=table,
-                                 connect=lambda: _local_runtime(project, binding))
+                                 from_plans=arguments.from_plan,
+                                 connect=(lambda: _local_runtime(project, binding)) if binding is not None else None)
 
     result = inspect(arguments.connect, selected=selection)
     if trials and arguments.save_review is not None:
@@ -1575,8 +1609,8 @@ def _comparison(arguments, dsn):
             if not done['ok']:
                 return 1
             result = inspect(selected=dict(review=result['review']) if trials else None)
-        _print_comparison(result)
-        if not trials and result['state'] in ('matched', 'needs-build'):
+        _print_comparison(result, trials=trials)
+        if not trials and not arguments.from_plan and result['state'] in ('matched', 'needs-build'):
             print('Planning an independent extension? Run tu experiment LABEL from the code root. '
                   'Use its unique name for your step, code, tests and note. Leave shared files unchanged.')
             if result['state'] == 'matched' and any(ref.startswith('steps/') for ref in result['validation']):
@@ -1684,6 +1718,9 @@ def _request_targets(row):
 def _read_decision(arguments):
     from . import v1
 
+    if arguments.history or arguments.from_plan or arguments.against_plan or arguments.text:
+        print('Use --check CHECKSUM with --history or --from-plan ID.', file=sys.stderr)
+        return 2
     if arguments.view or arguments.followup is not None or arguments.offset is not None:
         print('Use --check CHECKSUM with --view [--offset N] or --followup.', file=sys.stderr)
         return 2
@@ -1715,6 +1752,8 @@ def _decision_summary(folder, record):
         print('Validation study · author interpretation unchecked')
         for key in STUDY_NOTE['required']:
             print(key.replace('_', ' ').capitalize(), json.dumps(study[key]))
+        for target, cited in study['cited_runs'].items():
+            print('Cited run', json.dumps(target), cited['run'], 'at', cited['commit'])
         for line in study.get('input_advice', ()):
             print(line)
         if view := study.get('view'):
@@ -1722,6 +1761,11 @@ def _decision_summary(folder, record):
             preview.append('--view')
         else:
             print('File comparison only. This study has no saved CSV view.')
+        option = 'replace --view with --history' if view else 'add --history'
+        print(f'To see local dates and which runs the study cites, {option} in the check command. '
+              'To verify a selection, add --from-plan ID to the original command.')
+        print('For a readable list use --history --text. To check two builds together use '
+              '--from-plan FIRST --against-plan SECOND --text on the check command alone.')
         print_check(study)
         print('Preview validation only ·', ', '.join(study['validation']))
         print(shlex.join(preview))
@@ -1745,14 +1789,61 @@ def _decision_summary(folder, record):
     print(shlex.join(preview))
 
 
+def _print_history(result):
+    if 'history' in result:
+        print('Local validation plans · files unchecked')
+        for plan in result['history']:
+            print('Plan', plan['plan_id'], '· Git', plan['commit'], '·', plan['finished_at'])
+            for row in plan['runs']:
+                print(' ', row['reference'], row['subject'] or '-', row['run'], row['producer'])
+        if not result['history']:
+            print('No successful committed builds for this study in this store.')
+        return
+    study = result['study']
+    pair = study['pair']
+    print('Validation only ·', 'Selections agree' if pair['agree'] else 'Selections differ')
+    print('File agreement alone cannot establish independent reproduction.')
+    for key in ('first', 'second'):
+        side = pair[key]
+        print(key.capitalize(), '· plans', *side['plans'], '· receipt', side['state'])
+        for report in side['assessments']:
+            _print_assessment(report)
+    for item in pair['files']:
+        print(item['target'], item['subject'] or '-', item['name'], '·', item['comparison'],
+              'agree' if item['agree'] else 'differ')
+        print('  Receipt SHA-256', item['expected'])
+        for key in ('first', 'second'):
+            row = item[key]
+            print(' ', key.capitalize(), row['run'], row['producer'], '· Git', row['commit'])
+            print('   ', row['state'], '· SHA-256', row['sha256'])
+        if item['first']['run'] == item['second']['run']:
+            print('  Both selections use the same run.')
+    for row in pair['inputs']:
+        print(row['target'], row['subject'] or '-', '·', row['description'])
+        for shared in row['shared']:
+            print(' ', shared['reference'], shared['run'], '· input depth (first, second)',
+                  shared['first_depth'], shared['second_depth'])
+    if not pair['first']['assessments']:
+        print('No scientific objective was assessed.')
+    print('Author interpretation unchecked ·', json.dumps(study['outcome']))
+    print('Limitation ·', json.dumps(study['limitation']))
+
+
 def _table(arguments, dsn):
     from . import v1
 
     keeping = arguments.command == 'case-variant' and arguments.keep is not None
     with v1.Project(arguments.folder, dsn=dsn, edit=keeping) as client:
         if arguments.command == 'saved-case':
-            _json(client.saved_case(note=arguments.note, check=arguments.check, followup=arguments.followup,
-                                    view=arguments.view, offset=arguments.offset))
+            if arguments.text and not (arguments.history or arguments.against_plan):
+                raise UsageError('Use --text with --history or --against-plan.')
+            result = client.saved_case(note=arguments.note, check=arguments.check, followup=arguments.followup,
+                                       view=arguments.view, offset=arguments.offset, history=arguments.history,
+                                       from_plans=arguments.from_plan, against_plans=arguments.against_plan)
+            if arguments.text:
+                _print_history(result)
+            else:
+                _json(result)
             return 0
         if arguments.command in ('open-case-note', 'case-variant', 'case-followup', 'case-link'):
             try:

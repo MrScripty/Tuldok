@@ -287,14 +287,18 @@ class Project:
         choices = dict(run=run, control=control, review=review)
         return self.call('check_trials', **{key: value for key, value in choices.items() if value is not None})
 
-    def resume(self, receipt, *, include_final=False, followup=None, table=None):
-        """Inspect a receipt or followup. Use table={'saved': True} for the author's validation view."""
+    def resume(self, receipt, *, include_final=False, followup=None, table=None, from_plans=None):
+        """Inspect a receipt or followup. Use from_plans=[plan_id] for read-only historical evidence."""
         text = receipt if isinstance(receipt, str) else json.dumps(receipt)
         options = {key: value for key, value in (('followup', followup), ('table', table)) if value is not None}
+        if from_plans is not None:
+            options['from_plans'] = list(from_plans)
         return self.call('resume', receipt=text, include_final=include_final, **options)
 
     def submit(self, plan, *, key):
         """Use the same key and plan after a lost reply. Always awaits owner approval on first receipt."""
+        if 'review' not in plan:
+            raise Error('Submit a fresh plan with a review ID. Historical comparisons cannot start work.', 'invalid')
         return self.call('request_build', targets=plan['targets'], recover=plan.get('recover', False),
                          review=plan['review'], client_key=key)
 
@@ -332,9 +336,16 @@ class Project:
         """Draft a link from a numbered report to a committed validation receipt under the code root."""
         return self.call('case_link', receipt=markdown, followup=followup, path=path)
 
-    def saved_case(self, *, note=None, check=None, followup=None, view=None, offset=None):
-        """Discover a study or case. Pass its checksum to check validation or one linked case follow-up."""
+    def saved_case(self, *, note=None, check=None, followup=None, view=None, offset=None, history=False,
+                   from_plans=None, against_plans=None):
+        """List history, verify from_plans or compare them to against_plans under one study checksum."""
         options = dict(note=note, check=check, followup=followup, view=view, offset=offset)
+        if history:
+            options['history'] = history
+        if from_plans is not None:
+            options['from_plans'] = list(from_plans)
+        if against_plans is not None:
+            options['against_plans'] = list(against_plans)
         return self.call('saved_case', **{k: v for k, v in options.items() if v is not None})
 
     def open_case_note(self, markdown):

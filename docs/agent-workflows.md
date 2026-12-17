@@ -687,6 +687,84 @@ original run. Use the validation list and plan commands to create a
 new named step with the same inputs and a different source file.
 See the [receipt contract](contracts/project-folder.md#portable-comparison).
 
+### Inspect an earlier local build
+
+After switching branches, an ordinary replay may propose a rebuild
+even though the files you want are still in local history. Check out
+the code and definitions used by the earlier comparison.
+
+For a saved validation study, read the question and use the checksum
+in the printed check command. List candidates first. Choose the date
+and Git revision you need, then use the full plan ID to verify it.
+Repeat `--from-plan` if the targets were built separately. Keep the
+same `--note NAME.md` on all three commands for a named study.
+
+```bash
+tu saved-case project --summary
+tu saved-case project --check "$CHECKSUM" --history
+tu saved-case project --check "$CHECKSUM" --from-plan "$VALIDATION_PLAN"
+```
+
+The summary names the runs cited in Git. The history response labels
+each local producer for its target and subject. A `cited-run` check
+revisits the output used to write the receipt. A `different-run`
+check can show agreement on another run. The runs can still share
+inputs, code and a machine. Neither result establishes independent
+reproduction. Check each file's `producer`, `run` and `state` in
+`study.comparison.files`. The comparison's `runs` map always gives
+the receipt's citations.
+
+Read `study.comparison.input_history` in the same reply for different
+producers. In each `shared` list, look for a reused training set or
+fitted model. Quote its reference and run ID. Depth 1 means a direct
+input. A larger depth points to an earlier stage. A separate data run
+can still read the same source. If history is unavailable or truncated,
+report that uncertainty. A clean checkout may lack the cited records.
+
+To check **two builds together**, take the full plan IDs from the
+readable list. Choose the two you need before checking their files.
+
+```bash
+tu saved-case project --check "$CHECKSUM" --history --text
+tu saved-case project --check "$CHECKSUM" --from-plan "$FIRST" --against-plan "$SECOND" --text
+```
+
+The first line of the report compares the two selections. Read each
+receipt verdict separately. Two builds can agree with each other and
+both differ from the receipt. Check for the same producer on both
+sides, shared inputs and unassessed claims. Repeat either plan option
+for a split build. Omit `--text` for JSON under `study.pair`. No
+build or final evaluation runs. A missing file or incompatible source
+blocks the comparison. Check each selection separately to isolate it.
+
+Add `--view` to a single selection for a saved CSV view.
+An empty history means no successful committed runs for these targets
+in this store. Check the [Python result](contracts/script-v1.md#saved-study-history)
+or review the ordinary preview before considering a build.
+
+For a standalone receipt, use `tu runs project` to find successful
+validation runs by reference, subject and Git revision. Use
+`tu run project RUN_ID` to inspect the plan and input runs. For full
+commit and plan IDs in scripts use `tu runs project --json`. A single
+plan can cover several runs.
+
+```bash
+tu resume project replay.json --from-plan "$VALIDATION_PLAN"
+```
+
+For a previously authorized final comparison built separately,
+add `--include-final --from-plan "$FINAL_PLAN"`. If both panels used
+one plan, add only `--include-final`. The Python equivalent for
+validation is `project.resume(receipt, from_plans=[validation_plan])`.
+The agent operation accepts the same list. You can request the saved
+CSV view with `--view` or inspect a linked report with `--followup N`.
+
+Check the local run IDs, coverage and objectives in this response.
+The selected files have to survive the full input and output checks.
+If they are missing, use the ordinary preview to decide whether to
+rebuild. Historical inspection cannot build or change which products
+the workspace uses. [How this works](decisions/project-history.md).
+
 ### Inspect a paired prediction
 
 In the adopted digit project, build benchmarks/validation-errors

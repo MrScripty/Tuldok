@@ -747,7 +747,14 @@ class Commands(BuildCase):
         runs = self.run_cli('runs', self.folder)
         self.assertEqual(runs.returncode, 0, runs.stderr)
         table = runs.stdout.splitlines()
-        self.assertEqual(table[0].split(), ['run', 'reference', 'subject', 'state', 'started', 'seconds'])
+        self.assertEqual(table[0].split(), ['run', 'reference', 'subject', 'state', 'started', 'seconds', 'revision'])
+        full = self.runs()
+        self.assertEqual({line.split()[0]: line.split()[-1] for line in table[1:]},
+                         {row['id']: row['commit'][:12] for row in full})
+        with self.opened() as project:
+            brief = builds.runs(project, summary=True)
+        self.assertEqual([row['id'] for row in brief], [line.split()[0] for line in table[1:]])
+        self.assertFalse(any('inputs' in row or 'argv' in row or 'environment' in row for row in brief))
         self.assertEqual(len(table), 5)
         self.assertEqual(table[-1].split()[1:4], ['datasets/numbers', '-', 'succeeded'])
         listed = json.loads(self.run_cli('runs', self.folder, 'recipes/fit-a', '--json').stdout)
@@ -763,6 +770,18 @@ class Commands(BuildCase):
         listed = json.loads(self.run_cli('products', self.folder, 'benchmarks/score', '--json').stdout)
         self.assertEqual([row['subject'] for row in listed], ['fit-a', 'zero'])
         self.assertFalse(any(row['scratch'] for row in listed))
+
+    def test_scratch_run_lists_working_code_even_when_there_is_a_head_commit(self):
+        self.write_code('train.py', (self.code / 'train.py').read_text() + '# modified\n')
+        self.assertTrue(self.build('recipes/fit-a', scratch=True)['ok'])
+        recent, = self.runs('recipes/fit-a')
+        self.assertTrue(recent['commit'])
+        rows = self.run_cli('runs', self.folder, 'recipes/fit-a').stdout.splitlines()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[1].split()[-1], 'scratch')
+        detail = self.run_cli('run', self.folder, recent['id']).stdout
+        self.assertIn('scratch run', detail)
+        self.assertIn(recent['commit'][:12], detail)
 
     def test_refusals_on_the_command_line(self):
         self.write_code('train.py', (self.code / 'train.py').read_text() + '# not committed\n')

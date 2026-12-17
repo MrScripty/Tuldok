@@ -116,9 +116,13 @@ def covers(project, made, targets, *, every, scratch, planning=False, inspection
     references = covered_references(made, documents)
     routing = {ref: route for ref in references if (route := dependencies.machine(documents.get(ref, {})))}
     reused = [step['reference'] for step in made['steps'] if step['action'] == 'built']
-    products = {ref: run for ref, run in project._execute(
-        "SELECT reference, run_id FROM {schema}.products WHERE current AND subject = '' AND reference = ANY(%s)",
-        (reused,))}
+    if inspection.reproduction or not reused:
+        # Bind the products already verified by this plan's locked inspection.
+        products = {ref: inspection.products[ref, '']['run_id'] for ref in reused if (ref, '') in inspection.products}
+    else:
+        products = {ref: run for ref, run in project._execute(
+            "SELECT reference, run_id FROM {schema}.products WHERE current AND subject = '' AND reference = ANY(%s)",
+            (reused,))}
     texts = inspection.texts
     return {'targets': list(targets), 'every': bool(every), 'scratch': bool(scratch),
             **({'recover': True} if made.get('recover') else {}),

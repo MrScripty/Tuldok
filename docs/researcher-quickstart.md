@@ -128,6 +128,39 @@ If work is missing, use **Review validation rebuild** and check
 the targets and required local inputs before deciding. Use the
 saved note's local commands for a private data path.
 
+To revisit a result after switching revisions, expand **Browse local
+builds** under the study on Overview. The list shows dates, Git
+revisions and which products are current. Choose the build for each
+target and subject, then **Verify selected builds**. You can use
+Enter to open the list and Space to select a checkbox. Read **Sources
+and runs** to compare the receipt with the selected producers. A match
+confirms the files. It leaves the author's interpretation open for
+review. If the code changed, return to the original revision before
+checking. **Refresh build list** clears your selection. This view
+never starts a build or replaces the current results.
+
+For a side-by-side check choose **Compare two selections**. Pick one
+build per target and subject on each side, then **Compare selections**.
+The heading tells you whether the two selections agree. Read **Matches
+receipt** or **Differs from receipt** on each side to see how it compares
+to the study. An unchanged control can be the very same run on both
+sides. Expand **Plan IDs and SHA-256 digests** for the exact evidence.
+Choose **Return to one selection** to inspect saved prediction rows.
+
+**Cited run** means the study names that run and commit. A match there
+rechecks the report the author used. **Different run** can have identical
+code and identical output. Check whether the two runs share training
+data, fitted models or other inputs before drawing conclusions about
+independence. **Current** just tells you which product the workspace
+uses by default.
+
+Under **Shared input runs**, read the first row to see what the
+two builds reused most directly. For example, both may have used
+one training set made by the same recorder two steps earlier. A
+second report then tells you how repeatable the calculation was on
+that data. Testing another sample takes a separate experiment.
+If local history is incomplete, the check leaves overlap open.
+
 Expand **Expected local inputs** to see which step definition supplies
 each file or directory digest. A name supplied by the author alone
 requires checking the project code. You can inspect this information

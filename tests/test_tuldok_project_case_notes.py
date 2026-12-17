@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from test_tuldok_project_builds import BuildCase
 from test_tuldok_project_cli import run
-from tuldok_project import builds, case_notes, integrity, snapshot, store, v1, workspace
+from tuldok_project import builds, case_notes, integrity, replay, snapshot, store, v1, workspace
 
 SELECTED, CONTROL = 'steps/gpu-two', 'steps/gpu-one'
 PROSE = dict(reasoning='Review this miss.\n```\n<script>no</script>', limitation='One split.',
@@ -36,6 +36,108 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
     view = dict(target='gpu-two', output='times', outcome='regressed',
                 compare=dict(target='gpu-one', output='times', key='id', truth='label',
                              prediction='new', baseline='old'))
+
+    def test_historical_view_keeps_displaced_outputs_distinct_from_current_files(self):
+        plans = [self.runs(SELECTED)[0]['plan_id']]
+        text = self.client.handoff([SELECTED, CONTROL], study=dict(self.study, view=self.view))
+        original = self.client.resume(text, table={'saved': True})['table']
+        self.write_code('hold.py', (self.code / 'hold.py').read_text().replace('changed', 'private'))
+        self.commit('Change the prediction and rebuild both steps.')
+        self.assertTrue(self.build(SELECTED, CONTROL)['ok'])
+        self.git('checkout', '--detach', 'HEAD~1')
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
+            result = self.client.resume(text, table={'saved': True}, from_plans=plans)
+            self.assertEqual(reads.call_count, 2)
+        self.assertEqual(result['table']['rows'], original['rows'])
+        for field in ('source', 'baseline'):
+            self.assertEqual(result['table'][field]['run'], original[field]['run'])
+            self.assertFalse(result['table'][field]['current'])
+        self.assertEqual(self.client.resume(text)['state'], 'needs-build')
+        path = self.folder / 'notes/validation-case.md'
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text)
+        key = self.client.saved_case()['study']['checksum']
+        cmd = ['saved-case', self.folder, '--check', key]
+        with patch.object(integrity, 'verified_files', side_effect=AssertionError), \
+                patch.object(builds, 'status', side_effect=AssertionError):
+            listing = self.client.saved_case(check=key, history=True)
+        self.assertEqual(json.loads(run(*cmd, '--history').stdout), listing)
+        self.assertNotEqual(run('saved-case', self.folder, '--history', database=False).returncode, 0)
+        with self.assertRaises(store.ProjectError) as refused:
+            self.client._service.call('saved_case', dict(check=key, history=True), dict(kind='agent', scopes=[]))
+        self.assertEqual(refused.exception.code, 'forbidden')
+        self.assertEqual(listing['validation'], [SELECTED, CONTROL])
+        current, prior = listing['history']
+        self.assertEqual(prior['plan_id'], plans[0])
+        self.assertEqual({r['reference'] for r in prior['runs']}, {SELECTED, CONTROL})
+        self.assertTrue(all(r['current'] for r in current['runs']))
+        self.assertFalse(any(r['current'] for r in prior['runs']))
+        self.assertEqual({r['producer'] for r in prior['runs']}, {'cited-run'})
+        self.assertEqual({r['producer'] for r in current['runs']}, {'different-run'})
+        self.assertEqual({f['producer'] for f in result['files']}, {'cited-run'})
+        self.assertNotEqual(current['commit'], prior['commit'])
+        self.assertLess(prior['finished_at'], current['finished_at'])
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
+            verified = self.client.saved_case(check=key, from_plans=plans, view=True)
+            self.assertEqual(reads.call_count, 2)
+        self.assertEqual(json.loads(run(*cmd, '--view', '--from-plan', plans[0]).stdout), verified)
+        self.assertEqual(verified['study']['comparison'], {k: v for k, v in result.items() if k != 'study'})
+        self.assertNotIn('review', verified['study']['comparison']['plan'])
+        self.assertEqual(self.client.saved_case(check=key)['study']['comparison']['state'], 'needs-build')
+        for options in [dict(history=True), dict(from_plans=plans), dict(check=key, history=True, view=True),
+                        dict(check=key, history=True, from_plans=plans), dict(check=key, from_plans=[]),
+                        dict(check=key, from_plans=[current['plan_id']]), dict(check=key, from_plans=plans, followup=1)]:
+            with self.subTest(options=options), self.assertRaises(v1.Error):
+                self.client.saved_case(**options)
+        for option in [dict(history=True), dict(from_plans=plans)]:
+            with self.assertRaisesRegex(v1.Error, 'changed'):
+                self.client.saved_case(check='a'*64, **option)
+
+    def test_history_never_labels_an_inconsistent_receipt_as_the_local_producer(self):
+        path = self.folder / 'notes/validation-case.md'
+        path.parent.mkdir(exist_ok=True)
+        saved = self.client.evidence([SELECTED])
+        saved['runs'][SELECTED]['commit'] = '0' * 40
+        for issue in ['commit-conflict', 'no-citation']:
+            if issue == 'no-citation':
+                saved['runs'].clear()
+            entry = case_notes._entry(saved, self.study)
+            path.write_text(replay.block(case_notes.STUDY_FENCE, entry) + replay.block(replay.FENCE, saved))
+            with patch.object(integrity, 'verified_files', side_effect=AssertionError):
+                plan, = self.client.saved_case(check=entry['checksum'], history=True)['history']
+            self.assertEqual(plan['runs'][0]['producer'], issue)
+            for selected in [None, [plan['plan_id']]]:
+                with self.subTest(issue=issue, selected=selected), self.assertRaises(v1.Error):
+                    self.client.saved_case(check=entry['checksum'], from_plans=selected)
+
+    def test_saved_history_lists_only_study_targets_and_requires_complete_coverage(self):
+        path = self.folder / 'notes/validation-case.md'
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(self.client.handoff([CONTROL], study=self.study))
+        key = self.client.saved_case()['study']['checksum']
+        plan, = self.client.saved_case(check=key, history=True)['history']
+        self.assertEqual([row['reference'] for row in plan['runs']], [CONTROL])
+        row, = plan['runs']
+        cited = self.client.saved_case()['study']['cited_runs']
+        self.assertEqual(cited, {CONTROL: dict(run=row['run'], commit=plan['commit'])})
+        summary = run('saved-case', self.folder, '--summary', database=False).stdout
+        self.assertIn(row['run'], summary)
+        self.assertIn(plan['commit'], summary)
+        self.assertNotIn(str(self.root), json.dumps(plan))
+        with patch.object(builds, '_target_runs', return_value=[]):
+            self.assertEqual(self.client.saved_case(check=key, history=True)['history'], [])
+        for ref in [CONTROL, SELECTED]:
+            Path(self.products(ref)[0]['directory'], 'cases.csv').write_bytes(b'damaged')
+            self.assertTrue(self.build(ref)['ok'])
+        path.write_text(self.client.handoff([CONTROL, SELECTED], study=self.study))
+        key = self.client.saved_case()['study']['checksum']
+        plans = [p['plan_id'] for p in self.client.saved_case(check=key, history=True)['history'][:2]]
+        with self.assertRaises(v1.Error):
+            self.client.saved_case(check=key, from_plans=plans[:1])
+        match = self.client.saved_case(check=key, from_plans=plans)['study']['comparison']
+        self.assertEqual(match['state'], 'matched')
+        self.assertEqual(match['from_plans'], plans)
+        self.assertNotIn('review', match['plan'])
 
     def test_transfer_paired_review_without_retyping_or_reading_products_twice(self):
         controls = dict(agreement=['old'])
@@ -133,6 +235,7 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
             self.assertEqual(v1.read_decision(self.folder), before)
         cli = ['saved-case', self.folder, '--note', path.name]
         preview = run(*cli, '--summary', database=False)
+        self.assertIn('replace --view with --history', preview.stdout)
         self.assertEqual(shlex.split(preview.stdout.splitlines()[-1]),
                          ['tu', 'resume', str(self.folder), str(path), '--view'])
         checksum = record['study']['checksum']
@@ -299,6 +402,13 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text('id,rel,abs,norm\\n' + rows +
         first = self.client.resume(text, table={'saved': True})['table']
         self.assertEqual(first, reviewed)
         last = self.client.resume(text, table={'saved': True, 'offset': 20})['table']
+        note = self.folder / 'notes/validation-case.md'
+        note.parent.mkdir(exist_ok=True)
+        note.write_text(text)
+        key = self.client.saved_case()['study']['checksum']
+        plans = [self.client.saved_case(check=key, history=True)['history'][0]['plan_id']]
+        page = self.client.saved_case(check=key, view=True, offset=20, from_plans=plans)
+        self.assertEqual(page['study']['comparison']['table'], last)
         self.assertEqual(len(first['rows']), 20)
         self.assertEqual(first['controls'], last['controls'])
         path = self.folder / 'notes/validation-case.md'
@@ -737,6 +847,10 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text('value\\n' + '.5\\n' * 20 + 'N
         direct = self.client.resume(receipt)
         chosen = dict(target=CONTROL, output='times')
         preview = self.client.resume(text, followup=1, table=chosen)
+        plans = [row['plan_id'] for row in self.runs(CONTROL)]
+        historical = self.client.resume(text, followup=1, table=chosen, from_plans=plans)
+        self.assertEqual(historical['citation'], preview['citation'])
+        self.assertEqual(historical['table'], preview['table'])
         self.assertEqual(preview['table']['source']['run'], self.compare['run'])
         with self.assertRaises(v1.Error):
             self.client.resume(text, followup=2, table=chosen)
@@ -856,7 +970,10 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text('value\\n' + '.5\\n' * 20 + 'N
         self.assertIsNone(self.client.saved_case()['decision'])
         path.parent.mkdir(exist_ok=True)
         path.write_text(text)
-        self.assertEqual(self.client.saved_case()['decision']['state'], 'unchecked')
+        decision = self.client.saved_case()['decision']
+        self.assertEqual(decision['state'], 'unchecked')
+        with self.assertRaisesRegex(v1.Error, 'study'):
+            self.client.saved_case(check=decision['checksum'], history=True)
         foreign = text.replace(self.client._service.project_id, 'f' * 32)
         with patch.object(builds, 'opened', side_effect=AssertionError):
             for raw in [foreign.encode(), (text + text).encode(), b'\xff', b'{}', b'x' * 270000]:

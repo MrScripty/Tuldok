@@ -143,16 +143,19 @@ def study_blocks(saved, blocks):
             entry['input_advice'] = local_inputs.advice(variables)
     except (ValueError, TypeError, KeyError, RecursionError):
         raise ProjectError('Use one intact study decision and its original validation receipt.', 'invalid') from None
-    return {STUDY_FENCE: dict(**entry, checksum=checksum, validation=saved['validation'], state='unchecked')}
+    cited = {key: dict(run=row['run'], commit=row['commit']) for key, row in saved['runs'].items()
+             if key.partition('#')[0] in saved['validation']}
+    return {STUDY_FENCE: dict(**entry, checksum=checksum, validation=saved['validation'],
+                              state='unchecked', cited_runs=cited)}
 
 
-def inspect_study(project, saved, study, *, view, offset=0, connect=None):
+def inspect_study(project, saved, study, *, view, offset=0, connect=None, from_plans=()):
     if view and not study.get('view'):
         raise ProjectError('Choose a study with a saved CSV view or omit --view.', 'invalid')
     table = dict(study['view'], offset=offset) if view else None
     result, inspection = replay.inspect_comparison(project, saved, False, table=table,
                                                    runtime=connect() if connect else None,
-                                                   prerequisites=study.get('prerequisites'))
+                                                   prerequisites=study.get('prerequisites'), from_plans=from_plans)
     return dict(**result, studies=_study_views(result, inspection), runs=saved['runs'])
 
 
@@ -169,15 +172,27 @@ def discover(directory, project_id, *, note=None):
     return saved_record(project_id, **found)
 
 
-def saved_record(project_id, *, path, text, project=None, expected=None, followup=None, view=False, offset=0):
+def saved_record(project_id, *, path, text, project=None, expected=None, followup=None, view=False, offset=0,
+                 history=False, from_plans=None, against_plans=None):
     saved, blocks = replay.read_handoff(project_id, text, _FENCE, _FOLLOWUP, _LINK)
     if study := blocks.get(STUDY_FENCE):
         if followup is not None:
             raise ProjectError('Check the study without a numbered case follow-up.', 'invalid')
         if project is not None:
             _require_decision(study, expected)
-            study['comparison'] = inspect_study(project, saved, study, view=view, offset=offset)
+            if history:
+                return dict(path=path, decision=None, validation=saved['validation'],
+                            history=replay.study_history(project, saved))
+            if against_plans is not None:
+                pair, inspection = replay.compare_selections(project, saved, study.get('prerequisites'),
+                                                             from_plans, against_plans)
+                study['pair'] = dict(pair, studies=_study_views(pair['first'], inspection))
+                return dict(path=path, decision=None, study=study)
+            study['comparison'] = replay.inspect_selected(project, from_plans, lambda plans: inspect_study(
+                project, saved, study, view=view, offset=offset, from_plans=plans))
         return dict(path=path, decision=None, study=study)
+    if history or from_plans is not None:
+        raise ProjectError('Choose a saved validation study for build history.', 'invalid')
     if view:
         raise ProjectError('Choose a study with a saved CSV view.', 'invalid')
     note, _, _ = _read_case(saved, blocks)
@@ -438,13 +453,13 @@ def _append_link(project, receipt, followup, checksum, path):
     return dict(**draft, validation=saved['validation'], runs=saved['runs'])
 
 
-def check_link(project, note, number, *, connect=None, table=None):
+def check_link(project, note, number, *, connect=None, table=None, from_plans=()):
     citation = _report(note, number).get('comparison')
     if not citation:
         raise ProjectError('This report has no linked comparison. Review its citation separately.', 'invalid')
     saved, _, revision = _comparison(project, citation['path'], citation['sha256'])
     result, inspection = replay.inspect_comparison(project, saved, False, table=table,
-                                                   runtime=connect() if connect else None)
+                                                   runtime=connect() if connect else None, from_plans=from_plans)
     if result['plan'].review['commit'] != revision:
         raise ProjectError('The project changed while reading the citation. Review the comparison again.', 'stale')
     result['citation'] = dict(**citation, followup=number, runs=saved['runs'], revision=revision,

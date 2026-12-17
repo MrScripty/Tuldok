@@ -1167,6 +1167,10 @@ p.csv-explain { max-width: none; margin: 6px 0 10px; }
 .file-evidence { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
 .file-evidence p { margin: 4px 0; }
 .file-evidence .mono { font-size: 13px; max-width: none; }
+.case-note .input-history p.shared-input { display: flex; flex-wrap: wrap; gap: 4px 16px; max-width: none; padding: 8px 10px; background: var(--surface-2); border-radius: 5px; }
+.shared-input > span { min-width: 0; overflow-wrap: anywhere; }
+.shared-input > span:first-child { flex: 0 1 190px; }
+.shared-input > span:nth-child(2) { flex: 0 1 260px; }
 .trial-files { margin: 14px 0; gap: 12px; }
 .trial-files section { padding: 12px 16px; background: var(--page); border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
 .trial-files h4 { font-size: 15px; margin: 4px 0; }
@@ -1180,6 +1184,21 @@ p.csv-explain { max-width: none; margin: 6px 0 10px; }
 .decision-scores dt span { display: block; }
 .decision-scores dd { margin: 0; text-align: right; font-size: 20px; font-weight: 600; }
 .saved-decision:empty { display: none; }
+.study-history { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }
+.study-history > summary { color: var(--accent); cursor: pointer; font-weight: 600; }
+.study-history fieldset { margin: 12px 0 0; min-width: 0; max-height: 19rem; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+.study-history legend { padding: 0 6px; }
+.history-selections { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr)); }
+.history-output { margin: 8px 0; padding: 10px 12px; min-width: 0; background: var(--surface-2); border-radius: 6px; }
+.paired-evidence .mono { overflow-wrap: anywhere; }
+.paired-evidence details { margin: 4px 0 12px; }
+.case-note .study-history label { grid-template-columns: auto minmax(0, 1fr); gap: 10px; padding: 10px; cursor: pointer; align-items: start; }
+.study-history label + label { border-top: 1px solid var(--line); }
+.study-history label:focus-within { background: var(--surface-2); }
+.study-history label:has(:checked) { background: var(--accent-wash); }
+.study-history input { accent-color: var(--accent); margin-top: 3px; }
+.study-history label strong + .mono { margin-left: 12px; }
+.study-history label .small { display: block; margin-top: 4px; }
 .saved-decision .decision-card { border-left: 3px solid var(--accent); }
 .saved-decision .decision-card > p:first-child { margin: 0 0 8px; }
 .saved-decision .decision-card .btn { margin-right: 6px; }
