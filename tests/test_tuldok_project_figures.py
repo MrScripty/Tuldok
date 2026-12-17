@@ -10,7 +10,7 @@ from unittest.mock import patch
 from xml.etree import ElementTree
 
 from test_tuldok_project_cli import DATABASE, run
-from tuldok_project import integrity, store, v1
+from tuldok_project import integrity, local, store, v1
 
 ROOT = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80">'
 DRAWING = (ROOT + '<title>α &amp; β</title><g transform="translate(1 2)" data-sample="private">'
@@ -63,6 +63,8 @@ class Drawings(unittest.TestCase):
 class FigureReads(unittest.TestCase):
     def setUp(self):
         tmp = self.enterContext(tempfile.TemporaryDirectory())
+        products = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.dict('os.environ', {local.HOME_VARIABLE: str(products)}))
         self.folder = Path(tmp) / 'project'
         (Path(tmp) / 'draw.py').write_text(
             'from pathlib import Path\nimport sys\nroot = Path(sys.argv[1])\n'
@@ -73,6 +75,8 @@ class FigureReads(unittest.TestCase):
                                outputs={'plot': 'plot.SVG', 'rows': 'data.csv'}, interpreter=sys.executable,
                                use=['psycopg'], confirm=lambda review: True)
         self.assertEqual(self.result['state'], 'succeeded', self.result)
+        for path in self.result['outputs'].values():
+            self.assertTrue(Path(path).is_relative_to(products), path)
         self.run = self.result['run']
         self.client = self.enterContext(v1.Project(self.folder))
 
