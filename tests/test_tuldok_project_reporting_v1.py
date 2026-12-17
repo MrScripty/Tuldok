@@ -32,7 +32,7 @@ class Reporting(unittest.TestCase):
         self.assertEqual(view['lines'], 2)
         self.assertEqual(view['checkpoints'][0]['figures']['loss'], 0.125)
         log.predictions([dict(case='item', target=2, prediction=3, error=1)])
-        trace, reason = case_inspection._trace(str(self.root), 'item', 'error', 1)
+        trace, reason = case_inspection._trace((self.root / 'predictions.json').read_bytes(), 'item', 'error', 1)
         self.assertIsNone(reason)
         self.assertEqual(trace[0]['prediction'], 3)
         with self.assertRaises(FileExistsError):

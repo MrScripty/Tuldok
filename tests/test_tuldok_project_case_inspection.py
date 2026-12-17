@@ -22,7 +22,7 @@ class Trace(unittest.TestCase):
 
     def read(self, rows):
         self.file.write_text(json.dumps(rows))
-        return cases._trace(self.root, 'a', 'error', 3)
+        return cases._trace(self.file.read_bytes(), 'a', 'error', 3)
 
     def test_out_of_order_and_different_cases(self):
         rows, problem = self.read([self.row, dict(self.row, case='b'), dict(self.row, step=1, error=1)])
@@ -35,7 +35,9 @@ class Trace(unittest.TestCase):
         outside = self.root / 'different.json'
         outside.write_text(json.dumps([self.row]))
         self.file.symlink_to(outside)
-        self.assertEqual(cases._trace(self.root, 'a', 'error', 3)[0], [])
+        with self.assertRaisesRegex(OSError, 'regular file'):
+            cases.integrity.verified_files(self.root, '0' * 64, ['predictions.json'], limit=512, optional=True)
+        self.assertEqual(cases._trace(None, 'a', 'error', 3)[0], [])
         self.file.unlink()
         for extra in ({}, {'step': None}, {'step': 0, 'prediction': float('nan')},
                       {'step': False}, {'step': 1, 'target': 'x' * 513}):
@@ -77,6 +79,9 @@ with open(os.path.join(arguments.out, 'predictions.json'), 'w') as handle:
                     self.assertEqual((row['selected'], row['selected_group']), ('case-2', group))
                     self.assertEqual(row['trace'][0]['prediction'], expected)
                     self.assertEqual(row['total'], 1 if scope else 2)
+                direct = inspect(case_group=group, run=row['lineage'][0]['run'])
+                self.assertEqual(direct['trace'], row['trace'])
+                self.assertEqual(direct['total'], 1)
 
     def test_trace_uses_linked_runs_and_rejects_stale_input(self):
         self.assertFalse(self.inspect()['rows'])

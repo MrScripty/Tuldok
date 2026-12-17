@@ -69,8 +69,9 @@ class Operation:
 _REFERENCE = {'type': 'string', 'minLength': 1, 'maxLength': 200}
 _NAME = {'type': 'string', 'minLength': 1, 'maxLength': 200}   # a bare name or a <directory>/<name> reference
 _RUN = {'type': 'string', 'minLength': 6, 'maxLength': 128}
+_PRODUCER = {'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32}
 HISTORY_PLANS = {'type': 'array', 'minItems': 1, 'maxItems': TARGET_LIMIT, 'uniqueItems': True,
-                 'items': {'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32}}
+                 'items': _PRODUCER}
 _REQUEST = {'type': 'string', 'minLength': 6, 'maxLength': 128}
 _TEXT = {'type': 'string'}
 _FLAG = {'type': 'boolean'}
@@ -295,8 +296,10 @@ OPERATIONS = (
               ('markdown', 'path', 'validation', 'runs')),
     Operation('saved_case', 'Read a study or case from notes/ (default validation-case.md) and use its checksum '
               'to check validation or a linked case follow-up, list unchecked study history or '
-              'verify from_plans without building, optionally comparing them to against_plans.',
-              'inspect', False, {**_arguments(note=_TEXT, check={'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+              'verify from_plans without building, optionally comparing them to against_plans '
+              '(owners may use include_handoff alone to discover a committed report if the default note is missing).',
+              'inspect', False, {**_arguments(note=_TEXT, include_handoff={'const': True},
+                                              check={'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
                                               followup=_REPORT_NUMBER, view=_FLAG, offset=_OFFSET,
                                               history={'const': True}, from_plans=HISTORY_PLANS,
                                               against_plans=HISTORY_PLANS),
@@ -304,6 +307,7 @@ OPERATIONS = (
                                                        'history': ['check'], 'from_plans': ['check'],
                                                        'against_plans': ['from_plans']},
                                  'dependentSchemas': {
+                                     'include_handoff': {'maxProperties': 1},
                                      'offset': {'properties': {'view': {'const': True}}},
                                      'history': {'properties': {'view': {'const': False}, 'from_plans': False,
                                                                 'followup': False}},
@@ -327,10 +331,16 @@ OPERATIONS = (
               'edit', True, _arguments([*_VARIANT, 'review'], **_VARIANT,
                                        review={'type': 'string', 'pattern': '^[0-9a-f]{64}$'}),
               ('reference', 'unsaved')),
-    Operation('inspect_cases', 'Trace ranked cases to inputs and the selected and baseline predictions.',
-              'inspect', False, _arguments(['benchmark', 'subject', 'metric'], benchmark=_NAME,
-                                           subject=_TEXT, metric=_TEXT, group=_TEXT, offset=_OFFSET,
-                                           case=_TEXT, case_group=_TEXT, baseline=_TEXT),
+    Operation('inspect_cases', 'Trace ranked cases or pass an assessment example’s selection unchanged '
+              'for one exact measurement and its producing runs.',
+              'inspect', False, {**_arguments(['benchmark', 'subject', 'metric'], benchmark=_NAME,
+                                              subject=_TEXT, metric=_TEXT, group=_TEXT, offset=_OFFSET,
+                                              case=_TEXT, case_group=_TEXT, baseline=_TEXT,
+                                              run=_PRODUCER, baseline_run=_PRODUCER),
+                                 'dependentRequired': {'baseline_run': ['baseline', 'run']},
+                                 'dependentSchemas': {'run': {'required': ['case', 'case_group'],
+                                                              'properties': {'offset': False, 'group': False},
+                                                              'dependentRequired': {'baseline': ['baseline_run']}}}},
               ('group', 'summary', 'rows', 'total', 'offset', 'rules', 'lineage', 'truncated',
                'selected', 'selected_group', 'trace', 'reason')),
     Operation('results', "Read a page of summary rows filtered by subject, metric or group, with the benchmark "

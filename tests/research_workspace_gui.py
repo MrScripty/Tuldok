@@ -598,7 +598,7 @@ class Journey:
         branch = self.aside.get_by_role('button', name='Branch study', exact=True)
         branch.wait_for()
         evidence = self.record('evidence', self.page.locator('.studies'))
-        assert 'Registered statistics match' in evidence and 'differs from the file' in evidence
+        assert 'Registered statistics match' in evidence and 'Unsaved local summary' in evidence
         self.tap('Branch study', branch)
         assert self.key('variant:name').input_value() == 'retained-input'
         self.keep_copy()

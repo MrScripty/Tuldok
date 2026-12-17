@@ -217,6 +217,9 @@ def _parser():
     saving = add('save', [reading], 'write the unsaved edits to the folder')
     saving.add_argument('--publish-results', metavar='BENCHMARK',
                         help='also write this assessed benchmark summary for review and commit')
+    case = add('inspect-case', [database], 'open an assessment example at its checked runs')
+    case.add_argument('selection', help='JSON file with the example’s selection, or - for standard input')
+    case.add_argument('--json', action='store_true', help='print the full result as JSON')
     assessing = add('assess', [reading], 'compare a managed benchmark with Git and check its objectives')
     assessing.add_argument('benchmark', help='the benchmark name or benchmarks/name')
     assessing.add_argument('--require-objectives', action='store_true',
@@ -645,8 +648,9 @@ def _bare(text, directory):
     return name
 
 
-def _print_assessment(report):
-    print(f"{report['benchmark']}  reproduction {report['reproduction']}  {report['commit'] or ''}".rstrip())
+def _print_assessment(report, *, with_receipt=False):
+    label = 'Git summary comparison' if with_receipt else 'reproduction'
+    print(f"{report['benchmark']}  {label} {report['reproduction']}  {report['commit'] or ''}".rstrip())
     if report['reason']:
         print(report['reason'])
     for row in report['metrics']:
@@ -1048,9 +1052,11 @@ def _totals(plan):
     return lines
 
 
-def _plan_lines(plan):
+def _plan_lines(plan, *, local_preview=False):
     """The text form of a plan, for a person deciding whether to start the build."""
     lines = _wrapped(_opening(plan), '')
+    if local_preview and plan['buildable'] and plan['counts']['build']:
+        lines += _wrapped(_CONFIRMATION, '')
     for note in plan['notes']:
         lines += _wrapped(note, '')
     if plan['steps']:
@@ -1100,7 +1106,7 @@ def _plan(project, arguments):
     if arguments.json:
         _json(made)
     else:
-        for line in _plan_lines(made):
+        for line in _plan_lines(made, local_preview=True):
             print(line.rstrip())
         if arguments.save_review is not None:
             import shlex
@@ -1583,8 +1589,6 @@ def _print_comparison(result, arguments, *, trials=False):
         print('No files compared. Review the plan before building.')
         if not trials:
             print('To check earlier local runs, find plan_id in tu runs PROJECT --json and use resume --from-plan ID.')
-        if result['plan']['buildable']:
-            print(_CONFIRMATION)
         return
     print('Check the scientific claim separately.')
     if not trials:
@@ -1679,7 +1683,7 @@ def _comparison(arguments, dsn):
             print('Including frozen final steps.')
         else:
             print('Validation only.')
-        for line in _plan_lines(made):
+        for line in _plan_lines(made, local_preview=not arguments.build):
             print(line.rstrip())
         if arguments.build and result['state'] == 'matched' and extra_env:
             from . import local_inputs
@@ -1698,7 +1702,7 @@ def _comparison(arguments, dsn):
                 print('Use tu vary with --script alternative.py or --module NAME.model on a validation step.')
                 print('For CSV comparisons, tu table accepts steps/name on either side for the current product.')
         for report in result['assessments']:
-            _print_assessment(report)
+            _print_assessment(report, with_receipt=True)
         if page := result.get('table'):
             source = page['source']
             print('Matched CSV', source['reference'], source['output'], 'run', source['run'])
@@ -1811,7 +1815,8 @@ def _read_decision(arguments):
         print('Use --check CHECKSUM with --view [--offset N] or --followup.', file=sys.stderr)
         return 2
     try:
-        record = v1.read_decision(arguments.folder, note=arguments.note)
+        record = v1.read_decision(arguments.folder, note=arguments.note,
+                                  include_handoff=arguments.summary and arguments.note is None)
     except v1.Error as exc:
         print(str(exc), file=sys.stderr)
         return 1
@@ -1857,6 +1862,18 @@ def _decision_summary(folder, record):
         print(shlex.join(preview))
         return
     note = record['decision']
+    if note is None and (handoff := record.get('handoff')):
+        if 'text' in handoff:
+            print('HANDOFF.md · Git', handoff['commit'], '· author report unchecked')
+            if 'validation' in handoff:
+                print('Declared validation ·', ', '.join(handoff['validation']))
+                print('Declared final ·', ', '.join(handoff['final']) or 'none')
+            print(handoff['text'][:1200])
+            if len(handoff['text']) > 1200:
+                print('Read the full HANDOFF.md at this revision.')
+        if 'problem' in handoff:
+            print(handoff['problem'])
+        return
     if note is None:
         print('No saved validation decision. Check the delivery commit for replay instructions such as REPLAY.md.')
         print('Replace RECEIPT with the file for your question. To read citations without a database, use')
@@ -1896,7 +1913,7 @@ def _print_history(result):
         print(key.capitalize(), '· plans', *side['plans'], '· receipt', side['state'])
         _print_counts(side)
         for report in side['assessments']:
-            _print_assessment(report)
+            _print_assessment(report, with_receipt=True)
     for item in pair['files']:
         print(item['target'], item['subject'] or '-', item['name'], '·', item['comparison'],
               'agree' if item['agree'] else 'differ')
@@ -1982,6 +1999,30 @@ def _print_request_preview(shown):
     elif shown.get('preview'):
         for line in _plan_lines(shown['preview']):
             print(line.rstrip())
+
+
+def _inspect_case(arguments, dsn):
+    from . import v1
+
+    selection = _read_object(arguments.selection, 'case selection')
+    with v1.Project(arguments.folder, dsn=dsn) as client:
+        result = client.inspect_case(selection)
+    if arguments.json:
+        _json(result)
+        return 0
+    row, = result['rows']
+    print(selection['benchmark'], row['case'], row['group'], selection['metric'])
+    for key, source, field in [('subject', result, 'value'), ('baseline', result.get('comparison'), 'baseline')]:
+        if source is None:
+            continue
+        producer = source['lineage'][0]
+        print(selection[key], row[field], 'run', producer['run'], 'commit', producer['commit'])
+        if source['trace']:
+            for item in source['trace']:
+                print('  step', item.get('step'), 'reference', item['target'], 'prediction', item['prediction'])
+        else:
+            print(' ', source.get('trace_reason') or source.get('reason'))
+    return 0
 
 
 def _request(arguments, dsn):
@@ -2658,6 +2699,8 @@ def _database_command(arguments):
             return _estimate(arguments, dsn)
         if arguments.command in ('table', 'case-note', 'saved-case', 'open-case-note', 'case-variant', 'case-followup', 'case-link'):
             return _table(arguments, dsn)
+        if arguments.command == 'inspect-case':
+            return _inspect_case(arguments, dsn)
         if arguments.command == 'request':
             return _request(arguments, dsn)
         if arguments.command == 'approve':

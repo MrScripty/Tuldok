@@ -379,6 +379,29 @@ class Clients(Served):
         self.assertEqual(wrong['count_checks'][0]['state'], 'different')
         self.assertEqual(self.runs(), before)
 
+    def test_inspector_can_follow_a_miss_but_cannot_substitute_a_newer_run(self):
+        rule = dict(title='Require exact predictions', subject='fit-a', metric='error', at_most=0)
+        self.edit('benchmarks/score', lambda doc: doc.update(assessment=dict(objectives=[rule])))
+        self.commit('Require exact predictions.')
+        self.build_all()
+        before = self.runs()
+        client = agent_api.AgentClient(self.base_url, self.reader['token'], self.catalog_id)
+        client.bootstrap()
+        report = client.call('project.assess', dict(benchmark='score'))['result']
+        example = report['objectives'][0]['examples'][0]
+        query = example['selection']
+        answer = client.call('project.inspect_cases', query)
+        self.assertEqual(answer['status'], 200, answer)
+        detail = answer['result']
+        self.assertEqual(detail['rows'][0]['value'], example['value'])
+        self.assertEqual(detail['lineage'][0]['run'], query['run'])
+        self.assertFalse(detail['trace'])
+        self.assertIn('predictions.json', detail['reason'])
+        refused = client.call('project.inspect_cases', dict(query, run='0' * 32))
+        self.assertEqual(refused['status'], 409, refused)
+        self.assertEqual(refused['result']['code'], 'stale')
+        self.assertEqual(self.runs(), before)
+
     def test_inspector_lists_a_named_experiment(self):
         self.assertTrue(self.build('steps/gpu-one', extra_env={'BUILDABLE_HOLD_SECONDS': '0'})['ok'])
         client = agent_api.AgentClient(self.base_url, self.reader['token'], self.catalog_id)

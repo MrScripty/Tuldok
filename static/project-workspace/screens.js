@@ -281,21 +281,30 @@ window.LabScreens = (() => {
     }).sort((a, b) => rank(a) - rank(b));
   }
 
+  // File receipt coverage and the comparison with a published summary are independent.
+  function summaryLabel(report, expanded = false) {
+    switch (report?.reproduction) {
+      case 'matched': return expanded ? 'Local measurements match the published statistics' : 'Registered statistics match';
+      case 'different': return expanded ? 'Results differ from the publication' : 'Registered statistics differ';
+      case 'pending': return expanded ? 'Reproduction pending' : 'Git summary comparison pending';
+      case 'unavailable': return 'Git summary comparison unavailable';
+    }
+  }
+
   // File differences include metadata and metrics outside the replay contract.
   // Only a current assessment can say whether registered statistics agree.
   function studyEvidence(counts, assessed, report) {
     const evidence = [];
     if (counts.rows_file) evidence.push('Shared summary');
     if (counts.subjects_with_values) evidence.push('Local measurements');
-    const status = {matched: 'Registered statistics match', different: 'Registered statistics differ',
-      pending: 'Reproduction pending', unavailable: 'Comparison unavailable'}[report?.reproduction];
+    const status = summaryLabel(report);
     if (status) evidence.push(status);
     for (const outcome of ['missed', 'incomplete']) {
       const total = report?.objectives?.filter(row => row.status === outcome).length;
       if (total) evidence.push(plural(total, 'objective') + ' ' + outcome);
     }
     if (counts.differs_from_file) {
-      evidence.push('Local summary differs from the file');
+      evidence.push('Unsaved local summary');
       if (assessed && !status) evidence.push('Open study to check registered statistics');
     }
     return evidence.join(' · ') || 'No summary';
@@ -468,7 +477,7 @@ window.LabScreens = (() => {
   };
 
   // The Data, Train, Benchmarks and Analysis screens are added by tabs.js, which builds with these parts.
-  const parts = { plural, studyMatches, studyEvidence, progressReading, sect, cell, block, time, bytes, failure, modelState, graphFor, putInPlace, putDrawer, turn };
+  const parts = { plural, studyMatches, studyEvidence, summaryLabel, progressReading, sect, cell, block, time, bytes, failure, modelState, graphFor, putInPlace, putDrawer, turn };
   const S = { map, overview, inspectorModel, needsList, icon, stateEl, theme, parts };
   return S;
 })();

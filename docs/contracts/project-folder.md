@@ -2394,6 +2394,18 @@ The read-only `inspect_cases` operation returns 50 rows per page and follows
 up to 64 producing runs. The optional file is limited to 4 MiB and 512
 points per case. Larger arrays can use retained benchmark fields.
 
+For an exact case, pass a complete assessment example's optional
+`selection` unchanged to `project.inspect_cases`. It carries benchmark,
+subject, metric, case, case_group (the full string, possibly empty) and
+run (32 lowercase hexadecimal digits). A relative rule also includes
+baseline and baseline_run. Omit group and offset. The response contains
+one row regardless of rank. Comparison counts describe just that pair.
+The summary still describes the entire metric. See reason or
+comparison.trace_reason for an unavailable trace. A displaced or damaged
+run, including the control, gives a stale refusal. Check the comparison
+again before selecting another example. A historical report can remain
+readable after its producing run has been displaced.
+
 ### Tolerances and objectives
 
 Put either or both parts of this example in the benchmark's `assessment` object.
@@ -4153,7 +4165,18 @@ Background: [the design notes for this format](../plans/definition-first-project
 [evidence and resume examples](../agent-quickstart.md#hand-off-a-deterministic-comparison)
 use the [v1 JSON schema](../../tuldok_project/schemas/replay.schema.json).
 A receipt is an ordinary Git file outside the project definitions.
-Overview reads only the optional `notes/validation-case.md` decision.
+Overview prefers the optional `notes/validation-case.md` decision.
+When absent, the owner can read the repository's committed `HANDOFF.md`
+on Overview if the project at that revision has the same ID and its
+code root is the Git root. Use a regular UTF-8 file up to 256 KiB.
+A report is unchecked even when it includes a valid receipt.
+The owner can explicitly check that receipt or, when none is embedded,
+choose a separate local JSON or Markdown receipt. Overview passes
+the selected text and scope to `project.resume`. The file contents go
+to the workspace only on a check. A separate receipt has no automatic
+binding to the prose. Compare the displayed targets with the author's
+instructions. Each result describes local files at the time shown.
+Check again after a build or change of inputs.
 Other [study notes](script-v1.md#validation-study-handoff) can coexist
 in `notes/`. Name them in the delivery and review their prerequisites
 individually. The [export review](script-v1.md#local-export-review)

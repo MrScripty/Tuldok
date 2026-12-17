@@ -373,8 +373,12 @@ window.TuldokProject = (() => {
     const disk = [].concat(status.added, status.changed, status.missing, status.annotations_changed || []).map(String);
     if (disk.length) out.push({ kind: 'changed', text: plural(disk.length, 'file changed', 'files changed') + ' on disk since the project was last read: ' + listed(disk) + '.' });
     if (status.irregular.length) out.push({ kind: 'missing', text: plural(status.irregular.length, 'file is', 'files are') + ' not regular files and are not read: ' + listed(status.irregular.map(String)) + '.' });
-    const results = [].concat(status.results_unsaved, status.results_changed).map(String);
-    if (results.length) out.push({ kind: 'changed', text: 'Results differ from their files: ' + listed(results) + '.' });
+    // A pending summary and a disk edit can coexist. Neither checks the producing files.
+    const summaries = status.results_unsaved || [], resultFiles = status.results_changed || [];
+    if (summaries.length) out.push({ kind: 'changed', text: plural(summaries.length, 'unsaved benchmark summary', 'unsaved benchmark summaries')
+      + ' · ' + listed(summaries) + '.' });
+    if (resultFiles.length) out.push({ kind: 'changed', text: plural(resultFiles.length, 'result file changed', 'result files changed')
+      + ' on disk since import or save · ' + listed(resultFiles) + '.' });
     for (const e of environments) if (e.state !== 'ready') out.push({ kind: e.state === 'failing' ? 'missing' : 'changed', key: 'env:' + e.reference, environment: e, text: 'The environment ' + e.title + (e.state === 'failing' ? ' failed its last check.' : ' is not set up on this machine.') });
     const last = new Map();
     for (const r of runs) if (!last.has(r.reference)) last.set(r.reference, r);   // runs come newest first

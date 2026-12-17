@@ -66,6 +66,61 @@ markers makes the text ordinary unchecked prose, as in older notes.
 For clients without count support use plain JSON evidence. No catalog
 or execution change is required.
 
+## Inspect the report on Overview
+
+The owner's [opening view](../plans/finding/reports/overview-replay.md)
+uses the same resume operation as the other readers. A local file
+picker handles separate receipts without interpreting project-supplied
+links or enabling server-side path access. The operator chooses scope.
+A new selection clears the previous check. No background comparison
+runs during a redraw. The result carries its own selected targets,
+panel coverage, file comparisons, measured counts and examples.
+Benchmarks and Overview render the same objective rows. Expanding the
+list of misses or file identities uses that response without further queries.
+Remove the controls to return to the read-only report. The receipt,
+project and service contract are unchanged.
+
+## From an objective to a prediction
+
+The old report kept the case label and measured value. Opening the
+ranked inspector separately meant choosing the subject again and
+risked inspecting a later run. It also opened the trace file a second
+time after verifying the product. A file could change between reads.
+
+Assessment now derives each complete example's selection from the
+already checked subjects and measurement groups. Desktop, CLI,
+Python and agents submit it to the existing case inspection operation.
+The locked inspection validates both subjects from its definitions,
+checks the selected producers and captures optional prediction bytes
+while verifying the product. It applies the same trace and lineage
+rules to ranked and direct reads. Only the direct lookup limits the
+query to a single case before paging. Count repeated IDs across every
+group before choosing the exact group. An old run displaced locally
+cannot be opened as current. The displayed snapshot lasts only for
+this report. No ongoing verification or new stored identity is needed.
+
+Rollback can remove direct selection from the readers and use ranked
+inspection again. Keep the report and recheck producer IDs manually.
+Catalog scheduling, approvals and historical product selection stay
+with their existing owners.
+
+## Report independent outcomes separately
+
+A receipt compares the named local outputs with recorded digests.
+An assessment compares registered statistics with the published Git
+summary and evaluates objectives on the local rows. A study can have
+a receipt without a published summary. The file status also tells
+the researcher when a local summary has unsaved changes. None of
+these decisions establishes the others.
+
+Previously the CLI called the summary outcome reproduction even next
+to a successful file comparison. Overview omitted the entire assessment
+when no objectives were declared. It now uses the same summary labels
+as the study listing and Benchmarks. The status and reason come from
+the existing assessment in the receipt response. This introduces no
+new read. Reverting the presentation leaves the stored evidence,
+JSON fields, standalone assessment and exit codes unchanged.
+
 ## Compatibility
 
 No receipt format, saved study, catalog record, database or approval changes.

@@ -26,6 +26,19 @@ class LocalProducts(unittest.TestCase):
                 integrity.verified_files(root, expected, [], limit=0, digests=leaves)
             self.assertEqual(leaves, {'data': None})
 
+    def test_optional_display_limit_still_checks_every_byte(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'trace').write_bytes(b'abcd')
+            expected = integrity.tree_digest(root)
+            files = integrity.verified_files(root, expected, ['trace', 'absent'], limit=3, optional=True)
+            self.assertEqual(files, dict(trace=None, absent=None))
+            with self.assertRaises(ValueError):
+                integrity.verified_files(root, expected, ['trace'], limit=3)
+            (root / 'trace').write_bytes(b'abce')
+            with self.assertRaises(OSError):
+                integrity.verified_files(root, expected, ['trace'], limit=3, optional=True)
+
     def test_large_file_warm_reuse_and_replacement_with_old_timestamp(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

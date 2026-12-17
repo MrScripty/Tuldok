@@ -320,6 +320,22 @@ class Reads(ServiceCase):
                 self.assertTrue(set(operation.result) <= set(result), set(operation.result) - set(result))
         self.assertEqual(self.activity(), [])  # reads are not recorded
 
+    def test_only_an_owner_can_request_the_root_handoff(self):
+        manifest = self.folder / 'tuldok.json'
+        content = json.loads(manifest.read_text())
+        manifest.write_text(json.dumps(dict(content, code_root='..')))
+        (self.root / 'HANDOFF.md').write_text('Frozen comparison')
+        self.commit('A shared root document.')
+        args = dict(include_handoff=True)
+        self.assertEqual(self.refused('saved_case', args, actor=EVERY_AGENT_SCOPE).code, 'forbidden')
+        self.assertNotIn('handoff', self.call('saved_case', actor=EVERY_AGENT_SCOPE))
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=1) as pool, self.service._lock, \
+                patch.object(self.service, '_open', side_effect=AssertionError):
+            result = pool.submit(self.call, 'saved_case', args).result(timeout=5)
+        self.assertEqual(result['handoff']['text'], 'Frozen comparison')
+        self.assertEqual(self.refused('saved_case', dict(args, note='absent.md')).code, 'invalid')
+
     def test_handoff_checks_only_the_selected_targets_once(self):
         from tuldok_project import builds, snapshot
 

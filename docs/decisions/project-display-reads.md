@@ -228,3 +228,34 @@ summary projection and test the resulting save bytes. The service
 tests exercise a second writer, a save with unchanged rows and a
 producer-only edit. Store tests cover file damage with restored mtime,
 interrupted replacement and a changed managed run identity.
+
+## Which finding opens with a project
+
+Three authors supplied a committed HANDOFF.md and no default study.
+The old note reader answered only whether the study existed. Adding
+Git discovery separately to the CLI and Overview would let each
+choose a different revision, priority or evidence label.
+
+`receipt_review.discover` owns selection for local Python, the CLI
+and the service. It asks `case_notes` for the requested decision
+first. Only an opted-in missing default can select the root document.
+`snapshot` pins both paths to one commit and lists them together.
+A missing entry costs no blob reads. The manifest gates reading the
+report. The existing receipt parser owns declared panel names.
+
+The service restricts this broader read to the owner. Overview reuses
+one response per visit and role. Reload to see another revision.
+The author can report success in prose. Only an explicit evidence
+check can establish a local match. There is no new saved state.
+Omit the option to revert to reading only the default decision.
+
+## Keep publication state separate from replay
+
+The project store already distinguishes pending local benchmark
+summaries from result files changed on disk since import or save.
+Needs you previously joined the two lists under one warning. It now
+renders each existing field separately. A benchmark can occur in
+both. The display never checks products or changes the publication
+policy. A reader who wants file agreement needs the explicit receipt
+check. The adapter alone owns this presentation. Reverting it needs
+no migration and would restore the ambiguous label.

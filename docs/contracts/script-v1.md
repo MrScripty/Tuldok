@@ -39,10 +39,32 @@ remain importable. See [environment compatibility](project-folder.md#environment
 | resume.coverage | validation and final are each unchecked while selected work needs building, then matched or different for that panel. Final is omitted when declared but excluded, undeclared when absent. The top-level state applies to selected files only. Older clients may omit coverage. |
 | resume.table | Optional page in the [ordinary CSV shape](#ordinary-csv-outputs). Absent by default, null for a requested page on needs-build or different. |
 | resume.assessments[] | One assess report per selected benchmark with criteria. Validation only unless include_final is true. An empty list makes no scientific claim. Older versions omit this list. |
-| assess | benchmark, commit or null, reproduction (pending, unavailable, undeclared, different or matched), reason or null, statistics (names selected for comparison), metrics and objectives. Older versions omit statistics. |
+| assess | benchmark, commit or null, reproduction (Git summary comparison only, pending, unavailable, undeclared, different or matched), reason or null, statistics (names selected for comparison), metrics and objectives. Older versions omit statistics. |
 | assess.metrics[] | metric, absolute and relative limits, optional observations, comparisons, mismatches and up to ten difference examples with subject, group, field, published and local values. For a single comparison with no differences, optional `statistic` contains those five fields. Within tolerance the two values can differ. Always check `reproduction` for provenance. |
 | assess.objectives[] | rule, status (pending, incomplete, missed or met), passed count or null, cases, misses (null for incomplete or pending, absent in older versions) and up to ten examples with case, value and target. A complete one-case objective includes its measured value for either outcome. Check availability before interpreting a value. |
 | compare | rows for the requested page, total, summary, selected case and trace when available. Inspect reason when no trace exists |
+
+## Open a measured example
+
+Use an assess report or a selected resume assessment. Inside a Python
+v1 Project session called `project`, open one example of interest.
+
+```python
+example = next((e for row in report["objectives"] if row["status"] == "missed"
+                for e in row["examples"] if "selection" in e), None)
+if example:
+    case = project.inspect_case(example["selection"])
+    print(case["rows"][0], case["lineage"][0]["run"])
+    print(case["trace"] or case["reason"])
+```
+
+Save just the selection object to use `tu inspect-case project selection.json --json`
+or pass it on standard input with `-`. The same object is the argument
+to [project.inspect_cases](project-folder.md#inspect-individual-cases).
+The optional comparison contains the baseline trace and lineage. A stale
+error means the checked pair is no longer available as current evidence.
+Refresh the report and review the change. Keep older and incomplete
+examples without a selection as recorded observations.
 
 ## Preview a pending request
 
@@ -862,7 +884,23 @@ contains `validation`, `selection`, `observation`, `followups`, `checksum`
 and state `unchecked`. These are the author's recorded values.
 No local table, command or build is implied.
 
-For a text view, `tu saved-case project --summary` prints the same
+With `v1.read_decision("project", include_handoff=True)`, a missing
+default note allows one extra result field, `handoff`. The owner's
+Overview and `tu saved-case project --summary` use this option. The
+service reserves `{"include_handoff": true}` for the owner and accepts
+no other arguments with it. Named notes and default JSON stay unchanged.
+
+The reader takes a regular `HANDOFF.md` (up to 256 KiB, printable UTF-8,
+tabs and LF or CRLF) and the matching project manifest from the same
+commit. The committed code root must be the Git root. Missing Git or
+a missing report leaves the field absent. A readable report gives
+`commit`, `text` and `state` set to `unchecked`. A valid embedded
+receipt adds arrays of declared `validation` and `final` targets.
+A read failure can give just `problem`. A malformed receipt leaves
+the prose with a problem and no target lists. Separate receipts must
+be selected explicitly. No working edits to HANDOFF.md appear.
+
+For a saved note, `tu saved-case project --summary` prints the same
 unchecked reports newest first. The displayed `--check` command
 uses the complete decision checksum to check the original case
 as JSON. Each linked report has a preview

@@ -4,6 +4,10 @@ Use an [installed profile](research-projects.md). Here `tu` runs
 `python -m tuldok_project`. CPU is the absolute path to your trusted
 Python interpreter. Only an authorized local operator should run the
 build commands. [Delegated agents request work](#ask-a-running-workspace).
+
+In the text preview from `tu plan`, `tu resume` or `tu check-trials`,
+look for confirmation guidance beside the build counts. Review the
+commands and limits below it before deciding whether to proceed.
 Use an interactive terminal for confirmation. Closed standard input
 declines work. In a noninteractive shell, use `--yes` only after
 reviewing the exact plan and obtaining authority to run it. Leave
@@ -13,6 +17,9 @@ step. See [how to retry](agent-workflows.md#get-a-validation-result).
 **Received a project?** From its Git root, find the manifest with
 `git ls-files '*tuldok.json'`. Replace `project` with its folder.
 Run `tu saved-case project --summary` before connecting a database.
+If it shows `HANDOFF.md`, read the full report at the printed revision.
+The author’s claim and any embedded panel names are unchecked. Look
+for instructions about separate evidence before choosing a preview.
 For a separate study add `--note NAME.md`. Read the claim and limits,
 then run the printed preview. Keep `--view` to see the saved comparison.
 If the summary is empty, follow the delivery's replay instructions.
@@ -25,6 +32,11 @@ both **Validation matched** and **Final matched**. **Final omitted**
 leaves the finding unchecked even when the validation files match.
 **Final undeclared** means this receipt has no final panel. Keep new
 experiments on validation only.
+
+**Git summary comparison unavailable** can accompany a full receipt
+match. Read the reason. The receipt checks the listed outputs. The
+separate statistics check needs a committed summary. Inspect scientific
+misses even when both checks pass.
 
 **Checking a delivery?** Run `tu preview-export project` in a clean
 checkout. Compare the [receipt paths and producer IDs](agent-workflows.md#review-the-git-delivery)

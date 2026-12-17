@@ -29,10 +29,10 @@ def _checkout(directory):
     return root, manifest['id']
 
 
-def read_decision(directory, *, note=None):
+def read_decision(directory, *, note=None, include_handoff=False):
     """Read the saved case or study directly from a checkout. Use Project.saved_case(check=...) to verify."""
-    from . import case_notes
-    return case_notes.discover(*_checkout(directory), note=note)
+    from . import receipt_review
+    return receipt_review.discover(*_checkout(directory), note=note, include_handoff=include_handoff)
 
 
 def read_receipt(directory, path):
@@ -394,6 +394,12 @@ class Project:
         if review is None:
             return self.call('draft_case_variant', **args)
         return self.call('keep_case_variant', **args, review=review)
+
+    def inspect_case(self, selection):
+        """Open the exact subject and control runs in an assessment example's selection."""
+        if not isinstance(selection, dict) or 'run' not in selection:
+            raise Error('Pass the selection from a checked assessment example.', 'invalid')
+        return self._service.call('inspect_cases', selection, self._actor)
 
     def compare(self, benchmark, subject, baseline, metric, **selection):
         return self.call('inspect_cases', benchmark=benchmark, subject=subject, baseline=baseline,

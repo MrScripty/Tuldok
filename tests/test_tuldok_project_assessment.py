@@ -118,6 +118,74 @@ class Research(fixture.BuildCase):
         self.commit('Publish control measurements.')
         self.assertEqual(self.report()['reproduction'], 'matched')
 
+    def test_open_checked_case_outside_ranked_page_by_both_run_ids(self):
+        self.edit('benchmarks/score', lambda doc: doc['cases'].update(count=60))
+        source = (self.code / 'score.py').read_text()
+        self.write_code('score.py', source[:source.index('values = []')] + """
+values = [dict(case=f'row-{i:02}', metric='error', value=0 if arguments.name == 'zero' else i + 1)
+          for i in range(60)]
+with open(os.path.join(arguments.out, 'predictions.json'), 'w') as handle:
+    json.dump([dict(case=row['case'], target=0, prediction=row['value'], error=row['value'])
+               for row in values], handle)
+""" + source[source.index('document = '):])
+        self.commit('Record sixty paired predictions in reverse rank order.')
+        self.build_all()
+        with v1.Project(self.folder) as client:
+            receipt = client.evidence(['benchmarks/score'])
+            result = client.resume(receipt)
+            sample = result['assessments'][0]['objectives'][0]['examples'][0]
+            query = sample['selection']
+            self.assertEqual(query, dict(benchmark='score', subject='fit-a', metric='error', baseline='zero',
+                                         case='row-00', case_group='', run=receipt['runs']['benchmarks/score#fit-a']['run'],
+                                         baseline_run=receipt['runs']['benchmarks/score#zero']['run']))
+            brief = client.compare('score', 'fit-a', 'zero', 'error')
+            self.assertNotIn(sample['case'], [r['case'] for r in brief['rows']])
+            with mock.patch.object(assessment.builds, 'status', wraps=assessment.builds.status) as status, \
+                    mock.patch.object(store.Project, '_benchmark_document', side_effect=AssertionError('second lookup')), \
+                    mock.patch('tuldok_project.benchmark_evidence._content', side_effect=AssertionError('second read')):
+                detail = client.inspect_case(query)
+                status.assert_called_once()
+            self.assertEqual(detail['selected'], sample['case'])
+            self.assertEqual(len(detail['rows']), 1)
+            self.assertEqual(detail['trace'][0]['prediction'], sample['value'])
+            self.assertEqual(detail['comparison']['trace'][0]['prediction'], 0)
+            self.assertEqual(detail['comparison']['counts'], dict(lower=0, higher=1, equal=0, missing=0))
+            for invalid in ({}, dict(query, operation='plan')):
+                with self.assertRaises(v1.Error) as caught:
+                    client.inspect_case(invalid)
+                self.assertEqual(caught.exception.code, 'invalid')
+            self.assertEqual(detail['lineage'][0]['run'], query['run'])
+            self.assertEqual(detail['comparison']['lineage'][0]['run'], query['baseline_run'])
+            for invalid in (dict(offset=1), dict(group=''), dict(baseline_run='short')):
+                with self.assertRaises(v1.Error):
+                    client.call('inspect_cases', **dict(query, **invalid))
+            for key in ('case', 'case_group', 'baseline_run', 'run'):
+                with self.assertRaises(v1.Error):
+                    client.call('inspect_cases', **{k: v for k, v in query.items() if k != key})
+            for invalid in (dict(run='0' * 32), dict(baseline_run='0' * 32),
+                            dict(case_group='other'), dict(case='missing')):
+                with self.assertRaises(v1.Error) as caught:
+                    client.inspect_case(dict(query, **invalid))
+                self.assertEqual(caught.exception.code, 'stale')
+        path = self.temporary / 'case.json'
+        path.write_text(json.dumps(query))
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(main(['inspect-case', str(self.folder), str(path), '--json']), 0)
+        self.assertEqual(json.loads(out.getvalue()), detail)
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(main(['inspect-case', str(self.folder), str(path)]), 0)
+        for field in ('run', 'baseline_run'):
+            self.assertIn(query[field], out.getvalue())
+        old = self.products('benchmarks/score')
+        prediction = Path(old[0]['directory']) / 'predictions.json'
+        prediction.write_bytes(b'!' + prediction.read_bytes()[1:])
+        with v1.Project(self.folder) as client, self.assertRaises(v1.Error):
+            client.inspect_case(query)
+        self.build_all()
+        with v1.Project(self.folder) as client, self.assertRaises(v1.Error) as caught:
+            client.inspect_case(query)
+        self.assertEqual(caught.exception.code, 'stale')
+
     def test_handoff_carries_only_distinct_absolute_upper_limits(self):
         def limits(doc):
             rules = doc['assessment']['objectives']
@@ -186,7 +254,7 @@ class Research(fixture.BuildCase):
             self.assertEqual(json.loads(output.getvalue())['assessments'], [expected])
             with redirect_stdout(io.StringIO()) as output:
                 self.assertEqual(main(['resume', str(self.folder), str(path)]), 0)
-            self.assertIn('reproduction matched', output.getvalue())
+            self.assertIn('Git summary comparison matched', output.getvalue())
             self.assertIn('missed', output.getvalue())
             self.assertIn('outside the limit', output.getvalue())
             saved['runs']['benchmarks/score#zero']['files']['results'] = '0' * 64
@@ -203,6 +271,21 @@ class Research(fixture.BuildCase):
                 self.assertEqual(row['status'], 'pending')
                 self.assertIsNone(row['misses'])
 
+    def test_receipt_matches_without_a_published_summary(self):
+        self.build_all()
+        with v1.Project(self.folder) as client:
+            receipt = client.evidence(['benchmarks/score'])
+            report = client.resume(receipt)
+        self.assertTrue(report['receipt_check']['all_files_matched'])
+        self.assertEqual(report['assessments'][0]['reproduction'], 'unavailable')
+        path = self.temporary / 'receipt.json'
+        path.write_text(json.dumps(receipt))
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(main(['resume', str(self.folder), str(path)]), 0)
+        self.assertIn('All declared files matched', out.getvalue())
+        self.assertIn('Git summary comparison unavailable', out.getvalue())
+        self.assertIn('No summary is committed', out.getvalue())
+
     def test_a_count_needs_one_finite_measurement_per_case(self):
         self.build_all()
         rule = dict(benchmark='score', subject='fit-a', metric='error', above=0)
@@ -212,6 +295,9 @@ class Research(fixture.BuildCase):
                          [*values[:-1], ('fit-a', 'error', '5', 'a', None)],
                          [*values[:-1], ('fit-a', 'error', '5', 'a', float('nan'))]):
                 with mock.patch('tuldok_project.result_rows.Measurements.observations', return_value=rows):
+                    incomplete = client.call('assess', benchmark='score')['objectives'][1]
+                    self.assertEqual(incomplete['status'], 'incomplete')
+                    self.assertTrue(all('selection' not in e for e in incomplete['examples']))
                     with self.assertRaisesRegex(v1.Error, 'one measured'):
                         client.evidence(['benchmarks/score'], count_above=[rule])
 

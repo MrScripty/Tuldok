@@ -462,11 +462,54 @@ The [generated Git handoff](benchmark-handoff.md) gave the correct
 29/32 in the retained example. Replaying it at the recipient's original
 revision matched every count and file.
 
-**Next experiment.** Surface the Git handoff on Overview. All three
-authors wrote HANDOFF.md. None used the dedicated validation note
-that Overview reads. Distinguish the written finding, declared panels
-and actually checked scope. Test whether a reader can identify the
-decision and what remains unchecked before rebuilding.
+[Overview now shows the delivered finding](overview-handoff.md)
+for all three Git copies. Only one embeds the receipt. Reading the
+author's conclusion leaves the evidence unchecked.
+
+[Three new readers](overview-readers.md) identified the unchecked
+claim and chose full replay in a document exercise. This leaves the
+earlier missed final panel in the timed trial unresolved.
+
+[Receipt checks on Overview](overview-replay.md) now expose a
+partial replay, missing builds, changed files and scientific misses.
+On the retained Lab comparison all seven files matched while both
+fits missed their 1% targets.
+
+[Two live operators](live-overview.md) corrected the draft and
+found a failing case. Neither checked the receipt. Both raised the
+same ambiguous warning about changed files.
+
+In the [live repeat](live-repeat.md), both new operators checked
+all seven files and inspected an actual miss. They distinguished
+stored file agreement from independent execution. The second
+operator tried to open the case from its row and then navigated
+to two other screens.
+
+[Checking the example](checked-case.md) opened the original prediction
+from both Overview and Benchmarks. The case lookup refused a replaced
+run and a changed control. These were scripted checks.
+
+[Two fresh operators](case-readers.md) independently opened the
+prediction and correctly cited the local run and revision. They could
+tell which fit missed the threshold. The second operator explicitly
+confirmed that the validation-only check omitted the final panel.
+
+[Three new Lab recipients](full-recipients.md) reproduced both
+validation stages and the frozen panel and extended validation.
+The assignment now names all required stages. Median time to replay
+was 116.34 seconds. This repeat leaves the original timed failure intact.
+
+[File checks and summary comparisons](summary-scope.md) now identify
+the absent Git summaries beside all nine matching results.
+
+[Local previews](preview-confirmation.md) now explain confirmation
+beside the build counts. The original Lab declines remain in the record.
+
+**Next experiment.** Check a published comparison without rerunning
+the evaluator. The second Lab recipient lacked the author's raw exports
+and used nine extra evaluator processes to verify the reported fits.
+Check what a recipient can recover from the rebuilt evidence alone
+and which values require a separate export.
 
 ## Review order
 
@@ -609,7 +652,21 @@ decision and what remains unchecked before rebuilding.
    Then review [the benchmark handoff](benchmark-handoff.md) under
    protocol d2690696 and implementation ebca841a. Follow with the
    [unassisted repeat](handoff-discovery.md) at 7d7aab22 and timing
-   checks b6d2b1de through 8854441a.
+   checks b6d2b1de through 8854441a. After report 65092d99 review
+   the [opening view](overview-handoff.md) under protocol ae2c6855 and
+   the [two-stage reader exercise](overview-readers.md) under bef27ea0.
+   Follow c82706bb with the [Overview checks](overview-replay.md)
+   registered at 2f9a43fe. Review [independent use](live-overview.md)
+   of 165d0e56 under protocol 5fb25be4. Review the warning split
+   under 6010a21e at 88661250 and its integration at 8466f345.
+   Then review the [live repeat](live-repeat.md) under 46f59eac
+   at baf4405d. Review [case inspection](checked-case.md) under e077d4a3
+   at dadd1c48 and [independent use](case-readers.md) under 0e7d7ed4.
+   Review [complete recipients](full-recipients.md) under ed4cb291
+   and the repeated diagnostics at f778a57c and c7dd53a5. Follow 55399ee7
+   with [the summary scope check](summary-scope.md) under 8c350b26.
+   Review ce04208a, then [local confirmations](preview-confirmation.md)
+   at ff05c550 under 0019bc8b.
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
 3. Review Digits through a71863e, handoff protocol b2f14d5 and
    delivery 924d8a1, then paired replay protocol 5201a50 and

@@ -1269,14 +1269,20 @@ class Project:
                             "WHERE directory = 'benchmarks' AND name = %s AND NOT removed", (name,)).fetchone()
         return None if row is None else row[0]
 
-    def _require_benchmark(self, benchmark, subject=None):
-        document = self._benchmark_document(benchmark) if documents.is_name(benchmark) else None
+    def _require_benchmark(self, benchmark, subject=None, *others, definitions=None):
+        document = None
+        if documents.is_name(benchmark):
+            document = (self._benchmark_document(benchmark) if definitions is None
+                        else definitions.get('benchmarks/' + benchmark))
         if document is None:
             raise ProjectError(f'There is no benchmark benchmarks/{benchmark}.', 'not-found',
                                references=[f'benchmarks/{benchmark}'])
-        if subject is not None and subject not in {item.get('name') for item in document.get('subjects', [])}:
-            raise ProjectError(f'{subject!r} is not a subject of benchmarks/{benchmark}.', 'not-found',
-                               references=[f'benchmarks/{benchmark}'])
+        if subject is not None:
+            available = {item.get('name') for item in document.get('subjects', [])}
+            for name in (subject, *others):
+                if name is not None and name not in available:
+                    raise ProjectError(f'{name!r} is not a subject of benchmarks/{benchmark}.', 'not-found',
+                                       references=[f'benchmarks/{benchmark}'])
         return document
 
     def _check_values(self, text, *, path, definitions=None):

@@ -31,6 +31,16 @@
 · [Finish a command with invalid drafts](reports/run-completion.md)
 · [Carry measured counts in Git](reports/benchmark-handoff.md)
 · [Observe unassisted Lab handoffs](reports/handoff-discovery.md)
+· [Read the committed handoff on Overview](reports/overview-handoff.md)
+· [Interpret three delivered findings](reports/overview-readers.md)
+· [Check a receipt on Overview](reports/overview-replay.md)
+· [Challenge the draft in the live workspace](reports/live-overview.md)
+· [Repeat the live review after moving the controls](reports/live-repeat.md)
+· [Open the exact prediction behind a miss](reports/checked-case.md)
+· [Independent case readers](reports/case-readers.md)
+· [Full Lab recipient repeat](reports/full-recipients.md)
+· [Receipt and Git summary checks](reports/summary-scope.md)
+· [Confirm a reviewed local build](reports/preview-confirmation.md)
 · [Recover the same runs after undo](reports/undo-removal.md)
 · [Freeze a variant and repeat Digits](reports/frozen-variant.md)
 · [Keep the original replay after extending a model](reports/separate-script.md)
@@ -84,6 +94,11 @@ bash prepare.sh "$ROOT/pd1s" "$author" "$(git -C "$author" rev-parse HEAD)" stan
 cp recipient.md "$ROOT/pd1s/"
 ```
 
+For the [complete handoff repeat](reports/full-recipients.md), copy
+`recipient-full.md` to the recipient's `recipient.md` instead. Use this
+assignment only when authorized to repeat the committed final method.
+Keep the original brief for reproducing the original exercise.
+
 Reserve setup, marks, compute and observations for the harness. Record
 host sleep as an interruption and retain the incomplete attempt.
 Capture setup seconds, marks, compute, observations, Git revisions, source
@@ -122,6 +137,13 @@ The [prior Lab cohort](reports/checked-repeat.md#attempt-records)
 gave observed seconds of 283.58, 317.18 and 326.57. Charged seconds
 were 283.58, 1131.00 and 721.99. The default command reproduced its
 saved JSON byte for byte. All eleven harness tests passed.
+
+For recipient timing only, a second diagnosis or recovery moves both
+kinds of event to a chronological `diagnostics` list of [name, seconds].
+Keep the raw marks untouched. Only start, explain, replay and finish
+define the recipient intervals. Duplicate scored marks, repeated author
+marks and backwards clocks still fail. See the
+[checks](plan.md#keep-repeated-recipient-diagnostics-outside-the-scored-boundaries).
 
 The score uses elapsed time less documented waiting. It cannot measure
 unreported overlap, actual inference time or token use. The output includes
