@@ -281,7 +281,10 @@ window.LabActions = (() => {
     const S = window.LabScreens, same = aside._for === sel && !!aside.firstChild, mine = S.parts.turn(aside), live = () => aside._turn === mine && aside._for === sel;
     aside._for = sel;
     const every = sel === 'plan:*', eligible = sel === 'plan:eligible';
-    const scope = { targets: every || eligible ? [] : sel.slice(5).split(',').filter(Boolean), every };
+    const recover = sel.startsWith('plan:recover:');
+    const targets = sel.slice(recover ? 'plan:recover:'.length : 'plan:'.length);
+    const scope = {targets: every || eligible ? [] : targets.split(',').filter(Boolean), every};
+    if (recover) scope.recover = true;
     if (eligible) scope.eligible = true;
     if (!same) { aside.textContent = ''; aside.appendChild(h('p', 'note', 'Reading…')); }
     P.read('plan', scope).then(plan => {
@@ -290,7 +293,7 @@ window.LabActions = (() => {
       const hd = h('header'); hd.appendChild(h('span', 'kicker', 'plan · nothing runs until it is requested'));
       const selection = eligible ? plural(plan.targets.length, 'eligible target', 'eligible targets')
         : every ? 'all project targets' : plan.targets.join(', ');
-      const title = h('h2', null, 'A build of ' + selection); title.tabIndex = -1; hd.appendChild(title);
+      const title = h('h2', null, (recover ? 'Committed rebuild of ' : 'A build of ') + selection); title.tabIndex = -1; hd.appendChild(title);
       const c = plan.counts, meta = h('div', 'ins-meta');
       const [tone, status] = !plan.buildable ? ['serious', 'cannot be built']
         : !c.build ? ['neutral', 'nothing to build']
@@ -343,14 +346,16 @@ window.LabActions = (() => {
       d.appendChild(ol); ins.appendChild(d);
       if (may('request')) {
         const key = 'request:' + sel, s = slot(key);
-        const f = h('div', 'form');
-        const lab = h('label', 'check'); const box = h('input'); box.type = 'checkbox'; box.checked = !!s.text.scratch; box.dataset.key = key + ':scratch';
-        box.addEventListener('change', () => { s.text.scratch = box.checked; });
-        lab.appendChild(box); lab.appendChild(document.createTextNode(' Run from the code as it is on disk; the product is marked scratch'));
-        f.appendChild(lab); ins.appendChild(f);
+        if (!recover) {
+          const f = h('div', 'form');
+          const lab = h('label', 'check'); const box = h('input'); box.type = 'checkbox'; box.checked = !!s.text.scratch; box.dataset.key = key + ':scratch';
+          box.addEventListener('change', () => { s.text.scratch = box.checked; });
+          lab.appendChild(box); lab.appendChild(document.createTextNode(' Run from the code as it is on disk; the product is marked scratch'));
+          f.appendChild(lab); ins.appendChild(f);
+        }
         const label = isAgent() ? 'Ask the owner for this build' : 'Request build';
         ins.appendChild(group(key, [{ id: 'request', label, cls: 'btn primary', who: 'request', op: 'request_build', busy: isAgent() ? 'Asking…' : 'Requesting…',
-          args: st => ({ ...scope, scratch: !!st.text.scratch }), done: r => go('train', 'request:' + r.id) }]));
+          args: st => ({ ...scope, scratch: !recover && !!st.text.scratch }), done: r => go('train', 'request:' + r.id) }]));
         ins.appendChild(h('p', 'note', isAgent() ? 'The owner approves or declines what you ask for; nothing runs before.' : 'Your request is queued at once and runs when the build worker takes it.'));
       }
       S.parts.putDrawer(aside, ins);

@@ -283,11 +283,34 @@ wrong form.
 
 | Setting | Required | Rule |
 | --- | --- | --- |
-| `source` | yes | a directory. Relative to the code root, it is a code path read from the code the run sees (the commit, or the working tree for a scratch run), and a change under it makes the product out of date; absolute, it is read on this machine only, and `check` warns |
+| `source` | yes | a directory. Relative to the code root, it is a code path read from the code the run sees (the commit, or the working tree for a scratch run), and a change to a selected file makes the product out of date; absolute, it is read on this machine only, and `check` warns |
 | `pattern` | no | which files, as a pattern of [Looking inside a product](#looking-inside-a-product) without `!`, matched against paths under the source; default `**/*` |
 | `kind` | no | one of the seven kinds, for every file; default by extension |
 | `rights` | yes | 1 to 1,000 characters: what may be done with the files |
 | `lines` | no | `true` makes each line of each text file a record of its own (a line that is empty or blank is skipped). A line of a `.jsonl` file that is an object with a string `text` gives that string; any other line gives itself |
+
+Import and verification use the same source resolution, pattern, link
+policy and bytewise path order. For a relative source, a managed import
+records a local SHA-256 digest of each selected name, its resolved target
+relative to the code root and the delivered bytes, in that order. Tuldok
+checks the selection before and after the import and records the combined
+digest with the product. Planning compares it with the proposed build's
+actual Git archive, including the selected root, `code_paths`, directory
+exclusions and `export-subst` expansion. A plan can populate the local
+snapshot cache. It runs no research commands.
+
+An equivalent selection preserves the product. A linked source or a chain
+of links can change which files are selected. A link out of the source
+does not supply data. A change to an excluded link alone leaves the product
+current. Tuldok checks tracked local edits separately. Explicit dependencies
+in `run.sources` still apply. If the comparison fails or an older managed
+import lacks this evidence, freshness is unknown and the product cannot
+support verified reuse. Its files and history remain available. Check the
+reported cause, review the plan and approve a rebuild to establish evidence.
+Scratch imports retain their separate working-tree semantics.
+
+Import reports skipped entries. An unreadable subtree prevents verification
+of an external source, since the selected set may be incomplete.
 
 For an absolute source, Tuldok verifies a local SHA-256 digest of the selected
 paths and bytes before and after importing and before reuse. This includes
@@ -1906,8 +1929,13 @@ commit:
 
 | Code | Snapshot directory |
 | --- | --- |
-| the whole code root | `<local home>/code/<commit>/` |
-| `code_paths` | `<local home>/code/<commit>-<digest>/`, where the digest is the first 12 hexadecimal characters of the SHA-256 of the sorted paths, one per line |
+| the whole repository | `<local home>/code/<commit>/` |
+| a subdirectory or selected paths | `<local home>/code/<commit>-<digest>/` |
+
+The suffix is the first 12 hexadecimal characters of SHA-256 over the sorted
+code paths joined by newlines. For a subdirectory, its repository-relative
+path and a NUL byte precede that list. A different code root therefore
+cannot accidentally reuse another directory's partial archive.
 
 The snapshot keeps the repository's layout, so the command's working
 directory is the code root's place inside it. A settings file named by
@@ -2053,13 +2081,30 @@ rerun the experiment.
 
 ### Inspect individual cases
 
-In **Benchmarks**, select a point or subject row. **Inspect cases** ranks
-current local measurements across all groups, worst first for a directed
-metric. Change the metric, page through the ranked cases or select one to
-see its prediction. **Code, settings and inputs** follows recorded input
+In **Benchmarks**, select a point or chart table row. **Inspect cases**
+shows the selected statistic and ranks its observations, worst first for
+a directed metric. Unavailable rows appear last and do not contribute to
+the statistic. The optional `group` argument to `inspect_cases` selects
+one `key=value` pair. Measurements can have additional keys. The response
+includes the group and its linked summary. Changing metric or page keeps
+the group. Choose **Show all groups** or the subject table to see all
+measurements (omitted or empty group). Select a case to see its prediction.
+**Code, settings and inputs** follows recorded input
 run IDs to their Git revisions. Select a run for its command and logs.
 A file-only summary cannot supply individual measurements. Connect the
-runtime and review the benchmark plan to reconstruct them.
+runtime and choose **Review committed rebuild** to reconstruct them.
+
+Recovery plans show the affected dependencies and subjects before you
+request execution. The owner requests the build directly or approves an
+agent request. Rebuilding creates new runs. Previous scratch runs remain
+in history and adopted source files stay untouched. If a recipe is blocked,
+restore its sources and address its rebuild label first. Reopen the
+benchmark to inspect the resulting runs. An unchanged plan should be empty.
+
+For the service, pass `recover: true` with explicit benchmark targets to
+both `plan` and `request_build`. Recovery refuses scratch execution and
+records this choice in the approved request. Requests without the flag
+retain ordinary reuse, including exploratory work for unassessed targets.
 
 An evaluator can write an optional `predictions.json` in its output root.
 For example, a two-checkpoint regression case could save
@@ -2071,7 +2116,16 @@ For example, a two-checkpoint regression case could save
 ]
 ```
 
-Use an unambiguous case ID from the results. Use numbers or printable
+A case can occur in several groups. Pass the row's `case` and full group
+string as `case_group` to `inspect_cases`. The response identifies the row by
+`selected` and `selected_group`. An absent or ambiguous selection returns a
+reason with neither field set. For repeated IDs in a metric, include
+`"group":"region=upper"` or the corresponding full string from the row on
+each prediction, with keys sorted and pairs separated by semicolons. A
+unique case still accepts predictions without a group. An unqualified
+ambiguous trace is withheld even in a single chart panel.
+
+Use numbers or printable
 strings up to 512 characters for reference and prediction. Omit step for
 a single prediction. Sequences require distinct nonnegative integer steps.
 Include the metric ID as a numeric field to see the first recorded miss of
@@ -2169,8 +2223,14 @@ A current product is **out of date** when:
   managed products. Tuldok checks the tree again when planning, assessing and
   resolving inputs. Older products without a digest remain on disk. Rebuild
   them or repeat adoption with `--replace` to establish a new identity.
-  Hashing streams in 1 MiB chunks. Each process can reuse up to 8,192 file
-  hashes while path, device, inode, size, modification and change times match.
+  Targeted plans and definition checks verify only their input chains, including
+  benchmark recipes. Whole-project status checks all current products. Each
+  check walks the relevant trees again. Hashing streams in 1 MiB chunks.
+  A process reuses a file hash only while the path, device, inode, size,
+  modification time and change time match. Its temporary SQLite index has a
+  2 MiB page cache and a 64 MiB size limit. If full or unavailable, Tuldok
+  hashes uncached files on demand and retains any usable entries. A new
+  process starts cold. The index never travels with a project.
   Use a local filesystem with reliable nanosecond change times. Keep products
   immutable while in use. The cache assumes trusted storage and writers.
 - the definition differs from the one its run used. Formatting, object key
@@ -2191,7 +2251,7 @@ A current product is **out of date** when:
   or read a required annotation file, freshness is unknown. Check the checkout
   and retry the plan. Until resolved, affected products require rebuilding and
   cannot support a verified comparison or publication. An `import` from a relative `source` is
-  out of date the same way when a file under its source changed;
+  out of date the same way when a selected file under its source changed;
 - for a `freeze`, the line file of one of its tasks differs from the one its
   run read: in the commit `HEAD` names (the commit a build would use; an
   uncommitted change does not count), or in the working tree for a scratch

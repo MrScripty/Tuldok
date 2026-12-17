@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 from tuldok_project import integrity
 
@@ -18,9 +19,9 @@ class LocalProducts(unittest.TestCase):
             timestamp = file.stat().st_mtime_ns
             self.assertEqual(integrity.file_digest(file), hashlib.sha256(data).digest())
             original = integrity.tree_digest(root)
-            misses = integrity._digest.cache_info().misses
-            self.assertEqual(integrity.tree_digest(root), original)
-            self.assertEqual(integrity._digest.cache_info().misses, misses)
+            with mock.patch('os.open', wraps=os.open) as reads:
+                self.assertEqual(integrity.tree_digest(root), original)
+                reads.assert_not_called()
             other = root / 'replacement'
             other.write_bytes(data[:-1] + b'x')
             os.utime(other, ns=(timestamp, timestamp))
@@ -28,6 +29,42 @@ class LocalProducts(unittest.TestCase):
             self.assertNotEqual(integrity.tree_digest(root), original)
             file.write_bytes(data)
             self.assertEqual(integrity.tree_digest(root), original)
+
+    def test_sorted_scans_above_the_old_capacity_only_read_changed_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for index in range(8193):
+                (root / str(index)).write_bytes(b'abc')
+            original = integrity.tree_digest(root)
+            with mock.patch('os.open', wraps=os.open) as reads:
+                self.assertEqual(integrity.tree_digest(root), original)
+                self.assertEqual(reads.call_count, 0)
+                file = root / '4000'
+                stamp = file.stat().st_mtime_ns
+                file.write_bytes(b'def')
+                os.utime(file, ns=(stamp, stamp))
+                self.assertNotEqual(integrity.tree_digest(root), original)
+                self.assertEqual(reads.call_count, 1)
+                self.assertEqual(Path(reads.call_args.args[0]), file)
+
+    def test_an_exhausted_cache_keeps_hits_and_checks_every_miss(self):
+        cache = integrity._FileDigests()
+        self.addCleanup(cache.close)
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(integrity, '_files', cache):
+            root = Path(temp)
+            for i in range(100):
+                (root / str(i)).write_bytes(b'abc')
+            integrity.file_digest(root / '0')
+            # Force a real SQLITE_FULL in a small tree.
+            pages = cache.db.execute('PRAGMA page_count').fetchone()[0]
+            cache.db.execute(f'PRAGMA max_page_count = {pages}')
+            first = integrity.tree_digest(root)
+            with mock.patch('os.open', wraps=os.open) as reads:
+                self.assertEqual(integrity.tree_digest(root), first)
+                self.assertGreater(reads.call_count, 0)
+                self.assertLess(reads.call_count, 100)
+            (root / '0').write_bytes(b'xyz')
+            self.assertNotEqual(integrity.tree_digest(root), first)
 
     def test_links_special_files_and_empty_directories(self):
         with tempfile.TemporaryDirectory() as temp:

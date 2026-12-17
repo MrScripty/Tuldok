@@ -356,7 +356,7 @@ def make_plan(definitions, targets, *, every=False, eligible=False, local=None, 
             'notes': notes, 'steps': steps}
 
 
-def build_plan(project, targets, *, every=False, eligible=False):
+def build_plan(project, targets, *, every=False, eligible=False, recover=False):
     """The plan for targets in an open Project, from its database copy alone.
 
     Raises ProjectError (code not-found) naming the first target that is not a
@@ -373,11 +373,19 @@ def build_plan(project, targets, *, every=False, eligible=False):
                                references=[reference])
         if reference not in definitions:
             raise ProjectError(f'There is no definition {reference}.', 'not-found', references=[reference])
+    if recover and (every or eligible or not targets or any(_kind(ref) != 'benchmark' for ref in targets)):
+        raise ProjectError('Choose explicit benchmark targets for committed recovery.', 'invalid')
     if any(reference.startswith('sweeps/') for reference in targets):   # a sweep is planned alone (spec-t7.md)
         from . import sweeps
         return sweeps.plan(project, list(targets), every=every)
-    built = builds.status(project, reproduction_targets=every_target(definitions) if every or eligible else targets)
+    requested = every_target(definitions) if every or eligible else targets
+    built = builds.status(project, reproduction_targets=requested, recover=recover)
     local = {**environments.recorded_states(project._connection, project.schema),
              **{reference: entry['state'] for reference, entry in built.items()}}
-    return make_plan(definitions, targets, every=every, eligible=eligible, local=local, built=built,
+    made = make_plan(definitions, targets, every=every, eligible=eligible, local=local, built=built,
                      estimates=builds.stored_estimates(project), endpoint=lambda: machine.pumas_endpoint() is not None)
+    if recover:
+        made['recover'] = True
+        made['notes'].append('Rebuild from committed code, including scratch and adopted dependencies. '
+                             'Previous runs stay in the history. Blocked subjects need their original sources.')
+    return made

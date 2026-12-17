@@ -216,6 +216,14 @@ class Prepare(Repository):
         self.assertTrue(commands, 'Git is still asked for the commit')
         self.assertFalse(any('archive' in command for command in commands), commands)
 
+    def test_distinct_roots_at_one_commit_never_share_partial_archives(self):
+        first = self.prepare(self.repo / 'lab')
+        second = self.prepare(self.repo / 'other')
+        whole = self.prepare()
+        self.assertEqual(len({first.directory, second.directory, whole.directory}), 3)
+        self.assertTrue((Path(second.code_root) / 'notes.txt').is_file())
+        self.assertTrue((Path(whole.code_root) / 'configs/k1.json').is_file())
+
     def test_different_code_paths_at_one_commit_make_different_snapshots(self):
         commit = self.head()
         narrow = self.prepare(code_paths=['configs'])

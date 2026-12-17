@@ -223,73 +223,111 @@ def _say(out, counts, words):
 
 # ------------------------------------------------------------------- import
 
-def _source_root(source, code_root):
+class _LocalFiles:
+    realpath = staticmethod(os.path.realpath)
+    isdir = staticmethod(os.path.isdir)
+    islink = staticmethod(os.path.islink)
+
+    @staticmethod
+    def regular(path):
+        return stat.S_ISREG(os.stat(path).st_mode)
+
+    @staticmethod
+    def candidates(root, counts):
+        def unreadable(error):
+            counts['unreadable'] += 1
+
+        for directory, folders, names in os.walk(root, onerror=unreadable):
+            for name in list(folders):
+                full = os.path.join(directory, name)
+                if os.path.islink(full):
+                    folders.remove(name)
+                    if not _inside(os.path.realpath(full), root):
+                        counts['links_out'] += 1
+            for name in names:
+                yield os.path.join(directory, name)
+
+
+def _source_root(source, code_root, files):
     if os.path.isabs(source):
-        root = source
+        root = files.realpath(source)
     else:
         if code_root is None:
             raise StepError(f'The source {source!r} is relative to the code root, but no code root was given.')
-        code_real = os.path.realpath(code_root)
-        root = os.path.join(code_real, source)
-        if not _inside(os.path.realpath(root), code_real):
+        code_real = files.realpath(code_root)
+        root = files.realpath(os.path.join(code_real, source))
+        if not _inside(root, code_real):
             raise StepError(f'The source {source} leads outside the code root through a symbolic link.')
-    real = os.path.realpath(root)
-    if not os.path.isdir(real):
+    if not files.isdir(root):
         raise StepError(f'The source {source} is not a directory here.')
-    return real
+    return root
 
 
-def _walk(root, matches, counts):
-    """[(path under the source, real path)] of the regular files the pattern takes, sorted bytewise in UTF-8."""
+def _selected_files(settings, code_root, files=_LocalFiles):
+    """One selection policy for disk imports, external digests and committed inputs."""
+    root = _source_root(settings['source'], code_root, files)
+    counts = dict.fromkeys(('links_out', 'not_files', 'unreadable', 'names_not_utf8'), 0)
+    matches = pattern_regex(settings.get('pattern', DEFAULT_PATTERN)).fullmatch
     found = []
-    def unreadable(error):
-        counts['unreadable'] += 1
-
-    for directory, folders, names in os.walk(root, onerror=unreadable):
-        for name in list(folders):
-            full = os.path.join(directory, name)
-            if os.path.islink(full):
-                folders.remove(name)   # never descended into; one inside the source is walked where it leads
-                if not _inside(os.path.realpath(full), root):
-                    counts['links_out'] += 1
-        folders.sort()
-        for name in names:
-            full = os.path.join(directory, name)
-            relative = os.path.relpath(full, root).replace(os.sep, '/')
-            if not matches(relative):
-                continue
-            real = full
-            if os.path.islink(full):
-                real = os.path.realpath(full)
-                if not _inside(real, root):
-                    counts['links_out'] += 1
-                    continue
-            try:
-                mode = os.stat(real).st_mode
-            except OSError:
-                counts['unreadable'] += 1
-                continue
-            if not stat.S_ISREG(mode):
-                counts['not_files'] += 1
-                continue
-            try:
-                relative.encode('utf-8')
-            except UnicodeEncodeError:
-                counts['names_not_utf8'] += 1
-                continue
-            found.append((relative, real))
+    for full in files.candidates(root, counts):
+        relative = os.path.relpath(full, root).replace(os.sep, '/')
+        if not matches(relative):
+            continue
+        real = files.realpath(full) if files.islink(full) else full
+        if not _inside(real, root):
+            counts['links_out'] += 1
+            continue
+        try:
+            regular = files.regular(real)
+        except OSError:
+            counts['unreadable'] += 1
+            continue
+        if not regular:
+            counts['not_files'] += 1
+            continue
+        try:
+            relative.encode('utf-8')
+        except UnicodeEncodeError:
+            counts['names_not_utf8'] += 1
+            continue
+        found.append((relative, real))
     found.sort(key=lambda item: item[0].encode('utf-8'))
-    return found
+    return found, counts
+
+
+def _verified_files(settings, code_root, files=_LocalFiles):
+    selected, counts = _selected_files(settings, code_root, files)
+    if counts['unreadable']:
+        source = 'external source' if code_root is None else 'source'
+        raise StepError(f'Cannot verify every file in the {source}.')
+    return selected
+
+
+def dirty_import_paths(settings, committed, working):
+    """Only check uncommitted tracked edits here. Git's actual archive determines committed inputs."""
+    def selection(tree):
+        return {name: (real, tree.files[real]) for name, real in _verified_files(settings, tree.root, tree)}
+
+    old, new = selection(committed), selection(working)
+    return sorted(settings['source'] + '/' + name for name in old.keys() | new.keys() if old.get(name) != new.get(name))
+
+
+def snapshot_import_digest(settings, code_root):
+    """Bind logical names, in-root targets and delivered bytes, independent of the local snapshot path."""
+    if os.path.isabs(settings['source']):
+        raise StepError('A snapshot import needs a relative source.')
+    root = os.path.realpath(code_root)
+    digest = hashlib.sha256(b'tuldok-snapshot-import-v1\0')
+    for name, path in _verified_files(settings, root):
+        digest.update(name.encode('utf-8') + b'\0')
+        digest.update(os.fsencode(os.path.relpath(path, root)) + b'\0')
+        digest.update(integrity.file_digest(path))
+    return digest.hexdigest()
 
 
 def external_import_digest(settings):
     """Bind the approved absolute source, including line imports and cross-device copies."""
-    root = _source_root(settings['source'], None)
-    matches = pattern_regex(settings.get('pattern', DEFAULT_PATTERN)).fullmatch
-    counts = dict.fromkeys(('links_out', 'not_files', 'unreadable', 'names_not_utf8'), 0)
-    files = _walk(root, matches, counts)
-    if counts['unreadable']:
-        raise StepError('Cannot verify every file in the external source.')
+    files = _verified_files(settings, None)
     digest = hashlib.sha256(b'tuldok-external-import-v1\0')
     for name, path in files:
         digest.update(name.encode('utf-8') + b'\0' + integrity.file_digest(path))
@@ -336,11 +374,8 @@ def import_files(settings, output, *, code_root=None, out=print):
     rights = settings['rights']
     chosen_kind = settings.get('kind')
     split_lines = settings.get('lines', False) is True
-    root = _source_root(source, code_root)
-    matches = pattern_regex(settings.get('pattern', DEFAULT_PATTERN)).fullmatch
-    counts = dict.fromkeys(('records', 'files', 'lines', 'bytes', 'links_out', 'not_files', 'unreadable',
-                            'names_not_utf8', 'lines_not_utf8', 'too_long', 'copied'), 0)
-    found = _walk(root, matches, counts)
+    found, counts = _selected_files(settings, code_root)
+    counts.update(records=0, files=0, lines=0, bytes=0, lines_not_utf8=0, too_long=0, copied=0)
     addresses = _addresses([path for path, _ in found])
     progress = Progress('import', len(found), out)
     progress(0, {})

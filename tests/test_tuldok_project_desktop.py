@@ -11,10 +11,13 @@ import unittest
 from unittest import mock
 import urllib.error
 import urllib.request
+import uuid
 import weakref
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tuldok_project import desktop, desktop_git, local, snapshot, store
+from tuldok_project import builds, check, desktop, desktop_git, environments, local, plan, snapshot, store
+
+BUILDABLE = Path(__file__).resolve().parent / 'fixtures/tuldok_project/buildable'
 
 
 class Projects(unittest.TestCase):
@@ -55,10 +58,236 @@ class Projects(unittest.TestCase):
         (self.repo / '.gitignore').write_text('training/\n')
         subprocess.run(['git', 'rm', '-qr', '--cached', 'training'], cwd=self.repo, check=True)
         commit('The data is ignored')
-        self.assertIn('training, absent', desktop_git.sharing_review(project)[1][0])
+        self.assert_unsharable('datasets/training.*training.*external')
         with self.assertRaisesRegex(ValueError, 'revision changed'):
             desktop_git.bundle(project, self.root / 'out.bundle', reviewed_revision=revision)
         self.assertFalse((self.root / 'out.bundle').exists())
+
+    def test_every_selected_code_path_must_travel_with_both_exports(self):
+        project = desktop.create_project(self.repo, 'Study')
+        manifest = project / 'tuldok.json'
+        doc = json.loads(manifest.read_text())
+        doc['code_paths'] = ['src', 'local-extra']
+        manifest.write_text(json.dumps(doc))
+        (self.repo / 'src').mkdir()
+        (self.repo / 'src/model.py').write_text('scale = 1')
+        (self.repo / 'local-extra').mkdir()
+        private = self.repo / 'local-extra/private.txt'
+        private.write_text('private')
+        (self.repo / '.gitignore').write_text('/local-extra/\n')
+        subprocess.run(['git', 'add', '.'], cwd=self.repo, check=True)
+        subprocess.run(['git', 'commit', '-qm', 'Study'], cwd=self.repo, check=True)
+        for current in (True, False):
+            with self.subTest(snapshot=current):
+                archive = self.root / f'{current}.bundle'
+                with self.assertRaisesRegex(ValueError, 'code_paths.*local-extra'):
+                    desktop_git.sharing_review(project, current_only=current)
+                with self.assertRaisesRegex(ValueError, 'code_paths.*local-extra'):
+                    desktop_git.bundle(project, archive, current_only=current)
+                self.assertFalse(archive.exists())
+
+        doc['code_paths'] = ['src']
+        manifest.write_text(json.dumps(doc))
+        (project / 'datasets').mkdir()
+        (project / 'datasets/external.json').write_text(json.dumps({
+            'format': 'tuldok_definition_v1', 'kind': 'dataset', 'title': 'External',
+            'run': {'step': 'import', 'settings': {'source': str(private), 'rights': 'By permission.'}},
+        }))
+        desktop_git.commit_project(project, desktop_git.project_changes(project), 'Separate external input')
+        for current in (True, False):
+            with self.subTest(snapshot=current):
+                revision, warnings = desktop_git.sharing_review(project, current_only=current)
+                self.assertIn('external data', ' '.join(warnings))
+                archive = self.root / f'{current}.bundle'
+                desktop_git.bundle(project, archive, current_only=current, reviewed_revision=revision)
+                peer = self.root / f'peer-{current}'
+                subprocess.run(['git', 'clone', '-q', archive, peer], check=True, timeout=15)
+                self.assertFalse((peer / 'local-extra').exists())
+                report = check.check_folder(peer / 'project')
+                self.assertTrue(report.ok, report.problems)
+                prepared = snapshot.prepare(peer, report.project['code_paths'], home=self.root / f'home-{current}')
+                self.assertEqual((Path(prepared.code_root) / 'src/model.py').read_text(), 'scale = 1')
+
+    def numbers_fixture(self):
+        shutil.copytree(BUILDABLE, self.repo)
+        desktop_git.initialize(self.repo)
+        manifest = self.repo / 'project/tuldok.json'
+        doc = dict(json.loads(manifest.read_text()), id=uuid.uuid4().hex)
+        manifest.write_text(json.dumps(doc))
+        return self.repo / 'project/datasets/numbers.json'
+
+    def build_numbers(self, control, script='make_data.py'):
+        self.build_recipients(control, script, 'datasets/numbers', 'numbers.json',
+                              {'numbers': [-0.524071, 0.088458, -0.26009, 0.20784, 0.251441, -0.868942]})
+
+    @unittest.skipUnless(os.environ.get('TULDOK_DATABASE_URL'), 'Needs a disposable PostgreSQL cluster.')
+    def test_rebuildable_history_must_include_declared_scripts(self):
+        dataset = self.numbers_fixture()
+        doc = dict(json.loads(dataset.read_text()), earlier_work={'rebuild': 'yes'})
+        dataset.write_text(json.dumps(doc))
+        attributes = self.repo / '.gitattributes'
+        attributes.write_text('code/make_data.py export-ignore\n')
+        self.commit_fixture('Exclude a required historical source')
+        self.assert_unsharable('datasets/numbers.*make_data.py.*export-ignore')
+        attributes.unlink()
+        self.commit_fixture('Include the historical source')
+        self.build_numbers('earlier')
+
+    @unittest.skipUnless(os.environ.get('TULDOK_DATABASE_URL'), 'Needs a disposable PostgreSQL cluster.')
+    def test_ignored_required_script_blocks_both_exports(self):
+        self.numbers_fixture()
+        ignore = self.repo / '.gitignore'
+        ignore.write_text('/code/make_data.py\n')
+        self.commit_fixture('Only the author has the script')
+        self.assertTrue((self.repo / 'code/make_data.py').is_file())
+        self.assert_unsharable('datasets/numbers.*make_data.py.*[Cc]ommit')
+        ignore.unlink()
+        self.commit_fixture('Track the required script')
+        self.build_numbers('ignored')
+
+    @unittest.skipUnless(os.environ.get('TULDOK_DATABASE_URL'), 'Needs a disposable PostgreSQL cluster.')
+    def test_linked_sources_need_their_archive_targets(self):
+        dataset = self.numbers_fixture()
+        code = self.repo / 'code'
+        (code / 'src').mkdir()
+        for name in ('make_data.py', 'common.py'):
+            shutil.copyfile(code / name, code / 'src' / name)
+        (code / 'scripts').symlink_to('src')
+        doc = json.loads(dataset.read_text())
+        doc['run']['sources'] = ['scripts/make_data.py', 'scripts/common.py']
+        doc['run']['command'][1] = 'scripts/make_data.py'
+        dataset.write_text(json.dumps(doc))
+        attributes = self.repo / '.gitattributes'
+        attributes.write_text('code/src/make_data.py export-ignore\n')
+        self.commit_fixture('Exclude the target under a linked directory')
+        self.assert_unsharable('datasets/numbers.*scripts/make_data.py.*export-ignore')
+        attributes.unlink()
+        self.commit_fixture('Include the target')
+        self.build_numbers('linked-sources', 'scripts/make_data.py')
+
+    def test_history_respects_individual_rebuild_labels(self):
+        dataset = self.numbers_fixture()
+        doc = json.loads(dataset.read_text())
+        (self.repo / 'code/make_data.py').unlink()
+        doc['earlier_work'] = {'rebuild': 'after-inputs'}
+        dataset.write_text(json.dumps(doc))
+        self.commit_fixture('Requires earlier weights')
+        self.assert_unsharable('datasets/numbers.*make_data.py.*[Cc]ommit')
+        for label in ('no', 'needs-work'):
+            doc['earlier_work'] = {'rebuild': label, 'reason': 'The recorded script is unavailable here.'}
+            dataset.write_text(json.dumps(doc))
+            self.commit_fixture('Document unavailable sources for ' + label)
+            for current in (True, False):
+                _, warnings = desktop_git.sharing_review(self.repo / 'project', current_only=current)
+                self.assertIn('historical dependencies', ' '.join(warnings))
+
+    @unittest.skipUnless(os.environ.get('TULDOK_DATABASE_URL'), 'Needs a disposable PostgreSQL cluster.')
+    def test_required_script_must_survive_git_archive_in_both_exports(self):
+        self.numbers_fixture()
+        manifest = self.repo / 'project/tuldok.json'
+        doc = json.loads(manifest.read_text())
+        attributes = self.repo / '.gitattributes'
+        attributes.write_text('code/make_data.py export-ignore\n')
+        self.commit_fixture('Exclude a script named in run.sources')
+        # A local override lets the author build but is absent from the recipient's clone.
+        override = self.repo / '.git/info/attributes'
+        override.write_text('code/make_data.py -export-ignore\n')
+        problem = 'make_data.py.*export-ignore'
+        self.assert_unsharable(problem)
+        override.unlink()
+        doc['code_paths'] = sorted(p.name for p in (self.repo / 'code').iterdir())
+        manifest.write_text(json.dumps(doc))
+        self.commit_fixture('Select the excluded script explicitly')
+        self.assert_unsharable(problem)
+        with self.assertRaisesRegex(snapshot.SnapshotError, problem):
+            snapshot.prepare(self.repo / 'code', doc['code_paths'], home=self.root / 'omitted')
+        attributes.unlink()
+        self.commit_fixture('Include the script in the build snapshot')
+        self.build_numbers('repaired')
+
+    def commit_fixture(self, message):
+        subprocess.run(['git', 'add', '-A'], cwd=self.repo, check=True)
+        subprocess.run(['git', 'commit', '-qm', message], cwd=self.repo, check=True)
+
+    def assert_unsharable(self, problem):
+        project = self.repo / 'project'
+        self.assertTrue(check.check_folder(project).ok)
+        for mode in ('snapshot', 'history'):
+            current = mode == 'snapshot'
+            dest = self.root / f'{mode}-{snapshot.head(project)}.bundle'
+            with self.subTest(mode=mode, operation='review'):
+                with self.assertRaisesRegex(ValueError, problem):
+                    desktop_git.sharing_review(project, current_only=current)
+            with self.subTest(mode=mode, operation='bundle'):
+                with self.assertRaisesRegex(ValueError, problem):
+                    desktop_git.bundle(project, dest, current_only=current)
+                self.assertFalse(dest.exists())
+
+    def build_recipients(self, control, script, target, output, expected):
+        project = self.repo / 'project'
+        for mode in ('snapshot', 'history'):
+            with self.subTest(control=control, mode=mode):
+                current = mode == 'snapshot'
+                root = self.root / f'{control}-{mode}'
+                root.mkdir()
+                bundle = root / 'project.bundle'
+                revision, warnings = desktop_git.sharing_review(project, current_only=current)
+                self.assertEqual(warnings, [])
+                desktop_git.bundle(project, bundle, current_only=current, reviewed_revision=revision)
+                peer = root / 'peer'
+                subprocess.run(['git', 'clone', '-q', bundle, peer], check=True, timeout=15)
+                folder = peer / 'project'
+                report = check.check_folder(folder)
+                self.assertTrue(report.ok, report.problems)
+                self.assertFalse((peer / 'private').exists())
+                doc = report.project
+                with mock.patch.dict(os.environ, {local.HOME_VARIABLE: str(root / 'products')}):
+                    try:
+                        with store.open_project(folder) as opened:
+                            self.assertEqual(builds.runs(opened), [])
+                            self.assertTrue(environments.connect(opened, 'environments/test-python', sys.executable)['ok'])
+                            made = plan.build_plan(opened, [target])
+                        self.assertEqual(made['counts']['build'], 1)
+                        prepared = snapshot.prepare(folder / doc['code_root'], doc.get('code_paths'), home=local.home(doc['id']))
+                        self.assertTrue((Path(prepared.code_root) / script).is_file())
+                        done = builds.execute(folder, made, confirm=lambda _: True)
+                        self.assertTrue(done['ok'], done)
+                        with store.open_project(folder) as opened:
+                            product, = builds.products(opened, target)
+                            self.assertEqual(plan.build_plan(opened, [target])['counts']['build'], 0)
+                        self.assertEqual(json.loads((Path(product['directory']) / output).read_text()), expected)
+                    finally:
+                        store.drop_project(doc['id'])
+
+    @unittest.skipUnless(os.environ.get('TULDOK_DATABASE_URL'), 'Needs a disposable PostgreSQL cluster.')
+    def test_code_root_link_must_survive_both_exports(self):
+        project = desktop.create_project(self.repo, 'Linked code')
+        manifest = project / 'tuldok.json'
+        doc = dict(json.loads(manifest.read_text()), code_root='../code-link', code_paths=['run.py'])
+        manifest.write_text(json.dumps(doc))
+        (self.repo / 'src').mkdir()
+        (self.repo / 'src/run.py').write_text(
+            "import sys\nfrom pathlib import Path\n(Path(sys.argv[1]) / 'value.json').write_text('42')\n")
+        (self.repo / 'code-link').symlink_to('src')
+        (self.repo / 'private').write_text('for the author only')
+        ignore = self.repo / '.gitignore'
+        ignore.write_text('/code-link\n/private\n')
+        shutil.copytree(BUILDABLE / 'project/environments', project / 'environments')
+        (project / 'datasets').mkdir()
+        (project / 'datasets/value.json').write_text(json.dumps({
+            'format': 'tuldok_definition_v1', 'kind': 'dataset', 'title': 'A value',
+            'run': {'command': ['python', 'run.py', '{output}'], 'sources': ['run.py'],
+                    'environment': 'environments/test-python',
+                    'outputs': {'data': {'path': 'value.json', 'role': 'data'}}}
+        }))
+        self.commit_fixture('Ignore the path to the code')
+        self.assert_unsharable('code_root.*code-link.*[Cc]ommit')
+        ignore.write_text('/private\n')
+        self.commit_fixture('Track the relative link')
+        self.build_recipients('linked', 'run.py', 'datasets/value', 'value.json', 42)
+        manifest.write_text(json.dumps(dict(doc, code_root='../src')))
+        self.commit_fixture('Use the direct path')
+        self.build_recipients('direct', 'run.py', 'datasets/value', 'value.json', 42)
 
     def test_ignored_research_decisions_cannot_disappear_silently(self):
         project = desktop.create_project(self.repo, 'Study')

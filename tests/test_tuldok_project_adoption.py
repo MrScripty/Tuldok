@@ -21,7 +21,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from tuldok_project import adoption, builds, local, operations  # noqa: E402
+from tuldok_project import adoption, builds, case_inspection, local, operations, plan  # noqa: E402
 from tuldok_project.service import Service  # noqa: E402
 import test_tuldok_project_builds as builds_base  # noqa: E402
 import test_tuldok_project_service as service_base  # noqa: E402
@@ -118,6 +118,22 @@ class Adopting(AdoptionCase):
         self.assertEqual({entry['state'] for entry in self.status().values()}, {'built'})
         self.assertEqual((self.numbers.read_bytes(), os.stat(self.numbers).st_mtime_ns,
                           os.stat(self.numbers).st_mode), (before[0], before[1].st_mtime_ns, before[1].st_mode))
+
+    def test_recovery_rebuilds_adopted_inputs_without_replacing_the_source(self):
+        original = self.numbers.read_bytes()
+        self.adopt(self.numbers_entry())
+        self.build_all()
+        targets = ['benchmarks/score']
+        with self.opened() as project:
+            self.assertFalse(case_inspection.inspect(project, 'score', 'fit-a', 'error')['lineage'])
+            made = plan.build_plan(project, targets, recover=True)
+        self.assertEqual(made['counts']['build'], 3)
+        done = builds.execute(self.folder, made, confirm=lambda _: True)
+        self.assertTrue(done['ok'], done)
+        self.assertEqual(self.numbers.read_bytes(), original)
+        with self.opened() as project:
+            self.assertEqual(len(case_inspection.inspect(project, 'score', 'fit-a', 'error')['lineage']), 3)
+            self.assertEqual(plan.build_plan(project, targets, recover=True)['counts']['build'], 0)
 
     def test_a_dataset_that_declares_no_outputs_is_adopted_as_a_directory(self):
         def whole(document):  # use the dataset's directory as a whole

@@ -381,16 +381,17 @@ class Project:
         rows = self._execute(f'SELECT {_REFERENCE_SQL}, document FROM {{schema}}.definitions{where}').fetchall()
         return dict(rows)
 
-    def _local_states(self):
+    def _local_states(self, focus=()):
         """{reference: state} recorded on this machine, for graph.states(local=...).
 
         The environments' check results, and the build states of datasets,
         recipes, steps and benchmarks (builds.local_states).
         """
-        return {**environments.recorded_states(self._connection, self.schema), **builds.local_states(self)}
+        return {**environments.recorded_states(self._connection, self.schema),
+                **builds.local_states(self, focus=focus)}
 
-    def _states(self, *, removed=True):
-        return graph.states(self._documents(removed=removed), self._local_states())
+    def _states(self, *, removed=True, focus=()):
+        return graph.states(self._documents(removed=removed), self._local_states(focus))
 
     def _merged_definitions(self):
         """{reference: folder.Definition} for every row not removed, decoded from the exact text."""
@@ -701,7 +702,7 @@ class Project:
         used_by = self._execute('SELECT from_ref, role FROM {schema}.edges WHERE to_ref = %s ORDER BY from_ref, role',
                                 (reference,)).fetchall()
         found = {'reference': reference, 'kind': kind, 'title': title, 'text': text, 'document': document,
-                 'state': self._states()[reference], 'unsaved': unsaved, 'removed': removed,
+                 'state': self._states(focus=[reference])[reference], 'unsaved': unsaved, 'removed': removed,
                  'uses': [{'reference': target, 'role': role} for target, role in uses],
                  'used_by': [{'reference': source, 'role': role} for source, role in used_by]}
         if kind in ('dataset', 'step', 'recipe', 'benchmark') and not removed:   # spec-generations.md section 3

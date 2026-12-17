@@ -73,16 +73,9 @@ def sharing_review(directory, *, current_only=False):
     warnings = []
     if report.problems:
         warnings.append(f'Review {len(report.problems)} project warnings, including any historical dependencies.')
-    # Consider regular blobs only. A submodule pointer or a symlink does not supply the declared bytes.
-    present = set()
-    tree = snapshot._git(top, 'list committed files', 'ls-tree', '-r', '-z', revision)
-    for entry in tree.split(b'\0'):
-        if not entry.startswith(b'100'):
-            continue
-        path = os.fsdecode(entry.split(b'\t', 1)[1])
-        while path and path not in present:
-            present.add(path)
-            path = os.path.dirname(path)
+    # Saved project files must be regular blobs.
+    tree = snapshot.CommitFiles(top, revision, None)
+    present = {os.path.relpath(name, top) for name in tree.files if not tree.islink(name)}
     read = folder.read_folder(directory)
     if read.project is None:
         raise ValueError('The project manifest changed. Reopen the project before sharing.')
@@ -92,24 +85,66 @@ def sharing_review(directory, *, current_only=False):
     missing = {path for path in required if os.path.join(prefix, path) not in present}
     if missing:
         raise ValueError('Saved project files absent from Git include ' + ', '.join(sorted(missing)[:5]))
-    root = os.path.realpath(os.path.join(directory, report.project.get('code_root', '.')))
-    if os.path.commonpath([root, top]) != top:
-        warnings.append('The code root is outside this repository. Document how to obtain the code and inputs.')
-    else:
-        base = os.path.relpath(root, top)
-        selection = report.project.get('code_paths', [])
-        for definition in report.definitions.values():
-            doc = definition.document
-            run = doc.get('run', {})
-            if run.get('step') == 'import' and os.path.isabs(run['settings']['source']):
-                warnings.append(f'{definition.reference} needs external data. Document acquisition and permissions.')
-            if 'earlier_work' in doc:
-                continue
-            for _, source in check._code_paths(doc):
-                if os.path.normpath(os.path.join(base, source)) not in present:
-                    warnings.append(f'{definition.reference} needs {source}, absent from the committed tree.')
-                elif selection and not any(source == p or source.startswith(p + '/') for p in selection):
-                    warnings.append(f'{definition.reference} needs {source}, outside the selected code paths.')
+    manifest = snapshot._git(top, 'read the committed manifest', 'cat-file', 'blob',
+                             revision + ':' + os.path.join(prefix, folder.PROJECT_FILE))
+    if documents.decode(manifest.decode('utf-8')) != report.project:
+        raise ValueError('The committed manifest differs from the reviewed project. Check tuldok.json.')
+    declared = report.project.get('code_root', '.')
+    route = os.path.join(top, prefix, declared)
+    remedy = (f'tuldok.json code_root {declared!r} is unavailable in the committed tree. '
+              'Commit the relative link and shareable code or name the tracked directory directly.')
+    try:
+        root = tree.realpath(route)
+    except snapshot.SnapshotError as exc:
+        raise ValueError(remedy) from exc
+    if not tree.isdir(root) or root != os.path.realpath(route):
+        raise ValueError(remedy)
+    base = os.path.relpath(root, top)
+    selection = report.project.get('code_paths', [])
+
+    # A committed link can supply an entire directory. Check the logical names
+    # inside the actual archive, where both the links and their targets must exist.
+    sources = {}
+    for definition in report.definitions.values():
+        doc = definition.document
+        run = doc.get('run', {})
+        if run.get('step') == 'import' and os.path.isabs(run['settings']['source']):
+            warnings.append(f'{definition.reference} needs external data. Document acquisition and permissions.')
+        if doc.get('earlier_work', {}).get('rebuild') in ('no', 'needs-work'):
+            continue
+        for _, source in check._code_paths(doc):
+            sources[os.path.normpath(os.path.join(base, source))] = definition.reference
+
+    def missing_source(path):
+        return ValueError(f'{sources[path]} requires {path}, missing from the recipient build snapshot. '
+                          'Check .gitignore, export-ignore and code_paths. Commit only shareable sources '
+                          'and required link targets. Declare private data as an external import.')
+
+    for path in selection:
+        name = os.path.join(root, path)
+        if name not in tree.files and not tree.isdir(name):
+            relative = os.path.relpath(name, top)
+            if relative in sources:
+                raise missing_source(relative)
+            raise ValueError(f'tuldok.json code_paths missing from the committed tree include {path}. '
+                             'Commit the shareable code or remove the entry. '
+                             'Keep private data separate and declare it as an external import.')
+    if selection or sources:
+        # Use only the committed attributes. Local .git/info/attributes cannot travel with the bundle.
+        with tempfile.TemporaryDirectory() as temporary:
+            private = _current_tree(top, temporary, revision)
+            destination = os.path.join(temporary, 'build')
+            os.mkdir(destination)
+            prefix = '' if base == '.' else base
+            try:
+                snapshot.extract_code(private, revision, snapshot._pathspecs(prefix, selection or None),
+                                      destination, required=sorted(sources))
+            except snapshot.SnapshotError as exc:
+                for path in exc.files:
+                    for source in sources:
+                        if source == path or source.startswith(path + '/'):
+                            raise missing_source(source) from exc
+                raise ValueError(str(exc)) from exc
     cited, uncited = set(), []
     for file in read.results:
         commits = {row.commit for row in results.read_results(file.raw.decode('utf-8'))}
@@ -160,11 +195,12 @@ def bundle(directory, destination, *, current_only=False, reviewed_revision=None
     destination = os.path.abspath(destination)
     if os.path.commonpath([top, os.path.realpath(destination)]) == top:
         raise ValueError('Save the bundle outside the repository.')
-    if snapshot._git(top, 'check saved work', 'status', '--porcelain=v1', '--untracked-files=normal'):
-        raise ValueError('Commit or set aside outstanding changes before exporting.')
+    revision, _ = sharing_review(directory, current_only=current_only)
+    if reviewed_revision and revision != reviewed_revision:
+        raise ValueError('The revision changed. Review the project again before exporting.')
     # A temporary neighbour keeps partial archives invisible at the chosen name.
     with tempfile.TemporaryDirectory(dir=os.path.dirname(destination)) as temporary:
-        source = _current_tree(top, temporary, reviewed_revision or snapshot.head(top)) if current_only else top
+        source = _current_tree(top, temporary, revision) if current_only else top
         branch = snapshot._text(snapshot._git(source, 'read the current branch', 'branch', '--show-current'))
         refs = ['HEAD'] + (['refs/heads/' + branch] if branch else [])
         archive = os.path.join(temporary, 'project.bundle')
@@ -173,9 +209,8 @@ def bundle(directory, destination, *, current_only=False, reviewed_revision=None
             snapshot._git(source, 'export committed history', 'bundle', 'create', '-', *refs,
                           stdout=handle, seconds=snapshot.ARCHIVE_SECONDS)
         snapshot._git(top, 'verify the bundle', 'bundle', 'verify', archive, seconds=snapshot.ARCHIVE_SECONDS)
-        if reviewed_revision:
-            heads = snapshot._git(top, 'check reviewed export', 'bundle', 'list-heads', archive, 'HEAD')
-            expected = snapshot.head(source) if current_only else reviewed_revision
-            if not heads.startswith(expected.encode('ascii') + b' ') or snapshot.head(top) != reviewed_revision:
-                raise ValueError('The revision changed. Review the project again before exporting.')
+        heads = snapshot._git(top, 'check reviewed export', 'bundle', 'list-heads', archive, 'HEAD')
+        expected = snapshot.head(source) if current_only else revision
+        if not heads.startswith(expected.encode('ascii') + b' ') or snapshot.head(top) != revision:
+            raise ValueError('The revision changed. Review the project again before exporting.')
         os.link(archive, destination)

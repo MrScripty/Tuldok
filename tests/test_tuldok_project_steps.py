@@ -24,7 +24,7 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tuldok_project import (annotations, build_requests, builds, check, inside, local, plan, steps,  # noqa: E402
+from tuldok_project import (annotations, build_requests, builds, check, inside, local, plan, snapshot, steps,  # noqa: E402
                             store)
 
 DATABASE = os.environ.get('TULDOK_DATABASE_URL')
@@ -155,6 +155,42 @@ class Import(unittest.TestCase):
         # Nothing outside the output was written, nothing in the source changed.
         self.assertEqual(sorted(os.listdir(output)), ['files', 'records.jsonl'])
         self.assertEqual((self.source / 'notes' / 'a.txt').read_bytes(), self.files['notes/a.txt'])
+
+    def test_external_digest_covers_exactly_the_selected_paths_and_bytes(self):
+        # Literal names and source bytes are the oracle, including a second name for one file.
+        (self.source / 'alias.txt').symlink_to(self.source / 'notes/a.txt')
+        settings = {'source': str(self.source), 'pattern': '**/*.txt', 'lines': True}
+        _, counts, records = self.run_import(settings, code=False)
+        expected = ['alias.txt', 'notes/a.txt', 'odd/bang!name.txt', 'same id/a b.txt', 'same id/a_b.txt']
+        self.assertEqual(sorted({r['origin']['path'] for r in records}), expected)
+        self.assertEqual(counts['links_out'], 2)
+        digest = hashlib.sha256(b'tuldok-external-import-v1\0')
+        for name in expected:
+            data = self.files['notes/a.txt' if name == 'alias.txt' else name]
+            digest.update(name.encode() + b'\0' + hashlib.sha256(data).digest())
+        self.assertEqual(steps.external_import_digest(settings), digest.hexdigest())
+        (self.source / 'notes/b.jsonl').write_text('excluded')
+        (self.temporary / 'outside/secret.txt').write_text('also excluded')
+        self.assertEqual(steps.external_import_digest(settings), digest.hexdigest())
+        (self.source / 'alias.txt').rename(self.source / 'renamed.txt')
+        self.assertNotEqual(steps.external_import_digest(settings), digest.hexdigest())
+
+    def test_unreadable_subtree_is_reported_and_cannot_verify_partial_contents(self):
+        settings = {'source': str(self.source), 'pattern': '**/*.txt', 'lines': True}
+        scan = os.scandir
+
+        def restricted(directory):
+            if directory == str(self.source / 'notes'):
+                raise PermissionError('denied')
+            return scan(directory)
+
+        with mock.patch('os.scandir', restricted):
+            _, counts, records = self.run_import(settings, code=False)
+            self.assertEqual(counts['unreadable'], 1)
+            self.assertTrue(any('could not be read' in line for line in self.said))
+            self.assertNotIn('notes/a.txt', {r['origin']['path'] for r in records})
+            with self.assertRaisesRegex(steps.StepError, 'Cannot verify every file'):
+                steps.external_import_digest(settings)
 
     def test_by_pattern_with_a_kind_from_an_absolute_source(self):
         _, counts, records = self.run_import({'source': str(self.source), 'pattern': 'shapes/*.ply', 'kind': 'mesh'},
@@ -562,12 +598,291 @@ class Built(unittest.TestCase):
         self.build('datasets/raw')
         (source / 'ignored.csv').write_text('ignore')
         self.assertEqual(self.status()['datasets/raw']['state'], 'built')
+        with self.opened() as project:
+            made = plan.build_plan(project, ['datasets/frozen'])
+        stamp = path.stat().st_mtime_ns
         path.write_text('AFTER!')
+        os.utime(path, ns=(stamp, stamp))
+        done = builds.execute(self.folder, made, confirm=lambda _: True)
+        self.assertFalse(done['ok'])
+        self.assertIn('external source', done['steps'][0]['problem'])
         self.assertEqual(self.status()['datasets/raw']['state'], 'out-of-date')
         self.assertIn('external source', self.status()['datasets/raw']['causes'][0])
         self.assertEqual(len(self.build('datasets/raw')['steps']), 1)
         self.assertEqual(self.build('datasets/raw')['steps'], [])
         path.unlink()
+        self.assertEqual(self.status()['datasets/raw']['state'], 'out-of-date')
+
+    def start_selection(self, extra=None, *, compact=False):
+        self.expected = {f'item-{i}.txt': f'item {i}\n'.encode() for i in range(8)}
+        self.expected.update(extra or {})
+        # Content-independent labels let the freeze include the new bytes on each rebuild.
+        self.write_lines('quality', [_row(name, 'accepted', 'good') for name in self.expected])
+        if compact:
+            # This product also fits the narrow two-file selection.
+            other = {'source': 'data', 'pattern': 'item-1.txt'}
+        else:
+            (self.root / 'code/other').mkdir()
+            (self.root / 'code/other/only.txt').write_text('independent')
+            other = {'source': 'other'}
+        (self.folder / 'datasets/other.json').write_text(json.dumps(_import_definition(other)))
+        self.commit('Initial inputs and independent dataset')
+        self.build('datasets/frozen', 'datasets/other')
+        self.unrelated = self.product('datasets/other')['run_id']
+        self.check_contents()
+
+    def contents(self, directory, expected):
+        records = _records(directory)
+        files = {r['id']: (Path(directory) / r['path']).read_bytes() for r in records}
+        self.assertEqual(files, expected)
+        self.assertEqual({r['id']: r['sha256'] for r in records},
+                         {name: _sha(data) for name, data in expected.items()})
+        self.assertEqual(sorted(str(p.relative_to(directory)) for p in (Path(directory) / 'files').rglob('*')
+                                if p.is_file()), sorted(r['path'] for r in records))
+        return records
+
+    def check_contents(self):
+        raw = self.contents(self.product('datasets/raw')['directory'], self.expected)
+        frozen = self.contents(self.product('datasets/frozen')['directory'], self.expected)
+        self.assertEqual({r['id']: r['annotations']['quality']['value'] for r in frozen},
+                         dict.fromkeys(self.expected, 'good'))
+        # Replay after the incremental sequence so the same project ID can start
+        # from an empty schema for every revision without disturbing the next edit.
+        self.addCleanup(self.check_clean_build, snapshot.head(self.root), self.expected.copy(), raw, frozen)
+
+    def check_clean_build(self, revision, expected, raw, frozen):
+        store.drop_project(self.project_id)
+        with tempfile.TemporaryDirectory() as temp:
+            clone = Path(temp) / 'clone'
+            subprocess.run(['git', 'clone', '-q', '--no-local', self.root, clone], check=True, timeout=15)
+            subprocess.run(['git', '-C', clone, 'checkout', '-q', revision], check=True, timeout=15)
+            self.assertEqual(snapshot.head(clone), revision)
+            folder = clone / 'project'
+            self.assertTrue(check.check_folder(folder).ok)
+            home = Path(temp) / 'home'
+            with mock.patch.dict(os.environ, {local.HOME_VARIABLE: str(home)}):
+                with store.open_project(folder) as project:
+                    self.assertEqual(builds.runs(project), [])
+                    made = plan.build_plan(project, ['datasets/frozen'])
+                done = builds.execute(folder, made, confirm=lambda _: True)
+                self.assertTrue(done['ok'], done)
+                self.assertEqual([s['reference'] for s in done['steps']], ['datasets/raw', 'datasets/frozen'])
+                with store.open_project(folder) as project:
+                    for ref, records in [('datasets/raw', raw), ('datasets/frozen', frozen)]:
+                        product, = builds.products(project, ref)
+                        self.assertEqual(self.contents(product['directory'], expected), records)
+                    self.assertEqual(plan.build_plan(project, ['datasets/frozen'])['counts']['build'], 0)
+            _writable(home)
+
+    def check_selection_change(self, message, *, rebuild=True, expanded=False):
+        self.commit(message)
+        if expanded:
+            self.expected['item-0.txt'] = f'source {snapshot.head(self.root)}\n'.encode()
+        targets = ['datasets/frozen', 'datasets/other']
+        affected = ['datasets/raw', 'datasets/frozen'] if rebuild else []
+        before = {ref: self.product(ref)['run_id'] for ref in ('datasets/raw', 'datasets/frozen')}
+        states = self.status()
+        for ref in [*before, 'datasets/other']:
+            self.assertEqual(states[ref]['state'], 'out-of-date' if ref in affected else 'built', states)
+        with self.opened() as project:
+            made = plan.build_plan(project, targets)
+        self.assertEqual([s['reference'] for s in made['steps'] if s['action'] == 'build'], affected)
+        done = builds.execute(self.folder, made, confirm=lambda _: True)
+        self.assertTrue(done['ok'], done)
+        self.assertEqual([s['reference'] for s in done['steps']], affected)
+        self.assertEqual(self.product('datasets/other')['run_id'], self.unrelated)
+        for ref in before:
+            self.assertEqual(self.product(ref)['run_id'] != before[ref], rebuild)
+        self.check_contents()
+        with self.opened() as project:
+            self.assertEqual(plan.build_plan(project, targets)['counts']['build'], 0)
+
+    def test_import_follows_a_redirected_code_root(self):
+        code = self.root / 'code'
+        code.rename(self.root / 'first')
+        shutil.copytree(self.root / 'first', self.root / 'second')
+        (self.root / 'second/data/item-0.txt').write_bytes(b'EDIT 0\n')
+        code.symlink_to('first')
+        self.start_selection(compact=True)
+        code.unlink()
+        code.symlink_to('second')
+        self.expected['item-0.txt'] = b'EDIT 0\n'
+        self.check_selection_change('Redirect only the code root')
+
+    def test_narrow_and_widen_import_paths(self):
+        self.start_selection(compact=True)
+        original = self.expected
+        manifest = self.folder / 'tuldok.json'
+        doc = json.loads(manifest.read_text())
+        paths = ['data/item-0.txt', 'data/item-1.txt']
+        manifest.write_text(json.dumps(dict(doc, code_paths=paths)))
+        self.expected = {name: original[name] for name in ('item-0.txt', 'item-1.txt')}
+        self.check_selection_change('Narrow the build to two selected files')
+        manifest.write_text(json.dumps(doc))
+        self.expected = original
+        self.check_selection_change('Restore the entire code root')
+
+    def test_directory_archive_rule_removes_and_restores_records(self):
+        part = self.root / 'code/data/part'
+        part.mkdir()
+        (part / 'b.txt').write_bytes(b'subtree\n')
+        self.start_selection({'part__b.txt': b'subtree\n'})
+        rules = self.root / '.gitattributes'
+        rules.write_text('code/data/part/ export-ignore\n')
+        del self.expected['part__b.txt']
+        self.check_selection_change('Exclude the directory with a trailing slash')
+        rules.unlink()
+        self.expected['part__b.txt'] = b'subtree\n'
+        self.check_selection_change('Include the directory again')
+
+    def test_substitution_tracks_the_delivered_revision(self):
+        template = b'source $Format:%H$\n'
+        (self.root / 'code/data/item-0.txt').write_bytes(template)
+        self.start_selection({'item-0.txt': template})
+        (self.root / '.gitattributes').write_text('code/data/item-0.txt export-subst\n')
+        self.check_selection_change('Expand the commit in the source', expanded=True)
+        (self.root / 'README').write_text('New revision, same input blob.')
+        self.check_selection_change('Advance the revision', expanded=True)
+
+    def test_equivalent_selections_and_display_edits_keep_both_products(self):
+        self.start_selection(compact=True)
+        manifest = self.folder / 'tuldok.json'
+        doc = json.loads(manifest.read_text())
+        manifest.write_text(json.dumps(dict(doc, code_paths=['data'])))
+        self.check_selection_change('Select only the same data directory', rebuild=False)
+        dataset = self.folder / 'datasets/raw.json'
+        dataset.write_text(json.dumps(dict(json.loads(dataset.read_text()), title='New title')))
+        self.check_selection_change('Change the display title', rebuild=False)
+        (self.root / 'code/data/extra.bin').write_bytes(b'not selected')
+        self.check_selection_change('Add an excluded binary', rebuild=False)
+        (self.root / 'code/data/item-0.txt').write_bytes(b'EDIT 0\n')
+        self.expected['item-0.txt'] = b'EDIT 0\n'
+        self.check_selection_change('Edit a selected file')
+
+    def test_unverified_import_requires_approved_rebuild(self):
+        self.start_selection()
+        old = self.product('datasets/raw')
+        with self.opened() as project:
+            # Simulate a product written before relative import evidence was recorded.
+            project._execute('UPDATE {schema}.products SET source_sha256 = NULL WHERE run_id = %s', (old['run_id'],))
+            states = builds.status(project)
+            self.assertEqual(states['datasets/raw']['state'], 'out-of-date')
+            self.assertIn('unknown', states['datasets/raw']['causes'][0])
+            self.assertIn('rebuild', states['datasets/raw']['causes'][0])
+            made = plan.build_plan(project, ['datasets/frozen'])
+        self.assertEqual(made['counts']['build'], 2)
+        declined = builds.execute(self.folder, made, confirm=lambda _: False)
+        self.assertFalse(declined['confirmed'])
+        self.assertEqual(self.product('datasets/raw')['run_id'], old['run_id'])
+        self.assertEqual([s['reference'] for s in self.build('datasets/frozen')['steps']],
+                         ['datasets/raw', 'datasets/frozen'])
+        self.assertNotEqual(self.product('datasets/raw')['run_id'], old['run_id'])
+        self.assertEqual(self.product('datasets/other')['run_id'], self.unrelated)
+        self.contents(old['directory'], self.expected)
+        self.check_contents()
+        self.assertEqual(self.build('datasets/frozen')['steps'], [])
+
+    def test_freeze_rechecks_import_evidence_when_consuming_a_plan(self):
+        self.build('datasets/raw')
+        with self.opened() as project:
+            made = plan.build_plan(project, ['datasets/frozen'])
+            self.assertEqual(made['counts']['build'], 1)
+            project._execute('UPDATE {schema}.products SET source_sha256 = NULL WHERE current')
+        done = builds.execute(self.folder, made, confirm=lambda _: True)
+        self.assertFalse(done['ok'])
+        self.assertIn('unknown', done['steps'][0]['problem'])
+        self.assertIn('rebuild', done['steps'][0]['problem'])
+
+    def test_source_directory_alias_tracks_same_length_edit(self):
+        code = self.root / 'code'
+        (code / 'data').rename(code / 'real')
+        (code / 'data').symlink_to('real')
+        self.start_selection()
+        (code / 'real/item-0.txt').write_bytes(b'zzzz 0\n')
+        self.expected['item-0.txt'] = b'zzzz 0\n'
+        self.check_selection_change('Edit the selected file by its real name')
+
+    def test_intermediate_link_removes_and_restores_selected_file(self):
+        code = self.root / 'code'
+        (code / 'outside.bin').write_bytes(b'outside the source\n')
+        (code / 'data/in.bin').write_bytes(b'linked content\n')
+        mid = code / 'data/mid.bin'
+        mid.symlink_to('in.bin')
+        (code / 'data/a.txt').symlink_to('mid.bin')
+        self.start_selection({'a.txt': b'linked content\n'})
+        mid.unlink()
+        mid.symlink_to('../outside.bin')
+        del self.expected['a.txt']
+        self.check_selection_change('Redirect the intermediate link outside the source')
+        mid.unlink()
+        mid.symlink_to('in.bin')
+        self.expected['a.txt'] = b'linked content\n'
+        self.check_selection_change('Restore the intermediate link')
+
+    def test_retargeting_an_excluded_link_preserves_both_products(self):
+        skip = self.root / 'code/data/skip.bin'
+        skip.symlink_to('item-0.txt')
+        self.start_selection()
+        skip.unlink()
+        skip.symlink_to('item-1.txt')
+        self.check_selection_change('Retarget only the excluded link', rebuild=False)
+        (self.root / 'code/data/item-1.txt').write_bytes(b'edit 1\n')
+        self.expected['item-1.txt'] = b'edit 1\n'
+        self.check_selection_change('Edit the selected target')
+
+    def test_archive_rules_above_the_code_root_change_the_selected_records(self):
+        self.start_selection()
+        rules = self.root / '.gitattributes'
+        rules.write_text('code/data/item-2.txt export-ignore\n')
+        del self.expected['item-2.txt']
+        self.check_selection_change('Remove only item 2 from the build archive')
+        rules.write_text('code/data/item-2.txt export-ignore\n*.bin export-ignore\n')
+        self.check_selection_change('Exclude unrelated files too', rebuild=False)
+        rules.unlink()
+        self.expected['item-2.txt'] = b'item 2\n'
+        self.check_selection_change('Restore item 2 to the archive')
+
+    def test_tracked_edits_count_even_when_they_undo_a_commit_on_disk(self):
+        path = self.root / 'code/data/item-0.txt'
+        self.build('datasets/raw')
+        path.write_text('edit 0\n')
+        self.assertEqual(self.status()['datasets/raw']['state'], 'out-of-date')
+        self.commit('Edit in the proposed snapshot')
+        path.write_text('item 0\n')
+        self.assertEqual(self.status()['datasets/raw']['state'], 'out-of-date')
+
+    def test_unresolvable_import_chain_suspends_reuse(self):
+        data = self.root / 'code/data'
+        (data / 'a.txt').symlink_to('mid.bin')
+        (data / 'mid.bin').symlink_to('item-0.txt')
+        self.commit('Include a tracked chain')
+        self.build('datasets/frozen')
+        (data / 'mid.bin').unlink()
+        (data / 'mid.bin').symlink_to('mid.bin')
+        self.commit('Break the chain')
+        state = self.status()
+        self.assertEqual(state['datasets/raw']['state'], 'out-of-date')
+        self.assertIn('freshness of source data is unknown', state['datasets/raw']['causes'][0])
+        self.assertEqual(state['datasets/frozen']['state'], 'out-of-date')
+
+    def test_git_changes_respect_patterns_and_selected_link_targets(self):
+        data = self.root / 'code/data'
+        nested = data / 'nested'
+        nested.mkdir()
+        target = nested / 'text.bin'
+        target.write_text('selected through a link')
+        (data / 'alias.txt').symlink_to('nested/text.bin')
+        self.commit('Include a selected alias')
+        self.build('datasets/frozen')
+        (nested / 'excluded.bin').write_text('ignored')
+        self.commit('Change only an excluded file')
+        self.assertEqual(self.build('datasets/frozen')['steps'], [])
+        target.write_text('changed through a link')
+        self.commit('Change an imported target')
+        self.assertEqual([s['reference'] for s in self.build('datasets/frozen')['steps']],
+                         ['datasets/raw', 'datasets/frozen'])
+        (data / 'item-0.txt').unlink()
+        self.commit('Remove a selected file')
         self.assertEqual(self.status()['datasets/raw']['state'], 'out-of-date')
 
     def test_the_source_changing_puts_an_import_out_of_date(self):

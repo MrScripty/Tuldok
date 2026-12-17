@@ -293,19 +293,27 @@ def _same_execution(text, recorded, subject):
     return execution(recorded) == execution(text)
 
 
-def _external_source_problem(settings, expected):
+def _source_problem(settings, expected, code=None):
     # Only revisit the settings of a previously approved import. A newly
     # edited path has no authority to trigger filesystem reads during planning.
+    if not settings:
+        return 'import freshness is unknown. Review the plan and rebuild the dataset'
+    settings = json.loads(settings)
+    external = os.path.isabs(settings['source'])
+    if not external and (code is None or code.scratch):
+        return None  # status checks the proposed snapshot separately
+    source = 'external source' if external else 'snapshot source'
     try:
-        current = steps_module.external_import_digest(json.loads(settings))
+        current = (steps_module.external_import_digest(settings) if external else
+                   steps_module.snapshot_import_digest(settings, code.code_root))
     except (OSError, steps_module.StepError):
-        return 'its external source cannot be verified. Check access and retry'
+        return f'its {source} cannot be verified. Check access and retry'
     if current != expected:
-        return 'its external source changed. Review the selected files and repeat the import'
+        return f'its {source} changed. Review the selected files and repeat the import'
     return None
 
 
-def _product_problem(product):
+def _product_problem(product, code=None):
     """Explain missing files first, then verify the complete product."""
     root = product['directory']
     if not root or not os.path.isdir(root) or os.path.islink(root):
@@ -334,8 +342,11 @@ def _product_problem(product):
             return f'its output {output["path"]} is missing or inaccessible'
         if size != output['bytes']:
             return f'its output {output["path"]} changed size since run {_short(product["run_id"])}'
+    if not product['scratch'] and not product['adopted'] and (not product['source_sha256'] or not product['commit']):
+        if _run_block(documents.decode(product['definition'])).get('step') == 'import':
+            return 'import freshness is unknown. This earlier import lacks input evidence. Review the plan and rebuild'
     if product['source_sha256']:
-        problem = _external_source_problem(product['settings'], product['source_sha256'])
+        problem = _source_problem(product['settings'], product['source_sha256'], code)
         if problem:
             return problem
     if not product['content_sha256']:
@@ -348,7 +359,7 @@ def _product_problem(product):
     return None
 
 
-def _own_causes(document, text, product, current, changes, code_root, definitions):
+def _own_causes(document, text, product, current, changes, code_root, definitions, imports):
     """The out-of-date causes of one current product that do not depend on other definitions' states."""
     causes = []
     if not _same_execution(text, product['definition'], product.get('subject_document')):
@@ -369,6 +380,7 @@ def _own_causes(document, text, product, current, changes, code_root, definition
             causes.append(f'{_input_words(key, reference)} has no current product')
         elif (recorded.get(key) or {}).get('run_id') != now['run_id']:
             causes.append(f'{_input_words(key, reference)} was rebuilt since (now run {_short(now["run_id"])})')
+    source = import_source(document)
     if not product['scratch'] and product['commit']:
         changed = changes[product['commit']]
         if isinstance(changed, str):
@@ -382,10 +394,15 @@ def _own_causes(document, text, product, current, changes, code_root, definition
             hits = sorted(path for path in changed if any(_under(path, source) for source in sources))
             if hits:
                 causes.append(f'its code changed since commit {product["commit"][:12]}: {_named(hits)}')
-            source = import_source(document)
-            hits = sorted(path for path in changed if source is not None and _under(path, source))
-            if hits:
-                causes.append(f'its source {source} changed since commit {product["commit"][:12]}: {_named(hits)}')
+            # Only inspect the source of an import that was actually run.
+            if source and not causes:
+                try:
+                    hits = imports(document['run']['settings'], product['source_sha256'], changed)
+                except (OSError, snapshot.SnapshotError, steps_module.StepError) as exc:
+                    causes.append(f'freshness of source {source} is unknown. Check the Git inputs and retry. {exc}')
+                    return causes
+                if hits:
+                    causes.append(f'its source {source} changed since commit {product["commit"][:12]}: {_named(hits)}')
     return causes
 
 
@@ -486,24 +503,32 @@ class _LineFiles:
         return found
 
 
-def _reproduction_inputs(definitions, targets):
-    """Select the chains of assessed targets, leaving independent exploratory work alone."""
+def _reproduction_inputs(definitions, targets, recover):
+    """Select the chains of assessed targets or explicit recovery requests, leaving independent exploratory work alone."""
     requested = [definitions.get(ref, {}).get('benchmark', ref) for ref in targets]
-    pending = [ref for ref in requested if 'assessment' in definitions.get(ref, {})]
-    seen = set()
+    pending = [ref for ref in requested if recover or 'assessment' in definitions.get(ref, {})]
+    return _input_chain(definitions, pending)
+
+
+def _input_chain(definitions, targets):
+    """Follow build inputs, benchmark recipes and the targets of charts and annotation tasks."""
+    seen, pending = set(), list(targets)
     while pending:
         reference = pending.pop()
         if reference in seen:
             continue
         seen.add(reference)
-        document = definitions.get(reference, {})
-        pending.extend(_uses(document).values())
-        pending.extend(s['recipe'] for s in _subjects(document) if 'recipe' in s)
+        for use in graph.uses(definitions.get(reference)):
+            if use.role.startswith(('input:', 'subject:')) or use.role in ('benchmark', 'dataset'):
+                pending.append(use.target)
     return seen
 
 
-def status(project, *, reproduction_targets=()):
+def status(project, *, reproduction_targets=(), recover=False, focus=()):
     """{reference: {state, causes, scratch, adopted, subjects}} for every dataset, recipe, step and benchmark with runs or products.
+
+    With targets, verify just their input chains. Use focus for ordinary
+    status and reproduction_targets for a plan or a comparison.
 
     state is running, built, out-of-date or failed (section 5); a definition
     absent from the result has none of them. causes are sentences saying why
@@ -512,7 +537,7 @@ def status(project, *, reproduction_targets=()):
     intact current product was adopted (adoption.py) is built and adopted.
     A subject whose recipe has a
     current product would run even when the recipe's label holds it. In
-    assessed target chains a scratch or adopted input cannot prove a rebuild.
+    assessed and recovery target chains a scratch or adopted input cannot prove a rebuild.
     """
     connection, schema = project._connection, project.schema
     if connection.execute(_q(schema, 'SELECT NOT EXISTS (SELECT 1 FROM {schema}.runs)')).fetchone()[0]:
@@ -522,7 +547,9 @@ def status(project, *, reproduction_targets=()):
                                              WHERE NOT removed''')).fetchall()
     texts = {reference: text for reference, text, _ in rows}
     definitions = {reference: document for reference, _, document in rows}
-    reproduce = _reproduction_inputs(definitions, reproduction_targets)
+    targets = [*focus, *reproduction_targets]
+    scope = _input_chain(definitions, targets) if targets else definitions
+    reproduce = _reproduction_inputs(definitions, reproduction_targets, recover)
     current = {}
     for (run_id, reference, subject, outputs, scratch, commit, definition, settings, inputs, state,
          read, directory, environment, size, digest, source_digest) in connection.execute(_q(
@@ -530,7 +557,8 @@ def status(project, *, reproduction_targets=()):
                               r.settings, r.inputs, r.state, r.annotations, p.directory, r.environment,
                               CASE WHEN r.state = 'adopted' THEN r.bytes ELSE p.directory_bytes END,
                               p.content_sha256, p.source_sha256
-                       FROM {schema}.products p JOIN {schema}.runs r ON r.id = p.run_id WHERE p.current''')):
+                       FROM {schema}.products p JOIN {schema}.runs r ON r.id = p.run_id WHERE p.current
+                         AND p.reference = ANY(%s)'''), (list(scope),)):
         current[reference, subject] = {'run_id': run_id, 'outputs': outputs, 'scratch': scratch, 'commit': commit,
                                        'definition': definition, 'settings': settings, 'inputs': inputs,
                                        'adopted': state == ADOPTED, 'annotations': read,
@@ -555,6 +583,21 @@ def status(project, *, reproduction_targets=()):
     measured = {row[0] for row in project._execute(
         'SELECT DISTINCT run_id FROM {schema}.result_summaries WHERE run_id IS NOT NULL')}
 
+    proposed = None
+
+    def imports(settings, expected, changed):
+        nonlocal proposed
+        if proposed is None:
+            paths = project._state()['project'].get('code_paths')
+            proposed = snapshot.import_snapshot(code_root, paths, local.home(project.project_id))
+        code, edits = proposed
+        source = settings['source']
+        if steps_module.snapshot_import_digest(settings, code.code_root) != expected:
+            # The diff is only a diagnostic. A link, selection or archive rule may
+            # have changed the delivered inputs without editing the source paths.
+            return sorted(path for path in changed if _under(path, source)) or [source]
+        return steps_module.dirty_import_paths(settings, *edits) if edits else []
+
     def judge(reference, document, subject=None):
         key = reference, subject['name'] if subject else ''
         product = current.get(key)
@@ -570,12 +613,12 @@ def status(project, *, reproduction_targets=()):
             return {'state': state, 'causes': causes, 'run_id': product['run_id'],
                     'scratch': product['scratch'], 'adopted': product['adopted']}
         product = {**product, 'subject_document': subject}
-        causes = _own_causes(document, texts[reference], product, current, changes, code_root, definitions)
+        causes = _own_causes(document, texts[reference], product, current, changes, code_root, definitions, imports)
         if reference in reproduce and product['scratch']:
             causes.append('it was built from scratch code')
         if reference in reproduce and not product['outputs'] and product['bytes'] is None:
             causes.append('the output directory size was not recorded by this earlier build')
-        if 'assessment' in document and product['run_id'] not in measured:
+        if ('assessment' in document or (recover and reference in reproduce and subject)) and product['run_id'] not in measured:
             causes.append('its local measurements are not linked to this run')
         if product['annotations']:
             causes += line_files.causes(product)
@@ -586,7 +629,7 @@ def status(project, *, reproduction_targets=()):
                 'scratch': product['scratch'], 'adopted': False}
 
     for reference in graph.order(definitions):
-        if reference not in definitions or _kind(reference) not in BUILT_KINDS:
+        if reference not in scope or _kind(reference) not in BUILT_KINDS:
             continue
         document = definitions[reference]
         if _kind(reference) == 'benchmark':
@@ -624,9 +667,9 @@ def status(project, *, reproduction_targets=()):
     return found
 
 
-def local_states(project):
+def local_states(project, focus=()):
     """{reference: state} of the build states, for graph.states(local=...)."""
-    return {reference: entry['state'] for reference, entry in status(project).items()}
+    return {reference: entry['state'] for reference, entry in status(project, focus=focus).items()}
 
 
 # ------------------------------------------------------------------ listings
@@ -767,18 +810,20 @@ def _size(path, *, strict=False):
     return total
 
 
-def _current_product(project, reference, subject='', *, require_files=False):
+def _current_product(project, reference, subject='', *, code=None):
     row = project._execute("SELECT p.run_id, p.directory, p.outputs, CASE WHEN r.state = 'adopted' THEN r.bytes "
-                           'ELSE p.directory_bytes END, p.content_sha256, p.source_sha256, r.settings '
+                           'ELSE p.directory_bytes END, p.content_sha256, p.source_sha256, r.settings, '
+                           'r.definition, r.scratch, r.commit, r.state '
                            'FROM {schema}.products p '
                            'JOIN {schema}.runs r ON r.id = p.run_id '
                            'WHERE p.reference = %s AND p.subject = %s AND p.current', (reference, subject)).fetchone()
     if row is None:
         return None
     product = {'run_id': row[0], 'directory': row[1], 'outputs': row[2]}
-    if require_files:
+    if code is not None:
         problem = _product_problem(dict(product, bytes=row[3], content_sha256=row[4],
-                                        source_sha256=row[5], settings=row[6]))
+                                        source_sha256=row[5], settings=row[6], definition=row[7],
+                                        scratch=row[8], commit=row[9], adopted=row[10] == ADOPTED), code)
         if problem:
             raise StepProblem(f'Cannot use {reference} because {problem}. Check the plan and rebuild it.')
     return product
@@ -866,7 +911,7 @@ class _Build:
                 raise StepProblem(f'{reference} has no run.estimate.command.' if estimate else
                                   f'{reference} has no run.command, so it cannot be built.')
             for input_name, (used, output_name) in _declared_inputs(document).items():
-                product = _current_product(project, used, require_files=True)
+                product = _current_product(project, used, code=self.code)
                 if product is None:
                     missing[f'inputs.{input_name}'] = f'its input {input_name} ({used}) has no current product'
                     if estimate:
@@ -886,7 +931,7 @@ class _Build:
                 argument = subject.get('argument')
                 recipe_values = {}
                 if isinstance(subject.get('recipe'), str):
-                    product = _current_product(project, subject['recipe'], require_files=True)
+                    product = _current_product(project, subject['recipe'], code=self.code)
                     if product is None:
                         raise StepProblem(f'The recipe {subject["recipe"]} of subject {subject["name"]} has no '
                                           'current product; build it first.')
@@ -973,11 +1018,13 @@ class _Build:
         argv = [sys.executable, '-m', STEPS_MODULE, step, values['settings'], values['output']]
         if step == 'import':
             settings = run['settings']
-            if os.path.isabs(settings['source']):
-                try:
+            try:
+                if os.path.isabs(settings['source']):
                     prepared['source_sha256'] = steps_module.external_import_digest(settings)
-                except (OSError, steps_module.StepError) as exc:
-                    raise StepProblem('Cannot verify the external source. Check access and retry.') from exc
+                elif not self.scratch:
+                    prepared['source_sha256'] = steps_module.snapshot_import_digest(settings, self.code.code_root)
+            except (OSError, steps_module.StepError) as exc:
+                raise StepProblem(f'Cannot verify the import source. Check access and retry. {exc}') from exc
             return argv + ['--code', self.code.code_root]
         if step == 'generate':
             return argv + self._generate_argv(project, run, values, prepared)
@@ -1239,7 +1286,7 @@ class _Build:
             problem = ' '.join(part for part in (outcome.problem, own) if part) or None
         source_digest = prepared.get('source_sha256')
         if state == 'succeeded' and source_digest:
-            problem = _external_source_problem(prepared['settings'], source_digest)
+            problem = _source_problem(prepared['settings'], source_digest, self.code)
             if problem:
                 state = 'failed'
         if state == 'succeeded':
@@ -1369,6 +1416,8 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
     state, problem, seconds}], skipped: [references already built]}.
     """
     folder = os.fspath(project_folder)
+    if plan.get('recover') and scratch:
+        raise store.ProjectError('Recovery requires a committed build.', 'invalid')
     if plan['blocked_targets']:
         raise store.ProjectError('These targets cannot be built: ' + ', '.join(plan['blocked_targets'])
                                  + '. See plan for why.', 'blocked', references=plan['blocked_targets'])
@@ -1414,7 +1463,8 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
         if step['kind'] == 'benchmark':
             with opened(folder, dsn) as project:
                 document = project.definition(reference)['document']
-                entry = status(project, reproduction_targets=[reference]).get(reference) or {}
+                entry = status(project, reproduction_targets=[reference],
+                               recover=plan.get('recover', False)).get(reference) or {}
             built = {name for name, item in (entry.get('subjects') or {}).items() if item['state'] == 'built'}
             subjects = [subject for subject in _subjects(document)
                         if subject['name'] in step['subjects']['run'] and subject['name'] not in built]

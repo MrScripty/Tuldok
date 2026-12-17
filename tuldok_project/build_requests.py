@@ -94,7 +94,7 @@ def covers(project, made, targets, *, every, scratch):
     steps, whatever its action, and of the tasks a freeze among them reads
     (whose line files the commit covers, as it covers code).
     """
-    status = builds.status(project, reproduction_targets=[step['reference'] for step in made['steps']])
+    status = builds.status(project, reproduction_targets=made['targets'], recover=made.get('recover', False))
     steps = []
     for step in made['steps']:
         if step['action'] != 'build':
@@ -110,6 +110,7 @@ def covers(project, made, targets, *, every, scratch):
     texts = dict(project._execute(f'SELECT {store._REFERENCE_SQL}, text FROM {{schema}}.definitions '
                                   f'WHERE NOT removed AND {store._REFERENCE_SQL} = ANY(%s)', (references,)).fetchall())
     return {'targets': list(targets), 'every': bool(every), 'scratch': bool(scratch),
+            **({'recover': True} if made.get('recover') else {}),
             'commit': _head(project, scratch), 'steps': steps,
             'definitions': {reference: _sha256(texts[reference]) for reference in references if reference in texts}}
 
@@ -135,7 +136,8 @@ def _current(project, row):
     from . import plan as planning
 
     try:
-        made = planning.build_plan(project, row['targets'], every=row['every'])
+        made = planning.build_plan(project, row['targets'], every=row['every'],
+                                   recover=row['covers'].get('recover', False))
     except store.ProjectError as exc:
         return None, None, str(exc)
     return covers(project, made, row['targets'], every=row['every'], scratch=row['scratch']), made, None
@@ -215,7 +217,7 @@ def show(project, request_id):
 
 # -------------------------------------------------------------- requests
 
-def request(project, targets, *, every, scratch, actor, eligible=False):
+def request(project, targets, *, every, scratch, actor, eligible=False, recover=False):
     """Ask for a build of targets; return the request (with covers).
 
     Refused (ProjectError): not-found for a target that is not a definition,
@@ -226,7 +228,9 @@ def request(project, targets, *, every, scratch, actor, eligible=False):
     """
     from . import plan as planning
 
-    made = planning.build_plan(project, list(targets), every=every, eligible=eligible)
+    if recover and scratch:
+        raise store.ProjectError('Recovery requires a committed build.', 'invalid')
+    made = planning.build_plan(project, list(targets), every=every, eligible=eligible, recover=recover)
     if eligible:
         # Approval and later rechecks cover this exact list, even when another
         # target becomes runnable before the worker gets to the request.

@@ -519,7 +519,8 @@ class Service:
         with self._open() as project:
             return case_inspection.inspect(project, _bare(arguments['benchmark'], 'benchmarks'),
                                            arguments['subject'], arguments['metric'],
-                                           offset=arguments.get('offset', 0), case=arguments.get('case'))
+                                           group=arguments.get('group', ''), offset=arguments.get('offset', 0),
+                                           case=arguments.get('case'), case_group=arguments.get('case_group'))
 
     def _results(self, arguments, actor):
         offset, limit = arguments.get('offset', 0), arguments.get('limit', 500)
@@ -583,7 +584,7 @@ class Service:
     def _plan(self, arguments, actor):
         with self._open() as project:
             made = plan.build_plan(project, arguments['targets'], every=arguments.get('every', False),
-                                   eligible=arguments.get('eligible', False))
+                                   eligible=arguments.get('eligible', False), recover=arguments.get('recover', False))
             # Capacity changes during review. Keep it advisory and outside the approved build identity.
             if made['counts']['build']:
                 free = local.free_bytes(local.home(project.project_id))
@@ -1195,7 +1196,7 @@ class Service:
     def _request_build(self, arguments, actor):
         with self._open() as project:
             return build_requests.request(project, arguments['targets'], every=arguments.get('every', False),
-                                          eligible=arguments.get('eligible', False),
+                                          eligible=arguments.get('eligible', False), recover=arguments.get('recover', False),
                                           scratch=arguments.get('scratch', False), actor=actor)
 
     def _approve_build(self, arguments, actor):

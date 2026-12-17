@@ -173,6 +173,35 @@ class Requesting(RequestCase):
         self.assertEqual(rows, [('approve_build', 'not-awaiting', 'owner'), ('approve_build', 'done', 'owner'),
                                 ('request_build', 'done', 'agent')])
 
+    def test_recovery_of_an_unassessed_scratch_benchmark_needs_approval(self):
+        self.assertTrue(self.build('benchmarks/score', scratch=True)['ok'])
+        scratch_ids = {row['id'] for row in self.runs()}
+        served = self.service()
+        query = dict(benchmark='score', subject='fit-a', metric='error')
+        self.assertIn('committed', self.call(served, 'inspect_cases', query)['reason'])
+        self.assertEqual(self.call(served, 'plan', SCORE)['counts']['build'], 0)
+        recovery = dict(SCORE, recover=True)
+        made = self.call(served, 'plan', recovery)
+        self.assertEqual([s['reference'] for s in made['steps'] if s['action'] == 'build'],
+                         ['datasets/numbers', 'recipes/fit-a', 'benchmarks/score'])
+        self.assertEqual(self.refused(served, 'request_build', dict(recovery, scratch=True)).code, 'invalid')
+        asked = self.call(served, 'request_build', recovery, actor=AGENT)
+        self.assertEqual(asked['state'], 'awaiting-approval')
+        self.assertEqual(asked['covers']['steps'][-1]['subjects'], ['fit-a', 'zero'])
+        self.assertEqual(self.refused(served, 'approve_build', {'request': asked['id']}, actor=AGENT).code,
+                         'forbidden')
+        self.assertEqual({row['id'] for row in self.runs()}, scratch_ids)
+        self.call(served, 'approve_build', {'request': asked['id']})
+        done = self.wait_for(asked['id'])
+        self.assertEqual(done['state'], 'succeeded', done['problem'])
+        self.assertEqual(len(done['runs']), 4)
+        self.assertEqual({row['id'] for row in self.runs() if row['scratch']}, scratch_ids)
+        lineage = self.call(served, 'inspect_cases', query)['lineage']
+        self.assertEqual(len(lineage), 3)
+        self.assertTrue(all(row['commit'] and row['run'] not in scratch_ids for row in lineage))
+        for scope in (SCORE, recovery):
+            self.assertEqual(self.call(served, 'plan', scope)['counts']['build'], 0)
+
     def test_decline(self):
         served = self.service()
         asked = self.call(served, 'request_build', SCORE, actor=AGENT)

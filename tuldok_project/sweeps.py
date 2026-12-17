@@ -802,7 +802,7 @@ def _run(build, folder, dsn, connection, schema, run_id, reference, sweep, recip
         text = trial_text(reference, sweep, recipe_reference, recipe, number, values)
         with builds.opened(folder, dsn) as project:
             trial, same = place_trial(_texts(project), reference, number, text)
-            built = same and (builds.status(project).get(trial) or {}).get('state') == 'built'
+            built = same and (builds.status(project, focus=[trial]).get(trial) or {}).get('state') == 'built'
             problem = None
             if not same:
                 try:

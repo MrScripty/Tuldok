@@ -53,6 +53,30 @@ class ProducingRuns(fixture.BuildCase):
         self.assertTrue(self.build('benchmarks/score', scratch=True)['ok'])
         self.assertFalse(self.inspect()['rows'])
 
+    def test_selection_and_trace_require_the_complete_group(self):
+        self.edit('benchmarks/score', lambda doc: doc.update(summary={'group_by': ['region']}))
+        source = (self.code / 'score.py').read_text()
+        self.write_code('score.py', source[:source.index('values = []')] + """
+values = [dict(case='case-2', metric='error', value=5, group=dict(region='upper')),
+          dict(case='case-2', metric='error', value=4, group=dict(region='lower'))]
+with open(os.path.join(arguments.out, 'predictions.json'), 'w') as handle:
+    json.dump([dict(case='case-2', group='region=lower', target=1, prediction=5, error=4),
+               dict(case='case-2', group='region=upper', target=1, prediction=6, error=5)], handle)
+""" + source[source.index('document = '):])
+        self.commit('Record predictions for repeated cases')
+        self.build_all()
+        with self.opened() as project:
+            def inspect(**selection):
+                return cases.inspect(project, 'score', 'fit-a', 'error', case='case-2', **selection)
+            self.assertIsNone(inspect()['selected'])
+            self.assertIsNone(inspect(case_group='region=missing')['selected'])
+            for group, expected in [('region=upper', 6), ('region=lower', 5)]:
+                for scope in ('', group):
+                    row = inspect(case_group=group, group=scope)
+                    self.assertEqual((row['selected'], row['selected_group']), ('case-2', group))
+                    self.assertEqual(row['trace'][0]['prediction'], expected)
+                    self.assertEqual(row['total'], 1 if scope else 2)
+
     def test_trace_uses_linked_runs_and_rejects_stale_input(self):
         self.assertFalse(self.inspect()['rows'])
         self.build_all()
