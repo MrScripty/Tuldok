@@ -31,6 +31,53 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
                             truth='label', prediction='new', baseline='old')
         self.args = dict(run=self.run_id, output='times', compare=self.compare, case='01', **PROSE)
 
+    def test_resume_pairs_the_named_outputs_in_the_same_verification(self):
+        receipt = self.client.evidence([SELECTED, CONTROL])
+        pair = dict(target='gpu-one', output='times', key='id', truth='label', prediction='new', baseline='old')
+        table = dict(target=SELECTED, output='times', compare=pair, outcome='regressed')
+        direct = self.client.table(self.run_id, 'times', compare=self.compare, outcome='regressed')
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
+            result = self.client.resume(receipt, table=table)
+        self.assertEqual(reads.call_count, 2)
+        self.assertEqual(result['table'], direct)
+        self.assertEqual(direct['rows'], [['01', 'private', 'private', 'changed', 'regressed']])
+        path = self.temporary / 'paired.json'
+        path.write_text(json.dumps(receipt))
+        args = ['resume', self.folder, path, '--table', 'gpu-two', 'times', '--compare',
+                CONTROL, 'times', 'id', 'label', 'new', 'old', '--outcome', 'regressed']
+        cli = run(*args, '--json')
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertEqual(json.loads(cli.stdout)['table'], direct)
+        self.assertIn('both_correct', run(*args).stdout)
+        path.write_text(json.dumps(self.client.evidence([SELECTED], final=[CONTROL])))
+        refused = run(*args, '--build', '--yes')
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn('explicitly named', refused.stderr)
+        self.assertEqual(len(self.runs()), 2)
+        self.assertEqual(json.loads(run(*args, '--include-final', '--json').stdout)['table'], direct)
+        receipt['runs'][CONTROL]['files']['times'] = '0' * 64
+        different = self.client.resume(receipt, table=table)
+        self.assertEqual(different['state'], 'different')
+        self.assertIsNone(different['table'])
+
+    def test_receipt_pair_same_run_and_missing_or_invalid_control(self):
+        receipt = self.client.evidence([SELECTED])
+        pair = dict(target=SELECTED, output='times', key='id', truth='label', prediction='new', baseline='old')
+        table = dict(target=SELECTED, output='times', compare=pair, case='1')
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
+            result = self.client.resume(receipt, table=table)
+        self.assertEqual(reads.call_count, 1)
+        self.assertEqual(result['table']['rows'], [['1', 'hidden', 'other', 'hidden', 'improved']])
+        for invalid in (dict(pair, output='missing'), dict(pair, target=CONTROL), dict(pair, truth='id')):
+            with self.assertRaises(v1.Error):
+                self.client.resume(receipt, table=dict(table, compare=invalid))
+        Path(self.products(SELECTED)[0]['directory'], 'cases.csv').unlink()
+        pending = self.client.resume(receipt, table=table)
+        self.assertEqual(pending['state'], 'needs-build')
+        self.assertIsNone(pending['table'])
+        with self.assertRaises(v1.Error):
+            self.client.resume(receipt, table=dict(table, compare=dict(pair, output='missing')))
+
     def test_resume_table_reuses_verified_bytes_and_requires_exact_scope(self):
         receipt = self.client.evidence([CONTROL], final=[SELECTED])
         request = dict(target=CONTROL, output='times')

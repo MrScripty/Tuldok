@@ -367,12 +367,19 @@ class Clients(Served):
         review = client.call('project.check_trials', dict(run=run))
         self.assertEqual(review['status'], 200, review)
         self.assertEqual(review['result']['state'], 'needs-build')
+        selection = review['result']['review']
+        by_name = client.call('project.check_trials', dict(run='steps/gpu-one'))
+        self.assertEqual(by_name['result']['review'], selection)
+        again = client.call('project.check_trials', dict(review=selection))
+        self.assertEqual(again['result']['review'], selection)
+        stale = client.call('project.check_trials', dict(review=dict(selection, checksum='0' * 64)))
+        self.assertEqual(stale['result']['code'], 'stale')
         self.assertEqual(len(self.runs()), 1)
         made = cli('build', self.folder, 'steps/gpu-one', '--recover', '--yes')
         self.assertEqual(made.returncode, 0, made.stderr)
         current = self.products('steps/gpu-one')[0]['run_id']
         draft['run'] = compare['run'] = current
-        checked_trial = client.call('project.check_trials', dict(run=run))['result']
+        checked_trial = client.call('project.check_trials', dict(review=selection))['result']
         self.assertEqual(checked_trial['state'], 'matched')
         self.assertEqual(checked_trial['receipt']['runs']['steps/gpu-one']['run'], current)
         selected = dict(receipt=json.dumps(checked_trial['receipt']), table=dict(target='steps/gpu-one', output='cases'))
@@ -382,6 +389,13 @@ class Clients(Served):
         self.assertEqual(inspected['result']['table']['rows'], [['0007', 'X', 'Y', 'X']])
         selected['table']['target'] = 'gpu-one'
         self.assertEqual(client.call('project.resume', selected)['result']['table'], inspected['result']['table'])
+        selected['table']['compare'] = dict(target='gpu-one', output='cases', key='item', truth='answer',
+                                            prediction='a', baseline='b')
+        pair = client.call('project.resume', selected)
+        self.assertEqual(pair['result']['table']['rows'], reply['result']['rows'])
+        selected['table']['compare']['target'] = 'gpu-two'
+        self.assertEqual(client.call('project.resume', selected)['result']['code'], 'invalid')
+        del selected['table']['compare']
         selected['table']['target'] = 'gpu-two'
         self.assertEqual(client.call('project.resume', selected)['result']['code'], 'invalid')
         self.assertEqual(len(self.runs()), 2)

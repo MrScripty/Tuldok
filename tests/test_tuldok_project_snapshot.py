@@ -125,6 +125,68 @@ class CommittedFiles(Repository):
 
 
 class Prepare(Repository):
+    def test_inspections_retain_one_tree_and_leave_execution_snapshots_alone(self):
+        durable = self.prepare()
+        def inspect(paths=None):
+            return snapshot.proposed(self.repo, paths, self.home, inspection=True)[0]
+
+        self.assertEqual(inspect().directory, durable.directory)
+        self.write('other/notes.txt', 'change')
+        self.commit('new unrelated revision')
+        with mock.patch.object(snapshot, 'extract_code', wraps=snapshot.extract_code) as extract:
+            first = inspect()
+            self.assertEqual(first.directory, inspect().directory)
+            self.assertEqual(extract.call_count, 1)
+        self.assertNotEqual(Path(first.directory).parent, Path(durable.directory).parent)
+        source = Path(first.directory) / 'lab/train.py'
+        source.chmod(0o644)
+        source.write_text('damaged')
+        inspect()
+        self.assertEqual(source.read_bytes(), (self.repo / 'lab/train.py').read_bytes())
+        with mock.patch.object(snapshot, 'extract_code', side_effect=OSError):
+            with self.assertRaises(SnapshotError):
+                inspect(['lab'])
+        self.assertTrue(source.exists())
+        subset = inspect(['lab'])
+        self.assertFalse(source.exists())
+        self.assertFalse((Path(subset.directory) / 'README.md').exists())
+        serving, _ = snapshot.proposed(self.repo, None, self.home)
+        self.write('other/notes.txt', 'later')
+        self.commit('another unrelated revision')
+        newest = inspect()
+        self.assertFalse(Path(subset.directory).exists())
+        self.assertTrue(Path(newest.directory).exists())
+        for old in (durable, serving):
+            snapshot.verify_cache(old, self.home)
+        self.assertEqual(len(list((self.home / 'code').iterdir())), 2)
+
+    def test_claimed_preview_is_verified_before_execution_and_repaired_after_interruption(self):
+        for i in range(2):
+            self.write('other/notes.txt', str(i))
+            self.commit('Revision for preview')
+            preview = self.prepare(inspection=True)
+            source = Path(preview.directory) / 'lab/train.py'
+            if not i:
+                source.chmod(0o644)
+                source.write_text('damaged')
+            else:
+                with mock.patch.object(snapshot.os, 'replace', side_effect=OSError):
+                    with self.assertRaises(SnapshotError):
+                        snapshot.reserve(self.repo, None, home=self.home)()
+            execution = snapshot.reserve(self.repo, None, home=self.home)()
+            self.assertEqual((Path(execution.directory) / 'lab/train.py').read_bytes(),
+                             (self.repo / 'lab/train.py').read_bytes())
+            snapshot.verify_cache(execution, self.home)
+
+    def test_inspection_refuses_linked_cache(self):
+        self.home.mkdir(parents=True, exist_ok=True)
+        outside = self.base / 'other folder'
+        outside.mkdir()
+        (self.home / 'code-previews').symlink_to(outside)
+        with self.assertRaises(SnapshotError):
+            snapshot.prepare(self.repo, home=self.home, inspection=True)
+        self.assertEqual(list(outside.iterdir()), [])
+
     def test_clean_repository_makes_a_snapshot_of_the_commit(self):
         made = self.prepare()
         commit = self.head()

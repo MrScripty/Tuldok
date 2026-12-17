@@ -116,6 +116,11 @@ _SCRIPT = _arguments(['name', 'command', 'outputs'], name=_NAME,
 
 _COLUMNS = dict(key=_NAME, truth=_NAME, prediction=_NAME, baseline=_NAME)
 _COMPARE = _arguments(['run', 'output', *_COLUMNS], run=_RUN, output=_NAME, **_COLUMNS)
+_TABLE_FILTERS = dict(offset=_OFFSET, case=_TEXT, outcome={'type': 'string', 'enum': list(TABLE_OUTCOMES)})
+_REPLAY_COMPARE = _arguments(['target', 'output', *_COLUMNS], target=_REFERENCE, output=_NAME, **_COLUMNS)
+REPLAY_TABLE = {**_arguments(['target', 'output'], target=_REFERENCE, output=_NAME,
+                             compare=_REPLAY_COMPARE, **_TABLE_FILTERS),
+                'dependentRequired': {'case': ['compare'], 'outcome': ['compare']}}
 _PROSE = {'type': 'string', 'minLength': 1, 'maxLength': 2000, 'pattern': r'\S'}
 _DECISION = dict(case=_ARRAY, reasoning=_PROSE, limitation=_PROSE, next_experiment=_PROSE)
 _REPORT_NUMBER = {'type': 'integer', 'minimum': 1}
@@ -188,6 +193,13 @@ def _embedding_arguments(required=(), **properties):
 
 _WORKSPACE = {'type': 'string', 'enum': ['map', 'overview']}
 _REFRESH_KEY = {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}
+_TRIAL_ID = {'type': 'string', 'pattern': '^[a-f0-9]{32}$', 'maxLength': 32}
+TRIAL_REVIEW = _arguments(['format', 'project', 'run', 'plan', 'checksum'],
+                          format={'const': 'tuldok_trial_review_v1'}, project=_TRIAL_ID, run=_TRIAL_ID,
+                          control=_TRIAL_ID, plan=_REFRESH_KEY, checksum=_REFRESH_KEY)
+_CHECK_TRIALS = {**_arguments(run=_RUN, control=_RUN, review=TRIAL_REVIEW),
+                 'oneOf': [{'required': ['run'], 'not': {'required': ['review']}},
+                           {'required': ['review'], 'maxProperties': 1}]}
 _REFRESH = {
     **_arguments(['mode'], mode={'enum': ['sources', 'inspect', 'activity']}, workspace=_WORKSPACE,
                  known_activity=_REFRESH_KEY, known_sources=_REFRESH_KEY, known_view=_REFRESH_KEY),
@@ -227,9 +239,7 @@ OPERATIONS = (
               ('benchmark', 'commit', 'reproduction', 'reason', 'statistics', 'metrics', 'objectives')),
     Operation('output_table', 'Preview a named step CSV or compare classification predictions by case ID '
               'as an exploratory read.', 'inspect', False,
-              _arguments(['run', 'output'], run=_RUN, output=_NAME, offset=_OFFSET, case=_TEXT,
-                         outcome={'type': 'string', 'enum': list(TABLE_OUTCOMES)},
-                         compare=_COMPARE),
+              _arguments(['run', 'output'], run=_RUN, output=_NAME, compare=_COMPARE, **_TABLE_FILTERS),
               ('exploratory', 'source', 'baseline', 'columns', 'counts', 'summary', 'rows', 'total', 'offset',
                'previous', 'next')),
     Operation('case_note', 'Draft a Markdown decision for a paired case from current committed validation runs.',
@@ -284,13 +294,13 @@ OPERATIONS = (
               'inspect', False, _arguments(['validation'], validation=_TARGETS, final=_TARGETS,
                                            variables={'type': 'array', 'items': _NAME, 'maxItems': TARGET_LIMIT}),
               ('markdown',)),
-    Operation('check_trials', 'Compare a working-file run and optional control with committed validation outputs.',
-              'inspect', False, _arguments(['run'], run=_RUN, control=_RUN),
-              ('state', 'plan', 'validation', 'final', 'trials', 'notes', 'files', 'assessments', 'receipt')),
+    Operation('check_trials', 'Compare a trial and optional control by ID, unique steps/NAME or saved local review.',
+              'inspect', False, _CHECK_TRIALS,
+              ('state', 'plan', 'validation', 'final', 'trials', 'notes', 'files', 'assessments', 'receipt', 'review')),
     Operation('resume', 'Check a receipt or linked follow-up and return its plan, outputs and declared assessments.',
               'inspect', False, _arguments(['receipt'], receipt=_RECEIPT,
                                            include_final=_FLAG, followup=_REPORT_NUMBER,
-                                           table=_arguments(['target', 'output'], target=_REFERENCE, output=_NAME)),
+                                           table=REPLAY_TABLE),
               ('state', 'plan', 'files', 'validation', 'final', 'assessments')),
     Operation('estimates', 'List the stored estimates of disk and time for the definitions as they now are.',
               'inspect', False, _arguments(), ('estimates',)),

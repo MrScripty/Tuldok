@@ -66,6 +66,38 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         self.assertNotEqual(run(*args).returncode, 0)
         self.assertEqual(len(self.runs()), 3)
 
+    def test_new_handoff_commits_do_not_retain_execution_archives(self):
+        from tuldok_project import local
+        with v1.Project(self.folder) as session:
+            receipt = session.evidence([CONTROL])
+            home = Path(local.home(json.loads((self.folder / 'tuldok.json').read_text())['id']))
+            durable = set((home / 'code').iterdir())
+            self.assertTrue(durable)
+            for n in range(3):
+                self.write_code('unrelated.txt', str(n))
+                self.commit('Only a handoff note changed.')
+                result = session.resume(receipt)
+                self.assertEqual(result['state'], 'matched')
+                self.assertEqual(result['plan']['counts']['build'], 0)
+                self.assertEqual(set((home / 'code').iterdir()), durable)
+                self.assertEqual(len([p for p in (home / 'code-previews').iterdir() if p.is_dir()]), 1)
+        self.assertEqual(len(self.runs()), 2)
+
+    def test_build_uses_preview_once_and_keeps_its_own_snapshot(self):
+        from tuldok_project import local
+        home = Path(local.home(json.loads((self.folder / 'tuldok.json').read_text())['id']))
+        self.write_code('hold.py', (self.code / 'hold.py').read_text() + '# changed method\n')
+        self.commit('A new implementation needs a run.')
+        with patch.object(snapshot, 'extract_code', wraps=snapshot.extract_code) as extract:
+            self.assertTrue(self.build(CONTROL)['ok'])
+            self.assertEqual(extract.call_count, 1)
+        self.assertFalse(any(p.is_dir() for p in (home / 'code-previews').iterdir()))
+        durable = set((home / 'code').iterdir())
+        self.write_code('unrelated.txt', 'unrelated')
+        self.commit('Trigger another preview.')
+        self.assertEqual(self.plan(CONTROL)['counts']['build'], 0)
+        self.assertEqual(set((home / 'code').iterdir()), durable)
+
     def test_one_inspection_per_decision(self):
         with v1.Project(self.folder) as session, patch.object(builds, 'status', wraps=builds.status) as status, \
                 patch.object(snapshot, '_materialize', wraps=snapshot._materialize) as archives:

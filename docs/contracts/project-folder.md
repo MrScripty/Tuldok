@@ -2028,6 +2028,14 @@ commit:
 | the whole repository | `<local home>/code/<commit>/` |
 | a subdirectory or selected paths | `<local home>/code/<commit>-<digest>/` |
 
+When inspecting the current revision, Tuldok reuses a verified run
+snapshot if available. Otherwise it keeps one replaceable snapshot
+under `<local home>/code-previews/`. Planning a different revision
+can replace it. Do not rely on these paths for a running process.
+A build can move a matching preview into the run cache before
+confirmation. Tuldok verifies it there before use. Declining starts
+no jobs. Previously cached run snapshots remain in place.
+
 The suffix is the first 12 hexadecimal characters of SHA-256 over the sorted
 code paths joined by newlines. For a subdirectory, its repository-relative
 path and a NUL byte precede that list. A different code root therefore

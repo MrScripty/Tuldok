@@ -166,12 +166,27 @@ now catches it in both profiles. A fresh Lab handoff and the Digits
 project rebuilt without repair. The two tasks cover a small set of
 imports. Dynamic behavior needs author review.
 
-**Next experiment.** Keep the two selected trial IDs and output choices
-together from preview through approved comparison. All three authors
-still copied IDs and repeated arguments. Test whether a recipient can
-recover the intended pair without reconstructing the commands. Check
-that edited inputs and a substituted control invalidate that review.
-Keep the timing gates open until matched trials establish a benefit.
+**Comparison and handoff.** [Two Sol Low authors and two readers](pairs.md)
+reproduced both validation pairs without copying run IDs. All four
+also checked file hashes themselves. The Lab reader proposed an
+experiment already attempted in a separate checkout. After restoring
+that study, a [fresh reader](pairs.md#recovering-the-lab-decision)
+explained the rejection and proposed a distinct check.
+
+**Trial variants.** [Four Sol Low authors](variants.md) changed two
+arguments without declaring a second script. Both later authors used
+the saved preview directly. Both clean projects reproduced exactly.
+The [Lab storage probe](variants.md#storage-after-a-zero-job-plan)
+cut retained source from four trees to two after three plan checks.
+An evicted revision can need another extraction.
+
+**Next experiment.** Show exactly what matched between the trial
+and the committed result. Authors still locate paths and compare
+files manually after a match. Use the existing verified file
+identities to present both sides, the methods that produced them
+and what remains unverified. Check whether an unfamiliar reader
+can distinguish reproducibility from scientific success. Keep
+the timing gates open until matched trials establish a benefit.
 
 ## Review order
 
@@ -226,8 +241,21 @@ Keep the timing gates open until matched trials establish a benefit.
    failed handoff through 5b7aa5cc, f36c9a6f and 0d5bf6c5. Review
    5b6d82b8 and e701ece9 for table identity. The [local deliveries](sources.md#delivery-and-regression-checks)
    are digits-sources.bundle and lab-sources.bundle.
+   After dbc2b894 review selection protocol a683437b and implementation
+   2aca6c4d, table protocol ae9cc9c2 and comparison 832c575c. Review
+   the [shared decision](../../../decisions/project-trial-selection.md)
+   and reader and preservation checks 7ae8b6ba and c9ecc868.
+   After 6eec4256 review the variant protocol f8307e8c, [step
+   copier](../../../decisions/project-step-variants.md) a6a98cbd,
+   direct preview protocol 4511b726 and approval 0acdd630.
+   Follow the retention probe aeb41abd and storage protocol
+   8a8b138a through the [cache change](../../../decisions/project-preview-storage.md)
+   at 6928c19f.
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
-3. Review digit rc/finding at a71863e and Lab rc/finding at d323f3db9.
+3. Review digit rc/finding at a71863e and Lab through d323f3db9.
+   Lab rc/finding at 77664fe39 preserves the independent validation
+   result from dec15c979 and 8732e71f in lab-followup.bundle at
+   snapshot 60b4caffa. [Replay checks](pairs.md#recovering-the-lab-decision).
    The local bundles are digits-view.bundle with history and
    lab-replay.bundle at snapshot 2ef6603ae. Both verified and cloned
    with identical trees. The digit view adds e2d1137 and its summary

@@ -9,15 +9,19 @@ from .store import ProjectError
 SOURCE_ADVICE = 'Review imports, data checks and package pins. Only entry points are added automatically.'
 
 
+def require_portable_command(command):
+    if not documents.is_python_command(command):
+        raise ProjectError('Supply an argument array beginning with python.', 'invalid')
+    if any(word.partition('=')[-1].startswith('/') or word.startswith('/') for word in command):
+        raise ProjectError('Keep absolute paths local. Use named inputs or a checked local data adapter.', 'invalid')
+
+
 def declare(name, command, *, outputs, sources=(), inputs=None, environment='cpu', seconds=None,
             title=None, study=None, local_inputs=None):
     """Construct a portable definition without opening a workspace or executing code."""
     if not documents.is_name(name) or not documents.is_name(environment):
         raise ProjectError('Use a short lowercase script and environment name.', 'invalid')
-    if not documents.is_python_command(command):
-        raise ProjectError('Supply an argument array beginning with python.', 'invalid')
-    if any(word.partition('=')[-1].startswith('/') or word.startswith('/') for word in command):
-        raise ProjectError('Keep absolute paths local. Use named inputs or a checked local data adapter.', 'invalid')
+    require_portable_command(command)
     try:
         paths = list(sources)
     except TypeError as exc:

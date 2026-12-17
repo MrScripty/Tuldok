@@ -20,9 +20,9 @@ identities. Inspect the grants before using them.
 | status.recovery | For failed, expired or cancelled requests, an object with message (string) and run (local run ID or null). Otherwise null. Absent on older servers. Also returned by wait. |
 | status.runs[] | Ordered local run records with id, reference, state, seconds, bytes and problem. Use run for details and progress for each log's next offset |
 | Project.handoff(validation, final=(), variables=()) | Markdown string with one [portable comparison](project-folder.md#portable-comparison). Supply sequences of references and variable names. No file is written. |
-| Project.check_trials(run, control=None) | Inspect a working-file validation step and optional separate control. Returns the same comparison fields as resume plus trials, notes and receipt. [Details](#check-a-local-trial). |
+| Project.check_trials(run=None, control=None, review=None) | Inspect a working-file validation step and optional separate control. Returns the same comparison fields as resume plus trials, notes, private review and portable receipt. [Details](#check-a-local-trial). |
 | Project.resume(receipt, include_final=False, followup=None, table=None) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final, files and assessments. Each file has target, subject, name, run, comparison, path, sha256, expected, state (matched or different) and csv (named step CSV). Older versions omit state and csv. Keep local paths private. |
-| resume.table | Optional first page in the [ordinary CSV shape](#ordinary-csv-outputs). Absent by default, null for a requested page on needs-build or different. |
+| resume.table | Optional page in the [ordinary CSV shape](#ordinary-csv-outputs). Absent by default, null for a requested page on needs-build or different. |
 | resume.assessments[] | One assess report per selected benchmark with criteria. Validation only unless include_final is true. An empty list makes no scientific claim. Older versions omit this list. |
 | assess | benchmark, commit or null, reproduction (pending, unavailable, undeclared, different or matched), reason or null, statistics (names selected for comparison), metrics and objectives. Older versions omit statistics. |
 | assess.metrics[] | metric, absolute and relative limits, optional observations, comparisons, mismatches and up to ten difference examples with subject, group, field, published and local values. For a single comparison with no differences, optional `statistic` contains those five fields. Within tolerance the two values can differ. Always check `reproduction` for provenance. |
@@ -582,21 +582,117 @@ Review whether the digest itself is suitable to share.
   that uses local_inputs. Keep the original script and previous
   definitions for those clients.
 
+## Change a saved trial
+
+Use a saved CPU Python step with named outputs and a wall limit.
+The parent can be exploratory. No Git commit or previous success is
+required. This copies the current definition. Use [a matched case](#branch-a-matched-validation-case)
+when a specific prior observation is the reason for branching.
+
+For example, suppose the earlier command ends with
+`baseline '{env.DATA}' '{output}/baseline.json'` and the output
+is named report. The two steps can each have a report.
+
+```bash
+tu vary project baseline variant --replace baseline=validation --output report=validation.json --preview > ../variant.json
+tu vary project --from-preview ../variant.json --env DATA="$DATA"
+```
+
+Read the private JSON file before using it. Keep it outside Git.
+The second command repeats the validated edits from the preview
+and requires an exact match before saving a new ordinary step.
+It then shows the actual working
+files, environment, limits and command for local approval. Use
+`--yes` only with explicit authority. Decline keeps the saved step.
+Use a fresh name for another variant. To run the declined step later,
+review its saved definition and use `build --scratch`.
+
+```python
+import os
+from tuldok_project import v1
+
+edit = dict(replace={"baseline": "validation"}, outputs={"report": "validation.json"})
+proposal = v1.preview_variant("project", "baseline", "variant", **edit)
+print(proposal["changes"], proposal["text"])
+def approve(plan):
+    print(plan)
+    return input("Run this trial? [y/N] ").strip().lower() == "y"
+
+answer = v1.vary("project", proposal=proposal, confirm=approve, extra_env={"DATA": os.environ["DATA"]})
+```
+
+For a single interactive call, omit `--preview` and pass local
+variables with the edits. To repeat edits manually, optionally
+require `--review ID` (Python `review=`) with the original digest.
+Use trusted local files. The digest detects accidental changes.
+Anyone with the inputs could generate a new proposal. The CLI
+reads JSON files up to 1 MiB. For larger previews use Python.
+
+* Variant has parent and target references, proposed definition text,
+  edits (replace and outputs maps, drop and append lists),
+  a review digest and a list of changes. Each gives the zero-based
+  command index, before and after strings, with null for absent entries.
+  The digest binds this project's parent text, declared environment
+  and proposal. Working files and local data are checked at execution.
+  Preview grants no execution rights.
+* Replace maps exact arguments to replacements. Drop and append take
+  lists. Use `--drop=--flag` and `--append=--new` for flags. The CLI
+  splits replacements at the first equals sign. Match once after
+  the script or module, before applying any edits. An output edit
+  needs an existing name and one exact `{output}/PATH` argument.
+  Use an ordinary trial for a different interface.
+* The [trial review](project-folder.md#local-trials) gains variant
+  containing that proposal. The result is TrialResult. A changed
+  proposal is stale. A name collision is exists. Local data must
+  still match its pin. No private variable values, working files
+  or approvals are copied. Keep the data, source list and private
+  bindings under review when changing behavior.
+
 ## Check a local trial
 
 Use `project.check_trials` with inspect permission or the Python method
-below. Specify the original run IDs from this workspace, full or
-unambiguous. The first must be a successful working-file command.
-The optional control is a different step, exploratory or committed.
+below. Use a full `steps/NAME` reference when exactly one successful
+working-file trial exists in this profile. This includes displaced
+trials after a Git rebuild. No match gives not-found. Multiple matches
+give ambiguous. Use `tu runs project steps/NAME` to inspect the history
+and choose the original run ID or an unambiguous prefix. An explicit
+ID is always accepted for inspection under the existing checks. The
+first run must be a successful working-file command. The optional
+control is another step. For a committed control use its run ID.
 Choose validation steps yourself. The command cannot infer the split
 or exclude final data inside your script or its dependencies.
 
 ```python
 with v1.Project("project") as project:
-    check = project.check_trials(candidate_id, control=control_id)
+    check = project.check_trials("steps/variant", control="steps/baseline")
+    selection = check["review"]  # keep this JSON object private
     if check["state"] == "matched":
         receipt = check["receipt"]
+
+# After reconnecting to the same profile
+with v1.Project("project") as project:
+    current = project.check_trials(review=selection)
 ```
+
+* Use either run with optional control, or review alone. CLI
+  `--save-review FILE` saves the private selection during preview.
+  `--review FILE` reopens it. Compare the selected roles and inspect
+  the current commands before allowing work. Use a trusted file
+  outside Git. No private file travels to a recipient.
+* The local review object has format `tuldok_trial_review_v1`,
+  project and run (32 hexadecimal characters each), optional
+  control (same shape), plan and checksum (64 hexadecimal characters
+  each). It binds the original ordered runs, their named output hashes,
+  variable names, committed inputs and reviewed plan. No machine paths
+  or variable values are stored. The checksum detects accidental edits.
+  It provides no authentication or permission. Keep using the owner
+  prompt or the normal request workflow with `check["plan"]`.
+* A changed plan with work outstanding requires a new preview. Use
+  the original IDs to review remaining work after a partial build.
+  With zero jobs left, the same selection can inspect a completed
+  comparison. Damaged originals, substituted runs or changed inputs
+  cannot produce a match. Older clients can still select by original
+  ID and read the portable receipt.
 
 * `trials` lists selected then control. Each has target, full run ID
   in run, boolean scratch, variables (possible local input names)
@@ -651,10 +747,33 @@ if check["state"] == "matched":
 The inspect operation `project.resume` takes the same table object.
 For a linked report also supply followup. The CLI equivalent is
 `tu resume project review.json --table steps/overlap counts`.
-Only the first page is included, using the same size, CSV and row
-limits as output_table. Use table.source.run and table.next to
-continue through the ordinary table operation. A new read verifies
-the run again. Use the returned run ID directly.
+The same size, CSV and row limits as output_table apply. Supply
+table.next as the next offset or pass --offset on the CLI. A new
+read verifies the products again.
+
+For two classification columns choose the selected output and the
+control explicitly. Both steps must be named in the active receipt
+scope. They can be the same step. Specify the key and truth columns
+shared by the files, followed by the selected prediction column and
+the control prediction column. Use an exact case string or an
+outcome from [ordinary CSV outputs](#ordinary-csv-outputs) to filter
+rows. Counts and error rates still cover all pairs.
+
+```python
+table = dict(target="variant", output="cases", outcome="regressed",
+             compare=dict(target="baseline", output="cases", key="case",
+                          truth="truth", prediction="prediction", baseline="prediction"))
+result = project.resume(receipt, table=table)
+if result["state"] == "matched":
+    print(result["table"]["counts"], result["table"]["rows"])
+```
+
+The CLI form is `tu resume project replay.json --table variant cases
+--compare baseline cases case truth prediction prediction --outcome regressed`.
+The columns and case IDs remain text. A missing or different product
+gives a null table. A match uses the bytes captured during verification.
+A paired page has the same shape as project.table, including the two
+local run IDs, product identities and selected file hashes.
 
 A dependency that is not a selected target cannot be previewed this
 way. Select final work explicitly to inspect a final target. A linked

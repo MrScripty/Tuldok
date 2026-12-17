@@ -85,6 +85,61 @@ class TrialResult(TypedDict):
     stderr: TrialLog | None
 
 
+class Variant(TypedDict):
+    parent: str
+    target: str
+    changes: list[dict]
+    edits: dict
+    text: str
+    review: str
+
+
+class VariantReview(TrialReview):
+    variant: Variant
+
+
+def _trial_variables(extra_env):
+    variables = dict(extra_env or {})
+    if any(not isinstance(k, str) or not k or '=' in k or '\0' in k or not isinstance(v, str) or '\0' in v
+           for k, v in variables.items()):
+        raise Error('Pass environment variables as names mapped to text.', 'invalid')
+    return variables
+
+
+def preview_variant(directory, parent, name, *, replace=None, drop=(), append=(), outputs=None, dsn=None) -> Variant:
+    """Check a proposal without saving a step, reading private inputs or running the command."""
+    from . import variants
+    with store.open_project(directory, dsn=dsn) as project:
+        proposal = variants.trial(project, parent, name, replace=replace, drop=drop, append=append, outputs=outputs)
+        project.preview_creation(proposal['target'], proposal['text'])
+        return proposal
+
+
+def vary(directory, parent=None, name=None, *, confirm: Callable[[VariantReview], bool], proposal=None,
+         replace=None, drop=(), append=(), outputs=None, review=None, extra_env=None, dsn=None,
+         on_event=None) -> TrialResult:
+    """Save a variant of a local CPU step. Optionally bind it to a preview. Ask before running."""
+    from . import documents, trials, variants
+    if not callable(confirm):
+        raise Error('Provide an approval callback.', 'invalid')
+    variables = _trial_variables(extra_env)
+    with store.open_project(directory, dsn=dsn) as project:
+        if proposal is None:
+            proposal = variants.trial(project, parent, name, replace=replace, drop=drop, append=append, outputs=outputs)
+        else:
+            if any(value is not None for value in (parent, name, review, replace, outputs)) or drop or append:
+                raise Error('Supply the preview alone without names, edits or a review ID.', 'invalid')
+            proposal = variants.reopen(project, proposal)
+        if review is not None and review != proposal['review']:
+            raise Error('The variant or its parent changed. Preview the proposal again.', 'stale')
+        project.create_definitions({proposal['target']: proposal['text']})
+        project.save()
+    definition = documents.decode(proposal['text'])
+    step = dict(target=proposal['target'], definition=definition, environment=definition['run']['environment'])
+    return trials.execute(directory, step, interpreter=None, variables=variables, confirm=confirm,
+                          dsn=dsn, on_event=on_event, variant=proposal)
+
+
 def trial(directory, name, command, *, outputs, confirm: Callable[[TrialReview], bool], interpreter=None,
           use=(), sources=(), inputs=None, environment='cpu', seconds=60, extra_env=None, dsn=None,
           on_event=None) -> TrialResult:
@@ -96,10 +151,7 @@ def trial(directory, name, command, *, outputs, confirm: Callable[[TrialReview],
     from . import environments, local_inputs, trials
     if not callable(confirm) or type(seconds) is not int or seconds < 1:
         raise Error('Provide an approval callback and a positive integer wall limit in seconds.', 'invalid')
-    variables = dict(extra_env or {})
-    if any(not isinstance(k, str) or not k or '=' in k or '\0' in k or not isinstance(v, str) or '\0' in v
-           for k, v in variables.items()):
-        raise Error('Pass environment variables as names mapped to text.', 'invalid')
+    variables = _trial_variables(extra_env)
     python, packages = environments.installed_cpu(interpreter, use) if use else (None, None)
     step = script(directory, name, command, outputs=outputs, sources=sources, inputs=inputs, environment=environment,
                   packages=packages, python=python, seconds=seconds, dsn=dsn,
@@ -113,7 +165,9 @@ def capabilities():
     from copy import deepcopy
     from . import launcher, operations
     return {'version': VERSION, 'request_states': list(operations.REQUEST_STATES),
-            'local_trial': {'states': ['declined', *launcher.STATES], 'review_keys': list(TrialReview.__annotations__),
+            'local_trial': {'variant_keys': list(Variant.__annotations__),
+                            'variant_review_keys': list(VariantReview.__annotations__),
+                            'states': ['declined', *launcher.STATES], 'review_keys': list(TrialReview.__annotations__),
                             'result_keys': list(TrialResult.__annotations__), 'log_keys': list(TrialLog.__annotations__)},
             'operations': {op.name: {'summary': op.summary, 'requires': op.who, 'mutation': op.mutation,
                                      'arguments': deepcopy(op.arguments), 'result_keys': list(op.result)}
@@ -162,12 +216,13 @@ class Project:
         return self.call('handoff', validation=list(validation), final=list(final),
                          variables=list(variables))['markdown']
 
-    def check_trials(self, run, *, control=None):
-        """Review a local validation trial against Git, with a receipt only for matching files."""
-        return self.call('check_trials', run=run, **({} if control is None else {'control': control}))
+    def check_trials(self, run=None, *, control=None, review=None):
+        """Use original IDs or unique steps/NAME references, or reconnect with a previous local review."""
+        choices = dict(run=run, control=control, review=review)
+        return self.call('check_trials', **{key: value for key, value in choices.items() if value is not None})
 
     def resume(self, receipt, *, include_final=False, followup=None, table=None):
-        """Inspect a receipt or linked followup. Pass table={'target': step, 'output': name} for a matched CSV."""
+        """Inspect a receipt or linked followup. Use table with a target, output and optional compare by target."""
         text = receipt if isinstance(receipt, str) else json.dumps(receipt)
         options = {key: value for key, value in (('followup', followup), ('table', table)) if value is not None}
         return self.call('resume', receipt=text, include_final=include_final, **options)

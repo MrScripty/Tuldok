@@ -288,12 +288,12 @@ def create(path, name, code_root='.'):
     return document
 
 
-def allows_attachment(project, destination):
-    """Free-form files such as receipts belong outside the managed tree or below notes/."""
+def allows_attachment(project, destination, *, private=False):
+    """Only shareable attachments may go in the managed notes/ tree."""
     root = os.path.realpath(project)
     parent = os.path.realpath(os.path.dirname(destination) or '.')
     return (os.path.commonpath([root, parent]) != root
-            or os.path.relpath(parent, root).split(os.sep)[0] == NOTES)
+            or (not private and os.path.relpath(parent, root).split(os.sep)[0] == NOTES))
 
 
 def root_layout(root_fd):

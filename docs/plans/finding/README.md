@@ -4,6 +4,15 @@
 · [Display architecture](../../decisions/project-display-reads.md)
 · [Separate reader exercise](reader-study.md) · [Adopt ordinary commands](reports/adopt.md)
 · [Review sources and replay from Git](reports/sources.md)
+· [Keep a comparison through review and handoff](reports/pairs.md)
+· [Change a trial and inspect a revision](reports/variants.md)
+
+For new agents using Tuldok as authors, recipients or readers,
+use GPT-6.2 Sol with low reasoning effort and a fresh conversation.
+Keep the same model and effort across matched routes. Record the
+model with each new cohort. Keep earlier results under the settings
+actually used. Supply only the task brief, authorized inputs and
+public instructions. Record any coaching separately.
 
 See the [full repeat after trial support](reports/first-validation.md),
 [earlier candidate](reports/candidate.md) and [recipient repeat](reports/replay.md). Use the separate

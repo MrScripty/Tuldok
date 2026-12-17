@@ -43,6 +43,133 @@ print('one miss')
         with store.open_project(self.folder) as project:
             return builds.runs(project)
 
+    def test_variant_run_from_file_and_python_rejects_edited_preview(self):
+        self.assertEqual(self.trial('--yes').returncode, 0)
+        args = ('vary', self.folder, 'control', 'second', '--output', 'cases=second.csv', '--append=--new')
+        preview = run(*args, '--preview')
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        saved = self.root / 'private.json'
+        saved.write_text(preview.stdout)
+        proposal = json.loads(preview.stdout)
+        command = ('vary', self.folder, '--from-preview', saved, '--env', 'DATA=local-only')
+        bad_text = dict(proposal, text=proposal['text'].replace('fit.py', 'other.py'))
+        saved.write_text(json.dumps(bad_text))
+        self.assertNotEqual(run(*command, '--yes').returncode, 0)
+        saved.write_text(preview.stdout)
+        for options in (['--append=--other'], ['--review', ''], ['control', 'second'], ['--preview']):
+            with self.subTest(options=options):
+                self.assertEqual(run(*command, *options, stdin='').returncode, 2)
+        for bad in (bad_text, {}, None, dict(proposal, edits={'append': ['--other']}), dict(proposal, changes=[])):
+            with self.subTest(bad=bad), self.assertRaises(v1.Error):
+                v1.vary(self.folder, proposal=bad, confirm=lambda _: True)
+        self.assertFalse((self.folder / 'steps/second.json').exists())
+        self.assertEqual(len(self.rows()), 1)
+        done = run(*command, '--yes')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((self.folder / 'steps/second.json').read_text(), proposal['text'])
+        self.assertNotEqual(run(*command, '--yes').returncode, 0)
+        self.assertEqual(len(self.rows()), 2)
+        extra = v1.preview_variant(self.folder, 'control', 'third', append=['--other'])
+        refused = v1.vary(self.folder, proposal=extra, confirm=lambda _: False)
+        self.assertEqual(refused['state'], 'declined')
+        self.assertEqual(len(self.rows()), 2)
+
+    def test_variant_preview_and_execution_share_the_exact_parent(self):
+        self.assertEqual(self.trial('--seconds', '19', '--yes').returncode, 0)
+        parent = self.folder / 'steps/control.json'
+        number = '0.00527777777777777777777777777777'
+        parent.write_text(parent.read_text().replace(str(19 / 3600), number))
+        original = parent.read_bytes()
+        args = ('vary', self.folder, 'control', 'second', '--output', 'cases=second.csv', '--append=--new')
+        preview = run(*args, '--preview')
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        result = json.loads(preview.stdout)
+        edits = dict(outputs={'cases': 'second.csv'}, append=['--new'])
+        self.assertEqual(v1.preview_variant(self.folder, 'steps/control', 'second', **edits), result)
+        self.assertIn(number, result['text'])
+        self.assertEqual(result['changes'][0], dict(index=2, before='{output}/cases.csv', after='{output}/second.csv'))
+        self.assertFalse((self.folder / 'steps/second.json').exists())
+        self.assertEqual(len(self.rows()), 1)
+        done = run(*args, '--env', 'DATA=local-only', '--review', result['review'], '--yes')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('steps/control', done.stdout)
+        self.assertIn('19 seconds', done.stdout)
+        self.assertNotIn('local-only', done.stdout)
+        self.assertEqual((self.folder / 'steps/second.json').read_text(), result['text'])
+        self.assertEqual(parent.read_bytes(), original)
+        self.assertNotEqual(run(*args, '--yes').returncode, 0)
+        self.assertEqual(len(self.rows()), 2)
+
+    def test_variant_pins_parent_and_preserves_other_inputs_and_outputs(self):
+        self.assertEqual(self.trial('--yes').returncode, 0)
+        (self.root / 'helper.py').write_text('value = 7')
+        v1.script(self.folder, 'more', ['python', 'fit.py', '{output}/new.csv', 'base', '{inputs.rows}'],
+                  inputs={'rows': ('steps/control', 'cases')}, sources=['helper.py'],
+                  outputs={'cases': 'new.csv', 'audit': 'audit.txt'}, seconds=13)
+        edit = dict(replace={'base': 'second'}, outputs={'cases': 'other.csv'})
+        first = v1.preview_variant(self.folder, 'more', 'later', **edit)
+        base = self.folder / 'steps/more.json'
+        expected = json.loads(base.read_text())['run']
+        expected['command'][2:4] = ['{output}/other.csv', 'second']
+        expected['outputs']['cases']['path'] = 'other.csv'
+        self.assertEqual(json.loads(first['text'])['run'], expected)
+        self.assertEqual(set(first), set(v1.capabilities()['local_trial']['variant_keys']))
+        base.write_text(base.read_text().replace('audit.txt', 'audit-v2.txt'))
+        with self.assertRaises(v1.Error) as refused:
+            v1.vary(self.folder, 'more', 'later', **edit, review=first['review'], confirm=lambda _: True)
+        self.assertEqual(refused.exception.code, 'stale')
+        self.assertFalse((self.folder / 'steps/later.json').exists())
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_variant_keeps_data_identity_and_decline_never_launches(self):
+        self.file.write_text('import pathlib, sys\npathlib.Path(sys.argv[3]).write_bytes(pathlib.Path(sys.argv[2]).read_bytes())')
+        data = self.root / 'data'
+        data.write_bytes(b'known')
+        command = ['python', '-B', 'fit.py', 'base', '{env.DATA}', '{output}/base.csv', '--flag']
+        v1.trial(self.folder, 'base', command, outputs={'rows': 'base.csv'}, seconds=29,
+                 interpreter=sys.executable, use=['jsonschema'], extra_env={'DATA': str(data)}, confirm=lambda _: True)
+        edit = dict(replace={'base': 'new'}, outputs={'rows': 'new.csv'}, drop=['--flag'])
+        reviews = []
+        def decline(review):
+            reviews.append(review)
+            return False
+        result = v1.vary(self.folder, 'base', 'new', **edit, confirm=decline, extra_env={'DATA': str(data)})
+        self.assertEqual(result['state'], 'declined')
+        self.assertEqual(set(reviews[0]), set(v1.capabilities()['local_trial']['variant_review_keys']))
+        self.assertEqual(reviews[0]['variant']['parent'], 'steps/base')
+        self.assertNotIn(str(data), json.dumps(reviews))
+        self.assertEqual(reviews[0]['seconds'], 29)
+        old, new = [json.loads((self.folder / f'steps/{s}.json').read_bytes())['run'] for s in ('base', 'new')]
+        old['command'][3:] = ['new', '{env.DATA}', '{output}/new.csv']
+        old['outputs']['rows']['path'] = 'new.csv'
+        self.assertEqual(old, new)
+        data.write_bytes(b'changed')
+        with self.assertRaises(v1.Error) as refused:
+            v1.vary(self.folder, 'base', 'changed', **edit, extra_env={'DATA': str(data)}, confirm=lambda _: True)
+        self.assertEqual(refused.exception.code, 'stale')
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_variant_refuses_ambiguous_or_stale_changes(self):
+        self.command += ['same', 'same', 'once']
+        self.assertEqual(self.trial('--yes').returncode, 0)
+        for edits in ({}, dict(drop=['same']), dict(replace={'missing': 'other'}), dict(drop=['fit.py']),
+                      dict(append=['/private/path']), dict(append=['{env.NEW}']), dict(outputs={'bad': 'x'}),
+                      dict(outputs={'cases': '../unsafe.csv'}), dict(replace={'once': 'x'}, drop=['once'])):
+            with self.subTest(edits=edits), self.assertRaises(v1.Error):
+                v1.preview_variant(self.folder, 'control', 'new', **edits)
+        proposal = v1.preview_variant(self.folder, 'control', 'new', drop=['once'])
+        with self.assertRaises(v1.Error) as stale:
+            v1.vary(self.folder, 'control', 'new', append=['other'], confirm=lambda _: True, review=proposal['review'])
+        self.assertEqual(stale.exception.code, 'stale')
+        self.assertFalse((self.folder / 'steps/new.json').exists())
+        def change(review):
+            self.file.write_text('raise SystemExit(3)')
+            return True
+        with self.assertRaises(v1.Error) as stale:
+            v1.vary(self.folder, 'control', 'new', drop=['once'], confirm=change, review=proposal['review'])
+        self.assertEqual(stale.exception.code, 'stale')
+        self.assertEqual(len(self.rows()), 1)
+
     def test_one_command_without_git_and_no_silent_repeat(self):
         result = self.trial('--yes')
         self.assertEqual(result.returncode, 0, result.stderr)
