@@ -48,10 +48,10 @@ environment outside the repository with `numpy==2.3.5`. Open
    **Add a recipe to this benchmark**. Keep, save and commit before rerunning.
    Document findings, write a summary for Git and review changes before sharing.
 
-The two source revisions in the CSV refer to the standalone study in which
-the measurements were made. The example is copied into Tuldok with its own
-project ID. Its relative code root contains the classifier, authored records
-and definitions. Products, histories and individual predictions stay local.
+Both CSV rows were measured from Tuldok revision `18550763` in this
+repository. Inspect that revision with Git to recover the exact classifier,
+authored records, split and definitions. For a standalone study share the
+full history of the new repository created below. Products, histories and individual predictions stay local.
 
 ## Rehearse collaboration from scratch
 
@@ -64,7 +64,26 @@ to the Python environment with NumPy.
 ```
 
 The harness starts with the classifier, check script and text files alone. It creates fresh
-definitions through browser controls, trains, reviews, branches, scores,
-publishes, exports a new Git bundle and clones it. The recipient starts with
+definitions through browser controls, cancels a slow check, diagnoses a
+deliberate arithmetic error and recovers after a source edit. It then trains,
+reviews, branches, scores, publishes, exports a Git bundle and clones it. The recipient starts with
 a second empty database and project home. The test checks the committed
 finding, complete replay, warm reuse and clean Git status in temporary folders.
+
+To exercise the picker with scripted file selections and message dialogs,
+use Python with Tk and Xvfb. For a separate recipient, prepare another
+checkout of the same Tuldok revision with its own `.venv` and an independent
+NumPy interpreter. The optional output path must be new. It will contain
+the complete teaching history, including the intentionally broken check.
+
+```sh
+TULDOK_TEST_DESKTOP=1 xvfb-run -a .venv/bin/python tests/acceptance_text_project.py \
+  "$CPU" --peer-app "$SECOND_TULDOK" --peer-cpu "$SECOND_CPU" \
+  --bundle-out "$PRIVATE/routing.bundle"
+```
+
+The fixture supplies authored source and examples, commits code using Git,
+and automates the picker buttons for project creation, saved definitions and
+export. It checks that both source commits contain the classifier. The peer
+runs the cloned study under a new service process. Browser automation uses
+a disposable authenticated session and a local headless browser.

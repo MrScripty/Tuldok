@@ -87,13 +87,15 @@ module.exports = async function study(phase, {
       await choose('study:target', target);
       await press(byKey('study:plan'));
     }
-    await settled('plan');
-    const plan = await evaluate("document.querySelector('#aside').innerText");
+    const submit = byKey('request:plan:'+target+':request');
+    // A route change can still be queued when the previous page reports idle.
+    const plan = await until(() => evaluate(`document.querySelector(${JSON.stringify(submit)})?.closest('.plan-view')?.innerText`),
+      'rendered plan for '+target);
     assert.match(plan, /Product disk has/);
     assert.match(plan, /numpy==2.3.5/);
     await shot('cpu-plan');
     const previous=await newestRequest();
-    await press(byKey('request:plan:'+target+':request'));
+    await press(submit);
     const request=await until(async()=>{const current=await newestRequest();return current&&current.id!==previous?.id?current:null;},'Requested work');
     if (phase === 'cancel') {
       const run = await until(async() => (await api('build_request',{request:request.id})).runs

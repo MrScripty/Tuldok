@@ -1,7 +1,9 @@
 """The local desktop keeps selection, login and sharing outside the browser API."""
+import gc
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -9,6 +11,7 @@ import unittest
 from unittest import mock
 import urllib.error
 import urllib.request
+import weakref
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tuldok_project import desktop, desktop_git, local, snapshot, store
@@ -25,6 +28,48 @@ class Projects(unittest.TestCase):
                                   'GIT_AUTHOR_EMAIL': 'a@example.invalid', 'GIT_COMMITTER_EMAIL': 'a@example.invalid'})
         changed.start()
         self.addCleanup(changed.stop)
+
+    def test_export_review_distinguishes_cited_history_ignored_data_and_the_reviewed_head(self):
+        source = Path(__file__).resolve().parents[1] / 'examples' / 'text-intents'
+        shutil.copytree(source, self.repo, ignore=shutil.ignore_patterns('__pycache__'))
+        project = self.repo / 'project'
+        desktop_git.initialize(self.repo)
+
+        def commit(message):
+            subprocess.run(['git', 'add', '.'], cwd=self.repo, check=True)
+            subprocess.run(['git', 'commit', '-qm', message], cwd=self.repo, check=True)
+            return snapshot.head(self.repo)
+
+        summary = project / 'results/routing.csv'
+        original = summary.read_text()
+        summary.unlink()
+        source_revision = commit('Study source')
+        summary.write_text(original)
+        commit('Unreachable citations')
+        _, issues = desktop_git.sharing_review(project)
+        self.assertIn('unavailable', issues[0])
+        summary.write_text(original.replace(original.splitlines()[1].split(',')[-2], source_revision))
+        revision = commit('Cite the source in this history')
+        self.assertEqual(desktop_git.sharing_review(project), (revision, []))
+        self.assertIn('snapshot omits', desktop_git.sharing_review(project, current_only=True)[1][0])
+        (self.repo / '.gitignore').write_text('training/\n')
+        subprocess.run(['git', 'rm', '-qr', '--cached', 'training'], cwd=self.repo, check=True)
+        commit('The data is ignored')
+        self.assertIn('training, absent', desktop_git.sharing_review(project)[1][0])
+        with self.assertRaisesRegex(ValueError, 'revision changed'):
+            desktop_git.bundle(project, self.root / 'out.bundle', reviewed_revision=revision)
+        self.assertFalse((self.root / 'out.bundle').exists())
+
+    def test_ignored_research_decisions_cannot_disappear_silently(self):
+        project = desktop.create_project(self.repo, 'Study')
+        (self.repo / '.gitignore').write_text('project/notes/\n')
+        subprocess.run(['git', 'add', '.gitignore'], cwd=self.repo, check=True)
+        subprocess.run(['git', 'commit', '-qm', 'Ignore notes'], cwd=self.repo, check=True)
+        desktop_git.commit_project(project, desktop_git.project_changes(project), 'Study')
+        (project / 'notes').mkdir()
+        (project / 'notes/review.md').write_text('An important constraint')
+        with self.assertRaisesRegex(ValueError, 'notes/review.md'):
+            desktop_git.sharing_review(project)
 
     def test_snapshot_export_contains_only_the_current_tree_even_from_a_shallow_clone(self):
         project = desktop.create_project(self.repo, 'Study')
@@ -95,6 +140,13 @@ class Projects(unittest.TestCase):
     def test_picker_and_browser_session(self):
         import tkinter
         window = tkinter.Tk()
+        def release_tk(reference):
+            # Collect callback cycles here. A later HTTP worker can trigger Python GC,
+            # but Tcl must always release its interpreter on the creating thread.
+            gc.collect()
+            self.assertIsNone(reference(), 'The picker retained its Tk interpreter')
+
+        self.addCleanup(release_tk, weakref.ref(window))
         self.addCleanup(window.destroy)
         picker = desktop.Picker(window)
         picker.files = mock.Mock()

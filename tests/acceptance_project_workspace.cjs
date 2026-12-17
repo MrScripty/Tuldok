@@ -79,7 +79,15 @@ async function open(hash) {
   await until(() => evaluate(`document.readyState === 'complete' && !!document.getElementById('needs-btn') && !document.getElementById('needs-btn').disabled`), 'the project read (' + hash + ')', 600);
   await settled('opened ' + hash);
 }
-async function hash(value) { await evaluate(`location.hash = ${JSON.stringify('#' + value)}`); await settled('#' + value); }
+async function hash(value) {
+  await evaluate(`new Promise(resolve => {
+    const next = ${JSON.stringify('#' + value)};
+    if (location.hash === next) return resolve();
+    addEventListener('hashchange', () => resolve(), {once:true});
+    location.hash = next;
+  })`);
+  await settled('#' + value);
+}
 async function mouse(x, y, click = false) {
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
   if (click) { await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 }); await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }); }
@@ -89,7 +97,20 @@ const enc = encodeURIComponent;
 async function centre(selector) {
   return until(() => evaluate(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(selector)})].find(e => e.offsetParent !== null); if (!e) return null; e.scrollIntoView({ block: 'nearest', inline: 'nearest' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`), 'shown: ' + selector, 200);
 }
-async function press(selector) { const { x, y } = await centre(selector); await mouse(x, y, true); }
+async function press(selector) {
+  // Wait for the actual control to hold its position through drawer and layout changes.
+  const {x, y} = await until(() => evaluate(`(async () => {
+    const e = [...document.querySelectorAll(${JSON.stringify(selector)})].find(el => el.getClientRects().length);
+    if (!e || e.disabled) return null;
+    e.scrollIntoView({block:'nearest', inline:'nearest'});
+    const first = e.getBoundingClientRect();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const r = e.getBoundingClientRect(), x = r.left + r.width/2, y = r.top + r.height/2;
+    if (r.x !== first.x || r.y !== first.y || !e.contains(document.elementFromPoint(x,y))) return null;
+    return {x,y};
+  })()`), 'clickable: ' + selector, 240);
+  await mouse(x, y, true);
+}
 async function key(name, code = name, keyCode = 0) { await send('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code, windowsVirtualKeyCode: keyCode }); await send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code, windowsVirtualKeyCode: keyCode }); }
 async function replace(selector, text) {
   await press(selector);

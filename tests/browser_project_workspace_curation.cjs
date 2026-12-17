@@ -18,8 +18,7 @@
 //      embed definition; the endpoint's drawer shows the embedder.
 //   5. With the map open, a record opened and points chosen, the window regaining focus and a reading on the timer add,
 //      remove and change no node.
-//   6. Light and dark at 1440 by 900 and 390 by 844: nothing in the map or the drawer overflows sideways (the page's
-//      own overflow at 390, which is not this phase's, is recorded).
+//   6. Light and dark at 1440 by 900 and 390 by 844, including the page while a drawer is open.
 // It fails on any script error and on any failed request.
 //   node tests/browser_project_workspace_curation.cjs [--shots <dir>]
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), readline = require('node:readline');
@@ -31,7 +30,8 @@ const argv = process.argv.slice(2), option = name => { const i = argv.indexOf(na
 assert.ok(process.env.TULDOK_DATABASE_URL, 'TULDOK_DATABASE_URL must name a disposable PostgreSQL cluster');
 const venv = path.join(root, '.venv', 'bin');
 if (fs.existsSync(path.join(venv, 'python'))) process.env.PATH = venv + path.delimiter + process.env.PATH;   // auth_helpers runs python3
-const python = fs.existsSync(path.join(venv, 'python')) ? path.join(venv, 'python') : 'python3';
+const python = fs.existsSync(path.join(venv, 'python')) ? path.join(venv, 'python')
+  : execFileSync('python3', ['-c', 'import sys; print(sys.executable)'], {encoding:'utf8'}).trim();
 const IDLE_MS = 15000;   // the page's reading while nothing builds (app.js)
 const WATCHED = ['summary', 'status', 'build_requests', 'environments', 'runs'];
 
@@ -352,8 +352,8 @@ let folder;
   }
   await size(1440, 900);
   const wide = Object.entries(pageOver).filter(([k, v]) => v > 0);
-  assert.ok(wide.every(([k]) => / 390 /.test(' ' + k.replace('-', ' ') + ' ') || k.includes('-390')), 'The page overflows only at 390: ' + JSON.stringify(wide));
-  check('6. Nothing in the map, its lists or the drawer overflows sideways in light and dark at 1440 × 900 and 390 × 844 (' + seen.length + ' views); the page itself is ' + (wide.length ? 'wider than 390 by ' + [...new Set(wide.map(([, v]) => v))].join(', ') + ' px (its header and strip, as found in phase 2)' : 'never wider than the window') + (shots ? '; screenshots in ' + shots : ''));
+  assert.deepEqual(wide, [], 'The page must fit the viewport with or without the drawer');
+  check('6. Page, map, lists and drawer fit in light and dark at 1440 × 900 and 390 × 844 (' + seen.length + ' views)');
 
   // ---- Nothing failed ---------------------------------------------------------------------------------------------------
   assert.deepEqual(errors, [], 'Script errors');

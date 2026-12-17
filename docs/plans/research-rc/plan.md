@@ -1,7 +1,7 @@
 # Research release candidate
 
-**Active** · Acceptance partial · Current phase P · Next slice P, portable Git exports.
-No current blocker. [Ledger](execution-ledger.md) · [Issues](issues.md) ·
+**Complete** · All six gates accepted for the local Linux CPU candidate.
+[Acceptance report](reports/acceptance.md) · [Ledger](execution-ledger.md) · [Issues](issues.md) ·
 [Beta report](../reproducible-research/reports/acceptance.md) · [Decisions](../../decisions/)
 
 A researcher starting from an empty directory or trusted Git tree should be able
@@ -20,7 +20,8 @@ gate exposes a new dependency, compatibility issue or need for more authority.
 
 ## Acceptance gates and allowed changes
 
-Gates I, R, W and A satisfied in the [ledger](execution-ledger.md). Others pending. Run automated tests and inspect results on Linux with Git,
+The [ledger](execution-ledger.md) records the evidence for I, R, W, A, P and V.
+Run automated tests and inspect results on Linux with Git,
 Python 3.12 and private PostgreSQL 16. GUI gates use local Chromium and the
 desktop picker. R additionally uses the installed CPU lab environment and Cargo.
 Each milestone also owns this plan directory, corresponding contract and README
@@ -33,8 +34,8 @@ reports as the gates run.
 |W Accepted|static/project-workspace/, tuldok_project/{workspace,service,operations,desktop,desktop_git,plan,builds,environments,build_requests}.py, tests/*project*|Browser and picker workflow. Create, import, annotate, curate, connect custom source and runtime, test, train, branch, recover, chart, compare and reopen. Show prerequisites, progress, estimates and reasons.|
 |A Accepted|app.py, static/project-workspace.html, static/project-workspace/, tuldok_project/{case_inspection,assessment,comparing,benchmark_evidence,charts,service,operations}.py and tests/*project*|Browser trace from plotted result to criteria, cases, predictions, reference, outliers, first failure, source and settings. Missing evidence explains recovery.|
 |R Accepted|Lab only, surrogate/{experiments,tests}/, projects/surrogate-lab/{benchmarks,models,recipes,results,steps,notes,charts}/, docs/, README.md|Managed CPU replay of shear-resolution-v2 and new bounded acceleration experiment with preregistered question, baseline, criteria and reported findings.|
-|P Active|tuldok_project/{desktop_git,desktop,check,store,workspace}.py, static/project-workspace/, tests/*project*, examples/|Create unrelated ML study from empty Git, publish via real controls, transfer reviewed source and annotations, reconstruct in second empty installation. Match tolerances, unchanged replay schedules zero.|
-|V Planned|tests/*project*, docs/, README.md|Isolated committed candidate. Check installation instructions, affected regression suite, both workflows, tracked files, revision availability and merge order. Record platform, hardware and user limits.|
+|P Accepted|tuldok_project/{desktop_git,desktop,check,store,workspace}.py, static/project-workspace/, tests/*project*, examples/|Create unrelated ML study from empty Git, publish via real controls, transfer reviewed source and annotations, reconstruct in second empty installation. Match tolerances, unchanged replay schedules zero.|
+|V Accepted|tests/*project*, docs/, README.md|Isolated committed candidate. Check installation instructions, affected regression suite, both workflows, tracked files, revision availability and merge order. Record platform, hardware and user limits.|
 
 ## Composed design review (applicable)
 

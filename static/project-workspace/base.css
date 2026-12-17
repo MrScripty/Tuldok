@@ -496,6 +496,9 @@ main.map > .empty { margin-top: 12px; }
 .tree-map { height: auto; max-height: 46vh; border: 1px solid var(--line); border-radius: var(--radius) var(--radius) 0 0; }
 .tree-list .tsect { top: 0; }
 main.with-drawer { padding-right: calc(min(420px, 92vw) + 20px); }
+/* Below 500px the inspector plus both 20px gutters can exceed the viewport.
+   Overlay it on the page so the close button stays within the window. */
+@media (max-width: 500px) { main.with-drawer { padding-right: 20px; } }
 .drawer { position: absolute; top: 0; right: 0; bottom: 0; width: min(420px, 92vw); background: var(--surface); border-left: 1px solid var(--line); padding: 18px 20px 40px; overflow: auto; z-index: 3; }
 .drawer { transform: translateX(100%); visibility: hidden; }
 .drawer.open { transform: none; visibility: visible; }

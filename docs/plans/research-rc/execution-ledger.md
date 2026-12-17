@@ -102,3 +102,78 @@ at checkpoint 4, all eight norm pairs and four source runs. Switching
 cases worked. On the text plot both installations showed delivery vs access
 on message 6, loss 7.45, smoothing 0.1, code and both imports. The recipient
 was offered a plan before local measurements existed. A satisfied.
+
+### P · Reconstructable source
+
+`rc/research-sharing` follows `rc/case-analysis` at `18550763`.
+The example copied from the original beta browser run cited two temporary
+standalone commits. An isolated checkout at `18550763` and a new Python
+environment installed from cached wheels ran all eight jobs. Twelve
+statistics matched and 8/9 met the target. Republished its compact summary
+through Tuldok so both citations resolve in this repository.
+
+`8a210d29` repairs the example citations. Applying the export review to
+the real lab found two missing commits in the beta shear-resolution-v2
+summary. Lab `rc/shear-provenance` at `cbb85ea8e` follows `b86dccd17`.
+Tuldok republished the representative run at `9763e69f0`. All 99 rows
+matched on every field except commit and timestamp. Both named studies
+now cite reachable revisions. The older 66 summaries with uncited rows
+and 81 historical path warnings remain visible.
+
+The picker created the new study, committed three rounds of saved changes
+and exported the reviewed history. Six desktop tests passed under Xvfb.
+The cloned 10,163 byte bundle contained 19 files. Both revisions supplied
+the classifier. A separate CPU interpreter installed from a cached wheel
+reproduced the study against an empty database and product store.
+P satisfied. V repeats this with two fresh application installations.
+
+### V · Integration
+
+`rc/release-candidate` follows sharing `cc8dc405`. Installed `719c1fb1`
+twice using `venv` and pip with a local wheel directory. Both passed
+`pip check`. New NumPy and locked lab CPU runtimes also installed offline.
+From lab `8d22ea4a6` a separate installation ran all 13 selected jobs.
+594 + 234 statistics matched, median transfer speedup was 7.12×,
+all four transfer decisions repeated and the next build ran nothing.
+Thirteen lab tests passed. The shipped example ran 2 + 6 jobs with
+twelve matching statistics and a zero-job repeat.
+
+Under concurrent testing a browser assertion sampled the plan while
+the drawer still said Reading. Another attempt missed a moving control.
+Wait for the hash change, visible stable target and actual submit button
+before sampling the plan. The corrected workflow passed with a separate
+recipient checkout. Repeat both sides at the committed harness revision.
+
+The corrected harness `3f35a292` completed the two-installation run.
+The release sweep also exposed V2 and V3 in the issue register. Fix V2
+in the Tk test lifecycle, then V3 in the workspace CSS and the curation
+browser test. Both are verification follow-ups on private branches.
+
+`rc/desktop-test-lifecycle` at `092159fc` passed combined Tk and HTTP
+client tests. The drawer reserved 92vw plus two 20px gutters on phones.
+Overlaying the inspector at 500px and below eliminated the 9px overflow.
+The tightened curation test passed all 12 wide and narrow browser views
+without the earlier exception. Its interpreter fallback now resolves the
+absolute Python executable when the checkout lacks its own virtualenv.
+
+`rc/narrow-workspace` at `f3577d87` follows `092159fc`. Both branches
+advanced the candidate by fast-forward. A separate suite failure (V4)
+used a display title to trigger regeneration. On `rc/generation-retry`
+above `f920caa1`, `dbe41202` asserts reuse for the rename and retains
+the three attempts for a prompt edit. Local merge `493aa13e` passed
+966 tests across all 40 project modules in six isolated groups. No skips.
+
+Two installations of `493aa13e` passed the picker and browser workflow.
+The recipient rebuilt eight jobs, matched both subjects, recovered the
+saved review and had no pending work. The 19-file bundle at `1a56ac8`
+passed Git verification and a further clone recovered the cited inputs,
+source and recipes. Lab `8d22ea4a6` on the integrated candidate returned
+the same 828 statistics and objective decisions, with no jobs to rerun.
+The GUI reached the first observed transfer failure at step 4.
+
+The two Node tests and all six selected browser suites passed on the
+integrated revision. All cited commits for the three studies are ancestors
+of the reviewed branches. V satisfied. No open blocker for this Linux CPU
+candidate. Keep the local branches and worktrees for maintainer review.
+See the [acceptance report](reports/acceptance.md) for commands, platform
+and historical limitations, independent validation scope and merge order.

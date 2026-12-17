@@ -2177,7 +2177,8 @@ A current product is **out of date** when:
   order and the display title do not affect execution. Benchmarks also ignore
   assessment changes, subject and metric titles, descriptions, evidence, card
   links and edits confined to other subjects. All command settings still count,
-  including settings named `title`.
+  including settings named `title`. Renaming a generated dataset sends no
+  generation request. Changing its prompt makes the dataset stale.
 - the run's environment probe no longer meets the environment declaration,
   or the tracked requirements file changed since its commit.
 - an assessed subject's managed measurements have been replaced or lack a run link;
