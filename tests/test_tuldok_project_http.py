@@ -18,7 +18,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 import unittest
 from unittest import mock
 from urllib.error import HTTPError
@@ -373,12 +372,9 @@ class Requests(Served):
         self.assertEqual((status, value['code']), (403, 'forbidden'))
         approved = self.ok('approve_build', {'request': requested['id']}, self.owner.token)
         self.assertEqual(approved['state'], 'queued')
-        deadline = time.monotonic() + 120
-        while True:
-            shown = self.ok('build_request', {'request': requested['id']})
-            if shown['state'] not in ('queued', 'running') or time.monotonic() > deadline:
-                break
-            time.sleep(0.3)
+        shown = self.ok('wait_build', {'request': requested['id'], 'seconds': 20}, self.reader['token'])
+        self.assertTrue(shown.pop('ended'))
+        self.assertEqual(shown, self.ok('build_request', {'request': requested['id']}))
         self.assertEqual(shown['state'], 'succeeded', shown)
         self.assertEqual([row['id'] for row in self.ok('build_requests')['requests']], [requested['id']])
         self.assertTrue(shown['runs'])

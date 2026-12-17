@@ -17,10 +17,27 @@ identities. Inspect the grants before using them.
 | request.covers | commit or null, steps with reference and list of subjects, definitions mapping references to digests, products mapping reused references to run IDs |
 | request.requested_by, decided_by | actor_id, kind and label. No decision yet gives null for decided_by |
 | request.problem, result | Failure or decline message and execution report, nullable |
+| status.recovery | For failed, expired or cancelled requests, an object with message (string) and run (local run ID or null). Otherwise null. Absent on older servers. Also returned by wait. |
 | status.runs[] | Ordered local run records with id, reference, state, seconds, bytes and problem. Use run for details and progress for each log's next offset |
 | Project.handoff(validation, final=(), variables=()) | Markdown string with one [portable comparison](project-folder.md#portable-comparison). Supply sequences of references and variable names. No file is written. |
 | Project.resume(receipt, include_final=False) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final and files. Each file has target, subject, name, run, comparison, path, sha256 and expected. Keep local paths private. |
 | compare | rows for the requested page, total, summary, selected case and trace when available. Inspect reason when no trace exists |
+
+`Project.status(request)` reads immediately. `Project.wait(request, seconds=20)`
+uses `wait_build` with a full 32-character lowercase hex ID and 1 to
+120 whole seconds. It returns the same record plus boolean `ended`.
+This bounds listening. Connection, project opening and result retrieval
+can take additional time. Keep transport deadlines longer. A false
+value means work is still pending. A timeout or lost response does
+not authorize a new submission. Use the same ID again. On older servers
+without this capability use `build_request`.
+
+Check the request's problem even when there are no runs. A worker can
+refuse changed inputs after approval. A cancelled individual run can
+leave its enclosing request failed. When recovery.run is present, read
+that run and its logs. A missing ID means there is no recorded
+interrupted step to inspect. A new plan can still reuse earlier
+products after checking them. Review before submitting any new work.
 
 Awaiting-approval needs owner action. Queued work can expire before
 starting. Running work can have cancel_requested set before it stops.

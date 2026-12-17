@@ -153,7 +153,7 @@ SERVING_CALLS = ('served', 'serve_session', 'serve_start', 'serve_approve', 'ser
                  'serve_values')
 OUTSIDE_LOCK = ANNOTATION_READS + COMPARING_READS + SERVING_CALLS + (
     'keep_annotation', 'endpoint', 'set_endpoint', 'find_endpoints', 'suggestion_models', 'suggest_annotation',
-    'embeddings', 'set_embedder')
+    'embeddings', 'set_embedder', 'wait_build')
 POLL_SECONDS = 1.0          # how often the worker looks for a queued request
 CLOSE_SECONDS = 30.0        # how long close() waits for the worker
 WORKER_LOCK = 'build-requests.lock'
@@ -696,7 +696,15 @@ class Service:
 
     def _build_request(self, arguments, actor):
         with self._open() as project:
+            if project.project_id != self.project_id:
+                raise store.ProjectError('The project changed. Reopen it before reading this request.', 'conflict')
             return build_requests.show(project, arguments['request'])
+
+    def _wait_build(self, arguments, actor):
+        build_requests.wait(self.dsn, self.schema, arguments['request'], arguments['seconds'])
+        with self._lock:
+            shown = self._build_request(arguments, actor)
+        return {**shown, 'ended': build_requests.ended(shown['state'])}
 
     def _activity(self, arguments, actor):
         with self._open() as project:

@@ -1,7 +1,7 @@
 # Ordinary code to a defensible finding
 
 Active · acceptance partial · [handoff repeat recorded](reports/handoff.md).
-Next focus **Recipient effort during replay**. [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
+Next focus **Inspect ordinary validation outputs**. [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
 
 Measure whether Tuldok earns adoption for both starting and extending a
 study. Keep the original commands, freedom of implementation and explicit
@@ -585,3 +585,98 @@ lists are still unknown. Exercise missing, empty and active lists.
 Require a pending label until the background read returns, with the
 question searchable and no extra request. Limit this correction to the
 existing activity projection, desktop check, adapter tests and evidence.
+
+### The first command after an explanation
+
+Review the six retained recipient observations under df1fa92b against
+the call times, reviewed waits and marks. Record preview flag refusals,
+staged note refusals and path errors even if outside the timed wrapper.
+Keep the original timing decisions. Only count a wrapper failure when
+the output or observation identifies its cause. Measure the interval
+to the first actual local build where known. Separate help and inspection
+when the record permits. Do not treat a gap as wasted time.
+
+Use c042d8fd as the control. Generate handoffs in the two disposable
+reproduced studies and compare the actual first command with a recipient
+who wants to inspect before building. Require a copyable inspection with
+no local values, runtime binding, execution or authorization. Require
+Git-root paths for the two study layouts, clean checkout guidance before
+a repeat, a separate conditional build with the necessary variables,
+and an unchanged receipt. A final panel stays explicitly opt-in.
+Preserve the original dry-run refusal for build-only options.
+
+Use one fresh isolated clone of each study for the new instructions.
+Check the generated arguments against a manually reviewed allowlist
+before passing them to the CLI. Never execute arbitrary note contents.
+Compare the preview with public Python, verify the selected jobs and
+zero new runs or bindings. Run only the reviewed validation commands
+with the installed offline tools. Require exact matches, zero jobs on
+repeat and fresh refusal on a staged change. Do not retry the frozen
+panel or launch old campaigns. Recheck service, CLI, Python, malformed
+receipts and declined work. Record setup and command cost separately.
+This is a diagnostic. Fresh matched agents are required to change the
+productivity finding.
+
+Scope covers replay, CLI feedback and help, comparison tests, public
+instructions, trial diagnostics and evidence. Leave the schema,
+permission model, worker, scientific code and committed-input rules
+unchanged.
+
+The staged change on both fresh clones suggested a scratch run, which
+cannot verify a receipt. Check that the replay boundary gives CLI and
+Python callers the same usable recovery instruction while preserving
+the dirty code and paths. Keep the generic scratch advice for ordinary
+builds. Verify another staged refusal and recovery on both studies.
+
+### Work during an approved prerequisite
+
+Compare local background execution, the current workspace worker at
+bbeda4fa and the candidate on one fresh private clone each of digit
+a71863e and the Lab snapshot 2ef6603ae. Use installed tools, CPU and
+the offline launcher in prepare.sh. Install the same digit archive in
+each private home under .local/share for the declared input fallback.
+Use one numerical thread and two Cargo jobs. No frozen scoring. Run
+the ordinary validation scripts against the prerequisite products.
+Compare exact archive bytes, both digit prediction tables and the Lab
+validation report to the earlier replay. Preserve failures and reruns.
+No duplicate scientific builds, altered approvals or worker changes.
+
+Use the local archive step for digits and the locked native recorder
+for Lab. Start the ordinary command in the background. For both managed
+routes start the existing service worker, submit the reviewed selection
+as a local agent with an explicit key, reconnect from another client,
+approve through the owner CLI, and check the same key after completion.
+Run validation-related tests in a separate worktree during the command.
+Record setup, wall and child CPU, time spent on test work, overlap with
+the actual command, approval overhead, progress checks, request IDs and
+run counts. Use a two-second polling interval on the current version.
+Measure project openings during collection separately from submission,
+execution or later validation. Require a single detailed result read
+on the candidate unless the wait expires. A short job may finish before
+the tests start. Use a bounded wait, query authoritative state on wake
+or timeout and never resubmit just because a wait ended. One diagnostic
+per route and study cannot establish agent productivity.
+
+Scope the change to build request lifecycle, inspection operation,
+Python and CLI surfaces, related tests, agent instructions, design and
+this audit. Preserve actor checks, expiry and refusal rules, including
+stale approval, cancellation, terminal failure and orphan recovery.
+Exercise a missed response, a second client during the wait, an unknown
+request, a timeout and repeated collection. Existing workers, projects
+and clients must remain usable. Do not store a second job status.
+
+### Explain interrupted work
+
+Keep the request details, run evidence and owner decisions together.
+A failed request can have no run when the reviewed inputs changed.
+A stopped individual run can also end a request as failed. Reproduce
+both in the existing private browser fixture. Compare with an actual
+command failure, cancellation before launch, approval expiry, decline
+and success in the service tests. Require agreement between the request
+drawer, local CLI and agent on which run to inspect, if any. Opening a
+fresh plan must cause no new request or execution. Keep the previous
+history and the original selection. Preserve owner and inspect grants.
+
+Restrict edits to request detail projection, CLI output, Train drawer,
+their contracts, tests and this evidence. Reuse the existing reads.
+No new status table, automatic retry, worker change or scientific run.

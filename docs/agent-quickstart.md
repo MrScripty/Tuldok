@@ -66,14 +66,22 @@ evaluation. Use --variable for each local input name, never its value.
 ```bash
 tu handoff project --validation steps/baseline --validation steps/variant \
     --variable DATA >> HANDOFF.md
+# For a new untracked note, before staging it
 tu resume project HANDOFF.md
 ```
 
-Review the diff, check for `matched` and commit the handoff. In a fresh
-clone read the study and supply the installed CPU interpreter and local
-archive. The generated command prints the plan before asking to build.
-Only use --yes with explicit authorization. Without --build, resume
-only checks. The [JSON alternative](#hand-off-a-deterministic-comparison)
+For a new, untracked note, check for `matched` before staging it.
+Review and commit the handoff. If the note is already tracked inside
+the source tree, commit the reviewed edits before checking again.
+
+In a fresh clone, run the first generated command to inspect validation.
+No interpreter binding or local values are required for that preview.
+If missing products need rebuilding, review the inputs and use the
+second command with the installed CPU interpreter and local archive.
+It shows the current plan before prompting, so an authorized operator
+ready to build can skip a separate preview. Reserve `--connect`,
+`--env` and `--yes` for builds. Use `--yes` only with explicit approval.
+The [JSON alternative](#hand-off-a-deterministic-comparison)
 works with existing receipts.
 
 ## Save a command without running it
@@ -190,6 +198,18 @@ a new decision. This guarantee applies to explicit committed requests.
 For scratch work use project.build_requests and inspect pending requests
 before considering a retry. An empty local store has no request history.
 
+While the owner reviews or the worker runs, continue independent tests in
+a separate worktree. Keep the approved checkout and index unchanged.
+To collect by full ID, use `project.wait(request["id"], seconds=20)`,
+`project.wait_build` through the agent tools or
+`tu request project ID --wait 20 --json`. Check `ended`. If false,
+keep the same ID and check later. Omit `--wait` for immediate status.
+An inspection can succeed even when the build failed. Check its state,
+problem and runs before relying on any product. For an interrupted
+request, read `status.get("recovery")` on the returned record. If it
+names a run, open that run's logs. A changed approval can stop work
+before any run exists. Review inputs and plan again only when warranted.
+
 Use `project.call("activity")` for audit, `project.call("progress", run=run_id)`
 for logs and `project.cancel(request_id)` with cancel enabled to ask for
 a stop. Inspect status until terminal. A new plan with recover=True
@@ -254,7 +274,7 @@ tu evidence project --validation steps/baseline --validation steps/validation \
 tu resume project replay.json
 ```
 
-For a fresh local build use `--connect cpu="$CPU"` on resume
+For a fresh local build use `--connect cpu="$CPU"` with `--build`
 or connect the installed interpreter first. Read the
 handoff and the commands. The first inspection runs nothing. An owner
 can run missing validation work with the first command below. Use the

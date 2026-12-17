@@ -2875,6 +2875,10 @@ is refused (`stale`) and the request is declined. The app runs queued
 requests one at a time; an approval not started within an hour expires. An
 agent may request a build only when its credential includes `execute`.
 
+`build_request` and `wait_build` also return the optional
+[recovery guidance](script-v1.md) for this request. Inspection and
+planning grant no permission to restart an interrupted build.
+
 ### Operations
 
 **Who** is the rule for the caller: `inspect`, `edit` or `cancel` means any
@@ -2907,6 +2911,7 @@ and result keys of each operation are in its contract.
 | `products` | inspect | List the current products, optionally of one definition. |
 | `build_requests` | inspect | List the build requests, newest first, optionally in one state. |
 | `build_request` | inspect | Read one build request with what it covers and the runs of its build. |
+| `wait_build` | inspect | Wait for a full request ID with an integer seconds limit from 1 to 120. Return the current build_request detail plus ended. [Collection and timeout](script-v1.md). |
 | `activity` | inspect | List the changes asked of this project through the interface, newest first, and how each ended. |
 | `map` | inspect | Read the map of the project: its groups, every recipe as a model with its group, kind of change, state and track value, the lines between them and the comparisons. |
 | `note` | inspect | Read one file under the notes directory of the project folder, given relative to it. |
@@ -4088,8 +4093,11 @@ For a single-file handoff use the inspect-only `project.handoff`
 operation with the evidence selection and optional `variables` list
 of external variable names. It returns a `markdown` string. The CLI
 prints that text. Append it once to the author's HANDOFF.md in the
-Git root. The commands point to the selected JSON definitions under
-the project folder. A project path outside the simple name syntax
+Git root. The first example previews validation without a runtime
+connection. The second builds missing validation work after confirmation.
+Both use paths from the Git root, as do the JSON definition references.
+A separate preview is optional. Each build reviews current inputs.
+A project path outside the simple name syntax
 uses an explicit PROJECT variable. The generator does not inspect
 external values or infer cache requirements. Describe prerequisites,
 input identities and scientific decisions yourself.
@@ -4101,10 +4109,16 @@ The whole document must fit in 256 KiB. For longer notes keep a
 separate receipt. Only the receipt object selects work. No surrounding
 instructions, environment values or commands in the text are executed.
 Inspect the definitions in Git before granting authority. On the local
-CLI, --connect with --build can bind an unbound runtime before plan
-review. It never replaces another interpreter. Declining the build
-leaves that explicit connection in place. Delegated callers can
-inspect a handoff and request approval through the ordinary plan.
+CLI, --connect, --env and --yes require --build. A preview rejects
+those options before opening the project. The --connect option can
+bind an unbound runtime before plan review. It never replaces another
+interpreter. Declining the build leaves that explicit connection in
+place. Delegated callers can inspect a handoff and request approval
+through the ordinary plan.
+
+A staged note or a tracked edit inside the configured source paths
+can produce `dirty`. Review and commit the changes or check from a clean
+worktree. A scratch build cannot establish a committed comparison.
 
 Resume returns validation and final arrays, a plan with the usual
 review token, state and files. By default only validation is selected.

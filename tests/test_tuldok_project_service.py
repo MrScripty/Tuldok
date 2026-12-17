@@ -39,7 +39,7 @@ def agent(*scopes):
 
 EVERY_AGENT_SCOPE = agent('inspect', 'edit', 'execute', 'cancel', 'freeze', 'expose-holdout')
 REQUEST_OPERATIONS = ('request_build', 'approve_build', 'decline_build', 'cancel_build', 'build_requests',
-                      'build_request')
+                      'build_request', 'wait_build')
 SECRET = 'not-to-be-sent-7f3a'
 
 
@@ -48,7 +48,7 @@ class Table(unittest.TestCase):
 
     def test_every_operation_is_declared_once(self):
         names = [operation.name for operation in operations.OPERATIONS]
-        self.assertEqual(len(names), 99)
+        self.assertEqual(len(names), 100)
         self.assertEqual(operations.by_name('inspect_cases').who, 'inspect')
         self.assertEqual(operations.by_name('assess').who, 'inspect')
         self.assertEqual(operations.by_name('benchmark_evidence').who, 'inspect')
@@ -205,6 +205,8 @@ class Reads(ServiceCase):
         selection = {'validation': ['steps/gpu-one']}
         receipt = self.call('evidence', selection, actor=agent('inspect'))
         arguments = {
+            'build_request': {'request': 'abcdef12'},
+            'wait_build': {'request': 'a' * 32, 'seconds': 1},
             'evidence': selection, 'handoff': selection, 'resume': {'receipt': json.dumps(receipt)},
             'summary': {}, 'workspace_refresh': {'mode': 'sources'}, 'status': {}, 'check': {}, 'definitions': {'kind': 'recipe'},
             'definition': {'reference': 'recipes/fit-a'}, 'graph': {}, 'results_overview': {},
@@ -252,11 +254,11 @@ class Reads(ServiceCase):
         }
         reads = [operation for operation in operations.OPERATIONS if not operation.mutation]
         arguments['build_requests'] = {'state': 'queued', 'limit': 5}
-        self.assertEqual({operation.name for operation in reads} - set(arguments), {'build_request'})
+        self.assertEqual({operation.name for operation in reads}, set(arguments))
         for operation in reads:
             with self.subTest(operation.name):
-                if operation.name == 'build_request':  # tested with a request in test_tuldok_project_build_requests
-                    self.assertEqual(self.refused(operation.name, {'request': 'abcdef12'}).code, 'not-found')
+                if operation.name in ('build_request', 'wait_build'):  # no requests in this fixture
+                    self.assertEqual(self.refused(operation.name, arguments[operation.name]).code, 'not-found')
                     continue
                 if operation.name in ('array_slice', 'array_summary', 'array_tiles'):  # no arrays here; tested in
                     # test_tuldok_project_inside and test_tuldok_project_weights

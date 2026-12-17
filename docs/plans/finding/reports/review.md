@@ -49,12 +49,28 @@ the activity lists or a full inspection. An unchanged active tick with
 the drawer open now uses three requests including progress and training.
 Scheduled Lab checks still have highly variable latency.
 
-**Next experiment.** Trace the recipient from explanation to successful
-replay. On Lab the median active interval was 142.95 seconds. Separate
-understanding the instructions, locating prerequisites, command retries
-and reviewing outputs. Improve the most costly repeated step across both
-studies and repeat the [agent trials](handoff.md) before drawing
-productivity conclusions.
+The [recipient audit](recipient-launch.md) found that five of six
+recipients tried build options during inspection. The handoff now gives
+a separate preview. Both new validation clones matched on the first
+build. The two tasks still lack new independent timing evidence.
+
+[Request collection](prerequisite.md) let both clients reconnect and
+collect each approved prerequisite once while independent tests ran.
+Lab needed one detail read instead of 46. Each managed trial had one
+request and one run. All validation outputs matched. These scripted
+checks leave the independent effort comparison open.
+
+[Interrupted work](walkthrough.md#review-interrupted-work) now distinguishes
+a request refused before launch from a stopped step. The CLI and GUI
+use the request engine's link to the interrupted run. All four managed
+prerequisites including the earlier version's jobs reopened with the
+original run and zero new jobs.
+
+**Next experiment.** Let an agent and researcher inspect a validation
+table from an ordinary script before writing a project-specific benchmark.
+Use the two digit tables to check case identity and compare an actual
+regression. Keep exploratory records separate from assessed results.
+Preserve explicit metric direction, pairing and verification decisions.
 
 ## Review order
 
@@ -74,7 +90,9 @@ productivity conclusions.
    and model history change 0283fcb0. Review the cancellation check
    c79cce7f before the shared result file comparison e923e343.
    Then review the single opening at ff02ebd5 and the pending activity
-   label on top of it.
+   label at c042d8fd. Review the recipient preview at 1d31a998,
+   then the request collection protocol at 9f2c38f5, the shared
+   wait at 6c637add and the interrupted request guidance.
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
 3. Review digit rc/finding at a71863e and Lab rc/finding at d323f3db9.
    The local bundles are digits-view.bundle with history and

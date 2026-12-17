@@ -381,3 +381,48 @@ workspace refresh. A scheduled inspection still checks the evidence
 behind saved measurements even on a recipient machine without local
 runs. The marker for first builds follows the project history and the
 browser refuses incomplete history.
+
+## Review interrupted work
+
+Use Train and select the request. Read the explanation and inspect
+the runs before deciding what should happen next. A request describes
+the whole build. A run describes a single step.
+
+![A changed revision prevented the build before any run](screens/light-changed-before-start.jpg)
+
+In the controls fixture, fit-b queued behind a held step. A new commit
+changed the approved revision. The worker refused the build and the
+request had no runs. The old drawer told the researcher to inspect a
+failed run. Now it names the change and offers **Review a fresh plan**.
+That opened fit-b with no new request. No run was added to the failed
+request. Check what the current plan would use before requesting work.
+
+![A stopped step has a link to its recorded run](screens/dark-stopped-step.jpg)
+
+The researcher stopped the held step from its run page. Its state
+was cancelled and the larger request failed to complete. **Inspect
+run** reopened exactly that step. Cancelling the whole request instead
+asks the worker to stop and records cancellation when it stops. A
+decline keeps its reason and offers no automatic retry.
+
+Reproduce with `node tests/browser_project_workspace_actions.cjs`
+using a dedicated profile, disposable PostgreSQL and installed Chromium.
+The fixture uses stand-in training commands in its own Git copy.
+The agent and browser use the same saved request. The case with a
+successful input followed by a real command failure also checks the
+CLI against the agent's selected run in test_tuldok_project_build_requests.
+These are scripted checks. The screenshots show the fixture, and
+human preference remains unmeasured.
+
+### Recovery checks
+
+Two naming collisions in the browser test were corrected before launch.
+The first browser assertion reproduced the misleading guidance. The
+new command failure test found no recovery field before implementation.
+The first passing browser receipt was followed by shell exit 143.
+After revising the wording, the full repeat exited cleanly with 29
+checks, 44 layout samples and 16 expected refusals. Both temporary
+fixture folders were removed. The service, requests, CLI, HTTP, Python
+and registry groups passed 134 tests. After the wording and shared step
+selection changes, the 35 request and HTTP tests passed again. The
+17 workspace read tests also passed. These suites overlap.

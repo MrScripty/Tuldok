@@ -222,13 +222,14 @@ def _parser():
     resume = add('resume', [database], 'check a receipt and show the validation plan, without running by default')
     resume.add_argument('--json', action='store_true', help='print inspection as one JSON document')
     resume.add_argument('receipt', help='JSON file from evidence or Markdown containing one handoff block')
-    for executable in (building, resume):
-        executable.add_argument('--connect', metavar='ENVIRONMENT=INTERPRETER',
-                                help='connect an unbound runtime to a trusted local Python before review')
+    connect_help = 'connect an unbound runtime to a trusted local Python before review'
+    building.add_argument('--connect', metavar='ENVIRONMENT=INTERPRETER', help=connect_help)
+    resume.add_argument('--connect', metavar='ENVIRONMENT=INTERPRETER', help=connect_help + ' (requires --build)')
     resume.add_argument('--include-final', action='store_true', help='also check the frozen final comparison')
     resume.add_argument('--build', action='store_true', help='ask before running missing work and checking files')
-    resume.add_argument('--yes', action='store_true', help='confirm a reviewed local build without a prompt')
-    resume.add_argument('--env', action='append', default=[], metavar='NAME=VALUE', help='local build variable')
+    resume.add_argument('--yes', action='store_true', help='confirm reviewed work without prompting (requires --build)')
+    resume.add_argument('--env', action='append', default=[], metavar='NAME=VALUE',
+                        help='local build variable (requires --build)')
     listing_runs = add('runs', [reading], 'list the runs, newest first')
     listing_runs.add_argument('reference', nargs='?', help='only the runs of this definition')
     listing_products = add('products', [reading], 'list the current products')
@@ -251,6 +252,10 @@ def _parser():
     estimating.add_argument('--env', action='append', default=[], metavar='NAME=VALUE',
                             help="add a variable to every command's environment; may be repeated")
     add('requests', [reading], 'list the build requests asked through the app, newest first')
+    request = add('request', [database], 'read one build request and its runs')
+    request.add_argument('request', help='request id, or an unambiguous prefix for an immediate read')
+    request.add_argument('--wait', type=int, metavar='SECONDS', help='wait 1 to 120 seconds for a full request id')
+    request.add_argument('--json', action='store_true', help='print the full result as JSON')
     approving = add('approve', [opening], 'show what a build request covers, ask, then approve it')
     approving.add_argument('request', help='a request id, or at least its first six characters')
     approving.add_argument('--yes', action='store_true', help='do not ask for confirmation')
@@ -1216,7 +1221,8 @@ def _resume(arguments, dsn):
     if arguments.json and arguments.build:
         raise UsageError('Use --json for inspection or --build for an interactive replay.')
     if not arguments.build and (arguments.env or arguments.yes or arguments.connect is not None):
-        raise UsageError('Use --yes, --env and --connect only with --build.')
+        raise UsageError('For a preview use tu resume PROJECT RECEIPT with optional --include-final or --json. '
+                         'Use --yes, --env and --connect only with --build.')
     extra_env = _extra_env(arguments.env)
     try:
         with open(arguments.receipt, 'rb') as source:
@@ -1289,6 +1295,33 @@ def _build(arguments, dsn):
 
 def _request_targets(row):
     return ' '.join(row['targets']) + (' (all)' if row['every'] else '') if row['targets'] or row['every'] else '-'
+
+
+def _request(arguments, dsn):
+    from . import v1
+
+    with v1.Project(arguments.folder, dsn=dsn) as client:
+        if arguments.wait is None:
+            shown = client.status(arguments.request)
+        else:
+            shown = client.wait(arguments.request, seconds=arguments.wait)
+    if arguments.json:
+        _json(shown)
+        return 0
+    print(shown['id'], shown['state'], _request_targets(shown))
+    if shown.get('ended') is False:
+        print('Still pending. Check the same request again.')
+    if shown['cancel_requested']:
+        print('Cancellation requested.')
+    if shown['problem']:
+        print(shown['problem'])
+    if shown['recovery']:
+        print(shown['recovery']['message'])
+        if shown['recovery']['run']:
+            print('Inspect run', shown['recovery']['run'])
+    for run in shown['runs']:
+        print('  ', run['id'], run['state'], run['reference'])
+    return 0
 
 
 def _requests(project, arguments):
@@ -1829,6 +1862,8 @@ def _database_command(arguments):
             return _stop(arguments, dsn)
         if arguments.command == 'estimate':
             return _estimate(arguments, dsn)
+        if arguments.command == 'request':
+            return _request(arguments, dsn)
         if arguments.command == 'approve':
             return _approve(arguments, dsn)
         if arguments.command == 'decline':

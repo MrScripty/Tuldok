@@ -1,6 +1,7 @@
 """A fresh product store replays only the selected part of a Git handoff."""
 import hashlib
 import json
+import shlex
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -170,7 +171,15 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         self.assertNotIn(str(self.root), result.stdout)
         self.assertIn('tu resume project HANDOFF.md --build --connect test-python="$CPU"', result.stdout)
         self.assertIn('--env DATA="${DATA:?}"', result.stdout)
-        self.assertIn('steps/gpu-one.json', result.stdout)
+        commands = [shlex.split(line) for line in result.stdout.splitlines() if line.startswith('tu resume ')]
+        self.assertEqual(commands[0], ['tu', 'resume', 'project', 'HANDOFF.md'])
+        self.assertEqual(commands[1], [*commands[0], '--build', '--connect', 'test-python=$CPU',
+                                       '--env', 'DATA=${DATA:?}'])
+        self.assertEqual(len(commands), 2)
+        self.assertNotIn('--include-final', commands[1])
+        for ref in (CONTROL, FINAL, 'environments/test-python'):
+            self.assertIn(f'`project/{ref}.json`', result.stdout)
+        self.assertIn('before staging', result.stdout)
         self.assertNotIn('--yes', result.stdout)
         doc = '# No improvement\n\nRevisit controls.\n\n' + result.stdout
         path = self.root / 'HANDOFF.md'
@@ -184,6 +193,37 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
             self.assertEqual(session.resume(doc, include_final=True)['state'], 'matched')
             self.assertIn(checked['files'][0]['run'], doc)
         self.assertEqual(run('resume', self.folder, path, '--build', '--yes').returncode, 0)
+        self.assertEqual(len(self.runs()), 2)
+
+    def test_handoff_paths_stay_relative_to_the_git_root(self):
+        with self.opened() as project:
+            capture = replay._capture(project, [CONTROL], [])
+            for prefix, argument, path in [('', '.', 'steps/'), ('lab/study', 'lab/study', 'lab/study/steps/'),
+                                           ('unusual $(exit)', '"$PROJECT"', '$PROJECT/steps/')]:
+                with self.subTest(prefix=prefix), patch.object(replay, '_capture', return_value=capture), \
+                        patch.object(snapshot, '_repository', return_value=(str(self.root), prefix)):
+                    note = replay.handoff(project, [CONTROL], [])['markdown']
+                    self.assertEqual(note.count(f'tu resume {argument} HANDOFF.md'), 2)
+                    self.assertIn(f'`{path}gpu-one.json`', note)
+                    self.assertNotIn('$(exit)', note)
+                    self.assertNotIn('--include-final', note)
+
+    def test_staged_handoff_requires_commit_and_keeps_the_old_receipt_valid(self):
+        with v1.Project(self.folder) as session:
+            text = session.handoff([CONTROL])
+        path = self.code / 'HANDOFF.md'
+        path.write_text(text)
+        self.git('add', 'code/HANDOFF.md')
+        with v1.Project(self.folder) as session, self.assertRaisesRegex(v1.Error, 'commit') as caught:
+            session.resume(text)
+        self.assertEqual(caught.exception.code, 'dirty')
+        self.assertEqual(caught.exception.files, ['HANDOFF.md'])
+        refused = run('resume', self.folder, path, '--build', '--yes')
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn(str(caught.exception), refused.stderr)
+        self.assertNotIn('scratch', refused.stderr)
+        self.commit('Save a reviewed note.')
+        self.assertEqual(run('resume', self.folder, path).returncode, 0)
         self.assertEqual(len(self.runs()), 2)
 
     def test_prose_cannot_enable_final_or_run_commands(self):
@@ -210,7 +250,10 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         with self.opened() as project:
             environments.disconnect(project, 'environments/test-python')
         cmd = ('resume', self.folder, self.receipt, '--connect', 'test-python=' + sys.executable)
-        self.assertEqual(run(*cmd).returncode, 2)
+        rejected = run(*cmd, '--env', 'DATA=private-input')
+        self.assertEqual(rejected.returncode, 2)
+        self.assertIn('preview', rejected.stderr)
+        self.assertNotIn('private-input', rejected.stderr)
         malformed = self.root / 'bad.md'
         malformed.write_text('# No receipt')
         self.assertEqual(run('resume', self.folder, malformed, '--connect', cmd[-1], '--build').returncode, 1)

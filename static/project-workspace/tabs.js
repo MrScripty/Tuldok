@@ -1048,15 +1048,21 @@
           confirm: r.state === 'running' ? 'Cancel this build: its running step is asked to stop and nothing after it runs.' : 'Cancel this build request; nothing of it runs.' }
       ]));
       const su = setup();
-      if (['cancelled', 'failed', 'expired'].includes(r.state) && (r.every || r.targets.length)) {
-        const retry = button('btn sm', 'Review a fresh plan', () => act.select((r.covers?.recover ? 'plan:recover:' : 'plan:') + (r.every ? '*' : r.targets.join(','))));
-        retry.dataset.key = 'replan:' + r.id;
-        const advice = {
-          failed: 'Inspect the failed run below. Commit any fixes before you try again.',
-          cancelled: 'Work stopped. Review which completed products can be reused before you restart.',
-          expired: 'The worker did not start in time. Check that it is running before requesting work again.'
-        };
-        ins.append(h('p', 'small', advice[r.state]), retry);
+      if (r.recovery) {
+        if (r.problem) ins.appendChild(h('p', 'reason', r.problem));
+        ins.appendChild(h('p', 'small', r.recovery.message));
+        const actions = h('div', 'act-group');
+        if (r.recovery.run) {
+          const inspect = button('btn sm', 'Inspect run', () => act.select('run:' + r.recovery.run));
+          inspect.dataset.key = 'inspect:' + r.id;
+          actions.appendChild(inspect);
+        }
+        if (r.every || r.targets.length) {
+          const retry = button('btn sm', 'Review a fresh plan', () => act.select((r.covers?.recover ? 'plan:recover:' : 'plan:') + (r.every ? '*' : r.targets.join(','))));
+          retry.dataset.key = 'replan:' + r.id;
+          actions.appendChild(retry);
+        }
+        ins.appendChild(actions);
       }
       su.put('Asked by', who(r.requested_by) + ' · ' + time(r.requested_at));
       su.put('Targets', r.every ? 'everything buildable' + ((r.targets || []).length ? ', and ' + r.targets.join(', ') : '') : (r.targets || []).join(', ') || '—', 'mono');
@@ -1065,7 +1071,7 @@
       if (r.expires_at) su.put('Expires', time(r.expires_at));
       su.put('Code', r.scratch ? 'as it is on disk, uncommitted changes included; the product is marked scratch' : (r.covers && r.covers.commit ? 'commit ' + r.covers.commit : 'committed'), 'mono');
       if (r.covers && r.covers.definitions) su.put('Definitions', plural(Object.keys(r.covers.definitions).length, 'definition') + ' at request time');
-      if (r.problem) su.put(r.state === 'declined' ? 'Reason' : 'Problem', r.problem);
+      if (r.problem && !r.recovery && r.state !== 'declined') su.put('Problem', r.problem);
       if (Array.isArray(r.result) && r.result.length) {
         const passed = r.result.filter(step => step.state === 'succeeded').length;
         su.put('Execution', passed + ' of ' + plural(r.result.length, 'run') + ' succeeded');
@@ -1086,7 +1092,7 @@
       const rl = h('ul', 'rows');
       for (const run of r.runs || []) { const li = h('li'), b = button('row'); b.style.gridTemplateColumns = 'minmax(0, 1fr) auto'; const t = h('span'); t.appendChild(h('span', 'title', run.reference + (run.subject ? ' · ' + run.subject : ''))); t.appendChild(h('span', 'sub', [time(run.finished_at || run.started_at || run.queued_at), seconds(run.seconds)].filter(Boolean).join(' · '))); b.appendChild(t); b.appendChild(runState(run.state)); b.addEventListener('click', () => act.select('run:' + run.id)); li.appendChild(b); rl.appendChild(li); }
       ins.appendChild(block('Its runs', rl.childElementCount ? rl : h('p', 'note',
-        waiting ? 'The owner must approve this request before work can start.' : 'No runs started.')));
+        waiting ? 'The owner must approve this request before work can start.' : 'No recorded runs.')));
       if (r.result && r.result.length) {
         const details = h('details');
         details.append(h('summary', null, 'Run IDs and local paths'), h('pre', 'mono', JSON.stringify(r.result, null, 2)));

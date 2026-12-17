@@ -208,6 +208,10 @@ class Project:
     def status(self, request):
         return self.call('build_request', request=request)
 
+    def wait(self, request, *, seconds=20):
+        """Wait up to 1–120 seconds for a full request ID. Check ended before treating it as final."""
+        return self.call('wait_build', request=request, seconds=seconds)
+
     def cancel(self, request):
         return self.call('cancel_build', request=request)
 

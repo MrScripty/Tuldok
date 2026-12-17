@@ -60,8 +60,11 @@ and dependencies before you proceed.
    the previous model history. Check the current state before reuse.
    Output sizes show activity. Only a reported
    fraction supports a completion bar. Compilers often write routine
-   messages to Standard error. Cancel from the request. After failure, inspect
-   the failed step, fix the cause and review a fresh plan.
+   messages to Standard error. Cancel from the request to stop the build.
+   If a request fails, open it in Train. **Inspect run** takes you to
+   the interrupted step when one exists. If the revision changed before
+   launch, compare the two commits. **Review a fresh plan** shows what
+   can be reused and what needs approval. It starts no work.
 5. **Compare.** Inspect results. Select a point or row. Small tradeoff plots
    also let you Tab to a subject by name and press Enter. The drawer shows
    medians for this study. Use On the map for model details. Select a case

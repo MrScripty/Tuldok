@@ -28,7 +28,9 @@ module imports only the standard library.
 from dataclasses import dataclass
 
 WHO = ('inspect', 'edit', 'cancel', 'request', 'owner')
-REQUEST_STATES = ('awaiting-approval', 'queued', 'running', 'succeeded', 'failed', 'cancelled', 'declined', 'expired')
+REQUEST_PENDING = ('awaiting-approval', 'queued')
+REQUEST_ENDED = ('succeeded', 'failed', 'cancelled', 'declined', 'expired')
+REQUEST_STATES = (*REQUEST_PENDING, 'running', *REQUEST_ENDED)
 KINDS = ('dataset', 'model', 'recipe', 'benchmark', 'step', 'environment', 'chart', 'annotation', 'sweep')
 CHANGES = ('training-policy', 'architecture', 'refinement', 'component')   # a recipe's kind of change
 RECORD_KINDS = ('text', 'image', 'audio', 'pointcloud', 'mesh', 'array', 'file')   # the kinds of a product's record
@@ -242,6 +244,10 @@ OPERATIONS = (
               _arguments(state={'type': 'string', 'enum': list(REQUEST_STATES)}, limit=_limit(500)), ('requests',)),
     Operation('build_request', 'Read one build request with what it covers and the runs of its build.', 'inspect',
               False, _arguments(['request'], request=_REQUEST), REQUEST + ('runs',)),
+    Operation('wait_build', 'Wait for a build request by full ID and return current details, runs and whether '
+              'it ended, even on timeout.', 'inspect', False,
+              _arguments(['request', 'seconds'], request={'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32},
+                         seconds={'type': 'integer', 'minimum': 1, 'maximum': 120}), REQUEST + ('runs', 'ended')),
     Operation('activity', 'List the changes asked of this project through the interface, newest first, and how '
               'each ended.', 'inspect', False, _arguments(offset=_OFFSET, limit=_limit(500)), ('items', 'total')),
     Operation('map', 'Read the map of the project: its groups, every recipe as a model with its group, kind of '

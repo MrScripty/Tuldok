@@ -117,8 +117,11 @@ charged. Recipients two and three marked both validation stages
 after a combined replay.
 
 A definitions pipe closed early and passed on retry. There were 81
-pre-existing warnings including missing unrelated assets. Two recipients
-tried build flags during preview. A missing zero in a case ID broke a
+pre-existing warnings including missing unrelated assets. All three
+Lab recipients tried build flags during preview. The [recipient
+audit](recipient-launch.md) corrected the original count of two from
+the retained observations. Only one of those mistakes appears as a
+failed timed command. A missing zero in a case ID broke a
 local checker and was corrected. The first recipient corrected a path
 and encountered a staged handoff. No failed scientific builds. The new
 validation studies used the declared installed runtime and replayed fits.

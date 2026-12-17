@@ -68,6 +68,10 @@ def _inputs(inspection, made, subset, validation, final):
         validation_sources = {ref: sources[ref] for ref in validation_refs if ref in sources}
         return fingerprint(validation_hashes, validation_sources), selected
     except snapshot.SnapshotError as exc:
+        if exc.code == 'dirty' and exc.files:
+            raise ProjectError('The code has changes that are not committed. Review and commit them '
+                               'or use a clean worktree, then check the receipt again.', exc.code,
+                               files=exc.files) from None
         raise ProjectError(str(exc), exc.code, files=exc.files) from None
     except (OSError, documents.DocumentError) as exc:
         raise ProjectError(f'Cannot check committed study inputs. {exc}', 'stale') from None
@@ -162,35 +166,48 @@ def handoff(project, validation, final, variables=()):
         _, prefix = snapshot._repository(project._state()['folder'])
     except snapshot.SnapshotError as exc:
         raise ProjectError(str(exc), exc.code) from None
-    path = prefix or '.'
-    # Shell examples contain only validated names. Unusual Git paths stay out of shell syntax.
-    if path != '.' and not all(documents.is_name(part) for part in path.split('/')):
-        path = '"$PROJECT"'
+    # Both shell commands and file references start at the Git root.
+    # Unusual paths stay out of the generated shell syntax.
+    variable = bool(prefix) and not all(documents.is_name(part) for part in prefix.split('/'))
+    path = '"$PROJECT"' if variable else prefix or '.'
+    base = '$PROJECT' if variable else prefix
+    preview = f'tu resume {path} HANDOFF.md'
+
+    def files(references):
+        directory = base + '/' if base else ''
+        return ', '.join(f'`{directory}{ref}.json`' for ref in references)
+
     lines = ['## Reproduce the comparison', '',
-             'From the Git root, use `tu` for `python -m tuldok_project` in a private profile.',
-             'Review the code, external inputs and plan before approving. Rebuild missing products locally.', '']
-    if path == '"$PROJECT"':
+             'From the Git root, use `tu` for `python -m tuldok_project` in a private profile.']
+    if variable:
         lines.append('Set PROJECT to the folder containing tuldok.json.')
+    lines.extend(['', '### Inspect validation', '',
+                  'Review ' + files(validation) + ' and the external inputs.',
+                  'For inspection alone, preview without connecting a runtime or running project code.', '',
+                  '```bash', preview, '```', '',
+                  'If the files already match, skip the build. Stop on a difference.',
+                  'Check the scientific criteria separately.', '',
+                  '### Rebuild missing validation products', ''])
     runtimes = [step['reference'] for step in made['steps'] if step['kind'] == 'environment']
-    args = ['tu resume', path, 'HANDOFF.md', '--build']
+    args = [preview, '--build']
     if len(runtimes) == 1:
         name = runtimes[0].split('/')[1]
-        lines.append(f'Set CPU to a trusted installed Python matching `{runtimes[0]}.json`.')
+        lines.append('Set CPU to a trusted installed Python matching ' + files(runtimes) + '.')
         args.append(f'--connect {name}="$CPU"')
     elif runtimes:
-        lines.append('Connect these runtimes first with `tu connect`. ' +
-                     ', '.join(f'`{ref}.json`' for ref in runtimes))
+        lines.append('Connect these runtimes first with `tu connect`. ' + files(runtimes))
     if variables:
         lines.append('Supply local values for ' + ', '.join(f'`{key}`' for key in variables) + '.')
         args.extend(f'--env {key}="${{{key}:?}}"' for key in variables)
-    lines.extend(['', 'Validation only. Review the commands in ' +
-                  ', '.join(f'`{ref}.json`' for ref in validation) + '.', '',
+    lines.extend(['The build shows the current plan and asks for confirmation.', '',
                   '```bash', ' '.join(args), '```', '',
-                  'Expect `matched`. Stop on a difference. Check the scientific criteria separately.',
-                  'Keep changes on validation in new steps. Preserve the listed inputs.'])
+                  'Expect `matched`. Stop on a difference.'])
     if final:
         lines.extend(['', 'Only for authorized, unchanged final replay, append `--include-final`.',
-                      'This adds ' + ', '.join(f'`{ref}.json`' for ref in final) + '.'])
+                      'This adds ' + files(final) + '.'])
+    lines.extend(['', 'Keep changes on validation in new steps. Preserve the listed inputs.',
+                  'Recheck before staging new notes. If you edited tracked files in the source tree,',
+                  'review and commit the changes before checking again.'])
     lines.extend(['', '### Original runs and file checks', '', _FENCE,
                   json.dumps(saved, indent=2, sort_keys=True), '```', ''])
     markdown = '\n'.join(lines)
