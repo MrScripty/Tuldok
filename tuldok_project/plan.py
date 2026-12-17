@@ -385,12 +385,15 @@ class ReviewedPlan(dict):
                                             scratch=working_files, planning=True, inspection=inspection)
 
 
-def build_plan(project, targets, *, every=False, eligible=False, recover=False, working_files=False, extra_env=None):
+def build_plan(project, targets, *, every=False, eligible=False, recover=False, working_files=False,
+               extra_env=None, targets_only=False):
     """Review the selected products. A working-file plan also binds the commands it would start."""
     from . import builds
     require_build_mode(recover=recover, scratch=working_files)
     inspection = builds.Inspection(project, working_env=dict(extra_env or {}) if working_files else None)
     made, _, _ = _plans(project, targets, every=every, eligible=eligible, recover=recover, inspection=inspection)
+    if targets_only:
+        require_targets_only(made.review, targets)
     return made
 
 
@@ -449,6 +452,21 @@ def require_build_mode(*, recover, scratch):
         raise ProjectError('Recovery requires a committed build.', 'invalid')
 
 
+def require_targets_only(covered, targets, *, request_id=None):
+    """Restrict the existing approval coverage, including on a lost-reply retry."""
+    if not targets or covered['every']:
+        raise ProjectError('Name explicit build targets for targets_only. Omit all and eligible.', 'invalid')
+    allowed = set(targets)
+    extra = [step['reference'] for step in covered['steps'] if step['reference'] not in allowed]
+    if extra:
+        if request_id:
+            raise ProjectError(f'Existing request {request_id} includes other jobs. Inspect that request.',
+                               'conflict', references=[request_id])
+        raise ProjectError('Additional builds required: ' + ', '.join(extra) +
+                           '. Use a profile with those products ready or review a wider plan separately.',
+                           'blocked', references=extra)
+
+
 def require_unblocked(made):
     blocked = made['blocked_targets']
     if blocked:
@@ -457,10 +475,10 @@ def require_unblocked(made):
 
 
 def review(project, targets, *, every=False, eligible=False, recover=False, working_files=False, runtime=None,
-           expected=None, extra_env=None):
+           expected=None, extra_env=None, targets_only=False):
     """Prepare the same decision for local and served callers. Advisory notes never authorize work."""
     made = build_plan(project, targets, every=every, eligible=eligible, recover=recover,
-                      working_files=working_files, extra_env=extra_env)
+                      working_files=working_files, extra_env=extra_env, targets_only=targets_only)
     return _finish_review(project, made, runtime, expected=expected)
 
 

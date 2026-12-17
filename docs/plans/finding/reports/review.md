@@ -668,11 +668,17 @@ includes the committed decision in the chooser with its original
 report. The recipient recovered the new priority, measurements,
 producers and stopping rule. The proposed experiment awaits review.
 
-**Next experiment.** Test whether an agent can turn that decision
-into a proposal the owner can check before execution. Compare the
-proposed changes against the original definition, especially the
-frozen fits, duration, modes, controls, budget and stopping rule.
-Check that declining the proposal leaves all evidence intact.
+[Two independent proposals](proposal.md) preserved the original
+benchmark. Both authors withheld work that required refitting.
+A reviewer could inspect the evaluator and all four reused runs.
+An owner decline survived reconnect with the earlier study intact.
+Review Tuldok 2ac42865, 1704ee91 and baf9e403 after e475d9da,
+then the separate Lab candidate 98d4494. Neither proposal ran.
+
+**Next experiment.** Check whether a reviewer can distinguish the
+original frozen fits from valid replacements made by a different
+run. Compare the proposed producers with the earlier decision before
+approval. Limiting scheduled targets alone cannot ensure this.
 
 ## Review order
 

@@ -4496,3 +4496,30 @@ execution before review. Keep the original reports and science
 unchanged. No human preference or matched productivity inference.
 
 [Observed decision, export and blind receipt](reports/redirect.md)
+
+## Review a proposed validation change before execution
+
+Start a fresh Sol Low agent at a2fbef13 with the a76b4a0 Lab export,
+private empty store, connected installed CPU interpreter, public
+instructions and [proposal assignment](proposal-brief.md). No execution.
+Check the committed protocol predates new code, inspect the diff
+against the previous benchmark, check every retained argument, source,
+control, metric and subject, and compare the actual plan and request.
+Record any reconstruction, missed controls or help. Preserve failures.
+
+Give an unfamiliar Sol Low evaluator the [owner brief](proposal-owner.md)
+and guarded signed-in desktop. Count actions including failed attempts
+and reads, with guide reads separate. Require a traceable connection
+between the request, registered decision, exact candidate evaluator
+and validation panel. Check whether the reviewer can identify which
+claims require source inspection, resource uncertainty and what would
+run before deciding. No approval, model runs or scientific claims.
+
+Use the first observed obstacle to select a correction, verify it
+through shared callers, test stale and unavailable evidence and
+repeat the affected exercise with a fresh evaluator. Exercise owner
+decline in a disposable profile with previous evidence, retry the
+request after reconnect and verify unchanged prior runs and findings.
+Do not count this as a matched productivity or human preference trial.
+
+[Observed proposals, owner review and decline](reports/proposal.md)

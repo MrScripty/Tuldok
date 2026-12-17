@@ -1,6 +1,7 @@
 """Read one portable comparison without consulting the workspace or claiming verification."""
 from dataclasses import dataclass
 import hashlib
+import os
 import posixpath
 
 from . import case_notes, documents, folder, operations, replay, scripts, snapshot
@@ -60,6 +61,50 @@ def _plain_text(raw):
     return text
 
 
+def request_experiment(project, covered, plan):
+    """Read only fixed experiment paths at the already matched request commit."""
+    if not covered['commit'] or len(covered['targets']) != 1 or covered['every']:
+        return None
+    target, = covered['targets']
+    kind, _, name = target.partition('/')
+    if kind not in ('benchmarks', 'steps') or not scripts.is_experiment_name(name) or not name.isidentifier():
+        return None
+    layout = scripts.experiment_layout(name)
+    step = next((s for s in plan['steps'] if s['reference'] == target and s['action'] == 'build'), None)
+    if not step or (step['command'] or [])[:3] != layout['command']:
+        return None
+    result = dict(commit=covered['commit'], target=target)
+    from . import builds
+    state = project._state()
+    try:
+        revision = snapshot.ProjectDocuments(state['folder'], commit=result['commit'])
+        manifest = revision.required({folder.PROJECT_FILE: folder.PROJECT_LIMIT}, {})
+        root = _code_root(revision, next(manifest), project.project_id) if manifest else None
+        current = builds._code_root(project, state=state)
+        if root is None or os.path.normpath(os.path.join(revision.top, root)) != current:
+            return dict(result, problem='Check the project and code root at the requested revision.')
+        paths = dict(definition=posixpath.join(revision.prefix, target + '.json'),
+                     model=posixpath.join(root, layout['model']), note=posixpath.join(root, layout['note']))
+        raw, _ = revision.optional(list(paths.values()), count=len(paths), per_file=65536,
+                                   budget=operations.RECEIPT_LIMIT)
+    except (snapshot.SnapshotError, documents.DocumentError, RecursionError):
+        return dict(result, problem='Cannot read the requested revision. Review it in Git.')
+    definition = raw.get(paths['definition'])
+    if definition is None or hashlib.sha256(definition).hexdigest() != covered['definitions'].get(target):
+        return dict(result, problem='No matching committed definition within the reading limit. Check the request in Git.')
+    files = {}
+    for role, path in paths.items():
+        data = raw.get(path)
+        if data is None:
+            files[role] = dict(path=path, problem='No regular file within the 64 KiB limit.')
+            continue
+        try:
+            files[role] = dict(path=path, text=_plain_text(data))
+        except ValueError:
+            files[role] = dict(path=path, problem='Review this file separately. It is not plain UTF-8 text.')
+    return dict(result, files=files)
+
+
 def _experiment_documents(revision, root):
     targets, studies = {}, set()
     for path in revision.regular_names(('steps', 'benchmarks')):
@@ -90,6 +135,11 @@ def _experiment_document(project_id, path, raw, targets, study):
         try:
             _, record, _ = case_notes.delivery(project_id, raw)
         except ProjectError:
+            name = posixpath.basename(path).removesuffix('.md')
+            if scripts.is_experiment_name(name) and replay.FENCE not in text:
+                note = scripts.experiment_layout(name)['note']
+                return dict(**item, problem=f'Use {note} under the code root for a protocol or findings. '
+                            'Reserve this path for a validation study with its receipt.')
             return dict(**item, problem='Check the original validation study and its receipt for this project.')
         matching = sorted(set(targets).intersection(record.get('validation', ())))
         if not matching:

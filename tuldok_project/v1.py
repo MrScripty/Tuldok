@@ -42,6 +42,13 @@ def read_experiment_notes(directory):
     return receipt_review.experiment_notes(*_checkout(directory))
 
 
+def review_request(directory, request, *, dsn=None):
+    """Trusted local owner preview including a committed experiment when available. No approval."""
+    from . import build_requests, builds, service
+    with builds.opened(directory, dsn) as project:
+        return service._plain(build_requests.show(project, request, preview=True, include_experiment=True))
+
+
 def followup_from_study(directory, markdown, from_study, *, check=None):
     """Draft a linked report from a committed validation study in notes/ without a database."""
     from . import receipt_review
@@ -252,7 +259,7 @@ def capabilities():
     from copy import deepcopy
     from . import launcher, operations
     return {'version': VERSION, 'request_states': list(operations.REQUEST_STATES),
-            'experiment_keys': list(Experiment.__annotations__), 'read_experiment_notes': True,
+            'experiment_keys': list(Experiment.__annotations__), 'read_experiment_notes': True, 'review_request': True,
             'followup_from_study': True,
             'read_receipt': True, 'benchmark_variants': True, 'benchmark_name_placeholder': True,
             'export_preview': {'comparisons': True, 'snapshot': True},
@@ -298,8 +305,10 @@ class Project:
         """Use a folder operation's bare name and arguments as returned by capabilities()."""
         return self._service.call(operation, arguments, self._actor)
 
-    def plan(self, *targets, recover=False, scratch=False):
-        return self.call('plan', targets=list(targets), recover=recover, **({'scratch': True} if scratch else {}))
+    def plan(self, *targets, recover=False, scratch=False, targets_only=False):
+        """Preview work. With targets_only, refuse jobs outside the named references."""
+        return self.call('plan', targets=list(targets), recover=recover, **({'scratch': True} if scratch else {}),
+                         **({'targets_only': True} if targets_only else {}))
 
     def evidence(self, validation, *, final=(), trials=(), count_above=()):
         return self.call('evidence', validation=list(validation), final=list(final),
@@ -337,14 +346,14 @@ class Project:
             options['observations'] = observations
         return self.call('resume', receipt=text, include_final=include_final, **options)
 
-    def submit(self, plan, *, key):
+    def submit(self, plan, *, key, targets_only=False):
         """Use the same key and plan after a lost reply. Always awaits owner approval on first receipt."""
         if plan.get('scratch'):
             raise Error('Use request_build with scratch and the working-file review. Retry keys require Git.', 'invalid')
         if 'review' not in plan:
             raise Error('Submit a fresh plan with a review ID. Historical comparisons cannot start work.', 'invalid')
         return self.call('request_build', targets=plan['targets'], recover=plan.get('recover', False),
-                         review=plan['review'], client_key=key)
+                         review=plan['review'], client_key=key, **({'targets_only': True} if targets_only else {}))
 
     def status(self, request, *, preview=False):
         """Optionally recheck a pending request without deciding it. Inspect preview_problem first."""

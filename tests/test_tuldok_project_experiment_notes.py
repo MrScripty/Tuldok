@@ -130,6 +130,24 @@ class Reports(unittest.TestCase):
             self.commit()
             self.assertEqual(v1.read_experiment_notes(self.folder)['notes'], notes[:-1])
 
+    def test_misplaced_protocol_points_to_the_experiment_note_without_offering_a_check(self):
+        readme = self.note('phase', b'', 'benchmarks')
+        name = readme.parent.name
+        readme.unlink()
+        misplaced = self.study(name, 'benchmarks/' + name)
+        misplaced.write_text('Proposal only.')
+        self.commit()
+        item, = v1.read_experiment_notes(self.folder)['notes']
+        self.assertIn(name + '/README.md', item['problem'])
+        self.assertNotIn('text', item)
+        self.assertNotIn('study', item)
+        self.assertIn(item['problem'], run('experiment-notes', self.folder, database=False).stdout)
+        misplaced.rename(readme)
+        self.commit()
+        corrected, = v1.read_experiment_notes(self.folder)['notes']
+        self.assertEqual(corrected['text'], 'Proposal only.')
+        self.assertNotIn('study', corrected)
+
     def test_wrong_or_damaged_evidence_never_offers_a_check(self):
         for label in ('wrong', 'other', 'broken', 'link', 'valid'):
             readme = self.note(label, b'Author text', 'benchmarks')

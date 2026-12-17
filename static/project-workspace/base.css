@@ -612,6 +612,9 @@ textarea { font: inherit; resize: vertical; }
 .plan-view summary { cursor: pointer; font-weight: 500; }
 .request-preview:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .request-preview h3 { margin-bottom: 8px; }
+.request-files { min-width: 0; overflow-wrap: anywhere; }
+.request-files details { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.request-files pre { margin: 8px 0; max-height: 45vh; padding: 10px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); }
 .plan-view details[open] > summary { margin-bottom: 12px; }
 .plan-view .plan-notes, .plan-view details.failure { overflow-wrap: anywhere; }
 .conflict { display: grid; gap: 14px; max-width: 760px; }

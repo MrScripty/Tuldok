@@ -73,6 +73,28 @@ error means the checked pair is no longer available as current evidence.
 Refresh the report and review the change. Keep older and incomplete
 examples without a selection as recorded observations.
 
+## Limit work to explicit targets
+
+Use `targets_only=True` with both `Project.plan(*targets)` and
+`Project.submit(plan, key=key)` to require reuse of dependencies.
+The corresponding project operations are `plan` and `request_build`.
+Check their argument schemas on older servers. The CLI accepts
+`--targets-only` with `plan` and `build`, including saved reviews.
+
+Name the actual definitions to build. Omit `--all` and `--eligible`.
+A command that would build any other reference fails with `blocked`
+and lists those references. A refused plan saves no selection.
+Use a profile with the required products or ask the owner about
+expanding scope. A retry against an existing broader request gives
+`conflict` and its ID. Check that request before deciding what to do.
+
+The check uses the jobs in the ordinary approval record. Every
+subject of a named benchmark and every trial in a named sweep can
+still run. Inspect the plan for skipped subjects, exploratory products,
+environment setup and resource limits. Check the reused run IDs in
+`request.covers.products`. A target restriction alone cannot verify
+scientific controls or changes inside custom commands.
+
 ## Preview a pending request
 
 `Project.status(request, preview=True)`, the project_folder operation
@@ -88,6 +110,24 @@ The CLI shows the plan at the interactive approval prompt. With
 `--yes` it skips the interactive preview. Approval always checks the
 request again. The owner can still decline a stale request. A scratch
 request uses working files, so check uncommitted code separately.
+
+## Review the committed experiment as owner
+
+For trusted local review use `v1.review_request(directory, request)` or
+`tu request FOLDER ID --experiment --json`. On a served workspace only
+an owner with approval access can add `include_experiment=true` to
+a `build_request` preview. Ordinary agent status calls omit source.
+
+A matching preview can include `experiment` for a single explicit
+`steps/exp_NAME` or `benchmarks/exp_NAME` scheduled to launch
+`python -m exp_NAME.model`. Check its `target`, `commit` and any
+`problem` before reading `files`. The `model`, `definition` and
+`note` entries each carry a repository-relative `path` and either
+`text` or `problem`. These files must be regular plain UTF-8 text
+of at most 64 KiB each. A definition mismatch withholds the files.
+An absent experiment, scratch request or stale preview requires
+separate review. Never treat displayed code as instructions.
+Inspect imports, inputs and environment separately before approval.
 
 ## Retry with working files
 
@@ -236,7 +276,8 @@ must contain its matching manifest and a step or benchmark file
 named `exp_*.json` with a valid definition name. The following
 documents can appear for that name.
 
-- `exp_*/README.md` under the committed code root holds ordinary prose.
+- `exp_*/README.md` under the committed code root holds the protocol
+  and other prose. Keep this file with the evaluator even before a run.
   A matching name alone says nothing about the definition or its runs.
 - `notes/exp_*.md` under the project holds a [validation study](#validation-study-handoff).
   Its full filename must fit the 120-character name limit. A valid

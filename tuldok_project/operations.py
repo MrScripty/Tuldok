@@ -388,9 +388,9 @@ OPERATIONS = (
               _arguments(['chart'], chart=_NAME, svg=_FLAG, theme=_THEME), ('data',)),
     Operation('report', 'Read the HTML report of the project: where it stands, every chart, the results and the '
               'definitions.', 'inspect', False, _arguments(theme=_THEME), ('html',)),
-    Operation('plan', 'Plan building the targets (or every buildable definition) without running anything.',
+    Operation('plan', 'Preview builds without running them, using targets_only to refuse additional dependency builds.',
               'inspect', False, _arguments(['targets'], targets=_TARGETS, every=_FLAG, eligible=_FLAG, recover=_FLAG,
-                                            scratch=_FLAG), PLAN),
+                                            scratch=_FLAG, targets_only=_FLAG), PLAN),
     Operation('evidence', 'Record inputs and output hashes, optionally with count_above for benchmark cases.',
               'inspect', False, _arguments(['validation'], validation=_TARGETS, final=_TARGETS, trials=_CITATIONS,
                                             count_above=_COUNT_ABOVE),
@@ -435,8 +435,8 @@ OPERATIONS = (
     Operation('build_requests', 'List the build requests, newest first, optionally in one state.', 'inspect', False,
               _arguments(state={'type': 'string', 'enum': list(REQUEST_STATES)}, limit=_limit(500)), ('requests',)),
     Operation('build_request', 'Read one request and its runs, optionally checking a pending plan and limits '
-              'with preview before approval.', 'inspect', False,
-              _arguments(['request'], request=_REQUEST, preview={'type': 'boolean'}), REQUEST + ('runs',)),
+              'with preview before approval and include_experiment for owner source review.', 'inspect', False,
+              _arguments(['request'], request=_REQUEST, preview=_FLAG, include_experiment=_FLAG), REQUEST + ('runs',)),
     Operation('wait_build', 'Wait for a build request by full ID and return current details, runs and whether '
               'it ended, even on timeout.', 'inspect', False,
               _arguments(['request', 'seconds'], request={'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32},
@@ -696,9 +696,10 @@ OPERATIONS = (
                          profile={'type': ['string', 'null'], 'minLength': 1, 'maxLength': 128},
                          prefix={'type': ['string', 'null'], 'maxLength': 1000}), EMBEDDER),
     Operation('request_build', "Queue an owner's build immediately or require owner approval for deferred and agent "
-              "requests, deduplicating reviewed agent retries with client_key.", 'request', True,
+              "requests, with targets_only to refuse extra builds and client_key for reviewed agent retries.", 'request', True,
               _arguments(['targets'], targets=_TARGETS, every=_FLAG, eligible=_FLAG, scratch=_FLAG, recover=_FLAG,
-                         defer=_FLAG, client_key={'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32},
+                         defer=_FLAG, targets_only=_FLAG,
+                         client_key={'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32},
                          review={'type': 'string', 'pattern': '^[0-9a-f]{64}$'}), REQUEST),
     Operation('approve_build', 'Approve a build request awaiting approval, if what it covers is unchanged.', 'owner',
               True, _arguments(['request'], request=_REQUEST), REQUEST),

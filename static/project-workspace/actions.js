@@ -428,6 +428,38 @@ window.LabActions = (() => {
     d.appendChild(ol); ins.appendChild(d);
   }
 
+  function requestEvidence(panel, { covers, experiment }) {
+    const products = Object.entries(covers?.products || {});
+    if (products.length) {
+      const list = h('details', 'request-files');
+      list.appendChild(h('summary', null, 'Reused runs · ' + products.length));
+      for (const [ref, run] of products) list.append(h('p', 'small', ref), h('code', 'mono', run));
+      panel.appendChild(list);
+    }
+    if (!experiment) return;
+    const section = h('section', 'request-files');
+    section.setAttribute('aria-label', 'Committed experiment');
+    section.append(h('h3', null, 'Committed experiment'),
+      h('p', 'small mono', experiment.target + ' · ' + experiment.commit));
+    if (experiment.problem) section.appendChild(h('p', 'reason', experiment.problem));
+    else {
+      section.appendChild(h('p', 'note', 'Read the proposed change before approval. Review imports separately. A failed launch stops later subjects. Scientific checks must be enforced by the experiment.'));
+      for (const [role, label] of [['note', 'Experiment note'], ['model', 'Evaluator code'], ['definition', 'Definition']]) {
+        const file = experiment.files[role], item = h('details');
+        item.append(h('summary', null, label), h('p', 'small mono', file.path));
+        if (file.problem) item.appendChild(h('p', 'reason', file.problem));
+        else {
+          const text = h('pre', 'mono', file.text);
+          text.tabIndex = 0;
+          text.setAttribute('aria-label', label + ' at the requested revision');
+          item.appendChild(text);
+        }
+        section.appendChild(item);
+      }
+    }
+    panel.appendChild(section);
+  }
+
   function pendingReview(ins, id) {
     const check = btn('btn sm', 'Review commands and limits', 'review-request:' + id);
     const panel = h('section', 'plan-view request-preview');
@@ -446,10 +478,13 @@ window.LabActions = (() => {
       check.setAttribute('aria-disabled', 'true');
       check.textContent = 'Checking request…';
       try {
-        const answer = await P.call('build_request', { request: id, preview: true });
+        const query = { request: id, preview: true };
+        if (may('owner')) query.include_experiment = true;
+        const answer = await P.call('build_request', query);
         if (!check.isConnected) return;
         if (answer.preview) {
           panel.appendChild(h('p', 'note', 'This plan matches the request. Tuldok checks again at approval.'));
+          requestEvidence(panel, answer);
           appendPlanDetails(panel, answer.preview);
         } else {
           panel.appendChild(h('p', 'reason', answer.preview_problem || 'Preview unavailable. Check the current request.'));

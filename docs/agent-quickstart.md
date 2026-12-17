@@ -77,11 +77,12 @@ If the panel size changes, declare the new count with `--cases`. [Save the revie
 before planning its build.
 
 **Working in parallel?** Run `tu experiment mixed` once from the code
-root. Use the printed name for the definition and keep the method, tests
-and note in its directory. [Register a validation extension](agent-workflows.md#work-in-parallel)
+root. Write the protocol in `NAME/README.md` beside `NAME/model.py`
+and `NAME/test_model.py`. Commit it before collecting evidence.
+Use the printed name for the definition. [Register a validation extension](agent-workflows.md#work-in-parallel)
 without changing a shared handoff. To make a
 [reviewed validation study](agent-workflows.md#pass-the-comparison-to-another-researcher)
-discoverable, use `--note "$name.md"` with `tu handoff`, cite the
+discoverable after a run, use `--note "$name.md"` with `tu handoff`, cite the
 experiment and commit the output as `project/notes/$name.md`.
 
 **Extending a shared result?** Editing shared code invalidates its
@@ -190,6 +191,12 @@ For committed work, leave local paths out of the preview. Supply
 them at build time with `--env DATA="$DATA"`. Only `plan --scratch`
 takes overrides for a working-file preview. A saved selection still
 requires approval.
+
+For validation with frozen fits, use `tu plan project benchmarks/NAME
+--targets-only` or `project.plan(target, targets_only=True)`. This
+[refuses additional builds](contracts/script-v1.md#limit-work-to-explicit-targets)
+such as training a missing fit. Check that the reused runs are the
+ones you intended. Keep the same option when requesting work.
 
 ## Ask a running workspace
 

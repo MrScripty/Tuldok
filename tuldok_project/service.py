@@ -626,7 +626,8 @@ class Service:
         with self._open() as project:
             return plan.review(project, arguments['targets'], every=arguments.get('every', False),
                                eligible=arguments.get('eligible', False), recover=arguments.get('recover', False),
-                               working_files=arguments.get('scratch', False))
+                               working_files=arguments.get('scratch', False),
+                               targets_only=arguments.get('targets_only', False))
 
     def _evidence(self, arguments, actor):
         from . import replay
@@ -766,10 +767,14 @@ class Service:
             return self._requests_of(project, **arguments)
 
     def _build_request(self, arguments, actor):
+        experiment = arguments.get('include_experiment', False)
+        if experiment and not _allowed('owner', actor):
+            raise store.ProjectError('Only the owner can inspect committed request code.', 'forbidden')
         with self._open() as project:
             if project.project_id != self.project_id:
                 raise store.ProjectError('The project changed. Reopen it before reading this request.', 'conflict')
-            return build_requests.show(project, arguments['request'], preview=arguments.get('preview', False))
+            return build_requests.show(project, arguments['request'], preview=arguments.get('preview', False),
+                                       include_experiment=experiment)
 
     def _wait_build(self, arguments, actor):
         build_requests.wait(self.dsn, self.schema, arguments['request'], arguments['seconds'])
@@ -1348,7 +1353,8 @@ class Service:
                                           eligible=arguments.get('eligible', False), recover=arguments.get('recover', False),
                                           scratch=arguments.get('scratch', False), actor=actor,
                                           review=arguments.get('review'), defer=arguments.get('defer', False),
-                                          client_key=arguments.get('client_key'))
+                                          client_key=arguments.get('client_key'),
+                                          targets_only=arguments.get('targets_only', False))
 
     def _approve_build(self, arguments, actor):
         with self._open() as project:
