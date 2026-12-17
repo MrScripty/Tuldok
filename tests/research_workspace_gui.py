@@ -104,7 +104,7 @@ class Desktop:
         assert 'Git verified' in self.picker.status.get()
 
     @contextmanager
-    def browser(self, width, height):
+    def browser(self, width, height, *, studies=True):
         urls = []
         with patch('webbrowser.open', side_effect=lambda url: urls.append(url) or True):
             self.press('browser')
@@ -119,7 +119,8 @@ class Desktop:
             page.locator('#session-token').fill(self.picker.entry.get())
             page.locator('#session-submit').click()
             page.wait_for_selector('#needs-btn:enabled')
-            page.get_by_label('Find a study').wait_for()
+            if studies:
+                page.get_by_label('Find a study').wait_for()
             try:
                 yield Journey(page, self.out)
                 assert not errors, errors
@@ -615,8 +616,8 @@ def assert_same_controls(original, copy):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    pair_modes = ('pair-draft', 'pair-preview', 'pair-approve', 'pair-matched')
-    parser.add_argument('mode', choices=('export', 'replay', 'measure', 'feedback', 'background', *pair_modes))
+    pair_modes = ('pair-draft', 'pair-preview', 'pair-approve', 'pair-matched', 'reader-review')
+    parser.add_argument('mode', choices=('export', 'replay', 'measure', 'feedback', 'background', 'trial-check', *pair_modes))
     parser.add_argument('manifest', type=Path)
     parser.add_argument('out', type=Path)
     parser.add_argument('targets', nargs='*')
@@ -637,6 +638,11 @@ def main():
         if args.mode == 'export':
             for mode in ('snapshot', 'export'):
                 desktop.export(mode)
+        elif args.mode == 'trial-check':
+            from docs.plans.finding import trial_check
+            with desktop.browser(1366, 768, studies=False) as app:
+                trial_check.browser_check(app.page, args.manifest.resolve().parent, desktop.out)
+            print('Verified', args.mode)
         elif args.mode in pair_modes:
             from docs.plans.finding import link_check
             with desktop.browser(1366, 768) as app:

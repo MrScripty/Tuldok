@@ -7,6 +7,12 @@ editor. Keep the final data reserved. A delegated agent should use
 [workspace requests](#ask-a-running-workspace). The commands below
 are for a local owner or an explicitly authorized local operator.
 
+**Reviewing a shared project?** Start with `tu saved-case project --summary`.
+Read the reported outcomes and limitations. Choose the preview command
+for the question you want to check. It shows the actual targets and
+work required. Verify the data split before approving a build. With
+no saved decision, look for the project's handoff instructions.
+
 ## Get a validation result
 
 Suppose fit.py reads a checked local file from DATA and writes cases.csv
@@ -50,8 +56,17 @@ Only committed inputs can support a [handoff](#hand-off-a-deterministic-comparis
 Verify the case IDs, controls and metrics again before final scoring.
 
 ```bash
-tu build project steps/baseline steps/variant --recover --env DATA="$DATA"
+tu check-trials project VARIANT_ID --control BASELINE_ID --build --env DATA="$DATA"
 ```
+
+Use the **original trial IDs**. Omit --build and --env for a preview.
+Check that the commands and their inputs use validation data only.
+The rebuild asks first and compares every named file, including scores.
+If any differ, inspect the files and keep both runs. A match gives
+the new Git run IDs. Use --json on a fresh preview to get the portable
+[receipt](contracts/script-v1.md#check-a-local-trial) in `receipt`.
+Keep the rest of that response local. Matching files alone cannot
+establish the data source or the scientific conclusion.
 
 For one paired validation case, use the current committed run IDs and
 the same columns as the table. Review the case ID and author text for
@@ -77,7 +92,11 @@ Before repeating a proposal, read `decision.followups` in order.
 For a report with `comparison`, check its evidence by number, starting
 at 1. For example, `tu resume project project/notes/validation-case.md
 --followup 1` checks just the first linked report if report 1 has a link.
-Read the file state and each objective separately. To add a
+Read the file state and each objective separately. If the receipt
+explicitly includes a counts CSV, inspect the numbers behind a percentage
+with `tu resume project review.json --table steps/overlap counts`.
+Only matching evidence shows rows. Use the local run ID printed with
+the file for more pages. Keep the output private. To add a
 [reviewed link](contracts/script-v1.md#check-a-linked-report), use
 `tu case-link project NOTE.md 1 audit-replay.json`. Use
 [`tu case-followup`](contracts/script-v1.md#record-a-follow-up) to draft

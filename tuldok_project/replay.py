@@ -8,7 +8,7 @@ import json
 import os
 import re
 
-from . import assessment, build_requests, dependencies, documents, folder, integrity, operations, plan, result_rows, snapshot
+from . import assessment, build_requests, builds, dependencies, documents, folder, integrity, operations, output_tables, plan, result_rows, snapshot
 from .store import ProjectError
 
 
@@ -160,6 +160,7 @@ def _files(inspection, made, expected):
                     or (not subject and product['run_id'] != made.review['products'].get(ref))):
                 raise ProjectError(f'Review and rebuild {ref} from Git before sharing.', 'stale')
             digests = {}
+            csv_outputs = output_tables.names(ref, product)
             for name, output in product['outputs'].items():
                 path = os.path.join(product['directory'], output['path'])
                 observations = subject and output['role'] == 'results'
@@ -167,7 +168,7 @@ def _files(inspection, made, expected):
                 if not digests[name]:
                     raise ProjectError(f'Check {key} output {name}. Replay requires regular files.', 'invalid')
                 files.append({'target': ref, 'subject': subject, 'name': name, 'path': path,
-                              'comparison': 'observations' if observations else 'bytes',
+                              'csv': name in csv_outputs, 'comparison': 'observations' if observations else 'bytes',
                               'run': product['run_id'], 'sha256': digests[name]})
             runs[key] = {'run': product['run_id'], 'commit': product['commit'], 'files': digests}
     if {key: set(row['files']) for key, row in runs.items()} != expected:
@@ -181,11 +182,15 @@ def capture_evidence(project, validation, final, *, capture=None):
     if made['counts']['build']:
         raise ProjectError('Plan and build the selected steps with recovery before recording evidence.', 'not-ready')
     runs, _ = _files(inspection, made, expected)
+    return _receipt(project, validation, final, validation_inputs, all_inputs, runs), made
+
+
+def _receipt(project, validation, final, validation_inputs, all_inputs, runs):
     result = {'format': 'tuldok_replay_v1', 'project': project.project_id, 'validation': validation, 'final': final,
               'validation_inputs': validation_inputs, 'all_inputs': all_inputs, 'runs': runs}
     if len(json.dumps(result, indent=2)) > operations.RECEIPT_LIMIT:
         raise ProjectError('Select fewer steps to keep the receipt small.', 'invalid')
-    return result, made
+    return result
 
 
 def evidence(project, validation, final):
@@ -303,24 +308,28 @@ def read_receipt(project_id, receipt):
     return read_handoff(project_id, receipt)[0]
 
 
-def resume(project, receipt, include_final=False, *, followup=None, connect=None):
+def resume(project, receipt, include_final=False, *, followup=None, connect=None, table=None):
     if followup is not None:
         from . import case_notes
         if include_final:
             raise ProjectError('A case follow-up covers validation only.', 'invalid')
         note, _ = case_notes.recorded(project.project_id, receipt)
-        return case_notes.check_link(project, note, followup, connect=connect)
+        return case_notes.check_link(project, note, followup, connect=connect, table=table)
     saved = read_receipt(project.project_id, receipt)
-    return check(project, saved, include_final, runtime=connect() if connect else None)
+    return inspect_comparison(project, saved, include_final, runtime=connect() if connect else None, table=table)[0]
 
 
-def check(project, saved, include_final, *, runtime=None):
-    return inspect_comparison(project, saved, include_final, runtime=runtime)[0]
-
-
-def inspect_comparison(project, saved, include_final, *, runtime=None, capture=None):
+def inspect_comparison(project, saved, include_final, *, runtime=None, capture=None, table=None):
     """Share the inspection only within this locked read. Never return it to a client."""
     validation, final = saved['validation'], saved['final']
+    if table is not None:
+        ref = documents.reference('steps', documents.bare_name(table['target'], 'steps'))
+        output = table['output']
+        targets = validation + final if include_final else validation
+        if ref not in targets:
+            raise ProjectError('Choose a step explicitly named in the selected comparison. '
+                               'Use the step name or steps/NAME.', 'invalid')
+        capture = FileCapture(targets, [(ref, output)], output_tables.BYTES)
     made, _, inputs, expected, inspection = _review(project, validation, final, include_final, runtime=runtime,
                                                     capture=capture)
     if inputs != saved['all_inputs' if include_final else 'validation_inputs']:
@@ -328,12 +337,76 @@ def inspect_comparison(project, saved, include_final, *, runtime=None, capture=N
     for key, outputs in expected.items():
         if key not in saved['runs'] or set(saved['runs'][key]['files']) != outputs:
             raise ProjectError(f'Check the producing run and named files for {key} in the handoff.', 'invalid')
+    result, _ = _compare(inspection, made, expected, saved['runs'], validation, final)
+    if table is not None:
+        if result['state'] == 'matched':
+            result['table'] = output_tables.captured(inspection, capture.selected, {})
+        else:
+            if output not in output_tables.names(ref, inspection.definitions[ref]['run']):
+                raise ProjectError('Choose a named CSV file from the selected step.', 'invalid')
+            result['table'] = None
+    return result, inspection
+
+
+def _compare(inspection, made, expected, originals, validation, final):
     result = {'plan': made, 'state': 'needs-build', 'files': [], 'validation': validation, 'final': final}
+    runs = None
     if not made['counts']['build']:
         runs, files = _files(inspection, made, expected)
         for item in files:
-            item['expected'] = saved['runs'][_key(item['target'], item['subject'])]['files'][item['name']]
-        matched = all(row['files'] == saved['runs'][ref]['files'] for ref, row in runs.items())
+            item['expected'] = originals[_key(item['target'], item['subject'])]['files'][item['name']]
+            item['state'] = 'matched' if item['sha256'] == item['expected'] else 'different'
+        # _files enforces exact coverage of all declared names before comparison.
+        matched = all(item['state'] == 'matched' for item in files)
         result.update(state='matched' if matched else 'different', files=files)
     result['assessments'] = assessment.reviewed(inspection, made)
-    return result, inspection
+    return result, runs
+
+
+def _trial_files(inspection, product, names):
+    """Current products have already gone through this inspection. Check displaced trials once."""
+    ref, run = product['reference'], product['id']
+    current = inspection.products.get((ref, ''))
+    if set(product['outputs']) != names:
+        raise ProjectError(f'Check the original output names for {ref}.', 'stale')
+    if not current or current['run_id'] != run:
+        try:
+            inspection.files.verify(dict(product, run_id=run, subject=''))
+        except OSError:
+            raise ProjectError(f'Cannot verify the original product of {run}. Restore the trial files.', 'stale') from None
+    files = {name: inspection.files.digests.get((run, name)) for name in sorted(names)}
+    if not all(files.values()):
+        raise ProjectError(f'Cannot verify the original outputs of {run}. Check for damage or directory outputs. '
+                           'Use named regular files.', 'stale')
+    return files
+
+
+def check_trials(project, run, control=None, *, connect=None):
+    """Compare local exploratory files with Git products. Never relabel a trial as committed."""
+    selected = [builds.inspection_product(project, run)]
+    if control is not None:
+        selected.append(builds.inspection_product(project, control))
+    if not selected[0]['scratch']:
+        raise ProjectError('Choose a trial built from working files as the selected run.', 'invalid')
+    if any(p['adopted'] or not p['reference'].startswith('steps/') for p in selected):
+        raise ProjectError('Choose completed validation command steps with recorded outputs.', 'invalid')
+    targets = _targets([p['reference'] for p in selected], [])
+    made, inputs, _, expected, inspection = _review(project, targets, [], False,
+                                                    runtime=connect() if connect else None)
+    originals = {}
+    for product in selected:
+        ref = product['reference']
+        variables = builds.trial_inputs(inspection, product)
+        files = _trial_files(inspection, product, expected[ref])
+        originals[ref] = dict(target=ref, run=product['id'], scratch=product['scratch'],
+                              variables=variables, files=files)
+    result, runs = _compare(inspection, made, expected, originals, targets, [])
+    notes = ['Compare validation outputs only. A file match cannot establish the original source, data or claim.']
+    if control is None:
+        notes.append('No separate control selected. Check the baseline before drawing conclusions.')
+    if any(origin['variables'] for origin in originals.values()):
+        notes.append('Review the extra variable names. Supply local inputs separately. Values are never copied.')
+    result.update(trials=list(originals.values()), notes=notes, receipt=None)
+    if result['state'] == 'matched':
+        result['receipt'] = _receipt(project, targets, [], inputs, inputs, runs)
+    return result

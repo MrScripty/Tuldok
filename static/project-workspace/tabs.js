@@ -256,7 +256,7 @@
         frag.appendChild(archive);
       }
       if (view.problem) frag.appendChild(h('p', 'bench-note comparison-problem', 'Historical results. ' + view.problem));
-      if (view.assessed) frag.appendChild(section('assess', { benchmark }, 'Checking local evidence…',
+      if (view.assessed) frag.appendChild(section('assess', { benchmark }, 'Checking the note and local evidence…',
         report => assessmentSection(view, picked.differs_from_file, report)));
       else if (picked.differs_from_file) frag.appendChild(h('p', 'small muted bench-note', 'The results held here differ from the results file of this benchmark.'));
       const show = visibleSubject(state);
@@ -789,11 +789,15 @@
     const back = () => button('btn sm', 'Back to run', () => act.select('run:' + run));
     paint(main, async () => {
       try {
-        const [page, list] = await Promise.all([P.call('output_table', request), P.read('products')]);
+        const preview = ui.followup && !ui.compare && !ui.draft;
+        const [page, list] = await Promise.all([P.call('output_table', request), preview ? null : P.read('products')]);
         return { page, list };
       } catch (error) { return { error }; }
     }, (frag, { page, list, error }) => {
       const top = h('div', 'filters');
+      if (ui.followup && ui.followup === state.ui.openedCase) {
+        top.appendChild(button('btn sm primary', 'Back to follow-up', () => act.select(null)));
+      }
       top.append(back(), h('span', 'kicker', 'Exploratory · local CSV'));
       frag.appendChild(top);
       if (error) {
@@ -813,70 +817,43 @@
         sources.appendChild(link);
       }
       frag.append(title, sources, h('p', 'small csv-explain', 'Files match their recorded runs. Check current inputs and the study criteria separately.'));
-      const choices = [{ run, output, reference: a.reference }];
-      for (const product of list.products) for (const name of product.csv_outputs || []) {
-        if (product.run_id !== run || name !== output) choices.push({ run: product.run_id, output: name, reference: product.reference });
-      }
-      const selected = ui.draft || ui.compare;
-      if (selected && !choices.some(c => c.run === selected.run && c.output === selected.output)) {
-        choices.push({ ...selected, reference: 'Previous selection' });
-      }
-      const form = h('div', 'csv-form');
-      const hint = h('p', 'note csv-explain', 'Match cases by ID. Both files must share the ID and reference columns. Predictions are compared as exact text.');
-      const controls = h('div', 'csv-fields'), alerts = h('div');
-      alerts.setAttribute('role', 'status');
-      const field = (name, label, options, value, changed) => {
-        const box = h('label', null, label);
-        const input = select(label, [['', 'Choose…'], ...options], value || '', changed, 'csv-' + name);
-        box.appendChild(input); controls.appendChild(box); return input;
-      };
-      const draft = { ...selected };
-      let revision = 0;
-      const other = field('output', 'Baseline output', choices.map((c, i) => [String(i),
-        (i ? c.reference + ' · ' + c.output + ' · ' + c.run.slice(0, 8) : 'Same output')]),
-        String(choices.findIndex(c => c.run === draft.run && c.output === draft.output)), loadColumns);
-      const draw = columns => {
-        controls.replaceChildren(other.parentElement);
-        if (!columns) return;
-        const common = a.columns.filter(name => columns.includes(name));
-        const chosen = {};
-        for (const [name, label, values] of [['key', 'Case ID', common], ['truth', 'Reference', common],
-          ['prediction', 'Selected prediction', a.columns], ['baseline', 'Baseline prediction', columns]]) {
-          chosen[name] = field(name, label, values.map(v => [v, v]), draft[name], value => {
-            draft[name] = value; enable();
+      if (a.scratch && !a.adopted && !b?.adopted && (!b || b.run === a.run || b.reference !== a.reference)) {
+        const review = button('btn sm', b ? 'Check comparison against Git' : 'Check trial against Git', () => {
+          const args = { run: a.run };
+          if (b && b.run !== a.run) args.control = b.run;
+          const original = { ...ui, id: 'table:' + a.run + ':' + a.output, draft: null };
+          if (b) original.compare = { ...ui.compare, run: b.run };
+          startCase(act, async () => {
+            try {
+              return { trialTable: original, comparison: await P.call('check_trials', args) };
+            } catch (error) {
+              return { trialTable: original, error };
+            }
           });
-        }
-        const apply = button('btn primary', 'Compare predictions', () => change({ compare: { ...draft }, draft: null, offset: 0, outcome: '', case: '' }));
-        apply.dataset.key = 'csv-compare';
-        function enable() {
-          apply.disabled = Object.values(chosen).some(s => !s.value);
-          const modified = b && Object.keys(ui.compare).some(k => draft[k] !== ui.compare[k]);
-          alerts.textContent = modified ? 'Results below still use the previous selection. Press Compare predictions to update them.' : '';
-          act.keepUI('outputTable', { ...ui, draft: b && !modified ? null : { ...draft } });
-        }
-        controls.appendChild(apply); enable();
-      };
-      async function loadColumns(value, restore = false) {
-        const token = ++revision;
-        draw(null); alerts.replaceChildren();
-        if (!value) { act.keepUI('outputTable', { ...ui, draft: null }); return; }
-        const c = choices[Number(value)];
-        draft.run = c.run; draft.output = c.output;
-        if (!restore) delete draft.baseline;
-        if (c.run === run && c.output === output) return draw(a.columns);
-        alerts.textContent = 'Checking the baseline…';
-        try {
-          const baseline = await P.call('output_table', { run: c.run, output: c.output });
-          if (revision !== token || !form.isConnected) return;
-          alerts.replaceChildren(); draw(baseline.columns);
-        } catch (error) {
-          if (revision === token && form.isConnected) { alerts.replaceChildren(); failure(alerts, error); }
-        }
+          act.select(null);
+        });
+        sources.appendChild(review);
       }
-      form.append(h('h3', null, 'Compare classification predictions'), hint, controls, alerts);
-      frag.appendChild(form);
-      if (b && b.run === draft.run && b.output === draft.output) draw(b.columns);
-      else if (selected) loadColumns(other.value, true);
+      const host = h('div');
+      frag.appendChild(host);
+      if (list) predictionControls(host, page, list, ui, act, change);
+      else {
+        // A linked table can contain aggregate counts. Only load baselines on demand.
+        const compare = button('btn sm', 'Compare classification predictions', async () => {
+          compare.disabled = true;
+          try {
+            const choices = await P.read('products');
+            if (!host.isConnected) return;
+            host.replaceChildren();
+            predictionControls(host, page, choices, ui, act, change);
+            host.querySelector('select').focus();
+          } catch (error) {
+            compare.disabled = false;
+            failure(host, error);
+          }
+        });
+        host.appendChild(compare);
+      }
       const results = h('div', 'filters csv-results'), counts = page.counts;
       if (counts) {
         const labels = { improved: 'Improved', regressed: 'Regressed', both_correct: 'Both correct', both_wrong: 'Both wrong', unpaired: 'Unpaired' };
@@ -921,11 +898,82 @@
       frag.appendChild(results);
       frag.appendChild(outputRows(page));
       if (counts && ui.case && page.rows.length && page.rows[0].at(-1) !== 'unpaired') {
-        frag.appendChild(draftCaseNote(page, state, act));
+        if (a.scratch || b.scratch || a.adopted || b.adopted || !a.current || !b.current) {
+          frag.appendChild(h('p', 'note csv-explain', 'A handoff needs current files built from Git. Choose one run per step and check the trial, or open the committed runs.'));
+        } else frag.appendChild(draftCaseNote(page, state, act));
       } else if (counts) {
         frag.appendChild(h('p', 'note csv-explain', 'Find one shared case by exact ID to prepare a validation note.'));
       }
     });
+  }
+
+  function predictionControls(host, page, list, ui, act, change) {
+    const { source: a, baseline: b } = page;
+    const { run, output } = a;
+    const choices = [{ run, output, reference: a.reference }];
+    for (const product of list.products) for (const name of product.csv_outputs || []) {
+      if (product.run_id !== run || name !== output) choices.push({ run: product.run_id, output: name, reference: product.reference });
+    }
+    const selected = ui.draft || ui.compare;
+    if (selected && !choices.some(c => c.run === selected.run && c.output === selected.output)) {
+      choices.push({ ...selected, reference: 'Previous selection' });
+    }
+    const form = h('div', 'csv-form');
+    const hint = h('p', 'note csv-explain', 'Match cases by ID. Both files must share the ID and reference columns. Predictions are compared as exact text.');
+    const controls = h('div', 'csv-fields'), alerts = h('div');
+    alerts.setAttribute('role', 'status');
+    const field = (name, label, options, value, changed) => {
+      const box = h('label', null, label);
+      const input = select(label, [['', 'Choose…'], ...options], value || '', changed, 'csv-' + name);
+      box.appendChild(input); controls.appendChild(box); return input;
+    };
+    const draft = { ...selected };
+    let revision = 0;
+    const other = field('output', 'Baseline output', choices.map((c, i) => [String(i),
+      (i ? c.reference + ' · ' + c.output + ' · ' + c.run.slice(0, 8) : 'Same output')]),
+      String(choices.findIndex(c => c.run === draft.run && c.output === draft.output)), loadColumns);
+    const draw = columns => {
+      controls.replaceChildren(other.parentElement);
+      if (!columns) return;
+      const common = a.columns.filter(name => columns.includes(name));
+      const chosen = {};
+      for (const [name, label, values] of [['key', 'Case ID', common], ['truth', 'Reference', common],
+        ['prediction', 'Selected prediction', a.columns], ['baseline', 'Baseline prediction', columns]]) {
+        chosen[name] = field(name, label, values.map(v => [v, v]), draft[name], value => {
+          draft[name] = value; enable();
+        });
+      }
+      const apply = button('btn primary', 'Compare predictions', () => change({ compare: { ...draft }, draft: null, offset: 0, outcome: '', case: '' }));
+      apply.dataset.key = 'csv-compare';
+      function enable() {
+        apply.disabled = Object.values(chosen).some(s => !s.value);
+        const modified = b && Object.keys(ui.compare).some(k => draft[k] !== ui.compare[k]);
+        alerts.textContent = modified ? 'Results below still use the previous selection. Press Compare predictions to update them.' : '';
+        act.keepUI('outputTable', { ...ui, draft: b && !modified ? null : { ...draft } });
+      }
+      controls.appendChild(apply); enable();
+    };
+    async function loadColumns(value, restore = false) {
+      const token = ++revision;
+      draw(null); alerts.replaceChildren();
+      if (!value) { act.keepUI('outputTable', { ...ui, draft: null }); return; }
+      const c = choices[Number(value)];
+      draft.run = c.run; draft.output = c.output;
+      if (!restore) delete draft.baseline;
+      if (c.run === run && c.output === output) return draw(a.columns);
+      alerts.textContent = 'Checking the baseline…';
+      try {
+        const baseline = await P.call('output_table', { run: c.run, output: c.output });
+        if (revision !== token || !form.isConnected) return;
+        alerts.replaceChildren(); draw(baseline.columns);
+      } catch (error) {
+        if (revision === token && form.isConnected) { alerts.replaceChildren(); failure(alerts, error); }
+      }
+    }
+    form.append(h('h3', null, 'Compare classification predictions'), hint, controls, alerts);
+    host.appendChild(form);
+    if (b && b.run === draft.run && b.output === draft.output) draw(b.columns);
+    else if (selected) loadColumns(other.value, true);
   }
 
   function outputRows(page) {
@@ -1251,6 +1299,7 @@
   }
 
   function rebuildKey(note) {
+    if (note.trialTable) return 'rebuild:trial:' + note.comparison.trials.map(t => t.run).join(':');
     return 'rebuild:' + note.checksum + (note.comparison ? ':' + note.comparison.citation.followup : '');
   }
 
@@ -1264,7 +1313,8 @@
         ins.appendChild(h('p', 'note', 'Check the case again before reviewing a rebuild. Open the saved decision on Overview or choose a note in Train.'));
         return;
       }
-      const scopeLabel = note.comparison ? 'follow-up ' + note.comparison.citation.followup : 'case ' + note.selection.case;
+      const scopeLabel = note.trialTable ? 'trial comparison'
+        : note.comparison ? 'follow-up ' + note.comparison.citation.followup : 'case ' + note.selection.case;
       ins.appendChild(h('p', 'small', 'Validation only · ' + scopeLabel + ' · plan at the last case check'));
       A.fillPlan(ins, plan, {
         key: 'request:case:' + plan.review,
@@ -1322,13 +1372,27 @@
     }
     for (const file of files) {
       source.appendChild(h('p', 'mono', [file.target, file.subject, file.name].filter(Boolean).join(' · ') +
-        ' · local ' + file.run + ' · ' + (file.expected === file.sha256 ? 'matched' : 'different')));
+        ' · local ' + file.run + ' · ' + file.state));
     }
     box.appendChild(source);
-    for (const result of assessments) {
-      const view = citation.studies[result.benchmark];
-      box.append(h('h3', null, view.title), assessmentSection(view, false, result));
-      if (state !== 'needs-build') box.appendChild(button('btn sm', 'Inspect ' + view.name, () => act.openBenchmark(view.name)));
+    if (assessments.length) {
+      const studies = h('div', 'report-studies');
+      for (const result of assessments) {
+        const view = citation.studies[result.benchmark], study = h('section');
+        study.append(h('h3', null, view.title), assessmentSection(view, false, result));
+        if (state !== 'needs-build') study.appendChild(button('btn sm', 'Inspect ' + view.name, () => act.openBenchmark(view.name)));
+        studies.appendChild(study);
+      }
+      box.appendChild(studies);
+    }
+    if (state === 'matched') {
+      for (const file of files.filter(f => f.csv)) {
+        box.appendChild(button('btn sm', 'Inspect CSV · ' + file.target + ' · ' + file.name, () => {
+          const id = 'table:' + file.run + ':' + file.name;
+          act.keepUI('outputTable', { id, followup: opened });
+          act.select(id);
+        }));
+      }
     }
     if (!assessments.length) box.appendChild(h('p', 'note', 'No scientific objective was assessed. Check the cited analysis separately.'));
     if (state === 'needs-build') {
@@ -1347,6 +1411,65 @@
     return box;
   }
 
+  function trialComparison(note, opened, act) {
+    const box = h('section', 'linked-report');
+    box.setAttribute('aria-label', 'Trial comparison');
+    const original = note.trialTable;
+    function show(table) {
+      act.keepUI('outputTable', table);
+      act.select(table.id);
+    }
+    box.appendChild(h('h3', null, 'Validation · working files and Git'));
+    if (note.error) {
+      failure(box, note.error);
+    } else {
+      const { state, trials, plan, notes, files } = note.comparison;
+      const message = {
+        'needs-build': plural(plan.counts.build, 'step') + ' to build from Git before comparing files.',
+        matched: 'All named files match the original runs.',
+        different: 'Files differ. Review the changed outputs before sharing.'
+      };
+      box.appendChild(h('strong', null, message[state]));
+      const grid = h('div', 'decision-grid trial-files');
+      for (const [index, trial] of trials.entries()) {
+        const rows = files.filter(file => file.target === trial.target);
+        const group = h('section');
+        group.append(h('span', 'kicker', index ? 'Control' : 'Selected'), h('h4', null, trial.target),
+          h('p', 'mono', 'Original run ' + trial.run.slice(0, 8) + (rows.length ? ' · Git run ' + rows[0].run.slice(0, 8) : '')));
+        if (trial.variables.length) group.appendChild(h('p', 'small', 'Local inputs to check · ' + trial.variables.join(', ')));
+        if (!rows.length) group.appendChild(h('p', 'mono', 'Files · ' + Object.keys(trial.files).join(' · ')));
+        for (const row of rows) {
+          const line = h('div', 'trial-file');
+          line.append(h('span', 'mono', row.name), S.stateEl(row.state === 'matched' ? 'good' : 'serious', row.state));
+          group.appendChild(line);
+        }
+        grid.appendChild(group);
+      }
+      box.appendChild(grid);
+      for (const item of notes) box.appendChild(h('p', 'small muted', item));
+      if (state === 'needs-build' && trials.some(t => t.variables.length)) {
+        box.appendChild(h('p', 'note', 'If the worker lacks these inputs, use --env with the local check-trials build.'));
+      }
+      if (state === 'needs-build') {
+        box.appendChild(opened.request
+          ? button('btn sm', 'View rebuild request', () => act.select(opened.request))
+          : button('btn sm primary', 'Review trial rebuild', () => act.select(rebuildKey(note))));
+      } else {
+        const replacement = run => {
+          const trial = trials.find(t => t.run === run);
+          return files.find(file => file.target === trial.target).run;
+        };
+        const [, run, ...name] = original.id.split(':');
+        const next = { ...original, id: 'table:' + replacement(run) + ':' + name.join(':') };
+        if (original.compare) next.compare = { ...original.compare, run: replacement(original.compare.run) };
+        box.appendChild(button('btn sm primary', 'Inspect committed predictions', () => show(next)));
+      }
+    }
+    box.append(button('btn sm', 'Check trials again', () => recheckCase(opened, act)),
+      button('btn sm ghost', 'Back to trial predictions', () => show(original)));
+    return box;
+  }
+
   function openCaseNote(state, act) {
     let opened = state.ui.openedCase || {};
     const box = h('div', 'case-note'), controls = h('div', 'filters'), file = h('input'), result = h('div');
@@ -1356,6 +1479,10 @@
     controls.append(open, file, h('span', 'small', 'Check a shared validation decision against local runs.'));
     result.setAttribute('role', 'status');
     const display = () => noteResult(result, opened, 'Checking the note and local evidence…', note => {
+      if (note.trialTable) {
+        result.replaceChildren(trialComparison(note, opened, act));
+        return;
+      }
       const { selection: s, page } = note;
       if (note.comparison) {
         result.replaceChildren(checkedReport(note, opened, act));

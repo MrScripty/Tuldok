@@ -116,6 +116,22 @@ and Git history unchanged. Keep the [digit walkthrough](plans/finding/reports/wa
 handy for a worked example. Use a declared evaluator for numerical
 tolerances, objectives, uncertainty and publication.
 
+## Check a trial against Git
+
+For working-file predictions, **Check comparison against Git**
+keeps the current case and columns. Commit the reviewed scripts and
+definitions first. Choose a validation run and, when available, a
+separate control. Read the input names and review the proposed jobs
+before requesting a rebuild. If the worker lacks a local input, use
+the [owner command](agent-quickstart.md#get-a-validation-result)
+and choose **Check trials again**.
+
+Review each file, including scores. A match means the files agree
+byte for byte. Check the split and metrics yourself. Use **Inspect
+committed predictions** to see the same example on the Git runs,
+or **Back to trial predictions** to return to the originals. Only
+a current committed comparison can support a validation note.
+
 ## Keep a decision with the comparison
 
 Find one paired case in **Train**. Under the row, write the decision
@@ -150,6 +166,12 @@ On Overview, compare **Original proposal** with **Latest follow-up**.
 Open **Evidence and run references** and check that study before acting
 on **Next question**. Checking the original case only verifies the
 paired predictions. Earlier reports remain available in the same card.
+
+A single follow-up can cover multiple studies. Compare the measured
+values with each objective even if the files match. When a matched
+report includes a step CSV, choose **Inspect CSV** to read the rows
+from that exact run. **Back to follow-up** returns to the report.
+[Review a percentage and its counts](plans/finding/reports/walkthrough.md#check-the-counts-behind-a-percentage).
 
 On Train open **Record a follow-up** under the case. Describe what
 happened, cite the revision, evidence and run IDs, and explain what

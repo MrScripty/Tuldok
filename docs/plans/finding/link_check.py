@@ -40,7 +40,7 @@ def check(page, folder, shots, cpu, *, phase='matched'):
         assert not subprocess.check_output(['git', 'status', '--porcelain'], cwd=folder)
 
     pair = phase in ('pair-preview', 'pair-approve', 'pair-matched')
-    latest = 4 if pair else 3
+    latest = 5 if phase == 'reader-review' else 4 if pair else 3
     jobs = 2 if pair else 5
     with v1.Project(folder) as project:
         recorded = project.saved_case()['decision']
@@ -209,6 +209,46 @@ def check(page, folder, shots, cpu, *, phase='matched'):
             press('Review validation rebuild')
             aside.get_by_text('Committed rebuild of steps/validation, steps/baseline', exact=True).wait_for()
             assert not panel.count() and not project.call('runs')['runs']
+            clean()
+            return
+
+        if phase == 'reader-review':
+            before = project.call('runs')['runs']
+            assert len(before) == 6
+            linked = choose(5)
+            assert linked['state'] == 'matched' and not linked['plan']['counts']['build']
+            assert 'table' not in linked and 'output_table' not in calls
+            assert [report['objectives'][0]['status'] for report in linked['assessments']] == ['met', 'missed']
+            panel.get_by_text('1/1 · met', exact=True).wait_for()
+            panel.get_by_text('0/1 · missed', exact=True).wait_for()
+            page.set_viewport_size({'width': 1640, 'height': 1080})
+            screenshot('reader-review')
+            selected = dict(target='steps/overlap', output='counts')
+            checked = project.resume(text, followup=5, table=selected)
+            preview = checked.pop('table')
+            assert linked == checked
+            expected = [['25', '300', '182', '74', '29', '13', '1', '1', '44', '0']]
+            assert preview['rows'] == expected
+            assert preview['columns'][-2:] == ['at_least_two', 'prediction_met']
+            cli = subprocess.check_output([sys.executable, '-B', '-m', 'tuldok_project', 'resume', folder,
+                                           note, '--followup', '5', '--table', 'steps/overlap', 'counts', '--json'])
+            assert json.loads(cli)['table'] == preview
+            page.set_viewport_size({'width': 1366, 'height': 768})
+            result = act('output_table', 'Inspect CSV · steps/overlap · counts', panel)
+            assert result == preview
+            table = page.get_by_role('table', name='Output preview')
+            table.wait_for()
+            assert table.locator('tbody td').all_text_contents() == expected[0]
+            assert page.locator('#main').evaluate('e=>e.scrollWidth <= e.clientWidth')
+            assert 'products' not in calls
+            screenshot('reader-counts')
+            press('Compare classification predictions')
+            page.get_by_label('Baseline output', exact=True).wait_for()
+            assert calls.count('products') == 1
+            press('Back to follow-up')
+            panel.get_by_text('0/1 · missed', exact=True).wait_for()
+            assert calls.count('saved_case') == 1 and calls.count('output_table') == 1
+            assert before == project.call('runs')['runs']
             clean()
             return
 

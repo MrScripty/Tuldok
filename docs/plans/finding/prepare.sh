@@ -60,7 +60,7 @@ if [[ $route == tuldok ]]; then
 #!/bin/sh
 # No arguments, paths, environment values or unknown command names in timing records.
 case "$1" in
-    trial|build|script|connect|plan|runs|products|progress|evidence|handoff|resume|check|assess|--help) action=$1 ;;
+    trial|check-trials|build|script|connect|plan|runs|products|progress|evidence|handoff|resume|check|assess|--help) action=$1 ;;
     *) action=other ;;
 esac
 printf '%s %s\n' "$(date +%s.%N)" "$action" >> "$D/calls"

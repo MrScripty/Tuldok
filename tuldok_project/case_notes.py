@@ -248,12 +248,13 @@ def _append_link(project, receipt, followup, checksum, path):
     return dict(**draft, validation=saved['validation'], runs=saved['runs'])
 
 
-def check_link(project, note, number, *, connect=None):
+def check_link(project, note, number, *, connect=None, table=None):
     citation = _report(note, number).get('comparison')
     if not citation:
         raise ProjectError('This report has no linked comparison. Review its citation separately.', 'invalid')
     saved, _, revision = _comparison(project, citation['path'], citation['sha256'])
-    result, inspection = replay.inspect_comparison(project, saved, False, runtime=connect() if connect else None)
+    result, inspection = replay.inspect_comparison(project, saved, False, table=table,
+                                                   runtime=connect() if connect else None)
     if result['plan'].review['commit'] != revision:
         raise ProjectError('The project changed while reading the citation. Review the comparison again.', 'stale')
     studies = {}
@@ -278,14 +279,10 @@ def inspect_note(project, text, *, expected=None, followup=None):
     result, inspection = replay.inspect_comparison(project, saved, False, capture=capture)
     page = command = None
     if result['state'] == 'matched':
-        def selected(ref, name):
-            product = inspection.products[ref, '']
-            return output_tables.source(dict(product, id=product['run_id'], current=True), name)
-
-        sources = [selected(refs[0], selection['output']), selected(refs[-1], selection['control'])]
+        selections = [(refs[0], selection['output']), (refs[-1], selection['control'])]
         columns = {key: selection[key] for key in ('key', 'truth', 'prediction', 'baseline')}
         args = dict(case=selection['case'], compare=columns)
-        page = output_tables.inspect(sources, args, captured=capture.data)
+        page = output_tables.captured(inspection, selections, args)
         if _observation(page) != note['observation']:
             raise ProjectError('The local comparison disagrees with the recorded observation.', 'conflict')
         command = inspection.definitions[refs[0]]['run']['command']

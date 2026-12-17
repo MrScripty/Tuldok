@@ -349,3 +349,63 @@ The existing difference samples and comparison rules are unchanged.
 Both additions are optional. The note format and publication remain
 unchanged. Earlier clients can use the two original drafting operations
 and read the published summary. Rollback needs no data conversion.
+
+## Comparing exploratory work with Git
+
+Three digit authors each recovered output paths and compared bytes
+themselves. That left each author responsible for choosing the same
+files as the handoff, checking original integrity and noticing a
+changed invocation. A partial file match could look persuasive.
+
+The project now accepts two sources for the expected hashes. A
+recipient supplies a portable receipt. An author explicitly selects
+local runs. The project resolves the original steps, checks their
+execution declarations and verifies the original products. A single
+locked inspection retains the execution decision per producing run
+and the file digests. It reads a displaced trial once and reuses a
+current product already checked by status. The facts expire on return.
+Ordinary CSV browsing never requests this comparison.
+
+Both paths use the same recovery review, file comparison and scientific
+assessment. Each file verdict is computed there once. The CLI and
+desktop display those verdicts and the overall result uses all of
+them after checking coverage. Only matching committed outputs can produce the same
+receipt as evidence capture. The original working files stay exploratory.
+The desktop, CLI and agent operation consume that result. Only the
+owner build path or normal request queue can run the reviewed work.
+Approval checks freshness again. A variable name can hint at an outside
+input. It cannot establish its value or the identity of the data.
+
+Catalog storage and evaluation are unchanged. No migration or second
+status store is needed. On rollback use build with recovery and the
+public products and evidence operations. Existing v1 receipts remain
+readable. Retain the trial files locally for future comparisons.
+
+## A named table in a matched comparison
+
+Two readers needed the numerator and denominator behind a percentage.
+One inferred the run ID from a product path. That convention belongs
+to storage. The file row already carries the authoritative run ID.
+The CLI now prints it and the desktop uses it to open the selected CSV.
+
+Replay accepts an explicit step and output. The receipt limits the
+selection. The existing file capture verifies and retains only the
+requested CSV alongside the comparison digests. Case notes and replay
+share the same function for reading the captured bytes and applying
+table limits. A late replacement cannot change the rows attached to
+a completed inspection. Withhold the preview unless all selected
+files match. No percentage or label logic lives in the reader.
+
+A separate desktop click uses the ordinary table operation and checks
+that run again. Only asking to compare predictions loads candidate
+baselines. Back restores the earlier report. A new evidence check is
+explicit. The receipt format, storage, approval, catalog and export
+rules are unchanged. On rollback omit table and use the run field
+from the matched JSON file row.
+
+A fresh reader tried a bare step name. Replay now accepts that spelling
+or the full reference. The document module owns removal of one matching
+prefix for the CLI, service, interval and axes readers and replay.
+Each caller retains its own error reporting. Replay constructs the
+canonical step reference and checks membership in the requested scope.
+A wrong directory or second prefix cannot select an extra target.

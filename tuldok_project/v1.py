@@ -146,11 +146,15 @@ class Project:
         return self.call('handoff', validation=list(validation), final=list(final),
                          variables=list(variables))['markdown']
 
-    def resume(self, receipt, *, include_final=False, followup=None):
-        """Read a plan, local file state and assessments. Pass followup=N for just that linked validation report."""
+    def check_trials(self, run, *, control=None):
+        """Review a local validation trial against Git, with a receipt only for matching files."""
+        return self.call('check_trials', run=run, **({} if control is None else {'control': control}))
+
+    def resume(self, receipt, *, include_final=False, followup=None, table=None):
+        """Inspect a receipt or linked followup. Pass table={'target': step, 'output': name} for a matched CSV."""
         text = receipt if isinstance(receipt, str) else json.dumps(receipt)
-        return self.call('resume', receipt=text, include_final=include_final,
-                         **({} if followup is None else {'followup': followup}))
+        options = {key: value for key, value in (('followup', followup), ('table', table)) if value is not None}
+        return self.call('resume', receipt=text, include_final=include_final, **options)
 
     def submit(self, plan, *, key):
         """Use the same key and plan after a lost reply. Always awaits owner approval on first receipt."""

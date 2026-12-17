@@ -48,7 +48,8 @@ class Table(unittest.TestCase):
 
     def test_every_operation_is_declared_once(self):
         names = [operation.name for operation in operations.OPERATIONS]
-        self.assertEqual(len(names), 109)
+        self.assertEqual(len(names), 110)
+        self.assertEqual(operations.by_name('check_trials').who, 'inspect')
         self.assertEqual(operations.by_name('inspect_cases').who, 'inspect')
         self.assertEqual(operations.by_name('assess').who, 'inspect')
         self.assertEqual(operations.by_name('benchmark_evidence').who, 'inspect')
@@ -211,6 +212,7 @@ class Reads(ServiceCase):
                                                                   truth='true', prediction='new', baseline='old')),
             'case_followup': dict(receipt='missing', outcome='Observed', evidence='Runs', limitation='One',
                                   next_experiment='Test'),
+            'check_trials': dict(run=run_id),
             'case_link': dict(receipt='missing', followup=1, path='report.json'),
             'saved_case': {}, 'open_case_note': {'receipt': 'missing'},
             'draft_case_variant': dict(receipt='missing', reference='steps/x', question='Why?', command=['python']),
@@ -278,7 +280,7 @@ class Reads(ServiceCase):
                     # answers path null) and logged nothing; test_tuldok_project_model_graph, _training
                     self.assertEqual(self.refused(operation.name, arguments[operation.name]).code, 'not-found')
                     continue
-                if operation.name in ('open_case_note', 'draft_case_variant', 'case_followup', 'case_link'):
+                if operation.name in ('open_case_note', 'draft_case_variant', 'case_followup', 'case_link', 'check_trials'):
                     self.assertEqual(self.refused(operation.name, arguments[operation.name]).code, 'invalid')
                     continue
                 if operation.name in ('field_compare', 'benchmark_evidence', 'output_table', 'case_note'):  # no retained fields in this fixture

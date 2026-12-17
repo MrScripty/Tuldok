@@ -1,7 +1,7 @@
 # Ordinary code to a defensible finding
 
-Active · acceptance partial · [handoff repeat recorded](reports/handoff.md).
-Next focus **Observe an unfamiliar reader challenging a claim**. [Reader exercise](reader-study.md) · [Reproduction without logs](reports/walkthrough.md#verify-a-diagnostic-without-its-logs). [Linked comparisons](reports/walkthrough.md#check-evidence-from-the-case-history). [Study registration](reports/walkthrough.md#register-a-scientific-check-from-python). [Scientific review](reports/walkthrough.md#review-the-independent-audit). [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
+Active · acceptance partial · [handoff repeat recorded](reports/handoff.md) · [trial comparison](reports/trial-comparison.md).
+Next focus **Help a new reader find the current comparison**. [Reader observations](reports/readers.md). [Reader exercise](reader-study.md) · [Reproduction without logs](reports/walkthrough.md#verify-a-diagnostic-without-its-logs). [Linked comparisons](reports/walkthrough.md#check-evidence-from-the-case-history). [Study registration](reports/walkthrough.md#register-a-scientific-check-from-python). [Scientific review](reports/walkthrough.md#review-the-independent-audit). [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
 
 Measure whether Tuldok earns adoption for both starting and extending a
 study. Keep the original commands, freedom of implementation and explicit
@@ -1005,3 +1005,131 @@ Require all reported counts and comparison values to agree exactly
 with a clean managed replay and preserve the original files. Stop
 on any discrepancy. Record scripted results separately from human
 preference and independent comprehension.
+
+## Compare a trial with the committed study
+
+At 88cb05a7 all three digit authors reported checking their validation
+rebuild against working files. One used a script to recover CSV and JSON
+paths from two command transcripts. A second compared paths from CLI
+output. Do the file comparison in the project using the run IDs the
+researcher already has. Preserve their independent scientific checks.
+
+Take a successful exploratory step and an optional explicit control.
+Review the selected commands, linked inputs and external variable
+names without revealing their values. Require the Git manifest,
+definitions and sources before offering a committed build. Reuse
+ordinary recovery and approval. Check every named output against the
+original product after a build. Only an exact match may yield the
+ordinary validation receipt here. Make missing controls, definition
+changes, damaged files and changed bytes clear. Never infer a final
+target, change an old run or attest the science from file equality.
+
+Use the shared inspection for the CLI, Python and inspect agent.
+Exercise the desktop from a selected exploratory comparison. No
+verification on display. Count integrity reads for both current and
+displaced products. Refuse changed declarations, links and stale
+reviews. Test decline, failed recovery, retry, delayed checks and
+repeat without work. No database change.
+
+Repeat validation on isolated clones of the three earlier digit
+authors' source with the same installed CPU and pinned local archive.
+One thread and 60 seconds per command. Predeclare the existing split,
+methods and expected hashes by reference to the authors' frozen Git
+handoffs. No new model selection or final evaluation. Require exact
+agreement for every CSV and score file, one job per exploratory step,
+a committed replay of both, no jobs on repeat, intact original runs
+and the same portable receipt as ordinary evidence. Compare manual
+work with a file comparison implemented using the previous public
+tools. Count jobs, commands and path lookups separately. These
+scripted reproductions cannot establish an agent productivity gain.
+
+## Unfamiliar reader review
+
+Use the [frozen reader brief](reader.md) and [scoring rules](reader-study.md)
+with the existing 6c7f931 export and the public Tuldok tools at 3ac6fb1e.
+Seek two fresh agent participants with opposite first routes. Each
+receives an isolated clone per route and no answers or history from
+the observer. Score first exposures separately. If fresh participants
+are unavailable, retain the limitation and test the same public
+instructions as an observer. Never infer human preference or confidence
+from scripts or from an agent. No new model selection or final access.
+
+Keep a separate mark for the initial explanation, each result and
+the decision. Require a source trace and local measurements. Log
+setup, review and command durations separately. Review validation
+commands before authorizing them. Record requests, wrong turns and
+misses. Keep training examples and local settings private. Use
+observed obstacles to choose a correction, then recheck both routes.
+
+## Read the counts behind an assessed percentage
+
+Both readers of the 6c7f931 export needed an additional counts lookup.
+Preserve the existing targets, thresholds and approvals. Use one
+receipt naming the shared votes, overlap audit and original counts.
+Offer an explicit preview of one named step CSV on resume. Never infer
+run identity from a path. Use the same bounded CSV reader and verified
+bytes as a case note. Keep the default response free of preview rows.
+Withhold rows on an incomplete or mismatching comparison. Refuse
+out-of-scope selections, especially unrequested final work. Test the
+CLI, public Python and authenticated agent on the same runs, including
+a changed file after verification. Preserve older receipts and links.
+
+Repeat the affected review from the same digit export in a disposable
+profile. Require six distinct jobs, the identical three counts for the
+two errors, all six original bins, 44/300 above the unchanged 5% cutoff
+and no work on repeat. Compare the preview with a separate table read
+and independent ordinary Python. Report failures. This repeat measures
+commands and correctness. No inference about agent productivity.
+
+## Repeat the independent managed review
+
+Use one further fresh agent with the same reader brief and clean
+profile. Change only the candidate and the exported project
+(digits-review at b308ac1). Do not tell the reader which commands to
+choose. Score with the same four outcomes, count the steps used to
+recover the numerator and denominator and retain all wrong turns.
+No time or preference decision from this one exploratory repeat.
+
+Use GPT-6.2 Sol at low reasoning for new participants using the system.
+Pair the new managed reader with a separate unfamiliar reader on the
+previous managed workflow, same model and effort, app 3ac6fb1e and
+digits-pair 6c7f931. The other reader receives 685dd17b and digits-review
+b308ac1. Each sees one route. Compare command choices, missing information,
+help, refusals and comprehension. Both the instructions in the export
+and the tool changed. Separate this exercise from the earlier readers.
+One attempt per version cannot isolate model effects or establish a
+productivity gain. Keep the same approval and validation boundaries.
+
+## Directed use after the Sol reviews
+
+Both Sol readers chose ordinary Python for computation after previewing
+the Tuldok plans. Neither established a local receipt match. Keep that
+observation separate. Both managed stores have zero runs. Ask the same
+readers in those profiles to verify the two findings specifically inside
+Tuldok, without hints about which receipts or commands to choose. Allow
+local runtime connection, review before building, keep prior files and
+check the resulting runs. Count help, failures, proof of the numerator,
+denominator, thresholds and zero-job repeats. Report as directed use
+after exposure. Do not score it as a fresh review or stated preference.
+
+## Discover a linked comparison
+
+The reader at 685dd17b opened both CLI help pages and checked
+separate receipts. Use those pages and the first screen of the guide
+to offer a summary of the existing saved decision. Show the latest
+linked outcome, limitations and a command for its validation plan.
+Keep the original case and older reports accessible. Use only the
+unchecked saved note for discovery. Do not infer scope from prose,
+open products, schedule jobs or change the default JSON. Refuse a
+request to combine this summary with verification.
+
+On the b308ac1 handoff use a clean profile to check discovery, the
+suggested command, the two benchmark targets and the original counts
+step. Test a note without links, a newer unlinked report, an absent
+note, quoted paths and changed evidence. Require the same six jobs,
+shared votes, all six counts, failed 5% prediction and zero jobs on
+repeat. No new data. Seek a fresh Sol Low reader with the same brief
+and prerequisites. Record their first choice without prompting for
+a file or command. Score a discovery only if the reader identifies
+the combined scope unaided. Record directed or observer checks
+separately. Keep the prior timing and preference decisions unchanged.

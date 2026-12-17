@@ -20,7 +20,9 @@ identities. Inspect the grants before using them.
 | status.recovery | For failed, expired or cancelled requests, an object with message (string) and run (local run ID or null). Otherwise null. Absent on older servers. Also returned by wait. |
 | status.runs[] | Ordered local run records with id, reference, state, seconds, bytes and problem. Use run for details and progress for each log's next offset |
 | Project.handoff(validation, final=(), variables=()) | Markdown string with one [portable comparison](project-folder.md#portable-comparison). Supply sequences of references and variable names. No file is written. |
-| Project.resume(receipt, include_final=False, followup=None) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final, files and assessments. Each file has target, subject, name, run, comparison, path, sha256 and expected. Keep local paths private. |
+| Project.check_trials(run, control=None) | Inspect a working-file validation step and optional separate control. Returns the same comparison fields as resume plus trials, notes and receipt. [Details](#check-a-local-trial). |
+| Project.resume(receipt, include_final=False, followup=None, table=None) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final, files and assessments. Each file has target, subject, name, run, comparison, path, sha256, expected, state (matched or different) and csv (named step CSV). Older versions omit state and csv. Keep local paths private. |
+| resume.table | Optional first page in the [ordinary CSV shape](#ordinary-csv-outputs). Absent by default, null for a requested page on needs-build or different. |
 | resume.assessments[] | One assess report per selected benchmark with criteria. Validation only unless include_final is true. An empty list makes no scientific claim. Older versions omit this list. |
 | assess | benchmark, commit or null, reproduction (pending, unavailable, undeclared, different or matched), reason or null, statistics (names selected for comparison), metrics and objectives. Older versions omit statistics. |
 | assess.metrics[] | metric, absolute and relative limits, optional observations, comparisons, mismatches and up to ten difference examples with subject, group, field, published and local values. For a single comparison with no differences, optional `statistic` contains those five fields. Within tolerance the two values can differ. Always check `reproduction` for provenance. |
@@ -288,6 +290,13 @@ contains `validation`, `selection`, `observation`, `followups`, `checksum`
 and state `unchecked`. These are the author's recorded values.
 No local table, command or build is implied.
 
+For a text view, `tu saved-case project --summary` prints the same
+unchecked reports newest first. Each linked report has a preview
+command using its number and the note path. The last command previews
+the original case. Only the preview checks the linked receipt and
+shows its actual scope. Review the printed plan before any build.
+Keep --summary separate from --check and --followup.
+
 ```python
 record = project.saved_case()
 note = record["decision"]
@@ -490,3 +499,75 @@ sources, output declarations or settings use the ordinary definition
 editor after keeping. Review the final diff and commit before planning.
 A preview does not establish that the new program will run, respect the
 validation split or measure the intended quantity.
+
+## Check a local trial
+
+Use `project.check_trials` with inspect permission or the Python method
+below. Specify the original run IDs from this workspace, full or
+unambiguous. The first must be a successful working-file command.
+The optional control is a different step, exploratory or committed.
+Choose validation steps yourself. The command cannot infer the split
+or exclude final data inside your script or its dependencies.
+
+```python
+with v1.Project("project") as project:
+    check = project.check_trials(candidate_id, control=control_id)
+    if check["state"] == "matched":
+        receipt = check["receipt"]
+```
+
+* `trials` lists selected then control. Each has target, full run ID
+  in run, boolean scratch, variables (possible local input names)
+  and files (named SHA256 digests). Variable names exclude the
+  runner defaults and declared environment. Overrides and other
+  external inputs may be invisible. Audit them separately. No values
+  are carried over. Read notes for limitations and a missing control.
+* `needs-build` gives a recovery plan with files empty and receipt
+  null. Review reuse, commands, inputs and limits. Request permission
+  is separate. Submit the plan once using your saved key if authorized.
+  A local owner can use `tu check-trials project RUN --control CONTROL
+  --build --env DATA="$DATA"`. Rerun the check after work completes.
+* Each files entry uses the resume shape. expected hashes the
+  original file and sha256 hashes the committed product. A difference
+  in any named file yields `different` with no receipt and CLI exit 1.
+  Inspect the differing files before continuing. Repeating the check
+  won't force an unchanged build.
+* Only `matched` supplies a v1 evidence receipt for the **committed**
+  runs. final and assessments are empty. Keep paths and the original
+  run details local. Verify data, controls and scientific criteria
+  separately before sharing.
+* Commit the reviewed source and definitions first. Restore damaged
+  original files and resolve stale plans with a fresh check. For a
+  changed execution definition use a separate trial. Adopted files,
+  directory outputs and missing products cannot establish this match.
+
+## Read a table during replay
+
+Choose one explicitly listed step and output in the receipt. Supply the
+step by name (overlap) or full reference (steps/overlap). For example,
+to inspect the counts used to compute a percentage, include the counts
+step alongside the benchmark when capturing evidence. Review the scope
+and local data before displaying anything.
+
+```python
+check = project.resume(receipt, table={"target": "steps/overlap", "output": "counts"})
+if check["state"] == "matched":
+    page = check["table"]
+    print(page["columns"], page["rows"])
+```
+
+The inspect operation `project.resume` takes the same table object.
+For a linked report also supply followup. The CLI equivalent is
+`tu resume project review.json --table steps/overlap counts`.
+Only the first page is included, using the same size, CSV and row
+limits as output_table. Use table.source.run and table.next to
+continue through the ordinary table operation. A new read verifies
+the run again. Use the returned run ID directly.
+
+A dependency that is not a selected target cannot be previewed this
+way. Select final work explicitly to inspect a final target. A linked
+follow-up covers only validation. On an invalid selection, correct
+the target or output before retrying. On a malformed or oversized CSV
+omit table to check the receipt alone. The preview is exploratory.
+Check objectives separately. Older clients can inspect the matched
+JSON files list and pass run and name to the table command.

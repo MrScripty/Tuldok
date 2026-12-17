@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import json
+import shlex
 from unittest.mock import patch
 
 from test_tuldok_project_builds import BuildCase
@@ -29,6 +30,105 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
         self.compare = dict(run=self.products(CONTROL)[0]['run_id'], output='times', key='id',
                             truth='label', prediction='new', baseline='old')
         self.args = dict(run=self.run_id, output='times', compare=self.compare, case='01', **PROSE)
+
+    def test_resume_table_reuses_verified_bytes_and_requires_exact_scope(self):
+        receipt = self.client.evidence([CONTROL], final=[SELECTED])
+        request = dict(target=CONTROL, output='times')
+        current = self.products(CONTROL)[0]
+        table = self.client.table(current['run_id'], 'times')
+        path = self.temporary / 'review.json'
+        path.write_text(json.dumps(receipt))
+        args = ['resume', self.folder, path]
+        plain = run(*args)
+        self.assertIn('run ' + current['run_id'], plain.stdout)
+        self.assertNotIn('private', plain.stdout)
+        self.assertNotIn('table', self.client.resume(receipt))
+        short = dict(request, target='gpu-one')
+        self.assertEqual(self.client.resume(receipt, table=short)['table'], table)
+        self.assertEqual(json.loads(run(*args, '--table', 'gpu-one', 'times', '--json').stdout)['table'], table)
+        for target, name in [(SELECTED, 'times'), ('gpu-two', 'times'), ('benchmarks/gpu-one', 'times'),
+                             ('steps/' + CONTROL, 'times'), (CONTROL, 'missing'), ('steps/other', 'times')]:
+            with self.assertRaises(v1.Error):
+                self.client.resume(receipt, table=dict(target=target, output=name))
+            refused = run(*args, '--table', target, name, '--build', '--yes')
+            self.assertEqual(refused.returncode, 1)
+        final = self.client.resume(receipt, include_final=True, table=dict(request, target=SELECTED))
+        self.assertEqual(final['table']['source']['run'], self.run_id)
+        args.extend(['--table', CONTROL, 'times'])
+        self.assertEqual(json.loads(run(*args, '--json').stdout)['table'], table)
+        self.assertIn('private', run(*args).stdout)
+        original = Path(current['directory'], 'cases.csv')
+        status = builds.status
+
+        def change_after_verification(*args, **kwargs):
+            checked = status(*args, **kwargs)
+            original.write_text('id,label\n03,replaced\n')
+            return checked
+
+        with patch.object(builds, 'status', side_effect=change_after_verification), \
+                patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
+            checked = self.client.resume(receipt, table=request)
+            self.assertEqual(reads.call_count, 1)
+            self.assertEqual(checked['table'], table)
+            self.assertTrue(checked['files'][0]['csv'])
+        pending = self.client.resume(receipt, table=request)
+        self.assertEqual(pending['state'], 'needs-build')
+        self.assertIsNone(pending['table'])
+        self.assertEqual(len(self.runs()), 2)
+        self.assertEqual(run(*args, '--build', stdin='n\n').returncode, 1)
+        self.assertEqual(len(self.runs()), 2)
+        again = run(*args, '--build', stdin='y\n')
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertIn('private', again.stdout)
+        self.assertEqual(len(self.runs()), 3)
+        receipt['runs'][CONTROL]['files']['times'] = '0' * 64
+        mismatch = self.client.resume(receipt, table=request)
+        self.assertEqual(mismatch['state'], 'different')
+        self.assertIsNone(mismatch['table'])
+
+    def test_summary_lists_reports_without_checking_or_selecting_an_unlinked_report(self):
+        folder = self.folder.parent / "reader's project"
+        folder.symlink_to(self.folder, target_is_directory=True)
+        args = ['saved-case', folder, '--summary']
+        for help_args in (['--help'], ['resume', '--help']):
+            self.assertIn('saved-case PROJECT --summary', ' '.join(run(*help_args).stdout.split()))
+        self.assertIn('No saved validation decision', run(*args).stdout)
+        base = self.client.case_note(**self.args)
+        path = self.folder / 'notes/validation-case.md'
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(base)
+        plain = run(*args)
+        self.assertEqual(plain.returncode, 0, plain.stderr)
+        self.assertIn('Original case', plain.stdout)
+        self.assertNotIn('--followup', plain.stdout)
+        self.assertNotIn('\n<script>', plain.stdout)
+        report = dict(outcome='Earlier', evidence='See file', limitation='One split.', next_experiment='Test')
+        self.write_code('first.json', json.dumps(self.client.evidence([CONTROL])))
+        self.write_code('next.json', json.dumps(self.client.evidence([SELECTED])))
+        self.commit('Save separate receipts.')
+        first = self.client.case_followup(base, **report, comparison='first.json')
+        second = self.client.case_followup(first, **dict(report, outcome='Later'), comparison='next.json')
+        path.write_text(self.client.case_followup(second, **dict(report, outcome='Pending')))
+        self.commit('Include a newer report without evidence.')
+        summary = run(*args)
+        self.assertEqual(summary.returncode, 0, summary.stderr)
+        self.assertIn('unchecked', summary.stdout)
+        self.assertIn('One split.', summary.stdout)
+        self.assertIn('Pending', summary.stdout)
+        self.assertIn('Later', summary.stdout)
+        self.assertLess(summary.stdout.index('next.json'), summary.stdout.index('first.json'))
+        self.assertNotIn('--followup 3', summary.stdout)
+        commands = [shlex.split(line) for line in summary.stdout.splitlines() if line.startswith('tu resume ')]
+        self.assertEqual(commands[0], ['tu', 'resume', str(folder), str(folder / 'notes/validation-case.md'),
+                                       '--followup', '2'])
+        chosen = run(*commands[0][1:], '--json')
+        self.assertEqual(json.loads(chosen.stdout)['citation']['path'], 'next.json')
+        self.write_code('next.json', '{}')
+        self.assertEqual(run(*args).stdout, summary.stdout)
+        self.assertNotEqual(run(*commands[0][1:]).returncode, 0)
+        self.assertEqual(run(*args, '--check', '0' * 64).returncode, 2)
+        self.assertEqual(run(*args, '--followup', '2').returncode, 2)
+        self.assertEqual(len(self.runs()), 2)
 
     def test_saved_decision_needs_no_opening_then_checks_the_exact_note_once(self):
         text = self.client.case_note(**self.args)
@@ -151,6 +251,11 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
             linked = self.client.resume(text, followup=1)
             self.assertEqual(reads.call_count, 1)
         direct = self.client.resume(receipt)
+        chosen = dict(target=CONTROL, output='times')
+        preview = self.client.resume(text, followup=1, table=chosen)
+        self.assertEqual(preview['table']['source']['run'], self.compare['run'])
+        with self.assertRaises(v1.Error):
+            self.client.resume(text, followup=2, table=chosen)
         self.assertEqual(linked['citation']['runs'], receipt['runs'])
         self.assertEqual({k: v for k, v in linked.items() if k != 'citation'}, direct)
         selected = self.client.saved_case(check=record['checksum'], followup=1)['decision']

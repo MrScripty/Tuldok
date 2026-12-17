@@ -100,7 +100,7 @@ preserving the original decision. The new validation prediction failed.
 At least two examples were shared in 44 of 300 control pairs, above the
 5% cutoff. The standalone and managed outputs matched byte for byte.
 Two clean profiles reproduced all three stages. The checks were
-scripted. Independent comprehension of the updated handoff remains open.
+scripted. Later [reader trials](readers.md) cover the same decision.
 
 The [independent audit](walkthrough.md#review-the-independent-audit)
 now runs under ordinary project approval. Two desktop profiles and
@@ -131,13 +131,29 @@ attach the receipt in one draft. All previous reports and definitions
 remain intact. This is a known validation observation. Overlap is
 common among controls and cannot explain these errors on its own.
 
-**Next experiment.** Test whether an unfamiliar researcher can
-distinguish a reproduced measurement from a failed prediction and
-decide what to try next without assistance. Use the [reader
-exercise](../reader-study.md) on the same checkout with both routes.
-Record where the reader first loses the thread. That observation
-should guide the next change to how Tuldok presents the evidence.
-The scripts confirm both paths work. No human has yet chosen one.
+The [trial check](trial-comparison.md) replaces the manual comparison
+of eight file pairs across the three handwritten digit validation
+projects. Every new receipt equalled the ordinary committed evidence.
+Each project still needed two exploratory jobs and two Git jobs.
+Keep the registered timing decisions unchanged.
+
+**Unfamiliar readers.** The [first two Sol Low readers](readers.md#sol-low-readers)
+previewed plans, then used ordinary Python for the calculations.
+Both could reproduce their chosen evidence in Tuldok when asked.
+One missed the combined receipt and left the separate audit pending.
+With the [new summary](readers.md#finding-the-combined-report), a fresh
+Sol Low reader found the combined review unaided. They reproduced
+both measurements, identified the failed prediction and recommended
+a fresh test before changing the classifier. One successful review
+cannot establish a time saving. The [human exercise](../reader-study.md)
+remains open.
+
+**Next experiment.** Make the first ordinary validation run easier to
+carry into a reviewed comparison. Observe fresh Sol Low authors using
+the current trial and handoff tools on both tasks. Track what they
+have to retype or reconstruct between a successful command and a
+shareable result. Use the largest repeated obstacle to choose what
+to automate. Preserve the committed rebuild and explicit approval.
 
 ## Review order
 
@@ -177,6 +193,13 @@ The scripts confirm both paths work. No human has yet chosen one.
    read inventory 995f02ae, comparison display 08094b66 and summary
    correction 0a2e99a0. Read e16ab7dd before the reader exercise,
    the two clean recipients at 02f1f283 and GUI harness d967c789.
+   After 88cb05a7 read the trial comparison protocol 8fcab200,
+   the shared check at 9653263a and the case transition at 02ec55cf.
+   After 3ac6fb1e review the reader protocol 29f2d882, first results
+   7b060828, preview 685dd17b and Sol protocols 4d91a191 and e02aa6da.
+   Review 78145b6c for the short step name and its receipt checks,
+   then the results at 6f55c722, discovery protocol a563764b and
+   summary 89bffd5e.
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
 3. Review digit rc/finding at a71863e and Lab rc/finding at d323f3db9.
    The local bundles are digits-view.bundle with history and
@@ -206,6 +229,9 @@ The scripts confirm both paths work. No human has yet chosen one.
    Review protocol 1dde698 before the evaluator at 7f5f957,
    summary and receipt 671906f and fourth report 6c7f931.
    The new bundle contains the complete Git history.
+   The separate reader checkout extends 6c7f931 with review protocol
+   aaf0d48, combined receipt bc9d12b and decision b308ac1. See
+   digits-review.bundle (68,787 bytes) on the reader rc/finding branch.
    Supply the local archive and installed tools separately. Preserve full
    Lab history for older shear provenance. Text remains b959669e.
    No Rheon changes.

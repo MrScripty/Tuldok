@@ -1336,3 +1336,67 @@ CPU interpreter. The three CSVs were byte-identical to the managed
 outputs. All seven values across the three studies matched the local
 measurements and published means. These were scripted checks with
 known answers. No new participant has rated the two experiences.
+
+## Check working files against Git
+
+Digits is the handwritten number recognition study. It starts with
+ordinary Python and a local archive of 8 by 8 images. The baseline
+chooses the nearest class average. The variant lets the five nearest
+training examples vote. No benchmark registration is needed to look
+at their predictions.
+
+On the third [trial reproduction](trial-comparison.md), open **Train**
+and choose the exploratory validation run. Inspect the cases CSV
+and select the baseline cases. Use case as the ID, label as reference,
+five as the selected prediction and centroid as the baseline. Compare
+and find case 1279. The baseline predicts the right digit, 8. The
+variant predicts 1. This validation miss remains visible after a
+matching rebuild.
+
+After committing both methods and definitions, choose **Check comparison
+against Git**. Review the two commands and the DATA reminder. The owner
+declined the desktop request to check the archive first. That request
+stayed declined. A separate local owner command supplied the data and
+approved a new build. **Check trials again** shows both original and
+committed run IDs and compares the score files too.
+
+![Original and Git runs with four matching named outputs](screens/trial-match.png)
+
+Choose **Inspect committed predictions** to revisit the same row
+and columns. **Preview validation note** is now available. The file
+match does not explain the error or establish data identity. Review
+the split, controls and limitations before sharing anything.
+
+## Check the counts behind a percentage
+
+Open the digits-review bundle at b308ac1 with a private profile.
+In Overview choose **Check follow-up 5**. If evidence is missing,
+review the six validation jobs, provide the pinned archive and connect
+the installed CPU. Rebuilding is optional. The commands and setup are
+in REVIEW.md. All four earlier reports remain available.
+
+The two validation errors shared two training examples, both labeled 1.
+The prediction of at least one shared example held. The controls
+tell a different story. Among eights that both models classified
+correctly, 14.67% of pairs shared two or more examples of any label.
+The 5% prediction missed even though every statistic reproduced.
+
+![Both questions in one report with the met and missed objectives](screens/reader-review.png)
+
+Choose **Inspect CSV · steps/overlap · counts**. Check 25 controls,
+300 unordered pairs and 44 in the at_least_two column. The last four
+bins add to 44. These pairs reuse cases, so avoid treating them as
+300 independent tests. Choose **Back to follow-up** to review the
+limitations or open a study. No diagnostic log is needed.
+
+![The counts from the exact producing run](screens/reader-counts.png)
+
+In the terminal use the same receipt without reconstructing paths.
+
+```bash
+tu resume project review.json --table steps/overlap counts
+```
+
+Use the run ID printed with the selected file to inspect additional
+pages. The first page and the comparison come from one inspection.
+See the [reader observations](readers.md) for the original difficulty.
