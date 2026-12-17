@@ -83,3 +83,49 @@ stay readable. The first pass exposed two compatibility problems in a
 fixture that rewrote CSV and the CLI JSON representation of legacy rows.
 After correction, the 90 assessment, chart and format checks and three
 focused CLI and service checks passed. Full acceptance runs on the new tip.
+
+L · The broader compatibility run found a third caller that emitted the
+empty producer field in legacy recipe details. The original workspace test
+reproduced it. Map and recipe rows now use the same JSON formatter as the
+CLI and service. All 21 map, command and service read tests passed.
+
+M · A measured subject removed from the definition was still blocking
+CSV pruning. The two regression tests failed on the previous candidate.
+Save now checks the resulting file pair before writing and keeps removed
+runs in history. All 62 summary, assessment and service read checks passed.
+
+N · A legacy export credited six cases to a replacement that had never
+run. The subject name alone now supports historical reading only. File
+and per-case imports, charts and recipe joins share the producer check.
+Assessment can also check a legacy row's cited benchmark. All 339 format,
+storage, assessment, comparison, workspace, service and CLI tests passed.
+A database created with e188387c retained both managed hashes and run IDs
+and scheduled zero jobs after the additive migration.
+
+O · Module lookup missed declared Python search roots, literal hyphenated
+names and unset options on env. The new table reproduced all 24 missed
+refusals. Both review and capture now check the local entry point and
+package files against the delivered tree. All three focused tests passed,
+including both repaired recipient builds and zero repeat jobs.
+
+P · A colliding unreachable object changed the abbreviated identifier
+in a clean store. Git now expands commit, tree and parent substitutions
+to full IDs. Version 3 receipts refresh older archives. All 36 snapshot
+tests passed. The review fixture produced identical bytes, dependency
+evidence and consumer hashes in warm and cold stores and a clean clone.
+
+Q · Historical reads followed private replacement objects. Blob, tree
+and commit variants failed before disabling replacements at Git entry.
+All 37 snapshot checks passed and the same legacy assessment now remains
+unavailable, with zero comparisons, through a local replacement.
+
+R · The old save skipped a byte-identical summary after an edit changed
+the required statistics. Both mean and median cases now fail before any
+file changes. A valid rename and pruning still work. All 103 storage,
+summary and assessment checks passed.
+
+S · Both lookup paths treated an internal ZIP directory as a missing
+filesystem entry. The verifier now binds the first file on the search
+path. It discovers managed entries in the unfiltered commit, avoiding
+an ignored initializer changing a clean run. All 43 focused tests passed,
+including real recipients, archive edits and a fresh clone.

@@ -58,3 +58,20 @@ a failing fixture, a repaired control and an integrated recheck.
 | H | The builder binds retry inputs and all owner-approved external reads before any command. | Launch and acceptance races on annotation and embedding, real CLI both ways, queued controls |
 | I | Dependency resolution identifies the command entry point before checking the delivered archive. | Versioned and absolute interpreter paths, modules and both bundle operations |
 | J | Snapshot delivery owns stable substitutions across old and new stores. | Cold and warm stores at one commit, %H and %D controls, full offline CPU acceptance |
+
+## Shared evidence follow-up at adabfb0b
+
+An author and a recipient must interpret a measurement identically given
+equivalent evidence. Apply the following gates on local feature branches
+in order, integrated into rc/shared-evidence. Preserve the earlier tips.
+Each slice includes the corresponding project tests, contract and ledger.
+
+| Slice | Authority in tuldok_project | Gate |
+| --- | --- | --- |
+| Q | snapshot owns the Git object view | Blob, tree and commit replacements cannot change historical evidence or assessment |
+| R | store validates the final definition and CSV together | Refuse an incompatible pair before writes, retain working removal and no-op cases |
+| S | dependencies, snapshot and desktop_git resolve committed command sources | ZIP search prefixes, ignored checkout files, omitted archives, incremental and clean builds |
+| T | results and builds define measurement identity. result_rows, charts, assessment and store carry and enforce it | Controlled arguments, recipe arguments, shared settings and display edits, legacy data, both export modes and an independent rebuild |
+
+Recheck the integrated commit on the offline project, catalog, browser,
+Lab and scale suites. Do not promote upstream.

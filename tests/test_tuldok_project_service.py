@@ -326,6 +326,38 @@ class Reads(ServiceCase):
         self.assertIn('Replacement recipe B', self.call('report')['html'])
         self.assertTrue(self.call('recipe_results', {'recipe': 'fit-b'})['rows'])
 
+    def test_legacy_scores_survive_without_becoming_a_new_recipes_measurements(self):
+        from tuldok_project import charts, comparing, store, workspace
+        self.build_all()
+        self.call('save')
+        self.service.close()
+        path = self.folder / 'results/score.csv'
+        old = ''.join(line.rsplit(',', 1)[0] + '\n' for line in path.read_text().splitlines())
+        path.write_text(old)
+        self.commit('Share results in the original format')
+        store.drop_project(self.project_id)
+        self.edit('benchmarks/score', lambda doc: doc['subjects'][0].update(
+            recipe='recipes/fit-b', title='Replacement recipe B'))
+        self.commit('Change recipe without measuring')
+        self.assertEqual(path.read_text(), old)
+        store.drop_project(self.project_id)
+        with self.opened() as project:
+            history = project.result_summaries('score', subject='fit-a')
+            self.assertEqual([(s.row.count, s.row.producer) for s in history], [(6, ''), (6, '')])
+            self.assertFalse(workspace.recipe_results(project, 'recipes/fit-b')['rows'])
+            model = next(m for m in workspace.project_map(project)['models'] if m['reference'] == 'recipes/fit-b')
+            self.assertEqual((model['benchmarks'], model['value']), (0, None))
+            data = charts.chart_data(project, 'score-ranking')
+            point = next(p for p in data['series'][0]['points'] if p['subject'] == 'fit-a')
+            self.assertEqual((point['title'], point['recipe'], point['count']), ('fit-a', None, 6))
+            self.assertIn('fit-a', data['unbound'])
+            for page in (charts.render_report(project), charts.render_svg(data)):
+                self.assertNotIn('Replacement recipe B', page)
+            for operation, args in [(comparing.gather_compare, ['recipes/fit-a', 'recipes/fit-b']),
+                                    (comparing.gather_axes, 'score'), (comparing.gather_intervals, 'score')]:
+                with self.assertRaisesRegex(ProjectError, 'producer evidence'):
+                    operation(project, args)
+
     def test_saved_results_retain_their_recipe_in_an_empty_recipient_store(self):
         self.build_all()
         self.call('save')

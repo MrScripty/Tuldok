@@ -328,7 +328,7 @@ def _append_subject(folder, name, recipe, row):
     path.write_text(json.dumps(document, indent=2) + '\n', encoding='utf-8')
     results_path = folder / 'results' / 'rollout.csv'
     header, *lines = results_path.read_text(encoding='utf-8').splitlines()
-    lines.append(f'{name},rmse,,{row},{COMMIT},2026-11-02')
+    lines.append(f'{name},rmse,,{row},{COMMIT},2026-11-02,{recipe}')
     lines.sort(key=lambda line: line.split(',')[:3])
     results_path.write_text('\n'.join([header, *lines]) + '\n', encoding='utf-8')
 
@@ -488,7 +488,7 @@ class Map(store_base.StoreCase):
         self.assertEqual(found['rows'][0], {
             'benchmark': 'rollout', 'subject': 'stepper-k1', 'metric': 'rmse', 'group': '', 'count': 8,
             'unavailable': 0, 'mean': 1.25, 'median': 0.875, 'p10': 0.425, 'p90': 2.65, 'min': 0.25, 'max': 3.0,
-            'commit': COMMIT, 'produced': '2026-11-02T10:15:00Z', 'origin': 'file'})
+            'commit': COMMIT, 'produced': '2026-11-02T10:15:00Z', 'producer': 'recipes/stepper-k1', 'origin': 'file'})
         grouped = workspace.recipe_results(project, 'recipes/stepper-k1', 'horizon')
         self.assertEqual([row['group'] for row in grouped['rows']], ['horizon=1', 'horizon=8'])
         self.assertEqual(workspace.recipe_results(project, 'recipes/stepper-k1', 'nothing')['rows'], [])

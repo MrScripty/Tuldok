@@ -216,6 +216,21 @@ class Prepare(Repository):
         self.assertTrue(commands, 'Git is still asked for the commit')
         self.assertFalse(any('archive' in command for command in commands), commands)
 
+    def test_historical_reads_always_use_the_actual_commit_tree_and_blob(self):
+        cited = self.head()
+        self.write('lab/train.py', 'print("replacement")\n')
+        changed = self.commit('Different implementation')
+        for suffix in ('', '^{tree}', ':lab/train.py'):
+            original, replacement = (self.git('rev-parse', rev + suffix) for rev in (cited, changed))
+            with self.subTest(suffix=suffix):
+                self.git('replace', original, replacement)
+                try:
+                    self.assertEqual(snapshot.file_at(self.repo / 'lab', cited, 'train.py', 100)[1],
+                                     b'print("train")\n')
+                    self.assertIn('lab/train.py', snapshot.changed_since(self.repo, cited))
+                finally:
+                    self.git('replace', '-d', original)
+
     def test_archive_ignores_local_attributes_and_refs_and_honours_the_commit(self):
         self.write('lab/train.py', 'revision=$Format:%H$ refs=$Format:%D$\n')
         self.write('.gitattributes', 'lab/train.py export-subst\n')
@@ -230,6 +245,28 @@ class Prepare(Repository):
         cold = snapshot.prepare(self.repo, home=self.base / 'cold')
         for made in (first, cold):
             self.assertEqual((Path(made.code_root) / 'lab/train.py').read_text(), f'revision={commit} refs=\n')
+
+    def test_archive_shorthand_uses_full_object_ids_and_replaces_short_receipts(self):
+        parent = self.head()
+        self.write('lab/train.py', '$Format:%h|%t|%p$\n')
+        self.write('.gitattributes', 'lab/train.py export-subst\n')
+        commit = self.commit('Substitute commit, tree and parent')
+        tree = self.git('rev-parse', 'HEAD^{tree}')
+        full = f'{commit}|{tree}|{parent}\n'
+        self.git('config', 'core.abbrev', '5')
+        first = self.prepare()
+        directory = Path(first.directory)
+        path = directory / 'lab/train.py'
+        self.assertEqual(path.read_text(), full)
+        path.chmod(0o644)
+        path.write_text(f'{commit[:7]}|{tree[:7]}|{parent[:7]}\n')
+        path.chmod(0o444)
+        receipt = self.home / 'code-integrity' / directory.name
+        receipt.write_text('v2:' + snapshot.integrity.tree_digest(directory, snapshot=True))
+        self.git('config', 'core.abbrev', '12')
+        for made in (self.prepare(), snapshot.prepare(self.repo, home=self.base / 'cold')):
+            self.assertEqual((Path(made.code_root) / 'lab/train.py').read_text(), full)
+        self.assertTrue(receipt.read_text().startswith('v3:'))
 
     def dated_commit(self):
         self.write('lab/train.py', '$Format:%ar|%cr|%ah|%ch|%H|%D$\n')

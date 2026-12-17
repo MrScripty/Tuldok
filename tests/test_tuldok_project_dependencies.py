@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import time
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -56,6 +57,32 @@ class Research(fixture.BuildCase):
         with self.opened() as project:
             self.assertEqual(builds.runs(project), [])
             self.assertTrue(environments.connect(project, 'environments/test-python', sys.executable)['ok'])
+
+    def test_zip_subdirectory_edit_rebuilds_without_explicit_sources(self):
+        archive = self.code / 'lib.zip'
+        doc = self.read(NUMBERS)
+        doc['run'].update(command=['python', '-m', 'make-data', '{output}'], sources=[],
+                          env={'PYTHONPATH': 'lib.zip/modules'})
+        self.define(NUMBERS, doc)
+
+        def change(value):
+            with zipfile.ZipFile(archive, 'w') as z:
+                z.writestr('modules/make-data.py', 'import pathlib,json,sys\n'
+                           f'pathlib.Path(sys.argv[1],"numbers.json").write_text(json.dumps({{"numbers":[{value}]*6}}))')
+            self.commit(f'Generate {value} from inside an archive')
+
+        def verify(expected):
+            self.assertEqual(self.plan(NUMBERS)['counts']['build'], 1)
+            self.assertTrue(self.build(NUMBERS)['ok'])
+            self.assertEqual(self.output(NUMBERS, 'numbers.json')['numbers'], [expected] * 6)
+            self.assertEqual(self.plan(NUMBERS)['counts']['build'], 0)
+
+        change(123)
+        verify(123)
+        change(456)
+        verify(456)
+        self.fresh(snapshot.head(self.root))
+        verify(456)
 
     def test_direct(self):
         self.delivered('direct')

@@ -17,7 +17,6 @@ The map also says which models have unsaved edits and, for a model with no
 trained_at label, when the run of its current product finished.
 """
 import copy
-import dataclasses
 import datetime
 import json
 import os
@@ -274,7 +273,7 @@ def recipe_results(project, recipe, group=None):
         stored = result_rows._stored(record[1:])
         if (record[0], stored.row.subject) in withheld:
             continue
-        rows.append({'benchmark': record[0], **dataclasses.asdict(stored.row), 'origin': stored.origin})
+        rows.append({'benchmark': record[0], **stored.as_dict()})
     return {'rows': rows, 'benchmarks': sorted({benchmark for benchmark, _ in pairs})}
 
 

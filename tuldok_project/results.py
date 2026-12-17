@@ -48,6 +48,11 @@ class SummaryRow:
     producer: str = ''   # recipe reference, '-' for a control, empty for an unbound historical row
 
 
+def valid_producer(value):
+    return isinstance(value, str) and (value in ('', '-') or
+                                       (value.startswith('recipes/') and bool(documents.parse_reference(value))))
+
+
 def producer_changed(document, subject, producer):
     """A saved measurement can only be attributed to the subject that produced it."""
     if not producer:
@@ -286,7 +291,7 @@ def _record_problems(records, columns, benchmark_document):
             continue
         fields = dict(zip(columns, cells))
         producer = fields.get('producer', '')
-        if producer not in ('', '-') and not (producer.startswith('recipes/') and documents.parse_reference(producer)):
+        if not valid_producer(producer):
             problems.append(('error', pointer, 'The producer must be a recipe reference, - or empty.'))
         if producers.setdefault(fields['subject'], producer) != producer:
             problems.append(('error', pointer, 'Each subject must have the same producer throughout the file.'))

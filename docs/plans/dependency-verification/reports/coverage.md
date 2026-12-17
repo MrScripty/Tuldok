@@ -91,3 +91,32 @@ The integrity cache assumes ordinary filesystem metadata and a trusted local sto
   labels unbound historical scores. **assessment**
   test_matching_numbers_for_a_different_producer_cannot_verify_reproduction
   keeps matching statistics with a different cited recipe from certifying a match.
+
+* **result_rows** MeasuredSubjects removes a measured subject, reopens
+  both kinds of bundle in new stores and verifies no repeat work. Removing
+  a subject while another score is stale checks refusal before either
+  file changes.
+* **service** test_legacy_scores_survive_without_becoming_a_new_recipes_measurements
+  checks the original 13 columns, two empty stores, HTML, SVG, recipe
+  details, map, comparison, axes and intervals. **result_rows**
+  test_imported_values_require_their_own_producer_for_attribution checks
+  explicit and missing identities. **assessment**
+  test_unbound_legacy_publication_requires_its_original_benchmark checks
+  matching and unavailable evidence for the historical format.
+* **desktop** test_module_search_path_packages_and_wrapped_scripts
+  checks module files, initializers, package entry points, env wrappers,
+  both export modes, direct capture and clean recipient builds.
+  test_unresolved_local_package_and_ambiguous_env_wrappers_are_refused
+  covers incomplete packages and wrappers that change command resolution.
+* **snapshot** test_archive_shorthand_uses_full_object_ids_and_replaces_short_receipts
+  covers shorthand commit, parent and tree IDs, a valid older receipt
+  and independent cold extraction.
+* **snapshot** test_historical_reads_always_use_the_actual_commit_tree_and_blob
+  checks replacement refs against both historical bytes and changed paths.
+* **result_rows** test_edited_benchmark_revalidates_an_unchanged_summary_before_any_write
+  checks a newly required statistic, an unrelated pending edit and a valid rename.
+* **dependencies** test_zip_subdirectory_edit_rebuilds_without_explicit_sources
+  checks an implicit archive dependency and cold versus incremental output.
+  **desktop** test_archive_search_prefix_is_one_dependency_in_capture_and_each_export
+  and test_ignored_initializer_does_not_enter_committed_module_lookup check
+  both bundle modes and an ignored local file at a fixed commit.

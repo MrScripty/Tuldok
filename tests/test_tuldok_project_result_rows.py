@@ -10,7 +10,6 @@ child process, as test_tuldok_project_cli.py does.
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import time
@@ -22,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tuldok_project import check, result_rows, results  # noqa: E402
 from tuldok_project.results import SummaryRow  # noqa: E402
 from tuldok_project.store import ProjectError  # noqa: E402
-from tuldok_project.store import ProjectError  # noqa: E402
+import test_tuldok_project_builds as builds_base  # noqa: E402
 from test_tuldok_project_store import FIXTURE, StoreCase  # noqa: E402
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -220,6 +219,34 @@ class ResultsCase(StoreCase):
 
 
 class OpenResults(ResultsCase):
+
+    def test_imported_values_require_their_own_producer_for_attribution(self):
+        project = self.open()
+        key = ('rollout', 'stepper-k1')
+        for producer, allowed in [('', False), ('recipes/stepper-k2', False), ('recipes/stepper-k1', True)]:
+            project.import_values(values_file(producer=producer))
+            problems = result_rows.observation_problems(project, ['rollout'])
+            self.assertEqual(key not in problems, allowed)
+            self.assertEqual({s.row.producer for s in project.result_summaries('rollout', subject=key[1])},
+                             {producer})
+        with self.assertRaises(ProjectError):
+            project.import_values(values_file(producer='models/stepper'))
+
+    def test_edited_benchmark_revalidates_an_unchanged_summary_before_any_write(self):
+        self.replace_row('stepper-k2', 'seconds', '', mean=None)
+        project = self.open()
+        ref = 'benchmarks/rollout'
+        before = self.read(ref), self.csv.read_bytes(), self.read('datasets/waves')
+        project.set_definition('datasets/waves', self.edited('datasets/waves', lambda d: d.update(title='Edit')))
+        project.set_definition(ref, self.edited(ref, lambda d: d['summary']['statistics'].append('mean')))
+        self.assertEqual(project.status()['results_unsaved'], [])
+        with self.assertRaisesRegex(ProjectError, 'mean'):
+            project.save()
+        self.assertEqual(before, (self.read(ref), self.csv.read_bytes(), self.read('datasets/waves')))
+        project.set_definition(ref, self.edited(ref, lambda d: d.update(title='A valid rename')))
+        self.assertEqual(project.save()['results_written'], [])
+        self.assertEqual(self.csv.read_bytes(), before[1])
+        self.assertTrue(check.check_folder(self.folder).ok)
 
     def test_open_imports_every_summary_row(self):
         project = self.open()
@@ -448,6 +475,50 @@ class SaveAndStatus(ResultsCase):
         self.assertNotIn('stepper-k2', self.csv.read_text(encoding='utf-8'))
 
 
+class MeasuredSubjects(builds_base.BuildCase):
+    def setUp(self):
+        super().setUp()
+        self.build_all()
+        self.ref = 'benchmarks/score'
+        self.csv = self.folder / 'results/score.csv'
+        self.definition = self.folder / 'benchmarks/score.json'
+        with self.opened() as project:
+            project.save()
+        self.commit('Save both measured subjects')
+
+    def test_pruning_a_subject_keeps_the_saved_pair_shareable(self):
+        from tuldok_project import desktop_git, store
+
+        previous = [row['id'] for row in self.runs(self.ref)]
+        self.edit(self.ref, lambda d: d['subjects'].pop())
+        self.assertEqual([row['id'] for row in self.runs(self.ref)], previous)
+        self.assertEqual({r.subject for r in results.read_results(self.csv.read_text())}, {'fit-a'})
+        self.assertTrue(check.check_folder(self.folder).ok)
+        self.assertEqual(self.plan(self.ref)['counts']['build'], 0)
+        self.commit('Keep one subject')
+        for current in (True, False):
+            path = self.temporary / ('snapshot' if current else 'history')
+            bundle = path.with_suffix('.bundle')
+            desktop_git.sharing_review(self.folder, current_only=current)
+            desktop_git.bundle(self.folder, bundle, current_only=current)
+            subprocess.run(['git', 'clone', '-q', bundle, path], check=True)
+            store.drop_project(self.project_id)
+            with store.open_project(path / 'project') as project:
+                self.assertEqual([s.row.subject for s in project.result_summaries('score')], ['fit-a', 'fit-a'])
+
+    def test_unpublishable_subset_refuses_before_writing_either_file(self):
+        before = self.definition.read_bytes(), self.csv.read_bytes()
+        with self.opened() as project:
+            doc = project.definition(self.ref)['document']
+            doc['subjects'].pop()
+            doc['subjects'][0]['recipe'] = 'recipes/fit-b'
+            project.set_definition(self.ref, json.dumps(doc))
+            with self.assertRaisesRegex(ProjectError, 'existing results'):
+                project.save()
+        self.assertEqual(before, (self.definition.read_bytes(), self.csv.read_bytes()))
+        self.assertTrue(check.check_folder(self.folder).ok)
+
+
 def run(*arguments):
     environment = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
     return subprocess.run([sys.executable, '-m', 'tuldok_project', *map(str, arguments)], cwd=REPOSITORY,
@@ -481,7 +552,7 @@ class Commands(ResultsCase):
         self.assertEqual(rows[0], {'subject': 'early-fit', 'metric': 'rmse', 'group': 'horizon=1', 'count': 4,
                                    'unavailable': 0, 'mean': 0.625, 'median': 0.625, 'p10': 0.325, 'p90': 0.925,
                                    'min': 0.25, 'max': 1.0, 'commit': COMMIT, 'produced': '2026-11-02',
-                                   'origin': 'file'})
+                                   'producer': 'recipes/early-fit', 'origin': 'file'})
         missing = run('results', self.folder, 'nothing')
         self.assertEqual((missing.returncode, missing.stderr), (1, 'There is no benchmark benchmarks/nothing.\n'))
 

@@ -146,9 +146,12 @@ def sharing_review(directory, *, current_only=False):
                         if source == path or source.startswith(path + '/'):
                             raise missing_source(source) from exc
                 raise ValueError(str(exc)) from exc
+            def committed_kind(name):
+                return tree.kind(os.path.join(prefix, name))
+
             for definition in runnable:
                 try:
-                    dependencies.verify_export(definition.document, root, os.path.join(destination, prefix))
+                    dependencies.verify_export(definition.document, os.path.join(destination, prefix), committed_kind)
                 except snapshot.SnapshotError as exc:
                     path = os.path.normpath(os.path.join(base, exc.files[0]))
                     sources[path] = definition.reference

@@ -1006,31 +1006,41 @@ class Project:
             if current != file_sha256 and current != done:
                 changed.append(reference)
         results_plan = []   # (benchmark, text to write or None to delete, whether the file must change)
-        for name, (text, recorded) in result_rows.file_texts(self._connection, self.schema).items():
+        edited = {ref.split('/', 1)[1] for ref, *_ in rows if ref.startswith('benchmarks/')}
+        summaries = result_rows.file_texts(self._connection, self.schema)
+        for name in sorted(edited | summaries.keys()):
+            text, recorded = summaries.get(name, (None, None))
             current = _path_sha(root, folder_reader.RESULTS, f'{name}.csv', folder_reader.RESULTS_LIMIT)
             target = None if text is None else result_rows.sha256_text(text)
-            if name in protected and name != publish_results and current == recorded:
-                # Saving a note or a criterion must never replace a published finding.
-                if current is not None and any(ref == f'benchmarks/{name}' for ref, *_ in rows):
-                    raw = _read_path(root, folder_reader.RESULTS, f'{name}.csv', folder_reader.RESULTS_LIMIT)
-                    if any(s == 'error' for s, _, _ in results.check_results(raw, protected[name])):
-                        raise ProjectError(f'The existing results for {name} no longer fit. Publish matching '
-                                           'results or keep the original benchmark and branch it.', 'invalid')
-                continue
-            if text is not None and name not in protected and current == recorded and target != current:
-                # Keep historical rows local. Saving a changed definition must
-                # still be possible before the user approves its rebuild.
-                if result_rows.observation_problems(self, [name], committed=True):
-                    continue
-            if name == publish_results and (text is None or len(text.encode()) > folder_reader.RESULTS_LIMIT):
-                raise ProjectError('A published summary must fit the project results file limit.', 'invalid')
-            if current == target:
-                if recorded != target:
-                    results_plan.append((name, text, False))
-            elif current != recorded:
+            if current not in (target, recorded):
                 changed.append(_results_path(name))
-            else:
-                results_plan.append((name, text, True))
+                continue
+
+            # Select the final CSV before validating it. An unchanged digest says
+            # nothing about compatibility with an edited benchmark.
+            keep = name in protected and name != publish_results
+            if not keep and name != publish_results and text is not None and target != current:
+                keep = bool(result_rows.observation_problems(
+                    self, [name], committed=True, require_producer=False))
+            if keep and current == recorded:
+                if name not in edited or current is None:
+                    continue
+                text = _read_path(root, folder_reader.RESULTS, f'{name}.csv', folder_reader.RESULTS_LIMIT)
+                target = current
+            if name == publish_results and text is None:
+                raise ProjectError('A published summary must fit the project results file limit.', 'invalid')
+            if text is not None and (target != recorded or name in edited or name == publish_results):
+                if len(text if isinstance(text, bytes) else text.encode()) > folder_reader.RESULTS_LIMIT:
+                    raise ProjectError('A saved summary must fit the project results file limit.', 'invalid')
+                document = self.definition(f'benchmarks/{name}')['document']
+                error = next((message for level, _, message in results.check_results(text, document)
+                              if level == 'error'), None)
+                if error:
+                    kind = 'existing' if target == current else 'new'
+                    raise ProjectError(f'The {kind} results for {name} no longer fit. {error} '
+                                       'Rebuild, publish matching results or branch the benchmark.', 'invalid')
+            if recorded != target:
+                results_plan.append((name, text, current != target))
         lines_plan = self._lines_to_save(root, changed)
         if changed:
             raise ProjectError('These files changed on disk since they were imported: ' + ', '.join(changed)

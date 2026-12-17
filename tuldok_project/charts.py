@@ -135,7 +135,8 @@ def chart_data(project, reference, *, committed=False):
     subjects = {name: {'subject': name, 'title': declared[name].get('title') or name,
                        'recipe': declared[name].get('recipe')} for name in names}
 
-    problems = result_rows.observation_problems(project, [benchmark_name], committed=committed)
+    problems = result_rows.observation_problems(project, [benchmark_name], committed=committed,
+                                               require_producer=False)
     withheld = {name: problems[benchmark_name, name] for name in names if (benchmark_name, name) in problems}
 
     # {(subject, metric, group value): (statistic, row)} for the usable rows of this chart's group.
@@ -150,8 +151,7 @@ def chart_data(project, reference, *, committed=False):
                 continue
             if not row.producer:
                 unbound.add(row.subject)
-                if committed:
-                    subjects[row.subject].update(title=row.subject, recipe=None)
+                subjects[row.subject].update(title=row.subject, recipe=None)
             value = row.group.split('=', 1)[1] if group_key else ''
             group_values.add(value)
             number = getattr(row, statistic)

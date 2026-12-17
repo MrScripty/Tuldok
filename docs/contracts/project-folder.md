@@ -984,9 +984,13 @@ can read the original identity from the CSV even without any local runs.
 Reassigning a subject withholds its previous scores from the new recipe,
 including in shared charts and comparisons against published results.
 The producer alone cannot certify that the recipe was reproduced.
-A historical summary without this evidence remains readable. HTML reports
-use the original subject name and flag the missing evidence. Existing
-13-column files require no conversion.
+Existing 13-column files require no conversion. A historical summary
+without a producer remains readable under its original subject name.
+Charts, SVGs and reports flag missing evidence and omit the recipe link.
+The map, recipe details and statistical comparisons require an identified
+producer. When checking a managed reproduction against a historical
+publication, the benchmark at the row's cited Git revision can establish
+the original producer. If that evidence is missing, the check is unavailable.
 
 Rows are unique on (`subject`, `metric`, `group`) and sorted by those three
 compared as plain strings, so `cells_per_metre=16` comes before
@@ -1242,7 +1246,12 @@ rows left. Like definitions, it writes nothing when a results file changed on
 disk since it was imported. `status` lists `results unsaved` (benchmarks whose
 rows differ from their file) and `results changed on disk`. Removing a benchmark
 removes its summary rows and values; removing a subject from a benchmark removes
-that subject's rows.
+that subject's rows. Prior runs remain in history. Saving checks the final
+CSV whenever either the benchmark or the CSV changes, including when
+an edit makes another statistic mandatory and the CSV bytes stay identical. If retaining a published
+or stale summary would leave a CSV incompatible with an edited benchmark,
+save refuses before writing either file. Rebuild the remaining subjects
+or branch the benchmark before saving.
 
 Charts and the report read only these rows. A copy of the folder with its
 `results/` files draws every chart; no run directory or values file is needed.
@@ -1322,6 +1331,7 @@ into the database copy. Format `tuldok_results_v1`, strict JSON as in
 | `format` | exactly `tuldok_results_v1` |
 | `benchmark` | the name of a benchmark of the project |
 | `subject` | one of that benchmark's subject names |
+| `producer` | optional original recipe reference or `-` for a control. Empty or omitted means historical measurements of unknown origin |
 | `commit` | 40 lowercase hexadecimal characters, or empty |
 | `produced` | a date `YYYY-MM-DD` or a time `YYYY-MM-DDTHH:MM:SSZ` |
 | `values` | a list of at least one value |
@@ -1948,17 +1958,21 @@ code paths joined by newlines. For a subdirectory, its repository-relative
 path and a NUL byte precede that list. A different code root therefore
 cannot accidentally reuse another directory's partial archive.
 
-Git reads the commit from a private, ref-free object repository. Only committed
+Tuldok disables Git replacement objects for every project operation.
+History lookups, comparisons, snapshots and exports use the original
+commits, trees and blobs. Extraction uses a private, ref-free object repository. Only committed
 attributes apply. A substituted `%H` names the archived commit and `%D` has
-no decorations, regardless of local branches or remote refs. Relative and
+no decorations, regardless of local branches or remote refs. Shorthand
+commit, tree and parent substitutions (`%h`, `%t`, `%p`) use full object IDs.
+An unrelated object sharing a prefix cannot change their lengths. Relative and
 human dates (`%ar`, `%cr`, `%ah`, `%ch`) are evaluated at the commit's
 committer timestamp with UTC and the C locale. Before extracting, Tuldok
 probes Git's internal `GIT_TEST_DATE_NOW` support. If the clock cannot be
 controlled it refuses the extraction and reports the Git requirement.
 
 The managed snapshot has a versioned SHA-256 receipt in the local home's
-`code-integrity/` directory. Upgrading from the wall-clock policy extracts
-the archive again once. Changed delivered bytes invalidate their consumers.
+`code-integrity/` directory. Upgrading an earlier receipt extracts the archive
+again once with the fixed clock and full object IDs. Changed delivered bytes invalidate their consumers.
 Before reuse Tuldok checks paths, modes, links and contents. A missing receipt
 or damaged tree causes a new extraction from Git, including when a hard-linked
 product has damaged a cached input. This replaces only disposable code copies.
@@ -1971,7 +1985,17 @@ code. A required source directory must contain files. A literal project script
 must be present even if only its directory appears in `sources`. For Python
 and PyPy commands this includes versioned or absolute interpreter names,
 literal scripts following interpreter flags, local `-m` modules and their
-package initializers. Review looks at the files without importing them.
+package initializers. Local module discovery covers the working directory,
+relative entries in the definition's `PYTHONPATH`, package `__main__.py`
+files and literal module names containing hyphens. For a search path inside
+a ZIP file the entire containing archive is an input, regardless of its
+extension. Clean builds and export review discover these files in the
+committed tree before selecting paths and applying archive rules. An ignored
+checkout-only initializer has no effect. Scratch builds use the working tree.
+The verifier follows `env`
+assignments and unset options. Review refuses ambiguous wrappers such as
+`env -C` and `env -S` and unresolved local packages. It reads no project
+code through an import. Declare installed modules in the environment.
 Include any helpers, linked targets and inputs used through dynamic arguments in the
 selection and declare them in `sources`. A settings file named by
 `settings_file` is read from the snapshot too.

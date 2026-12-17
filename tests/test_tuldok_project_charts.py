@@ -291,6 +291,8 @@ class ChartData(StoreCase):
 class Report(StoreCase):
 
     def test_one_self_contained_page_with_every_chart(self):
+        path = self.folder / 'results/rollout.csv'
+        path.write_text(''.join(line.rsplit(',', 1)[0] + '\n' for line in path.read_text().splitlines()))
         project = self.open()
         light = charts.render_report(project)
         dark = charts.render_report(project, theme='dark')

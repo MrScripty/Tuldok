@@ -16,6 +16,7 @@ off, literal pathspecs and a time limit.
 """
 import copy
 from dataclasses import dataclass
+from functools import cached_property
 import hashlib
 import os
 import re
@@ -35,9 +36,9 @@ MAX_CODE_PATHS = 64
 NAMED_CHANGES = 10
 _COMMIT = re.compile(r'^(?:[0-9a-f]{40}|[0-9a-f]{64})$')
 _PARTIAL = '.partial-'
-# Earlier receipts allowed wall-clock substitutions. Re-extract those archives
-# once so their delivered bytes are compared with the original run evidence.
-_RECEIPT_VERSION = b'v2:'
+# Re-extract earlier archives once. Their substitutions could depend on
+# wall time (unversioned) or the contents of the local object database (v2).
+_RECEIPT_VERSION = b'v3:'
 # Variables that would point Git at another repository, index or object store than the one under -C.
 _REPOSITORY_VARIABLES = (
     'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES',
@@ -81,12 +82,23 @@ class Snapshot:
     code_root: str
     directory: str | None
     prefix: str
+    checkout: str | None = None
+
+    @cached_property
+    def committed_files(self):
+        """Only module discovery needs the unfiltered tree, including paths omitted by the archive."""
+        return CommitFiles(self.checkout, self.commit, None)
+
+    def committed_kind(self, name):
+        return self.committed_files.kind(name)
 
 
 # ------------------------------------------------------------------- Git
 
 def _environment():
     environment = {key: value for key, value in os.environ.items() if key not in _REPOSITORY_VARIABLES}
+    # Every operation, including history lookups, must read the named objects.
+    environment['GIT_NO_REPLACE_OBJECTS'] = '1'
     environment['GIT_OPTIONAL_LOCKS'] = '0'
     environment['GIT_LITERAL_PATHSPECS'] = '1'
     environment['GIT_TERMINAL_PROMPT'] = '0'
@@ -106,7 +118,7 @@ def _git(directory, purpose, *arguments, stdout=None, code='git-failed', seconds
         if clock is not None:
             environment['GIT_TEST_DATE_NOW'] = str(clock)
         environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1', GIT_ATTR_NOSYSTEM='1',
-                           GIT_NO_REPLACE_OBJECTS='1', TZ='UTC')
+                           TZ='UTC')
     command = ['git', '-C', os.fspath(directory), *arguments]
     try:
         done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=stdout or subprocess.PIPE,
@@ -266,7 +278,7 @@ def _materialize(top, prefix, commit, paths, home):
                             'invalid') from exc
     _require_paths(directory, pathspecs)
     snapshot_root = os.path.join(directory, prefix) if prefix else directory
-    return Snapshot(commit, False, snapshot_root, directory, prefix)
+    return Snapshot(commit, False, snapshot_root, directory, prefix, os.path.join(top, prefix))
 
 
 def snapshot_name(commit, code_paths, prefix=''):
@@ -344,7 +356,8 @@ def extract_code(top, commit, pathspecs, destination, *, required=()):
     with tempfile.TemporaryDirectory() as temporary, tempfile.TemporaryFile(dir=os.path.dirname(destination)) as archive:
         private = object_repository(top, temporary, commit)
         _git(private, f'archive commit {commit}', '-c', 'core.attributesFile=' + os.devnull,
-             'archive', '--format=tar', commit, '--', *pathspecs,
+             # %h, %t and %p must not depend on unrelated objects sharing a prefix.
+             '-c', 'core.abbrev=no', 'archive', '--format=tar', commit, '--', *pathspecs,
              stdout=archive, seconds=ARCHIVE_SECONDS, isolated=True, clock=_archive_clock(private, commit))
         archive.seek(0)
         _extract(archive, destination)
@@ -499,7 +512,7 @@ class CommitFiles:
         view._directories()
         return view
 
-    def realpath(self, path):
+    def realpath(self, path, *, missing_ok=False):
         # Keep .. components until any preceding links have been resolved.
         if path != self.root and not path.startswith(self.root + os.sep):
             raise SnapshotError(f'{path} leaves the code root.', 'unsafe-archive')
@@ -509,6 +522,8 @@ class CommitFiles:
         while pending:
             name = pending.pop()
             if current not in self.directories:
+                if missing_ok:
+                    return None
                 raise SnapshotError(f'Cannot follow {path} through {current}.', 'invalid')
             if name in ('', '.'):
                 continue
@@ -532,6 +547,12 @@ class CommitFiles:
                 raise SnapshotError(f'{child} needs a relative link.', 'unsafe-archive')
             pending.extend(reversed(target.split(os.sep)))
         return current
+
+    def kind(self, name):
+        path = self.realpath(os.path.join(self.root, name), missing_ok=True)
+        if path in self.directories:
+            return 'directory'
+        return 'file' if path in self.files else None
 
     def isdir(self, path):
         return path in self.directories

@@ -45,20 +45,71 @@ def declared_paths(document):
         yield DeclaredPath('/install/requirements', install['requirements'])
 
 
-def _module_files(root, module):
-    """Include local modules and package initializers without importing them."""
+def _literal(word):
+    return bool(word) and not os.path.isabs(word) and '{' not in word
+
+
+def _module_files(root, module, pythonpath, committed_kind):
+    """Find local -m files without importing code or using the worker's sys.path."""
+    def kind(name):
+        if committed_kind:
+            try:
+                return committed_kind(name)
+            except snapshot.SnapshotError as exc:
+                raise _invalid(name) from exc
+        path = os.path.join(root, name)
+        if os.path.isdir(path):
+            return 'directory'
+        return 'file' if os.path.lexists(path) else None
+
+    def archive_path(directory):
+        # zipimport accepts paths inside archives regardless of filename.
+        # Bind the first file on the path, including linked archives.
+        prefix = ''
+        for part in directory.split('/'):
+            prefix = os.path.join(prefix, part)
+            if kind(prefix) == 'file':
+                return prefix
+        return None
+
     parts = module.split('.')
-    if not all(part.isidentifier() for part in parts):
-        return
-    stem = '/'.join(parts)
-    candidates = [stem + '.py', stem + '/__main__.py']
-    candidates.extend('/'.join(parts[:i]) + '/__init__.py' for i in range(1, len(parts) + 1))
-    for name in candidates:
-        if os.path.lexists(os.path.join(root, name)):
-            yield name
+    # runpy accepts names such as "make-data". Only path boundaries matter here.
+    if any(not part or '/' in part or '{' in part for part in parts):
+        raise _invalid(module)
+    search = {''}
+    for entry in pythonpath.split(os.pathsep):
+        if entry:
+            if not _literal(entry) or '..' in entry.split('/'):
+                raise _invalid(entry)
+            directory = os.path.normpath(entry)
+            if directory != '.':
+                search.add(directory)
+    # Include candidates in every declared root. Namespace packages can span
+    # multiple directories and an earlier package can shadow a later module.
+    entry_found = False
+    missing = None
+    for directory in sorted(search):
+        archive = archive_path(directory) if directory else None
+        if archive:
+            entry_found = True
+            yield archive
+            continue
+        stem = os.path.join(directory, *parts)
+        if kind(os.path.join(directory, parts[0])) == 'directory':
+            missing = stem + ('/__main__.py' if kind(stem) == 'directory' else '.py')
+        for name in (stem + '.py', stem + '/__main__.py'):
+            if kind(name) == 'file':
+                entry_found = True
+                yield name
+        for i in range(1, len(parts) + 1):
+            name = os.path.join(directory, *parts[:i], '__init__.py')
+            if kind(name) == 'file':
+                yield name
+    if missing and not entry_found:
+        raise _invalid(missing)
 
 
-def _python_files(args, root):
+def _python_files(args, root, pythonpath, committed_kind):
     # CPython allows combined options and attached arguments, including
     # -Bmfoo, -Bm foo and -Xdev. -c, stdin and flags have no script operand.
     words = iter(args)
@@ -79,31 +130,56 @@ def _python_files(args, root):
                 if flag in 'mWX':
                     argument = word[i:] or next(words, '')
                     if flag == 'm':
-                        yield from _module_files(root, argument)
+                        yield from _module_files(root, argument, pythonpath, committed_kind)
                         return
                     break
             continue
-        if word and not os.path.isabs(word) and '{' not in word:
+        if _literal(word):
             name = word.removeprefix('./')
             yield name + '/__main__.py' if os.path.isdir(os.path.join(root, name)) else name
         return
 
 
-def command_files(command, root):
+def _env_command(args, pythonpath):
+    """Consume env options before assignments. Refuse ambiguous cwd or split-string wrappers."""
+    options = True
+    words = iter(args)
+    for word in words:
+        if options and word == '--':
+            options = False
+        elif options and word in ('-', '-i', '--ignore-environment'):
+            pythonpath = ''
+        elif options and word in ('-u', '--unset'):
+            if next(words, None) == 'PYTHONPATH':
+                pythonpath = ''
+        elif options and word.startswith(('-u', '--unset=')):
+            if word in ('-uPYTHONPATH', '--unset=PYTHONPATH'):
+                pythonpath = ''
+        elif options and word.startswith('-'):
+            raise _invalid('env ' + word)
+        elif '=' in word:
+            options = False
+            key, value = word.split('=', 1)
+            if key == 'PYTHONPATH':
+                pythonpath = value
+        else:
+            return [word, *words], pythonpath
+    raise _invalid('env')
+
+
+def command_files(command, root, pythonpath='', *, committed_kind=None):
     """Literal project entry points shared by run capture and archive preflight."""
     if not command:
         return
     program, *args = command
-    if '/' in program and '{' not in program and not os.path.isabs(program):
+    if '/' in program and _literal(program):
         yield program.removeprefix('./')
     interpreter = os.path.basename(program)
     if interpreter == 'env':
-        while args and (args[0] in ('--', '-i', '--ignore-environment') or '=' in args[0]):
-            args = args[1:]
-        if args:
-            yield from command_files(args, root)
+        wrapped, path = _env_command(args, pythonpath)
+        yield from command_files(wrapped, root, path, committed_kind=committed_kind)
     elif re.fullmatch(r'(?:python|pypy)(?:[0-9]+(?:\.[0-9]+)*)?[dt]?', interpreter):
-        yield from _python_files(args, root)
+        yield from _python_files(args, root, pythonpath, committed_kind)
     elif interpreter in ('sh', 'bash', 'dash', 'zsh'):
         words = iter(args)
         for word in words:
@@ -116,7 +192,7 @@ def command_files(command, root):
                 if word == '-' or 'c' in word or 's' in word:
                     return
                 continue
-            if word and not os.path.isabs(word) and '{' not in word:
+            if _literal(word):
                 yield word.removeprefix('./')
             return
 
@@ -173,7 +249,7 @@ def source(root, name, *, directory=False, edits=None):
         raise _invalid(name) from exc
 
 
-def sources(document, root, *, estimate=False, serving=False):
+def sources(document, root, *, estimate=False, serving=False, committed_kind=None):
     """The paths owned by one definition in this operation."""
     for path in declared_paths(document):
         if not path.imported and path.serving == serving:
@@ -181,17 +257,20 @@ def sources(document, root, *, estimate=False, serving=False):
     if not serving:
         run = document.get('run', {})
         command = (run.get('estimate', {}) if estimate else run).get('command')
-        for path in command_files(command, root):
-            yield path, False
+        # A module or package initializer omitted by the archive would
+        # otherwise look indistinguishable from an installed dependency.
+        path = (run.get('env') or {}).get('PYTHONPATH', '')
+        for name in command_files(command, root, path, committed_kind=committed_kind):
+            yield name, False
 
 
-def verify_export(document, root, delivered):
+def verify_export(document, delivered, committed_kind):
     """Check the recipient's selection, including entry points inside declared directories."""
     run = document.get('run', {})
-    required = set(sources(document, root))
-    required.update(sources(document, root, serving=True))
+    required = set(sources(document, delivered, committed_kind=committed_kind))
+    required.update(sources(document, delivered, serving=True))
     if 'estimate' in run:
-        required.update(sources(document, root, estimate=True))
+        required.update(sources(document, delivered, estimate=True, committed_kind=committed_kind))
     for name, directory in sorted(required):
         source(delivered, name, directory=directory)
     if run.get('step') == 'import':
@@ -244,7 +323,8 @@ def machine(document):
 def capture(document, definitions, code, *, edits=None, estimate=False, serving=False):
     """Versioned, local evidence. Return dirty dependencies separately from committed bytes."""
     files, consumed, changed = {}, {}, set()
-    required = set(sources(document, code.code_root, estimate=estimate, serving=serving))
+    lookup = code.committed_kind if code.checkout else None
+    required = set(sources(document, code.code_root, estimate=estimate, serving=serving, committed_kind=lookup))
     for ref in references(document, serving=serving):
         other = definitions.get(ref)
         if not other:

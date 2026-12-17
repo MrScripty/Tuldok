@@ -2,6 +2,7 @@
   "format": "tuldok_results_v1",
   "benchmark": "rollout",
   "subject": "stepper-k1",
+  "producer": "recipes/stepper-k1",
   "commit": "0123456789abcdef0123456789abcdef01234567",
   "produced": "2026-11-02T10:15:00Z",
   "values": [

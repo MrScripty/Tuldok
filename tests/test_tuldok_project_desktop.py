@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest import mock
 import urllib.error
 import urllib.request
@@ -15,7 +16,7 @@ import uuid
 import weakref
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tuldok_project import builds, check, desktop, desktop_git, environments, local, plan, snapshot, store
+from tuldok_project import builds, check, dependencies, desktop, desktop_git, environments, local, plan, snapshot, store
 
 BUILDABLE = Path(__file__).resolve().parent / 'fixtures/tuldok_project/buildable'
 
@@ -197,6 +198,91 @@ class Projects(unittest.TestCase):
     @unittest.skipUnless(os.environ.get('TULDOK_DATABASE_URL'), 'Needs a disposable PostgreSQL cluster.')
     def test_absolute_python_entry_point_via_link(self):
         self.exercise_directory(True, interpreter=sys.executable)
+
+    @unittest.skipUnless(os.environ.get('TULDOK_DATABASE_URL'), 'Needs a disposable PostgreSQL cluster.')
+    def test_archive_search_prefix_is_one_dependency_in_capture_and_each_export(self):
+        dataset = self.numbers_fixture()
+        doc = json.loads(dataset.read_text())
+        doc['run'].update(command=['python', '-m', 'exp.make-data', '{output}'], sources=['src'],
+                          env={'PYTHONPATH': 'src/code.bin/lib/python'})
+        dataset.write_text(json.dumps(doc))
+        src = self.repo / 'code/src'
+        src.mkdir()
+        (src / 'other.py').touch()
+        with zipfile.ZipFile(src / 'code.bin', 'w') as archive:
+            archive.writestr('lib/python/exp/__init__.py', 'N=123\n')
+            archive.writestr('lib/python/exp/make-data.py',
+                             'from . import N\nimport pathlib,json,sys\n'
+                             'pathlib.Path(sys.argv[1],"numbers.json").write_text(json.dumps({"numbers":[N]*6}))\n')
+        attributes = self.repo / '.gitattributes'
+        attributes.write_text('code/src/code.bin export-ignore\n')
+        self.commit_fixture('Omit a Python archive with an internal prefix')
+        self.assert_unsharable('datasets/numbers.*src/code.bin.*export-ignore')
+        attributes.unlink()
+        self.commit_fixture('Include the archive')
+        self.build_recipients('archive', 'src/code.bin', 'datasets/numbers', 'numbers.json', {'numbers': [123] * 6})
+
+    def test_ignored_initializer_does_not_enter_committed_module_lookup(self):
+        dataset = self.numbers_fixture()
+        doc = json.loads(dataset.read_text())
+        doc['run'].update(command=['python', '-m', 'src.generate'], sources=['src'])
+        dataset.write_text(json.dumps(doc))
+        src = self.repo / 'code/src'
+        src.mkdir()
+        (src / 'generate.py').touch()
+        (src / '.gitignore').write_text('__init__.py\n')
+        self.commit_fixture('Namespace package with ignored local initializer')
+        code = snapshot.prepare(self.repo / 'code', home=self.root / 'home')
+        definitions = {'environments/test-python': {'kind': 'environment'}}
+        initial = dependencies.capture(doc, definitions, code)
+        (src / '__init__.py').write_text('raise AssertionError()\n')
+        self.assertEqual(initial, dependencies.capture(doc, definitions, code))
+        for current in (True, False):
+            desktop_git.bundle(self.repo / 'project', self.root / f'{current}.bundle', current_only=current)
+
+    @unittest.skipUnless(os.environ.get('TULDOK_DATABASE_URL'), 'Needs a disposable PostgreSQL cluster.')
+    def test_module_search_path_packages_and_wrapped_scripts(self):
+        dataset = self.numbers_fixture()
+        package = self.repo / 'code/src/exp'
+        package.mkdir(parents=True)
+        (package / '__init__.py').write_text('N = 123\n')
+        script = ('from . import N\nimport json, pathlib, sys\n'
+                  'pathlib.Path(sys.argv[1], "numbers.json").write_text(json.dumps({"numbers": [N] * 6}))\n')
+        for name in ('make-data.py', 'generate.py', '__main__.py'):
+            (package / name).write_text(script)
+        attributes = self.repo / '.gitattributes'
+        doc = json.loads(dataset.read_text())
+        for command, path, excluded in [
+                (['python', '-m', 'exp.generate'], 'src', 'generate.py'),
+                (['python', '-m', 'exp.generate'], './src', '__init__.py'),
+                (['python', '-m', 'src.exp.make-data'], '', 'make-data.py'),
+                (['env', '-u', 'PYTHONHOME', 'python3', 'src/exp/generate.py'], '', 'generate.py'),
+                (['env', '--unset=PYTHONHOME', 'PYTHONPATH=src', 'python', '-m', 'exp'], '', '__main__.py'),
+                (['python', '-m', 'exp.make-data'], 'src', 'make-data.py')]:
+            with self.subTest(command=command, excluded=excluded):
+                doc['run'].update(command=command + ['{output}'], sources=['src'], env={'PYTHONPATH': path})
+                dataset.write_text(json.dumps(doc))
+                attributes.write_text(f'code/src/exp/{excluded} export-ignore\n')
+                self.commit_fixture('Omit a required Python entry point or initializer')
+                self.assert_unsharable(f'datasets/numbers.*src/exp/{excluded}.*export-ignore')
+                code = snapshot.prepare(self.repo / 'code', home=self.root / 'home')
+                with self.assertRaisesRegex(snapshot.SnapshotError, f'src/exp/{excluded}'):
+                    dependencies.capture(doc, {'environments/test-python': {'kind': 'environment'}}, code)
+        attributes.unlink()
+        self.commit_fixture('Include the package and its initializer')
+        self.build_recipients('package', 'src/exp/make-data.py', 'datasets/numbers',
+                              'numbers.json', {'numbers': [123] * 6})
+
+    def test_unresolved_local_package_and_ambiguous_env_wrappers_are_refused(self):
+        self.repo.mkdir()
+        (self.repo / 'pkg').mkdir()
+        (self.repo / 'pkg/__init__.py').write_text('raise RuntimeError()')
+        for command in (['python', '-m', 'pkg'], ['python', '-m', 'pkg.missing'],
+                        ['env', '-S', 'python pkg/run.py'], ['env', '-C', 'pkg', 'python', 'run.py']):
+            with self.subTest(command=command), self.assertRaises(snapshot.SnapshotError):
+                list(dependencies.command_files(command, self.repo))
+        self.assertEqual(list(dependencies.command_files(
+            ['env', '-uPYTHONPATH', 'python', '-m', 'installed'], self.repo, '../outside')), [])
 
     def test_python_module_flags_require_the_delivered_local_module(self):
         dataset = self.numbers_fixture()
