@@ -1163,6 +1163,7 @@ p.csv-explain { max-width: none; margin: 6px 0 10px; }
 .saved-decision .decision-card > h3 { font-size: 18px; }
 .linked-report > details { margin: 10px 0; overflow-wrap: anywhere; }
 .evidence-grid { display: grid; gap: 0 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 560px), 1fr)); }
+.input-sources > p { margin: 8px 0 0; max-width: none; }
 .file-evidence { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
 .file-evidence p { margin: 4px 0; }
 .file-evidence .mono { font-size: 13px; max-width: none; }

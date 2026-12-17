@@ -65,8 +65,12 @@ def validate_study(study, final):
         raise ProjectError('For a validation study omit final work and supply the question, outcome, evidence, '
                            'limitation and next experiment. Check any optional view.', 'invalid')
     if view := study.get('view'):
-        if not set(view.get('percent', [])).issubset(view.get('columns', [])):
-            raise ProjectError('Percentage columns must be selected in the study view.', 'invalid')
+        _check_percent(view)
+
+
+def _check_percent(view):
+    if not set(view.get('percent', [])).issubset(view.get('columns', [])):
+        raise ProjectError('Percentage columns must be selected in the study view.', 'invalid')
 
 
 def note_path(name):
@@ -184,18 +188,53 @@ def saved_record(project_id, *, path, text, project=None, expected=None, followu
     return dict(path=path, decision=dict(**note, receipt=text))
 
 
-def draft(project, args):
+def _committed_sources(project, args):
     sources = output_tables.sources(project, args)
     if any(not run['current'] or not replay.committed_run(run) for run, _, _ in sources):
         raise ProjectError('Select current validation runs built from Git. Working files and adopted outputs '
                            'can still be explored locally.', 'stale')
+    return sources
+
+
+def _capture_selection(project, sources, targets, table):
+    saved, _, page = replay.capture_evidence(project, targets, [], table=table)
+    if any(saved['runs'][run['reference']]['run'] != run['id'] for run, _, _ in sources):
+        raise ProjectError('The selected runs changed. Review the current products again.', 'stale')
+    return saved, page
+
+
+def selection_record(saved, view):
+    # Bind the exact producing runs, outputs and selected inputs without retaining CSV rows.
+    return dict(format='tuldok_table_review_v1', project=saved['project'], validation=saved['validation'],
+                view=view, checksum=_checksum(saved, view))
+
+
+def review_table(project, args):
+    if 'case' in args or args.get('offset', 0):
+        raise ProjectError('Review the full study from the first page without a case ID.', 'invalid')
+    sources = _committed_sources(project, args)
+    refs = [run['reference'] for run, _, _ in sources]
+    targets = list(dict.fromkeys([*args.get('include', []), *refs]))
+    view = {key: args[key] for key in ('output', 'columns', 'percent', 'controls', 'outcome') if key in args}
+    view['target'] = refs[0]
+    if 'compare' in args:
+        view['compare'] = dict(target=refs[1], **{k: v for k, v in args['compare'].items() if k != 'run'})
+    if not jsonschema.Draft202012Validator(operations.STUDY_VIEW).is_valid(view):
+        raise ProjectError('Choose a paired comparison or ordered columns for a study. Check the controls.', 'invalid')
+    _check_percent(view)
+    # The local page size must never change the underlying selection or its checksum.
+    table = dict(view, limit=args['limit']) if 'limit' in args else view
+    saved, page = _capture_selection(project, sources, targets, table)
+    return dict(page, review=selection_record(saved, view))
+
+
+def draft(project, args):
+    sources = _committed_sources(project, args)
     refs = list(dict.fromkeys(run['reference'] for run, _, _ in sources))
     compare = args['compare']
     selection = {k: v for k, v in args.items() if k not in ('run', 'compare')}
     selection.update(control=compare['output'], **{k: v for k, v in compare.items() if k not in ('run', 'output')})
-    saved, _, page = replay.capture_evidence(project, refs, [], table=_table(refs, selection))
-    if any(saved['runs'][run['reference']]['run'] != run['id'] for run, _, _ in sources):
-        raise ProjectError('The selected runs changed. Review the current products again.', 'stale')
+    saved, page = _capture_selection(project, sources, refs, _table(refs, selection))
     content = _entry(saved, dict(selection=selection, observation=_observation(page)))
     markdown = '\n'.join([_DESCRIPTION, replay.block(_FENCE, content), '### Original runs and file checks', '',
                           replay.block(replay.FENCE, saved)])

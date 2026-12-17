@@ -215,6 +215,10 @@ window.LabActions = (() => {
   };
   const gb = x => (x >= 100 ? Math.round(x) : x >= 1 ? x.toFixed(1) : x >= 0.01 ? x.toFixed(2) : x > 0 ? x.toExponential(1) : '0') + ' GB';
   const hours = x => x >= 1 ? x.toFixed(1) + ' h' : x * 60 >= 1 ? Math.round(x * 60) + ' min' : x > 0 ? Math.max(1, Math.round(x * 3600)) + ' s' : '0 h';
+  function localInputWords(step) {
+    return Object.entries(step.local_inputs || {}).map(([name, pin]) => 'Local input ' + name + ' · definition expects ' + pin);
+  }
+
   /** What one step would do, in sentences. */
   function stepWords(st) {
     const out = [];
@@ -231,7 +235,7 @@ window.LabActions = (() => {
     }
     const uses = Object.entries(st.inputs || {}).map(([name, i]) => name + ' from ' + i.reference + (i.output ? ' (' + i.output + ')' : ''));
     if (uses.length) out.push('Uses ' + uses.join(', ') + '.');
-    for (const [name, pin] of Object.entries(st.local_inputs || {})) out.push('Local input ' + name + ' · ' + pin);
+    out.push(...localInputWords(st));
     if (st.environment && st.kind !== 'environment') out.push('Runs in ' + st.environment + '.');
     if (st.requirements) {
       const {python, device, packages} = st.requirements;
@@ -460,5 +464,5 @@ window.LabActions = (() => {
     main.appendChild(sec);
   }
 
-  return { may, isAgent, connect, group, slot, escape, refusal, stripSave, needControls, planView, fillPlan, pendingReview, conflictPanel, declineItem, checkItem, focusKey };
+  return { may, isAgent, connect, group, slot, escape, refusal, stripSave, needControls, localInputWords, planView, fillPlan, pendingReview, conflictPanel, declineItem, checkItem, focusKey };
 })();

@@ -85,12 +85,18 @@ failure inspect `tu runs project` and `tu progress project RUN_ID`.
 Fix the cause and use `tu build project steps/baseline --scratch`
 with any needed --env. Keep the first run.
 
-To inspect a named CSV before authoring a benchmark, substitute the
-two run IDs. For classification with shared `case` and `truth`
-columns and a `prediction` in each file, try
+To compare two CSVs, get the run IDs from `tu runs project`. If
+you need the output name, use `tu run project RUN_ID` on each run.
+For a line like `output cases  validation.csv  file`, use `cases`.
+To see the columns and one example, use
+`tu table project RUN_ID cases --limit 1`. Read `columns` in the JSON.
+Use your own output and column names below.
+
+The example assumes both files have `case`, `truth` and `prediction`
+columns. The last two column arguments select the variant prediction
+and the baseline prediction, in that order.
 
 ```bash
-tu table project VARIANT_ID cases
 tu table project VARIANT_ID cases --compare BASELINE_ID cases case truth prediction prediction --outcome regressed
 ```
 
@@ -98,7 +104,10 @@ This pairs exact case IDs and compares labels as text. Check unmatched
 cases and confirm the split yourself. The [Python and agent operation](contracts/script-v1.md#ordinary-csv-outputs)
 returns both run IDs and error counts. Compare each file_sha256
 with the receipt for that CSV. The content_sha256 covers the entire
-output directory. The comparison stays exploratory.
+output directory. The comparison stays exploratory. For a handoff from committed
+runs, add `--save-review ../choice.json` to the inspection. You can
+[reuse the selection](#pass-the-comparison-to-another-researcher)
+without typing the columns or targets again.
 
 When the method is ready, review the diff, commit the protocol, scripts
 and definitions, then rebuild the selected validation steps from Git.
@@ -201,7 +210,8 @@ method before running the new step.
 For existing work, start long prerequisites early. The following build
 connects an unbound runtime before presenting the plan. It refuses to
 replace an existing connection. Review the commands and offline inputs
-first. For a preview alone, run `tu plan project recipes/control`.
+first. To [preview and build in separate commands](#review-and-run-locally-as-owner),
+save the selection with `tu plan project recipes/control --save-review ../work.json`.
 Supply local values with `--env` on `build` only. Use a separate
 worktree for edits until the build finishes.
 
@@ -222,6 +232,26 @@ keep the decision with its receipt. Use the [study fields](contracts/script-v1.m
 after building the committed steps. Review the generated file for
 private information. Keep an existing saved decision intact.
 
+**Already inspecting a CSV?** Use `tu table` with `--save-review`
+on the committed runs. Keep the new file outside Git. Review the
+printed cases, targets and control results before continuing.
+
+```bash
+tu table project VARIANT_ID cases --compare BASELINE_ID cases case truth prediction prediction \
+  --outcome regressed --controls controls.json --save-review ../choice.json
+```
+
+For a single CSV replace `--compare` and `--outcome` with ordered
+columns such as `--column case --column error --percent error`.
+Use `--include steps/report` on the table command to bind another
+required validation output. Omit `--controls` or supply just the
+[controls object](contracts/script-v1.md#controls-in-a-saved-view),
+for example `{"agreement":["majority"]}` for a pair.
+
+In the handoff below replace both `--validation` arguments with
+`--review ../choice.json` to carry that selection. Omit `--view`
+when using a review. If a producer changes, inspect again.
+
 For a separate follow-up set `note=correction.md` in the example.
 Use the same name when generating, saving and reading the study.
 Only `validation-case.md` appears on Overview.
@@ -240,19 +270,21 @@ tu saved-case project --note "$note" --summary
 Supply your own text for the four variables. Cite the protocol,
 control, prior rejections and where to check them. Check the printed
 preview and commit the reviewed note. A recipient can use the same
-summary. To verify with `--check`, omit `--summary` first and use
-`study.checksum` from the JSON. Each Markdown block has its own
-checksum. Only the complete decision covers the selected controls.
-The caller still chooses whether to build.
+summary. For JSON results, run the summary's `--check` command.
+It includes the checksum for the complete decision, including
+its controls. For a readable validation plan use the `tu resume`
+preview. Neither command starts a build.
 
 If project code expects a local variable, add `--variable DATA`
 using its name alone. Tuldok already includes declared file and
 directory inputs. Review **For a fresh build** in Overview or read
 `tu saved-case project --summary`. A name supplied by an author
-does not establish a digest. Explain the required contents and any
-script check in the evidence. See [local prerequisites](contracts/script-v1.md#study-prerequisites).
+does not establish a digest. Explain the required contents and point
+to the script that checks them. For a declared input, the generated
+note cites the exact definition and field. Leave the digest there.
+Use the `tu resume` preview to see the expected value. See [local prerequisites](contracts/script-v1.md#study-prerequisites).
 
-To preserve the evidence view, add `--view view.json` to the study
+To specify a view manually, add `--view view.json` to the study
 handoff command. Supply the step, CSV output and ordered columns.
 For example, use `{"target":"validation","output":"cases","columns":["case","error"],"percent":["error"]}`
 when error is stored as a fraction. See the [paired example and
@@ -268,7 +300,9 @@ write the question, decision, controls, evidence, a difficult case,
 limitations and next test in HANDOFF.md. Describe external prerequisites
 and how to check them. After building the committed study, **append once**
 from the Git root. Include --final steps/final only after the frozen
-evaluation. Use --variable for each local input name, never its value.
+evaluation. Use --variable only for extra names needed by validation.
+Keep values private. For an authorized final replay, add --include-final
+to the preview and review any additional inputs before rebuilding.
 
 ```bash
 tu handoff project --validation steps/baseline --validation steps/variant \
@@ -340,13 +374,26 @@ tu connect project cpu "$CPU"
 git add fit.py project
 git diff --cached
 git commit -m "Define validation control"
-tu plan project steps/baseline
 tu build project steps/baseline
 tu products project --json
 tu runs project --json
 ```
 
 Inspect the proposed command and dependencies before confirming.
+If you need to preview first and return later, use these two commands
+in place of the build above. Pick a new private filename outside Git.
+
+```bash
+tu plan project steps/baseline --save-review ../work.json
+tu build project --review ../work.json
+```
+
+The second command checks the selection against the current work.
+If it changed, inspect a fresh plan. Put `--recover` on the preview
+when needed. Add `--connect cpu="$CPU"` or `--env DATA="$DATA"` to
+the build when needed. The [private file](contracts/script-v1.md#reuse-a-build-selection)
+contains neither local values nor approval.
+
 Closed standard input declines work. An owner who has reviewed and
 authorized that exact local build can pass --yes without a prompt.
 Delegated agents should request work through the running workspace. The

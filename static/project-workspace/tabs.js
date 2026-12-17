@@ -1448,6 +1448,25 @@
     return box;
   }
 
+  function showLocalInputs(box, plan) {
+    const sources = h('details', 'input-sources');
+    sources.appendChild(h('summary', null, 'Expected local inputs'));
+    for (const step of plan.steps) {
+      const lines = A.localInputWords(step);
+      if (!lines.length) continue;
+      const group = h('div', 'file-evidence');
+      group.appendChild(h('strong', null, step.reference + '.json'));
+      for (const line of lines) group.appendChild(h('p', 'mono', line));
+      sources.appendChild(group);
+    }
+    for (const [name, kind] of Object.entries(plan.prerequisites || {})) {
+      if (kind === 'author') sources.appendChild(h('p', 'small', name + ' · the author supplied this name. Check the project code for requirements.'));
+    }
+    if (sources.childElementCount === 1) return;
+    sources.appendChild(h('p', 'small', 'This preview does not read the local data. Tuldok compares the outputs with the receipt.'));
+    box.appendChild(sources);
+  }
+
   function checkedReport(note, opened, act, changePage) {
     const { citation, state, plan, files, assessments, validation } = note.comparison;
     const evidence = citation || note.comparison;
@@ -1462,6 +1481,7 @@
       'needs-build': plural(plan.counts.build, 'step') + ' to build before the comparison is available.' };
     box.append(h('strong', null, messages[state]));
     if (note.comparison.table) box.appendChild(savedRows(note.comparison.table, note.view, changePage));
+    showLocalInputs(box, plan);
     const context = [h('p', 'small', report.evidence)];
     if (citation) context.push(h('p', 'mono', 'Receipt at ' + citation.revision + ' · SHA-256 ' + citation.sha256));
     const source = fileEvidence(files, 'Sources and runs', ...context);

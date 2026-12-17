@@ -639,8 +639,9 @@ class Service:
     def _handoff(self, arguments, actor):
         from . import replay
         with self._open() as project:
-            return replay.handoff(project, arguments['validation'], arguments.get('final', []),
-                                  arguments.get('variables', []), study=arguments.get('study'), note=arguments.get('note'))
+            return replay.handoff(project, arguments.get('validation'), arguments.get('final', []),
+                                  arguments.get('variables', []), study=arguments.get('study'),
+                                  note=arguments.get('note'), review=arguments.get('review'))
 
     def _case_note(self, arguments, actor):
         from . import case_notes
@@ -792,6 +793,9 @@ class Service:
 
     def _output_table(self, arguments, actor):
         with self._lock, self._open() as project:
+            if arguments.get('review'):
+                from . import case_notes
+                return case_notes.review_table(project, arguments)
             sources = output_tables.sources(project, arguments)
         return output_tables.inspect(sources, arguments)
 

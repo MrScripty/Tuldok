@@ -37,6 +37,74 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
                 compare=dict(target='gpu-one', output='times', key='id', truth='label',
                              prediction='new', baseline='old'))
 
+    def test_transfer_paired_review_without_retyping_or_reading_products_twice(self):
+        controls = dict(agreement=['old'])
+        options = dict(compare=self.compare, outcome='regressed', controls=controls, review=True)
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
+            page = self.client.table(self.run_id, 'times', **options)
+            self.assertEqual(reads.call_count, 2)
+        review = page.pop('review')
+        self.assertEqual(review['validation'], [SELECTED, CONTROL])
+        self.assertEqual(review['view']['outcome'], 'regressed')
+        self.assertEqual(review['view']['controls'], controls)
+        for secret in ['hidden', 'private', str(self.root), 'rows', 'directory']:
+            self.assertNotIn(secret, json.dumps(review))
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
+            text = self.client.handoff(study=self.study, review=review)
+            self.assertEqual(reads.call_count, 2)
+        manual = self.client.handoff([SELECTED, CONTROL], study=dict(self.study, view=review['view']))
+        self.assertEqual(text, manual)
+        self.assertEqual(self.client.resume(text, table={'saved': True})['table'], page)
+        path = self.temporary / 'choice.json'
+        cmd = ['table', self.folder, self.run_id, 'times', '--compare', self.compare['run'], 'times',
+               'id', 'label', 'new', 'old', '--outcome', 'regressed', '--controls', '-', '--save-review', path]
+        result = run(*cmd, stdin=json.dumps(controls))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), dict(page, review=review))
+        self.assertEqual(json.loads(path.read_text()), review)
+        self.assertEqual(path.stat().st_mode & 0o077, 0)
+        self.assertNotEqual(run(*cmd, stdin=json.dumps(controls)).returncode, 0)
+        self.assertEqual(json.loads(path.read_text()), review)
+        failed = self.temporary / 'absent' / 'choice.json'
+        self.assertNotEqual(run(*cmd[:-1], failed, stdin=json.dumps(controls)).returncode, 0)
+        self.assertFalse(failed.exists())
+        draft = ['handoff', self.folder, '--review', path]
+        for key, value in self.study.items():
+            draft.extend(['--' + key.replace('_', '-'), value])
+        self.assertEqual(run(*draft).stdout, text)
+        self.assertNotEqual(run(*draft, '--view', path).returncode, 0)
+        self.assertNotEqual(run(*draft, '--final', CONTROL).returncode, 0)
+
+    def test_transfer_refuses_a_different_choice_or_replacement_producer(self):
+        review = self.client.table(self.run_id, 'times', compare=self.compare, review=True)['review']
+        for changed in [dict(review, project='0'*32), dict(review, checksum='0'*64),
+                        dict(review, view=dict(review['view'], outcome='improved'))]:
+            with self.assertRaises(v1.Error):
+                self.client.handoff(study=self.study, review=changed)
+        with self.assertRaises(v1.Error):
+            self.client.handoff([CONTROL], study=self.study, review=review)
+        with self.assertRaises(v1.Error):
+            self.client.handoff(study=dict(self.study, view=self.view), review=review)
+        for option in [dict(case='01'), dict(offset=1), dict(columns=['id']), dict(controls={'agreement': []})]:
+            with self.assertRaises(v1.Error):
+                self.client.table(self.run_id, 'times', compare=self.compare, review=True, **option)
+        file = Path(self.products(SELECTED)[0]['directory'], 'cases.csv')
+        original = file.read_bytes()
+        file.write_bytes(b'damaged')
+        with self.assertRaises(v1.Error):
+            self.client.handoff(study=self.study, review=review)
+        self.assertTrue(self.build(SELECTED)['ok'])
+        now = self.products(SELECTED)[0]
+        self.assertEqual(Path(now['directory'], 'cases.csv').read_bytes(), original)
+        self.assertNotEqual(now['run_id'], self.run_id)
+        with self.assertRaisesRegex(v1.Error, 'changed'):
+            self.client.handoff(study=self.study, review=review)
+        new = self.client.table(now['run_id'], 'times', compare=self.compare, review=True)['review']
+        self.write_code('hold.py', (self.code / 'hold.py').read_text() + '\n# changed source\n')
+        self.commit('Change the producing source.')
+        with self.assertRaises(v1.Error):
+            self.client.handoff(study=self.study, review=new)
+
     def test_separate_study_targets_its_own_summary_preview_and_build(self):
         path = self.folder / 'notes/correction.md'
         path.parent.mkdir(exist_ok=True)
@@ -71,7 +139,14 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
         checked = self.client.saved_case(note=path.name, check=checksum, view=True)
         self.assertEqual(checked['path'], path.name)
         self.assertEqual(checked['study']['comparison']['state'], 'matched')
-        self.assertEqual(json.loads(run(*cli, '--check', checksum, '--view').stdout), checked)
+        check, = [shlex.split(line) for line in preview.stdout.splitlines() if line.startswith('tu saved-case ')]
+        self.assertEqual(check, ['tu', 'saved-case', str(self.folder), '--note', path.name, '--check', checksum, '--view'])
+        self.assertEqual(json.loads(run(*check[1:]).stdout), checked)
+        path.write_text(main.read_text())
+        stale = run(*check[1:])
+        self.assertNotEqual(stale.returncode, 0)
+        self.assertIn('changed', stale.stderr)
+        path.write_text(text)
         with self.assertRaisesRegex(v1.Error, 'changed'):
             self.client.saved_case(note=path.name, check=before['study']['checksum'])
 
@@ -121,6 +196,7 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
         preview = run('saved-case', self.folder, '--summary', database=False)
         self.assertIn('regressed', preview.stdout)
         self.assertNotIn('File comparison only', preview.stdout)
+        self.assertIn(f"--check {found['checksum']} --view", preview.stdout)
         command = shlex.split(preview.stdout.splitlines()[-1])
         self.assertEqual(command, ['tu', 'resume', str(self.folder), str(path), '--view'])
         self.assertEqual(json.loads(run(*command[1:], '--json').stdout)['table'], manual['table'])
@@ -196,7 +272,32 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text('id,rel,abs,norm\\n' + rows +
         view = dict(target=SELECTED, output='times', columns=['id', 'rel'], percent=['rel'],
                     controls=dict(key='id', limits=[error, norm]))
         text = self.client.handoff([SELECTED], study=dict(self.study, view=view))
+        producer = self.products(SELECTED)[0]['run_id']
+        path = self.temporary / 'numeric.json'
+        output = run('table', self.folder, producer, 'times', '--column', 'id', '--column', 'rel',
+                     '--percent', 'rel', '--controls', '-', '--save-review', path, stdin=json.dumps(view['controls']))
+        self.assertEqual(output.returncode, 0, output.stderr)
+        reviewed = json.loads(output.stdout)
+        selection = reviewed.pop('review')
+        self.assertEqual(json.loads(path.read_text()), selection)
+        self.assertEqual(selection['view'], view)
+        small = self.client.table(producer, 'times', review=True, limit=1, columns=view['columns'],
+                                  percent=view['percent'], controls=view['controls'])
+        self.assertEqual(small['review'], selection)
+        self.assertEqual(small['next'], 1)
+        self.assertEqual(small['display']['rows'], reviewed['display']['rows'][:1])
+        self.assertEqual(small['controls'], reviewed['controls'])
+        with self.assertRaises(v1.Error) as missing:
+            self.client.table(producer, 'times', columns=['id'], review=True, include=[CONTROL])
+        self.assertEqual(missing.exception.code, 'not-ready')
+        self.assertTrue(self.build(CONTROL)['ok'])
+        expanded = self.client.table(producer, 'times', columns=['id'], review=True, include=[CONTROL])['review']
+        self.assertEqual(expanded['validation'], [CONTROL, SELECTED])
+        markdown = self.client.handoff(study=self.study, review=expanded)
+        self.assertEqual(set(self.client.resume(markdown, table={'saved': True})['runs']), {SELECTED, CONTROL})
+        self.assertEqual(self.client.handoff(study=self.study, review=selection), text)
         first = self.client.resume(text, table={'saved': True})['table']
+        self.assertEqual(first, reviewed)
         last = self.client.resume(text, table={'saved': True, 'offset': 20})['table']
         self.assertEqual(len(first['rows']), 20)
         self.assertEqual(first['controls'], last['controls'])
@@ -436,6 +537,7 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text('value\\n' + '.5\\n' * 20 + 'N
         self.assertIn('REPLAY.md', empty)
         self.assertEqual(shlex.split(empty.splitlines()[-1]), ['tu', 'resume', str(folder), 'RECEIPT'])
         self.assertNotIn('--build', empty)
+        self.assertNotIn('--check', empty)
         base = self.client.case_note(**self.args)
         path = self.folder / 'notes/validation-case.md'
         path.parent.mkdir(exist_ok=True)
@@ -444,6 +546,10 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text('value\\n' + '.5\\n' * 20 + 'N
         self.assertEqual(plain.returncode, 0, plain.stderr)
         self.assertIn('Original case', plain.stdout)
         self.assertNotIn('--followup', plain.stdout)
+        verify, = [shlex.split(line) for line in plain.stdout.splitlines() if line.startswith('tu saved-case ')]
+        self.assertEqual(verify[2], str(folder))
+        self.assertNotIn('--view', verify)
+        self.assertEqual(verify[-1], v1.read_decision(folder)['decision']['checksum'])
         self.assertNotIn('\n<script>', plain.stdout)
         report = dict(outcome='Earlier', evidence='See file', limitation='One split.', next_experiment='Test')
         self.write_code('first.json', json.dumps(self.client.evidence([CONTROL])))

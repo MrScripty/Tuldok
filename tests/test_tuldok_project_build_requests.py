@@ -680,6 +680,93 @@ class Commands(RequestCase):
         self.assertEqual(self.call(served, 'build_requests', {})['requests'], [])
         self.assertEqual(self.runs(), [])
 
+    def test_build_review_transfers_selection_without_approval(self):
+        import shlex
+
+        path = self.temporary / 'build choice.json'
+        target = 'steps/gpu-one'
+        preview = self.run_cli('plan', self.folder, target, '--save-review', path)
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        command = shlex.split(preview.stdout.splitlines()[-1])
+        self.assertEqual(command, ['tu', 'build', str(self.folder), '--review', str(path)])
+        original = path.read_bytes()
+        saved = json.loads(original)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(saved, dict(format='tuldok_build_review_v1', project=self.project_id, targets=[target],
+                                     every=False, recover=False, review=saved['review']))
+        collision = self.run_cli('plan', self.folder, 'steps/gpu-two', '--save-review', path)
+        self.assertNotEqual(collision.returncode, 0)
+        self.assertEqual(path.read_bytes(), original)
+        closed = self.run_cli(*command[1:])
+        self.assertEqual(closed.returncode, 1, closed.stderr)
+        declined = self.run_cli(*command[1:], stdin='n\n')
+        self.assertEqual(declined.returncode, 1, declined.stderr)
+        self.assertFalse(self.runs())
+        done = self.run_cli(*command[1:], '--env', 'BUILDABLE_HOLD_SECONDS=0', '--yes')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        stale = self.run_cli(*command[1:], '--yes')
+        self.assertIn('changed after planning', stale.stderr)
+        reuse = self.temporary / 'reuse.json'
+        self.assertEqual(self.run_cli('plan', self.folder, target, '--save-review', reuse).returncode, 0)
+        self.assertIn('Nothing was run', self.run_cli('build', self.folder, '--review', reuse).stdout)
+        self.assertEqual([row['reference'] for row in self.runs()], [target])
+
+    def test_local_and_served_reviews_reject_commit_drift(self):
+        target = 'steps/gpu-one'
+        path = self.temporary / 'review.json'
+        preview = self.run_cli('plan', self.folder, target, '--save-review', path, '--json')
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        reviewed = json.loads(preview.stdout)
+        from tuldok_project import v1
+        with v1.Project(self.folder) as client:
+            self.assertEqual(client.plan(target)['review'], reviewed['review'])
+        self.write_code('other.py', '# changed\n')
+        self.commit('Change revision')
+        failure = self.refused(self.service(start=False), 'request_build',
+                               dict(targets=[target], review=reviewed['review']), actor=AGENT)
+        self.assertEqual(failure.code, 'stale')
+        refused = self.run_cli('build', self.folder, '--review', path, '--yes')
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn(str(failure), refused.stderr)
+        self.assertFalse(self.runs())
+
+    def test_build_review_rejects_mixed_or_invalid_choices(self):
+        path = self.temporary / 'review.json'
+        target = 'steps/gpu-one'
+        preview = self.run_cli('plan', self.folder, target, '--save-review', path)
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        saved = json.loads(path.read_text())
+        for flag in [target, '--scratch', '--recover', '--eligible', '--all']:
+            refused = self.run_cli('build', self.folder, flag, '--review', path, '--yes')
+            self.assertIn('--review alone', refused.stderr)
+        for change in [dict(project='a' * 32), dict(yes=True), dict(targets=[target, target]),
+                       dict(targets=['steps/gpu-two']), dict(recover=True), dict(review='bad')]:
+            path.write_text(json.dumps(dict(saved, **change)))
+            refused = self.run_cli('build', self.folder, '--review', path, '--yes')
+            self.assertNotEqual(refused.returncode, 0, change)
+            self.assertNotIn('Traceback', refused.stderr)
+        self.assertFalse(self.runs())
+
+    def test_review_one_current_plan_for_all_and_eligible(self):
+        from tuldok_project import plan
+
+        for flag in ['--all', '--eligible']:
+            path = self.temporary / (flag + '.json')
+            preview = self.run_cli('plan', self.folder, flag, '--save-review', path, '--json')
+            self.assertEqual(preview.returncode, 0, preview.stderr)
+            saved = json.loads(path.read_text())
+            self.assertEqual(saved['every'], flag == '--all')
+            self.assertEqual(saved['targets'], json.loads(preview.stdout)['targets'])
+            with self.opened() as project, mock.patch.object(plan, 'build_plan', wraps=plan.build_plan) as prepare, \
+                    mock.patch.object(build_requests, '_head', wraps=build_requests._head) as head:
+                made = plan.review(project, saved['targets'], every=saved['every'], expected=saved['review'])
+                self.assertEqual(made['review'], saved['review'])
+                self.assertEqual((prepare.call_count, head.call_count), (1, 1))
+        self.edit('steps/gpu-one', lambda doc: doc['run'].setdefault('env', {}).update(TEST='changed'))
+        refused = self.run_cli('build', self.folder, '--review', path, '--yes')
+        self.assertIn('changed after planning', refused.stderr)
+        self.assertFalse(self.runs())
+
     def test_recover_one_draft_through_cli_and_service(self):
         target = 'steps/gpu-one'
         self.assertTrue(self.build(target, 'steps/gpu-two', scratch=True,
@@ -690,7 +777,8 @@ class Commands(RequestCase):
         normal = self.call(served, 'plan', {'targets': [target]})
         self.assertEqual(normal['counts']['build'], 0)
         self.assertIn('recover', ' '.join(normal['notes']))
-        cli = self.run_cli('plan', self.folder, target, '--recover', '--json')
+        path = self.temporary / 'recover.json'
+        cli = self.run_cli('plan', self.folder, target, '--recover', '--json', '--save-review', path)
         self.assertEqual(cli.returncode, 0, cli.stderr)
         planned = json.loads(cli.stdout)
         service_plan = self.call(served, 'plan', request, actor=AGENT)
@@ -713,7 +801,7 @@ class Commands(RequestCase):
             self.assertEqual(refused.returncode, 1, refused.stderr)
             self.assertIn(str(error), refused.stderr)
         self.assertEqual({r['id'] for r in self.runs()}, originals)
-        completed = self.run_cli('build', self.folder, target, '--recover', '--yes')
+        completed = self.run_cli('build', self.folder, '--review', path, '--yes')
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertIn('command ["python", "hold.py", "--out", "{output}"]', ' '.join(completed.stdout.split()))
         self.assertEqual(self.call(served, 'plan', request)['counts']['build'], 0)

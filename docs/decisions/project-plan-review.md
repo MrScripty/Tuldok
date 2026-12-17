@@ -175,3 +175,19 @@ so scratch source still requires review. The desktop uses the existing
 step renderer without request or runtime controls. Ordinary status
 calls keep their existing shape. Roll back clients and operation schema
 together. No stored record or catalog change is needed.
+
+## Carry a local selection across commands
+
+Previously a separate CLI preview left operators to reconstruct targets
+and recovery options. The next direct build accepted whatever selection
+they typed. Now a private [build selection](../contracts/script-v1.md#reuse-a-build-selection)
+carries the resolved references and digest to a later local decision.
+Both CLI and workspace use `build_requests.review_id` to pin the revision
+and compare the digest on the current plan. Both use that same plan
+for their next step. No second planning pass is needed to match the file.
+The CLI never loads a command from it. Launch still checks the snapshot,
+inputs and producers after review. A saved selection has no effect on
+ordinary reads, request ownership, catalog decisions or database layout.
+
+Roll back by discarding private files and using the original interactive
+build with explicit targets. Older clients reject the new options.

@@ -226,10 +226,13 @@ class Project:
     def evidence(self, validation, *, final=()):
         return self.call('evidence', validation=list(validation), final=list(final))
 
-    def handoff(self, validation, *, final=(), variables=(), study=None, note=None):
-        options = {k: v for k, v in dict(study=study, note=note).items() if v is not None}
-        return self.call('handoff', validation=list(validation), final=list(final),
-                         variables=list(variables), **options)['markdown']
+    def handoff(self, validation=None, *, final=(), variables=(), study=None, note=None, review=None):
+        """Draft a handoff from explicit targets or the review of a committed CSV comparison."""
+        options = dict(study=study, note=note, review=review)
+        if validation is not None:
+            options['validation'] = list(validation)
+        return self.call('handoff', final=list(final), variables=list(variables),
+                         **{k: v for k, v in options.items() if v is not None})['markdown']
 
     def check_trials(self, run=None, *, control=None, review=None):
         """Use original IDs or unique steps/NAME references, or reconnect with a previous local review."""
@@ -259,7 +262,7 @@ class Project:
         return self.call('cancel_build', request=request)
 
     def table(self, run, output, *, compare=None, **selection):
-        """Preview a named CSV or pair exact classification labels using explicit column names."""
+        """Preview a named CSV or paired labels. Use review=True to carry a committed selection to handoff."""
         if compare is not None:
             selection['compare'] = compare
         return self.call('output_table', run=run, output=output, **selection)

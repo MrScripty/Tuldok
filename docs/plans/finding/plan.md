@@ -1,7 +1,7 @@
 # Ordinary code to a defensible finding
 
 Active · acceptance partial · [handoff repeat recorded](reports/handoff.md) · [trial comparison](reports/trial-comparison.md).
-Next focus **Carry the inspected comparison into handoff**. [Author and recipient results](reports/control-authors.md). [Checking controls](reports/controls.md). [Local input checks](reports/local-requirements.md). [Command and limit review](reports/review.md#command-and-limit-review). [Shared CSV views](reports/evidence-view.md). [Counterexamples](reports/counterexamples.md). [Study handoff](reports/study-handoff.md). [File comparisons](reports/evidence.md). [Trial variants and storage](reports/variants.md). [Comparison and handoff](reports/pairs.md). [Source review](reports/sources.md). [Ordinary command adoption](reports/adopt.md). [Reader observations](reports/readers.md). [Reader exercise](reader-study.md) · [Reproduction without logs](reports/walkthrough.md#verify-a-diagnostic-without-its-logs). [Linked comparisons](reports/walkthrough.md#check-evidence-from-the-case-history). [Study registration](reports/walkthrough.md#register-a-scientific-check-from-python). [Scientific review](reports/walkthrough.md#review-the-independent-audit). [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
+Next focus **Shorten the first-run guide**. [Input provenance](reports/input-sources.md). [Build selection transfer](reports/build-selection.md). [Inspected table transfer](reports/table-review.md). [Author and recipient results](reports/control-authors.md). [Checking controls](reports/controls.md). [Local input checks](reports/local-requirements.md). [Command and limit review](reports/review.md#command-and-limit-review). [Shared CSV views](reports/evidence-view.md). [Counterexamples](reports/counterexamples.md). [Study handoff](reports/study-handoff.md). [File comparisons](reports/evidence.md). [Trial variants and storage](reports/variants.md). [Comparison and handoff](reports/pairs.md). [Source review](reports/sources.md). [Ordinary command adoption](reports/adopt.md). [Reader observations](reports/readers.md). [Reader exercise](reader-study.md) · [Reproduction without logs](reports/walkthrough.md#verify-a-diagnostic-without-its-logs). [Linked comparisons](reports/walkthrough.md#check-evidence-from-the-case-history). [Study registration](reports/walkthrough.md#register-a-scientific-check-from-python). [Scientific review](reports/walkthrough.md#review-the-independent-audit). [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
 
 Measure whether Tuldok earns adoption for both starting and extending a
 study. Keep the original commands, freedom of implementation and explicit
@@ -1737,3 +1737,123 @@ explicit notes, links and stale checksums. Test CLI and Python against
 two distinct notes and retain old-reader file replay. Repeat the Lab
 brief with fresh participants under the same budgets. Require working
 generated commands without path repair in addition to the original gates.
+
+## Carry the inspected comparison into handoff
+
+At 04cd1797 the [Digits author](reports/control-authors.md) guessed
+an output and a truth column, then retyped the selection to hand it
+off. First verify that the public instructions can expose both output
+names and headers without source inspection, private product access
+or any build. Use the delivered Digits project. Require identical
+selected rows, counts, file hashes and producer IDs in direct and
+saved inspections. Preserve the extra control checks in the study.
+
+For the subsequent transfer, use the same author and recipient briefs.
+Keep a single source for the inspected mapping, filter and producer
+identities across CLI, Python and agent calls. Avoid a second product
+read in the same inspection. Require a clear refusal if the reviewed
+evidence changes before handoff. Keep local paths, sample rows and
+machine settings out of the reusable selection. Accept only if a
+fresh author can reuse the inspected selection, the recipient recovers
+the same result and the original handoff still works. Record failures
+and repeated inputs under the same 600-second limit. Keep this
+diagnostic separate from the registered productivity comparison.
+
+### Transfer checks
+
+Limit the implementation to tuldok_project output_tables, operations,
+service, replay, case_notes, v1 and CLI, their table, case and HTTP
+tests, public contracts, quickstart and decision record. Keep the
+original manual study and receipt format. Exercise paired and numeric
+selections with controls. Require one verification per producer in
+each separate inspection. Check equal bytes after a replacement run,
+a changed source, damaged input, altered selection, cross-project use,
+scratch output, case filtering, file collision and failed save.
+The review must confer no approval or write permission in the service.
+
+Use the [same author](control-author.md) and [recipient](control-recipient.md)
+briefs and pre-note commits as in the [previous exercise](reports/control-authors.md).
+Tell each fresh Sol Low author to transfer their inspected table
+into the handoff without re-entering its mapping. Give no command
+or implementation hints. Use the same allowance and CPU limits.
+Count a hand-assembled view as a transfer failure even on matching
+data. Verify the delivered Markdown independently on a fresh profile
+and with the preceding file reader.
+
+## Inspect a single example
+
+The Digits author at 420c07ba tried to inspect one example from each
+CSV with --limit 1. Both calls failed before opening the project.
+Support a smaller result page in the existing table operation across
+the CLI, v1 and inspect-only agent. Keep one owner for the page
+size and pagination. Check first, middle and last rows, the default,
+bounds, malformed later cells and unchanged full counts and controls.
+A page size is local presentation. It must never narrow the validation
+scope or appear in the portable choice. Require identical evidence,
+no extra file checks and no extra jobs. Limit edits to the table,
+selection, operation and CLI code, tests, quickstart and contracts.
+Repeat both failed commands on the same committed Digits outputs.
+Check the transfer on a new Digits author and recipient with the
+same instructions, recording which commands they choose unaided.
+
+## Check the displayed decision
+
+Two Digits authors independently used an intermediate Markdown
+checksum when checking the whole study. In the CLI summary, print
+an optional check command using the selected file and the complete
+decision checksum already returned by discovery. Include the saved
+view when present. Keep the ordinary replay preview and follow-up
+choices. Do no further reads or work on display. Test default and
+named notes, paths needing shell quotes, missing decisions, full
+controls, stale text and unchanged run history. Check the generated
+command on the actual deliveries. Limit changes to the CLI, case
+tests, quickstart and script contract. Separate command correctness
+from future observations of unaided use.
+
+## Keep the selected work from plan to build
+
+At `d4eac650` three authors repeated targets after preview. Give
+local operators a way to carry that selection into a separate build
+without copying targets. Keep the single interactive build path.
+Share the workspace's dependency and revision check. Recompute
+the current plan once for review and retain launch checks. Do not
+store approval, interpreter settings or private values. Restrict
+writes to project CLI, plan, request, operations and v1 modules,
+their tests, guide, contracts, decision record and this plan's reports.
+Check malformed and conflicting choices, wrong projects, changed
+inputs, recovery, eligible and all selections, refusal, reuse, file
+collisions and workspace parity. Verify legacy evidence unchanged.
+
+Repeat the control-author exercise on the same two starting trees
+with fresh Sol Low operators and recipients under the same limits.
+Ask authors to carry work from a separate preview into their build
+without repeating targets and to transfer their inspected table into
+the handoff without re-entering its mapping. Record both transfers,
+failures and repeated choices. Require recipients to recover the
+comparison under the existing brief and check GUI agreement.
+These are diagnostic attempts. Retain failures and keep the matched
+productivity and human preference decisions separate.
+
+## Show which definition pins each local input
+
+At 5318f577 a Lab author copied a directory digest into prose. A
+recipient then attributed it to the receipt. The plan already has
+the step declarations. Use them for source references in generated
+instructions and expected identities in the checked comparison.
+Preserve immediate note discovery and the portable format. Also
+test whether a validation command inherits final-only inputs or
+conflicts through the combined capture. Use the existing validation
+subset, with no second inspection or private data access.
+
+Limit writes to project input, replay, case note and CLI code, the
+workspace comparison, tests, public guides, contract, decision and
+this plan's checks and reports. Test shared and conflicting bindings,
+a changed definition, author-only names, a final-only prerequisite,
+old notes, source paths, counts and narrow desktop rendering. Check
+the previous exercise's actual Digits and Lab outputs with no new
+jobs. In fresh Sol Low handoffs ask authors to identify the input
+source without copying a digest and readers to distinguish definition,
+script and receipt before rebuilding. Use the same starting trees,
+briefs, limits and two transfers as the build selection exercise.
+Record wrong turns, assistance, both desktop views and repeat jobs.
+Do not count these diagnostics toward matched productivity.

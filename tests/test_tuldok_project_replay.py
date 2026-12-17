@@ -55,6 +55,9 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
             self.assertEqual(saved.count('--env DATA="${DATA:?}"'), 1)
             self.assertIn('"DATA": "file"', saved)
             self.assertIn('Tuldok checks the file', saved)
+            self.assertIn('Reviewed definition', saved)
+            self.assertIn('`run.local_inputs.DATA` in `project/steps/gpu-one.json`', saved)
+            self.assertNotIn(pin, saved)
             self.assertEqual(project.resume(saved)['plan']['prerequisites'], {'DATA': 'file'})
             self.assertNotIn(str(original), saved)
             again = project.resume(saved)
@@ -62,6 +65,10 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
             self.assertNotIn('request_problem', again['plan'])
         self.assertIn('local input DATA', ' '.join(desktop_git.sharing_review(self.folder)[1]))
         self.receipt.write_text(saved)
+        preview = run('resume', self.folder, self.receipt)
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertIn('Local input --env DATA=PATH · definition expects ' + pin, preview.stdout)
+        self.assertIn(CONTROL, preview.stdout)
         alternate = self.temporary / 'renamed'
         alternate.write_bytes(b'unchanged')
         args = ['resume', self.folder, self.receipt, '--build', '--yes', '--env', 'DATA=' + str(alternate)]
@@ -70,6 +77,11 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         alternate.write_bytes(b'different')
         self.assertNotEqual(run(*args).returncode, 0)
         self.assertEqual(len(self.runs()), 3)
+        self.edit(CONTROL, lambda doc: doc['run']['local_inputs'].update(DATA='file:' + 'c' * 64))
+        self.commit('Replace the expected data identity.')
+        with v1.Project(self.folder) as client, self.assertRaises(v1.Error) as error:
+            client.resume(saved)
+        self.assertEqual(error.exception.code, 'stale')
 
     def test_shared_local_inputs_use_one_warning_and_one_preflight_per_binding(self):
         from tuldok_project import desktop_git, local_inputs
@@ -93,6 +105,11 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         self.assertEqual(len(warnings), 1)
         self.assertTrue(all(ref in warnings[0] for ref in (CONTROL, FINAL)))
         self.assertTrue(self.build(CONTROL, extra_env=variables)['ok'])
+        self.assertTrue(self.build(FINAL, extra_env=variables)['ok'])
+        with v1.Project(self.folder) as client:
+            note = client.handoff([CONTROL, FINAL])
+            self.assertEqual(note.count('`run.local_inputs.DATA`'), 1)
+            self.assertIn('`project/steps/gpu-one.json`, `project/steps/gpu-two.json`', note)
         data.write_bytes(b'second')
         pin = 'file:' + hashlib.sha256(data.read_bytes()).hexdigest()
         self.edit(FINAL, lambda doc: doc['run']['local_inputs'].update(DATA=pin))
@@ -103,8 +120,66 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         with v1.Project(self.folder) as client:
             note = client.handoff([CONTROL, FINAL])
             self.assertIn('different pins', note)
+            self.assertEqual(note.count('`run.local_inputs.DATA`'), 2)
             self.assertNotIn('--build', note)
             self.assertEqual(client.resume(note)['state'], 'matched')
+
+    def test_handoff_uses_validation_prerequisites_even_when_final_inputs_conflict(self):
+        from tuldok_project import environments, plan
+
+        def bind(ref, name, data):
+            pin = 'file:' + hashlib.sha256(data.read_bytes()).hexdigest()
+
+            def declare(doc):
+                doc['run']['command'].append('{env.' + name + '}')
+                doc['run'].setdefault('local_inputs', {})[name] = pin
+
+            self.edit(ref, declare)
+            self.commit('Declare ' + name + ' for ' + ref)
+            return pin
+
+        source = self.temporary / 'private'
+        source.write_bytes(b'validation')
+        validation = bind(CONTROL, 'DATA', source)
+        self.assertTrue(self.build(CONTROL, extra_env={'DATA': str(source)})['ok'])
+        source.write_bytes(b'final')
+        runtime = 'environments/final-python'
+        with self.opened() as project:
+            project.set_definition(runtime, project.definition('environments/test-python')['text'])
+            project.save()
+            self.assertTrue(environments.connect(project, runtime, sys.executable)['ok'])
+        self.edit(FINAL, lambda doc: doc['run'].update(environment=runtime))
+        final = bind(FINAL, 'HOLDOUT', source)
+        supplied = dict(HOLDOUT=str(source))
+        self.assertTrue(self.build(FINAL, extra_env=supplied)['ok'])
+        cli = run('handoff', self.folder, '--validation', CONTROL, '--final', FINAL)
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        with v1.Project(self.folder) as client:
+            first = client.handoff([CONTROL], final=[FINAL])
+            self.assertEqual(first, cli.stdout)
+            self.assertIn('--connect test-python="$CPU"', first)
+            self.assertNotIn(runtime, first)
+            self.assertNotIn('--env HOLDOUT', first)
+            self.assertIn('--env DATA="${DATA:?}"', first)
+        bind(FINAL, 'DATA', source)
+        self.assertTrue(self.build(FINAL, extra_env=dict(supplied, DATA=str(source)))['ok'])
+        source.unlink()
+        with v1.Project(self.folder) as client, patch('tuldok_project.local_inputs._identity', side_effect=AssertionError), \
+                patch.object(plan, 'review_comparison', wraps=plan.review_comparison) as review:
+            note = client.handoff([CONTROL], final=[FINAL])
+            self.assertEqual(review.call_count, 1)
+            self.assertNotIn('--env HOLDOUT', note)
+            self.assertNotIn('different pins', note)
+            self.assertEqual(note.count('--env DATA="${DATA:?}"'), 1)
+            self.assertIn('`run.local_inputs.DATA` in `project/steps/gpu-one.json`', note)
+            self.assertNotIn(validation, note)
+            self.assertNotIn(final, note)
+            for include, expected in [(False, {CONTROL: {'DATA': validation}}),
+                                      (True, {CONTROL: {'DATA': validation}, FINAL: {'DATA': final, 'HOLDOUT': final}})]:
+                result = client.resume(note, include_final=include)
+                self.assertEqual(result['state'], 'matched')
+                self.assertEqual({s['reference']: s['local_inputs'] for s in result['plan']['steps']
+                                  if s.get('local_inputs')}, expected)
 
     def test_new_handoff_commits_do_not_retain_execution_archives(self):
         from tuldok_project import local
@@ -452,6 +527,7 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
             plain = client.handoff([CONTROL], study=study)
             note = client.handoff([CONTROL], variables=['DATA', 'DATA'], study=study)
             self.assertNotIn('prerequisites', client.resume(plain)['plan'])
+            self.assertNotIn('run.local_inputs', note)
             self.assertEqual(note.count('--env DATA="${DATA:?}"'), 1)
             receipt = client.evidence([CONTROL])
             parent = case_notes._entry(receipt, study)['checksum']

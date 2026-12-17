@@ -39,8 +39,8 @@ def valid_name(name):
 
 CHECKS = {
     'author': 'the author requests this value. Tuldok has no digest for it. Review the project code.',
-    'file': 'Tuldok checks the file digest when rebuilding. Supply an absolute file path.',
-    'tree': 'Tuldok checks the directory digest when rebuilding. Supply an absolute directory path.',
+    'file': 'Tuldok checks the file digest from the step definition when rebuilding. Supply an absolute file path.',
+    'tree': 'Tuldok checks the directory digest from the step definition when rebuilding. Supply an absolute directory path.',
     'multiple': 'different pins use this name. Review each step and supply matching paths separately.',
 }
 

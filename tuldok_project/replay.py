@@ -3,6 +3,7 @@
 A receipt selects declared steps. Only the current project's reviewed plan
 and run records supply commands and paths. No receipt authorizes work.
 """
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -76,13 +77,24 @@ def _inputs(inspection, made, subset, validation, final):
         raise ProjectError(f'Cannot check committed study inputs. {exc}', 'stale') from None
 
 
+@dataclass(frozen=True)
+class _Review:
+    plan: plan.ReviewedPlan
+    validation_steps: list
+    validation_inputs: str
+    selected_inputs: str
+    expected: dict
+    inspection: builds.Inspection
+
+
 def _review(project, validation, final, include_final, *, runtime=None, capture=None):
     if capture is None:
         capture = FileCapture(validation + final if include_final else validation)
     made, subset, inspection = plan.review_comparison(project, validation, final if include_final else [],
                                                       runtime=runtime, files=capture)
     validation_inputs, selected = _inputs(inspection, made, subset, validation, final)
-    return made, validation_inputs, selected, _expected(inspection.definitions, made['targets']), inspection
+    return _Review(made, subset['steps'], validation_inputs, selected,
+                   _expected(inspection.definitions, made['targets']), inspection)
 
 
 def _key(ref, subject):
@@ -179,12 +191,13 @@ def capture_evidence(project, validation, final, *, table=None):
     """Capture one receipt, plan and optional table from the same inspected products."""
     _targets(validation, final)
     capture = table_capture(validation, table) if table is not None else None
-    made, validation_inputs, all_inputs, expected, inspection = _review(project, validation, final, True, capture=capture)
-    if made['counts']['build']:
+    checked = _review(project, validation, final, True, capture=capture)
+    if checked.plan['counts']['build']:
         raise ProjectError('Plan and build the selected steps with recovery before recording evidence.', 'not-ready')
-    runs, _ = _files(inspection, made, expected)
-    page = output_tables.captured(inspection, capture.selected, table, validate_all=True) if capture else None
-    return _receipt(project, validation, final, validation_inputs, all_inputs, runs), made, page
+    runs, _ = _files(checked.inspection, checked.plan, checked.expected)
+    page = output_tables.captured(checked.inspection, capture.selected, table, validate_all=True) if capture else None
+    saved = _receipt(project, validation, final, checked.validation_inputs, checked.selected_inputs, runs)
+    return saved, checked, page
 
 
 def _receipt(project, validation, final, validation_inputs, all_inputs, runs):
@@ -202,10 +215,17 @@ def evidence(project, validation, final):
 FENCE = '```tuldok-replay-v1'
 
 
-def handoff(project, validation, final, variables=(), *, study=None, note=None):
+def handoff(project, validation, final, variables=(), *, study=None, note=None, review=None):
     """Draft a replay using recorded evidence. Never include local environment values or logs."""
     from . import case_notes
     filename = case_notes.note_path(note)
+    if review is not None:
+        if validation is not None or not study or 'view' in study or final:
+            raise ProjectError('Use a table review with the study fields alone, without targets or a view.', 'invalid')
+        if review['project'] != project.project_id:
+            raise ProjectError('Use a table review from this project.', 'invalid')
+        validation = review['validation']
+        study = dict(study, view=review['view'])
     if study is not None:
         case_notes.validate_study(study, final)
     elif note is not None:
@@ -214,8 +234,12 @@ def handoff(project, validation, final, variables=(), *, study=None, note=None):
             not local_inputs.valid_name(key) for key in variables):
         raise ProjectError('Use variable names only, without values.', 'invalid')
     view = study.get('view') if study else None
-    saved, made, _ = capture_evidence(project, validation, final, table=view)
-    required = local_inputs.prerequisites(made.input_bindings, variables)
+    saved, checked, _ = capture_evidence(project, validation, final, table=view)
+    if review is not None and case_notes.selection_record(saved, view) != review:
+        raise ProjectError('The selection, inputs or producing runs changed. Inspect the table again.', 'stale')
+    # The receipt covers final work too. The generated command selects validation only.
+    bindings = local_inputs.bindings(checked.validation_steps) if final else checked.plan.input_bindings
+    required = local_inputs.prerequisites(bindings, variables)
     try:
         _, prefix = snapshot._repository(project._state()['folder'])
     except snapshot.SnapshotError as exc:
@@ -246,7 +270,7 @@ def handoff(project, validation, final, variables=(), *, study=None, note=None):
                   'Read any reported assessments. A matched file can still accompany a missed objective.',
                   'For studies without a report, check the scientific criteria separately.', '',
                   '### Rebuild missing validation products', ''])
-    runtimes = [step['reference'] for step in made['steps'] if step['kind'] == 'environment']
+    runtimes = [step['reference'] for step in checked.validation_steps if step['kind'] == 'environment']
     args = [preview, '--build']
     if len(runtimes) == 1:
         name = runtimes[0].split('/')[1]
@@ -256,6 +280,12 @@ def handoff(project, validation, final, variables=(), *, study=None, note=None):
         lines.append('Connect these runtimes first with `tu connect`. ' + files(runtimes))
     if required:
         lines.extend(local_inputs.advice(required))
+        for (key, _), users in bindings.items():
+            sources = files(step['reference'] for step in users)
+            lines.extend(['', f'Reviewed definition · see `run.local_inputs.{key}` in {sources}.'])
+        if bindings:
+            lines.extend(['', 'The preview shows the expected digest from each definition. '
+                          'The receipt records the outputs.'])
         args.extend(f'--env {key}="${{{key}:?}}"' for key in required)
     if 'multiple' in required.values():
         lines.append('Build steps with different input pins separately using `tu build`, then repeat the preview.')
@@ -264,8 +294,8 @@ def handoff(project, validation, final, variables=(), *, study=None, note=None):
                       '```bash', ' '.join(args), '```'])
     lines.extend(['', 'Expect `matched`. Stop on a difference.'])
     if final:
-        lines.extend(['', 'Only for authorized, unchanged final replay, append `--include-final`.',
-                      'This adds ' + files(final) + '.'])
+        lines.extend(['', 'Only for authorized, unchanged final replay, append `--include-final` to the preview.',
+                      'This adds ' + files(final) + '. Check any additional inputs and runtimes before building.'])
     lines.extend(['', 'Keep changes on validation in new steps. Preserve the listed inputs.',
                   'Recheck before staging new notes. If you edited tracked files in the source tree,',
                   'review and commit the changes before checking again.'])
@@ -371,9 +401,9 @@ def inspect_comparison(project, saved, include_final, *, runtime=None, table=Non
     validation, final = saved['validation'], saved['final']
     targets = validation + final if include_final else validation
     capture = table_capture(targets, table) if table is not None else None
-    made, _, inputs, expected, inspection = _review(project, validation, final, include_final, runtime=runtime,
-                                                    capture=capture)
-    if inputs != saved['all_inputs' if include_final else 'validation_inputs']:
+    checked = _review(project, validation, final, include_final, runtime=runtime, capture=capture)
+    made, inspection = checked.plan, checked.inspection
+    if checked.selected_inputs != saved['all_inputs' if include_final else 'validation_inputs']:
         raise ProjectError('Study inputs changed. Restore the reviewed definitions and code before replay.', 'stale')
     if prerequisites:
         actual = local_inputs.prerequisites(made.input_bindings, prerequisites)
@@ -381,10 +411,10 @@ def inspect_comparison(project, saved, include_final, *, runtime=None, table=Non
             raise ProjectError('Study prerequisites disagree with the plan. Regenerate the handoff.', 'stale')
         made['prerequisites'] = actual
         made['notes'].extend(local_inputs.advice(actual))
-    for key, outputs in expected.items():
+    for key, outputs in checked.expected.items():
         if key not in saved['runs'] or set(saved['runs'][key]['files']) != outputs:
             raise ProjectError(f'Check the producing run and named files for {key} in the handoff.', 'invalid')
-    result, _ = _compare(inspection, made, expected, saved['runs'], validation, final)
+    result, _ = _compare(inspection, made, checked.expected, saved['runs'], validation, final)
     if table is not None:
         if result['state'] == 'matched':
             result['table'] = output_tables.captured(inspection, capture.selected, table)
@@ -478,8 +508,8 @@ def check_trials(project, run=None, control=None, *, review=None, connect=None):
     if any(p['adopted'] or not p['reference'].startswith('steps/') for p in selected):
         raise ProjectError('Choose completed validation command steps with recorded outputs.', 'invalid')
     targets = _targets([p['reference'] for p in selected], [])
-    made, inputs, _, expected, inspection = _review(project, targets, [], False,
-                                                    runtime=connect() if connect else None)
+    checked = _review(project, targets, [], False, runtime=connect() if connect else None)
+    made, inputs, expected, inspection = checked.plan, checked.validation_inputs, checked.expected, checked.inspection
     originals = {}
     for product in selected:
         ref = product['reference']

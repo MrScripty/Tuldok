@@ -264,10 +264,26 @@ fix. Both Lab readers identified the single short oblique regression
 that defeats the prediction. The Digits reader found both lost cases.
 The worked examples matched the scientific tasks closely.
 
-**Next experiment.** Keep the inspected comparison through handoff.
-Test whether an author can reuse their exact output and column
-selection, detect changed evidence and deliver a matching review
-without retyping the mapping.
+**Inspection to handoff.** [Three Sol Low pairs](table-review.md)
+carried the exact CSV selections through Git. All authors used
+the same mapping and controls without re-entering them. All readers
+reproduced and challenged the claims. Smaller local previews now
+retain full comparison totals. The displayed decision can be
+checked without copying a digest out of a Markdown block.
+
+**Plan to build.** [Two new Sol Low pairs](build-selection.md)
+completed both transfers and reproduced the decisions. Both authors
+chose targets once. The local build and workspace now share the
+stale-plan check. Each still requires authorization.
+
+**Data identity.** [Both Sol Low readers](input-sources.md) found
+which check owned the input identity before rebuilding. Both authors
+avoided copying a digest. The validation command now also excludes
+final-only environment and input declarations.
+
+**Next experiment.** Shorten the first-run guide. At f6b0dd1b the
+quickstart has grown to 618 lines. Test the first result, comparison
+and handoff with one small runnable example and a separate reference.
 
 ## Review order
 
@@ -351,7 +367,12 @@ without retyping the mapping.
    exceptions, followed by 27f3c779 and 3426bf05 for paging.
    Review author protocol 0b38dac4 and repeat gate b92164a1 before
    the selected note repair ec4d6c1e and agent contract fixes 42f8972f
-   and 53f5a2d2.
+   and 53f5a2d2. Follow 04cd1797 with selection protocol 87995695
+   and the output discovery example. After 93929b98 review transfer
+   protocol 923846dc and implementation 420c07ba, one-row protocol
+   41897b68 and fb0319bc, then summary protocol be55b728 and 32da6c71.
+   After d4eac650 review the selection protocol 70cf4c0a and baa9bdf4.
+   After 5318f577 review input protocol aa7f119a and f6b0dd1b.
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
 3. Review Digits through a71863e, handoff protocol b2f14d5 and
    delivery 924d8a1, then paired replay protocol 5201a50 and

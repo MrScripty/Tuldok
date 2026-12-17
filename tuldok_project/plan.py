@@ -437,10 +437,11 @@ def require_unblocked(made):
                            + '. See plan for why.', 'blocked', references=blocked)
 
 
-def review(project, targets, *, every=False, eligible=False, recover=False, working_files=False, runtime=None):
+def review(project, targets, *, every=False, eligible=False, recover=False, working_files=False, runtime=None,
+           expected=None):
     """Prepare the same decision for local and served callers. Advisory notes never authorize work."""
     made = build_plan(project, targets, every=every, eligible=eligible, recover=recover)
-    return _finish_review(project, made, working_files, runtime)
+    return _finish_review(project, made, working_files, runtime, expected=expected)
 
 
 def review_comparison(project, validation, final, *, runtime=None, files=None):
@@ -451,9 +452,9 @@ def review_comparison(project, validation, final, *, runtime=None, files=None):
     return _finish_review(project, made, False, runtime), subset, inspection
 
 
-def _finish_review(project, made, working_files, runtime):
+def _finish_review(project, made, working_files, runtime, *, expected=None):
     from . import build_requests
-    made['review'] = build_requests.review_id(project, made)
+    made['review'] = build_requests.review_id(project, made, expected=expected)
     if runtime:
         # This explicit local binding belongs only to the direct executor.
         made.interpreters = {runtime['reference']: runtime['interpreter']}

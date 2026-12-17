@@ -20,7 +20,7 @@ identities. Inspect the grants before using them.
 | request.problem, result | Failure or decline message and execution report, nullable |
 | status.recovery | For failed, expired or cancelled requests, an object with message (string) and run (local run ID or null). Otherwise null. Absent on older servers. Also returned by wait. |
 | status.runs[] | Ordered local run records with id, reference, state, seconds, bytes and problem. Use run for details and progress for each log's next offset |
-| Project.handoff(validation, final=(), variables=(), study=None, note=None) | Markdown string with one [portable comparison](project-folder.md#portable-comparison). Supply sequences of references and variable names. No file is written. |
+| Project.handoff(validation=None, final=(), variables=(), study=None, note=None, review=None) | Markdown string with one [portable comparison](project-folder.md#portable-comparison). Supply validation references or a [table review](#reuse-an-inspected-table). No file is written. |
 | Project.check_trials(run=None, control=None, review=None) | Inspect a working-file validation step and optional separate control. Returns the same comparison fields as resume plus trials, notes, private review and portable receipt. [Details](#check-a-local-trial). |
 | Project.resume(receipt, include_final=False, followup=None, table=None) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final, files and assessments. Each file has target, subject, name, run, commit, [original](project-folder.md#portable-comparison), comparison, path, sha256, expected, state (matched or different) and csv (named step CSV). Older versions may omit original, commit, state and csv. Keep local paths private. |
 | resume.table | Optional page in the [ordinary CSV shape](#ordinary-csv-outputs). Absent by default, null for a requested page on needs-build or different. |
@@ -45,6 +45,32 @@ The CLI shows the plan at the interactive approval prompt. With
 `--yes` it skips the interactive preview. Approval always checks the
 request again. The owner can still decline a stale request. A scratch
 request uses working files, so check uncommitted code separately.
+
+## Reuse a build selection
+
+For a separate local preview use `tu plan FOLDER TARGET... --save-review FILE`.
+Text includes the follow-up command. JSON still returns the usual plan.
+Keep FILE outside Git and the project. The CLI creates it privately
+without replacement. Use only a file you control. A digest checks for
+changes and cannot authenticate who created the file.
+
+`tu build FOLDER --review FILE` rechecks the current committed plan and
+still asks before running work. Supply local values and authorization
+separately. An explicit --connect can bind an interpreter before the
+plan check, even if the selection is stale. Machine settings, free space
+and forecasts can change. Recheck them before authorizing --yes.
+
+The file has format `tuldok_build_review_v1`, project ID, resolved
+targets, every and recover booleans and the plan.review digest. An
+eligible preview keeps just the selected targets. An all preview
+still includes every target and detects an expanded set. A preview
+with no targets cannot be saved. Do not mix --review with targets,
+--all, --eligible, --recover or --scratch. If a revision, covered
+definition, planned job or reused producer changes, review a new plan.
+For Python keep the plan returned by `Project.plan` and submit it
+with `Project.submit(plan, key=...)`. Workspace agents continue using
+`project.request_build` with the reviewed selection and retry key.
+Neither submission path grants approval.
 
 ## Inspect or wait for completion
 
@@ -230,7 +256,13 @@ with v1.Project("project") as project:
     print(page["summary"], page["counts"], page["rows"])
 ```
 
-The operation arguments are `run`, `output`, optional `compare`
+Use `limit=1` or `tu table project RUN_ID cases --limit 1` to see
+the header and one example. The page size is 1–20 rows, default 20.
+Use the returned offsets with the same limit. A smaller page retains
+all integrity checks, counts and controls. A handoff review always
+covers the full selection and leaves the recipient's page size unchanged.
+
+The other operation arguments are `run`, `output`, optional `compare`
 with all six fields above, optional `offset` starting at zero and,
 when comparing, optional exact `case` and `outcome` filters. The
 comparison run can be the same run. Select three distinct columns
@@ -242,7 +274,7 @@ examples or splits are the same.
 
 | Field | Meaning |
 | --- | --- |
-| exploratory | Always true. No assessment, current dependency check or new run |
+| exploratory | Always true. No assessment or new run. Only an explicit review checks current dependencies |
 | source, baseline | The selected and optional control record with run, reference, output, columns, rows (count), commit or null, file_sha256 for the exact CSV bytes (compare with the receipt entry for that output), content_sha256 for the whole product tree including names, current, scratch and adopted flags. Older clients may omit file_sha256. Current describes the product pointer at read time |
 | columns, rows | Ordered header and lists of cells. Preview gives CSV strings. Comparison gives case, reference, baseline prediction, selected prediction and outcome. A missing side gives null |
 | counts | Full union grouped by improved, regressed, both_correct, both_wrong or unpaired. Improved means only the selected prediction matched the reference. Regressed means only the baseline did |
@@ -259,6 +291,48 @@ For `invalid` check columns, duplicate keys and file format. For
 `unsupported` produce a smaller declared view. A missing run or
 ineligible output gives `not-found`. Use the separate benchmark workflow
 for assessed values and domain-specific metrics.
+
+## Reuse an inspected table
+
+Use `review=True` on `Project.table` or `review: true` in the inspect
+operation `project.output_table`. This checks the committed validation
+products while displaying the table. Use the same compare and
+outcome arguments as above or supply ordered `columns` and optional
+`percent` for one file. Omit case and offset. Optional `controls`
+uses the [saved view rules](#controls-in-a-saved-view). Use `include`
+for any extra validation targets whose outputs should also be checked.
+They precede the selected step and its control, with duplicates removed.
+
+```python
+page = project.table(current["run_id"], "cases", compare=compare, outcome="regressed",
+                     controls={"agreement": ["majority", "centroid"]}, review=True)
+print(page["review"]["validation"], page["controls"], page["rows"])
+# After reviewing the evidence, supply the five study fields described below.
+markdown = project.handoff(study=study, review=page["review"])
+```
+
+The page includes a private `review` object with format
+`tuldok_table_review_v1`, project ID, ordered validation references,
+view and checksum over the receipt and view. The checksum binds the
+producing runs, source inputs and output hashes. Keep the object
+intact. Pass it to `project.handoff` alongside the study, omitting
+validation, final and study.view. The selected file, columns,
+comparison, outcome and controls travel in the ordinary Markdown
+study. A reader can use the same file-based resume command as before.
+
+CLI users add `--save-review FILE` to `tu table` and pass that file
+to `tu handoff --review FILE`. Repeat `--column`, `--percent` and
+`--include` for each entry. Use `--controls FILE` for the controls
+object alone or `--controls -` for standard input. Choose a new
+private destination outside Git. A collision leaves the old file
+intact. Check success before using it.
+
+A working-file or adopted run remains available to ordinary inspection.
+Review requires current outputs built from Git. On `stale` inspect
+the new selection. On `not-ready` check what needs rebuilding and
+obtain approval separately. Use `invalid` to diagnose incompatible
+options or a different project. Older clients can specify a view
+manually after checking the producers. No review authorizes work.
 
 ## Validation study handoff
 
@@ -310,7 +384,10 @@ A check returns that study with a comparison containing the resume
 result, original runs and benchmark display information under
 studies. Inspect comparison.plan before requesting work. The study
 interpretation remains unchecked even on a match. No numbered
-follow-ups apply. A stale checksum requires reading the new decision.
+follow-ups apply. A stale checksum requires reading the new decision. For a ready-to-run
+JSON check, use the `--check` command printed by `tu saved-case PROJECT
+--summary`. It uses the discovered `study.checksum`. Individual
+Markdown block digests can identify intermediate selections.
 Use the generated resume command for an authorized local rebuild.
 Earlier readers can replay the ordinary receipt using resume.
 
@@ -319,6 +396,12 @@ Earlier readers can replay the ordinary receipt using resume.
 Use `variables=["DATA"]` with `Project.handoff` or `--variable DATA`
 with the CLI to name additional local requirements. Never pass values
 or secrets here. Declared local arguments are included automatically.
+The generated validation command uses the validation steps and their
+prerequisites. Even when the receipt includes final results, final-only
+definitions do not add arguments or runtimes to that command. Use
+`variables` for extra validation names only. Review the expanded plan
+with --include-final before any separately authorized final work.
+
 For a validation study with local inputs the generator adds one
 optional `tuldok-inputs-v1` block after the study and any saved view.
 Its checksum covers the previous checksum and the names and kinds.
@@ -337,7 +420,11 @@ Inspect the matching plan to verify the declarations.
 
 Replay checks the saved kinds against the plan and returns
 `plan.prerequisites` plus advice in `plan.notes`. See each step's
-`local_inputs` for digests. Matching files can be reused without
+`local_inputs` for digests. For example, `step["reference"] + ".json"`
+names the project file and `step["local_inputs"]["DATA"]` is the expected
+value of `run.local_inputs.DATA` there. Generated notes point to those
+fields. The checked comparison displays the current plan's declarations
+under **Expected local inputs**. Matching files can be reused without
 supplying data again. Explicit paths remain subject to verification.
 A mismatch between the note and declarations requires checking Git
 and regenerating the note from the original products. A note never
@@ -558,7 +645,9 @@ and state `unchecked`. These are the author's recorded values.
 No local table, command or build is implied.
 
 For a text view, `tu saved-case project --summary` prints the same
-unchecked reports newest first. Each linked report has a preview
+unchecked reports newest first. The displayed `--check` command
+uses the complete decision checksum to check the original case
+as JSON. Each linked report has a preview
 command using its number and the note path. The last command previews
 the original case. Only the preview checks the linked receipt and
 shows its actual scope. Review the printed plan before any build.

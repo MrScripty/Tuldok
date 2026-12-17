@@ -8,7 +8,6 @@ from .store import ProjectError
 
 BYTES = 2 * 1024 * 1024
 ROWS = 20_000
-PAGE = 20
 COLUMNS = 64
 CELL = 1024
 
@@ -203,10 +202,11 @@ def inspect(selected, args, *, captured=None, validate_all=False):
                 rows.append(row)
         summary = _summary(counts, args['compare'])
     offset = int(args.get('offset', 0))
-    end = offset + PAGE
+    limit = int(args.get('limit', operations.TABLE_PAGE_SIZE))
+    end = offset + limit
     page = dict(exploratory=True, source=source, baseline=baseline, columns=columns, counts=counts,
                 summary=summary, rows=rows[offset:end], total=len(rows), offset=offset,
-                previous=max(0, offset - PAGE) if offset else None, next=end if end < len(rows) else None)
+                previous=max(0, offset - limit) if offset else None, next=end if end < len(rows) else None)
     if controls:
         if 'compare' in args:
             page['controls'] = table_controls.paired(checks)

@@ -135,10 +135,21 @@ failed were for nested help prose omitted by the publisher. In
 inspect client verified the second note and refused a stale selection
 and a missing file. The 78-test rerun passed all but the one-sentence
 summary check. The shorter help in 53f5a2d2 passed all 21 focused
-tests including the registry, HTTP and named study checks. Ten
-JavaScript tests passed. All 594 shear, 234 transfer, 3,186 wave,
+tests including the registry, HTTP and named study checks. The full
+integrated rerun passed all 78 tests in 149.34 seconds. Ten JavaScript
+tests passed. All 594 shear, 234 transfer, 3,186 wave,
 1,782 equal-duration and 12 text comparisons matched at their existing
 tolerances. The [review](review.md) tracks the wider gates.
+
+**Finding the names.** The [first check](../plan.md#carry-the-inspected-comparison-into-handoff)
+on the clean Digits delivery used `tu run` to find the output name
+cases and `tu table` to read both headers. The direct comparison
+with columns case, true, five and centroid and outcome regressed
+equaled the saved page, including file hashes, producer IDs and
+counts, apart from the two extra agreement checks selected in the
+study. No new runs. The [quickstart](../../../agent-quickstart.md)
+now shows this route. The coordinator performed this check. Whether
+a fresh author will find it remains open.
 
 **Next experiment.** Keep the exact inspected output and column
 selection through handoff. The Digits author had to reconstruct

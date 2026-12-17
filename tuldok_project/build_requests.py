@@ -310,18 +310,20 @@ def _pin_commit(project, made):
         made.review['commit'] = _head(project, False)
 
 
-def review_id(project, made):
+def review_id(project, made, *, expected=None):
     """Match the exact plan displayed by a client, excluding advisory free space."""
     _pin_commit(project, made)
-    return covers_sha256(made.review)
+    current = covers_sha256(made.review)
+    if expected is not None and current != expected:
+        raise store.ProjectError('The dependencies of ' + ', '.join(made['targets'][:5]) +
+                                 ' changed after planning. Review a fresh plan before requesting a build.', 'stale')
+    return current
 
 
 def _request_coverage(project, made, targets, *, every, scratch, review=None):
     """Bind this decision's fresh plan once. Never reread HEAD after comparing the token."""
     if review is not None:
-        if review != review_id(project, made):
-            raise store.ProjectError('The dependencies of ' + ', '.join(made['targets'][:5]) +
-                                     ' changed after planning. Review a fresh plan before requesting a build.', 'stale')
+        review_id(project, made, expected=review)
     elif not scratch:
         _pin_commit(project, made)
     # Requests retain the original scope (including "every") and scratch

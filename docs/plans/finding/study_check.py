@@ -70,6 +70,30 @@ def check(page, folder, shots):
         assert client.call('runs') == before
 
 
+def check_input_sources(panel, plan, shots):
+    step_pins = [(step['reference'], name, pin) for step in plan['steps']
+                 for name, pin in step.get('local_inputs', {}).items()]
+    hints = [name for name, kind in plan.get('prerequisites', {}).items() if kind == 'author']
+    control = panel.get_by_text('Expected local inputs', exact=True)
+    if not step_pins and not hints:
+        assert not control.count()
+        return
+    control.press('Enter')
+    sources = control.locator('..')
+    content = sources.inner_text()
+    assert 'does not read the local data' in content
+    assert sources.locator('.mono').count() == len(step_pins)
+    for ref, name, pin in step_pins:
+        group = sources.get_by_text(ref + '.json', exact=True).locator('..')
+        assert name + ' · definition expects ' + pin in group.inner_text()
+    for name in hints:
+        assert name + ' · the author supplied this name' in content
+    sources.screenshot(path=shots / 'input-sources.png', animations='disabled')
+    panel.page.set_viewport_size(dict(width=480, height=780))
+    assert sources.evaluate('el=>el.scrollWidth <= el.clientWidth')
+    panel.page.set_viewport_size(dict(width=1366, height=768))
+
+
 def check_view(page, client, study, alternate, shots):
     calls = []
     errors = []
@@ -99,6 +123,7 @@ def check_view(page, client, study, alternate, shots):
         result = result['study']['comparison']
     assert result['files'] == expected['files'] and result['table'] == expected['table']
     panel.wait_for()
+    check_input_sources(panel, expected['plan'], shots)
     if result['state'] == 'needs-build':
         assert result['table'] is None
         panel.get_by_role('button', name='Review validation rebuild').press('Enter')

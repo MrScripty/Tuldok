@@ -13,6 +13,9 @@
 · [Discover missing data before a rebuild](reports/local-requirements.md)
 · [Check controls across the full comparison](reports/controls.md)
 · [Author and deliver a separate study](reports/control-authors.md)
+· [Carry an inspected table into handoff](reports/table-review.md)
+· [Carry a local build selection](reports/build-selection.md)
+· [Identify who checks the local data](reports/input-sources.md)
 
 For new agents using Tuldok as authors, recipients or readers,
 use GPT-6.2 Sol with low reasoning effort and a fresh conversation.

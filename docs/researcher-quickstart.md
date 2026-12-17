@@ -128,6 +128,12 @@ If work is missing, use **Review validation rebuild** and check
 the targets and required local inputs before deciding. Use the
 saved note's local commands for a private data path.
 
+Expand **Expected local inputs** to see which step definition supplies
+each file or directory digest. A name supplied by the author alone
+requires checking the project code. You can inspect this information
+without supplying a data path. The preview does not verify your copy
+of the data. A rebuild checks the supplied input against its definition.
+
 **Sources and runs** identifies the earlier work and the checked
 producers. A file match covers only the named outputs. Read the
 earlier study separately before relying on its interpretation.

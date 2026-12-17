@@ -28,6 +28,7 @@ module imports only the standard library.
 from dataclasses import dataclass
 
 WHO = ('inspect', 'edit', 'cancel', 'request', 'owner')
+TABLE_PAGE_SIZE = 20
 TABLE_OUTCOMES = ('improved', 'regressed', 'both_correct', 'both_wrong', 'unpaired')
 REQUEST_PENDING = ('awaiting-approval', 'queued')
 REQUEST_ENDED = ('succeeded', 'failed', 'cancelled', 'declined', 'expired')
@@ -134,14 +135,16 @@ _LIMITS = {'type': 'array', 'minItems': 1, 'maxItems': 64, 'uniqueItems': True,
                _arguments(['column', 'maximum'], column=_NAME, maximum=_NAME, fallback=_CEILING),
                _arguments(['column', 'minimum'], column=_NAME, minimum=_NAME),
            ]}}
-_STUDY_VIEW = {'oneOf': [
+_AGREEMENT = _arguments(['agreement'], agreement=_VIEW_COLUMNS)
+_BOUNDS = _arguments(['key', 'limits'], key=_NAME, limits=_LIMITS)
+STUDY_VIEW = {'oneOf': [
     _arguments(['target', 'output', 'compare'], target=_REFERENCE, output=_NAME, compare=_REPLAY_COMPARE,
-               outcome=_TABLE_FILTERS['outcome'], controls=_arguments(['agreement'], agreement=_VIEW_COLUMNS)),
+               outcome=_TABLE_FILTERS['outcome'], controls=_AGREEMENT),
     _arguments(['target', 'output', 'columns'], target=_REFERENCE, output=_NAME, columns=_VIEW_COLUMNS,
-               percent=_VIEW_COLUMNS, controls=_arguments(['key', 'limits'], key=_NAME, limits=_LIMITS)),
+               percent=_VIEW_COLUMNS, controls=_BOUNDS),
 ]}
 _SAVED_TABLE = _arguments(['saved'], saved={'const': True}, offset=_OFFSET)
-STUDY_NOTE = _arguments(['question', *_FOLLOWUP], question=_PROSE, **_FOLLOWUP, view=_STUDY_VIEW)
+STUDY_NOTE = _arguments(['question', *_FOLLOWUP], question=_PROSE, **_FOLLOWUP, view=STUDY_VIEW)
 _RECEIPT = {'type': 'string', 'maxLength': RECEIPT_LIMIT}
 _VARIANT = dict(receipt=_RECEIPT, reference=_REFERENCE, question=_PROSE,
                 command={'type': 'array', 'minItems': 1, 'maxItems': 64, 'items': _TEXT})
@@ -209,9 +212,19 @@ def _embedding_arguments(required=(), **properties):
 _WORKSPACE = {'type': 'string', 'enum': ['map', 'overview']}
 _REFRESH_KEY = {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}
 _TRIAL_ID = {'type': 'string', 'pattern': '^[a-f0-9]{32}$', 'maxLength': 32}
+BUILD_REVIEW_FORMAT = 'tuldok_build_review_v1'
+BUILD_REVIEW = _arguments(['format', 'project', 'targets', 'every', 'recover', 'review'],
+                          format={'const': BUILD_REVIEW_FORMAT}, project=_TRIAL_ID,
+                          targets={'type': 'array', 'items': _REFERENCE, 'uniqueItems': True, 'minItems': 1},
+                          every=_FLAG, recover=_FLAG, review=_REFRESH_KEY)
 TRIAL_REVIEW = _arguments(['format', 'project', 'run', 'plan', 'checksum'],
                           format={'const': 'tuldok_trial_review_v1'}, project=_TRIAL_ID, run=_TRIAL_ID,
                           control=_TRIAL_ID, plan=_REFRESH_KEY, checksum=_REFRESH_KEY)
+TABLE_REVIEW = _arguments(['format', 'project', 'validation', 'view', 'checksum'],
+                          format={'const': 'tuldok_table_review_v1'}, project=_TRIAL_ID,
+                          validation=_TARGETS, view=STUDY_VIEW, checksum=_REFRESH_KEY)
+_REVIEW_OPTIONS = dict(include=_TARGETS, columns=_VIEW_COLUMNS, percent=_VIEW_COLUMNS,
+                       controls={'oneOf': [_AGREEMENT, _BOUNDS]})
 _CHECK_TRIALS = {**_arguments(run=_RUN, control=_RUN, review=TRIAL_REVIEW),
                  'oneOf': [{'required': ['run'], 'not': {'required': ['review']}},
                            {'required': ['review'], 'maxProperties': 1}]}
@@ -252,9 +265,11 @@ OPERATIONS = (
     Operation('assess', 'Compare managed measurements to committed findings and evaluate per-case objectives.',
               'inspect', False, _arguments(['benchmark'], benchmark=_NAME),
               ('benchmark', 'commit', 'reproduction', 'reason', 'statistics', 'metrics', 'objectives')),
-    Operation('output_table', 'Preview a named step CSV or compare classification predictions by case ID '
-              'as an exploratory read.', 'inspect', False,
-              _arguments(['run', 'output'], run=_RUN, output=_NAME, compare=_COMPARE, **_TABLE_FILTERS),
+    Operation('output_table', 'Inspect a step CSV or paired predictions and optionally request a handoff review '
+              'of committed outputs with review=true.', 'inspect', False,
+              {**_arguments(['run', 'output'], run=_RUN, output=_NAME, compare=_COMPARE,
+                            limit=_limit(TABLE_PAGE_SIZE), review={'const': True}, **_TABLE_FILTERS, **_REVIEW_OPTIONS),
+               'dependentRequired': {key: ['review'] for key in _REVIEW_OPTIONS}},
               ('exploratory', 'source', 'baseline', 'columns', 'counts', 'summary', 'rows', 'total', 'offset',
                'previous', 'next')),
     Operation('case_note', 'Draft a Markdown decision for a paired case from current committed validation runs.',
@@ -308,12 +323,13 @@ OPERATIONS = (
     Operation('evidence', 'Record the committed inputs and exact output hashes of deterministic steps and benchmarks.',
               'inspect', False, _arguments(['validation'], validation=_TARGETS, final=_TARGETS),
               ('format', 'project', 'validation', 'final', 'validation_inputs', 'all_inputs', 'runs')),
-    Operation('handoff', 'Draft a Git handoff with committed evidence and an optional study filename '
-              'inside notes/ (default validation-case.md).',
-              'inspect', False, {**_arguments(['validation'], validation=_TARGETS, final=_TARGETS,
-                                                study=STUDY_NOTE, note=_TEXT,
-                                                variables={'type': 'array', 'items': _NAME, 'maxItems': TARGET_LIMIT}),
-                                 'dependentRequired': {'note': ['study']}},
+    Operation('handoff', 'Draft a Git handoff from validation targets or a table review with an optional '
+              'study filename inside notes/ (default validation-case.md).',
+              'inspect', False, {**_arguments(validation=_TARGETS, final=_TARGETS, study=STUDY_NOTE, note=_TEXT,
+                                              review=TABLE_REVIEW,
+                                              variables={'type': 'array', 'items': _NAME, 'maxItems': TARGET_LIMIT}),
+                                 'oneOf': [{'required': ['validation']}, {'required': ['review']}],
+                                 'dependentRequired': {'note': ['study'], 'review': ['study']}},
               ('markdown',)),
     Operation('check_trials', 'Compare a trial and optional control by ID, unique steps/NAME or saved local review.',
               'inspect', False, _CHECK_TRIALS,

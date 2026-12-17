@@ -386,6 +386,18 @@ class Clients(Served):
                      next_experiment='Repeat')
         draft_note = client.call('project.handoff', dict(validation=['steps/gpu-one'], study=study))
         self.assertEqual(draft_note['status'], 200, draft_note)
+        reviewed = client.call('project.output_table', dict(run=current, output='cases', compare=compare,
+                                                             outcome='regressed', review=True, limit=1))
+        self.assertEqual(reviewed['status'], 200, reviewed)
+        page = reviewed['result']
+        table_review = page.pop('review')
+        self.assertEqual(table_review['validation'], ['steps/gpu-one'])
+        carried = client.call('project.handoff', dict(study=study, review=table_review))
+        self.assertEqual(carried['status'], 200, carried)
+        request = dict(receipt=carried['result']['markdown'], table={'saved': True})
+        self.assertEqual(client.call('project.resume', request)['result']['table'], page)
+        changed = client.call('project.handoff', dict(study=study, review=dict(table_review, checksum='0' * 64)))
+        self.assertEqual(changed['result']['code'], 'stale')
         path = self.folder / 'notes/validation-case.md'
         path.parent.mkdir(exist_ok=True)
         choice = dict(target='gpu-one', output='cases', columns=['item', 'answer'])
