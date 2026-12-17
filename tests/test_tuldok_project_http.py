@@ -392,13 +392,19 @@ class Clients(Served):
 
     def test_inspector_can_follow_a_miss_but_cannot_substitute_a_newer_run(self):
         rule = dict(title='Require exact predictions', subject='fit-a', metric='error', at_most=0)
-        self.edit('benchmarks/score', lambda doc: doc.update(assessment=dict(objectives=[rule])))
-        self.commit('Require exact predictions.')
+        control = dict(rule, title='Control ceiling', subject='zero', at_most=2)
+        self.edit('benchmarks/score', lambda doc: doc.update(assessment=dict(objectives=[rule, control])))
+        self.commit('Require exact predictions and bound the control.')
         self.build_all()
         before = self.runs()
         client = agent_api.AgentClient(self.base_url, self.reader['token'], self.catalog_id)
         client.bootstrap()
         report = client.call('project.assess', dict(benchmark='score'))['result']
+        maximum = report['objectives'][1]['limiting_case']
+        self.assertEqual(maximum['kind'], 'maximum')
+        checked = client.call('project.inspect_cases', maximum['selection'])['result']
+        self.assertEqual(checked['rows'][0]['value'], maximum['value'])
+        self.assertEqual(checked['lineage'][0]['run'], maximum['selection']['run'])
         example = report['objectives'][0]['examples'][0]
         query = example['selection']
         answer = client.call('project.inspect_cases', query)

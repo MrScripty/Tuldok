@@ -99,17 +99,72 @@ markers makes the text ordinary unchecked prose, as in older notes.
 For clients without count support use plain JSON evidence. No catalog
 or execution change is required.
 
+## Evaluate each limit once
+
+Previously `reviewed` read the union of measurements but walked the
+same cases again for each receipt count and each titled objective.
+`_Objectives` now owns the observations and decisions for one benchmark
+in one inspection. Handoff needs only the number of misses. Replay can
+ask the same object for the assessment. Only the display title is
+excluded from rule identity. Reports attach their own titles, examples
+and exact run selections. Incomplete decisions never acquire selections.
+
+No cache survives the benchmark, including between two historical
+plans in the same request. A fresh review must see edits, damage or
+different producers. The catalog and publication checks retain their
+own authority. Restoring separate calculation needs no migration,
+receipt update or change to the public responses.
+
+## Show the limiting case of a passing control
+
+A count of zero misses does not verify a written maximum. The same
+objective loop tracks the limiting value for a fixed bound. It
+returns that case only for a complete pass across multiple cases.
+A tie uses the first case ID in lexical order, independent of row
+order. A paired target varies by case. The measured value alone
+cannot establish which paired case came closest to failing.
+
+The new optional field leaves the existing example list intact.
+Assessment binds the exact case, group and producer through the same
+selection builder as for misses. The CLI and both desktop views
+present that field. Only opening a case requests more detail. Older
+callers may ignore the field and newer readers accept its absence.
+Reverting needs no storage, definition or receipt change.
+
+## Keep an open example through a display change
+
+Loading chart intervals can redraw Benchmarks while a case read is
+in flight. The old render discarded the response container. The same
+assessment can now recover its expanded objective lists and reuse
+the panel receiving the case response. Weak keys use the objective
+and selection objects from that assessment. A new assessment gets
+new objects, even when it cites the same run. No result is reused
+by name or run ID across assessments. Reverting affects only the
+browser's open state.
+
 ## Inspect the report on Overview
 
 The owner's [opening view](../plans/finding/reports/overview-replay.md)
 uses the same resume operation as the other readers. A local file
 picker handles separate receipts without interpreting project-supplied
 links or enabling server-side path access. The operator chooses scope.
-A new selection clears the previous check. No background comparison
+The embedded text and the chosen file each use the same check controls,
+request and result renderer. A new file clears only the file result.
+Both keep their own pending state and source label. No background comparison
 runs during a redraw. The result carries its own selected targets,
 panel coverage, file comparisons, measured counts and examples.
 Benchmarks and Overview render the same objective rows. Expanding the
 list of misses or file identities uses that response without further queries.
+Overview and Train use one size limit and UTF-8 decoder in
+`noteSource`. Each selection owns a lazy promise for the chosen text.
+The optional local preview and explicit checks share those bytes.
+Changing the selection replaces its controls and preview together.
+A late read can only update the detached preview. The owner can
+reselect the same path after edits. Every check still asks the
+service to verify current local products. The Markdown display shares
+the Git report renderer, keeps links inactive and falls back to plain
+text for large notes. JSON is always shown as plain text.
+
 Remove the controls to return to the read-only report. The receipt,
 project and service contract are unchanged.
 

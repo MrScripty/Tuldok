@@ -13,12 +13,18 @@ and dependencies before you proceed.
    enter it in Session. Look for a saved decision on Overview. If
    the author supplied a Git handoff instead, use **Read full handoff**
    to see the comparison and its limits. For a separate JSON or Markdown
-   receipt, use **Check local files** and select it. A check sends the file to
-   the workspace. Compare its targets with the report. Use **Check
-   validation** for development or **Check validation and final** to
+   receipt, use **Check local files**. If HANDOFF.md already has a receipt,
+   use **Check another receipt** to select the additional file.
+   **Read selected file** opens a local copy. Look for limitations
+   and proposed experiments. Choose the file again after edits.
+   Selecting a check sends that same copy to the workspace. Each
+   result shows its filename. Compare its targets with the report.
+   Use **Check validation** for development or **Check validation and final** to
    inspect a frozen comparison. Neither starts a build. Look for
    **Final matched** before claiming a final file match. Expand the
-   misses and producing runs to challenge the result. In either Overview
+   misses and producing runs to challenge the result. When every case
+   passes a fixed limit, use **Maximum** for a ceiling or **Minimum**
+   for a floor to inspect the case closest to the limit. In Overview
    or Benchmarks, press Enter on a measured example to check the exact
    local run and see its saved prediction beside the reference. Expand
    **Code, settings and inputs** for the source revision. For a relative
@@ -105,8 +111,9 @@ and dependencies before you proceed.
    A missing baseline prediction leaves the paired scores visible.
    Open Code, settings and inputs. Follow a run and use Back to
    case to return to its source list. Baseline source works the same way.
-   Without a saved trace, record predictions in project
-   code and rebuild. A repeat plan should show zero steps to build.
+   Measurements remain available without a saved trace. If you need
+   predictions, record them in a new experiment and review its build.
+   An unchanged repeat plan should show zero steps to build.
 6. **Publish and share.** Write summary for Git after a committed build
    and confirm. Use Edit study → Document findings, keep the original
    prediction and add observations, counterexamples, scope and next action.

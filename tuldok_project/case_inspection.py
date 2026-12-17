@@ -38,7 +38,7 @@ class _Predictions:
 def _trace(raw, case, metric, measurement, *, group='', repeated=False):
     """No interpolation or positional joins. A series needs unique integer checkpoints."""
     if raw is None:
-        return [], 'No readable predictions.json (up to 4 MiB). Add it to the evaluation output and rebuild.'
+        return [], 'No readable predictions.json (up to 4 MiB). A prediction trace is optional for this measurement.'
     data = json.loads(raw)
     if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
         raise ValueError

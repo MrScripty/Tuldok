@@ -671,8 +671,9 @@ def _print_assessment(report, *, with_receipt=False):
         if row['misses']:
             score += ' · ' + _plural(row['misses'], 'case') + ' outside the limit'
         print(f"{row['status']}  {score}  {row['rule']['title']}")
-        for sample in row['examples']:
-            print(f"  {sample['case']}  measured {sample['value']}  limit {sample['target']}")
+        for sample in ([row['limiting_case']] if 'limiting_case' in row else row['examples']):
+            kind = sample['kind'] + '  ' if 'kind' in sample else ''
+            print(f"  {kind}{sample['case']}  measured {sample['value']}  limit {sample['target']}")
 
 
 def _assess(project, arguments):

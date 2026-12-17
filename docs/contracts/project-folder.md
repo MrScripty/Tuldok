@@ -2451,8 +2451,14 @@ other subject's value on the same case and group. Missing, ambiguous or unavaila
 pairs make the objective incomplete. All cases must pass to meet it. The report
 includes up to ten examples per metric or objective. A complete
 single-case objective shows its measurement and target whether it
-passed or missed. For multiple cases only missed or unavailable
-examples are returned.
+passed or missed. For multiple cases the examples list contains
+only missed or unavailable cases. A met multi-case objective with
+a fixed bound also returns `limiting_case`. This is the largest
+measurement for a ceiling or the smallest for a floor. Ties select
+the lexicographically first case ID. Its `kind` is `maximum` or
+`minimum`. Its case, value, target and selection have the same
+meaning as a complete example. Relative rules have case-specific
+targets and do not rank passing cases by raw measurement.
 
 Only current managed builds with measured rows linked to their producing runs
 can attest reproduction. Rebuild after a manual import, an older installation

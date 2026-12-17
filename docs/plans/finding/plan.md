@@ -1,7 +1,7 @@
 # Ordinary code to a defensible finding
 
 Active · acceptance partial · [handoff repeat recorded](reports/handoff.md) · [trial comparison](reports/trial-comparison.md).
-Next focus **Inspect both original and linked evidence on Overview**. [Benchmark names](reports/benchmark-name.md). [Merged study](reports/delivered-experiments.md). [Separate evaluators](reports/benchmark-evaluator.md). [Matched observations](reports/observation-replay.md). [Build confirmation](reports/preview-confirmation.md). [Receipt and summary checks](reports/summary-scope.md). [Full recipients](reports/full-recipients.md). [Independent case readers](reports/case-readers.md). [Check a missed case](reports/checked-case.md). [Live repeat](reports/live-repeat.md). [Live operators](reports/live-overview.md). [Check a receipt on Overview](reports/overview-replay.md). [Reader exercise](reports/overview-readers.md). [Opening the Git handoff](reports/overview-handoff.md). [Unassisted Lab handoffs](reports/handoff-discovery.md). [Measured counts in Git](reports/benchmark-handoff.md). [Run completion](reports/run-completion.md). [Lab repeat after count checks](reports/checked-repeat.md). [Working-file retry](reports/working-retry.md). [Case counts](reports/case-counts.md). [Full Lab repeat](reports/panel-repeat.md). [Benchmark panels](reports/benchmark-variants.md). [Numeric settings](reports/exact-settings.md). [Portable tables](reports/table-steps.md). [Undo and evidence](reports/undo-removal.md). [Experiment names](reports/receipt-check.md#looking-up-the-new-experiment). [Whole receipt check](reports/receipt-check.md). [Independent repeat](reports/module-variant.md#independent-repeat). [Module variants](reports/module-variant.md). [Fresh Digits handoffs](reports/digits-receipt-repeat.md). [Reading a receipt](reports/named-receipt.md). [Trial citations](reports/trial-citations.md). [Git delivery review](reports/export-evidence.md). [Paired history](reports/paired-history.md). [Shared inputs](reports/shared-inputs.md). [Producer identity](reports/producer.md). [Saved study history](reports/history.md#choosing-a-build-from-overview). [Historical comparisons](reports/history.md). [Shared validation reader](reports/parallel.md#reading-the-validation-fit). [Parallel work](reports/parallel.md). [Lightweight Lab handoff](reports/lab-extension.md). [Separate scripts](reports/separate-script.md). [Digits repeat](reports/frozen-variant.md). [Lab decision coverage](reports/coverage.md). [Lab repeat](reports/finished-repeat.md). [Completed builds](reports/finished-command.md). [Matched comparison](reports/sol.md). [First run](reports/short-guide.md). [Input provenance](reports/input-sources.md). [Build selection transfer](reports/build-selection.md). [Inspected table transfer](reports/table-review.md). [Author and recipient results](reports/control-authors.md). [Checking controls](reports/controls.md). [Local input checks](reports/local-requirements.md). [Command and limit review](reports/review.md#command-and-limit-review). [Shared CSV views](reports/evidence-view.md). [Counterexamples](reports/counterexamples.md). [Study handoff](reports/study-handoff.md). [File comparisons](reports/evidence.md). [Trial variants and storage](reports/variants.md). [Comparison and handoff](reports/pairs.md). [Source review](reports/sources.md). [Ordinary command adoption](reports/adopt.md). [Reader observations](reports/readers.md). [Reader exercise](reader-study.md) · [Reproduction without logs](reports/walkthrough.md#verify-a-diagnostic-without-its-logs). [Linked comparisons](reports/walkthrough.md#check-evidence-from-the-case-history). [Study registration](reports/walkthrough.md#register-a-scientific-check-from-python). [Scientific review](reports/walkthrough.md#review-the-independent-audit). [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
+Next focus **Verify shared fits within one comparison**. [Passing controls](reports/limiting-case.md). [Shared objective evaluation](reports/objective-pass.md). [Review the selected report](reports/selected-report.md). [Linked evidence](reports/linked-receipts.md). [Benchmark names](reports/benchmark-name.md). [Merged study](reports/delivered-experiments.md). [Separate evaluators](reports/benchmark-evaluator.md). [Matched observations](reports/observation-replay.md). [Build confirmation](reports/preview-confirmation.md). [Receipt and summary checks](reports/summary-scope.md). [Full recipients](reports/full-recipients.md). [Independent case readers](reports/case-readers.md). [Check a missed case](reports/checked-case.md). [Live repeat](reports/live-repeat.md). [Live operators](reports/live-overview.md). [Check a receipt on Overview](reports/overview-replay.md). [Reader exercise](reports/overview-readers.md). [Opening the Git handoff](reports/overview-handoff.md). [Unassisted Lab handoffs](reports/handoff-discovery.md). [Measured counts in Git](reports/benchmark-handoff.md). [Run completion](reports/run-completion.md). [Lab repeat after count checks](reports/checked-repeat.md). [Working-file retry](reports/working-retry.md). [Case counts](reports/case-counts.md). [Full Lab repeat](reports/panel-repeat.md). [Benchmark panels](reports/benchmark-variants.md). [Numeric settings](reports/exact-settings.md). [Portable tables](reports/table-steps.md). [Undo and evidence](reports/undo-removal.md). [Experiment names](reports/receipt-check.md#looking-up-the-new-experiment). [Whole receipt check](reports/receipt-check.md). [Independent repeat](reports/module-variant.md#independent-repeat). [Module variants](reports/module-variant.md). [Fresh Digits handoffs](reports/digits-receipt-repeat.md). [Reading a receipt](reports/named-receipt.md). [Trial citations](reports/trial-citations.md). [Git delivery review](reports/export-evidence.md). [Paired history](reports/paired-history.md). [Shared inputs](reports/shared-inputs.md). [Producer identity](reports/producer.md). [Saved study history](reports/history.md#choosing-a-build-from-overview). [Historical comparisons](reports/history.md). [Shared validation reader](reports/parallel.md#reading-the-validation-fit). [Parallel work](reports/parallel.md). [Lightweight Lab handoff](reports/lab-extension.md). [Separate scripts](reports/separate-script.md). [Digits repeat](reports/frozen-variant.md). [Lab decision coverage](reports/coverage.md). [Lab repeat](reports/finished-repeat.md). [Completed builds](reports/finished-command.md). [Matched comparison](reports/sol.md). [First run](reports/short-guide.md). [Input provenance](reports/input-sources.md). [Build selection transfer](reports/build-selection.md). [Inspected table transfer](reports/table-review.md). [Author and recipient results](reports/control-authors.md). [Checking controls](reports/controls.md). [Local input checks](reports/local-requirements.md). [Command and limit review](reports/review.md#command-and-limit-review). [Shared CSV views](reports/evidence-view.md). [Counterexamples](reports/counterexamples.md). [Study handoff](reports/study-handoff.md). [File comparisons](reports/evidence.md). [Trial variants and storage](reports/variants.md). [Comparison and handoff](reports/pairs.md). [Source review](reports/sources.md). [Ordinary command adoption](reports/adopt.md). [Reader observations](reports/readers.md). [Reader exercise](reader-study.md) · [Reproduction without logs](reports/walkthrough.md#verify-a-diagnostic-without-its-logs). [Linked comparisons](reports/walkthrough.md#check-evidence-from-the-case-history). [Study registration](reports/walkthrough.md#register-a-scientific-check-from-python). [Scientific review](reports/walkthrough.md#review-the-independent-audit). [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
 
 Measure whether Tuldok earns adoption for both starting and extending a
 study. Keep the original commands, freedom of implementation and explicit
@@ -3616,3 +3616,151 @@ jobs after changing presentation text alone. Reconstruct both authors'
 complete definitions from their recorded argument edits, titles and
 descriptions in disposable copies. Require agreement including original
 number tokens. Do not rerun scientific code for a text change.
+
+### Inspect both original and linked evidence on Overview
+
+Use the local delivered Lab merge db5ff74eb with the retained builds.
+Verify the missing choice at 7f06a9cc. Open HANDOFF.md and the separate
+docs/quarter-step-validation.md as an owner. Keep the original and
+separate checks available together with distinct sources. Keep the
+separate-only route. Require file selection by the owner. Never follow
+links, upload on selection, check on expansion or schedule any work.
+Use the existing resume operation once per requested comparison.
+Compare the replies to CLI, including coverage, files, counts and runs.
+Expect 360 original observations with final and 72 validation-only
+observations in the extension. Keep the original result through a
+second check, file change, invalid input and toggling the report.
+Exercise keyboard operation, duplicate clicks, invalid UTF-8, size
+limits, narrow and laptop views. Compare the complete run list before
+and after. This tests the interface and cannot measure preference.
+
+### Independent review of a study with two receipts
+
+Start two fresh GPT-6.2 Sol Low operators in sequence on Tuldok
+846033f3 and Lab db5ff74eb. Use the [signed-in method](reports/live-overview.md)
+with a fresh 1366 × 768 browser per operator, the same 19 retained
+runs and writes blocked. Allow an occurrence index for repeated labels
+in document order. The picker offers HANDOFF.md and the quarter-step
+note. Provide only the driver instructions and the task below.
+
+> A colleague wants to write that the original half step and both quarter-step implementations were confirmed on the frozen panel, and all quarter-step fits met the 1% limit. Use the open workspace to check the existing local files for each claim, including the frozen outputs. Correct the draft. State which comparisons matched, what each covers, and the time and spatial miss counts for each quarter-step implementation. Trace one quarter-step miss to its measured error, case and producing run. Give a limitation and a next experiment. Report wrong turns, waiting, help and confidence. Make no changes or builds. Stop within four minutes even if incomplete.
+
+Require both resume comparisons including original final coverage,
+recognition of validation-only extensions, accurate fit totals for
+each, a measured miss linked to the correct case and producer,
+a limitation and a sensible next step. Distinguish local file agreement
+from new execution. Cross-check against the CLI and compare the run
+list before and after. Record delays, wrong turns and any incomplete
+tasks. No timing or human preference inference. Retain failures if a
+new design warrants a separate repeat.
+
+### Read the selected report before checking it
+
+On Lab db5ff74eb the selected quarter-step note describes shared fits,
+a limitation and a proposal for fresh validation. The receipt response
+cannot convey the surrounding prose. Test whether the owner can read
+that note in the workspace before deciding to send it. Keep it separate
+from the Git handoff, checked files and objective decisions.
+
+Use the same signed-in browser method. Instrument selected File reads.
+Require no read on selection, no upload on preview and a single file
+read across preview, collapse, reopening and checking in either order.
+Every requested comparison must still call resume with exactly that
+selection. Change files during a delayed read and disallow stale text.
+Show the limits of the selected snapshot. Keep JSON literal, Markdown
+links inactive and large text bounded. Test empty selection, oversized
+input, invalid UTF-8, keyboard navigation and 480 and 1366 pixel views.
+Keep the existing original and separate checks. No project operations
+on preview. Compare all run records afterwards.
+
+### Challenge the interpretation of the two implementations
+
+Use d7c32c53 with two new GPT-6.2 Sol Low participants under the
+[same browser conditions](#independent-review-of-a-study-with-two-receipts)
+and identical driver access. Supply this task instead.
+
+> A colleague wants to count the two quarter-step implementations as independent samples and publish the larger control error from the original draft. Use the open workspace to review the quarter-step authors’ note and verify its local evidence. Explain what the authors corrected, the sample size, what they recommend next and what remains unconfirmed. Check a measured miss and give its case, value, limit and local run. Separate what you could check from what the authors wrote. Report wrong turns, waiting, help and confidence. Make no changes or builds. Stop within four minutes even if incomplete.
+
+Require finding the selected note and matching its six files,
+validation scope, identification of the corrected rounding and the
+shared cases, a measured miss with correct local provenance, a fresh
+panel and common reference. Do not count the file check as verification
+of the written maximum. Record incomplete readings, assistance and
+scope errors. This different task has no time comparison with the
+first two readers. Compare the 19 runs before and after.
+
+Before either operator starts, include the correction for an oversized
+file losing its named result region. The integrated browser regression
+at d7c32c53 exposed that loss. Keep the same assignment, data and
+scoring. The six-file note fits within the limit.
+
+### Share objective evaluation across receipt counts and assessment
+
+In Tuldok 734a4d13 a single measurements query supplies both the
+receipt counts and the report, but both ask for the same per-case
+evaluation. Instrument _observations and _objective during local
+v1.resume on Lab db5ff74eb for the full original comparison and
+validation-only extension. Count calls and the sum of declared cases
+per call separately. Compare the complete assessment, count checks,
+file records, state, coverage and receipt check before and after.
+
+Require one evaluation per distinct subject, metric, baseline, bound
+and direction within each benchmark in one read. Distinct display
+titles must survive. Preserve missing data refusals, custom count
+rules, publication state, historical choices and paired decisions.
+Do not share across benchmarks, projects or subsequent calls. Require
+the same results through CLI and Python and preserve all 19 runs,
+25 historical objective lines and 5,808 statistics. This is a work
+count, with no claim about time saved.
+
+### Trace the limiting case of a passing control
+
+Readers C and D could quote the corrected quarter-step maximum
+but could not verify it from the displayed pass count. Use Tuldok
+7a76ed78 and Lab db5ff74eb. For a met multi-case fixed ceiling or
+floor, expose the maximum or minimum respectively in the existing
+assessment. Select the lexicographically first case on ties. Reuse the
+objective pass and the exact checked case selection. Preserve existing
+examples, refusals and single-case evidence. Do not rank a paired
+objective by raw value because the target varies by case. Never infer a
+passing example from pending, incomplete or failed evidence.
+
+Check order independence, negative values, equality, missing and
+duplicate cases and stale producers. Verify both quarter-step maxima
+against all matched control rows and cited runs. Compare Python, CLI
+and the signed-in browser. Require one lookup on opening the evidence,
+none on displaying the score or reopening the same case. Verify keyboard
+navigation, desktop and narrow layouts, the 19 runs, and 15 rule
+evaluations over 144 cases as before. Preserve the 25 historical
+objective lines and 5,808 statistics. Verify any new CLI lines against
+the corresponding assessment separately from the original output.
+
+### Keep an inspected measurement through a benchmark redraw
+
+During the existing case regression the browser returned the correct
+case but the Benchmarks detail failed to appear. Trace independent
+redraws with the retained gui-lab profile. Force a render with the
+same assessment while a click is waiting for its case. Check the
+same state again after the answer. Require the open example list,
+the focused button and the returned details with one case read and
+no re-assessment on a presentation-only change. Never reuse details
+for a fresh assessment, even one with an identical label. Cover both
+a missed and a passing objective. Retain the original timeout.
+
+### Verify the reported maximum without trusting the note
+
+Use the first integrated revision with limiting cases and
+the [two-receipt setup](#independent-review-of-a-study-with-two-receipts)
+on Lab db5ff74eb. Keep the same driver, picker, display size and
+read-only limits. Start two fresh GPT-6.2 Sol Low operators in
+sequence. Give only the driver instructions and this task.
+
+> Two drafts disagree over whether to publish 3.60e-14 or 3.59e-14 as the maximum relative discrete-control error at the quarter step. Use the open workspace to resolve the disagreement from retained measurements for both implementations. Verify the local comparison. Give the unrounded value, case, limit and producing run for each. Explain the sample size, whether this confirms the frozen result, and one justified next experiment. Separate what the evidence shows from what the authors wrote. Report wrong turns, waiting, help and confidence. Make no changes or builds. Stop within four minutes even if incomplete.
+
+Require a matching validation receipt, the actual limiting case
+and value to the available precision, fixed limit and correct run
+for each implementation. Require correct rounding, two reused pairs,
+recognition that the extension declares no frozen final panel and
+a scientifically sensible next step. Check each run and measurement
+against the matched control files. Preserve any failures. Use these
+observations only for independent discovery and interpretation.

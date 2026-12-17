@@ -339,6 +339,7 @@
     return h('strong', 'score ' + row.status, label);
   }
 
+  const expandedObjectives = new WeakSet();
   function showObjectives(box, report, view) {
     for (const [i, row] of report.objectives.entries()) {
       const rule = row.rule, line = h('div', 'objective'), info = h('div');
@@ -348,7 +349,12 @@
         const target = rule.at_most != null ? ' ≤ ' + rule.at_most : ' ≥ ' + rule.at_least;
         info.appendChild(h('p', 'muted', rule.subject + ' · ' + def.title + units(def) + target + (rule.baseline ? ' × ' + rule.baseline : '')));
       }
-      if (row.examples.length) {
+      if (row.limiting_case) {
+        const sample = row.limiting_case;
+        const label = (sample.kind === 'maximum' ? 'Maximum' : 'Minimum') + ' ' + sample.value
+          + ' · limit ' + sample.target + ' · ' + sample.case;
+        window.LabCases.checkedCase(info, label, sample.selection, 'limit:' + report.benchmark + ':' + i);
+      } else if (row.examples.length) {
         const single = row.cases === 1 && ['met', 'missed'].includes(row.status);
         const cases = h(single ? 'div' : 'details');
         if (!single) {
@@ -357,6 +363,12 @@
           const toggle = h('summary', null, 'Inspect ' + examples);
           toggle.dataset.key = 'examples:' + (view ? view.name : 'receipt:' + report.benchmark) + ':' + i;
           cases.appendChild(toggle);
+          cases.open = expandedObjectives.has(row);
+          cases.addEventListener('toggle', () => {
+            if (!cases.isConnected) return;
+            if (cases.open) expandedObjectives.add(row);
+            else expandedObjectives.delete(row);
+          });
         }
         for (const [index, e] of row.examples.entries()) {
           const label = e.case + (e.target == null ? ' · unavailable' : ' · measured ' + fmt(e.value) + ' · limit ' + fmt(e.target));
@@ -1403,10 +1415,20 @@
     return panel;
   }
 
-  const noteLimit = 256 * 1024;
-  async function readNote(selected) {
-    if (selected.size > noteLimit) throw new Error('Choose a note or receipt up to 256 KiB.');
-    return new TextDecoder('utf-8', { fatal: true }).decode(await selected.arrayBuffer());
+  // One snapshot per selection. Readers share the text, never the comparison.
+  function noteSource(file) {
+    const problem = file.size > 256 * 1024 ? new Error('Choose a note or receipt up to 256 KiB.') : null;
+    let reading;
+    async function decode() {
+      if (problem) throw problem;
+      const bytes = await file.arrayBuffer();
+      try {
+        return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      } catch {
+        throw new Error('Choose a note or receipt saved as UTF-8 text.');
+      }
+    }
+    return { problem, read: () => reading ??= decode() };
   }
 
   function receiptResult(result) {
@@ -1446,44 +1468,24 @@
     return box;
   }
 
-  function receiptControls(item) {
-    const box = h('div', 'receipt-controls'), actions = h('div'), output = h('section');
-    output.setAttribute('aria-label', 'Local receipt check');
-    const embedded = !!item.validation;
-    const input = h('input'), choose = button('btn sm primary', 'Check local files', () => input.click());
-    const selected = h('span', 'small muted');
-    if (!embedded) {
-      input.type = 'file';
-      input.accept = '.json,.md,.markdown';
-      input.hidden = true;
-      input.setAttribute('aria-label', 'Separate receipt file');
-      input.addEventListener('change', () => {
-        const file = input.files[0];
-        output.replaceChildren();
-        actions.hidden = !file || file.size > noteLimit;
-        choose.textContent = file ? 'Change receipt' : 'Check local files';
-        selected.textContent = file ? file.name + ' ·' : '';
-        if (file && actions.hidden) failure(output, new Error('Choose a receipt up to 256 KiB.'));
-      });
-      actions.hidden = true;
-      box.append(choose, input, selected,
-        h('span', 'small muted', ' Choose a receipt, then select a check to send it to this workspace.'));
-    }
+  function receiptCheck(label, read, hasFinal, lock = []) {
+    const actions = h('div', 'receipt-actions'), output = h('section', 'receipt-output');
+    actions.setAttribute('role', 'group');
+    actions.setAttribute('aria-label', label);
+    output.setAttribute('aria-label', label + ' check');
     const validation = button('btn sm', 'Check validation', () => inspect(false));
     const full = button('btn sm', 'Check validation and final', () => inspect(true));
     actions.appendChild(validation);
-    if (!embedded || item.final.length) actions.appendChild(full);
-    actions.appendChild(h('span', 'small muted', ' Compares local files without building.'));
-    box.append(actions, output);
+    if (hasFinal) actions.appendChild(full);
     async function inspect(include_final) {
       if (validation.disabled) return;
-      const controls = [choose, input, validation, full];
+      const controls = [validation, full, ...lock];
       controls.forEach(control => control.disabled = true);
       output.textContent = 'Checking local files…';
       try {
-        const receipt = embedded ? item.text : await readNote(input.files[0]);
-        const result = await P.call('resume', { receipt, include_final });
-        output.replaceChildren(receiptResult(result));
+        const receipt = await read();
+        const result = await P.call('resume', { receipt: receipt.text, include_final });
+        output.replaceChildren(h('strong', 'receipt-source', receipt.name), receiptResult(result));
       } catch (error) {
         output.replaceChildren();
         failure(output, error);
@@ -1491,6 +1493,83 @@
         controls.forEach(control => control.disabled = false);
       }
     }
+    return { actions, output };
+  }
+
+  function reportBody(text, expanded, literal = false) {
+    if (literal || text.length > 32768) return h('pre', 'handoff-source', text);
+    const body = window.TuldokMarkdown.render(text);
+    if (expanded) {
+      // Show the author's file hints to keyboard and touch readers. Never follow a link.
+      for (const link of body.querySelectorAll('.link[title]')) {
+        const path = link.title;
+        if (/^(?![\/\\])[^:?#\\]+\.(?:md|markdown|json)$/i.test(path) && path !== link.textContent) {
+          link.after(' ', h('code', 'receipt-source', path));
+        }
+      }
+    }
+    return body;
+  }
+
+  function selectedReport(file, read) {
+    const preview = h('details', 'selected-report'), body = h('div');
+    preview.append(h('summary', null, 'Read selected file'),
+      h('p', 'note', 'Local copy · Author’s interpretation unchecked. Select the file again to read changes.'), body);
+    preview.addEventListener('toggle', async () => {
+      if (!preview.open || body.hasChildNodes()) return;
+      body.textContent = 'Reading file…';
+      try {
+        const text = await read();
+        body.replaceChildren(reportBody(text, true, /\.json$/i.test(file.name)));
+      } catch (error) {
+        body.replaceChildren();
+        failure(body, error);
+      }
+    });
+    return preview;
+  }
+
+  function receiptControls(item) {
+    const box = h('div', 'receipt-controls');
+    const embedded = item.validation && receiptCheck('HANDOFF.md',
+      () => ({ name: 'HANDOFF.md', text: item.text }), item.final.length);
+    if (embedded) {
+      embedded.actions.prepend(h('strong', 'small', 'HANDOFF.md'));
+      box.appendChild(embedded.actions);
+    }
+    const prompt = embedded ? 'Check another receipt' : 'Check local files';
+    const input = h('input'), choose = button('btn sm ghost', prompt, () => input.click());
+    input.type = 'file';
+    input.accept = '.json,.md,.markdown';
+    input.hidden = true;
+    input.setAttribute('aria-label', 'Separate receipt file');
+    const selected = h('strong', 'small receipt-source');
+    const picker = h('div', 'receipt-actions'), detail = h('div');
+    let fileActions;
+    const notice = h('p', 'small muted',
+      'Only a check sends the selected receipt to this workspace. Checks compare local files without building.');
+    picker.append(choose, input, selected);
+    box.append(picker, notice, detail);
+    input.addEventListener('change', () => {
+      const file = input.files[0];
+      input.value = '';  // Allow selecting a newer version at the same path.
+      fileActions?.remove();
+      detail.replaceChildren();
+      choose.textContent = file ? 'Change receipt' : prompt;
+      selected.textContent = file ? file.name : '';
+      if (!file) return;
+      const { problem, read } = noteSource(file);
+      const local = receiptCheck('Local receipt', async () => ({
+        name: 'Selected file · ' + file.name, text: await read()
+      }), true, [choose, input]);
+      if (problem) {
+        detail.appendChild(local.output);
+        return failure(local.output, problem);
+      }
+      fileActions = picker.appendChild(local.actions);
+      detail.append(selectedReport(file, read), local.output);
+    });
+    if (embedded) box.appendChild(embedded.output);
     return box;
   }
 
@@ -1526,7 +1605,7 @@
       // Move the prose only. The selected file, pending request and result stay mounted.
       if (expanded) checks.after(content);
       else checks.before(content);
-      content.replaceChildren(body.length > 32768 ? h('pre', 'handoff-source', body) : window.TuldokMarkdown.render(body));
+      content.replaceChildren(reportBody(body, expanded));
       toggle.textContent = expanded ? 'Show summary' : 'Read full handoff';
       toggle.setAttribute('aria-expanded', String(expanded));
     }
@@ -2044,7 +2123,7 @@
       const selected = input.files[0];
       if (!selected) return;
       input.value = '';
-      const note = readNote(selected);
+      const note = noteSource(selected).read();
       opened = startCase(act, async offset => inspect(await note, input === study, offset));
       act.keepUI('runtimePlan', null);
       if (state.sel.train) act.select(null);

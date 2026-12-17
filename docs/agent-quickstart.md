@@ -36,7 +36,10 @@ experiments on validation only.
 **Git summary comparison unavailable** can accompany a full receipt
 match. Read the reason. The receipt checks the listed outputs. The
 separate statistics check needs a committed summary. Inspect scientific
-misses even when both checks pass.
+misses even when both checks pass. To verify a passing control's
+largest error, read the maximum under its fixed upper limit. The
+[limiting case](contracts/script-v1.md#open-a-measured-example)
+includes the exact run selection in JSON.
 
 **Checking a delivery?** Run `tu preview-export project` in a clean
 checkout. Compare the [receipt paths and producer IDs](agent-workflows.md#review-the-git-delivery)

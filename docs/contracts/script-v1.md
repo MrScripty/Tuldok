@@ -44,6 +44,12 @@ remain importable. See [environment compatibility](project-folder.md#environment
 | assess.objectives[] | rule, status (pending, incomplete, missed or met), passed count or null, cases, misses (null for incomplete or pending, absent in older versions) and up to ten examples with case, value and target. A complete one-case objective includes its measured value for either outcome. Check availability before interpreting a value. |
 | compare | rows for the requested page, total, summary, selected case and trace when available. Inspect reason when no trace exists |
 
+For a passing multi-case objective with a fixed target, look for
+`row.get("limiting_case")`. It contains the `maximum` for an upper
+limit or the `minimum` for a lower limit in its `kind` field. Use its
+`selection` exactly as for a missed example. Older versions omit this
+field. A relative target varies by case and has no single fixed limit.
+
 ## Open a measured example
 
 Use an assess report or a selected resume assessment. Inside a Python

@@ -357,8 +357,8 @@ table.tv td.nowrap, table.tv td.ck { white-space: nowrap; }
 .assessment h3 { margin: 0 0 6px; font-size: 16px; }
 .assessment p { margin: 4px 0; }
 .assessment details { margin: 6px 0; }
-:is(.assessment, .receipt-result) summary { cursor: pointer; color: var(--accent); width: fit-content; }
-:is(.assessment, .receipt-result) summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+:is(.assessment, .receipt-result, .selected-report) summary { cursor: pointer; color: var(--accent); width: fit-content; }
+:is(.assessment, .receipt-result, .selected-report) summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 :is(.assessment, .receipt-result) .objective { display: flex; gap: 6px 16px; justify-content: space-between; align-items: baseline; flex-wrap: wrap; padding: 10px 0 6px; border-top: 1px solid var(--line); }
 :is(.assessment, .receipt-result) .score { font-variant-numeric: tabular-nums; color: var(--ink-2); }
 :is(.assessment, .receipt-result) .score.met { color: var(--good); }
@@ -1192,7 +1192,11 @@ p.csv-explain { max-width: none; margin: 6px 0 10px; }
 .saved-decision:empty { display: none; }
 .delivered-finding { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 16px 16px; }
 .receipt-panels { display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: baseline; }
-.receipt-controls > section:not(:empty) { margin-top: 12px; }
+.receipt-actions:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; }
+.receipt-actions .receipt-actions { margin-top: 0; }
+.receipt-source { overflow-wrap: anywhere; }
+.selected-report { margin-top: 8px; }
+.receipt-output:not(:empty) { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 .receipt-result h3 { margin: 12px 0 6px; }
 .receipt-result p { margin: 6px 0; }
 .handoff-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; justify-content: space-between; }

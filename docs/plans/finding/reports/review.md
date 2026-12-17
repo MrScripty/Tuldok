@@ -524,10 +524,15 @@ Both fresh contributors used the [benchmark name](benchmark-name.md)
 from the definition and merged their work unchanged. Their new
 descriptions of the science can now be reviewed with the methods.
 
-**Next experiment.** Check whether an owner can reach both the original
-study and its separate quarter-step receipt on Overview. The file
-chooser currently appears only when the handoff lacks a receipt.
-Keep the original check available and never run work on opening.
+Two [independent readers](limiting-case.md) verified both reported
+control maxima from the displayed evidence. Both also distinguished
+the four validation waves from the separate frozen result. The
+claim of shared fits still came from the written note.
+
+**Next experiment.** Can an unfamiliar reader use the same comparison
+to identify the training bank and the two fitted models that both
+implementations reused? Check the named producers before claiming
+that separate implementations provide independent evidence.
 
 ## Review order
 
@@ -692,6 +697,13 @@ Keep the original check available and never run work on opening.
    under ca528971 and checks b91b1e97, 326542b1 and 00f7c80e.
    Review [benchmark names](benchmark-name.md) at bc7568bb under
    43a6fbee and daeea5c1, then descriptions at 282cabfe under 841abc5c.
+   Review [both receipts](linked-receipts.md) at fdd004c4 under e311a74d.
+   Review [independent readings and selected text](selected-report.md)
+   under fdf3d3c5 and 35e3a55f at d7c32c53, then dad04eb5 and 734a4d13.
+   Review [shared objective evaluation](objective-pass.md) under
+   5c1a0fc8 at 74611740.
+   Review [passing controls and case redraws](limiting-case.md) under
+   02fecb59, d880b97b and e1f47da0 at 334de165.
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
 3. Review Digits through a71863e, handoff protocol b2f14d5 and
    delivery 924d8a1, then paired replay protocol 5201a50 and
