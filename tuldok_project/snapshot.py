@@ -258,12 +258,22 @@ def require_clean(code_root, prefix, paths):
                             f'Commit or discard them, or ask for a scratch run.', 'dirty', files=shown)
 
 
-def proposed(code_root, code_paths, home, *, inspection=False):
-    """The same committed archive as prepare, plus any tracked edits for a separate dirty-tree check."""
+def proposed(code_root, code_paths, home, *, inspection=False, executed=None):
+    """Read the delivered archive and tracked edits without repairing a damaged execution archive."""
     paths = _validated(code_paths)
     top, prefix = _repository(code_root)
     commit = head(code_root)
-    code = _materialize(top, prefix, commit, paths, home, inspection=inspection)
+    if executed is not None:
+        expected, _ = _execution_paths(home, snapshot_name(executed.commit, paths, prefix))
+        if executed.directory != expected or executed.checkout != os.path.join(top, prefix):
+            raise SnapshotError('The executed source selection changed. Review a fresh plan.', 'stale')
+        verify_cache(executed, home)
+        if executed.commit != commit:
+            require_commit(code_root, executed.commit)
+    if executed is not None and executed.commit == commit:
+        code = executed
+    else:
+        code = _materialize(top, prefix, commit, paths, home, inspection=inspection)
     edits = _changed_tracked(code_root, paths or ['.'])
     if not edits:
         return code, None
@@ -672,16 +682,10 @@ class CommitFiles:
 
 # --------------------------------------------------------- changed_since
 
-def changed_since(code_root, commit):
-    """Return the paths, relative to code_root, changed since commit: committed up to HEAD, or not yet committed.
-
-    Only tracked files count. Raises SnapshotError (unknown-commit) when Git
-    no longer has the commit.
-    """
-    code_root = os.path.abspath(os.fspath(code_root))
+def require_commit(code_root, commit):
+    """Refuse comparisons without an accessible original Git revision."""
     if not isinstance(commit, str) or not _COMMIT.match(commit):
         raise SnapshotError(f'{commit!r} is not a full commit id.', 'invalid')
-    _top, prefix = _repository(code_root)
     try:
         _git(code_root, f'find commit {commit}', 'rev-parse', '--verify', '--quiet', '--end-of-options',
              f'{commit}^{{commit}}')
@@ -689,6 +693,17 @@ def changed_since(code_root, commit):
         raise SnapshotError(f'The repository of {code_root} no longer has commit {commit} (a rebase or clean-up '
                             f'may have removed it), so Tuldok cannot tell what changed since it.',
                             'unknown-commit') from None
+
+
+def changed_since(code_root, commit):
+    """Return the paths, relative to code_root, changed since commit: committed up to HEAD, or not yet committed.
+
+    Only tracked files count. Raises SnapshotError (unknown-commit) when Git
+    no longer has the commit.
+    """
+    code_root = os.path.abspath(os.fspath(code_root))
+    _top, prefix = _repository(code_root)
+    require_commit(code_root, commit)
     committed = _git(code_root, f'compare commit {commit} with HEAD', 'diff', '--name-only', '--no-renames', '-z',
                      '--relative', '--end-of-options', commit, 'HEAD', '--')
     changed = {path for path in committed.decode('utf-8', 'surrogateescape').split('\0') if path}

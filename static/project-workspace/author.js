@@ -100,6 +100,18 @@ window.LabAuthor = (() => {
     };
   }
 
+  function packagePins(text) {
+    if (!text.trim()) throw Error('Declare the packages or enter stdlib for Python alone on CPU.');
+    if (text.trim() === 'stdlib') return {};
+    const packages = lines(text).map(line => {
+      const pair = line.split('==').map(s => s.trim());
+      if (pair.length !== 2 || !pair.every(Boolean)) throw Error('Pin each package with name==version.');
+      return pair;
+    });
+    if (new Set(packages.map(([name]) => name)).size !== packages.length) throw Error('Use each package once.');
+    return Object.fromEntries(packages);
+  }
+
   // Each form yields a project document fragment. The same fragment can be opened
   // as editable JSON for additional inputs, outputs, arguments or research criteria.
   function fields(box, key, v, kind, all) {
@@ -111,16 +123,8 @@ window.LabAuthor = (() => {
     if (kind === 'environment') {
       field('python', 'Python version', '3.12', 'Major and minor version');
       field('device', 'Device', 'cpu', '', [['cpu', 'CPU'], ['cuda', 'CUDA']]);
-      field('packages', 'Required packages', '', 'One name==version per line, including torch for CUDA', null, 3);
-      return () => {
-        const packages = lines(v.packages).map(line => {
-          const pair = line.split('==').map(s => s.trim());
-          if (pair.length !== 2 || !pair.every(Boolean)) throw Error('Pin each package with name==version.');
-          return pair;
-        });
-        if (new Set(packages.map(([name]) => name)).size !== packages.length) throw Error('Use each package once.');
-        return { python: v.python.trim(), device: v.device, packages: Object.fromEntries(packages) };
-      };
+      field('packages', 'Required packages', '', 'One name==version per line, including torch for CUDA. Enter stdlib for Python alone on CPU.', null, 3);
+      return () => ({ python: v.python.trim(), device: v.device, packages: packagePins(v.packages) });
     }
     if (kind === 'model') {
       field('entry', 'Implementation (optional)', '', 'Module or function name');
@@ -511,5 +515,5 @@ window.LabAuthor = (() => {
     return panel;
   }
 
-  return { create, derive, parseDefinition, branchValues, branchDocument, addSubject, finding, guide };
+  return { create, derive, packagePins, parseDefinition, branchValues, branchDocument, addSubject, finding, guide };
 })();

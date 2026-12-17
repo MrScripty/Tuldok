@@ -416,6 +416,106 @@ class Research(fixture.BuildCase):
                 self.assertEqual(len(self.build(changed)['steps']), 1)
                 self.assertEqual(self.build(changed)['steps'], [])
 
+    def recorder_step(self):
+        ref = 'steps/recorder'
+        self.write_code('recorder.py', 'from pathlib import Path\nimport sys\n'
+                        'Path(sys.argv[1], "recorder").write_text("ready")\n')
+        self.write_code('analysis.py', '# original\n')
+        self.define(ref, {'format': 'tuldok_definition_v1', 'kind': 'step', 'title': 'Recorder',
+                          'run': {'environment': 'environments/test-python',
+                                  'command': ['python', 'recorder.py', '{output}'],
+                                  'sources': ['recorder.py'],
+                                  'outputs': {'probe': {'path': 'recorder', 'role': 'file'}}}})
+        self.commit('Declare recorder and independent analysis')
+        return ref
+
+    def edit_after_launch(self, path, *, commit):
+        run = builds.launcher.run
+
+        def edit(*args, **kwargs):
+            outcome = run(*args, **kwargs)
+            self.write_code(path, '# revised\n')
+            if commit:
+                self.commit('Revise ' + path)
+            return outcome
+
+        return mock.patch.object(builds.launcher, 'run', edit)
+
+    def test_recorder_keeps_approved_revision_when_analysis_advances(self):
+        ref = self.recorder_step()
+        approved = snapshot.head(self.code)
+        with self.edit_after_launch('analysis.py', commit=True):
+            result = self.build(ref)
+        self.assertTrue(result['ok'], result)
+        self.assertNotEqual(snapshot.head(self.code), approved)
+        self.assertEqual(self.runs(ref)[0]['commit'], approved)
+        self.assertEqual(self.plan(ref)['counts']['build'], 0)
+        self.assertEqual(self.build(ref)['steps'], [])
+
+    def test_recorder_survives_unrelated_dirty_analysis(self):
+        ref = self.recorder_step()
+        with self.edit_after_launch('analysis.py', commit=False):
+            result = self.build(ref)
+        self.assertTrue(result['ok'], result)
+        self.assertEqual(self.plan(ref)['counts']['build'], 0)
+
+    def test_recorder_rejects_changed_input_during_execution(self):
+        ref = self.recorder_step()
+        with self.edit_after_launch('recorder.py', commit=True):
+            result = self.build(ref)
+        self.assertFalse(result['ok'])
+        self.assertIn('recorder.py', result['steps'][0]['problem'])
+        self.assertFalse(self.products(ref))
+
+    def test_recorder_rejects_dirty_declared_input_during_execution(self):
+        ref = self.recorder_step()
+        with self.edit_after_launch('recorder.py', commit=False):
+            result = self.build(ref)
+        self.assertFalse(result['ok'])
+        self.assertIn('recorder.py', result['steps'][0]['problem'])
+        self.assertFalse(self.products(ref))
+
+    def test_recorder_without_source_declaration_requires_unchanged_checkout(self):
+        ref = self.recorder_step()
+        self.edit(ref, lambda doc: doc['run'].pop('sources'))
+        self.commit('Use inferred entry point alone')
+        with self.edit_after_launch('analysis.py', commit=True):
+            result = self.build(ref)
+        self.assertFalse(result['ok'])
+        self.assertIn('commit', result['steps'][0]['problem'])
+        self.assertFalse(self.products(ref))
+
+    def test_recorder_never_starts_on_unapproved_unrelated_commit(self):
+        ref = self.recorder_step()
+
+        def advance(event, item):
+            if event == 'start':
+                self.write_code('analysis.py', '# revised\n')
+                self.commit('Advance HEAD before launch')
+
+        with mock.patch.object(builds.launcher, 'run') as launch:
+            done = builds.execute(self.folder, self.plan(ref), confirm=lambda _: True, on_event=advance)
+        launch.assert_not_called()
+        self.assertFalse(done['ok'])
+        self.assertIn('commit', done['steps'][0]['problem'])
+        self.assertFalse(self.products(ref))
+
+    def test_recorder_does_not_authorize_next_command_on_later_commit(self):
+        ref = self.recorder_step()
+        follow = 'steps/analyze'
+        self.define(follow, {'format': 'tuldok_definition_v1', 'kind': 'step', 'title': 'Analyze',
+                             'run': {'environment': 'environments/test-python',
+                                     'command': ['python', 'analysis.py', '{inputs.probe}', '{output}'],
+                                     'inputs': {'probe': {'from': ref, 'output': 'probe'}},
+                                     'outputs': {'result': {'path': 'result', 'role': 'file'}}}})
+        self.commit('Analyze the recorder output')
+        with self.edit_after_launch('analysis.py', commit=True):
+            result = self.build(follow)
+        self.assertEqual(self.ran(result), [(ref, '', 'succeeded'), (follow, '', 'failed')])
+        self.assertIn('commit', result['steps'][1]['problem'])
+        self.assertFalse(self.products(follow))
+        self.assertEqual(self.plan(follow)['counts']['build'], 1)
+
     def test_changed_after_confirmation_or_before_acceptance(self):
         script = self.code / 'make_data.py'
         original = script.read_text()

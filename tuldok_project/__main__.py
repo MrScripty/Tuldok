@@ -111,14 +111,18 @@ def _parser():
                         help='declare a pinned data argument such as {env.DATA} with its file: or tree: digest')
     script.add_argument('--title', help='display name or research question')
     script.add_argument('--study', metavar='FILE', help='benchmark fields as JSON, or - for stdin. Declare --output results=PATH')
-    script.add_argument('--package', action='append', default=[], metavar='NAME=VERSION')
+    pins = script.add_mutually_exclusive_group()
+    pins.add_argument('--package', action='append', default=[], metavar='NAME=VERSION')
+    pins.add_argument('--stdlib', action='store_true', help='declare Python with no third-party package requirements')
     script.add_argument('--python', help='Python version for a new environment, defaults to this major.minor')
     trial = commands.add_parser('trial', parents=[ordinary],
                                 help='save and try a local Python step. To change a saved command see vary',
                                 epilog='Example: trial --cpu "$CPU" --use numpy --output cases=cases.csv project '
                                        'control -- python fit.py {output}/cases.csv')
     trial.add_argument('--cpu', help='absolute path of a trusted local Python interpreter')
-    trial.add_argument('--use', action='append', default=[], metavar='PACKAGE',
+    installed = trial.add_mutually_exclusive_group()
+    installed.add_argument('--stdlib', action='store_true', help='declare Python with no third-party package requirements')
+    installed.add_argument('--use', action='append', default=[], metavar='PACKAGE',
                        help='pin an installed package from --cpu. Repeat for each package on first use')
     trial.add_argument('--env', action='append', default=[], metavar='NAME=VALUE', help='local variable. Use {env.DATA} as an argument to pin a file or directory passed with --env DATA=PATH')
     trial.add_argument('--yes', action='store_true', help='confirm this local exploratory command without a prompt')
@@ -1316,10 +1320,13 @@ def _ask(plan):
     print()
     sys.stdout.write('Build this? [y/N] ')
     sys.stdout.flush()
-    answer = sys.stdin.readline().strip().lower()
+    answer = sys.stdin.readline()
+    if not answer:
+        print('Standard input ended before confirmation. Use an interactive terminal to review and confirm the build.',
+              file=sys.stderr)
     if not sys.stdin.isatty():
         print()  # the answer was not echoed: end the question's line
-    if answer not in ('y', 'yes'):
+    if answer.strip().lower() not in ('y', 'yes'):
         print('Nothing was built.')
         return False
     return True
@@ -2272,7 +2279,8 @@ def _trial(arguments, options):
                          **execution, **options)
     else:
         answer = v1.trial(arguments.folder, arguments.name, arguments.argv, interpreter=arguments.cpu,
-                          use=arguments.use, seconds=arguments.seconds if arguments.seconds is not None else 60,
+                          use=arguments.use, stdlib=arguments.stdlib,
+                          seconds=arguments.seconds if arguments.seconds is not None else 60,
                           **execution, **options)
     for name, stream in [('stdout', sys.stdout), ('stderr', sys.stderr)]:
         log = answer[name]
@@ -2352,7 +2360,7 @@ def _script(arguments, dsn):
     if arguments.command == 'trial':
         return _trial(arguments, options)
     _json(v1.script(arguments.folder, arguments.name, arguments.argv, python=arguments.python,
-                    packages=pairs(arguments.package) or None, seconds=arguments.seconds,
+                    packages={} if arguments.stdlib else pairs(arguments.package) or None, seconds=arguments.seconds,
                     title=arguments.title, study=_read_object(arguments.study, 'study'),
                     local_inputs=pairs(arguments.local_input) or None, **options))
     return 0

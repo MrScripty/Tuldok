@@ -43,6 +43,59 @@ print('one miss')
         with store.open_project(self.folder) as project:
             return builds.runs(project)
 
+    def test_first_trial_guide_matches_standalone_and_committed_predictions(self):
+        import csv
+        import os
+        import shlex
+        import subprocess
+
+        repo = Path(__file__).resolve().parents[1]
+        guide = (repo / 'docs/agent-quickstart.md').read_text()
+        self.file.write_bytes((repo / 'examples/first-trial/fit.py').read_bytes())
+        env = dict(os.environ, PYTHONPATH=str(repo), PYTHONDONTWRITEBYTECODE='1',
+                   GIT_AUTHOR_NAME='Example', GIT_AUTHOR_EMAIL='example@localhost',
+                   GIT_COMMITTER_NAME='Example', GIT_COMMITTER_EMAIL='example@localhost')
+
+        def invoke(*command):
+            done = subprocess.run(command, cwd=self.root, env=env, capture_output=True, input='y\n',
+                                  text=True, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+            return done.stdout
+
+        def example(line):
+            self.assertIn('\n' + line + '\n', guide)
+            args = [sys.executable if arg == '$CPU' else arg for arg in shlex.split(line)[1:]]
+            return invoke(sys.executable, '-m', 'tuldok_project', *args)
+
+        standalone = {}
+        for name, options, labels in [('baseline', [], 'BAABA'), ('scaled', ['--scale'], 'ABABB')]:
+            output = self.root / name
+            output.mkdir()
+            invoke(sys.executable, 'fit.py', output, *options)
+            path = output / 'cases.csv'
+            data = list(csv.DictReader(path.read_text().splitlines()))
+            self.assertEqual(''.join(row['prediction'] for row in data), labels)
+            self.assertEqual(''.join(row['truth'] for row in data), 'ABABA')
+            standalone['steps/' + name] = path.read_bytes()
+
+        self.assertIn('3/5 correct', example('tu trial --cpu "$CPU" --stdlib --seconds 60 --output cases=cases.csv '
+                                            "project baseline -- python fit.py '{output}'"))
+        self.assertIn('4/5 correct', example('tu vary project baseline scaled --append=--scale'))
+        invoke('git', 'init', '-q')
+        invoke('git', 'add', 'fit.py', 'project')
+        invoke('git', 'commit', '-qm', 'Compare raw and scaled validation distances')
+        checked = example('tu check-trials project steps/scaled --control steps/baseline --build --receipt replay.json')
+        self.assertIn('File comparison matched', checked)
+        command = ('tu resume project replay.json --table scaled cases --compare baseline cases '
+                   'case truth prediction prediction --outcome regressed')
+        self.assertIn('regressed', example(command))
+        result = json.loads(invoke(sys.executable, '-m', 'tuldok_project', *shlex.split(command)[1:], '--json'))
+        self.assertEqual(result['table']['rows'], [['5', 'A', 'A', 'B', 'regressed']])
+        for file in result['files']:
+            self.assertEqual(Path(file['path']).read_bytes(), standalone[file['target']])
+        self.assertEqual(result['plan']['counts']['build'], 0)
+        self.assertEqual(len(self.rows()), 4)
+
     def test_variant_run_from_file_and_python_rejects_edited_preview(self):
         self.assertEqual(self.trial('--yes').returncode, 0)
         args = ('vary', self.folder, 'control', 'second', '--output', 'cases=second.csv', '--append=--new')
@@ -216,6 +269,7 @@ print('one miss')
     def test_decline_saves_portable_definitions_without_executing(self):
         result = self.trial(stdin='')
         self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('Standard input ended before confirmation', result.stderr)
         self.assertEqual(self.rows(), [])
         self.assertTrue((self.folder / 'steps/control.json').is_file())
         accepted = run('build', self.folder, 'steps/control', '--scratch', '--yes', '--env', 'DATA=local-only')

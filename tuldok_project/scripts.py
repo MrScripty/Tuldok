@@ -66,14 +66,20 @@ def declare(name, command, *, outputs, sources=(), inputs=None, environment='cpu
     return documents.DIRECTORIES[kind] + '/' + name, definition
 
 
+def require_packages(packages):
+    """A new runtime needs an explicit declaration. An empty map means Python alone."""
+    if not isinstance(packages, dict):
+        raise ProjectError('Supply package versions for the new CPU environment or explicitly select the standard '
+                           'library alone (--stdlib or packages={}).', 'invalid')
+
+
 def _environment(project, runtime, packages, python):
     try:
         existing = project.definition_record(runtime)['document']
     except ProjectError as exc:
         if exc.code != 'not-found':
             raise
-        if not packages:
-            raise ProjectError(f'Declare packages for {runtime} or select an existing environment.', 'invalid') from exc
+        require_packages(packages)
         return {runtime: {'format': documents.DEFINITION_FORMAT, 'kind': 'environment', 'title': runtime.split('/')[1],
                           'python': python or f'{sys.version_info.major}.{sys.version_info.minor}',
                           'device': 'cpu', 'packages': packages}}

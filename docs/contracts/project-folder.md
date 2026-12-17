@@ -735,10 +735,18 @@ first word is `python` name one.
 | --- | --- | --- |
 | `python` | yes | `3.<minor>`, for example `3.12` |
 | `device` | yes | `cpu` or `cuda` |
-| `packages` | yes | 1 to 64 entries, package name to exact version. Names match `^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$`; versions match `^[0-9A-Za-z][0-9A-Za-z.+!_-]*$`, so `2.8.0+cpu` is allowed and `>=2.8` is not |
+| `packages` | yes | Up to 64 entries, package name to exact version. An empty object is valid only on CPU without `install`. Names match `^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$`; versions match `^[0-9A-Za-z][0-9A-Za-z.+!_-]*$`, so `2.8.0+cpu` is allowed and `>=2.8` is not |
 | `install` | no | `{"requirements": <code path>, "index_urls"?: up to 4 https:// URLs}` |
 
 `earlier_work` is not allowed here.
+
+For a program that needs only Python, explicitly declare `"packages": {}`
+on CPU without an install recipe. The desktop's **Required packages**
+field accepts `stdlib`. This still checks Python major and minor.
+It declares no third-party versions and does not restrict imports.
+Older clients requiring a package entry will refuse these definitions.
+Use a compatible reader or keep the script standalone. Existing
+definitions with package pins require no migration.
 
 Example, `environments/lab-cpu.json`:
 
@@ -1680,9 +1688,20 @@ templates and live notes for brevity.
 
 ### Edit during a committed build
 
-Keep HEAD and tracked files fixed until work finishes. Even an unrelated
-staged file or commit can cost an entire rebuild. In a second terminal
-from the repository root, use a new path and branch per experiment.
+Each command starts only on the clean, approved revision. If you
+edit or commit while it runs, the next command may need a new plan.
+
+A custom step with a command and explicit `run.sources` can finish
+across an unrelated edit. For example, you can write a new evaluator
+while its native recorder compiles. Tuldok checks the original archive,
+the current dependency evidence and all inputs before accepting the
+output. The result still cites the commit you approved. A changed
+source or helper blocks acceptance. Declare every dependency the
+command needs. [Scope and checks](../decisions/project-finished-commands.md).
+
+Keep the checkout fixed for other kinds of work or to let a multi-step
+build finish unattended. For parallel edits, in a second terminal from
+the repository root, use a new path and branch per experiment.
 
 ```bash
 git worktree add -b experiment/trial-b ../trial-b HEAD
@@ -4193,9 +4212,10 @@ nonzero. Missing or changed files never produce a successful match.
 ## Local trials
 
 A trial adds one new CPU step through the ordinary script writer.
-Use [the CLI example](../agent-quickstart.md#get-a-validation-result)
-or this equivalent Python call. The example expects Tuldok, CPU and
-DATA as in the quickstart.
+See [a first trial](../agent-quickstart.md#get-a-validation-result).
+For a script with NumPy and a local data variable, use the
+[local data example](script-v1.md#local-data-arguments) or
+the following Python example.
 
 ```python
 import os
@@ -4212,7 +4232,9 @@ print(answer["state"], answer["run"], answer["problem"], answer["outputs"])
 ```
 
 The local operator explicitly selects a trusted interpreter and package
-names. The isolated metadata probe runs before the script review.
+names. For Python alone use `trial --cpu "$CPU" --stdlib` or
+`v1.trial(..., interpreter=cpu, stdlib=True)`. Omit --use in this case.
+The isolated metadata probe runs before the script review.
 Nothing is installed. The interpreter binding stays local. Definitions
 hold exact versions. If the runtime is already connected, omit interpreter
 and use. To change an existing binding, explicitly review and connect the

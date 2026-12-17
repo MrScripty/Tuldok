@@ -6,6 +6,14 @@ authority rule and required result keys. Use bare names with Project.call.
 Prefer project_folder credentials when different people need distinct
 identities. Inspect the grants before using them.
 
+For a CPU script that needs only the standard library, check
+`v1.capabilities()["local_trial"].get("stdlib")`. Use `stdlib=True`
+and a trusted interpreter for `v1.trial`, or `packages={}` for
+`v1.script` and `draft_script`. Both CLI commands accept `--stdlib`
+instead of package pins. Omit the package choice to reuse an existing
+environment. Python version checks still apply. Installed packages
+remain importable. See [environment compatibility](project-folder.md#environment).
+
 | Field | Shape and meaning |
 | --- | --- |
 | plan.targets, notes, blocked_targets | Lists of strings, including resolved references and live advice |

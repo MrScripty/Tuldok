@@ -187,3 +187,12 @@ test('numeric control tokens survive copying, redrawing and a deliberate change'
   draft.objectives[0].limit = '9007199254740997';
   assert.equal(copy(), first.replace('"at_most":9007199254740995', '"at_most":9007199254740997'));
 });
+
+test('the CPU form distinguishes an explicit standard library from an unfinished field', () => {
+  const {packagePins} = variant();
+  assert.throws(() => packagePins('  '), /stdlib/);
+  assert.equal(JSON.stringify(packagePins(' stdlib ')), '{}');
+  assert.equal(JSON.stringify(packagePins('numpy==2.3.5')), '{"numpy":"2.3.5"}');
+  assert.throws(() => packagePins('stdlib\nnumpy==2.3.5'), /Pin each package/);
+  assert.throws(() => packagePins('numpy==1\nnumpy==2'), /once/);
+});

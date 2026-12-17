@@ -5,10 +5,17 @@ useful when approvals, preserving variants, comparing individual cases
 and independently checking a shared result matter. It has not earned
 the default on the registered timing criteria.
 
+The [Lab repeat](finished-repeat.md) after the recorder fix also missed
+both gates. Median baseline was 133.45 s and charged active effort
+was 291.03 s. All authors reported the right counts. Two recipients
+reproduced the final result. The third stopped at validation. No
+participant committed during compilation, so the [controlled overlap](finished-command.md)
+remains the direct test of the repair.
+
 | Outcome | Evidence and remaining work |
 | --- | --- |
-| Fast start | Missed in the [handoff repeat](handoff.md). Digits took 113.00 s versus a ceiling of 62.81. Lab took 244.36 versus 212.38. Lab had passed in the [previous repeat](first-validation.md). |
-| Lasting advantage | Missed. Active effort was 309.14 versus 191.99 s standalone for digits and 425.37 versus 254.55 s for Lab. All six new pairs completed. Preserve the [earlier candidate and sleep interruption](candidate.md). |
+| Fast start | Missed in the [matched Sol comparison](sol.md). Digits took 38.04 s versus a ceiling of 34.88. Lab took 145.87 versus 121.27. Keep the [earlier handoff repeat](handoff.md) separate. |
+| Lasting advantage | Missed. Even before failure charges, candidate effort was 195.58 versus 124.06 s standalone for Digits and 308.57 versus 254.87 s for Lab. All candidate Digits authors scored final outside Tuldok. Two Lab recipients corrected the same erroneous miss count. See [all attempts](sol.md) and the [earlier interruption](candidate.md). |
 | Scientific integrity | The registered claims held on these cases. The digit result cannot predict new writers. All eight Lab gaps narrowed but none reached .001. A follow-up spatial correction failed its prediction. Repeated runs use the same panels. |
 | Independent use | Both clean bundle recipients explained the result before running, reproduced controls and added validation variants. The unchanged digit script produced identical tables before, during and after adoption. Two independent agents interpreted the text finding. [UI and handoff evidence](walkthrough.md). |
 | Architecture | [Shared review decision](../../../decisions/project-plan-review.md). Actual CLI and service tests cover matching plans and refusals, stale approvals, selective recovery and decline. Reconnection uses the existing project lock. The [display decision](../../../decisions/project-display-reads.md) shares verification during opening and report generation. The [comparison decision](../../../decisions/project-comparison-reads.md) shares the source archive and selected product checks within one review. No new approval authority. |
@@ -281,9 +288,21 @@ which check owned the input identity before rebuilding. Both authors
 avoided copying a digest. The validation command now also excludes
 final-only environment and input declarations.
 
-**Next experiment.** Shorten the first-run guide. At f6b0dd1b the
-quickstart has grown to 618 lines. Test the first result, comparison
-and handoff with one small runnable example and a separate reference.
+**First run.** [Two Sol Low participants](short-guide.md) ran and
+reproduced the new Python-only example. Both identified the one
+regression. The example supplies a complete program, so the registered
+first-result and active-effort misses still stand.
+
+**Completed builds.** [One Lab recorder](finished-command.md) kept
+its approved revision through an unrelated commit. Repeating the
+command ran zero jobs. [Acceptance and reuse](../../../decisions/project-finished-commands.md)
+share dependency comparison for commands with explicit step sources.
+The next launch still checks the exact approval.
+
+**Next experiment.** Give a recipient a reproducible validation receipt
+with an omitted final panel and a wrong hand-written threshold count.
+Test whether they can tell which finding the evidence actually covers.
+A matching validation replay alone cannot establish the final decision.
 
 ## Review order
 
@@ -373,6 +392,11 @@ and handoff with one small runnable example and a separate reference.
    41897b68 and fb0319bc, then summary protocol be55b728 and 32da6c71.
    After d4eac650 review the selection protocol 70cf4c0a and baa9bdf4.
    After 5318f577 review input protocol aa7f119a and f6b0dd1b.
+   Follow 0cd3c714 with protocols 0417fe02 and eeb7d510, CPU support
+   1a809dc4 and guide 57a24775, then prompt protocol 2d99953c and b322fda3.
+   After f4270bde read the Sol comparison protocol 2acbceea and [outcomes](sol.md).
+   After f04a02ef review 89fa8ea9, repeat protocol 7f21ca4f and
+   the [Lab repeat](finished-repeat.md).
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
 3. Review Digits through a71863e, handoff protocol b2f14d5 and
    delivery 924d8a1, then paired replay protocol 5201a50 and

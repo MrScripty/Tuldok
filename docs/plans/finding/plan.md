@@ -1,7 +1,7 @@
 # Ordinary code to a defensible finding
 
 Active · acceptance partial · [handoff repeat recorded](reports/handoff.md) · [trial comparison](reports/trial-comparison.md).
-Next focus **Shorten the first-run guide**. [Input provenance](reports/input-sources.md). [Build selection transfer](reports/build-selection.md). [Inspected table transfer](reports/table-review.md). [Author and recipient results](reports/control-authors.md). [Checking controls](reports/controls.md). [Local input checks](reports/local-requirements.md). [Command and limit review](reports/review.md#command-and-limit-review). [Shared CSV views](reports/evidence-view.md). [Counterexamples](reports/counterexamples.md). [Study handoff](reports/study-handoff.md). [File comparisons](reports/evidence.md). [Trial variants and storage](reports/variants.md). [Comparison and handoff](reports/pairs.md). [Source review](reports/sources.md). [Ordinary command adoption](reports/adopt.md). [Reader observations](reports/readers.md). [Reader exercise](reader-study.md) · [Reproduction without logs](reports/walkthrough.md#verify-a-diagnostic-without-its-logs). [Linked comparisons](reports/walkthrough.md#check-evidence-from-the-case-history). [Study registration](reports/walkthrough.md#register-a-scientific-check-from-python). [Scientific review](reports/walkthrough.md#review-the-independent-audit). [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
+Next focus **Check which decision the handoff reproduces**. [Lab repeat](reports/finished-repeat.md). [Completed builds](reports/finished-command.md). [Matched comparison](reports/sol.md). [First run](reports/short-guide.md). [Input provenance](reports/input-sources.md). [Build selection transfer](reports/build-selection.md). [Inspected table transfer](reports/table-review.md). [Author and recipient results](reports/control-authors.md). [Checking controls](reports/controls.md). [Local input checks](reports/local-requirements.md). [Command and limit review](reports/review.md#command-and-limit-review). [Shared CSV views](reports/evidence-view.md). [Counterexamples](reports/counterexamples.md). [Study handoff](reports/study-handoff.md). [File comparisons](reports/evidence.md). [Trial variants and storage](reports/variants.md). [Comparison and handoff](reports/pairs.md). [Source review](reports/sources.md). [Ordinary command adoption](reports/adopt.md). [Reader observations](reports/readers.md). [Reader exercise](reader-study.md) · [Reproduction without logs](reports/walkthrough.md#verify-a-diagnostic-without-its-logs). [Linked comparisons](reports/walkthrough.md#check-evidence-from-the-case-history). [Study registration](reports/walkthrough.md#register-a-scientific-check-from-python). [Scientific review](reports/walkthrough.md#review-the-independent-audit). [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
 
 Measure whether Tuldok earns adoption for both starting and extending a
 study. Keep the original commands, freedom of implementation and explicit
@@ -1857,3 +1857,99 @@ script and receipt before rebuilding. Use the same starting trees,
 briefs, limits and two transfers as the build selection exercise.
 Record wrong turns, assistance, both desktop views and repeat jobs.
 Do not count these diagnostics toward matched productivity.
+
+## Shorten the first-run guide
+
+The public entry point at 0cd3c714 is 618 lines and 4,252 words.
+Long listings have obscured the relevant instructions. Keep one short
+first run and link to a detailed guide. Preserve the existing headings
+and verify inbound links. Limit writes to both agent guides, a new
+standalone educational example, first-trial tests and this plan's
+evidence. Target under 100 lines and 650 words at the entry point.
+
+Use a fixed, deliberately constructed example with four training
+points in two classes and five separate validation cases. Compare
+nearest class centroids in raw coordinates with distances divided by
+training ranges per feature. Include improvements and a regression.
+No inference about new data. Check exact predictions independently,
+standard-library standalone execution, scratch and committed CSV
+agreement, named failure inspection, clean replay and no repeat jobs.
+
+Give a fresh Sol Low local operator the example, installed runtime
+and quickstart in an isolated profile. Ask for both models, a checked
+comparison, a concrete loss, a limitation and a handoff. Give a fresh
+recipient the committed example and brief, then check what they can
+recover before rebuilding. Allow 600 seconds each and one thread with
+60 seconds per job. Record help and failures. This tests discoverability
+and command correctness. The matched tasks and their gates stay intact.
+
+## Declare Python without third-party packages
+
+The new example runs directly with the standard library. Its first
+trial fails with “Supply package versions for the new CPU environment.”
+Both script creation paths conflate omission with an empty mapping.
+Extend the guide exercise to the CPU environment schema, script,
+trial, CLI, v1, desktop author form, relevant tests and contracts.
+Use an explicit choice for a new runtime. Keep omission for existing
+connections and require packages for CUDA and installation recipes.
+Check Python version, missing packages, conflicting choices, stale
+bindings, browser and workspace declarations, and replay on a fresh
+profile. An empty declaration cannot guarantee import isolation.
+Document that old readers can reject these new environments. No
+installation or change to existing project files is needed.
+
+## Explain a closed confirmation prompt
+
+The first recipient's rebuild at 57a24775 ended with closed standard
+input. No job ran. The existing message also describes deliberate
+decline. Update the shared CLI prompt and short guide. Test the
+distinction on trial, build and replay, retaining the status code,
+no execution, the saved trial and the normal interactive path.
+Repeat the original closed-input command on a fresh copy of the
+same delivery, then confirm and check the hashes and repeat jobs.
+
+## Test a new experiment through its first independent extension
+
+Use the [matched Sol cohort](matched.md) to test both research tasks
+from their registered starting commits. Freeze the three routes for
+the entire comparison. Write only this plan directory and private
+trial copies. Participants own their study commits. Keep the original
+panels for reproduction, all prior timings separate and failed attempts
+in the denominator. Review the Git delivery, evidence and recipient
+extension before scoring. Select the next product change from the
+observed failures and costs. Do not tune during collection.
+
+## Preserve a finished build across unrelated edits
+
+The [matched comparison](reports/sol.md) lost three completed recorder
+builds while participants worked on independent Python definitions.
+Change tuldok_project/builds.py and focused project regressions plus
+the build contract and this plan. Keep run selection, permissions and
+approval exact at launch. An accepted product must still cite its
+original immutable snapshot. After a successful command with declared
+sources, let acceptance and future reuse agree on dependency changes.
+Protect staged inputs, environment, settings, routes, code integrity,
+products and definitions. Keep a conservative refusal for incomplete
+dependencies. Never start a later command on an unreviewed change.
+
+Reproduce the failure with a real command and a concurrent unrelated
+tracked edit or commit. Test the corresponding relevant edit and commit,
+old approval, dirty launch, selection, upstream damage and exact original
+provenance. Confirm the product is reusable after the unrelated change
+and the next command needs fresh review. Recheck an isolated Lab build
+with the pinned local toolchain and compare the unchanged planning,
+publication and replay suites. Leave the frozen cohort untouched.
+
+## Repeat the affected Lab comparison
+
+Freeze Tuldok 89fa8ea9. Repeat the [matched Lab protocol](matched.md)
+on the repaired candidate with three fresh Sol Low authors and three
+fresh Sol Low recipients. Keep the exact brief, Git start, limits,
+scoring rules and failure charges. Run authors together, followed by
+the recipients as Git deliveries become available. No instructions
+about editing during the build. Use the original Sol standalone and
+starting Tuldok observations as fixed comparators. Do not pool the
+candidate samples. Report concurrent test activity and whether each
+attempt actually encountered overlapping source changes. Verification
+of the controlled overlap remains separate from these natural sessions.
+Only the plan directory and private profiles are in scope.

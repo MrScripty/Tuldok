@@ -405,6 +405,43 @@ class Requesting(RequestCase):
 
 class Worker(RequestCase):
 
+    def run_across_commit(self, changed):
+        target = 'steps/gpu-one'
+        self.write_code('hold.py', 'import common\ncommon.before("probe")\n' +
+                        (self.code / 'hold.py').read_text())
+
+        def hold(doc):
+            doc['run'].update(sources=['hold.py', 'common.py'],
+                              env={'BUILDABLE_HOLD': f'probe:{self.hold}', 'BUILDABLE_HOLD_SECONDS': '0'})
+
+        self.edit(target, hold)
+        self.commit('Hold the probe until the next commit')
+        served = self.service()
+        asked = self.call(served, 'request_build', {'targets': [target]}, actor=AGENT)
+        self.call(served, 'approve_build', {'request': asked['id']})
+        self.wait_until(lambda: (self.hold / 'started').exists())
+        try:
+            before = self.runs(target)[0]
+            self.write_code(changed, (self.code / changed).read_text() + '# revision\n')
+            self.commit('Edit during a running command')
+        finally:
+            (self.hold / 'release').touch()
+        done = self.wait_for(asked['id'])
+        self.assertEqual([run['id'] for run in done['runs']], [before['id']])
+        self.assertEqual(self.runs(target)[0]['commit'], before['commit'])
+        return target, done
+
+    def test_worker_keeps_approved_run_after_unrelated_commit(self):
+        target, done = self.run_across_commit('train.py')
+        self.assertEqual(done['state'], 'succeeded', done['problem'])
+        self.assertEqual(self.plan(target)['counts']['build'], 0)
+
+    def test_worker_refuses_changed_declared_helper_after_launch(self):
+        target, done = self.run_across_commit('common.py')
+        self.assertEqual(done['state'], 'failed')
+        self.assertIn('common.py', done['runs'][0]['problem'])
+        self.assertFalse(self.products(target))
+
     def test_a_queued_request_whose_covers_changed_fails(self):
         served = self.service(start=False)
         asked = self.call(served, 'request_build', SCORE)
@@ -699,6 +736,7 @@ class Commands(RequestCase):
         self.assertEqual(path.read_bytes(), original)
         closed = self.run_cli(*command[1:])
         self.assertEqual(closed.returncode, 1, closed.stderr)
+        self.assertIn('Standard input ended before confirmation', closed.stderr)
         declined = self.run_cli(*command[1:], stdin='n\n')
         self.assertEqual(declined.returncode, 1, declined.stderr)
         self.assertFalse(self.runs())

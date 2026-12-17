@@ -54,7 +54,6 @@
     },
     "packages": {
       "type": "object",
-      "minProperties": 1,
       "maxProperties": 64,
       "propertyNames": {
         "type": "string",
@@ -88,6 +87,15 @@
         }
       }
     }
+  },
+  "if": {
+    "anyOf": [
+      {"properties": {"device": {"const": "cuda"}}},
+      {"required": ["install"]}
+    ]
+  },
+  "then": {
+    "properties": {"packages": {"minProperties": 1}}
   },
   "$defs": {
     "path": {

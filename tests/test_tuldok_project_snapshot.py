@@ -125,6 +125,27 @@ class CommittedFiles(Repository):
 
 
 class Prepare(Repository):
+    def test_completed_command_reuses_only_its_own_intact_archive(self):
+        original = self.prepare()
+
+        def inspect(paths=None):
+            return snapshot.proposed(self.repo, paths, self.home, inspection=True, executed=original)
+
+        self.write('other/notes.txt', 'change')
+        with mock.patch.object(snapshot, '_intact', wraps=snapshot._intact) as verify:
+            self.assertIs(inspect()[0], original)
+            self.assertEqual(verify.call_count, 1)
+        with self.assertRaisesRegex(SnapshotError, 'selection changed'):
+            inspect(['lab'])
+        self.commit('Independent edit')
+        self.assertNotEqual(inspect()[0].commit, original.commit)
+        source = Path(original.directory) / 'lab/train.py'
+        source.chmod(0o644)
+        source.write_text('damaged')
+        with self.assertRaisesRegex(SnapshotError, 'cached code changed'):
+            inspect()
+        self.assertEqual(source.read_text(), 'damaged')
+
     def test_inspections_retain_one_tree_and_leave_execution_snapshots_alone(self):
         durable = self.prepare()
         def inspect(paths=None):
