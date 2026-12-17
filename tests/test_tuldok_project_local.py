@@ -1,9 +1,8 @@
 """The project directory setting, `home` and `new` (docs/plans/definition-first-projects/spec-m8.md, sections 1 and 2).
 
-None of these tests needs a database. Every one points TULDOK_SETTINGS at a
-file in a temporary directory, so the real ~/.local/share/tuldok/settings.json
-is never read or written, and every directory made is under that temporary
-directory. Commands run as child processes, as a person runs them.
+None of these tests needs a database. Each test isolates both HOME and
+TULDOK_SETTINGS so it cannot read settings or count projects outside its
+temporary directory. Commands run as child processes, as a person runs them.
 """
 import json
 import os
@@ -32,7 +31,10 @@ class SettingsCase(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.temporary = Path(directory.name)
         self.settings = self.temporary / 'tuldok' / 'settings.json'
-        patcher = mock.patch.dict(os.environ, {local.SETTINGS_VARIABLE: str(self.settings)})
+        patcher = mock.patch.dict(os.environ, {
+            'HOME': str(self.temporary),
+            local.SETTINGS_VARIABLE: str(self.settings),
+        })
         patcher.start()
         self.addCleanup(patcher.stop)
         os.environ.pop(local.HOME_VARIABLE, None)
