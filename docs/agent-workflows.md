@@ -747,8 +747,26 @@ the scientific criteria. Use the objective counts across all cases.
 Examples can stop at ten even when more cases missed the limit.
 
 For a benchmark, cite a [case count](contracts/script-v1.md#record-a-case-count)
-directly from the receipt. Repeat `--count-above` on `evidence` or
-`handoff` for each subject and threshold in your protocol. This example
+directly from the receipt. After a committed build, run `tu handoff`
+with the validation and frozen final targets. For example, from the Git
+root with an existing finding in HANDOFF.md, append the generated
+section once and review the diff.
+
+```bash
+tu handoff project --validation benchmarks/score --final benchmarks/frozen >> HANDOFF.md
+tu resume project HANDOFF.md --summary
+tu resume project HANDOFF.md --include-final
+```
+
+Use the last command only for authorized replay. The table reports
+cases above each absolute upper limit in the selected objectives.
+Keep the generated section intact. For subgroup claims cite the
+separate analysis that establishes them. A panel total cannot tell
+you which subgroup missed.
+
+To select specific counts, repeat `--count-above` on `evidence` or
+`handoff` for each subject and threshold. These replace the automatic
+selection. JSON evidence includes counts only on request. This example
 counts errors strictly above 0.5 in the score benchmark.
 
 ```bash

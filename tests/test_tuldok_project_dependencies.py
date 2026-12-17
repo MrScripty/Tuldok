@@ -130,6 +130,31 @@ class Research(fixture.BuildCase):
         self.repair(FROZEN, "annotations = annotations #- ARRAY['annotations/quality','sha256']",
                     [FROZEN, SCALED, FIT, SCORE], recover=True, upgrade=True)
 
+    def test_changed_line_file_after_a_working_freeze_refuses_acceptance(self):
+        self.check_freeze_edit(refresh=False)
+
+    def test_refresh_cannot_hide_a_changed_line_file_from_the_working_freeze(self):
+        self.check_freeze_edit(refresh=True)
+
+    def check_freeze_edit(self, *, refresh):
+        self.prepare_study()
+        self.build(RAW, scratch=True)
+        launch = builds.launcher.run
+
+        def change_labels(*args, **kwargs):
+            outcome = launch(*args, **kwargs)
+            self.label('bad')
+            if refresh:
+                with self.opened():
+                    pass
+            return outcome
+
+        with mock.patch.object(builds.launcher, 'run', change_labels):
+            done = self.build(FROZEN, scratch=True)
+        self.assertEqual(done['steps'][0]['state'], 'failed', done)
+        self.assertIn('annotations/quality.jsonl', done['steps'][0]['problem'])
+        self.assertFalse(self.products(FROZEN))
+
     def test_wrong_annotation_filename_cannot_hide_behind_a_known_blob(self):
         self.prepare_study()
         self.repair(FROZEN, "annotations = jsonb_set(annotations, ARRAY['annotations/quality','file'], "

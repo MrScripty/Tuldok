@@ -374,7 +374,7 @@ class Service:
             _LOG.exception('Build request %s failed in the worker.', request_id)
             outcome['problem'] = f'{type(exc).__name__}: {exc}'
         try:
-            with self._open() as project:
+            with builds.finishing(self.project_id, self.dsn) as project:
                 build_requests.finish(project, request_id, steps=ended, **outcome)
         finally:
             self._running = None

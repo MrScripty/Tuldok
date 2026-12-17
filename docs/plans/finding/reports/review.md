@@ -26,6 +26,19 @@ through replay and one copied a definition. Active recipient time was
 an attempt at the confirmation prompt. This repeat covers recipients
 only.
 
+In the [latest Lab repeat](handoff-discovery.md), two of three pairs
+passed. Every author reported correct counts. Neither benchmark author
+used the generated table. One recipient stopped at validation despite
+the explicit full replay command. Baseline was 140.78 seconds and
+active effort 278.86. Both targets were missed.
+
+In the [prior Lab repeat](checked-repeat.md), only one of three pairs
+passed. The second recipient caught and corrected the same reporting
+error. The third replayed only validation. Median baseline was 138.40 s.
+Active effort was 317.18 s observed and 721.99 s after failure charges.
+Only one author used the optional count receipt and it stayed local.
+A new failure lost a recorder completion to an unrelated invalid draft.
+
 The [full Lab repeat](panel-repeat.md) with benchmark variants
 reproduced all three comparisons. Two pairs passed. One author
 misreported 29 spatial misses as 28 despite a correct machine report.
@@ -441,10 +454,19 @@ and matched all 36 validation values. Retrying after the evaluator fix
 took 3.04 seconds. The first attempt took 73.20 seconds and failed.
 This isolated check leaves the original comparison intact.
 
-**Next experiment.** Repeat the matched Lab handoff with fresh authors
-and recipients. Record whether they discover the count check and
-whether any working-file retries repeat unchanged work. Keep the same
-standalone reference, deadlines and scientific criteria.
+The [run completion check](run-completion.md) preserved the original
+recorder result across an unrelated invalid draft. The next launch
+remained blocked until repair. No recorder recompile was needed.
+
+The [generated Git handoff](benchmark-handoff.md) gave the correct
+29/32 in the retained example. Replaying it at the recipient's original
+revision matched every count and file.
+
+**Next experiment.** Surface the Git handoff on Overview. All three
+authors wrote HANDOFF.md. None used the dedicated validation note
+that Overview reads. Distinguish the written finding, declared panels
+and actually checked scope. Test whether a reader can identify the
+decision and what remains unchecked before rebuilding.
 
 ## Review order
 
@@ -578,7 +600,16 @@ standalone reference, deadlines and scientific criteria.
    registered at 7d7fb643 through b6d943cb. Review the [case counts](case-counts.md)
    protocols aab22538 and 1d87ed85 with implementation 7c3a8c7d
    through 7ff94f0f. Review the [working-file retry](working-retry.md)
-   protocols ab9b1080 and 443e0ccc with implementation f9ccd47e.
+   protocols ab9b1080 and 443e0ccc with implementation f9ccd47e through
+   a753e1c6. Review [the Lab repeat](checked-repeat.md) registered at
+   1f944a16. The separate preparation fix at c647ae61 followed 27ed0fc1
+   and did not change these six trials. Follow report 7a419acd with
+   [run completion](run-completion.md) protocol 0b898cea, implementation
+   7e4c8ac9 and exact repeat protocol 7af610de through 066f31b2.
+   Then review [the benchmark handoff](benchmark-handoff.md) under
+   protocol d2690696 and implementation ebca841a. Follow with the
+   [unassisted repeat](handoff-discovery.md) at 7d7aab22 and timing
+   checks b6d2b1de through 8854441a.
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
 3. Review Digits through a71863e, handoff protocol b2f14d5 and
    delivery 924d8a1, then paired replay protocol 5201a50 and

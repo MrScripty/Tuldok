@@ -353,7 +353,8 @@ OPERATIONS = (
               'inspect', False, _arguments(['validation'], validation=_TARGETS, final=_TARGETS, trials=_CITATIONS,
                                             count_above=_COUNT_ABOVE),
               ('format', 'project', 'validation', 'final', 'validation_inputs', 'all_inputs', 'runs')),
-    Operation('handoff', 'Draft a Git handoff from validation targets or a table review with an optional '
+    Operation('handoff', 'Draft a Git handoff from validation targets or a table review with benchmark counts '
+              '(declared upper limits or count_above) and an optional '
               'study filename inside notes/ (default validation-case.md).',
               'inspect', False, {**_arguments(validation=_TARGETS, final=_TARGETS, study=STUDY_NOTE, note=_TEXT,
                                               review=TABLE_REVIEW, trials=_CITATIONS, count_above=_COUNT_ABOVE,

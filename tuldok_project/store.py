@@ -322,14 +322,23 @@ def open_project(folder, *, rebind=False, on_conflict=None, dsn=None):
         report = check.check_folder(root)
         raise ProjectError(f'The project folder {root} has errors; fix them and open it again.', 'invalid',
                            problems=_errors(report.problems) or report.problems)
-    schema = _schema(project['id'])
+    opened = lock_project(project['id'], dsn)
+    try:
+        opened._attach(root, project, rebind=rebind, on_conflict=on_conflict)
+        return opened
+    except BaseException:
+        opened.close()
+        raise
+
+
+def lock_project(project_id, dsn):
+    """Lock the database copy by identity. Only folder admission may import files or create a schema."""
+    schema = _schema(project_id)
     connection = psycopg.connect(connection_info(dsn), autocommit=True)
     try:
         if not connection.execute('SELECT pg_try_advisory_lock(%s)', (_lock_key(schema),)).fetchone()[0]:
             raise ProjectError('This project is already open in another session.', 'busy')
-        opened = Project(connection, schema)
-        opened._attach(root, project, rebind=rebind, on_conflict=on_conflict)
-        return opened
+        return Project(connection, schema)
     except BaseException:
         connection.close()
         raise
@@ -368,6 +377,35 @@ class Project:
         if row is None:
             return None
         return dict(zip(('project_id', 'name', 'folder', 'code_root', 'imported_at', 'project'), row))
+
+    def verify_run_files(self, folder, state, references, *, working_annotations):
+        """Refuse changed inputs without importing other work while a command finishes."""
+        root = os.path.realpath(folder)
+        if (state['folder'] != root or state['project_id'] != self.project_id
+                or _read_project_file(root) != state['project']):
+            raise ProjectError('The project binding or tuldok.json changed. Review a fresh plan.', 'stale')
+        recorded = dict(self._execute(f'SELECT {_REFERENCE_SQL}, file_sha256 FROM {{schema}}.definitions '
+                                      f'WHERE NOT removed AND {_REFERENCE_SQL} = ANY(%s)', (sorted(references),)))
+        summaries = lines = None
+        for ref in sorted(references):
+            if ref not in recorded or _file_sha(root, ref) != recorded[ref]:
+                raise ProjectError(f'{ref} changed on disk. Review a fresh plan and rebuild.', 'stale')
+            directory, name = documents.parse_reference(ref)
+            if directory == 'benchmarks':
+                if summaries is None:
+                    summaries = result_rows.recorded_files(self._connection, self.schema)
+                digest = _path_sha(root, folder_reader.RESULTS, f'{name}.csv', folder_reader.RESULTS_LIMIT)
+                if digest != summaries.get(name):
+                    raise ProjectError(f'{_results_path(name)} changed. Review a fresh plan.', 'stale')
+            elif directory == folder_reader.ANNOTATIONS:
+                if lines is None:
+                    lines = annotation_rows.recorded_files(self._connection, self.schema)
+                digest = _path_sha(root, directory, name + folder_reader.LINES_SUFFIX, folder_reader.LINES_LIMIT)
+                # Another reader may already have imported newer labels. The staged input still owns the run.
+                staged = (working_annotations or {}).get(ref)
+                if digest != (lines[name][0] if name in lines else None) or (
+                        staged is not None and digest != staged['sha256']):
+                    raise ProjectError(f'{annotation_rows.path(name)} changed. Review a fresh plan.', 'stale')
 
     def _documents(self, *, removed=True):
         """{reference: document} for every row (with removed=False, only rows not removed)."""

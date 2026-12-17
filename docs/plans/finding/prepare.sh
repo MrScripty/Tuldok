@@ -10,8 +10,11 @@ case $route in standalone|tuldok) ;; *) exit 2 ;; esac
 mkdir "$D"
 mkdir "$D"/{home,cache,config}
 date +%s.%N > "$D/setup"
-git clone -q --local --no-checkout "$source_repo" "$D/work"
-git -C "$D/work" switch -qc "attempt-$(basename "$D")" "$revision"
+# A local clone would bring later answers, tags and unrelated objects.
+commit=$(git -C "$source_repo" rev-parse --verify --end-of-options "$revision^{commit}")
+git init -q -b trial "$D/work"
+git -C "$D/work" fetch -q --no-tags --no-write-fetch-head --no-recurse-submodules "$source_repo" "$commit"
+git -C "$D/work" switch -qc "attempt-$(basename "$D")" "$commit"
 cp "$(dirname "$0")/brief.md" "$D/"
 {
     for name in D CPU DATA APP TU_PYTHON; do

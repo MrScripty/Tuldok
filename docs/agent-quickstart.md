@@ -112,9 +112,12 @@ Use a fresh filename. Check the whole receipt with
 
 Keep the reviewed receipt and a short finding in Git. Include the
 question, prediction, evidence, limitations, next test and replay command.
-For a benchmark, [record case counts](agent-workflows.md#hand-off-a-deterministic-comparison)
-with `--count-above` and cite the receipt directly. A recipient can preview with `tu resume project replay.json`. For missing
-work review the plan before adding `--build --connect cpu="$CPU"`.
+For a benchmark, use `tu handoff project --validation benchmarks/score`
+and include any frozen targets with `--final`. Copy the generated section
+once into HANDOFF.md. Cite its [measured counts](agent-workflows.md#hand-off-a-deterministic-comparison)
+directly. A recipient can preview with `tu resume project HANDOFF.md`.
+Check both panels with `--include-final` for an authorized final replay.
+For missing work review the plan before adding `--build --connect cpu="$CPU"`.
 For [a study on Overview](agent-workflows.md#pass-the-comparison-to-another-researcher)
 carry a committed CSV view and controls from `table --save-review` to
 `handoff --review`. [More replay options](agent-workflows.md#hand-off-a-deterministic-comparison).

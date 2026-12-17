@@ -1,7 +1,7 @@
 # Ordinary code to a defensible finding
 
 Active · acceptance partial · [handoff repeat recorded](reports/handoff.md) · [trial comparison](reports/trial-comparison.md).
-Next focus **Repeat the Lab handoff with checked counts and working-file reuse**. [Working-file retry](reports/working-retry.md). [Case counts](reports/case-counts.md). [Full Lab repeat](reports/panel-repeat.md). [Benchmark panels](reports/benchmark-variants.md). [Numeric settings](reports/exact-settings.md). [Portable tables](reports/table-steps.md). [Undo and evidence](reports/undo-removal.md). [Experiment names](reports/receipt-check.md#looking-up-the-new-experiment). [Whole receipt check](reports/receipt-check.md). [Independent repeat](reports/module-variant.md#independent-repeat). [Module variants](reports/module-variant.md). [Fresh Digits handoffs](reports/digits-receipt-repeat.md). [Reading a receipt](reports/named-receipt.md). [Trial citations](reports/trial-citations.md). [Git delivery review](reports/export-evidence.md). [Paired history](reports/paired-history.md). [Shared inputs](reports/shared-inputs.md). [Producer identity](reports/producer.md). [Saved study history](reports/history.md#choosing-a-build-from-overview). [Historical comparisons](reports/history.md). [Shared validation reader](reports/parallel.md#reading-the-validation-fit). [Parallel work](reports/parallel.md). [Lightweight Lab handoff](reports/lab-extension.md). [Separate scripts](reports/separate-script.md). [Digits repeat](reports/frozen-variant.md). [Lab decision coverage](reports/coverage.md). [Lab repeat](reports/finished-repeat.md). [Completed builds](reports/finished-command.md). [Matched comparison](reports/sol.md). [First run](reports/short-guide.md). [Input provenance](reports/input-sources.md). [Build selection transfer](reports/build-selection.md). [Inspected table transfer](reports/table-review.md). [Author and recipient results](reports/control-authors.md). [Checking controls](reports/controls.md). [Local input checks](reports/local-requirements.md). [Command and limit review](reports/review.md#command-and-limit-review). [Shared CSV views](reports/evidence-view.md). [Counterexamples](reports/counterexamples.md). [Study handoff](reports/study-handoff.md). [File comparisons](reports/evidence.md). [Trial variants and storage](reports/variants.md). [Comparison and handoff](reports/pairs.md). [Source review](reports/sources.md). [Ordinary command adoption](reports/adopt.md). [Reader observations](reports/readers.md). [Reader exercise](reader-study.md) · [Reproduction without logs](reports/walkthrough.md#verify-a-diagnostic-without-its-logs). [Linked comparisons](reports/walkthrough.md#check-evidence-from-the-case-history). [Study registration](reports/walkthrough.md#register-a-scientific-check-from-python). [Scientific review](reports/walkthrough.md#review-the-independent-audit). [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
+Next focus **Read the delivered finding on Overview**. [Unassisted Lab handoffs](reports/handoff-discovery.md). [Measured counts in Git](reports/benchmark-handoff.md). [Run completion](reports/run-completion.md). [Lab repeat after count checks](reports/checked-repeat.md). [Working-file retry](reports/working-retry.md). [Case counts](reports/case-counts.md). [Full Lab repeat](reports/panel-repeat.md). [Benchmark panels](reports/benchmark-variants.md). [Numeric settings](reports/exact-settings.md). [Portable tables](reports/table-steps.md). [Undo and evidence](reports/undo-removal.md). [Experiment names](reports/receipt-check.md#looking-up-the-new-experiment). [Whole receipt check](reports/receipt-check.md). [Independent repeat](reports/module-variant.md#independent-repeat). [Module variants](reports/module-variant.md). [Fresh Digits handoffs](reports/digits-receipt-repeat.md). [Reading a receipt](reports/named-receipt.md). [Trial citations](reports/trial-citations.md). [Git delivery review](reports/export-evidence.md). [Paired history](reports/paired-history.md). [Shared inputs](reports/shared-inputs.md). [Producer identity](reports/producer.md). [Saved study history](reports/history.md#choosing-a-build-from-overview). [Historical comparisons](reports/history.md). [Shared validation reader](reports/parallel.md#reading-the-validation-fit). [Parallel work](reports/parallel.md). [Lightweight Lab handoff](reports/lab-extension.md). [Separate scripts](reports/separate-script.md). [Digits repeat](reports/frozen-variant.md). [Lab decision coverage](reports/coverage.md). [Lab repeat](reports/finished-repeat.md). [Completed builds](reports/finished-command.md). [Matched comparison](reports/sol.md). [First run](reports/short-guide.md). [Input provenance](reports/input-sources.md). [Build selection transfer](reports/build-selection.md). [Inspected table transfer](reports/table-review.md). [Author and recipient results](reports/control-authors.md). [Checking controls](reports/controls.md). [Local input checks](reports/local-requirements.md). [Command and limit review](reports/review.md#command-and-limit-review). [Shared CSV views](reports/evidence-view.md). [Counterexamples](reports/counterexamples.md). [Study handoff](reports/study-handoff.md). [File comparisons](reports/evidence.md). [Trial variants and storage](reports/variants.md). [Comparison and handoff](reports/pairs.md). [Source review](reports/sources.md). [Ordinary command adoption](reports/adopt.md). [Reader observations](reports/readers.md). [Reader exercise](reader-study.md) · [Reproduction without logs](reports/walkthrough.md#verify-a-diagnostic-without-its-logs). [Linked comparisons](reports/walkthrough.md#check-evidence-from-the-case-history). [Study registration](reports/walkthrough.md#register-a-scientific-check-from-python). [Scientific review](reports/walkthrough.md#review-the-independent-audit). [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
 
 Measure whether Tuldok earns adoption for both starting and extending a
 study. Keep the original commands, freedom of implementation and explicit
@@ -2784,3 +2784,169 @@ while the review changes. Verify a deferred scratch request with
 the displayed token and unchanged jobs until approved. Keep committed
 recovery separate. Use a temporary buildable fixture and a private
 profile. No additional Lab work is required for this check.
+
+## Repeat the Lab handoff with checked counts and working-file reuse
+
+Freeze candidate a753e1c6. Repeat the [matched Lab task](matched.md)
+at 7c02c8c5f with three fresh Sol Low authors in parallel and three
+other Sol Low recipients on Git-only deliveries as slots open. Hold
+the original standalone and starting Tuldok cohorts fixed. Report
+the [previous repeat](reports/panel-repeat.md) separately. Use the
+unchanged brief, budgets, failure charges, CPU limits, offline setup,
+private profiles, approval rules and public instructions. Give no
+hints about the changes. Preserve incomplete attempts and failures.
+
+Check each panel against the registered scalar calculation, including
+controls, gaps, errors, reported counts and limitations. Check locking
+before final evaluation, explanations before rebuilding, actual replay
+coverage and each recipient's independent validation change. Record
+use of structured counts and any repeated recorder work, including
+whether a working-file retry was needed. Distinguish absence of a retry
+from successful reuse. Retain all phase marks, setup and cost measures.
+Fixed final panels supply replication only. No new scientific claim.
+Scope is this plan directory and the private study profiles.
+
+## Isolate the assigned history in the comparison harness
+
+The public preparation command clones a whole repository locally.
+That can expose later solutions and unrelated branches. Matched trials
+already avoid this with separate exports before setup. Give the common
+preparation command sole responsibility for transferring reachable
+history. Keep the active Lab repeat on its original, isolated exports,
+with no changes to participants, tools, briefing or scoring.
+
+Exercise an earlier revision, unrelated branch, later tag and dirty
+source. Require an independent Git object store with only the selected
+history, no origin or alternate, no later solution or uncommitted
+content, and a private branch based at the requested commit. Repeat
+from an author's committed change. Verify both scientific starts
+against the existing exports and compare the trees. Retain offline
+operation, setup accounting, isolated homes, the locked Cargo wrapper,
+a working private Tuldok profile and refusal of an existing destination.
+Scope is the preparation harness, tests, guide and plan in this folder.
+
+The original fixture exposed both branches and the later solution tag.
+The revised command passed all eight preparation and scoring tests.
+Against the original isolated exports, the Digits checkout contained
+the same 3 reachable objects and Lab the same 122,313, with identical
+commit and tree IDs. The private Lab profile connected to the CPU
+interpreter and planned three steps for recipes/shear-grid-time with
+zero blocked. No scientific command ran. Setup now includes the
+single-history transfer. Keep this timing separate from earlier trials.
+
+## Keep a completed run when unrelated drafts are invalid
+
+The [second Lab author](reports/checked-repeat.md#why-one-recorder-ran-twice)
+lost a recorder run when new, unrelated benchmark files failed validation.
+At 7a419acd the executor imports the folder to finish a run. The service
+imports it again to close the request. Recovering after a rejected
+import labelled a finished command unknown. A second compile produced
+an identical executable.
+
+Separate locking the original project records from importing new work.
+At acceptance require the bound project, current run, selected definition
+files and sidecars, transitive inputs, environment, working or committed
+source checks and output integrity. Never grant a later launch from a
+completion check. Keep failed and interrupted outcomes, permission
+checks, existing drafts, request history and the prior current product.
+Cover local and queued execution, changed and missing inputs, invalid
+manifest, rejection of a following command and successful retry after
+repair. Run project store, dependency, build, script, request, assessment,
+scratch and sweep regressions and compare all 5,808 retained statistics.
+
+Repeat the original committed recorder scenario at Lab 7c02c8c5f with
+the installed interpreter and cached locked offline wrapper in one
+private profile. Add the three invalid benchmark drafts from baff84f4b
+after launch. Require the approved recorder alone to finish, refuse new
+work with invalid drafts, repair from 112569c93 and check the original
+run ID, identical executable, no recorder job and zero commands on
+unchanged repeat. Use validation only. Keep the original observations
+and timing gates. No new scientific claim or historical training.
+Scope is project locking, run completion, worker request finalization,
+their tests, guides, decision record and this plan.
+
+### Repeat with the evaluator present
+
+The first isolated check copied just the three draft definitions.
+It preserved the recorder but reported three missing evaluator paths
+alongside the three empty objective lists. Repeat on the committed
+implementation with all six files from the original draft revision.
+Require exactly the original three errors, the same executable and
+run identity across repair within that trial, all 36 corrected baseline
+values and zero unchanged commands. Keep both attempts. Use a separate
+private profile. No new final evaluation.
+
+## Carry a checked comparison and its replay scope in Git
+
+[The last Lab repeat](reports/checked-repeat.md) lost one author to
+a transcription error and a different recipient to omitted final work.
+The corrected benchmark declared the limit already. Show a short
+handoff hint after successful committed benchmark builds using the
+reviewed targets alone. Do not infer validation or final from names,
+inspect products again, launch work or write a file.
+
+Use the existing Markdown handoff and assessment path. By default
+carry distinct absolute upper limits on individual cases for the
+selected benchmarks. Skip relative-to-baseline and lower limits,
+which have different semantics. Do not invent counts for missing
+or ambiguous observations or truncate over-limit selections. Explain
+absence where applicable. Explicit counts keep their existing meaning
+and take precedence. Plain JSON evidence stays opt-in. Show a readable
+projection of the receipt with the panel, condition, count and total.
+Label the final replay requirement before the validation instructions.
+Reject an inconsistent generated projection before replay or summary.
+Preserve older Markdown, JSON, study notes, owner authorization and the
+distinction between a file match and a scientific miss. No prose parsing.
+
+Test CLI, Python, agent, offline reading, receipt comparison, export,
+and refusal paths. Check a single read per selected benchmark. Use the
+second author's and recipient's retained 44 profiles, with no scientific
+changes, to compare against all 360 original observations. The author
+recorded 12 half-step spatial misses instead of 13. Require a generated
+final count of 29/32, matching whole replay, explicit omission on
+validation alone, rejection of an edited table, and unchanged run IDs.
+No new final evaluation. Preserve the original failed handoffs.
+Scope is replay, assessment, CLI and public agent guidance, tests,
+contracts and this plan. Register any fresh user repeat separately.
+
+## Observe complete Lab handoffs after measured counts
+
+Freeze Tuldok ebca841a and Lab 7c02c8c5f. Repeat the [full matched
+Lab exercise](matched.md) with three fresh GPT-6.2 Sol Low authors
+in parallel and three other GPT-6.2 Sol Low recipients from Git alone
+as slots open. Use the same offline setup, CPU limits, public tool
+instructions, brief, scoring, 900 and 600 second caps and failure
+charges as the [last repeat](reports/checked-repeat.md). Use the
+reachable-history harness. Hold both comparison routes fixed. Give
+no guidance about handoff or count features. Keep all attempts.
+
+Independently check each stage, controls, scalar errors, gaps, counts,
+locked commits, explanation before rebuilding, actual final replay,
+and validation-only extension. Inspect what was shared in Git. Record
+whether the author discovered handoff, used a generated count table,
+or reported inconsistent counts in prose. A correct table alone cannot
+rescue an incorrect claim. Check that validation work remains separate
+from the frozen comparison. Report discovery, failures, costs, repeated
+commands, setup and uncertainty. Use the fixed panels only to replicate
+the decision. No new confirmation. Scope is this plan directory and
+isolated trial stores. Keep any subsequent repair on its own branch.
+
+## Report actual work without changing a failed decision
+
+The [Lab report](reports/checked-repeat.md) includes observed and
+charged active seconds. The private reporting script currently has to
+pass a second review with successful author and recipient flags to
+obtain the windows of a failed pair. Remove that workaround. Derive
+elapsed and active windows from ordered marks and reviewed waits in
+one place. Keep the original score, completion and existing output
+unchanged. Add an optional diagnostic view of observed phases even
+when scientific review fails. Do not invent windows from missing or
+out-of-order marks. Never pool or substitute them for the charged
+score. Do not change the live trials, scoring policy or participant
+files. Use only the previously closed cohort for the comparison.
+
+Require identical default JSON for the prior Lab cohort. Check the
+three observed totals against the published values, both charged
+failures, clipped overlapping waits, incomplete marks and an overrun.
+Run the existing harness regressions. Scope is the comparison harness,
+its tests and instructions in this plan directory.

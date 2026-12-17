@@ -770,8 +770,8 @@ def _reproduction_inputs(definitions, targets, recover):
     return _input_chain(definitions, pending)
 
 
-def _input_chain(definitions, targets):
-    """Follow build inputs, benchmark recipes and the targets of charts and annotation tasks."""
+def _input_chain(definitions, targets, *, include_definitions=False):
+    """Follow build inputs. Acceptance also needs their definitions, excluding comparison and ancestry links."""
     seen, pending = set(), list(targets)
     while pending:
         reference = pending.pop()
@@ -779,7 +779,8 @@ def _input_chain(definitions, targets):
             continue
         seen.add(reference)
         for use in graph.uses(definitions.get(reference)):
-            if use.role.startswith(('input:', 'subject:')) or use.role in ('benchmark', 'dataset'):
+            if (use.role.startswith(('input:', 'subject:')) or use.role in ('benchmark', 'dataset')
+                    or include_definitions and use.role not in ('derived', 'compared')):
                 pending.append(use.target)
     return seen
 
@@ -1266,13 +1267,22 @@ def _fill(text, values, missing, where):
 
 # -------------------------------------------------------------------- execute
 
-@contextmanager
 def opened(folder, dsn=None, *, rebind=False, on_conflict=None, wait=None):
-    """Open the project for a moment, waiting up to wait seconds (OPEN_WAIT_SECONDS) while another command has it open."""
+    """Admit the folder, importing checked changes before a new operation."""
+    return _locked(lambda: store.open_project(folder, dsn=dsn, rebind=rebind, on_conflict=on_conflict), wait)
+
+
+def finishing(project_id, dsn):
+    """Record an existing operation on its original project even if new drafts cannot be opened."""
+    return _locked(lambda: store.lock_project(project_id, dsn), None)
+
+
+@contextmanager
+def _locked(acquire, wait):
     deadline = time.monotonic() + (OPEN_WAIT_SECONDS if wait is None else wait)
     while True:
         try:
-            project = store.open_project(folder, dsn=dsn, rebind=rebind, on_conflict=on_conflict)
+            project = acquire()
             break
         except store.ProjectError as exc:
             if exc.code != 'busy' or time.monotonic() > deadline:
@@ -1378,6 +1388,10 @@ class _Build:
         inspection = Inspection(project, executed=self.code if accepting and not self.scratch else None,
                                 working_env=self.extra_env if self.scratch and not estimate else None)
         definitions = inspection.definitions
+        if accepting:
+            chain = _input_chain(definitions, [reference], include_definitions=True)
+            project.verify_run_files(self.folder, inspection.state, chain,
+                                     working_annotations=prepared['annotations'] if self.scratch else None)
         document = definitions.get(reference)
         if (document is None or inspection.texts[reference] != prepared['definition']
                 or dependencies.fingerprint(document) != prepared['document_digest']):
@@ -1900,6 +1914,7 @@ class _Build:
     def run_one(self, reference, subject=None):
         """Run one step (one subject of a benchmark); return the item reported for it."""
         with opened(self.folder, self.dsn) as project:
+            project_id = project.project_id
             prepared = self._resolve(project, reference, subject)
             item = {'reference': reference, 'subject': prepared['subject'], 'run_id': prepared['id'],
                     'directory': prepared['directory']}
@@ -1916,10 +1931,12 @@ class _Build:
                 with open(path, 'xb') as handle:
                     handle.write(data)
             self._insert(project, prepared, 'running')
-        self.on_event('start', item)
         try:
+            self.on_event('start', item)
             with _gpu_lock(prepared['gpu']):
                 with opened(self.folder, self.dsn) as project:
+                    if project.project_id != project_id:
+                        raise store.ProjectError('The project identity changed before launch. Review a fresh plan.', 'stale')
                     self._verify_inputs(project, prepared)
                 outcome = launcher.run(prepared['argv'], cwd=self.code.code_root, env=prepared['env'],
                                        run_id=prepared['id'], directory=prepared['directory'],
@@ -1928,15 +1945,16 @@ class _Build:
             outcome = launcher.Outcome('failed', None, 0.0, 0, _size(prepared['directory']))
             started_problem = str(exc) or f'The command could not be started ({type(exc).__name__}).'
         except BaseException:
-            with opened(self.folder, self.dsn) as project:
+            with finishing(project_id, self.dsn) as project:
                 project._execute("UPDATE {schema}.runs SET state = 'unknown', finished_at = now(), "
-                                 "problem = 'The build was interrupted while the command ran.' WHERE id = %s",
-                                 (prepared['id'],))
+                                 "problem = 'The build was interrupted while the command ran.' "
+                                 "WHERE id = %s AND plan_id = %s AND state = 'running'",
+                                 (prepared['id'], self.plan_id))
             raise
         else:
             started_problem = None
         try:
-            with opened(self.folder, self.dsn) as project:
+            with finishing(project_id, self.dsn) as project:
                 state, problem = self._finish(project, prepared, outcome, started_problem)
         finally:
             if 'resume' in prepared:
@@ -1946,6 +1964,9 @@ class _Build:
 
     def _finish(self, project, prepared, outcome, problem):
         """Check the outputs, import results, record the run's end and its product; (state, problem)."""
+        if not project._execute("SELECT 1 FROM {schema}.runs WHERE id = %s AND plan_id = %s AND state = 'running'",
+                                (prepared['id'], self.plan_id)).fetchone():
+            raise store.ProjectError('This run is no longer active. Check its history.', 'stale')
         state = outcome.state
         output = os.path.join(prepared['directory'], OUTPUT)
         outputs, results_text = {}, None
@@ -1957,7 +1978,7 @@ class _Build:
         if (state == 'failed' and not self.scratch
                 and documents.decode(prepared['definition'])['run'].get('step') in ('annotate', 'embed')):
             try:
-                self._verify_inputs(project, prepared)
+                self._verify_inputs(project, prepared, accepting=True)
                 partial = integrity.tree_digest(output)
             except (StepProblem, snapshot.SnapshotError, local.SettingsError, store.ProjectError, OSError, RecursionError):
                 pass  # Never offer an unverifiable partial result to a later command.

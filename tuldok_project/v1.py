@@ -295,7 +295,11 @@ class Project:
                          **({'count_above': list(count_above)} if count_above else {}))
 
     def handoff(self, validation=None, *, final=(), variables=(), study=None, note=None, review=None, trials=(), count_above=()):
-        """Draft a handoff from explicit targets or the review of a committed CSV comparison."""
+        """Draft a handoff from explicit targets or the review of a committed CSV comparison.
+
+        Benchmark handoffs count cases above declared absolute upper limits.
+        Supply count_above to choose the exact limits to record instead.
+        """
         options = dict(study=study, note=note, review=review, trials=list(trials) if trials else None,
                        count_above=list(count_above) if count_above else None)
         if validation is not None:

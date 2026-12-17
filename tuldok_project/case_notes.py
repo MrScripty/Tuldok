@@ -212,10 +212,10 @@ def _committed_sources(project, args):
 
 
 def _capture_selection(project, sources, targets, table):
-    saved, _, page = replay.capture_evidence(project, targets, [], table=table)
-    if any(saved['runs'][run['reference']]['run'] != run['id'] for run, _, _ in sources):
+    captured = replay.capture_evidence(project, targets, [], table=table)
+    if any(captured.receipt['runs'][run['reference']]['run'] != run['id'] for run, _, _ in sources):
         raise ProjectError('The selected runs changed. Review the current products again.', 'stale')
-    return saved, page
+    return captured.receipt, captured.page
 
 
 def selection_record(saved, view):

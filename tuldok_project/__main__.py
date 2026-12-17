@@ -289,7 +289,9 @@ def _parser():
                              help='repeat for each validation step or benchmark')
         capture.add_argument('--count-above', nargs=4, action='append', default=[],
                              metavar=('BENCHMARK', 'SUBJECT', 'METRIC', 'LIMIT'),
-                             help='record cases strictly above a limit for replay. Use a bare benchmark name. Repeatable')
+                             help='record cases strictly above a limit for replay. Use a bare benchmark name. '
+                                  'Repeatable.' + (' Replaces automatic counts for declared absolute upper limits.'
+                                                   if capture is handoff else ''))
         capture.add_argument('--trial', action='append', default=[], metavar='RUN',
                              help='cite a matching working-file run ID or unique steps/NAME for validation. Repeat per step')
         capture.add_argument('--final', action='append', default=[], metavar='TARGET',
@@ -1779,11 +1781,14 @@ def _build(arguments, dsn):
     if not done['confirmed']:
         return 1
     ran = len(done['steps'])
-    if done['ok'] and nothing:
-        print('Nothing was run: everything asked for is built.')
-        return 0
     if done['ok']:
-        print(f'Done: {_plural(ran, "run")} succeeded, {len(done["skipped"])} already built.')
+        if not arguments.scratch and any(ref.startswith('benchmarks/') for ref in made['targets']):
+            print('Use tu handoff to share measured counts in HANDOFF.md. '
+                  'Select --validation and any frozen --final targets. See tu handoff --help.')
+        if nothing:
+            print('Nothing was run: everything asked for is built.')
+        else:
+            print(f'Done: {_plural(ran, "run")} succeeded, {len(done["skipped"])} already built.')
         return 0
     stopped = done['steps'][-1]['reference'] if done['steps'] else made['targets'][0]
     print(f'Stopped: {stopped} did not succeed; later steps were not run.')

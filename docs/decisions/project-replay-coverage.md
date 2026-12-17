@@ -49,6 +49,23 @@ product check or plan. The CLI formats read-only previews from the
 caller's paths. It never carries local credentials or approval options
 into a suggestion. Summaries stay disconnected and unchecked.
 
+## Share measured counts
+
+In the [repeat](../plans/finding/reports/checked-repeat.md) all three
+authors had correct observations. One copied a wrong count. Only one
+requested a structured count and it stayed outside Git.
+
+The build command points to handoff from its successful review. It
+does no extra product inspection. The author chooses the panels.
+Assessment selects absolute upper limits and measures each benchmark
+once per handoff. Replay uses the same receipt fields for automatic and
+explicit selections. The writer and reader share one table renderer.
+The existing Markdown scan returns any marked table with the receipt.
+A discrepancy invalidates the document even offline. Removing both
+markers makes the text ordinary unchecked prose, as in older notes.
+For clients without count support use plain JSON evidence. No catalog
+or execution change is required.
+
 ## Compatibility
 
 No receipt format, saved study, catalog record, database or approval changes.

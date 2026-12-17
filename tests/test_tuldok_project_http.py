@@ -370,6 +370,8 @@ class Clients(Served):
         self.assertEqual(saved['status'], 200, saved)
         self.assertEqual(saved['result']['counts'], [dict(rule, count=1, cases=6)])
         note = client.call('project.handoff', request)['result']['markdown']
+        self.assertIn('| 0.524071 | 1/6 |', note)
+        self.assertEqual(client.call('project.resume', dict(receipt=note.replace('1/6', '2/6')))['status'], 400)
         checked = client.call('project.resume', dict(receipt=note))['result']
         self.assertEqual(checked['count_checks'][0]['state'], 'matched')
         saved['result']['counts'][0]['count'] = 2

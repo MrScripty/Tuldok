@@ -1427,6 +1427,20 @@ with v1.Project("project") as project:
         print(check["state"], check["recorded"], check["measured"])
 ```
 
+With no explicit counts, `handoff` selects distinct absolute `at_most`
+objectives on the chosen benchmarks. It omits relative bounds and
+lower limits. It reports when measurements are incomplete or ambiguous
+and leaves those totals out. More than 50 distinct selections gives a
+notice and no automatic counts. Supply a nonempty `count_above` to
+replace the selection. Plain `evidence` remains opt-in.
+
+The generated Markdown table is a view of the receipt. Readers check
+its marked lines against the recorded counts before summary or replay.
+An edited table gives `invalid`. Regenerate the section from the
+reviewed products. Old handoffs without a marked table remain readable.
+The check cannot detect edits to free prose or prove that a recorded
+value is accurate. Use replay to verify the measurements.
+
 The optional array `count_above` accepts up to 50 distinct combinations
 of bare benchmark name, subject, metric and finite numeric limit
 (`above`). An observation exactly at the limit is excluded. Each case

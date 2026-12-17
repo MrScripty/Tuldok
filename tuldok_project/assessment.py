@@ -160,7 +160,20 @@ def assess(project, name):
     return _report(inspection, name, document)
 
 
-def reviewed(inspection, plan, counts=(), *, policies=True):
+def objective_counts(inspection, plan):
+    """Select distinct absolute ceilings in the order declared by the selected benchmarks."""
+    limits = {}
+    for ref in plan['targets']:
+        if ref.startswith('benchmarks/'):
+            policy = inspection.definitions[ref].get('assessment', {})
+            for rule in policy.get('objectives', []):
+                if 'at_most' in rule and 'baseline' not in rule:
+                    limits[ref.split('/')[1], rule['subject'], rule['metric'], rule['at_most']] = None
+    return [dict(benchmark=name, subject=subject, metric=metric, above=limit)
+            for name, subject, metric, limit in limits]
+
+
+def reviewed(inspection, plan, counts=(), *, policies=True, allow_incomplete=False):
     """Read the union of the selected metrics once for objectives and receipt counts."""
     reports = []
     measured = [None] * len(counts)
@@ -185,6 +198,8 @@ def reviewed(inspection, plan, counts=(), *, policies=True):
             for index, rule in selected:
                 count = _objective(rule, cases, values)['misses']
                 if count is None:
+                    if allow_incomplete:
+                        continue
                     raise ProjectError(f"Need one measured {rule['metric']} per case for {ref}#{rule['subject']}.",
                                        'invalid')
                 measured[index] = dict(count=count, cases=cases)

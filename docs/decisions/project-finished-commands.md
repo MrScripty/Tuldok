@@ -49,3 +49,35 @@ concurrent edits in their own builds. Reverting this change restores the
 old completion rule. A previous failed run has no trustworthy published
 product to recover automatically. Keep the failure and rebuild after
 review. See the [recorder exercise](../plans/finding/reports/finished-command.md).
+
+## Record completion independently of folder import
+
+In the [Lab repeat](../plans/finding/reports/checked-repeat.md#why-one-recorder-ran-twice)
+an unrelated draft with invalid objectives prevented the runner from
+reopening a project. The worker used the same path to close requests. A completed recorder
+appeared to have lost its process. Recompiling produced the same bytes.
+
+The store owns one advisory lock per project. Opening the folder
+takes that lock and imports checked changes. New work and each launch
+retain that requirement. The runner and request worker finish against
+the original project identity under the same lock. Neither operation
+imports the folder, creates a schema or rebinds it. An interrupted
+command remains unknown. The launcher supplies exit status on a
+normal failure, including when the folder cannot open.
+
+Before publishing an output the runner verifies the active run and
+plan, the project binding and manifest, and the saved files in the
+selected dependency graph. The graph includes environments, models,
+annotation tasks and benchmark inputs. Recipe comparisons and ancestry
+alone create no runtime input. The store checks the saved digests and
+associated result and annotation files. A working freeze must still
+match the labels it staged even after another reader imported a newer
+file. The ordinary input and output checks above still apply. The
+next command has to open the project successfully.
+
+This uses the existing run, product and request records. No migration.
+The database and lock must remain available. Losing a process before
+completion still requires recovery. Invalid drafts can block ordinary
+inspection until repaired. On rollback finish active work first.
+Older code imports the full folder at completion and can lose an
+outcome if the folder cannot open.

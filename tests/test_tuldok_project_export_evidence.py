@@ -82,6 +82,19 @@ class Evidence(BuildCase):
             self.assertIn(name, ' '.join(review['warnings']))
         self.assertNotIn('unrelated.json', ' '.join(review['warnings']))
 
+    def test_export_refuses_a_table_that_disagrees_with_its_receipt(self):
+        self.build_all()
+        rule = dict(benchmark='score', subject='zero', metric='error', above=0)
+        with v1.Project(self.folder) as client:
+            note = client.handoff(['benchmarks/score'], count_above=[rule])
+        (self.top / 'HANDOFF.md').write_text(note)
+        (self.top / 'edited.md').write_text(note.replace('6/6', '5/6'))
+        self.commit('Keep original and disputed counts.')
+        review = v1.preview(self.folder)
+        self.assertEqual([row['path'] for row in review['comparisons']], ['HANDOFF.md'])
+        self.assertTrue(review['incomplete'])
+        self.assertIn('edited.md', ' '.join(review['warnings']))
+
     def test_named_receipt_is_read_once_even_with_a_configured_profile(self):
         self.path.write_text(json.dumps(self.receipt))
         args = ['resume', self.folder, self.path]

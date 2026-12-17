@@ -950,6 +950,8 @@ class Commands(BuildCase):
         self.assertEqual([row[1:3] for row in starts], [['datasets/numbers', 'run'], ['recipes/fit-a', 'run'],
                                                         ['benchmarks/score', 'fit-a'], ['benchmarks/score', 'zero']])
         self.assertEqual([row[-3] for row in ends], ['succeeded'] * 4)
+        self.assertNotIn('tu handoff', refused.stdout)
+        self.assertIn('tu handoff --help', done.stdout)
         self.assertEqual(lines[-1], 'Done: 4 runs succeeded, 0 already built.')
 
         again = self.run_cli('build', self.folder, 'benchmarks/score')  # nothing to do: no question asked
@@ -985,6 +987,11 @@ class Commands(BuildCase):
         listed = json.loads(self.run_cli('products', self.folder, 'benchmarks/score', '--json').stdout)
         self.assertEqual([row['subject'] for row in listed], ['fit-a', 'zero'])
         self.assertFalse(any(row['scratch'] for row in listed))
+
+    def test_scratch_benchmark_does_not_offer_committed_evidence(self):
+        done = self.run_cli('build', self.folder, 'benchmarks/score', '--scratch', '--yes')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn('tu handoff', done.stdout)
 
     def test_scratch_run_lists_working_code_even_when_there_is_a_head_commit(self):
         self.write_code('train.py', (self.code / 'train.py').read_text() + '# modified\n')

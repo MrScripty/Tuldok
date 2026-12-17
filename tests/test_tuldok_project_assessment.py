@@ -118,6 +118,43 @@ class Research(fixture.BuildCase):
         self.commit('Publish control measurements.')
         self.assertEqual(self.report()['reproduction'], 'matched')
 
+    def test_handoff_carries_only_distinct_absolute_upper_limits(self):
+        def limits(doc):
+            rules = doc['assessment']['objectives']
+            rules.extend([dict(rules[1], title='Another title'),
+                          dict(title='Floor', subject='zero', metric='error', at_least=0)])
+        self.edit('benchmarks/score', limits)
+        self.commit('Include repeated and lower limits.')
+        self.build_all()
+        selection = ['benchmarks/score']
+        explicit = dict(benchmark='score', subject='zero', metric='error', above=0)
+        with v1.Project(self.folder) as client:
+            self.assertNotIn('counts', client.evidence(selection))
+            with mock.patch.object(assessment, '_observations', wraps=assessment._observations) as reads:
+                note = client.handoff(selection)
+                reads.assert_called_once()
+            self.assertIn('| Validation | `score` | `fit-a` | `error` | 2 | 0/6 |', note)
+            checks = client.resume(note)['count_checks']
+            self.assertEqual([row['state'] for row in checks], ['matched'])
+            study = dict(question='Fit?', outcome='Below limit', evidence='Cases', limitation='Small',
+                         next_experiment='Repeat')
+            annotated = client.handoff(selection, study=study)
+            self.assertEqual(client.resume(annotated)['count_checks'], checks)
+            custom = client.handoff(selection, count_above=[explicit])
+            self.assertEqual([row['recorded'] for row in client.resume(custom)['count_checks']],
+                             [dict(explicit, count=6, cases=6)])
+            with mock.patch.object(assessment, '_observations', return_value={('fit-a', 'error'): {}}):
+                incomplete = client.handoff(selection)
+                self.assertIn('incomplete', incomplete)
+                self.assertNotIn('0/6', incomplete)
+                with self.assertRaisesRegex(v1.Error, 'one measured'):
+                    client.handoff(selection, count_above=[dict(explicit, subject='fit-a')])
+            with mock.patch.object(replay.operations, 'TARGET_LIMIT', 1), mock.patch.object(
+                    assessment, 'objective_counts', return_value=[explicit, dict(explicit, above=1)]):
+                oversized = client.handoff(selection)
+                self.assertIn('too many', oversized)
+                self.assertNotIn('6/6', oversized)
+
     def test_resume_reports_the_same_decision_from_one_inspection(self):
         self.edit('benchmarks/score', lambda doc: doc['assessment']['objectives'][1].update(at_most=0))
         self.edit('benchmarks/score', lambda doc: doc.update(summary={'statistics': ['mean']}))

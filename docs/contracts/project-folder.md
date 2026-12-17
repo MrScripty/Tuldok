@@ -1699,6 +1699,14 @@ output. The result still cites the commit you approved. A changed
 source or helper blocks acceptance. Declare every dependency the
 command needs. [Scope and checks](../decisions/project-finished-commands.md).
 
+If an unrelated draft is invalid at completion, Tuldok can still
+record the running command and close its request. It checks the
+selected inputs before accepting any output. Repair the folder
+before inspecting the result or starting another command. Review a
+fresh plan, including which steps finished and which still need work.
+A build can stop after a successful step. An older run already marked
+unknown needs a reviewed rebuild.
+
 Keep the checkout fixed for other kinds of work or to let a multi-step
 build finish unattended. For parallel edits, in a second terminal from
 the repository root, use a new path and branch per experiment.

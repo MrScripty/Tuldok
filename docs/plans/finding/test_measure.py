@@ -2,7 +2,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from measure import activity, phases, recipient_score, score, summarize
+from measure import activity, pair_record, phases, recipient_score, score, summarize
 from recipient_launch import locate
 
 
@@ -73,3 +73,44 @@ class TrialTest(unittest.TestCase):
             (peer / 'compute').write_text('baseline 21 8 1 600 0\n')
             with self.assertRaisesRegex(ValueError, 'reviewed launch'):
                 locate(peer, review)
+
+class ObservedTime(unittest.TestCase):
+    def setUp(self):
+        self.a = dict(marks=dict(baseline=5, second=12, diagnosis=13, recovery=19, finish=30))
+        self.b = dict(marks=dict(explain=2, replay=10, finish=25))
+        self.review = dict(baseline=True, second=True, author=False, recipient=False,
+                           author_waits=[[1, 6], [4, 7], [17, 22]], recipient_waits=[[9, 12]])
+
+    def test_failed_reviews_keep_measured_windows_and_full_charges(self):
+        record = pair_record(self.a, self.b, self.review, observed=True)
+        result = record.pop('observed')
+        self.assertEqual(record, pair_record(self.a, self.b, self.review))
+        self.assertIsNone(record['phases'])
+        self.assertEqual(record['score']['active'], 1500)
+        self.assertEqual(result['active'], 40)
+        self.assertEqual(result['phases']['iteration'], dict(elapsed=14, active=10))
+        self.assertEqual(result['phases']['handoff'], dict(elapsed=11, active=8))
+        self.assertEqual(result['phases']['extension'], dict(elapsed=15, active=13))
+        self.assertIsNone(phases(self.a, self.b, self.review))
+        self.assertEqual(score(self.a, self.b, self.review)['active'], 1500)
+        self.assertFalse(self.review['author'] or self.review['recipient'])
+
+    def test_over_budget_work_is_visible_and_cannot_pass(self):
+        self.review.update(author=True, recipient=True)
+        self.b['marks']['finish'] = 601
+        self.assertEqual(pair_record(self.a, self.b, self.review, observed=True)['observed']['active'], 616)
+        self.assertEqual(score(self.a, self.b, self.review)['active'], 618)
+        self.assertIsNone(phases(self.a, self.b, self.review))
+
+    def test_no_observation_from_broken_or_missing_marks(self):
+        self.assertIsNone(pair_record(self.a, None, self.review, observed=True)['observed'])
+        for role in (self.a, self.b):
+            for key in tuple(role['marks']):
+                value = role['marks'].pop(key)
+                self.assertIsNone(pair_record(self.a, self.b, self.review, observed=True)['observed'])
+                role['marks'][key] = value
+        self.b['marks']['explain'] = 12
+        self.assertIsNone(pair_record(self.a, self.b, self.review, observed=True)['observed'])
+        self.b['marks']['explain'] = 2
+        self.a['marks']['recovery'] = 11
+        self.assertIsNone(pair_record(self.a, self.b, self.review, observed=True)['observed'])
