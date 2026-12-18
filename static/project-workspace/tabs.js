@@ -373,7 +373,9 @@
         const single = row.cases === 1 && ['met', 'missed'].includes(row.status);
         const cases = h(single ? 'div' : 'details');
         if (!single) {
-          const toggle = h('summary', null, 'Inspect ' + plural(row.examples.length, 'case'));
+          const examples = row.misses > row.examples.length
+            ? row.examples.length + ' of ' + row.misses + ' misses' : plural(row.examples.length, 'case');
+          const toggle = h('summary', null, 'Inspect ' + examples);
           toggle.dataset.key = 'examples:' + view.name + ':' + i;
           cases.appendChild(toggle);
         }
@@ -381,7 +383,11 @@
           (e.target == null ? ' · unavailable' : ' · measured ' + fmt(e.value) + ' · limit ' + fmt(e.target))));
         info.appendChild(cases);
       }
-      const score = h('strong', 'score ' + row.status, (row.passed == null ? '' : row.passed + '/' + row.cases + ' · ') + row.status);
+      const counts = row.passed == null ? '' : row.passed + '/' + row.cases;
+      const label = row.misses != null && row.cases > 1
+        ? counts + ' passed · ' + row.misses + ' missed'
+        : (counts ? counts + ' · ' : '') + row.status;
+      const score = h('strong', 'score ' + row.status, label);
       line.append(info, score);
       box.appendChild(line);
     }

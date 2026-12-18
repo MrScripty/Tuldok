@@ -335,6 +335,10 @@ class Reads(ServiceCase):
             self.assertEqual((status.call_count, archives.call_count), (2, 2))
             self.assertEqual(status.call_args.kwargs['reproduction_targets'], ['steps/gpu-one'])
             self.assertEqual(preview['state'], 'matched')
+            self.assertEqual(preview['coverage'], dict(validation='matched', final='omitted'))
+            full = self.call('resume', {'receipt': note['markdown'], 'include_final': True}, actor=agent('inspect'))
+            self.assertEqual(full['coverage'], dict(validation='matched', final='matched'))
+            self.assertEqual((status.call_count, archives.call_count), (3, 3))
         self.assertEqual(len(self.runs()), 2)
 
     def test_opening_shares_one_status_and_next_open_observes_edits(self):

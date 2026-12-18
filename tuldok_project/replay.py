@@ -290,12 +290,20 @@ def handoff(project, validation, final, variables=(), *, study=None, note=None, 
     if 'multiple' in required.values():
         lines.append('Build steps with different input pins separately using `tu build`, then repeat the preview.')
     else:
-        lines.extend(['The build shows the current plan and asks for confirmation.', '',
+        lines.extend(['The build shows the current plan and asks for confirmation.',
+                      'Closed input declines the build. For noninteractive use, review `tu resume --help` '
+                      'and confirm only with local authorization.', '',
                       '```bash', ' '.join(args), '```'])
-    lines.extend(['', 'Expect `matched`. Stop on a difference.'])
+    lines.extend(['', 'Expect `Validation matched`. Stop on a difference.'])
     if final:
-        lines.extend(['', 'Only for authorized, unchanged final replay, append `--include-final` to the preview.',
-                      'This adds ' + files(final) + '. Check any additional inputs and runtimes before building.'])
+        lines.extend(['', '### Check the frozen final comparison', '',
+                      'Validation alone leaves the final comparison unchecked.',
+                      'Only for authorized, unchanged replay, preview ' + files(final) + '.', '',
+                      '```bash', preview + ' --include-final', '```', '',
+                      'Check additional inputs and runtimes before adding `--build` to this preview.',
+                      'Look for both `Validation matched` and `Final matched`. Check scientific criteria separately.'])
+    else:
+        lines.extend(['', 'This receipt covers validation only. It declares no final comparison.'])
     lines.extend(['', 'Keep changes on validation in new steps. Preserve the listed inputs.',
                   'Recheck before staging new notes. If you edited tracked files in the source tree,',
                   'review and commit the changes before checking again.'])
@@ -439,7 +447,11 @@ def _original(original, name, products):
 
 
 def _compare(inspection, made, expected, originals, validation, final, *, products=None):
-    result = {'plan': made, 'state': 'needs-build', 'files': [], 'validation': validation, 'final': final}
+    # Both panels share one plan. Until it is ready even built targets remain unchecked.
+    coverage = dict(validation='unchecked', final='undeclared')
+    if final:
+        coverage['final'] = 'unchecked' if made['targets'] != validation else 'omitted'
+    result = dict(plan=made, state='needs-build', files=[], validation=validation, final=final, coverage=coverage)
     runs = None
     if not made['counts']['build']:
         runs, files = _files(inspection, made, expected)
@@ -449,8 +461,11 @@ def _compare(inspection, made, expected, originals, validation, final, *, produc
             item['expected'] = original['files'][item['name']]
             item['state'] = 'matched' if item['sha256'] == item['expected'] else 'different'
         # _files enforces exact coverage of all declared names before comparison.
-        matched = all(item['state'] == 'matched' for item in files)
-        result.update(state='matched' if matched else 'different', files=files)
+        differences = {item['target'] for item in files if item['state'] == 'different'}
+        coverage['validation'] = 'different' if differences.intersection(validation) else 'matched'
+        if coverage['final'] == 'unchecked':
+            coverage['final'] = 'different' if differences.intersection(final) else 'matched'
+        result.update(state='different' if differences else 'matched', files=files)
     result['assessments'] = assessment.reviewed(inspection, made)
     return result, runs
 

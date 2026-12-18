@@ -31,6 +31,52 @@ class Script(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
+    def test_explicit_standard_library_does_not_replace_or_infer_pins(self):
+        import sys
+        from tuldok_project import documents, environments
+
+        options = dict(outputs={'cases': 'cases.csv'})
+        with self.assertRaisesRegex(v1.Error, 'stdlib'):
+            v1.script(self.folder, 'control', self.command, **options)
+        self.assertFalse(self.folder.exists())
+        for operation, flag, value in [('script', '--package', 'numpy=1'), ('trial', '--use', 'numpy')]:
+            invalid = run(operation, '--stdlib', flag, value, '--output', 'cases=cases.csv',
+                          self.folder, 'control', '--', *self.command)
+            self.assertEqual(invalid.returncode, 2)
+        self.assertFalse(self.folder.exists())
+        result = run('script', '--stdlib', '--output', 'cases=cases.csv', self.folder, 'control', '--', *self.command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        env = json.loads((self.folder / 'environments/cpu.json').read_text())
+        self.assertEqual(env['packages'], {})
+        self.assertEqual(env['python'], f'{sys.version_info.major}.{sys.version_info.minor}')
+        self.assertFalse(environments.compare(env, dict(python='3.0.0', packages={}))[0])
+        validator = documents.validator('environment')
+        self.assertTrue(validator.is_valid(env))
+        self.assertFalse(validator.is_valid(dict(env, device='cuda')))
+        self.assertFalse(validator.is_valid(dict(env, install={'requirements': 'requirements.txt'})))
+        with self.assertRaises(v1.Error) as conflict:
+            v1.script(self.folder, 'changed', self.command, packages={'numpy': '1'}, **options)
+        self.assertEqual(conflict.exception.code, 'conflict')
+        with v1.Project(self.folder, edit=True) as client:
+            draft = client.call('draft_script', name='second', command=self.command, packages={},
+                                environment='plain', **options)
+            self.assertEqual(draft['environment'], 'environments/plain')
+            self.assertEqual(client.call('runs')['runs'], [])
+        self.assertTrue(v1.capabilities()['local_trial']['stdlib'])
+
+    def test_standard_library_trial_checks_the_interpreter_and_still_needs_approval(self):
+        import sys
+        args = dict(outputs={'cases': 'cases.csv'}, interpreter=sys.executable, stdlib=True)
+        with self.assertRaises(v1.Error):
+            v1.trial(self.folder, 'control', self.command, confirm=lambda _: False, use=['jsonschema'], **args)
+        self.assertFalse(self.folder.exists())
+        reviews = []
+        answer = v1.trial(self.folder, 'control', self.command, confirm=lambda r: reviews.append(r) or False, **args)
+        self.assertEqual(answer['state'], 'declined')
+        self.assertEqual(reviews[0]['packages'], {})
+        self.assertEqual(reviews[0]['interpreter'], sys.executable)
+        self.assertTrue(reviews[0]['python'].startswith(f'{sys.version_info.major}.{sys.version_info.minor}'))
+
     def test_cli_then_python_with_named_input(self):
         created = self.create()
         from tuldok_project import v1

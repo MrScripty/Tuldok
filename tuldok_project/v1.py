@@ -31,6 +31,39 @@ def read_decision(directory, *, note=None):
     return case_notes.discover(root, manifest['id'], note=note)
 
 
+class Experiment(TypedDict):
+    name: str
+    target: str
+    model: str
+    test: str
+    note: str
+    command: list[str]
+
+
+def experiment(code_root, label) -> Experiment:
+    """Create an empty directory for a new contribution. No database, definition or execution."""
+    import secrets
+    from . import documents
+
+    if not documents.is_name(label):
+        raise Error('Use a short lowercase experiment label such as mixed-term.', 'invalid')
+    stem = label.replace('-', '_').replace('.', '_')
+    name = f'exp_{stem}_{secrets.token_hex(8)}'
+    if not documents.is_name(name):
+        raise Error('Shorten the experiment label to leave room for the unique suffix.', 'invalid')
+    try:
+        root = Path(code_root)
+        if os.path.lexists(root / folder.PROJECT_FILE):
+            raise Error('Choose the code root outside the managed project folder.', 'invalid')
+        (root / name).mkdir()
+    except FileExistsError:
+        raise Error(f'{name} already exists. Start another experiment.', 'exists') from None
+    except (OSError, ValueError, TypeError) as exc:
+        raise Error(f'Cannot create an experiment under the code root. {exc}', 'invalid') from exc
+    return Experiment(name=name, target=documents.reference('steps', name), model=f'{name}/model.py',
+                      test=f'{name}/test_model.py', note=f'{name}/README.md', command=['python', '-m', name + '.model'])
+
+
 class SourceReview(TypedDict):
     sources: list[str]
     notes: list[str]
@@ -50,7 +83,7 @@ def script(directory, name, command, *, outputs, sources=(), inputs=None, enviro
     """Save a new CPU Python step or benchmark without running it. Never replaces an existing definition.
 
     Use a Python argument array, relative outputs and optional inputs mapping names to
-    (reference, output name) pairs. Supply exact package versions for a new runtime.
+    (reference, output name) pairs. Supply exact versions or packages={} for Python alone.
     To register an evaluator, name its values file "results" and pass study with
     subjects, metrics and optional cases, summary, description and assessment.
     """
@@ -59,8 +92,7 @@ def script(directory, name, command, *, outputs, sources=(), inputs=None, enviro
                                          local_inputs=local_inputs)
     root = Path(directory).absolute()
     if not (root / folder.PROJECT_FILE).exists():
-        if not packages:
-            raise Error('Supply package versions for the new CPU environment.', 'invalid')
+        scripts.require_packages(packages)
         initialize(root, root.name)
     with store.open_project(root, dsn=dsn) as project:
         draft = scripts.stage(project, target, definition, packages=packages, python=python)
@@ -120,34 +152,46 @@ def _trial_variables(extra_env):
     return variables
 
 
-def preview_variant(directory, parent, name, *, replace=None, drop=(), append=(), outputs=None, dsn=None) -> Variant:
+def preview_variant(directory, parent, name, *, replace=None, drop=(), append=(), outputs=None,
+                    script=None, dsn=None) -> Variant:
     """Check a proposal without saving a step, reading private inputs or running the command."""
     from . import variants
     with store.open_project(directory, dsn=dsn) as project:
-        proposal = variants.trial(project, parent, name, replace=replace, drop=drop, append=append, outputs=outputs)
+        proposal = variants.trial(project, parent, name, replace=replace, drop=drop,
+                                  append=append, outputs=outputs, script=script)
         project.preview_creation(proposal['target'], proposal['text'])
         return proposal
 
 
-def vary(directory, parent=None, name=None, *, confirm: Callable[[VariantReview], bool], proposal=None,
-         replace=None, drop=(), append=(), outputs=None, review=None, extra_env=None, dsn=None,
-         on_event=None) -> TrialResult:
-    """Save a variant of a local CPU step. Optionally bind it to a preview. Ask before running."""
-    from . import documents, trials, variants
-    if not callable(confirm):
-        raise Error('Provide an approval callback.', 'invalid')
-    variables = _trial_variables(extra_env)
+def save_variant(directory, parent=None, name=None, *, proposal=None, replace=None, drop=(), append=(),
+                 outputs=None, script=None, review=None, dsn=None) -> Variant:
+    """Save a new CPU step without executing it. Recheck the parent and any supplied preview."""
+    from . import variants
     with store.open_project(directory, dsn=dsn) as project:
         if proposal is None:
-            proposal = variants.trial(project, parent, name, replace=replace, drop=drop, append=append, outputs=outputs)
+            proposal = variants.trial(project, parent, name, replace=replace, drop=drop,
+                                      append=append, outputs=outputs, script=script)
         else:
-            if any(value is not None for value in (parent, name, review, replace, outputs)) or drop or append:
+            if any(value is not None for value in (parent, name, review, replace, outputs, script)) or drop or append:
                 raise Error('Supply the preview alone without names, edits or a review ID.', 'invalid')
             proposal = variants.reopen(project, proposal)
         if review is not None and review != proposal['review']:
             raise Error('The variant or its parent changed. Preview the proposal again.', 'stale')
         project.create_definitions({proposal['target']: proposal['text']})
         project.save()
+    return proposal
+
+
+def vary(directory, parent=None, name=None, *, confirm: Callable[[VariantReview], bool], proposal=None,
+         replace=None, drop=(), append=(), outputs=None, script=None, review=None, extra_env=None, dsn=None,
+         on_event=None) -> TrialResult:
+    """Save a variant of a local CPU step. Optionally bind it to a preview. Ask before running."""
+    from . import documents, trials
+    if not callable(confirm):
+        raise Error('Provide an approval callback.', 'invalid')
+    variables = _trial_variables(extra_env)
+    proposal = save_variant(directory, parent, name, proposal=proposal, replace=replace, drop=drop,
+                            append=append, outputs=outputs, script=script, review=review, dsn=dsn)
     definition = documents.decode(proposal['text'])
     step = dict(target=proposal['target'], definition=definition, environment=definition['run']['environment'])
     return trials.execute(directory, step, interpreter=None, variables=variables, confirm=confirm,
@@ -155,18 +199,20 @@ def vary(directory, parent=None, name=None, *, confirm: Callable[[VariantReview]
 
 
 def trial(directory, name, command, *, outputs, confirm: Callable[[TrialReview], bool], interpreter=None,
-          use=(), sources=(), inputs=None, environment='cpu', seconds=60, extra_env=None, dsn=None,
+          use=(), stdlib=False, sources=(), inputs=None, environment='cpu', seconds=60, extra_env=None, dsn=None,
           on_event=None) -> TrialResult:
     """Save a new local step, then run it as exploratory work only after confirm(review) returns True.
 
-    Supply an absolute trusted interpreter and installed package names on first use.
+    Supply an absolute trusted interpreter and installed package names or stdlib=True on first use.
     Reuse an existing connection by omitting both. Never commits or replaces a step.
     """
     from . import environments, local_inputs, trials
     if not callable(confirm) or type(seconds) is not int or seconds < 1:
         raise Error('Provide an approval callback and a positive integer wall limit in seconds.', 'invalid')
     variables = _trial_variables(extra_env)
-    python, packages = environments.installed_cpu(interpreter, use) if use else (None, None)
+    if type(stdlib) is not bool or (stdlib and use):
+        raise Error('Choose installed packages or the standard library alone.', 'invalid')
+    python, packages = environments.installed_cpu(interpreter, use) if use or stdlib else (None, None)
     step = script(directory, name, command, outputs=outputs, sources=sources, inputs=inputs, environment=environment,
                   packages=packages, python=python, seconds=seconds, dsn=dsn,
                   local_inputs=local_inputs.pin(command, variables) or None)
@@ -179,7 +225,9 @@ def capabilities():
     from copy import deepcopy
     from . import launcher, operations
     return {'version': VERSION, 'request_states': list(operations.REQUEST_STATES),
-            'local_trial': {'variant_keys': list(Variant.__annotations__),
+            'experiment_keys': list(Experiment.__annotations__),
+            'local_trial': {'stdlib': True, 'save_variant': True, 'variant_script': True,
+                            'variant_keys': list(Variant.__annotations__),
                             'variant_review_keys': list(VariantReview.__annotations__),
                             'states': ['declined', *launcher.STATES], 'review_keys': list(TrialReview.__annotations__),
                             'result_keys': list(TrialResult.__annotations__), 'log_keys': list(TrialLog.__annotations__)},

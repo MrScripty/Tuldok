@@ -1,6 +1,6 @@
 # Repeat the comparison
 
-[Local review decision](reports/review.md) · [Latest handoff comparison](reports/handoff.md)
+[Local review decision](reports/review.md) · [Matched Sol comparison](reports/sol.md) · [Earlier handoff comparison](reports/handoff.md)
 · [Display architecture](../../decisions/project-display-reads.md)
 · [Separate reader exercise](reader-study.md) · [Adopt ordinary commands](reports/adopt.md)
 · [Review sources and replay from Git](reports/sources.md)
@@ -16,6 +16,14 @@
 · [Carry an inspected table into handoff](reports/table-review.md)
 · [Carry a local build selection](reports/build-selection.md)
 · [Identify who checks the local data](reports/input-sources.md)
+· [Start with standard Python](reports/short-guide.md)
+· [Keep a completed build across an unrelated commit](reports/finished-command.md)
+· [Repeat the Lab handoff after the fix](reports/finished-repeat.md)
+· [Check replay coverage](reports/coverage.md)
+· [Freeze a variant and repeat Digits](reports/frozen-variant.md)
+· [Keep the original replay after extending a model](reports/separate-script.md)
+· [Preserve three competing Lab extensions](reports/lab-extension.md)
+· [Merge independently named experiments](reports/parallel.md)
 
 For new agents using Tuldok as authors, recipients or readers,
 use GPT-6.2 Sol with low reasoning effort and a fresh conversation.

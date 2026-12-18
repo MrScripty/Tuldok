@@ -6,6 +6,14 @@ authority rule and required result keys. Use bare names with Project.call.
 Prefer project_folder credentials when different people need distinct
 identities. Inspect the grants before using them.
 
+For a CPU script that needs only the standard library, check
+`v1.capabilities()["local_trial"].get("stdlib")`. Use `stdlib=True`
+and a trusted interpreter for `v1.trial`, or `packages={}` for
+`v1.script` and `draft_script`. Both CLI commands accept `--stdlib`
+instead of package pins. Omit the package choice to reuse an existing
+environment. Python version checks still apply. Installed packages
+remain importable. See [environment compatibility](project-folder.md#environment).
+
 | Field | Shape and meaning |
 | --- | --- |
 | plan.targets, notes, blocked_targets | Lists of strings, including resolved references and live advice |
@@ -22,12 +30,13 @@ identities. Inspect the grants before using them.
 | status.runs[] | Ordered local run records with id, reference, state, seconds, bytes and problem. Use run for details and progress for each log's next offset |
 | Project.handoff(validation=None, final=(), variables=(), study=None, note=None, review=None) | Markdown string with one [portable comparison](project-folder.md#portable-comparison). Supply validation references or a [table review](#reuse-an-inspected-table). No file is written. |
 | Project.check_trials(run=None, control=None, review=None) | Inspect a working-file validation step and optional separate control. Returns the same comparison fields as resume plus trials, notes, private review and portable receipt. [Details](#check-a-local-trial). |
-| Project.resume(receipt, include_final=False, followup=None, table=None) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final, files and assessments. Each file has target, subject, name, run, commit, [original](project-folder.md#portable-comparison), comparison, path, sha256, expected, state (matched or different) and csv (named step CSV). Older versions may omit original, commit, state and csv. Keep local paths private. |
+| Project.resume(receipt, include_final=False, followup=None, table=None) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final, coverage, files and assessments. Each file has target, subject, name, run, commit, [original](project-folder.md#portable-comparison), comparison, path, sha256, expected, state (matched or different) and csv (named step CSV). Older versions may omit original, commit, state and csv. Keep local paths private. |
+| resume.coverage | validation and final are each unchecked while selected work needs building, then matched or different for that panel. Final is omitted when declared but excluded, undeclared when absent. The top-level state applies to selected files only. Older clients may omit coverage. |
 | resume.table | Optional page in the [ordinary CSV shape](#ordinary-csv-outputs). Absent by default, null for a requested page on needs-build or different. |
 | resume.assessments[] | One assess report per selected benchmark with criteria. Validation only unless include_final is true. An empty list makes no scientific claim. Older versions omit this list. |
 | assess | benchmark, commit or null, reproduction (pending, unavailable, undeclared, different or matched), reason or null, statistics (names selected for comparison), metrics and objectives. Older versions omit statistics. |
 | assess.metrics[] | metric, absolute and relative limits, optional observations, comparisons, mismatches and up to ten difference examples with subject, group, field, published and local values. For a single comparison with no differences, optional `statistic` contains those five fields. Within tolerance the two values can differ. Always check `reproduction` for provenance. |
-| assess.objectives[] | rule, status (pending, incomplete, missed or met), passed count or null, cases and up to ten examples with case, value and target. A complete one-case objective includes its measured value for either outcome. Check availability before interpreting a value. |
+| assess.objectives[] | rule, status (pending, incomplete, missed or met), passed count or null, cases, misses (null for incomplete or pending, absent in older versions) and up to ten examples with case, value and target. A complete one-case objective includes its measured value for either outcome. Check availability before interpreting a value. |
 | compare | rows for the requested page, total, summary, selected case and trace when available. Inspect reason when no trace exists |
 
 ## Preview a pending request
@@ -115,6 +124,35 @@ v1.export("project", "../review.bundle", reviewed=review)
 Share separately through an authorized channel. A bundle does not
 include your private profile. Supply approved data and installed runtime
 requirements separately. Never send credentials, receipts or logs.
+
+## Independent experiments
+
+Run `tu experiment mixed --json` from the code root or specify
+`--code-root DIR`. Use `--name-only` for shell substitution. In Python
+call `item = v1.experiment(".", "mixed")`. Each call creates a new
+empty directory. Keep its name for subsequent commands. Git tracks
+the files you add inside. No database, step, execution or approval
+is involved. Discover the result fields via
+`v1.capabilities()["experiment_keys"]`.
+
+* `name` is the directory and proposed step name. It combines exp_,
+  the lowercase label with dots and hyphens converted to underscores,
+  and a random 64-bit suffix. Choose a normal project name up to 99
+  characters. The suffix reduces the chance of a collision between
+  independent checkouts. It does not reserve a global name.
+* `target` is steps/NAME. `model`, `test` and `note` are suggested
+  code-root-relative paths under NAME. Write those ordinary files.
+  `command` is the Python argument list to start the model as a module.
+  Pass `item["name"]` and `[*item["command"], *args]` to
+  [the normal script workflow](../agent-workflows.md#work-in-parallel).
+  Review the sources before saving and keep existing import rules.
+* A directory collision returns exists without replacing any entry.
+  An invalid label, unavailable code root or managed project folder
+  returns invalid. Use the code root that holds the project folder.
+  If interrupted, inspect your checkout for an empty directory. To
+  continue an existing contribution, reuse its name. Script saving
+  still refuses an occupied step. Compare both contributions before
+  resolving a Git conflict.
 
 ## Review local sources
 
@@ -942,6 +980,19 @@ def approve(plan):
 answer = v1.vary("project", proposal=proposal, confirm=approve, extra_env={"DATA": os.environ["DATA"]})
 ```
 
+To save without launching a trial, use
+`tu vary project --from-preview ../variant.json --save-only` or
+`v1.save_variant("project", proposal=proposal)` in place of the second
+command. Both accept direct edits too, with optional review ID.
+They return the verified Variant and create a new step. Existing targets,
+altered previews and stale reviews fail. No interpreter, input binding,
+commit or execution approval is requested. Do not combine `--save-only`
+with `--env`, `--yes` or `--preview`. The ordinary trial path uses the
+same save operation before reviewing execution. Check
+`v1.capabilities()["local_trial"].get("save_variant", False)` for support.
+Older clients can read the saved step. See the
+[committed final workflow](../agent-workflows.md#freeze-a-final-command).
+
 For a single interactive call, omit `--preview` and pass local
 variables with the edits. To repeat edits manually, optionally
 require `--review ID` (Python `review=`) with the original digest.
@@ -950,12 +1001,21 @@ Anyone with the inputs could generate a new proposal. The CLI
 reads JSON files up to 1 MiB. For larger previews use Python.
 
 * Variant has parent and target references, proposed definition text,
-  edits (replace and outputs maps, drop and append lists),
+  edits (replace and outputs maps, drop and append lists, optional script),
   a review digest and a list of changes. Each gives the zero-based
   command index, before and after strings, with null for absent entries.
   The digest binds this project's parent text, declared environment
   and proposal. Working files and local data are checked at execution.
   Preview grants no execution rights.
+* `--script alternative.py` (Python `script="alternative.py"`) replaces
+  a literal Python file entry. Supply a separate relative .py path
+  outside the parent's declared sources. Interpreter options stay in
+  place. The new step tracks the new file, all original sources and
+  the original entry, even if implicit. Write the file yourself. Review
+  imports and check other steps for shared directories. No source files
+  are copied or edited. Use a new trial for modules or a different
+  dependency list. Discover support with
+  `v1.capabilities()["local_trial"].get("variant_script", False)`.
 * Replace maps exact arguments to replacements. Drop and append take
   lists. Use `--drop=--flag` and `--append=--new` for flags. The CLI
   splits replacements at the first equals sign. Match once after

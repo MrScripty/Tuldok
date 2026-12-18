@@ -80,6 +80,14 @@ class Criteria(unittest.TestCase):
             data['y'] = ('', 2)
         self.assertEqual(assessment._objective(rule, 2, observations)['examples'], [])
 
+    def test_misses_cover_every_case_even_when_examples_are_truncated(self):
+        rule = policy()['objectives'][1]
+        data = {('fit-a', 'error'): {str(i): ('', i) for i in range(16)}}
+        row = assessment._objective(rule, 16, data)
+        self.assertEqual((row['passed'], row['misses'], len(row['examples'])), (3, 13, 10))
+        self.assertIsNone(assessment._objective(rule, 17, data)['misses'])
+        self.assertEqual(assessment._objective(dict(rule, at_most=15), 16, data)['misses'], 0)
+
     def test_paired_cases_match_by_identity_and_unavailable_is_never_a_pass(self):
         rule = policy()['objectives'][0]
         measured = {('fit-a', 'error'): {'x': ('', 1), 'y': ('', 4)},
@@ -138,6 +146,7 @@ class Research(fixture.BuildCase):
                 self.assertEqual(main(['resume', str(self.folder), str(path)]), 0)
             self.assertIn('reproduction matched', output.getvalue())
             self.assertIn('missed', output.getvalue())
+            self.assertIn('outside the limit', output.getvalue())
             saved['runs']['benchmarks/score#zero']['files']['results'] = '0' * 64
             different = client.resume(saved)
             self.assertEqual(different['state'], 'different')
@@ -147,7 +156,9 @@ class Research(fixture.BuildCase):
             self.assertEqual(damaged['state'], 'needs-build')
             self.assertEqual(damaged['assessments'], [client.call('assess', benchmark='score')])
             self.assertEqual(damaged['assessments'][0]['statistics'], [])
-            self.assertTrue(all(row['status'] == 'pending' for row in damaged['assessments'][0]['objectives']))
+            for row in damaged['assessments'][0]['objectives']:
+                self.assertEqual(row['status'], 'pending')
+                self.assertIsNone(row['misses'])
 
     def test_resume_compares_the_publication_at_the_reviewed_revision(self):
         self.publish()

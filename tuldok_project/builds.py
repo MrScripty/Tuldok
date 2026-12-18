@@ -395,12 +395,7 @@ def _own_causes(reference, product, current, changes, inspection):
         return [f'code freshness is unknown because Git could not compare {commit[:12]} '
                 f'({changed}). Check the checkout and retry']
     try:
-        code, edits = inspection.proposal()
-        env = product.get('env') or {}
-        if _run_block(document).get('step') == 'annotate':
-            env = {key: env.get('TULDOK_ANNOTATE_' + key) for key in ('PYTHONPATH', 'PYTHONSAFEPATH')}
-        now, dirty = inspection.capture(reference, code, edits=edits, runtime_env=env)
-        problem = dependencies.difference(product['dependencies'], now, dirty)
+        problem = inspection.dependency_problem(reference, product)
         if isinstance(problem, list):
             if settings_file in problem:
                 causes.append(f'its settings file {settings_file} changed since run {_short(product["run_id"])}')
@@ -409,6 +404,7 @@ def _own_causes(reference, product, current, changes, inspection):
         elif problem:
             causes.append(problem)
         if source:
+            code, edits = inspection.proposal()
             settings = document['run']['settings']
             hits = steps_module.dirty_import_paths(settings, *edits) if edits else []
             if steps_module.snapshot_import_digest(settings, code.code_root) != product['source_sha256']:
@@ -777,8 +773,9 @@ def _input_chain(definitions, targets):
 class Inspection:
     """Facts shared by one locked project read. Never attach this object to a plan or a session."""
 
-    def __init__(self, project, *, files=None):
+    def __init__(self, project, *, files=None, executed=None):
         self.project = project
+        self.executed = executed
         self.files = files
         self.products = {}
         self.reproduction = {}
@@ -816,10 +813,19 @@ class Inspection:
         if self._proposal is None:
             paths = self.state['project'].get('code_paths')
             code, edits = snapshot.proposed(self.code_root, paths, local.home(self.project.project_id),
-                                            inspection=True)
+                                            inspection=True, executed=self.executed)
             snapshot.verify_route(self.state['folder'], self.state['code_root'], self.code_root, code.commit)
             self._proposal = code, edits
         return self._proposal
+
+    def dependency_problem(self, reference, recorded):
+        """Compare the current delivered files and tracked edits with what the command used."""
+        code, edits = self.proposal()
+        env = recorded.get('env') or {}
+        if _run_block(self.definitions[reference]).get('step') == 'annotate':
+            env = {key: env.get('TULDOK_ANNOTATE_' + key) for key in ('PYTHONPATH', 'PYTHONSAFEPATH')}
+        now, dirty = self.capture(reference, code, edits=edits, runtime_env=env)
+        return dependencies.difference(recorded['dependencies'], now, dirty)
 
     def capture(self, reference, code, *, edits=None, runtime_env=None):
         """Check every recorded runtime. A successful check also supplies the declared command's sources."""
@@ -1195,11 +1201,12 @@ class _Build:
         self.check_selection(project)
         self.expect = build_requests.bind_external(project, dict(self.expect))
 
-    def _verify_inputs(self, project, prepared, *, estimate=False):
+    def _verify_inputs(self, project, prepared, *, estimate=False, accepting=False):
         """Recheck selected code and the transitive inputs at launch and acceptance."""
         reference = prepared['reference']
         self.check_selection(project)
-        definitions = project._documents(removed=False)
+        inspection = Inspection(project, executed=self.code if accepting and not self.scratch else None)
+        definitions = inspection.definitions
         document = definitions.get(reference)
         if document is None or dependencies.fingerprint(document) != dependencies.fingerprint(
                 documents.decode(prepared['definition'])):
@@ -1229,21 +1236,27 @@ class _Build:
                 if handle.read() != data:
                     raise StepProblem(f'The inputs staged for {reference} changed. Review and rebuild.')
         if not self.scratch:
-            root = _code_root(project)
-            state = project._state()
+            state = inspection.state
+            root = inspection.code_root
             snapshot.verify_route(state['folder'], state['code_root'], root, self.code.commit)
-            snapshot.verify_cache(self.code, local.home(project.project_id))
-            if snapshot.head(root) != self.code.commit:
-                raise StepProblem(f'The commit of {reference} changed. Review a fresh plan and rebuild.')
-            paths = project._state()['project'].get('code_paths')
-            dirty = snapshot._changed_tracked(root, paths or ['.'])
-            if dirty:
-                raise StepProblem(f'Uncommitted changes to {_named(dirty)}. Review the plan and rebuild.')
-            now, _ = dependencies.capture(document, definitions, self.code, estimate=estimate)
-            problem = dependencies.difference(prepared['dependencies'], now, set())
+            run = _run_block(document)
+            if accepting and document['kind'] == 'step' and run.get('command') and run.get('sources'):
+                # Acceptance can retain the original revision. Never authorize a new launch this way.
+                problem = inspection.dependency_problem(reference, prepared)
+            else:
+                snapshot.verify_cache(self.code, local.home(project.project_id))
+                if snapshot.head(root) != self.code.commit:
+                    raise StepProblem(f'The commit of {reference} changed. Review a fresh plan and rebuild.')
+                paths = state['project'].get('code_paths')
+                dirty = snapshot._changed_tracked(root, paths or ['.'])
+                if dirty:
+                    raise StepProblem(f'Uncommitted changes to {_named(dirty)}. Review the plan and rebuild.')
+                now, _ = dependencies.capture(document, definitions, self.code, estimate=estimate)
+                problem = dependencies.difference(prepared['dependencies'], now, set())
             if problem:
-                raise StepProblem(f'{reference} dependencies changed: {problem}. Review a fresh plan.')
-            if now['machine'] != self.expect.get('routing', {}).get(reference):
+                detail = _named(problem) if isinstance(problem, list) else problem
+                raise StepProblem(f'{reference} dependencies changed: {detail}. Review a fresh plan.')
+            if prepared['dependencies']['machine'] != self.expect.get('routing', {}).get(reference):
                 raise StepProblem(f'The endpoint settings for {reference} changed. Review a fresh plan.')
         approved_source = self.expect.get('external', {}).get(reference)
         if approved_source and prepared.get('source_sha256') != approved_source:
@@ -1254,7 +1267,7 @@ class _Build:
                 raise StepProblem(problem)
         inputs = {item['reference']: item['run_id'] for item in prepared['inputs'].values()}
         if inputs:
-            states = status(project, focus=list(inputs))
+            states = status(project, focus=list(inputs), inspection=inspection)
             for ref, run_id in inputs.items():
                 product = _current_product(project, ref)
                 approved = self.expect.get('products', {}).get(ref, run_id)
@@ -1750,7 +1763,7 @@ class _Build:
                 pass  # Never offer an unverifiable partial result to a later command.
         if state == 'succeeded':
             try:
-                self._verify_inputs(project, prepared)
+                self._verify_inputs(project, prepared, accepting=True)
             except (StepProblem, snapshot.SnapshotError, local.SettingsError, store.ProjectError, OSError) as exc:
                 state, problem = 'failed', str(exc)
         if state == 'succeeded':
