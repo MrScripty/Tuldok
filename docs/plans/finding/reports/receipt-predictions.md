@@ -12,7 +12,7 @@ has no saved view. From its Git root run
 tu resume project study.json --table neighbors cases --compare baseline cases case truth neighbors centroid --outcome regressed --json
 ```
 
-In **Train → Open report** choose study.json and **Check validation**.
+In **Train → Choose file** choose study.json and **Check validation**.
 Expand the file evidence. Select **Inspect CSV · steps/neighbors ·
 cases**, then **Compare classification predictions**. Select the
 baseline output from steps/baseline. Use case, truth, neighbors and
@@ -127,3 +127,37 @@ return. All four Digits run records were unchanged. The 12 output
 table and paired history tests and 18 workspace read tests passed.
 These measurements count requests. They do not measure whole-task
 effort or resolve the difficulty of finding the comparison.
+
+## Choose the changed model and the baseline
+
+[Protocol 629440fe](../plan.md#choose-the-direction-of-a-prediction-comparison-on-the-report) · [Decision](../../../decisions/project-replay-coverage.md#select-both-prediction-roles-on-the-checked-report)
+
+![Choosing validation files before mapping prediction columns](screens/receipt-direction.png)
+
+At ea141ac3 open the same study.json in Train and check validation.
+Under **Compare validation predictions** choose neighbors as changed
+and baseline as control. Choose columns and continue with the original
+mapping above. The previous desktop failed the test for this action.
+At desktop and 480 pixel widths both roles fit. Both started empty,
+and neither exposed a frozen file or the later experiment. Selecting
+roles requested no rows. The paired result matched the CLI. Swapping
+the roles and columns gave two gains and 18 regressions.
+
+Five signed-in exercises passed before and after integration. The saved
+study retained the roles after a return and supplied the control
+columns from the checked table. The aggregate, missing study, changed
+evidence, single-file inspection and Lab return remained usable.
+All 18 workspace read tests passed.
+
+Two fresh GPT-6.2 Sol Low readers, Q and R, used the [same brief](../prediction-brief.md)
+and guarded browser as O and P. Both went directly from the expanded
+evidence to the new controls, chose the intended direction on their
+first attempt and returned to the checked receipt. Each checked
+validation once. Neither asked for a product list, final evidence or
+outside help. Both reported high confidence, no wrong turns or waits
+and the correct producer IDs, counts, lost cases and predictions.
+Each proposed a distance-weighted comparison on the same validation
+split. Matching outputs alone cannot show an independent fit, and
+the receipt does not say what later experiments already tried.
+All four local runs stayed unchanged. This demonstrates discovery
+on this delivery only. Human preference is still unknown.

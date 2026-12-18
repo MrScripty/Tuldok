@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from test_tuldok_project_cli import DATABASE, run
-from tuldok_project import documents, store, v1
+from tuldok_project import documents, scripts, store, v1
 
 
 class Experiment(unittest.TestCase):
@@ -27,6 +27,12 @@ class Experiment(unittest.TestCase):
                                       test=name + '/test_model.py', note=name + '/README.md',
                                       command=['python', '-m', name + '.model']))
         self.assertEqual(list((self.root / name).iterdir()), [])
+
+    def test_suggest_only_a_discoverable_experiment_study(self):
+        self.assertIsNone(scripts.experiment_study('baseline'))
+        self.assertIsNone(scripts.experiment_study('exp_' + 'a' * 114))
+        name = 'exp_' + 'a' * 113
+        self.assertEqual(scripts.experiment_study(name), name + '.md')
 
     def test_shell_python_and_json_use_the_same_directory_as_the_identity(self):
         label = '2.mixed-term'
@@ -49,6 +55,10 @@ class Experiment(unittest.TestCase):
         self.assertRegex(shown.stdout, r'tu vary PROJECT benchmarks/PARENT (\w+) --module \1\.model --preview')
         self.assertIn("--replace 'OLD={benchmark.name}'", shown.stdout)
         self.assertIn('README.md', shown.stdout)
+        displayed = shown.stdout.split()[1].rstrip('/')
+        self.assertIn('--note ' + displayed + '.md', shown.stdout)
+        self.assertIn('PROJECT/notes/' + displayed + '.md', shown.stdout)
+        self.assertNotIn('--note', self.cli('a' * 99).stdout)
 
     def test_bad_label_and_project_folder_never_receive_new_files(self):
         for label in ('', '.', '../escape', 'a/b', 'x\x00', 'a b', 'a' * 120, None, 1):

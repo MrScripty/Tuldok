@@ -99,7 +99,7 @@ def check(page, folder, shots):
         'slow.md', 'test.json', 'external.md', 'big.md', 'invalid.md']
     assert len([r for r in calls if r.url.endswith('/api/project/resume')]) == 3
     page.get_by_role('link', name='Train', exact=True).click()
-    page.get_by_role('button', name='Open report', exact=True).wait_for()
+    page.get_by_role('button', name='Choose file', exact=True).wait_for()
     for data, message in [(b'\xff', 'UTF-8'), (bytes(256 * 1024 + 1), '256 KiB')]:
         page.get_by_label('Report file').set_input_files(dict(name='local.md', mimeType='text/markdown', buffer=data))
         if message == 'UTF-8':

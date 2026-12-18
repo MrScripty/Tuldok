@@ -32,7 +32,7 @@ remain importable. See [environment compatibility](project-folder.md#environment
 | Project.evidence(validation, final=(), trials=(), count_above=()) | Portable receipt dict for committed products. See [case counts](#record-a-case-count). |
 | Project.handoff(validation=None, final=(), variables=(), study=None, note=None, review=None, trials=(), count_above=()) | Markdown string with one [portable comparison](project-folder.md#portable-comparison). Supply validation references or a [table review](#reuse-an-inspected-table). No file is written. |
 | Project.check_trials(run=None, control=None, review=None, cite_trials=False) | Inspect a working-file validation step and optional separate control. Returns the same comparison fields as resume plus trials, notes, private review and portable receipt. [Details](#check-a-local-trial). |
-| Project.resume(receipt, include_final=False, followup=None, table=None, from_plans=None, observations=False, report=False) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final, coverage, files and assessments. Each file has target, subject, name, run, commit, [original](project-folder.md#portable-comparison), comparison, path, sha256, expected, state (matched or different) and csv (named step CSV). Older versions may omit original, commit, state and csv. Keep local paths private. For [matched rows](#use-matched-benchmark-rows), request `observations=True`. |
+| Project.resume(receipt, include_final=False, followup=None, table=None, from_plans=None, observations=False, report=False) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final, coverage, files and assessments. Each file has target, subject, name, run, commit, [original](project-folder.md#portable-comparison), comparison, path, sha256, expected, state (matched or different) csv (named step CSV) and figure (named step SVG). Older versions may omit original, commit, state, csv and figure. Keep local paths private. For [matched rows](#use-matched-benchmark-rows), request `observations=True`. |
 | resume.report | Set true to [check a report](#check-a-report) in one inspection. Accepts only receipt and optional include_final alongside it. |
 | resume.from_plans | Optional list of local plan IDs. [Historical inspection](../agent-workflows.md#inspect-an-earlier-local-build) echoes the selection. Its plan omits review and cannot be submitted. |
 | resume.receipt_check | `all_files_matched` is true only if every declared panel was selected and all its recorded outputs matched. `inputs_sha256` is the selected committed input fingerprint that matched the receipt, including on a pending plan. Optional `matched_observation_rows` counts entries in the selected benchmark result files when the selected files all match. It includes unavailable entries and repeated cases across subjects and metrics. Older versions may omit this object. |
@@ -222,6 +222,45 @@ Share separately through an authorized channel. Supply approved data
 and installed runtime requirements separately. Keep credentials,
 private request records and logs out of the bundle.
 
+## Find earlier experiment notes
+
+Use `tu experiment-notes project --json` or
+`v1.read_experiment_notes("project")` without a database. Check
+`v1.capabilities().get("read_experiment_notes")` on older installations.
+The result has a full Git `commit`, `state="unchecked"`, `notes` in path
+order and an integer `omitted`. Each note has a repository-relative
+`path`, a list of `targets` and either `text` or a `problem` string.
+
+The working manifest identifies the project. One committed revision
+must contain its matching manifest and a step or benchmark file
+named `exp_*.json` with a valid definition name. Two independent
+documents can appear for that name.
+
+- `exp_*/README.md` under the committed code root holds ordinary prose.
+  A matching name alone says nothing about the definition or its runs.
+- `notes/exp_*.md` under the project holds a [validation study](#validation-study-handoff).
+  Its full filename must fit the 120-character name limit. A valid
+  entry includes an unchecked `study` as in `read_decision`. Its receipt
+  must cover the matching step or benchmark. An invalid entry has
+  only a problem alongside its path and candidate targets. The README
+  remains independent. Older clients may list only the README.
+
+Use `project.resume(entry["text"], report=True)` on a study to inspect
+the exact Git copy and any saved rows. The printed `saved-case --check`
+command checks the study checksum against the local note. Review
+working edits before using a file-based preview or build.
+
+Only regular files in this Git repository qualify.
+No working edits, free-standing reports or earlier Git revisions are
+searched. A missing Git revision or mismatched project raises `v1.Error`.
+
+Up to 32 reports are listed. The count beyond that is `omitted`.
+Use printable UTF-8 with tabs and ordinary line endings, up to
+64 KiB per report and 256 KiB total. A problem on one report
+leaves the other readable reports available. Review omitted or
+oversize reports in Git. Treat text as author claims and check
+the relevant evidence before acting on it.
+
 ## Independent experiments
 
 The generated handoff and text replay show an optional way to extend
@@ -375,6 +414,42 @@ difference alone allows registration. A changed file on disk still
 requires review. After a write interruption inspect status and files
 before retrying save. Do not submit the same declaration again.
 
+## Static step figures
+
+Use `Project.figure(run, output, sha256=None)`, the inspect operation
+`project.output_figure` or `tu figure project steps/validation plot`
+with optional `--sha256 DIGEST`. Run details and products list declared
+SVG file names under `figure_outputs`. Use a run ID, unique prefix or
+current step as for [tables](#ordinary-csv-outputs). For a matched
+validation file, pin both the local producer and the original digest.
+
+```python
+# checked is the result of project.resume(receipt) with validation only.
+if checked["state"] == "matched":
+    for file in checked["files"]:
+        if file.get("figure") and file["target"] in checked["validation"]:
+            image = project.figure(file["run"], file["name"], sha256=file["sha256"])
+            print(image["title"], image["width"], image["height"], image["source"])
+```
+
+The result includes integer pixel dimensions, a title (possibly empty),
+`svg_base64` for an image element and `source` with run, output, reference,
+current, scratch, adopted, commit, content_sha256 and file_sha256. File
+and product hashes identify the original evidence. The preview is
+reconstructed and can have different bytes. Supply an output name only.
+An unknown output or wrong format returns `not-found`. Missing or changed
+products and mismatched digest pins return `stale`. Recheck the study
+before relying on a different producer.
+
+A listed SVG can still return `unsupported`. Use UTF-8 with the SVG
+namespace, integer width and height from 1 to 4096, at most 2 MiB,
+10,000 elements, 32 levels and 2,048 characters per label. Use simple
+groups, paths, basic shapes, plain text, title and desc. Omit XML
+declarations, comments, styles, links, scripts and embedded images.
+Only selected geometry, color and typography attributes are supported.
+Private attributes and the chart exporter’s numeric alignment style
+are dropped. Keep a table with exact values alongside the illustration.
+
 ## Ordinary CSV outputs
 
 For read-only `runs` and `products` filters supply a full reference or
@@ -467,6 +542,12 @@ print(page["review"]["validation"], page["controls"], page["rows"])
 # After reviewing the evidence, supply the five study fields described below.
 markdown = project.handoff(study=study, review=page["review"])
 ```
+
+When the selected step follows the experiment convention and its
+study filename fits, the page includes an optional `study_filename`.
+Pass that suggestion as `note` to link the study in Experiment notes.
+Check for existing work before saving. This hint lives outside the
+review and grants no write access.
 
 The page includes a private `review` object with format
 `tuldok_table_review_v1`, project ID, ordered validation references,
@@ -1344,6 +1425,23 @@ tu vary project baseline variant --replace baseline=validation --output report=v
 tu vary project --from-preview ../variant.json --env DATA="$DATA"
 ```
 
+To preserve the question in the project, include `--title` and
+`--description` with the edits before previewing. For instance,
+`--title "Weighted voting" --description "Can closer examples recover the lost eights?"`.
+The title is a display label of up to 200 characters. It must contain
+visible text. It does not rename the step. The description can contain
+up to 4,000 characters. Use an empty string to clear it. Omitting
+these options keeps the step name as title and identifies the parent
+in the generated description. The command must still change.
+
+Python accepts `title=` and `description=` in `preview_variant`,
+`save_variant` and `vary`. Check
+`v1.capabilities()["local_trial"].get("variant_metadata", False)`
+before using these edits with an older client. Reopen a preview
+with the same or a compatible version. Older clients can read the
+saved definition. A later edit to a step description can require
+a rebuild under existing project identity rules.
+
 Read the private JSON file before using it. Keep it outside Git.
 The second command repeats the validated edits from the preview
 and requires an exact match before saving a new ordinary step.
@@ -1388,9 +1486,11 @@ Anyone with the inputs could generate a new proposal. The CLI
 reads JSON files up to 1 MiB. For larger previews use Python.
 
 * Variant has parent and target references, proposed definition text,
-  edits (replace and outputs maps, drop and append lists, optional script or module),
-  a review digest and a list of changes. Each gives the zero-based
-  command index, before and after strings, with null for absent entries.
+  edits (replace and outputs maps, drop and append lists, optional
+  script or module, title and description), a review digest and a list
+  of changes. Command changes give the zero-based index. Explicit
+  changes to title or description give the field name instead. Both
+  show before and after strings, with null for absent entries.
   The digest binds this project's parent text, declared environment
   and proposal. Working files and local data are checked at execution.
   Preview grants no execution rights.

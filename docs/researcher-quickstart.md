@@ -23,6 +23,20 @@ and dependencies before you proceed.
    session and Git handoff, **Last file check** shows the earlier
    comparison. Check again for current results. Select the file again
    to pick up edits to the file itself.
+
+   Before proposing another run, choose **Experiment notes** in Overview
+   or **Open report** in Train as the owner. Read the experiments recorded in Git and
+   look for the same cases or hypothesis. **Refresh notes** reads the
+   latest commit. These are author reports. A validation match for
+   the selected receipt does not verify a later experiment. Check
+   the handoff for reports saved outside the experiment directories.
+
+   When an experiment has its own validation study, expand the question
+   and choose **Check validation study** or **Check validation study and
+   show rows**. Train checks that Git copy against local products.
+   Different run IDs are normal after a rebuild. Compare file matches
+   and errors before accepting the interpretation. If an earlier
+   receipt was open in Train, **Previous check** restores its result.
    Use **Check validation** for development or **Check validation and final** to
    inspect a frozen comparison. Neither starts a build. Look for
    **Final matched** before claiming a final file match. If the results
@@ -158,7 +172,67 @@ and Git history unchanged. Keep the [digit walkthrough](plans/finding/reports/wa
 handy for a worked example. Use a declared evaluator for numerical
 tolerances, objectives, uncertainty and publication.
 
+## Share a prediction comparison from Train
+
+For current products built from Git, clear **Exact case ID** by choosing
+**All** or an outcome. Press **Prepare validation study**. Check the two
+runs and column names against the rows you inspected. The study uses the
+last applied comparison across all pages. The outcome filter decides which
+rows readers see first. An exact ID opens the separate case note workflow.
+
+When you start from a checked study, the same pair and columns keep its
+validation targets, control checks and author input names. Changing the
+pair or columns starts a new comparison. Check the required inputs and
+controls again. Use the CLI to declare additional targets or controls.
+
+Describe the question, outcome, evidence, limitation and next experiment.
+Choose a new lowercase Markdown filename. When Train suggests a filename, use it
+to link the study in **Experiment notes**. Open other studies by file.
+Choose **Preview validation study** to recheck the evidence. Read the instructions,
+input requirements and run references. Remove sensitive information before
+sharing. Editing any field clears the preview.
+
+**Download study** gives you a local file. Keep the chosen name under
+the project's `notes/` directory and review the Git diff before committing.
+Avoid replacing earlier work.
+
+## Open a report in Train
+
+- **Open report** shows the project’s studies and experiment notes.
+  Expand a question to read the author’s report.
+- **Open report ·** followed by a question takes you straight to
+  that report. Look above **Compare validation predictions** for
+  other loaded studies of the same steps. The cited runs may differ.
+  **Close report** returns to the earlier evidence.
+- **Choose file** opens a separate report from this computer. If you
+  lack access to project notes, **Open report** opens the file picker.
+
+Reading a report leaves its evidence unchecked. Choose **Check
+validation study and show rows** for a project study or **Check
+validation** for a file. A match checks the files. The interpretation
+still needs scientific review.
+
 ## Check a validation study
+
+When a validation study matches, **Show figure** opens a drawing
+from the named run. Check the run ID and file digest beside the
+picture. **Actual size** lets you scroll across small labels.
+Use **Inspect CSV** to check the underlying values, then **Back to
+study**. Hiding and reopening a picture reuses that view. Choose
+**Check figure again** to verify the files again. You can also open
+a drawing from a run’s details. A match there checks the run alone.
+
+Only simple static SVGs can be shown. If a drawing cannot be
+displayed, use the checked rows or inspect the original locally
+with a trusted viewer.
+
+For a matched classification study use **Regressed** to inspect lost
+cases or **Both wrong** to check persistent errors. Enter an **Exact
+case ID** to inspect one example. These controls open the checked
+files with the study’s column choices. Counts cover the whole pair,
+even if the author saved a narrower view. **Back to study** returns
+to the same page with the original controls. Check the study again
+if you want a fresh comparison of the receipt.
 
 On Overview, read the question, reported outcome, earlier work,
 limitation and proposed experiment. Open **Check validation study**
@@ -214,7 +288,7 @@ shows the author’s selection on a match. Check which errors are
 filtered out. Percentages can be rounded. Expand **Raw CSV values**
 for the unrounded measurements on the same page. For a separate
 study, case note or receipt in Markdown or JSON, choose
-**Train → Open report**. **Read selected file** shows
+**Train → Choose file**. **Read selected file** shows
 the local copy without sending it to the workspace. Choose **Check
 validation** to check files and see any saved CSV rows on a match.
 For an authorized check of a frozen finding, choose **Check validation
@@ -235,13 +309,16 @@ receipt** restores the checked report. Only validation files from
 that comparison are offered as controls. Use **Runs** to explore
 other products separately.
 
-When comparing two receipts in Train, **Previous check** returns
-to the earlier result with its original time and expanded details.
-Use it again to switch back. The time refers to the last check.
-Choose a check again to verify current products. To read changes
-to the report itself, reopen the file. Returning works within this
-session for receipts shown inline. Case and study views have
-their own navigation.
+When comparing two studies or receipts in Train, **Previous check**
+returns to the earlier result. Look for the question or filename
+on the button. Use it again to switch back. A study keeps the checked
+page and any drawing you opened. An inline receipt keeps its expanded
+details. The time refers to the original check. To verify current
+products, check again. To see edits to a file, reopen it.
+
+Train remembers one completed check in this session. A failed or
+unfinished check cannot become the return destination. Case histories
+and follow-ups have their own navigation.
 
 Read **Controls before filtering** when present. Check the denominator
 and any unmatched cases. If an exception is shown, compare its case ID
@@ -284,7 +361,7 @@ replacing it. Commit the note with the project.
 A recipient can read the recorded comparison on **Overview** before
 rebuilding. **Check local evidence** opens the case in **Train**. It
 checks the same decision against local products without starting a
-build. For a different file use **Train → Open report**, choose the
+build. For a different file use **Train → Choose file**, choose the
 note and select **Check validation**.
 
 If evidence is missing, choose **Review validation rebuild**. Check the

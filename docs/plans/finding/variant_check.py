@@ -36,7 +36,7 @@ def check(page, folder, shots, keep=False, reference=REF):
         assert not before[0]['unsaved']
         page.get_by_role('link', name='Train', exact=True).click()
         with page.expect_file_chooser() as chooser:
-            press('Open report')
+            press('Choose file')
         chooser.value.set_files(note)
         page.get_by_role('button', name='Check validation', exact=True).press('Enter')
         press('Propose a variant')

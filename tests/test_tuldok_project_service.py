@@ -48,7 +48,7 @@ class Table(unittest.TestCase):
 
     def test_every_operation_is_declared_once(self):
         names = [operation.name for operation in operations.OPERATIONS]
-        self.assertEqual(len(names), 112)
+        self.assertEqual(len(names), 114)
         self.assertEqual(operations.by_name('check_trials').who, 'inspect')
         self.assertEqual(operations.by_name('inspect_cases').who, 'inspect')
         self.assertEqual(operations.by_name('assess').who, 'inspect')
@@ -88,7 +88,7 @@ class Table(unittest.TestCase):
                                      'serve_start', 'serve_approve', 'serve_stop', 'serve_values'})
         owner = {operation.name for operation in operations.OPERATIONS if operation.who == 'owner'}
         self.assertEqual(owner, {'connect_environment', 'disconnect_environment', 'approve_build', 'decline_build',
-                                 'set_endpoint', 'find_endpoints', 'set_embedder', 'serve_approve'})
+                                 'set_endpoint', 'find_endpoints', 'experiment_notes', 'set_embedder', 'serve_approve'})
 
     def test_error_status(self):
         self.assertEqual([operations.error_status(code) for code in
@@ -207,6 +207,7 @@ class Reads(ServiceCase):
         receipt = self.call('evidence', selection, actor=agent('inspect'))
         arguments = {
             'output_table': {'run': run_id, 'output': 'cases'},
+            'output_figure': {'run': run_id, 'output': 'plot'},
             'case_note': dict(run=run_id, output='cases', case='1', reasoning='Review', limitation='One',
                               next_experiment='Test', compare=dict(run=run_id, output='cases', key='id',
                                                                   truth='true', prediction='new', baseline='old')),
@@ -253,7 +254,7 @@ class Reads(ServiceCase):
             'annotation': {'task': 'none-here', 'record': 'r1'},
             'annotation_sets': {'task': 'none-here'}, 'annotation_agreement': {'task': 'none-here'},
             'annotation_compare': {'task': 'none-here', 'record': 'r1', 'sets': ['kept']},
-            'endpoint': {}, 'find_endpoints': {}, 'suggestion_models': {'task': 'none-here'},
+            'endpoint': {}, 'find_endpoints': {}, 'experiment_notes': {}, 'suggestion_models': {'task': 'none-here'},
             'suggest_annotation': {'task': 'none-here', 'record': 'r1', 'model': 'm'},
             'embeddings': {'dataset': 'datasets/numbers'},
             'embedding_map': {'run': run_id, 'name': 'none-here'},
@@ -284,14 +285,13 @@ class Reads(ServiceCase):
                 if operation.name in ('open_case_note', 'draft_case_variant', 'case_followup', 'case_link', 'check_trials'):
                     self.assertEqual(self.refused(operation.name, arguments[operation.name]).code, 'invalid')
                     continue
-                if operation.name in ('field_compare', 'benchmark_evidence', 'output_table', 'case_note'):  # no retained fields in this fixture
+                if operation.name in ('field_compare', 'benchmark_evidence', 'output_table', 'output_figure', 'case_note'):  # no retained fields in this fixture
                     self.assertEqual(self.refused(operation.name, arguments[operation.name]).code, 'not-found')
                     continue
                 if operation.name == 'weights_compare':  # fit-a's weights are JSON; test_tuldok_project_weights
                     self.assertEqual(self.refused(operation.name, arguments[operation.name]).code, 'unsupported')
                     continue
-                if operation.name == 'find_endpoints':  # the owner's, and it scans this machine: tested with the
-                    # scanner patched in test_tuldok_project_pumas
+                if operation.name in ('find_endpoints', 'experiment_notes'):
                     self.assertEqual(self.refused(operation.name, {}, actor=agent('inspect')).code, 'forbidden')
                     continue
                 if operation.name in ('suggestion_models', 'suggest_annotation'):  # no task here; asked in
@@ -319,6 +319,21 @@ class Reads(ServiceCase):
                 result = self.call(operation.name, arguments[operation.name], actor=agent('inspect'))
                 self.assertTrue(set(operation.result) <= set(result), set(operation.result) - set(result))
         self.assertEqual(self.activity(), [])  # reads are not recorded
+
+    def test_experiment_notes_require_owner_and_never_open_products(self):
+        from tuldok_project import v1
+        name = v1.experiment(self.code, 'weighted')['name']
+        (self.code / name / 'README.md').write_text('Weighting lost one case.')
+        (self.folder / 'steps' / (name + '.json')).write_bytes((self.folder / 'steps/gpu-one.json').read_bytes())
+        self.commit('Publish the experiment note.')
+        self.assertEqual(self.refused('experiment_notes', {}, actor=EVERY_AGENT_SCOPE).code, 'forbidden')
+        self.assertEqual(self.refused('experiment_notes', {'path': 'anything'}).code, 'invalid')
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=1) as pool, self.service._lock, \
+                patch.object(self.service, '_open', side_effect=AssertionError):
+            result = pool.submit(self.call, 'experiment_notes', {}).result(timeout=5)
+        self.assertEqual(result, v1.read_experiment_notes(self.folder))
+        self.assertEqual(result['notes'][0]['text'], 'Weighting lost one case.')
 
     def test_only_an_owner_can_request_the_root_handoff(self):
         manifest = self.folder / 'tuldok.json'

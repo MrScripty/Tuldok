@@ -53,6 +53,7 @@
 · [Check shared training runs and return from Benchmarks](reports/shared-fits.md)
 · [Read a file and choose which evidence to check](reports/train-evidence.md)
 · [Inspect predictions from a receipt](reports/receipt-predictions.md)
+· [Check for prior experiments](reports/experiment-notes.md)
 · [Recover the same runs after undo](reports/undo-removal.md)
 · [Freeze a variant and repeat Digits](reports/frozen-variant.md)
 · [Keep the original replay after extending a model](reports/separate-script.md)

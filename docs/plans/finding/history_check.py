@@ -22,7 +22,7 @@ def check(page, folder, shots):
     assert result['files'][0]['run'] == earlier['runs'][0]['run']
     endpoint = '**/api/project/saved_case'
     page.get_by_role('link', name='Train', exact=True).press('Enter')
-    page.get_by_role('button', name='Open report', exact=True).wait_for()
+    page.get_by_role('button', name='Choose file', exact=True).wait_for()
     seen = []
     page.on('request', lambda r: seen.append(r.post_data_json) if r.url.endswith('/saved_case') else None)
     page.set_viewport_size(dict(width=1280, height=720))

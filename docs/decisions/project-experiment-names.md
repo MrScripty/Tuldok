@@ -33,6 +33,42 @@ The name is neither a credential nor proof that evidence belongs to
 the current code. Run IDs and the verified receipt still identify
 the observations.
 
+## Discover earlier work
+
+Two [independent readers](../plans/finding/reports/receipt-predictions.md#choose-the-changed-model-and-the-baseline)
+proposed a test already documented beside a later step. The author had
+no reason to edit the original receipt. Keep that separation. Use the
+existing experiment layout to find a report by step or benchmark name.
+There is no second index to update on merge.
+
+The snapshot reader pins one Git revision for the manifest and files.
+It also serves the existing root handoff. The report reader applies the
+[selection rules and limits](../contracts/script-v1.md#find-earlier-experiment-notes)
+once for the local CLI, v1 and the owner operation. Both workspace views
+share the owner's explicit read until refresh or session change.
+No new delegated scopes, implicit product checks or changes to existing
+files are needed. Older clients can still read the Markdown in Git.
+Reports with other names need separate directions in the handoff.
+
+## Carry the evidence for a later experiment
+
+The [first readers](../plans/finding/reports/experiment-notes.md#independent-review)
+could compare the saved rows because their workspace still held the
+author's runs. A fresh checkout has no such run IDs. Keep the existing
+named validation study under project notes, including the optional
+reviewed table. The experiment layout suggests its filename. Discovery
+uses that same rule and checks the study with the export reader.
+The project, checksums, citations and at least one matching validation
+target must agree before the study becomes actionable. The README
+remains separate prose. Neither document verifies the other.
+
+An explicit workspace check sends the committed study text to the same
+report inspection as a local file selection. Both use one comparison
+for display, paging and any rebuild review. The original receipt keeps
+its own check time. Local CLI readers can use the study checksum to
+reject a different working copy. Earlier versions can open the named
+file explicitly. No migration, database index or extra permissions.
+
 ## Extend a saved benchmark
 
 Two independent Lab agents preserved the frozen source and all original

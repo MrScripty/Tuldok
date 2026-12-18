@@ -3,7 +3,10 @@
 Keep the candidate local. **Use standalone for quick starts.** Tuldok is
 useful when approvals, preserving variants, comparing individual cases
 and independently checking a shared result matter. It has not earned
-the default on the registered timing criteria.
+the default on the registered timing criteria. Those results stand.
+Current work focuses on whether another researcher can use the
+evidence to decide what to keep or change. See the
+[most recent review of an earlier experiment](experiment-notes.md#independent-review).
 
 The [full Digits assignment](digits-full.md) completed 3/3 pairs.
 Every recipient reproduced both validation steps and final, then
@@ -565,8 +568,58 @@ found the correct local runs and both losses. One checked the same
 receipt in two tabs. The other opened the baseline first and the
 browser requested its columns a second time.
 
-**Next experiment.** Reuse columns already displayed for the same
-checked producer, keeping verification on every actual comparison.
+After [column reuse and explicit role selection](receipt-predictions.md#choose-the-changed-model-and-the-baseline)
+two fresh readers completed the comparison directly. Both proposed
+distance weighting. The project had already tried it.
+
+Two more readers used [committed experiment notes](experiment-notes.md)
+to find the earlier work. Both checked the stored predictions and
+recommended keeping the original model. The brief specifically asked
+about prior work. Both had to locate the later run separately.
+
+A fresh reader used the [rebuilt study](experiment-notes.md#check-the-same-experiment-after-a-rebuild)
+to check the later experiment and reject the recovery claim.
+The reader paged through all 360 rows.
+
+[Outcome filters](experiment-notes.md#go-directly-to-the-rows-behind-the-result)
+now reuse the checked local producers and the saved column roles.
+
+The [Train handoff](experiment-notes.md#share-the-displayed-predictions)
+now transfers the inspected predictions to a validation study. Review
+protocol 26e44fe7, the editor at 007843d8 and shared filename selection
+at a4499c44. The browser and CLI delivered identical evidence to
+both empty and rebuilt recipients.
+
+An [unfamiliar author](experiment-notes.md#independent-study-author)
+completed the handoff under protocol 64156e64. The download travels
+in a separate Digits delivery at d0484fd.
+
+The [three-case diagnostic](vote-evidence.md) answered the author's
+question in the separate Digits delivery at dfc2f95. Both studies
+travel together. The images stay in local products.
+
+[Two readers](vote-evidence.md#reading-the-evidence-independently)
+checked the drawing and the underlying rows in Train. X needed a
+replacement browser bridge. Y completed without help. Review
+b9489fa7 then 7cbd8076 for the viewer, 7287cd3e then 9524e1c9
+for the project and file choices.
+
+After f948cd47, [the return trip](vote-evidence.md#keep-two-studies-open-for-comparison)
+passed on 1a5718a9. Switching back preserved the drawing, the
+selected comparison page and the original check times.
+
+[Report selection](vote-evidence.md#open-a-specific-report-directly)
+at b95e6419 followed b6c98fd2. The new reader found the study
+without assistance and reconstructed the comparison manually.
+After 1d87f261, 7436400f put the related report before the
+column selectors. The direct route has browser coverage only.
+
+**Next experiment.** Ask a reader to keep the voting decision and
+propose a follow-up that another agent can act on. Test whether the
+existing case and study tools can carry both the explanation and
+the paired counts without transcribing run IDs. The two studies
+cite different producers for the same steps. Keep their identities
+distinct.
 
 ## Review order
 
@@ -745,7 +798,15 @@ checked producer, keeping verification on every actual comparison.
    single report picker at c28b01f2 under 5136806f and return to
    the previous check at a19a7c48 under e8016adf. Review [prediction
    files](receipt-predictions.md) at 7e5f83bc under dfa6052a and
-   the independent reader protocol at cd2db0a2.
+   the independent reader protocol at cd2db0a2. Review column reuse
+   at e466f7f8 and role selection at ea141ac3 under 629440fe.
+   Review the [full Digits assignment](digits-full.md) under e5512b12,
+   then step descriptions at 86da11a9 under daaa1105 and
+   [experiment reports](experiment-notes.md) at c4d618e1 under 5464414a.
+   Review bf28aeb6 and the separate Digits cac97f5 study before the
+   [discovery and inspection change](experiment-notes.md#check-the-same-experiment-after-a-rebuild)
+   at fed4fa2f. Review direct outcome inspection at f0e0efd7
+   under 0fba9669.
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
 3. Review Digits through a71863e, handoff protocol b2f14d5 and
    delivery 924d8a1, then paired replay protocol 5201a50 and

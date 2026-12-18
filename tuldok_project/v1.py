@@ -36,6 +36,12 @@ def read_decision(directory, *, note=None, include_handoff=False):
     return receipt_review.discover(*_checkout(directory), note=note, include_handoff=include_handoff)
 
 
+def read_experiment_notes(directory):
+    """Read committed experiment reports without a database. Claims remain unchecked."""
+    from . import receipt_review
+    return receipt_review.experiment_notes(*_checkout(directory))
+
+
 def read_receipt(directory, path):
     """Read the named working file only. Use Project.resume for a verified local comparison."""
     from . import operations, receipt_review
@@ -57,7 +63,7 @@ def experiment(code_root, label) -> Experiment:
     if not documents.is_name(label):
         raise Error('Use a short lowercase experiment label such as mixed-term.', 'invalid')
     stem = label.replace('-', '_').replace('.', '_')
-    name = f'exp_{stem}_{secrets.token_hex(8)}'
+    name = f'{scripts.EXPERIMENT_PREFIX}{stem}_{secrets.token_hex(8)}'
     if not documents.is_name(name):
         raise Error('Shorten the experiment label to leave room for the unique suffix.', 'invalid')
     try:
@@ -190,8 +196,8 @@ def save_variant(directory, parent=None, name=None, *, proposal=None, replace=No
 
 
 def vary(directory, parent=None, name=None, *, confirm: Callable[[VariantReview], bool], proposal=None,
-         replace=None, drop=(), append=(), outputs=None, script=None, module=None, review=None,
-         extra_env=None, dsn=None, on_event=None) -> TrialResult:
+         replace=None, drop=(), append=(), outputs=None, script=None, module=None, title=None,
+         description=None, review=None, extra_env=None, dsn=None, on_event=None) -> TrialResult:
     """Save a variant of a local CPU step. Optionally bind it to a preview. Ask before running."""
     from . import documents, trials, variants
     if variants.is_benchmark(parent) or (isinstance(proposal, dict) and variants.is_benchmark(proposal.get('parent'))):
@@ -200,7 +206,8 @@ def vary(directory, parent=None, name=None, *, confirm: Callable[[VariantReview]
         raise Error('Provide an approval callback.', 'invalid')
     variables = _trial_variables(extra_env)
     proposal = save_variant(directory, parent, name, proposal=proposal, replace=replace, drop=drop,
-                            append=append, outputs=outputs, script=script, module=module, review=review, dsn=dsn)
+                            append=append, outputs=outputs, script=script, module=module, title=title,
+                            description=description, review=review, dsn=dsn)
     definition = documents.decode(proposal['text'])
     step = dict(target=proposal['target'], definition=definition, environment=definition['run']['environment'])
     return trials.execute(directory, step, interpreter=None, variables=variables, confirm=confirm,
@@ -234,11 +241,11 @@ def capabilities():
     from copy import deepcopy
     from . import launcher, operations
     return {'version': VERSION, 'request_states': list(operations.REQUEST_STATES),
-            'experiment_keys': list(Experiment.__annotations__),
+            'experiment_keys': list(Experiment.__annotations__), 'read_experiment_notes': True,
             'read_receipt': True, 'benchmark_variants': True, 'benchmark_name_placeholder': True,
             'export_preview': {'comparisons': True, 'snapshot': True},
             'local_trial': {'stdlib': True, 'save_variant': True, 'variant_script': True, 'variant_module': True,
-                            'variant_keys': list(Variant.__annotations__),
+                            'variant_metadata': True, 'variant_keys': list(Variant.__annotations__),
                             'variant_review_keys': list(VariantReview.__annotations__),
                             'states': ['declined', *launcher.STATES], 'review_keys': list(TrialReview.__annotations__),
                             'result_keys': list(TrialResult.__annotations__), 'log_keys': list(TrialLog.__annotations__)},
@@ -337,6 +344,10 @@ class Project:
 
     def cancel(self, request):
         return self.call('cancel_build', request=request)
+
+    def figure(self, run, output, *, sha256=None):
+        """Preview a named static SVG, optionally pinned to a checked file's original SHA-256."""
+        return self.call('output_figure', run=run, output=output, **({'sha256': sha256} if sha256 is not None else {}))
 
     def table(self, run, output, *, compare=None, **selection):
         """Preview a CSV or pair by run ID or steps/name for the current product on either side.

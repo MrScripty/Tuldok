@@ -148,6 +148,11 @@ runs, add `--save-review ../choice.json` to the inspection. You can
 [reuse the selection](#pass-the-comparison-to-another-researcher)
 without typing the columns or targets again.
 
+To put a drawing beside those rows, declare a static SVG as another
+named file output of the step. Include a title. Check the [supported
+subset and original digest](contracts/script-v1.md#static-step-figures)
+with `project.figure(run, "plot")` before sharing the study.
+
 When the method is ready, review the diff, commit the protocol, scripts
 and definitions, then rebuild the selected validation steps from Git.
 Only committed inputs can support a [handoff](#hand-off-a-deterministic-comparison).
@@ -371,10 +376,16 @@ for example `{"agreement":["majority"]}` for a pair.
 In the handoff below replace both `--validation` arguments with
 `--review ../choice.json` to carry that selection. Omit `--view`
 when using a review. If a producer changes, inspect again.
+For an experiment the printed page can suggest a `study_filename`.
+Use it with `--note` to link the study in Experiment notes. The
+private review file contains only the selection.
 
 For a separate follow-up set `note=correction.md` in the example.
 Use the same name when generating, saving and reading the study.
-Only `validation-case.md` appears on Overview.
+Overview shows `validation-case.md` by default. For a
+[separate experiment](#work-in-parallel) use `note="$name.md"`
+and include its validation target in the receipt. Commit the generated
+study to let other readers discover it in **Experiment notes**.
 
 ```bash
 note=validation-case.md

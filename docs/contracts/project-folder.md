@@ -3004,6 +3004,7 @@ and result keys of each operation are in its contract.
 | `definition` | inspect | Read one definition: its text, document, state, what it uses and what uses it. |
 | `graph` | inspect | Read every definition with its kind and state, and the edges between them. |
 | `results_overview` | inspect | List, per benchmark, how many subjects have results and whether they differ from the results file. |
+| `output_figure` | inspect | Preview a named step SVG, optionally pinned to its original digest. See [limits and results](script-v1.md#static-step-figures). |
 | `output_table` | inspect | Preview a step CSV or compare classification labels by shared ID. See [limits and results](script-v1.md#ordinary-csv-outputs). |
 | `assess` | inspect | Compare a benchmark with the committed findings and evaluate its objectives. |
 | `results` | inspect | Read one page of a benchmark's summary rows, optionally for one subject, metric or group. The response includes `comparison_problem` with the reason when a managed subject needs rebuilding. Historical rows stay readable. The `historical_subjects` list identifies rows that cannot be joined to current recipes, including in charts, generated reports and the map. Ordinary saves leave stale local summaries unpublished. An empty reason alone does not establish reproduction. |
@@ -3079,6 +3080,7 @@ and result keys of each operation are in its contract.
 | `revert_annotations` | edit | Put back the saved annotations of a task's named records, or of all its records, in place of their unsaved edits. |
 | `endpoint` | inspect | Read the Pumas endpoint this machine uses: its address, whether it answered, and each model and profile it serves with its modalities, its capabilities and what Tuldok can make with it. |
 | `set_endpoint` | owner | Set the Pumas endpoint this machine uses once it has answered what it serves, or clear it with null. |
+| `experiment_notes` | owner | Read committed experiment reports for this project without checking products. |
 | `find_endpoints` | owner | List the Pumas endpoints advertising themselves on this machine, for the owner to pick from. |
 | `set_embedder` | owner | Set the model this machine embeds with when a definition names none, and the text put before each record's text; null keeps EmbeddingGemma 2 and the default prefix. |
 | `suggestion_models` | inspect | List, for each kind of record in the product of a task's dataset, the models the Pumas endpoint serves that can suggest a value of the task. |
@@ -4024,6 +4026,11 @@ EmbeddingGemma 2), `profile` and `prefix` (null for the default), keeps them
 in the settings file once the endpoint serves the model with an embedding
 capability (refused `not-found` otherwise), writes an activity row (`set` or
 `default`), and answers `embedder`.
+
+**`experiment_notes`** takes no arguments and returns the
+[committed report list](script-v1.md#find-earlier-experiment-notes).
+Only an explicit owner request reads these files. This operation
+does not open the product store or assess the claims.
 
 **`find_endpoints`** takes nothing and answers `endpoints`, each `{address,
 version, component}`, the Pumas endpoints that advertise themselves on this

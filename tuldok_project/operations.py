@@ -277,6 +277,10 @@ OPERATIONS = (
     Operation('assess', 'Compare managed measurements to committed findings and evaluate per-case objectives.',
               'inspect', False, _arguments(['benchmark'], benchmark=_NAME),
               ('benchmark', 'commit', 'reproduction', 'reason', 'statistics', 'metrics', 'objectives')),
+    Operation('output_figure', 'Preview a static SVG step output as a bounded image by run ID or steps/name, '
+              'optionally requiring the original file digest.', 'inspect', False,
+              _arguments(['run', 'output'], run=_RUN, output=_NAME, sha256=_REFRESH_KEY),
+              ('source', 'width', 'height', 'title', 'svg_base64')),
     Operation('output_table', 'Inspect a CSV or pair by run ID or steps/name for the current product on either side, '
               'with review=true for a committed handoff.', 'inspect', False,
               {**_arguments(['run', 'output'], run=_RUN, output=_NAME, compare=_COMPARE,
@@ -295,6 +299,8 @@ OPERATIONS = (
               'inspect', False, _arguments(['receipt', 'followup', 'path'], receipt=_RECEIPT,
                                            followup=_REPORT_NUMBER, path=_COMPARISON_PATH),
               ('markdown', 'path', 'validation', 'runs')),
+    Operation('experiment_notes', 'Read unchecked experiment reports from the committed code root for this project.',
+              'owner', False, _arguments(), ('commit', 'state', 'notes', 'omitted')),
     Operation('saved_case', 'Read a study or case from notes/ (default validation-case.md) and use its checksum '
               'to check validation or a linked case follow-up, list unchecked study history or '
               'verify from_plans without building, optionally comparing them to against_plans '

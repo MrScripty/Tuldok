@@ -1,8 +1,8 @@
 """Read one portable comparison without consulting the workspace or claiming verification."""
 import hashlib
-import os
+import posixpath
 
-from . import case_notes, documents, folder, operations, replay, snapshot
+from . import case_notes, documents, folder, operations, replay, scripts, snapshot
 from .store import ProjectError
 
 
@@ -19,19 +19,88 @@ def discover(directory, project_id, *, note=None, include_handoff=False):
     return result
 
 
+def _code_root(revision, raw, project_id):
+    project = documents.decode(raw)
+    if documents.schema_problems('project', project) or project['id'] != project_id:
+        return None
+    root = posixpath.normpath(posixpath.join(revision.prefix, project.get('code_root', '.')))
+    if root.startswith(('/', '../')) or root == '..' or not root.isprintable() or '\\' in root:
+        return None
+    return '' if root == '.' else root
+
+
+def _plain_text(raw):
+    text = raw.decode('utf-8')
+    if any(not c.isprintable() and c not in '\n\t' for c in text.replace('\r\n', '\n')):
+        raise ValueError
+    return text
+
+
+def _experiment_documents(revision, root):
+    targets, studies = {}, set()
+    for path in revision.regular_names(('steps', 'benchmarks')):
+        kind, _, file = path.partition('/')
+        name = file.removesuffix('.json')
+        if not (kind in ('steps', 'benchmarks') and file.endswith('.json')
+                and scripts.is_experiment_name(name)):
+            continue
+        target = documents.reference(kind, name)
+        note = posixpath.join(root, scripts.experiment_layout(name)['note'])
+        targets.setdefault(note, []).append(target)
+        if filename := scripts.experiment_study(name):
+            study = posixpath.join(revision.prefix, folder.NOTES, filename)
+            targets.setdefault(study, []).append(target)
+            studies.add(study)
+    return targets, studies
+
+
+def _experiment_document(project_id, path, raw, targets, study):
+    item = dict(path=path, targets=sorted(targets))
+    if raw is None:
+        return dict(**item, problem='Note exceeds the reading limit. Review it in Git.')
+    try:
+        text = _plain_text(raw)
+    except ValueError:
+        return dict(**item, problem='Use plain UTF-8 text for this note.')
+    if study:
+        try:
+            _, record, _ = case_notes.delivery(project_id, raw)
+        except ProjectError:
+            return dict(**item, problem='Check the original validation study and its receipt for this project.')
+        matching = sorted(set(targets).intersection(record.get('validation', ())))
+        if not matching:
+            return dict(**item, problem='Use a validation study that cites this experiment.')
+        item.update(study=record, targets=matching)
+    return dict(**item, text=text)
+
+
+def experiment_notes(directory, project_id):
+    """Read only committed experiment reports alongside this project's named definitions."""
+    try:
+        revision = snapshot.ProjectDocuments(directory)
+        files = revision.required({folder.PROJECT_FILE: folder.PROJECT_LIMIT}, {})
+        root = _code_root(revision, next(files), project_id) if files else None
+        if root is None:
+            raise ProjectError('Check the committed project identity and code root in this repository.', 'invalid')
+        targets, studies = _experiment_documents(revision, root)
+        contents, omitted = revision.optional(sorted(targets), count=32, per_file=65536,
+                                               budget=operations.RECEIPT_LIMIT)
+    except (snapshot.SnapshotError, documents.DocumentError, RecursionError) as exc:
+        raise ProjectError('Cannot read the experiment notes. Check the committed project and Git history.',
+                           'invalid') from exc
+    notes = [_experiment_document(project_id, path, raw, targets[path], path in studies)
+             for path, raw in contents.items()]
+    return dict(commit=revision.commit, state='unchecked', notes=notes, omitted=omitted)
+
+
 def _handoff(directory, project_id):
     """A fixed Git document for a local reader. No working-tree paths come from the author."""
     try:
-        bundle = snapshot.project_documents(
-            directory, {folder.PROJECT_FILE: folder.PROJECT_LIMIT}, {'HANDOFF.md': operations.RECEIPT_LIMIT})
-        if bundle is None:
+        revision = snapshot.ProjectDocuments(directory)
+        files = revision.required({folder.PROJECT_FILE: folder.PROJECT_LIMIT}, {'HANDOFF.md': operations.RECEIPT_LIMIT})
+        if files is None or _code_root(revision, next(files), project_id) != '':
             return None
-        commit, prefix, files = bundle
-        project = documents.decode(next(files)[1])
-        if (documents.schema_problems('project', project) or project['id'] != project_id
-                or os.path.normpath(os.path.join(prefix, project.get('code_root', '.'))) != '.'):
-            return None
-        raw = next(files)[1]
+        raw = next(files)
     except snapshot.SnapshotError as exc:
         if exc.code in ('not-in-git', 'no-commit'):
             return None
@@ -39,12 +108,10 @@ def _handoff(directory, project_id):
     except (documents.DocumentError, RecursionError):
         return None
     try:
-        text = raw.decode('utf-8')
-        if any(not c.isprintable() and c not in '\n\t' for c in text.replace('\r\n', '\n')):
-            raise ValueError
+        text = _plain_text(raw)
     except ValueError:
         return dict(problem='Use plain UTF-8 text for HANDOFF.md.')
-    item = dict(commit=commit, text=text, state='unchecked')
+    item = dict(commit=revision.commit, text=text, state='unchecked')
     if replay.FENCE in text.splitlines():
         try:
             saved, _, _, _ = read(project_id, raw)
@@ -56,9 +123,10 @@ def _handoff(directory, project_id):
 
 
 def read(project_id, raw):
-    saved, links, prerequisites = case_notes.delivery(project_id, raw)
-    replay.validate_citations(saved)
-    return saved, links, prerequisites, hashlib.sha256(raw).hexdigest()
+    saved, study, case = case_notes.delivery(project_id, raw)
+    reports = case['followups'] if case else ()
+    links = {n: row['comparison'] for n, row in enumerate(reports, 1) if 'comparison' in row}
+    return saved, links, study.get('prerequisites', {}), hashlib.sha256(raw).hexdigest()
 
 
 def describe(saved, digest, *, files=False):

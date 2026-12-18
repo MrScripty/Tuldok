@@ -32,7 +32,7 @@ def check(page, folder, shots):
 
     def select_report(path):
         with page.expect_file_chooser() as chooser:
-            button('Open report').press('Enter')
+            button('Choose file').press('Enter')
         chooser.value.set_files(path)
 
     def compare_predictions():
@@ -52,7 +52,7 @@ def check(page, folder, shots):
     with v1.Project(folder) as client:
         before = client.call('runs')
         page.get_by_role('link', name='Train', exact=True).press('Enter')
-        button('Open report').wait_for()
+        button('Choose file').wait_for()
         calls.clear()
         select_report(receipt)
         assert not requests('resume')

@@ -434,6 +434,27 @@ class Clients(Served):
                 self.assertEqual(len(plain['result'][operation]), 1)
                 self.assertEqual(plain['result'], qualified['result'])
 
+    def test_inspector_reads_a_pinned_figure_by_name(self):
+        svg = '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="40"><title>Loss</title></svg>'
+        self.write_code('draw.py', f'from pathlib import Path\nimport sys\nPath(sys.argv[1]).write_text({svg!r})\n')
+        self.edit('steps/gpu-one', lambda doc: doc['run'].update(
+            command=['python', 'draw.py', '{output}/plot.svg'], resources={'gpu': False},
+            outputs={'plot': {'path': 'plot.svg', 'role': 'file'}}, sources=['draw.py']))
+        built = self.build('steps/gpu-one', scratch=True)
+        self.assertTrue(built['ok'], built)
+        client = agent_api.AgentClient(self.base_url, self.reader['token'], self.catalog_id)
+        client.bootstrap()
+        before = self.runs()
+        args = dict(run=built['steps'][0]['run_id'], output='plot', sha256=hashlib.sha256(svg.encode()).hexdigest())
+        response = client.call('project.output_figure', args)
+        self.assertEqual(response['status'], 200, response)
+        self.assertEqual(response['result']['title'], 'Loss')
+        self.assertEqual(response['result']['source']['file_sha256'], args['sha256'])
+        denied = client.call('project.output_figure', dict(args, sha256='f' * 64))
+        self.assertEqual(denied['status'], 409, denied)
+        self.assertEqual(denied['result']['code'], 'stale')
+        self.assertEqual(self.runs(), before)
+
     def test_inspector_compares_step_columns_without_approval_or_a_benchmark(self):
         self.write_code('classes.py', "from pathlib import Path\nimport sys\n"
                         "Path(sys.argv[1]).write_text('item,answer,a,b\\n0007,X,Y,X\\n')\n")

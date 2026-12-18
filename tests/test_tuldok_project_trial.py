@@ -121,6 +121,60 @@ print('one miss')
         self.assertNotEqual(run(*args, '--save-only').returncode, 0)
         self.assertEqual(len(self.rows()), 1)
 
+    def test_step_purpose_survives_review_save_and_decline(self):
+        self.assertEqual(self.trial('--yes').returncode, 0)
+        edit = dict(append=['--weight'], title='Closer examples', description='Will weighting recover 1279?')
+        args = ('vary', self.folder, 'control', 'weighted', '--append=--weight',
+                '--title', edit['title'], '--description', edit['description'])
+        cli = run(*args, '--preview')
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        offer = v1.preview_variant(self.folder, 'control', 'weighted', **edit)
+        self.assertEqual(json.loads(cli.stdout), offer)
+        self.assertEqual(offer['target'], 'steps/weighted')
+        self.assertTrue(v1.capabilities()['local_trial']['variant_metadata'])
+        parent = json.loads((self.folder / 'steps/control.json').read_text())
+        for key in ('title', 'description'):
+            self.assertEqual(json.loads(offer['text'])[key], edit[key])
+            self.assertEqual(offer['edits'][key], edit[key])
+            self.assertIn(dict(field=key, before=parent.get(key), after=edit[key]), offer['changes'])
+        with self.assertRaises(v1.Error) as refused:
+            v1.save_variant(self.folder, proposal=dict(offer, edits=dict(offer['edits'], description='Other')))
+        self.assertEqual(refused.exception.code, 'stale')
+        self.assertFalse((self.folder / 'steps/weighted.json').exists())
+        saved = run('vary', self.folder, '--from-preview', '-', '--save-only', stdin=cli.stdout)
+        self.assertEqual(json.loads(saved.stdout), offer)
+        self.assertEqual((self.folder / 'steps/weighted.json').read_text(), offer['text'])
+        seen = []
+        outcome = v1.vary(self.folder, 'control', 'alternative', **edit, extra_env={'DATA': 'local-only'},
+                          confirm=lambda review: seen.append(review['variant']) or False)
+        self.assertEqual(outcome['state'], 'declined')
+        self.assertEqual(seen[0]['edits'], offer['edits'])
+        self.assertEqual(len(self.rows()), 1)
+        direct = run('vary', self.folder, 'control', 'local', '--append=--weight',
+                     '--description', edit['description'], '--env', 'DATA=local-only', '--yes')
+        self.assertEqual(direct.returncode, 0, direct.stderr)
+        self.assertIn(edit['description'], direct.stdout)
+        self.assertEqual(len(self.rows()), 2)
+
+    def test_step_purpose_respects_command_and_metadata_constraints(self):
+        self.assertEqual(self.trial('--yes').returncode, 0)
+
+        def preview(**edits):
+            return v1.preview_variant(self.folder, 'control', 'changed', append=['--x'], **edits)
+
+        legacy = preview()
+        self.assertNotIn('title', legacy['edits'])
+        self.assertNotIn('description', legacy['edits'])
+        self.assertEqual(json.loads(legacy['text'])['description'], 'Variant of steps/control.')
+        self.assertEqual(json.loads(preview(description='')['text'])['description'], '')
+        for bad in [dict(cases=3), dict(title=' '), dict(title=False), dict(description=4),
+                    dict(title='a' * 201), dict(description='x' * 4001)]:
+            with self.subTest(keys=list(bad)), self.assertRaises(v1.Error):
+                preview(**bad)
+        with self.assertRaises(v1.Error):
+            v1.preview_variant(self.folder, 'control', 'changed', description='Only words')
+        self.assertEqual(v1.save_variant(self.folder, proposal=legacy), legacy)
+
     def test_saved_variant_checks_the_same_proposal_without_running(self):
         self.assertEqual(self.trial('--yes').returncode, 0)
         proposal = v1.preview_variant(self.folder, 'control', 'other', append=['--final'])

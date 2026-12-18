@@ -99,3 +99,37 @@ product cannot be separated. See the linked scoring rules for units.
 | d1c76 | 224.72 | 8.25 | 7.00 | 16.08 | 71.85 | 7.73 | 24.01 | 65.00 | 184.67 | 184.67 |
 | d2c76 | 252.89 | 9.92 | 7.41 | 12.91 | 74.02 | 7.40 | 25.59 | 82.87 | 202.80 | 202.80 |
 | d3c76 | 248.19 | 8.60 | 0.30 | 11.96 | 86.86 | 9.77 | 30.92 | 59.29 | 198.81 | 198.81 |
+
+## Put the question beside the changed command
+
+[Protocol daaa1105](../plan.md#preserve-the-purpose-of-a-step-variant) · [Decision](../../../decisions/project-step-variants.md#carry-an-explicit-question-on-a-step)
+
+In a new checkout of d2f17e8 rebuild just validation from study.json.
+The earlier CLI refused the description, as did both new tests.
+With Tuldok 86da11a9 use the first recipient's weighted.py and run
+
+```sh
+tu vary project validation revised --script weighted.py --drop=--neighbors \
+  --title "Distance-weighted voting" \
+  --description "Check whether closer examples recover case 1279." \
+  --preview > ../preview.json
+cat ../preview.json
+tu vary project --from-preview ../preview.json --save-only > ../saved.json
+cmp ../preview.json ../saved.json
+```
+
+Omitting the new fields produced a byte-identical preview to the one
+generated before the fix. With both fields the saved definition agreed
+with the reviewed text. The private commit d645bea added only the new
+step. The approved validation build 972e0af8 produced all 360 rows
+byte-identical to 1e63d3a3. The two existing validation files and
+producers stayed unchanged. Final stayed omitted. No job remained for
+the new step or the original validation pair. On the original recipient
+profile both panels still matched with zero jobs.
+
+The trial and table suites passed 38 tests. Benchmark variants and the
+Python v1 suite passed 22. Seven focused checks passed again on the
+integrated revision, including stale review, decline, exact number
+tokens and benchmark approval restrictions. These are scripted
+checks of the refusal the recipients encountered. No new independent
+use or preference evidence.

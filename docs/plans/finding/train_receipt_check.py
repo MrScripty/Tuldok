@@ -11,7 +11,7 @@ def check(page, folder, shots):
     page.set_default_timeout(15000)
     page.locator('.ov-row').first.wait_for()
     page.get_by_role('link', name='Train', exact=True).press('Enter')
-    open_file = page.get_by_role('button', name='Open report')
+    open_file = page.get_by_role('button', name='Choose file')
     open_file.wait_for()
     assert page.locator('.case-note input[type=file]').count() == 1
     output = page.get_by_role('region', name='Local receipt check')

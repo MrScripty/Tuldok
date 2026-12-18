@@ -82,7 +82,7 @@ classification errors. The earlier scripts already produced CSV files.
 A reader needs to see what changed even before designing an assessment.
 
 * The existing run and product operations expose named step CSVs.
-  Listing and reading share output_tables.names. Train only reads a
+  Listing and reading share [step_outputs.formats](project-step-figures.md). Train only reads a
   table when selected. The caller chooses the case ID, shared reference
   and two prediction columns. The CLI, Python and Train use the same
   inspect operation and [contract](../contracts/script-v1.md#ordinary-csv-outputs).

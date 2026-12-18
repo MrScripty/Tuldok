@@ -5,7 +5,7 @@ import re
 
 import jsonschema
 
-from . import dependencies, documents, local_inputs, operations, output_tables, replay, snapshot
+from . import dependencies, documents, local_inputs, operations, replay, scripts, snapshot, step_outputs
 from .store import ProjectError
 
 SAVED_PATH = 'validation-case.md'
@@ -196,7 +196,7 @@ def saved_record(project_id, *, path, text, project=None, expected=None, followu
 
 
 def _committed_sources(project, args):
-    sources = output_tables.sources(project, args)
+    sources = step_outputs.sources(project, args, 'csv')
     if any(not run['current'] or not replay.committed_run(run) for run, _, _ in sources):
         raise ProjectError('Select current validation runs built from Git. Working files and adopted outputs '
                            'can still be explored locally.', 'stale')
@@ -232,7 +232,10 @@ def review_table(project, args):
     # The local page size must never change the underlying selection or its checksum.
     table = dict(view, limit=args['limit']) if 'limit' in args else view
     saved, page = _capture_selection(project, sources, targets, table)
-    return dict(page, review=selection_record(saved, view))
+    result = dict(page, review=selection_record(saved, view))
+    if filename := scripts.experiment_study(documents.bare_name(refs[0], 'steps')):
+        result['study_filename'] = filename
+    return result
 
 
 def draft(project, args):
@@ -407,9 +410,8 @@ def read_report(project_id, raw):
 def delivery(project_id, raw):
     """Validate the same note blocks and links as a local reader, with no project opening."""
     saved, study, case = read_report(project_id, raw)
-    reports = case['followups'] if case else ()
-    links = {n: row['comparison'] for n, row in enumerate(reports, 1) if 'comparison' in row}
-    return saved, links, study.get('prerequisites', {})
+    replay.validate_citations(saved)
+    return saved, study, case
 
 
 def link(project, receipt, followup, path):

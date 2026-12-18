@@ -7,6 +7,7 @@ from typing import TypedDict
 from . import dependencies, documents, folder, operations, snapshot
 from .store import ProjectError
 
+EXPERIMENT_PREFIX = 'exp_'
 SOURCE_ADVICE = 'Review imports, data checks and package pins. Only entry points are added automatically.'
 
 
@@ -17,6 +18,16 @@ class Experiment(TypedDict):
     test: str
     note: str
     command: list[str]
+
+
+def is_experiment_name(name):
+    return documents.is_name(name) and name.startswith(EXPERIMENT_PREFIX)
+
+
+def experiment_study(name):
+    """Optional filename under project notes. Older long experiment names may not fit."""
+    filename = name + '.md'
+    return filename if is_experiment_name(name) and documents.is_name(filename) else None
 
 
 def experiment_layout(name: str) -> Experiment:
