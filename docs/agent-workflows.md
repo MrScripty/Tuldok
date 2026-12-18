@@ -249,6 +249,11 @@ that exact plan with request access and a saved retry key. Check again
 after runtime setup or a stale review.
 
 Before repeating a proposal, read `decision.followups` in order.
+If a study in `project/notes` answers the proposal, try
+`tu case-followup project project/notes/validation-case.md --from-study NAME.md`.
+This uses the committed study's report and links its receipt in one
+draft. Add `--check CHECKSUM` to require a specific study. Save the
+output separately and review the diff before updating the decision.
 For a report with `comparison`, check its evidence by number, starting
 at 1. For example, `tu resume project project/notes/validation-case.md
 --followup 1` checks just the first linked report if report 1 has a link.

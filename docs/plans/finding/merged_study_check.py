@@ -1,10 +1,12 @@
 """Compare two trusted local inspections of the Lab snapshot. No build or database access."""
+import argparse
 import json
 from pathlib import Path
 import sys
 
 
-STUDIES = [('original', 9, 360, 'matched'), ('extensions', 6, 72, 'undeclared')]
+STUDIES = [('original', 9, 9, 360, 'matched'), ('extensions', 6, 6, 72, 'undeclared')]
+CONTINUUM = [('common', 3, 4, 144, 'undeclared')]
 SHARED = ('steps/shear-wave-v2-recorder', 'datasets/shear-wave-v2-train',
           'recipes/shear-grid', 'recipes/shear-grid-time')
 
@@ -13,7 +15,7 @@ def read(path):
     return json.loads(path.read_bytes())
 
 
-def checked(folder, source):
+def checked(folder, source, studies):
     """Require one accepted run per original subject and compare its actual file with the public read."""
     runs = read(folder / 'runs.json')
     assert len(runs) == len({r['id'] for r in runs})
@@ -21,13 +23,13 @@ def checked(folder, source):
         run, = [r for r in runs if r['reference'] == target]
         assert run['state'] == 'succeeded' and not run['scratch'], target
     result = {}
-    for study, files, rows, final in STUDIES:
+    for study, files, counts, rows, final in studies:
         report = read(folder / (study + '.json'))
         assert report['state'] == 'matched' and report['plan']['counts']['build'] == 0
         assert report['coverage'] == {'validation': 'matched', 'final': final}
         assert report['receipt_check']['all_files_matched']
         assert report['receipt_check']['matched_observation_rows'] == rows
-        assert len(report['files']) == len(report['count_checks']) == files
+        assert len(report['files']) == files and len(report['count_checks']) == counts
         assert sum(len(f['values']) for f in report['files']) == rows
         for f in report['files']:
             target, subject = f['target'], f['subject']
@@ -45,30 +47,35 @@ def checked(folder, source):
             result[target, subject] = f
         targets = {(f['target'], f['subject']) for f in report['files']}
         assert len(targets) == files
+        rules, covered = set(), set()
         for check in report['count_checks']:
             rule = check['recorded']
             key = 'benchmarks/' + rule['benchmark'], rule['subject']
-            targets.remove(key)
+            identity = (key, rule['metric'], rule['above'])
+            assert key in targets and identity not in rules
+            rules.add(identity)
+            covered.add(key)
             values = result[key]['values']
             selected = [row['value'] for row in values if row['metric'] == rule['metric']]
             count = sum(value > rule['above'] for value in selected)
             assert check['state'] == 'matched' and len(selected) == rule['cases'] and count == rule['count']
-    assert len(result) == 15
+        assert covered == targets
+    assert len(result) == sum(files for _, files, *_ in studies)
     for target in {name for name, _ in result}:
         assert {s for t, s in result if t == target} == {'time', 'spatial', 'discrete'}
     return result
 
 
-def compare(author, recipient):
-    original = checked(author, True)
-    rebuilt = checked(recipient, False)
+def compare(author, recipient, studies=STUDIES):
+    original = checked(author, True, studies)
+    rebuilt = checked(recipient, False, studies)
     assert original.keys() == rebuilt.keys()
     assert not {f['run'] for f in original.values()}.intersection(f['run'] for f in rebuilt.values())
     for key, first in original.items():
         second = rebuilt[key]
         assert second['original']['run'] == first['run'] and second['original']['commit'] == first['commit']
         assert first['values'] == second['values'], key
-    for study, *_ in STUDIES:
+    for study, *_ in studies:
         path = study + '.json'
         left, right = read(author / path), read(recipient / path)
         assert left['receipt_check'] == right['receipt_check']
@@ -80,4 +87,9 @@ def compare(author, recipient):
 if __name__ == '__main__':
     if not __debug__:
         sys.exit('Run with assertions enabled.')
-    compare(*map(Path, sys.argv[1:]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--continuum', action='store_true', help='Check the returned continuum study alone.')
+    parser.add_argument('author', type=Path)
+    parser.add_argument('recipient', type=Path)
+    args = parser.parse_args()
+    compare(args.author, args.recipient, CONTINUUM if args.continuum else STUDIES)

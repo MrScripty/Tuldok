@@ -31,7 +31,7 @@ and dependencies before you proceed.
    the selected receipt does not verify a later experiment. Check
    the handoff for reports saved outside the experiment directories.
 
-   When an experiment has its own validation study, expand the question
+   When an experiment has its own validation study, select its question
    and choose **Check validation study** or **Check validation study and
    show rows**. Train checks that Git copy against local products.
    Different run IDs are normal after a rebuild. Compare file matches
@@ -199,17 +199,23 @@ Avoid replacing earlier work.
 ## Open a report in Train
 
 - **Open report** shows the project’s studies and experiment notes.
-  Expand a question to read the author’s report.
+  Select a question to open one study. **Back to reports** returns
+  to that question in the list. Expand ordinary notes below the studies.
 - **Open report ·** followed by a question takes you straight to
   that report. Look above **Compare validation predictions** for
   other loaded studies of the same steps. The cited runs may differ.
   **Close report** returns to the earlier evidence.
+- An expanded experiment note can also have **Open report ·** followed
+  by a question above its text. This appears when the author links
+  to a study already in the list. **Back to reports** returns to
+  that link with the note still open.
 - **Choose file** opens a separate report from this computer. If you
   lack access to project notes, **Open report** opens the file picker.
 
 Reading a report leaves its evidence unchecked. Choose **Check
-validation study and show rows** for a project study or **Check
-validation** for a file. A match checks the files. The interpretation
+validation study** for a project study. If the author saved a CSV
+view, the button also says **and show rows**. For a local file,
+choose **Check validation**. A match checks the files. The interpretation
 still needs scientific review.
 
 ## Check a validation study
@@ -274,6 +280,14 @@ second report then tells you how repeatable the calculation was on
 that data. Testing another sample takes a separate experiment.
 If local history is incomplete, the check leaves overlap open.
 
+**Cited run unavailable in this workspace** means the original
+producer record could not be verified here. This is common after
+receiving a Git project with a fresh database. Check that run in
+the original workspace if available. For an issue with the local
+run, check this workspace first. If the message names upstream
+producers, follow those inputs from the indicated run. A file match
+can still stand while shared inputs remain unknown.
+
 Expand **Expected local inputs** to see which step definition supplies
 each file or directory digest. A name supplied by the author alone
 requires checking the project code. You can inspect this information
@@ -296,12 +310,31 @@ and final** directly. It includes validation in the same check.
 A case note opens the recorded prediction, its control and any
 follow-ups. Each linked follow-up needs its own check.
 For a matching study use **Inspect CSV**, then **Back to study**.
+
+### Find rows in a single CSV
+
+Open **Inspect CSV** from a checked report or run. Under **Filter
+rows**, choose a column. Use **Equals text** for an exact value
+or **Differs from column** to find disagreements between two
+columns in each row. Press **Add filter**. The count covers the
+entire file. Add another filter to narrow those matches. Remove
+one filter with its × or use **Clear filters** to start over.
+
+For repeated examples, search the ID on its own to see every
+appearance. Check the split and reference label on each row.
+The filters compare text, so 01 and 1 differ. Empty text matches
+empty cells. **Back to follow-up** returns to the report without
+checking it again. Filtering leaves the saved evidence unchanged.
+
+### Compare classification predictions
+
 A receipt without a saved view can still lead to individual cases.
 Under **Compare validation predictions**, choose the changed model’s
 output and the baseline output. Choose the same file twice if it has
 both predictions. Select **Choose columns**. The changed model is
 called **Selected** in the table. Pick the case ID, shared reference
-label and both prediction columns. Select **Compare predictions**,
+label and both prediction columns. Each ID must appear only once
+per file. Select **Compare predictions**,
 then **Regressed** to inspect cases that only the baseline got right.
 For a single CSV, first use **Inspect CSV** and **Compare
 classification predictions**. **Back to
@@ -348,8 +381,14 @@ a current committed comparison can support a validation note.
 
 ## Keep a decision with the comparison
 
-Find one paired case in **Train**. Under the row, write the decision
-and reasoning, one limitation and the next experiment. Use **Preview
+In **Train**, use **Open report** to find the relevant studies.
+Check a paired comparison and enter an **Exact case ID**. Under the
+row, write the decision and reasoning, one limitation and the next
+experiment. Under **Supporting studies**, tick **Cite study** for each
+report you want the recipient to check. This list uses the project
+reports already loaded for either step. A shared step can have
+different producers in different reports. The note records each
+selected filename and study checksum without copying prediction rows. Use **Preview
 validation note** only for validation outputs from current committed
 runs. Review the case ID, column names and your text for sensitive
 information. **Download case note** saves a Markdown file. Review it
@@ -375,6 +414,13 @@ case and check evidence**. After a reload, reopen the note instead.
 On a match, **Explore comparison** restores the row and column choices.
 The decision stays exploratory. See the [worked example](plans/finding/reports/walkthrough.md#review-a-validation-rebuild).
 
+For a decision with citations, **Check study** opens one cited
+study with its original column choices. Review **Sources and runs**
+there. **Back to decision** returns to a case opened in Train.
+Checking the case alone leaves the supporting studies unchecked.
+If a citation has changed, check the Git revision before relying
+on a replacement. Keep the cited notes with the decision when sharing.
+
 ## Read and record a follow-up
 
 On Overview, compare **Original proposal** with **Latest follow-up**.
@@ -391,9 +437,15 @@ report includes a step CSV, choose **Inspect CSV** to read the rows
 from that exact run. **Back to follow-up** returns to the report.
 [Review a percentage and its counts](plans/finding/reports/walkthrough.md#check-the-counts-behind-a-percentage).
 
-On Train open **Record a follow-up** under the case. Describe what
-happened, cite the revision, evidence and run IDs, and explain what
-remains uncertain and what to investigate next. If the result has a
+On Train open **Record a follow-up** under the case. As the owner,
+select **Choose a completed study** and choose its question. Check
+the filename, outcome, evidence, limitation and next experiment.
+The preview links that committed study and includes those four fields.
+If it changed, refresh the project notes and review it again.
+
+For your own interpretation, use the text fields. **Write my own
+report** restores them after selecting a study. Cite the revision,
+evidence and runs and explain what remains uncertain. To link a
 committed validation receipt, enter its path from the code root.
 **Preview follow-up** shows the updated note and any linked targets.
 **Download case note** saves a copy. Review the

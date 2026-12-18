@@ -42,6 +42,14 @@ def read_experiment_notes(directory):
     return receipt_review.experiment_notes(*_checkout(directory))
 
 
+def followup_from_study(directory, markdown, from_study, *, check=None):
+    """Draft a linked report from a committed validation study in notes/ without a database."""
+    from . import receipt_review
+    if not isinstance(markdown, str) or not isinstance(from_study, str):
+        raise Error('Supply a Markdown case note and a study filename.', 'invalid')
+    return receipt_review.followup_from_study(*_checkout(directory), markdown, from_study, check)['markdown']
+
+
 def read_receipt(directory, path):
     """Read the named working file only. Use Project.resume for a verified local comparison."""
     from . import operations, receipt_review
@@ -50,9 +58,12 @@ def read_receipt(directory, path):
         raw = folder.read(None, path, operations.RECEIPT_LIMIT)
     except (folder.Unsafe, OSError, ValueError) as exc:
         raise Error(f'Cannot read the receipt. {exc}', 'invalid') from None
-    saved, links, prerequisites, digest = receipt_review.read(project_id, raw)
-    return dict(receipt_review.describe(saved, digest, files=True), state='unchecked', project=project_id,
-                prerequisites=prerequisites, linked_followups=sorted(links))
+    record = receipt_review.read(project_id, raw)
+    summary = receipt_review.describe(record.saved, record.digest, files=True)
+    if record.studies:
+        summary['studies'] = record.studies
+    return dict(summary, state='unchecked', project=project_id,
+                prerequisites=record.prerequisites, linked_followups=sorted(record.links))
 
 
 def experiment(code_root, label) -> Experiment:
@@ -242,6 +253,7 @@ def capabilities():
     from . import launcher, operations
     return {'version': VERSION, 'request_states': list(operations.REQUEST_STATES),
             'experiment_keys': list(Experiment.__annotations__), 'read_experiment_notes': True,
+            'followup_from_study': True,
             'read_receipt': True, 'benchmark_variants': True, 'benchmark_name_placeholder': True,
             'export_preview': {'comparisons': True, 'snapshot': True},
             'local_trial': {'stdlib': True, 'save_variant': True, 'variant_script': True, 'variant_module': True,
@@ -352,24 +364,29 @@ class Project:
     def table(self, run, output, *, compare=None, **selection):
         """Preview a CSV or pair by run ID or steps/name for the current product on either side.
 
-        Use review=True to bind the exact committed producers for handoff.
+        For a single CSV use where=[dict(column='fold', value='1'),
+        dict(column='new', different_from='old')] to filter before paging.
+        Use review=True without where to bind the exact committed producers for handoff.
         """
         if compare is not None:
             selection['compare'] = compare
         return self.call('output_table', run=run, output=output, **selection)
 
-    def case_note(self, run, output, *, compare, case, reasoning, limitation, next_experiment):
-        """Return a reviewable validation note. The case ID and author text will travel with it."""
-        return self.call('case_note', run=run, output=output, compare=compare, case=case, reasoning=reasoning,
-                         limitation=limitation, next_experiment=next_experiment)['markdown']
+    def case_note(self, run, output, *, compare, case, reasoning, limitation, next_experiment, studies=None):
+        """Draft a validation decision. Optional studies cite committed notes by name and checksum."""
+        args = dict(run=run, output=output, compare=compare, case=case, reasoning=reasoning,
+                    limitation=limitation, next_experiment=next_experiment)
+        if studies is not None:
+            args['studies'] = list(studies)
+        return self.call('case_note', **args)['markdown']
 
-    def case_followup(self, markdown, *, outcome, evidence, limitation, next_experiment, comparison=None):
-        """Draft a report, optionally linked to a committed validation receipt under the code root."""
-        args = dict(receipt=markdown, outcome=outcome, evidence=evidence, limitation=limitation,
-                    next_experiment=next_experiment)
-        if comparison is not None:
-            args['comparison'] = comparison
-        return self.call('case_followup', **args)['markdown']
+    def case_followup(self, markdown, *, outcome=None, evidence=None, limitation=None, next_experiment=None,
+                      comparison=None, from_study=None, check=None):
+        """Use a committed study name and optional checksum, or four author fields and an optional receipt."""
+        options = dict(outcome=outcome, evidence=evidence, limitation=limitation, next_experiment=next_experiment,
+                       comparison=comparison, from_study=from_study, check=check)
+        args = {key: value for key, value in options.items() if value is not None}
+        return self.call('case_followup', receipt=markdown, **args)['markdown']
 
     def case_link(self, markdown, followup, path):
         """Draft a link from a numbered report to a committed validation receipt under the code root."""

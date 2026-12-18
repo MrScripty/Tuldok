@@ -14,6 +14,14 @@ _MESSAGES = {
 }
 
 
+_HISTORY_ISSUES = {
+    'local-producer': 'Local run record missing or inconsistent. Check the selected run in this workspace.',
+    'local-inputs': 'Local input records missing or inconsistent. Check the selected run’s upstream producers.',
+    'cited-producer': 'Cited run unavailable in this workspace. Check its input history in the original workspace.',
+    'cited-inputs': 'Cited input records missing or inconsistent. Check the cited run’s upstream producers.',
+}
+
+
 class _Chain:
     """Breadth first so a repeated input retains its shortest distance from the output."""
 
@@ -129,10 +137,18 @@ class Lineage:
                 pairs.append((selected[item['run']], cited))
         if pairs:
             self._walk([right for left, right in pairs if left.state == 'complete'], historical=True)
-            result['input_history'] = [
-                self._comparison(left, right, 'run', 'cited_run', 'selected_depth', 'cited_depth')
-                for left, right in pairs]
+            result['input_history'] = [self._receipt_comparison(left, right) for left, right in pairs]
         return result
+
+    def _receipt_comparison(self, local, cited):
+        row = self._comparison(local, cited, 'run', 'cited_run', 'selected_depth', 'cited_depth')
+        if row['state'] == 'unavailable':
+            # Only look up cited history after the local chain succeeds. A missing record
+            # and a record rejected by the integrity checks are both unusable here.
+            side, chain = ('local', local) if local.state == 'unavailable' else ('cited', cited)
+            issue = side + ('-inputs' if chain.root in chain.depth else '-producer')
+            row.update(history_issue=issue, description=_HISTORY_ISSUES[issue] + ' Shared input runs are unknown.')
+        return row
 
     def _shared_inputs(self, chains):
         """Index by exact upstream ID, without comparing every pair of outputs."""
@@ -158,14 +174,14 @@ class Lineage:
         return self._comparison(*chains, 'first_run', 'second_run', 'first_depth', 'second_depth')
 
     def _comparison(self, left, right, left_run, right_run, left_depth, right_depth):
-        output = self.records[left.root]
+        target, subject = left.expected[left.root]
         overlap = self._shared_inputs((left, right))
         shared = []
         for item in overlap['shared']:
             first, second = item['consumers']
             shared.append({'run': item['run'], 'reference': item['reference'],
                            left_depth: first['depth'], right_depth: second['depth']})
-        return {'target': output['reference'], 'subject': output['subject'], left_run: left.root,
+        return {'target': target, 'subject': subject, left_run: left.root,
                 right_run: right.root, 'shared': shared, 'state': overlap['state'],
                 'description': overlap['description']}
 

@@ -468,6 +468,10 @@ class Clients(Served):
         client.bootstrap()
         args = dict(run=run, output='cases')
         compare = dict(args, key='item', truth='answer', prediction='a', baseline='b')
+        filtered = client.call('project.output_table', dict(args, where=[
+            dict(column='item', value='0007'), dict(column='a', different_from='b')]))
+        self.assertEqual(filtered['status'], 200, filtered)
+        self.assertEqual(filtered['result']['rows'], [['0007', 'X', 'Y', 'X']])
         reply = client.call('project.output_table', dict(args, compare=compare))
         self.assertEqual(reply['status'], 200, reply)
         self.assertEqual(reply['result']['rows'], [['0007', 'X', 'X', 'Y', 'regressed']])
@@ -556,6 +560,14 @@ class Clients(Served):
         view = client.call('project.saved_case', request)['result']['study']
         self.assertEqual(view['comparison']['table'], viewed['result']['table'])
         self.assertEqual(client.call('project.saved_case', dict(check=request['check']))['result']['code'], 'stale')
+        self.commit('Save the named validation study.')
+        linked = client.call('project.case_note', dict(draft, studies=[request]))
+        self.assertEqual(linked['status'], 200, linked)
+        opened = client.call('project.open_case_note', dict(receipt=linked['result']['markdown']))
+        self.assertEqual(opened['result']['selection']['studies'], [request])
+        stale = client.call('project.case_note', dict(draft, studies=[dict(request, check='a' * 64)]))
+        self.assertEqual(stale['result']['code'], 'stale')
+        self.assertFalse(self.ok('build_requests', {})['requests'])
         second.unlink()
         self.assertEqual(client.call('project.saved_case', request)['result']['code'], 'not-found')
         found = client.call('project.saved_case', {})['result']['study']
@@ -642,6 +654,23 @@ class Clients(Served):
         self.assertEqual(client.call('project.request_build', request)['status'], 403)
         self.assertEqual(self.ok('build_requests')['requests'], [])
         self.assertEqual(len(self.runs()), 2)
+
+        # The inspect client only needs the committed manifest and named report.
+        manifest = self.folder / 'tuldok.json'
+        manifest.write_text(json.dumps(dict(json.loads(manifest.read_text()), code_root='..')))
+        second.write_text(receipt)
+        self.commit('Include the named study under the code root.')
+        source = dict(receipt=path.read_text(), from_study=second.name, check=named['study']['checksum'])
+        applied = client.call('project.case_followup', source)
+        self.assertEqual(applied['status'], 200, applied)
+        self.assertIn('project/notes/correction.md', applied['result']['markdown'])
+        self.assertEqual(applied['result']['validation'], ['steps/gpu-one'])
+        self.assertEqual(path.read_text(), source['receipt'])
+        with self.assertRaises(agent_api.AgentAPIError):
+            client.call('project.case_followup', dict(source, outcome='replacement'))
+        for change, code in [(dict(check='0' * 64), 'stale'), (dict(from_study='../correction.md'), 'invalid')]:
+            denied = client.call('project.case_followup', dict(source, **change))
+            self.assertEqual(denied['result']['code'], code)
 
     def test_an_agent_client_reads_and_edits(self):
         client = agent_api.AgentClient(self.base_url, self.agent['token'], self.catalog_id)

@@ -1,4 +1,5 @@
 """Read one portable comparison without consulting the workspace or claiming verification."""
+from dataclasses import dataclass
 import hashlib
 import posixpath
 
@@ -27,6 +28,29 @@ def _code_root(revision, raw, project_id):
     if root.startswith(('/', '../')) or root == '..' or not root.isprintable() or '\\' in root:
         return None
     return '' if root == '.' else root
+
+
+def followup_from_study(directory, project_id, receipt, from_study, check=None):
+    """Read the named study and manifest at one commit. No workspace or products are needed."""
+    name = posixpath.join(folder.NOTES, case_notes.note_path(from_study))
+    try:
+        revision = snapshot.ProjectDocuments(directory)
+        files = revision.required({folder.PROJECT_FILE: folder.PROJECT_LIMIT, name: operations.RECEIPT_LIMIT}, {})
+        if files is None:
+            raise ProjectError('Commit the original project manifest and study as regular files.', 'not-found')
+        root = _code_root(revision, next(files), project_id)
+        if root is None:
+            raise ProjectError('Check the committed project identity and code root.', 'invalid')
+        path = posixpath.relpath(posixpath.join(revision.prefix, name), root or '.')
+        if path.startswith('../'):
+            raise ProjectError('The study is outside the code root. Keep the project notes under the code root '
+                               'or write a report with a separate validation receipt.', 'invalid')
+        path = case_notes.comparison_path(path)
+        linked = case_notes.comparison_document(project_id, path, revision.commit, next(files))
+    except (snapshot.SnapshotError, documents.DocumentError, RecursionError) as exc:
+        raise ProjectError('Cannot read the committed study. Check the project and Git history.', 'invalid') from exc
+    case_notes.study_reference(linked.study, dict(note=from_study, check=check))
+    return case_notes.followup(project_id, receipt, linked=linked)
 
 
 def _plain_text(raw):
@@ -114,7 +138,7 @@ def _handoff(directory, project_id):
     item = dict(commit=revision.commit, text=text, state='unchecked')
     if replay.FENCE in text.splitlines():
         try:
-            saved, _, _, _ = read(project_id, raw)
+            saved = read(project_id, raw).saved
         except ProjectError:
             item['problem'] = 'The embedded receipt is invalid for this project. Review the original document.'
         else:
@@ -122,11 +146,25 @@ def _handoff(directory, project_id):
     return item
 
 
+@dataclass(frozen=True)
+class Receipt:
+    saved: dict
+    study: dict
+    links: dict
+    studies: list
+    digest: str
+
+    @property
+    def prerequisites(self):
+        return self.study.get('prerequisites', {})
+
+
 def read(project_id, raw):
     saved, study, case = case_notes.delivery(project_id, raw)
     reports = case['followups'] if case else ()
     links = {n: row['comparison'] for n, row in enumerate(reports, 1) if 'comparison' in row}
-    return saved, links, study.get('prerequisites', {}), hashlib.sha256(raw).hexdigest()
+    studies = case['selection'].get('studies', []) if case else []
+    return Receipt(saved, study, links, studies, hashlib.sha256(raw).hexdigest())
 
 
 def describe(saved, digest, *, files=False):

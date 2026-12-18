@@ -6,7 +6,8 @@ and independently checking a shared result matter. It has not earned
 the default on the registered timing criteria. Those results stand.
 Current work focuses on whether another researcher can use the
 evidence to decide what to keep or change. See the
-[most recent review of an earlier experiment](experiment-notes.md#independent-review).
+[repeated voting study](repeated-votes.md), [return to the decision](return-study.md)
+and [independent row checks](csv-rows.md).
 
 The [full Digits assignment](digits-full.md) completed 3/3 pairs.
 Every recipient reproduced both validation steps and final, then
@@ -612,14 +613,54 @@ selected comparison page and the original check times.
 at b95e6419 followed b6c98fd2. The new reader found the study
 without assistance and reconstructed the comparison manually.
 After 1d87f261, 7436400f put the related report before the
-column selectors. The direct route has browser coverage only.
+column selectors. The first reader stayed with the chooser.
 
-**Next experiment.** Ask a reader to keep the voting decision and
-propose a follow-up that another agent can act on. Test whether the
-existing case and study tools can carry both the explanation and
-the paired counts without transcribing run IDs. The two studies
-cite different producers for the same steps. Keep their identities
-distinct.
+After 0da4764b, [a reader’s decision](study-citations.md) at a57cf1af
+carried both study references into Digits 9c0323d. Three validation
+jobs in a fresh profile reproduced the decision and both studies.
+
+At 33922b35 a [fresh reader](study-citations.md#fresh-reader-after-the-change)
+used the chooser and a direct report link, checked each study once
+and preserved both citations. Report selection now owns the single
+active study check. Ordinary notes still expand independently.
+
+After faed2843 a [new recipient](repeated-votes.md) preserved the
+original evidence and completed five prespecified development
+splits. The agent committed a separate study. An operator linked
+it to the decision. With the link, a fresh reader understood what
+had been completed and verified both results. Review 0186255e,
+332518b6 and ed95d50c, then Digits d639331 through fd6bfee.
+
+[Two authors](return-study.md) returned the completed result without
+help. The second used the committed study and preserved all four
+fields exactly. Direct and linked checks now agree on the required
+local input before and after rebuilding. Review 7f95ebc4, e1b1ce94,
+df7c54ff and ac00eac2, then Digits 762788f from 47755c8.
+
+[Two readers](csv-rows.md) challenged a claim about the repeated
+votes. The first reached 400 of 1,800 rows before the input limit.
+The second found the sole changed prediction and all five shared
+mistakes, checked the repeated IDs and returned to the report.
+Review f876ecda, c711559e and 82f566b4 in order. The original
+unique-ID comparison remains available for paired files.
+
+At 0ba79397 after 9530c5cd the [input history explanation](csv-rows.md#which-input-history-is-missing)
+identifies an unavailable cited producer in both rebuilt projects.
+Checking the original project still identifies the cited run.
+
+One [fresh Lab recipient](lab-recipient.md) completed the frozen
+replay, both validation extensions and a new grid-34 benchmark.
+The returned study reproduced in seven jobs in a second clean profile.
+The discrete controls passed even as continuum error increased.
+At fedf3fb7 the author’s note can open the cited report directly.
+Review the separate Lab snapshot at dc5ae19 after db5ff74eb.
+The snapshot omits older revision objects.
+
+**Next experiment.** Have an unfamiliar reader trace one reported
+pair of continuum errors to the corresponding local observations,
+distinguish the two reference solutions and choose a next experiment.
+Observe whether the workspace preserves the exact run and case when
+moving between the report and the benchmark.
 
 ## Review order
 

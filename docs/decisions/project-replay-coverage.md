@@ -293,6 +293,15 @@ With no report it displays the list. Given a report from that list
 it opens that exact object and focuses its question. Both use one
 study card and the same explicit validation action.
 
+A question in the chooser now calls the same selection action as
+a related report link. Previously each question could expand its own
+study and expose an identical check button. Only ordinary notes
+expand independently. A validation action must still own the selected
+report when invoked. Returning to the list restores focus to the
+question by report identity. Closing a direct report restores focus
+to the earlier evidence. Reverting the single-selection change brings
+back independent expansion without changing the saved reports.
+
 The project reader already associates a report with its declared
 experiment targets. A checked study can offer links to other loaded
 reports on those steps. The link implies no matching run, hash or
@@ -300,6 +309,17 @@ claim. Discovery is bounded, so this list can be incomplete. Refresh
 retires old links. Neither the question nor a path authorizes a read.
 The local file shortcut keeps its original permissions and preview.
 Sessions without project note access still open the file picker.
+
+A Lab author cited a validation receipt from an experiment README.
+The link used to show a path only. For rendered experiment notes,
+compare literal Markdown destinations with the relative paths of
+studies already in this Git listing. An exact reference offers the
+same named Open report action. The workspace never requests a file
+from a Markdown destination. Images, external URLs and unavailable
+reports provide no action. The source note and selected report together
+identify the button to focus on return, even if several notes cite
+one study. Refresh discards both identities. Remove the citation
+buttons to restore the previous plain display.
 
 This is a desktop change. No API, migration or file format changes.
 Reverting the workspace restores the former button labels and separate
@@ -397,3 +417,145 @@ receipt again or change the author's control selection. Returning
 restores the prior evidence. Rechecking the study still asks for a
 fresh inspection. Existing saved files and service contracts remain
 unchanged.
+
+## Cite prior studies from a decision
+
+The case receipt captures a pair of local producers. A prior diagnostic
+may cite different runs of those same steps. Treating one set of IDs
+as the other would lose provenance. Earlier readers could paste titles
+and manual navigation instructions or append a later follow-up.
+The first approach was ambiguous and the second changed the chronology.
+
+Case drafting now accepts optional named references. ProjectDocuments
+reads the named regular notes from the exact commit already reviewed
+for the pair. The existing study decoder checks the receipt and
+structured blocks. The resulting case selection contains arguments
+for saved_case, covered by the case checksum. That operation still
+owns the individual comparison and refusal on change. Train, CLI
+and Python use it directly. The catalog, planner, execution and
+approval rules are unchanged.
+
+Receipt review now returns a named record shared by offline summaries
+and export. Export checks references against the same inventory of
+parsed blobs it already holds. Working files, current products and
+Git assertions remain separate. A match for one comparison establishes
+nothing about a second comparison until a reader checks it.
+
+No database or manifest migration is required. The optional field
+extends a closed case schema. Older clients can still check the
+ordinary receipt but may reject the full extended decision. Keep
+the previous client available for plain cases, or regenerate a plain
+case with the new client before a rollback. Preserve the original
+decision and its cited reports. Do not strip fields from a signed-off
+case by editing the checksum block.
+
+## Link a follow-up to a complete report
+
+Previously a draft link read just the replay block. It could point
+to a comparison missing a producer or an intact receipt embedded in
+a damaged case decision. Export inspected the full document later.
+The case reader now uses the same delivery decoder as export when
+drafting either a new follow-up or a link to an existing one. It
+checks the named document only. Export still resolves references
+across the entire committed inventory.
+
+For replay the reader checks the pinned bytes and decodes the report.
+The existing comparison inspector owns producer coverage and local
+file checks, once per requested comparison. This requires no changes
+to files, approvals or the catalog. Valid links remain usable.
+For a malformed link preserve the original record and add a new
+follow-up citing a corrected report. Reverting this reader change
+restores the weaker draft check. Keep export review in place.
+
+## Return a study to its originating case
+
+Previously the caller had to extract four fields and separately
+identify a comparison. This allowed accidentally mixing the prose
+from one report with the evidence from another. A committed study
+now supplies both in a single named selection. The Git reader
+resolves the manifest and the regular file at one revision. It uses
+the existing project identity, code root, receipt decoder, producer
+coverage and optional study checksum checks. The CLI, local Python
+function and service use that reader. Train passes the checksum
+of the study the owner saw. Opening the chooser shares the existing
+experiment note request. No product checks or builds run in the draft.
+
+The decision keeps a historical copy of the four fields and a hash
+of the exact comparison. Changing the study cannot silently rewrite
+that history. Replaying a changed file is refused. No schema change
+to saved notes, catalog entries or database records is needed.
+Older readers can use the existing follow-up and link blocks.
+For a rollback use the manual form and existing comparison path.
+Keep separate reports when the study lies outside the code root.
+
+## Carry study requirements through every comparison
+
+The linked path decoded the receipt but omitted the study's input
+requirements when asking for a replay. As a result the plan omitted
+the supplied input guidance and could miss a declaration that
+contradicted the definitions. The definition digest checks remained
+in effect.
+
+The comparison inspector now requires the decoded study on each call,
+including an explicit empty mapping for a plain case or receipt.
+Direct, linked, selected and historical checks supply the study.
+Only the receipt checker reconciles it with the reviewed input
+bindings. Explicit local runtime connection remains optional.
+Links keep their original target scope and do not automatically
+load a table. This changes no persisted or API formats. Rolling back
+loses the comparison check for linked requirements, so check the
+study directly with older clients.
+
+## Separate row selection from pairing
+
+Some validation outputs contain both predictions and repeat IDs
+across splits. Pairing by ID rejects duplicates to prevent spurious
+joins. Readers tried unrelated columns as substitute IDs when only
+a single-file inspection was needed.
+
+The operation schemas share the exploratory selection rules.
+The table reader applies conditions to parsed, checked rows before
+pagination, whether reading a run or inspecting bytes captured by
+replay. The browser sends column names and text only on submission.
+A change of page keeps the filters. A change of filter starts at the
+first match. The file count and matching count remain distinct.
+Pairing still requires unique IDs. Control checks and saved reviews
+continue to cover their original selections. No filter goes into a
+receipt or changes its assessment. Older clients can omit the new
+argument and page through the same file. No data migration is needed.
+
+## Check a returned CSV before using its rows or columns
+
+A simulated reply with a changed digest lost the column shortcut
+but still displayed rows under a checked report. All exploratory
+table requests in Train now enter one reader. For a report it binds
+each reply to the selected run, output and checked file digest,
+including the assigned roles in a pair. It accepts the whole reply
+before either retaining column names or showing rows. The reader
+also checks a proposed study review against the displayed pair,
+including the original column mapping. A mismatch leaves the draft
+unavailable and allows a fresh check. This uses fields already
+present in the response and requires no extra product read.
+
+The service still verifies the product bytes. The browser check
+protects against a mismatched response, and does not authenticate
+a server or validate scientific conclusions. Standalone run previews
+have no prior report to match. Reverting this browser change leaves
+the service and stored receipts intact but removes this refusal.
+
+## Identify the incomplete input history
+
+After a Git handoff the two readers saw the same generic message
+for an absent cited producer as for incomplete local data. The
+existing lineage walk already knows which chain stopped and
+whether its root was verified. Receipt comparisons now expose
+that reason and a shared explanation to all callers. The target
+and subject come from the selected comparison so an unavailable
+root can still be reported. No new query or product read is needed.
+
+The general unavailable state remains authoritative. A missing
+record and a rejected record both prevent a conclusion. Keep
+the same limit on traversal and never report partial overlap.
+The optional reason affects read results only. Older clients
+can use the general state. Reverting drops the detail and leaves
+the Git history, run database and scientific checks unchanged.

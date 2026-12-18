@@ -742,9 +742,9 @@ def files_at(directory, commit, limits, *, regular_only=False):
 class ProjectDocuments:
     """One Git revision for a project manifest, its definitions and accompanying reports."""
 
-    def __init__(self, directory):
+    def __init__(self, directory, *, commit=None):
         self.top, self.prefix = _repository(directory)
-        self.commit = head(self.top)
+        self.commit = head(self.top) if commit is None else commit
 
     def required(self, local, root):
         """Read in request order. No blob is needed if any required document is absent."""

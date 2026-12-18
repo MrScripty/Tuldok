@@ -21,7 +21,11 @@ elif mode=='escape':
         child=os.fork()
         if child:os._exit(0)
         os.setsid();signal.signal(signal.SIGTERM,signal.SIG_IGN)
-        Path(sys.argv[2]).write_text(str(os.getpid()))
+        # Readers use existence as the signal that the PID is ready.
+        marker = Path(sys.argv[2])
+        pending = marker.with_name(marker.name + '.tmp')
+        pending.write_text(str(os.getpid()))
+        pending.replace(marker)
         time.sleep(30);os._exit(0)
     os.waitpid(leader,0)
     time.sleep(30)

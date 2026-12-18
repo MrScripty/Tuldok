@@ -29,6 +29,7 @@ from dataclasses import dataclass
 
 WHO = ('inspect', 'edit', 'cancel', 'request', 'owner')
 TABLE_PAGE_SIZE = 20
+TABLE_CELL_SIZE = 1024
 TABLE_OUTCOMES = ('improved', 'regressed', 'both_correct', 'both_wrong', 'unpaired')
 REQUEST_PENDING = ('awaiting-approval', 'queued')
 REQUEST_ENDED = ('succeeded', 'failed', 'cancelled', 'declined', 'expired')
@@ -120,10 +121,17 @@ _SCRIPT = _arguments(['name', 'command', 'outputs'], name=_NAME,
 
 _COLUMNS = dict(key=_NAME, truth=_NAME, prediction=_NAME, baseline=_NAME)
 _COMPARE = _arguments(['run', 'output', *_COLUMNS], run=_RUN, output=_NAME, **_COLUMNS)
-_TABLE_FILTERS = dict(offset=_OFFSET, case=_TEXT, outcome={'type': 'string', 'enum': list(TABLE_OUTCOMES)})
+_ROW_FILTERS = {'type': 'array', 'minItems': 1, 'maxItems': 16, 'items': {'oneOf': [
+    _arguments(['column', 'value'], column=_NAME, value={'type': 'string', 'maxLength': TABLE_CELL_SIZE}),
+    _arguments(['column', 'different_from'], column=_NAME, different_from=_NAME),
+]}}
+_TABLE_FILTERS = dict(offset=_OFFSET, case=_TEXT, outcome={'type': 'string', 'enum': list(TABLE_OUTCOMES)},
+                      where=_ROW_FILTERS)
+_SINGLE_CSV = {'where': {'properties': dict.fromkeys(['compare', 'review', 'case', 'outcome'], False)}}
 _REPLAY_COMPARE = _arguments(['target', 'output', *_COLUMNS], target=_REFERENCE, output=_NAME, **_COLUMNS)
 REPLAY_TABLE = {**_arguments(['target', 'output'], target=_REFERENCE, output=_NAME,
                              compare=_REPLAY_COMPARE, **_TABLE_FILTERS),
+                'dependentSchemas': _SINGLE_CSV,
                 'dependentRequired': {'case': ['compare'], 'outcome': ['compare']}}
 _PROSE = {'type': 'string', 'minLength': 1, 'maxLength': 2000, 'pattern': r'\S'}
 _DECISION = dict(case=_ARRAY, reasoning=_PROSE, limitation=_PROSE, next_experiment=_PROSE)
@@ -156,8 +164,11 @@ _BENCHMARK_EDITS = dict(parent={'type': 'string', 'pattern': '^benchmarks/[a-z0-
                         drop={'type': 'array', 'items': _TEXT}, append={'type': 'array', 'items': _TEXT})
 _VARIANT = dict(receipt=_RECEIPT, reference=_REFERENCE, question=_PROSE,
                 command={'type': 'array', 'minItems': 1, 'maxItems': 64, 'items': _TEXT})
+_REFRESH_KEY = {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}
+_CASE_STUDIES = {'type': 'array', 'minItems': 1, 'maxItems': 32, 'uniqueItems': True,
+                 'items': _arguments(['note', 'check'], note=_NAME, check=_REFRESH_KEY, view={'const': True})}
 CASE_SELECTION = _arguments(['output', 'control', *_COLUMNS, *_DECISION],
-                            output=_NAME, control=_NAME, **_COLUMNS, **_DECISION)
+                            output=_NAME, control=_NAME, studies=_CASE_STUDIES, **_COLUMNS, **_DECISION)
 
 
 # --------------------------------------------------------------- result keys
@@ -218,7 +229,6 @@ def _embedding_arguments(required=(), **properties):
 
 
 _WORKSPACE = {'type': 'string', 'enum': ['map', 'overview']}
-_REFRESH_KEY = {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}
 _TRIAL_ID = {'type': 'string', 'pattern': '^[a-f0-9]{32}$', 'maxLength': 32}
 BUILD_REVIEW_FORMAT = 'tuldok_build_review_v1'
 BUILD_REVIEW = _arguments(['format', 'project', 'targets', 'every', 'recover', 'review'],
@@ -282,19 +292,28 @@ OPERATIONS = (
               _arguments(['run', 'output'], run=_RUN, output=_NAME, sha256=_REFRESH_KEY),
               ('source', 'width', 'height', 'title', 'svg_base64')),
     Operation('output_table', 'Inspect a CSV or pair by run ID or steps/name for the current product on either side, '
-              'with review=true for a committed handoff.', 'inspect', False,
+              'using review=true for a committed handoff or where for exact values or differing columns '
+              'in one exploratory CSV before paging.', 'inspect', False,
               {**_arguments(['run', 'output'], run=_RUN, output=_NAME, compare=_COMPARE,
                             limit=_limit(TABLE_PAGE_SIZE), review={'const': True}, **_TABLE_FILTERS, **_REVIEW_OPTIONS),
+               'dependentSchemas': _SINGLE_CSV,
                'dependentRequired': {key: ['review'] for key in _REVIEW_OPTIONS}},
               ('exploratory', 'source', 'baseline', 'columns', 'counts', 'summary', 'rows', 'total', 'offset',
                'previous', 'next')),
     Operation('case_note', 'Draft a Markdown case decision from current committed validation products by run ID '
-              'or steps/name.',
+              'or steps/name, optionally citing saved studies by note name and check checksum.',
               'inspect', False, _arguments(['run', 'output', 'compare', *_DECISION],
-                                           run=_RUN, output=_NAME, compare=_COMPARE, **_DECISION), ('markdown',)),
-    Operation('case_followup', 'Draft a report with an optional link to a committed validation receipt under the code root.',
-              'inspect', False, _arguments(['receipt', *_FOLLOWUP], receipt=_RECEIPT, comparison=_COMPARISON_PATH,
-                                           **_FOLLOWUP), ('markdown', 'path')),
+                                           run=_RUN, output=_NAME, compare=_COMPARE, studies=_CASE_STUDIES,
+                                           **_DECISION), ('markdown',)),
+    Operation('case_followup', 'Draft a linked follow-up from a committed study in notes/ using from_study '
+              'and optional check checksum, or supply all four author fields and an optional comparison path.',
+              'inspect', False, {**_arguments(['receipt'], receipt=_RECEIPT, comparison=_COMPARISON_PATH,
+                                              from_study=_NAME, check=_REFRESH_KEY, **_FOLLOWUP),
+                                 'oneOf': [
+                                     {'required': list(_FOLLOWUP), 'properties': {'from_study': False, 'check': False}},
+                                     {'required': ['from_study'],
+                                      'properties': dict.fromkeys([*_FOLLOWUP, 'comparison'], False)}]},
+              ('markdown', 'path')),
     Operation('case_link', 'Draft a link from a numbered report to a committed validation receipt in the code root.',
               'inspect', False, _arguments(['receipt', 'followup', 'path'], receipt=_RECEIPT,
                                            followup=_REPORT_NUMBER, path=_COMPARISON_PATH),

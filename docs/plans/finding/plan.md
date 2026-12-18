@@ -1,7 +1,14 @@
 # Ordinary code to a defensible finding
 
 Active · acceptance partial · [handoff repeat recorded](reports/handoff.md) · [trial comparison](reports/trial-comparison.md).
-Next focus **Preserve a reader’s decision across two related studies**.
+Next focus **Trace one reported error pair to local benchmark evidence**.
+[Open a cited report and verify a new Lab benchmark](reports/lab-recipient.md).
+[Explain incomplete input history](reports/csv-rows.md#which-input-history-is-missing).
+[Challenge one prediction in a repeated validation study](reports/csv-rows.md).
+[Return a completed study to the originating decision](reports/return-study.md).
+[Repeated voting study and fresh recipient](reports/repeated-votes.md).
+[Choose one report before checking it](reports/study-citations.md#choose-one-report-before-checking-it).
+[Preserve a decision across studies](reports/study-citations.md).
 [Choose or directly open a report](reports/vote-evidence.md#open-a-specific-report-directly).
 [Return between two checked studies](reports/vote-evidence.md#keep-two-studies-open-for-comparison).
 [Read the figure and trace its rows](reports/vote-evidence.md#inspect-the-figure-in-train).
@@ -4313,3 +4320,131 @@ manual pairing so the reader can consider both routes at the same
 decision. Check tab order and the existing direct route in both vote
 profiles. Preserve unrestricted manual column choices. Leave the
 effect on discovery unverified until a reader tries the new placement.
+
+## Preserve a reader’s decision across two related studies
+
+Use the same rebuilt Digits delivery at dfc2f95, public guide,
+guarded browser and [task](decision-reader-brief.md) for a fresh
+Sol Low reader before changes and another after addressing observed
+obstacles. Record missing answers, assistance and wrong turns.
+
+Require one portable case decision about 1242 preserving the
+360-case observation, both distinct study citations, uncertainty
+and a concrete next experiment. Keep validation work separate
+from the reserved final panel. No copied run IDs, automatic Git
+edits or approvals. Verify the cited producers per report, the
+paired observation and the explanation in a different profile.
+Check an altered or unavailable report, access limits, old notes,
+the browser and script interfaces. Keep the earlier branches and
+actual outputs intact. Do not infer productivity or preference.
+
+## Choose one report before checking it
+
+A reader repeated the wrong check after expanding two studies.
+Choose a question in the project list and open that specific study
+through the same action as a related report. Go back by keyboard,
+choose the other study and verify the exact submitted receipt.
+Keep ordinary notes expandable. Opening either way must leave
+checks and builds untouched. Exercise empty and rebuilt profiles.
+
+Repeat the [decision task](decision-reader-brief.md) on the same
+rebuilt dfc2f95 project with a fresh Sol Low reader. Record which
+reports they open, any duplicate checks, assistance and whether
+both references survive in one decision. No timing comparison.
+
+## Act on the proposed validation experiment from Git
+
+Give one new Sol Low recipient the [brief](decision-followup-brief.md),
+the full history export of 9c0323d, the declared archive, CPU runtime
+and a fresh Tuldok profile, database and store. No conversation history
+or operator hints. Record interventions and incomplete attempts.
+
+Check the explanation before replay, preservation of the earlier
+three validation producers and both study identities, a committed
+protocol before new observations, and whether a clean recipient can
+repeat the new comparison. Independently check split membership,
+paired predictions, error directions, tie reversals and interpretation.
+Check unchanged work schedules no jobs, original definitions remain
+intact and the reserved panel stays unused. Do not treat overlapping
+development splits as independent tests. No timing or preference claim.
+
+Repeat the reading and reproduction portion in a new private profile
+from the integrated Digits fd6bfee bundle. Before rebuilding, a second
+fresh Sol Low recipient must distinguish the original recommendation,
+completed work and open question. Require selective validation replay
+of the latest study, the earlier pair and its explanation, no changes
+to the submission and no final work. Count wrong turns and assistance.
+
+## Return a completed study to the originating decision
+
+Use the same [brief](return-study-brief.md), clean checkout of Digits
+47755c8, public guides and private runtime with one unfamiliar Sol Low
+agent before changes and another after. Require the original file as a
+byte prefix, a single follow-up with the committed study's four fields,
+a link to that same Git document, one validation job in preview, zero
+execution, and no unrelated edits. Record attempted work and assistance.
+Keep manual reports possible. Exercise wrong, changed and unavailable
+studies, access, replay, export and CLI, Python, agent and desktop
+agreement. Protect the original drafts. No timing or preference claim.
+
+## Find the rows behind a reported change in a single CSV
+
+Use the [same brief](csv-reader-brief.md) with one unfamiliar Sol Low
+reader before and one after the change. Start from the rebuilt
+Digits 762788f follow-up in separate browser sessions. Check the run
+list before and after. Give no hints. Count partial attempts and
+operator help. This tests access to the evidence. No timing or
+preference claim.
+
+Check the responses against an independent scan of the full file,
+including every split with the same example. Require a route back
+to the report and no extra study check to return. Test keyboard use,
+narrow layouts, pagination, empty and invalid selections, exact text,
+changed files and agreement across the UI, CLI, agent, Python and
+replay. Keep exploratory selections separate from paired statistics,
+reviewed handoffs and saved controls. Preserve existing pair refusals.
+
+## Explain which input history is missing after a Git handoff
+
+Use the private rebuilt Digits 762788f follow-up and a local
+producer with accessible history as controls. A missing or invalid
+cited producer must be distinguishable from a broken upstream
+record or an incomplete local chain. Keep file status, permissions,
+history bounds and receipts unchanged. Require the CLI, Python
+and Overview to agree and verify that no extra lookup is needed
+to explain incomplete histories. Leave overlap unknown when either
+chain is incomplete. This checks the explanation and its evidence.
+Reader understanding still requires a separate exercise.
+
+## Carry a Lab benchmark decision through a fresh handoff
+
+Give one fresh Sol Low recipient the [brief](lab-recipient-brief.md),
+a current-tree export of Lab db5ff74eb, the installed offline CPU
+and Cargo tools, public guides at Tuldok 8b72aa03 and an empty
+workspace. Keep the full source history with the sender. No advice
+on discovery, implementation or interpretation during the exercise.
+
+Count the attempt as complete only if the recipient explains before
+building, matches the original 360 observations including final and
+the 72 validation observations of the two quarter-step methods,
+then commits a protocol before new observations and a checkable
+new validation decision. Check for all three subjects, all four
+waves, equal duration, a common analytic target, numerical controls,
+exact settings, reproducible counts, untouched originals, recorded
+producers, permissions and no work on unchanged replay. Retain any
+failure, operator help or correction. Independently recompute the
+new result and check how a second workspace can discover and inspect
+it. Report scientific misses separately. No matched timing or
+human preference estimate.
+
+### Open a cited report from an experiment note
+
+The returned Lab README cites an exact validation receipt. Exercise
+Open report with no selection, then open that specific report from
+the README without returning to the list or choosing a file. Use
+only studies already discovered in the same Git revision. Never
+fetch a Markdown link, infer a choice from the benchmark or initiate
+a check on open. Exercise keyboard return, a retired reference,
+unavailable notes and a single explicit validation check on the
+author and recipient. Scope the change to project workspace report
+navigation, its tests, guidance and decision record.

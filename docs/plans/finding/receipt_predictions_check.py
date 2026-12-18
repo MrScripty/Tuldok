@@ -137,18 +137,25 @@ def check(page, folder, shots):
         with page.expect_response('**/api/project/resume'):
             button('Check validation').press('Enter')
         report.get_by_text('Validation matched', exact=True).wait_for()
+        mismatch = page.get_by_text('This CSV differs from the checked selection.', exact=False)
         page.route('**/api/project/output_table', different_preview, times=1)
         button('Inspect CSV · steps/baseline · cases').press('Enter')
-        page.get_by_role('table', name='Output preview').wait_for()
+        mismatch.wait_for(timeout=3000)
+        assert not page.get_by_role('table', name='Output preview').count()
         button('Back to receipt').press('Enter')
         button('Inspect CSV · steps/neighbors · cases').press('Enter')
         button('Compare classification predictions').press('Enter')
+        page.route('**/api/project/output_table', different_preview, times=1)
+        choose('Baseline output', control)
+        mismatch.wait_for()
+        assert not page.get_by_label('Case ID', exact=True).count()
+        choose('Baseline output', 'Same output')
         with page.expect_response('**/api/project/output_table') as fresh:
             choose('Baseline output', control)
         assert fresh.value.json()['source'] == table['baseline']
         page.get_by_label('Case ID', exact=True).wait_for()
         button('Back to receipt').press('Enter')
-        assert len(requests('output_table')) == 13 and not requests('products')
+        assert len(requests('output_table')) == 14 and not requests('products')
 
         # Start directly from the report. Both roles are explicit and the initial choice is empty.
         with page.expect_response('**/api/project/resume'):
@@ -189,6 +196,18 @@ def check(page, folder, shots):
         reverse = reversed_pair.value.json()
         assert reverse['source']['run'] == baseline and reverse['baseline']['run'] == selected
         assert reverse['counts']['improved'] == 2 and reverse['counts']['regressed'] == 18
+
+        # Both files are allowed, but the requested roles must also match.
+        def swapped(route):
+            response = route.fetch()
+            data = response.json()
+            data['source'], data['baseline'] = data['baseline'], data['source']
+            route.fulfill(response=response, json=data)
+
+        page.route('**/api/project/output_table', swapped, times=1)
+        button('Improved · 2').press('Enter')
+        mismatch.wait_for()
+        assert not page.get_by_role('table', name='Paired predictions').count()
         button('Back to receipt').press('Enter')
         assert len(requests('resume')) == 5 and not requests('products')
         before_damage = len(requests('output_table'))

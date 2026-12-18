@@ -626,9 +626,8 @@ def _resume(project, receipt, include_final, followup, connect, table, from_plan
                                               offset=offset, connect=connect, from_plans=from_plans)
             return dict(**result, study=study)
         table = None
-    return inspect_comparison(project, saved, include_final, runtime=connect() if connect else None, table=table,
-                              prerequisites=study.get('prerequisites'), from_plans=from_plans,
-                              observations=observations)[0]
+    return inspect_comparison(project, saved, include_final, study=study, connect=connect, table=table,
+                              from_plans=from_plans, observations=observations)[0]
 
 
 def table_selection(targets, table):
@@ -649,16 +648,16 @@ def table_capture(targets, table):
     return FileCapture(targets, table_selection(targets, table), step_outputs.BYTES)
 
 
-def inspect_comparison(project, saved, include_final, *, runtime=None, table=None, prerequisites=None,
+def inspect_comparison(project, saved, include_final, *, study, connect=None, table=None,
                        from_plans=(), observations=False):
-    """Share the inspection only within this locked read. Never return it to a client."""
+    """Require the decoded study (empty for a bare receipt or case). Keep inspection inside this locked read."""
     validate_citations(saved)
     validation, final = saved['validation'], saved['final']
     targets = validation + final if include_final else validation
     capture = table_capture(targets, table) if table is not None else FileCapture(targets, observations=observations)
-    checked = _review(project, validation, final, include_final, runtime=runtime, capture=capture,
-                      from_plans=from_plans)
-    result = _check_receipt(checked, saved, include_final, prerequisites)
+    checked = _review(project, validation, final, include_final, runtime=connect() if connect else None,
+                      capture=capture, from_plans=from_plans)
+    result = _check_receipt(checked, saved, include_final, study)
     inspection = checked.inspection
     result.update(run_lineage.receipt_inputs(inspection, result['files']))
     if table is not None:
@@ -672,12 +671,12 @@ def inspect_comparison(project, saved, include_final, *, runtime=None, table=Non
     return result, inspection
 
 
-def _check_receipt(checked, saved, include_final, prerequisites):
+def _check_receipt(checked, saved, include_final, study):
     validation, final = saved['validation'], saved['final']
     made, inspection = checked.plan, checked.inspection
     if checked.selected_inputs != saved['all_inputs' if include_final else 'validation_inputs']:
         raise ProjectError('Study inputs changed. Restore the reviewed definitions and code before replay.', 'stale')
-    if prerequisites:
+    if prerequisites := study.get('prerequisites'):
         actual = local_inputs.prerequisites(made.input_bindings, prerequisites)
         if actual != prerequisites:
             raise ProjectError('Study prerequisites disagree with the plan. Regenerate the handoff.', 'stale')
@@ -712,7 +711,7 @@ def _check_receipt(checked, saved, include_final, prerequisites):
     return result
 
 
-def compare_selections(project, saved, prerequisites, first, second):
+def compare_selections(project, saved, study, first, second):
     """Two isolated measurement sets over a single locked validation study."""
     validate_citations(saved)
     targets = saved['validation']
@@ -720,7 +719,7 @@ def compare_selections(project, saved, prerequisites, first, second):
     def verify(label):
         try:
             checked = _review_selection(inspection, targets, [], False)
-            return _check_receipt(checked, saved, False, prerequisites)
+            return _check_receipt(checked, saved, False, study)
         except ProjectError as exc:
             raise ProjectError(f'{label} selection. {exc}', exc.code, problems=exc.problems,
                                references=exc.references, files=exc.files) from exc
