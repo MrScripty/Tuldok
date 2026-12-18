@@ -734,17 +734,34 @@ def file_at(directory, commit, path, limit, *, regular_only=False):
 def files_at(directory, commit, limits, *, regular_only=False):
     """Yield file_at answers in request order. List bounded groups and read one verified blob at a time."""
     directory = os.path.abspath(os.fspath(directory))
+    _repository(directory)
     for entry in _file_entries(directory, commit, limits, regular_only=regular_only):
-        if entry is None:
-            yield None
-        else:
-            blob, size, limit = entry
-            yield blob, None if limit is None else _read_blob(directory, blob, size)
+        yield _read_entry(directory, entry)
+
+
+def project_documents(directory, local, root):
+    """Read a set of regular documents at one revision. Do not open any blobs if one is absent."""
+    top, prefix = _repository(directory)
+    commit = head(top)
+    limits = {f'{prefix}/{name}' if prefix else name: size for name, size in local.items()}
+    limits.update(root)
+    entries = list(_file_entries(top, commit, limits, regular_only=True))
+    if None in entries:
+        return None
+    return commit, prefix, (_read_entry(top, entry) for entry in entries)
+
+
+def _read_entry(directory, entry):
+    if entry is None:
+        return None
+    blob, size, limit = entry
+    return blob, None if limit is None else _read_blob(directory, blob, size)
 
 
 def file_identity_at(directory, commit, path, limit):
     """Resolve the path in this commit even when we already know the blob's SHA-256."""
     directory = os.path.abspath(os.fspath(directory))
+    _repository(directory)
     entry = next(_file_entries(directory, commit, {path: limit}))
     if entry is None:
         return None, None
@@ -791,7 +808,6 @@ def _verified_blob(blob, size, data):
 def _file_entries(directory, commit, limits, *, regular_only=False):
     if not isinstance(commit, str) or not _COMMIT.match(commit):
         raise SnapshotError(f'{commit!r} is not a full commit id.', 'invalid')
-    _repository(directory)
     paths = list(limits)
     # Bound argument space even for a long chain of dependencies.
     for offset in range(0, len(paths), 64):

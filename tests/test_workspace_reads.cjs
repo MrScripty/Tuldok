@@ -293,3 +293,27 @@ test('Idle requires an answer about both runs and requests', () => {
   assert.equal(P.standing(map, [], [{state: 'queued'}]).word, 'Queued');
   assert.equal(P.standing(map, [], [{state: 'running'}]).word, 'Building');
 });
+
+test('Needs you distinguishes unsaved benchmark summaries from changed files without reading again', () => {
+  const { P, calls } = fixture();
+  const warnings = (results_unsaved, results_changed) => {
+    const status = {unsaved: [], removed: [], added: [], changed: [], missing: [], irregular: [],
+      results_unsaved, results_changed};
+    return Array.from(P.needs({summary: {}, status, requests: [], environments: [], runs: []}), item => {
+      assert.equal(item.kind, 'changed');
+      assert.equal(item.save, undefined);
+      return item.text;
+    });
+  };
+  const pending = '1 unsaved benchmark summary · duration.';
+  const changed = '1 result file changed on disk since import or save · results/duration.json.';
+  assert.deepEqual(warnings([], []), []);
+  assert.deepEqual(warnings(['a', 'b', 'c', 'd'], ['x', 'y']), [
+    '4 unsaved benchmark summaries · a, b, c and 1 more.',
+    '2 result files changed on disk since import or save · x, y.'
+  ]);
+  assert.deepEqual(warnings(['duration'], []), [pending]);
+  assert.deepEqual(warnings([], ['results/duration.json']), [changed]);
+  assert.deepEqual(warnings(['duration'], ['results/duration.json']), [pending, changed]);
+  assert.deepEqual(calls, []);
+});

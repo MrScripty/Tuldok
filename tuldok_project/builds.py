@@ -1524,6 +1524,8 @@ class _Build:
         if step is not None:
             command = ['tuldok', step]   # replaced by the step's own argv below
         values, missing, recorded = {'output': output}, {}, {}
+        if directory_name == 'benchmarks':
+            values[documents.BENCHMARK_NAME] = name
 
         environment_record = None
         if isinstance(run.get('environment'), str):

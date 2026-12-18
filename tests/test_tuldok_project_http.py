@@ -326,11 +326,17 @@ class Clients(Served):
         editor = agent_api.AgentClient(self.base_url, self.agent['token'], self.catalog_id)
         reader.bootstrap()
         editor.bootstrap()
-        args = dict(parent='benchmarks/score', name='paired', append=['--matched'], cases=8)
+        self.write_code('alternative.py', 'raise AssertionError("no execution during review")')
+        args = dict(parent='benchmarks/score', name='paired', append=['--matched', '{benchmark.name}'],
+                    cases=8, module='alternative', description='Exploratory results.')
         proposal = reader.call('project.draft_benchmark_variant', args)['result']
+        self.assertEqual(json.loads(proposal['text'])['run']['command'][-1], '{benchmark.name}')
+        self.assertEqual(json.loads(proposal['text'])['run']['sources'], ['alternative.py', 'score.py', 'common.py'])
         keep = dict(args, review=proposal['review'])
         self.assertEqual(reader.call('project.keep_benchmark_variant', keep)['status'], 403)
         self.assertEqual(editor.call('project.keep_benchmark_variant', dict(keep, cases=4))['status'], 409)
+        changed = dict(keep, description='Registered results.')
+        self.assertEqual(editor.call('project.keep_benchmark_variant', changed)['status'], 409)
         self.assertEqual(self.ok('status', {})['unsaved'], [])
         response = editor.call('project.keep_benchmark_variant', keep)
         self.assertEqual(response['result'], dict(reference='benchmarks/paired', unsaved=True))
@@ -373,10 +379,38 @@ class Clients(Served):
         self.assertIn('| 0.524071 | 1/6 |', note)
         self.assertEqual(client.call('project.resume', dict(receipt=note.replace('1/6', '2/6')))['status'], 400)
         checked = client.call('project.resume', dict(receipt=note))['result']
+        self.assertEqual(checked['receipt_check']['matched_observation_rows'], 24)
+        self.assertFalse(any('values' in f for f in checked['files']))
+        inline = client.call('project.resume', dict(receipt=note, observations=True))['result']
+        for item in inline['files']:
+            self.assertEqual(item['values'], json.loads(Path(item['path']).read_bytes())['values'])
         self.assertEqual(checked['count_checks'][0]['state'], 'matched')
         saved['result']['counts'][0]['count'] = 2
         wrong = client.call('project.resume', dict(receipt=json.dumps(saved['result'])))['result']
         self.assertEqual(wrong['count_checks'][0]['state'], 'different')
+        self.assertEqual(self.runs(), before)
+
+    def test_inspector_can_follow_a_miss_but_cannot_substitute_a_newer_run(self):
+        rule = dict(title='Require exact predictions', subject='fit-a', metric='error', at_most=0)
+        self.edit('benchmarks/score', lambda doc: doc.update(assessment=dict(objectives=[rule])))
+        self.commit('Require exact predictions.')
+        self.build_all()
+        before = self.runs()
+        client = agent_api.AgentClient(self.base_url, self.reader['token'], self.catalog_id)
+        client.bootstrap()
+        report = client.call('project.assess', dict(benchmark='score'))['result']
+        example = report['objectives'][0]['examples'][0]
+        query = example['selection']
+        answer = client.call('project.inspect_cases', query)
+        self.assertEqual(answer['status'], 200, answer)
+        detail = answer['result']
+        self.assertEqual(detail['rows'][0]['value'], example['value'])
+        self.assertEqual(detail['lineage'][0]['run'], query['run'])
+        self.assertFalse(detail['trace'])
+        self.assertIn('predictions.json', detail['reason'])
+        refused = client.call('project.inspect_cases', dict(query, run='0' * 32))
+        self.assertEqual(refused['status'], 409, refused)
+        self.assertEqual(refused['result']['code'], 'stale')
         self.assertEqual(self.runs(), before)
 
     def test_inspector_lists_a_named_experiment(self):

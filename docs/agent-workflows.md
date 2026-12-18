@@ -503,6 +503,25 @@ prediction, criteria, later results, producing run and limitations in
 `$name/README.md`. Leave the shared handoff untouched. Run the module
 with `python -m "$name.model"` to keep imports from the code root.
 
+For a saved benchmark, keep the original evaluator and inputs intact.
+Use the directory name for the [new benchmark](contracts/script-v1.md#change-a-saved-benchmark).
+For example, if the parent takes a literal benchmark ID of `validation`
+and the module accepts the same other arguments, preview with
+
+```bash
+tu vary project benchmarks/validation "$name" --module "$name.model" --replace 'validation={benchmark.name}' --preview > "../$name.json"
+cat "../$name.json"
+tu vary project --from-preview "../$name.json" --save-only
+```
+
+The evaluator receives the current benchmark name on every copy.
+Keep panel arguments separate. Leave an existing `{benchmark.name}`
+in place and omit the replacement on later variants.
+
+Review the files and commit the separate definition and method before
+building. After the extension check the original handoff at the new tip.
+Keep generated data and private previews out of the commit.
+
 If the module takes the same arguments and dependencies as a saved
 validation step, keep the original step and adapt its command. Review
 the preview before saving. Add any argument edits to the first command.
@@ -758,7 +777,20 @@ tu resume project HANDOFF.md --summary
 tu resume project HANDOFF.md --include-final
 ```
 
-Use the last command only for authorized replay. The table reports
+Use the last command only for authorized replay. One match covers
+every stored observation in the selected benchmark files. This also
+checks entries marked unavailable. It does not compare against rounded
+numbers in the report. The receipt carries the original digests and
+producer IDs. A repeated run on your own machine alone cannot check
+agreement with the author.
+
+To analyze every subject without separate exports use
+`tu resume project HANDOFF.md --include-final --json --observations`
+on the authorized rebuild. Read [the matched rows](contracts/script-v1.md#use-matched-benchmark-rows)
+in `files[].values`. Keep this JSON local. Drop `--include-final` for
+validation only.
+
+The table reports
 cases above each absolute upper limit in the selected objectives.
 Keep the generated section intact. For subgroup claims cite the
 separate analysis that establishes them. A panel total cannot tell

@@ -230,6 +230,18 @@ def _report(inspection, name, document, revision=None, *, values=None):
     if values is None:
         values = _observations(rows, name, rules)
     report['objectives'] = [_objective(r, count, values) for r in rules]
+    # The current or historical inspection already owns both run identities and the full groups.
+    for row in report['objectives']:
+        if row['status'] == 'incomplete':
+            continue
+        rule = row['rule']
+        subject, metric = rule['subject'], rule['metric']
+        source = dict(benchmark=name, subject=subject, metric=metric, run=entry['subjects'][subject]['run_id'])
+        if baseline := rule.get('baseline'):
+            source.update(baseline=baseline, baseline_run=entry['subjects'][baseline]['run_id'])
+        for example in row['examples']:
+            case = example['case']
+            example['selection'] = dict(source, case=case, case_group=values[subject, metric][case][0])
     if not tolerances:
         return report
     # Even the first publication needs an unambiguous observation for each case.

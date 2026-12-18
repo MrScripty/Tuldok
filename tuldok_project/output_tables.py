@@ -78,11 +78,12 @@ def _read(selected, captured):
         names_by_path = {path: name for other, name, path in selected if other['id'] == key}
         if captured is not None:
             # Replay verified both bytes and file hashes in the same walk.
-            try:
-                files = {path: captured.data[key, name] for path, name in names_by_path.items()}
-                digests = {path: captured.digests[key, name] for path, name in names_by_path.items()}
-            except KeyError:
-                raise ProjectError('The selected run changed. Review the current products again.', 'stale') from None
+            files, digests = {}, {}
+            for path, name in names_by_path.items():
+                output = captured.output(key, name)
+                if output.data is None:
+                    raise ProjectError('The selected table was not captured. Review the current products again.', 'stale')
+                files[path], digests[path] = output.data, output.sha256
         else:
             digests = dict.fromkeys(names_by_path)
             try:

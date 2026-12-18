@@ -28,6 +28,39 @@ its lock. This closes the gap between verification and use without a
 second project inspection. Tuldok never executes a receipt-supplied
 analysis or infers which panel an arbitrary written claim describes.
 
+## Count observation rows at the point of comparison
+
+File inspection now keeps a verified output's digest, optional number
+of observation rows and any requested CSV bytes together. The role of
+the output is decided there. Previously the receipt builder classified
+the same output again. CSV readers and trial comparisons now use the
+same captured output. The count comes from the decoded values array
+used for the normalized digest, with no additional disk or database
+read. It includes null entries. Only the selected files contribute,
+even when two historical selections share verified products.
+
+The receipt check exposes that total on a selected match. A partial
+match may cover only validation. Publication, objective success and
+independent production still need their own evidence. Older clients
+can ignore the field. Reverting the display and capture changes
+requires no data migration or receipt rewrite.
+
+## Let a project analyze the checked observation rows
+
+A Lab recipient requested nine exports after verifying nine results.
+Current measurements can change between requests, particularly when
+checking historical products. With `observations` the same capture
+retains the decoded array until the selected files have all matched.
+The analysis receives those rows directly. No stored copy, second read,
+new execution authority or project code runs inside the comparison.
+
+This is optional on the existing inspector operation. The 2 MiB limit
+applies to the sum of original result document sizes. It bounds the
+extra data kept across files and leaves room in the agent response
+for the plan and assessments. Normal response limits still apply.
+On older installations omit the option. Existing requests, receipts,
+stored projects and default desktop reads need no migration.
+
 ## Checking the whole receipt
 
 In the [module repeat](../plans/finding/reports/module-variant.md#independent-repeat)
@@ -65,6 +98,61 @@ A discrepancy invalidates the document even offline. Removing both
 markers makes the text ordinary unchecked prose, as in older notes.
 For clients without count support use plain JSON evidence. No catalog
 or execution change is required.
+
+## Inspect the report on Overview
+
+The owner's [opening view](../plans/finding/reports/overview-replay.md)
+uses the same resume operation as the other readers. A local file
+picker handles separate receipts without interpreting project-supplied
+links or enabling server-side path access. The operator chooses scope.
+A new selection clears the previous check. No background comparison
+runs during a redraw. The result carries its own selected targets,
+panel coverage, file comparisons, measured counts and examples.
+Benchmarks and Overview render the same objective rows. Expanding the
+list of misses or file identities uses that response without further queries.
+Remove the controls to return to the read-only report. The receipt,
+project and service contract are unchanged.
+
+## From an objective to a prediction
+
+The old report kept the case label and measured value. Opening the
+ranked inspector separately meant choosing the subject again and
+risked inspecting a later run. It also opened the trace file a second
+time after verifying the product. A file could change between reads.
+
+Assessment now derives each complete example's selection from the
+already checked subjects and measurement groups. Desktop, CLI,
+Python and agents submit it to the existing case inspection operation.
+The locked inspection validates both subjects from its definitions,
+checks the selected producers and captures optional prediction bytes
+while verifying the product. It applies the same trace and lineage
+rules to ranked and direct reads. Only the direct lookup limits the
+query to a single case before paging. Count repeated IDs across every
+group before choosing the exact group. An old run displaced locally
+cannot be opened as current. The displayed snapshot lasts only for
+this report. No ongoing verification or new stored identity is needed.
+
+Rollback can remove direct selection from the readers and use ranked
+inspection again. Keep the report and recheck producer IDs manually.
+Catalog scheduling, approvals and historical product selection stay
+with their existing owners.
+
+## Report independent outcomes separately
+
+A receipt compares the named local outputs with recorded digests.
+An assessment compares registered statistics with the published Git
+summary and evaluates objectives on the local rows. A study can have
+a receipt without a published summary. The file status also tells
+the researcher when a local summary has unsaved changes. None of
+these decisions establishes the others.
+
+Previously the CLI called the summary outcome reproduction even next
+to a successful file comparison. Overview omitted the entire assessment
+when no objectives were declared. It now uses the same summary labels
+as the study listing and Benchmarks. The status and reason come from
+the existing assessment in the receipt response. This introduces no
+new read. Reverting the presentation leaves the stored evidence,
+JSON fields, standalone assessment and exit codes unchanged.
 
 ## Compatibility
 

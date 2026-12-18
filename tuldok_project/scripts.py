@@ -2,11 +2,27 @@
 import json
 from pathlib import Path
 import sys
+from typing import TypedDict
 
 from . import dependencies, documents, folder, operations, snapshot
 from .store import ProjectError
 
 SOURCE_ADVICE = 'Review imports, data checks and package pins. Only entry points are added automatically.'
+
+
+class Experiment(TypedDict):
+    name: str
+    target: str
+    model: str
+    test: str
+    note: str
+    command: list[str]
+
+
+def experiment_layout(name: str) -> Experiment:
+    """Describe one contribution without allocating a directory or opening a project."""
+    return Experiment(name=name, target=documents.reference('steps', name), model=f'{name}/model.py',
+                      test=f'{name}/test_model.py', note=f'{name}/README.md', command=['python', '-m', name + '.model'])
 
 
 def require_portable_command(command):

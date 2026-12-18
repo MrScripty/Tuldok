@@ -724,6 +724,7 @@ class Commands(RequestCase):
         target = 'steps/gpu-one'
         preview = self.run_cli('plan', self.folder, target, '--save-review', path)
         self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertEqual(preview.stdout.count('--yes'), 1)
         command = shlex.split(preview.stdout.splitlines()[-1])
         self.assertEqual(command, ['tu', 'build', str(self.folder), '--review', str(path)])
         original = path.read_bytes()
@@ -745,7 +746,9 @@ class Commands(RequestCase):
         stale = self.run_cli(*command[1:], '--yes')
         self.assertIn('changed after planning', stale.stderr)
         reuse = self.temporary / 'reuse.json'
-        self.assertEqual(self.run_cli('plan', self.folder, target, '--save-review', reuse).returncode, 0)
+        current = self.run_cli('plan', self.folder, target, '--save-review', reuse)
+        self.assertEqual(current.returncode, 0)
+        self.assertNotIn('--yes', current.stdout)
         self.assertIn('Nothing was run', self.run_cli('build', self.folder, '--review', reuse).stdout)
         self.assertEqual([row['reference'] for row in self.runs()], [target])
 

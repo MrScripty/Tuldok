@@ -258,7 +258,7 @@
       if (view.problem) frag.appendChild(h('p', 'bench-note comparison-problem', 'Historical results. ' + view.problem));
       if (view.assessed) frag.appendChild(section('assess', { benchmark }, 'Checking the note and local evidence…',
         report => assessmentSection(view, picked.differs_from_file, report)));
-      else if (picked.differs_from_file) frag.appendChild(h('p', 'small muted bench-note', 'The results held here differ from the results file of this benchmark.'));
+      else if (picked.differs_from_file) frag.appendChild(h('p', 'small muted bench-note', 'The local summary has unsaved changes.'));
       const show = visibleSubject(state);
       const inspect = (key, metric, group, statistic) => {
         act.keepUI('focusCase', true);
@@ -331,12 +331,49 @@
     return wrapTable(table);
   }
 
+  function objectiveScore(row) {
+    const counts = row.passed == null ? '' : row.passed + '/' + row.cases;
+    const label = row.misses != null && row.cases > 1
+      ? counts + ' passed · ' + row.misses + ' missed'
+      : (counts ? counts + ' · ' : '') + row.status;
+    return h('strong', 'score ' + row.status, label);
+  }
+
+  function showObjectives(box, report, view) {
+    for (const [i, row] of report.objectives.entries()) {
+      const rule = row.rule, line = h('div', 'objective'), info = h('div');
+      info.appendChild(h('strong', null, rule.title));
+      if (view) {
+        const def = view.metrics.find(m => m.id === rule.metric);
+        const target = rule.at_most != null ? ' ≤ ' + rule.at_most : ' ≥ ' + rule.at_least;
+        info.appendChild(h('p', 'muted', rule.subject + ' · ' + def.title + units(def) + target + (rule.baseline ? ' × ' + rule.baseline : '')));
+      }
+      if (row.examples.length) {
+        const single = row.cases === 1 && ['met', 'missed'].includes(row.status);
+        const cases = h(single ? 'div' : 'details');
+        if (!single) {
+          const examples = row.misses > row.examples.length
+            ? row.examples.length + ' of ' + row.misses + ' misses' : plural(row.examples.length, 'case');
+          const toggle = h('summary', null, 'Inspect ' + examples);
+          toggle.dataset.key = 'examples:' + (view ? view.name : 'receipt:' + report.benchmark) + ':' + i;
+          cases.appendChild(toggle);
+        }
+        for (const [index, e] of row.examples.entries()) {
+          const label = e.case + (e.target == null ? ' · unavailable' : ' · measured ' + fmt(e.value) + ' · limit ' + fmt(e.target));
+          window.LabCases.checkedCase(cases, label, e.selection, 'example:' + report.benchmark + ':' + i + ':' + index);
+        }
+        info.appendChild(cases);
+      }
+      const score = objectiveScore(row);
+      line.append(info, score);
+      box.appendChild(line);
+    }
+  }
+
   function assessmentSection(view, changed, report) {
     const box = h('section', 'assessment');
     box.setAttribute('aria-label', 'Research assessment');
-    const labels = { matched: 'Local measurements match the published statistics', different: 'Results differ from the publication',
-      pending: 'Reproduction pending', unavailable: 'Comparison unavailable', undeclared: 'Research objectives' };
-    const heading = h('h3', null, labels[report.reproduction]);
+    const heading = h('h3', null, S.parts.summaryLabel(report, true) || 'Research objectives');
     box.appendChild(heading);
     if (report.reason) box.appendChild(h('p', 'small', report.reason));
     if (report.metrics.length) {
@@ -363,38 +400,11 @@
       if (unchecked.length) box.appendChild(h('p', 'small', 'Outside the statistical comparison · ' +
         unchecked.map(m => m.title).join(', ')));
     }
-    for (const [i, row] of report.objectives.entries()) {
-      const rule = row.rule, line = h('div', 'objective'), info = h('div');
-      const def = view.metrics.find(m => m.id === rule.metric);
-      info.appendChild(h('strong', null, rule.title));
-      const target = rule.at_most != null ? ' ≤ ' + rule.at_most : ' ≥ ' + rule.at_least;
-      info.appendChild(h('p', 'muted', rule.subject + ' · ' + def.title + units(def) + target + (rule.baseline ? ' × ' + rule.baseline : '')));
-      if (row.examples.length) {
-        const single = row.cases === 1 && ['met', 'missed'].includes(row.status);
-        const cases = h(single ? 'div' : 'details');
-        if (!single) {
-          const examples = row.misses > row.examples.length
-            ? row.examples.length + ' of ' + row.misses + ' misses' : plural(row.examples.length, 'case');
-          const toggle = h('summary', null, 'Inspect ' + examples);
-          toggle.dataset.key = 'examples:' + view.name + ':' + i;
-          cases.appendChild(toggle);
-        }
-        for (const e of row.examples) cases.appendChild(h('p', 'mono', e.case +
-          (e.target == null ? ' · unavailable' : ' · measured ' + fmt(e.value) + ' · limit ' + fmt(e.target))));
-        info.appendChild(cases);
-      }
-      const counts = row.passed == null ? '' : row.passed + '/' + row.cases;
-      const label = row.misses != null && row.cases > 1
-        ? counts + ' passed · ' + row.misses + ' missed'
-        : (counts ? counts + ' · ' : '') + row.status;
-      const score = h('strong', 'score ' + row.status, label);
-      line.append(info, score);
-      box.appendChild(line);
-    }
+    showObjectives(box, report, view);
     if (changed) {
       const difference = report.reproduction === 'matched'
         ? 'The registered statistics agree within tolerance. The files can still differ in timestamps, source revisions or untested metrics.'
-        : 'Local summaries differ from the project files.';
+        : 'The local summary has unsaved changes.';
       box.appendChild(h('p', 'muted', difference + ' Save keeps this benchmark’s published summary intact.'));
       if (report.reproduction !== 'pending' && !report.objectives.some(r => ['pending', 'incomplete'].includes(r.status))) {
         box.appendChild(A.group('publish:' + view.name, [{ id: 'summary', label: 'Write summary for Git', who: 'edit', op: 'save',
@@ -1393,23 +1403,163 @@
     return panel;
   }
 
+  const noteLimit = 256 * 1024;
+  async function readNote(selected) {
+    if (selected.size > noteLimit) throw new Error('Choose a note or receipt up to 256 KiB.');
+    return new TextDecoder('utf-8', { fatal: true }).decode(await selected.arrayBuffer());
+  }
+
+  function receiptResult(result) {
+    const box = h('div', 'linked-report receipt-result');
+    const { coverage, receipt_check, files, plan, assessments } = result;
+    const panels = h('div', 'receipt-panels');
+    panels.append(h('strong', null, 'Validation ' + coverage.validation),
+      h('strong', null, 'Final ' + coverage.final), h('span', 'small muted', 'As of ' + time(new Date())));
+    box.append(panels, h('p', 'small muted', 'Selected targets · ' + plan.targets.join(', ')));
+    if (coverage.final === 'undeclared') {
+      box.appendChild(h('p', 'note', 'This receipt only covers validation. It cannot establish a final result.'));
+    } else if (coverage.final === 'omitted') {
+      box.appendChild(h('p', 'note', 'Partial check. The frozen final comparison is still unchecked.'));
+    }
+    if (result.state === 'needs-build') {
+      box.appendChild(h('p', null, plural(plan.counts.build, 'step') + ' to build. No files compared. No work started.'));
+    } else if (result.state === 'different') {
+      box.appendChild(h('p', 'failure', 'Files differ. Inspect the expected and local hashes before using the result.'));
+    } else if (receipt_check.all_files_matched) {
+      box.appendChild(h('p', null, 'All declared files matched. Check the scientific interpretation separately.'));
+    }
+    if (receipt_check.matched_observation_rows != null) {
+      box.appendChild(h('p', null, plural(receipt_check.matched_observation_rows, 'observation row')
+        + ' matched in the selected results, including any unavailable entries.'));
+    }
+    for (const report of assessments) {
+      const summary = S.parts.summaryLabel(report);
+      if (!summary && !report.objectives.length) continue;
+      box.appendChild(h('h3', null, report.benchmark));
+      if (summary) box.appendChild(h('p', report.reproduction === 'different' ? 'failure' : 'small', summary));
+      if (report.reason) box.appendChild(h('p', 'small muted', report.reason));
+      showObjectives(box, report);
+    }
+    showCounts(box, result);
+    if (files.length) box.appendChild(fileEvidence(files, 'Inspect ' + plural(files.length, 'file') + ' and producing runs',
+      h('p', 'small', 'A file match alone cannot establish independent reproduction.')));
+    return box;
+  }
+
+  function receiptControls(item) {
+    const box = h('div', 'receipt-controls'), actions = h('div'), output = h('section');
+    output.setAttribute('aria-label', 'Local receipt check');
+    const embedded = !!item.validation;
+    const input = h('input'), choose = button('btn sm primary', 'Check local files', () => input.click());
+    const selected = h('span', 'small muted');
+    if (!embedded) {
+      input.type = 'file';
+      input.accept = '.json,.md,.markdown';
+      input.hidden = true;
+      input.setAttribute('aria-label', 'Separate receipt file');
+      input.addEventListener('change', () => {
+        const file = input.files[0];
+        output.replaceChildren();
+        actions.hidden = !file || file.size > noteLimit;
+        choose.textContent = file ? 'Change receipt' : 'Check local files';
+        selected.textContent = file ? file.name + ' ·' : '';
+        if (file && actions.hidden) failure(output, new Error('Choose a receipt up to 256 KiB.'));
+      });
+      actions.hidden = true;
+      box.append(choose, input, selected,
+        h('span', 'small muted', ' Choose a receipt, then select a check to send it to this workspace.'));
+    }
+    const validation = button('btn sm', 'Check validation', () => inspect(false));
+    const full = button('btn sm', 'Check validation and final', () => inspect(true));
+    actions.appendChild(validation);
+    if (!embedded || item.final.length) actions.appendChild(full);
+    actions.appendChild(h('span', 'small muted', ' Compares local files without building.'));
+    box.append(actions, output);
+    async function inspect(include_final) {
+      if (validation.disabled) return;
+      const controls = [choose, input, validation, full];
+      controls.forEach(control => control.disabled = true);
+      output.textContent = 'Checking local files…';
+      try {
+        const receipt = embedded ? item.text : await readNote(input.files[0]);
+        const result = await P.call('resume', { receipt, include_final });
+        output.replaceChildren(receiptResult(result));
+      } catch (error) {
+        output.replaceChildren();
+        failure(output, error);
+      } finally {
+        controls.forEach(control => control.disabled = false);
+      }
+    }
+    return box;
+  }
+
+  function deliveredFinding(item, saved) {
+    if (saved.handoffCard) return saved.handoffCard;
+    const card = h('article', 'decision-card delivered-finding');
+    saved.handoffCard = card;
+    const heading = h('div', 'handoff-heading');
+    card.appendChild(heading);
+    if (item.commit) {
+      heading.appendChild(h('span', 'small muted', 'HANDOFF.md · Git ' + item.commit.slice(0, 10) + ' · Author report unchecked'));
+    }
+    if (item.problem) card.appendChild(h('p', 'note', item.problem));
+    if (!item.text) return card;
+    const intro = item.text.trim().slice(0, 600).split(/\r?\n\s*\r?\n/, 2).join('\n\n');
+    if (item.validation) {
+      const panels = item.final.length ? 'Validation and frozen final' : 'Validation only';
+      card.appendChild(h('p', 'note', panels + ' declared in the receipt. Choose which files to check.'));
+    } else if (!item.problem) {
+      card.appendChild(h('p', 'note', 'No embedded receipt. Use the author’s separate JSON or Markdown receipt to compare validation and frozen final files.'));
+    }
+    const content = h('div');
+    const checks = receiptControls(item);
+    card.appendChild(checks);
+    const toggle = button('btn sm ghost', '', () => {
+      saved.fullHandoff = !saved.fullHandoff;
+      display();
+    });
+    toggle.dataset.key = 'show-handoff';
+    function display() {
+      const expanded = !!saved.fullHandoff;
+      const body = expanded ? item.text : intro;
+      // Move the prose only. The selected file, pending request and result stay mounted.
+      if (expanded) checks.after(content);
+      else checks.before(content);
+      content.replaceChildren(body.length > 32768 ? h('pre', 'handoff-source', body) : window.TuldokMarkdown.render(body));
+      toggle.textContent = expanded ? 'Show summary' : 'Read full handoff';
+      toggle.setAttribute('aria-expanded', String(expanded));
+    }
+    display();
+    if (intro !== item.text.trim()) heading.appendChild(toggle);
+    return card;
+  }
+
   // One recording per visit. Redraws share the read, never a local match or authority to build.
   function savedDecision(state, act) {
     const box = h('section', 'case-note saved-decision');
     box.setAttribute('aria-label', 'Saved validation decision');
     box.setAttribute('aria-live', 'polite');
-    const saved = state.ui.savedDecision || {};
+    const owner = A.may('owner');
+    const saved = state.ui.savedDecision?.owner === owner ? state.ui.savedDecision : { owner };
     if (!saved.read) {
-      saved.read = P.call('saved_case').then(value => saved.value = value, error => saved.value = { error });
+      saved.read = P.call('saved_case', owner ? { include_handoff: true } : {})
+        .then(value => saved.value = value, error => saved.value = { error });
       act.keepUI('savedDecision', saved);
     }
-    function show({ decision, study, path, error }) {
+    function show({ decision, study, path, handoff, error }) {
       if (error) {
         failure(box, new Error('Could not read the saved validation decision. ' + error.message));
         return;
       }
       const record = study || decision;
-      if (!record) { box.hidden = true; return; }
+      if (!record) {
+        if (handoff && owner) {
+          box.setAttribute('aria-label', 'Git handoff');
+          box.appendChild(deliveredFinding(handoff, saved));
+        } else box.hidden = true;
+        return;
+      }
       function inspect(followup) {
         startCase(act, offset => P.call('saved_case', {
           check: record.checksum, followup, view: study?.view ? true : undefined, offset
@@ -1883,10 +2033,6 @@
       card.appendChild(followupEditor(note, state, act));
       result.replaceChildren(card);
     });
-    async function readNote(selected) {
-      if (selected.size > 256 * 1024) throw new Error('Choose a Markdown validation note up to 256 KiB.');
-      return new TextDecoder('utf-8', { fatal: true }).decode(await selected.arrayBuffer());
-    }
     async function inspect(receipt, withView, offset) {
       if (withView) {
         const comparison = await P.call('resume', { receipt, table: { saved: true, offset } });

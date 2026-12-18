@@ -10,7 +10,27 @@ and dependencies before you proceed.
 
 1. **Open and understand.** In the desktop picker choose Open project,
    select tuldok.json and open the workspace. Use Get sign-in code and
-   enter it in Session. In Overview, search for a question or ID.
+   enter it in Session. Look for a saved decision on Overview. If
+   the author supplied a Git handoff instead, use **Read full handoff**
+   to see the comparison and its limits. For a separate JSON or Markdown
+   receipt, use **Check local files** and select it. A check sends the file to
+   the workspace. Compare its targets with the report. Use **Check
+   validation** for development or **Check validation and final** to
+   inspect a frozen comparison. Neither starts a build. Look for
+   **Final matched** before claiming a final file match. Expand the
+   misses and producing runs to challenge the result. In either Overview
+   or Benchmarks, press Enter on a measured example to check the exact
+   local run and see its saved prediction beside the reference. Expand
+   **Code, settings and inputs** for the source revision. For a relative
+   limit, inspect the control too. Press the example again to close it.
+   Reopening shows the same snapshot. Run the file check again for
+   fresh evidence. A newer run cannot silently replace the checked one.
+   **Needs you** lists unsaved benchmark summaries separately from
+   changes to result files on disk. A pending summary can coexist
+   with a matching receipt. **Git summary comparison unavailable** means
+   Tuldok could not compare registered statistics with a published
+   summary. Read the reason. An author can share the checked outputs
+   by receipt without publishing the summary. Search for a question or ID.
    You can type while **Reading summary…** is visible. Tab
    to a match and press Enter. Read the description, case count and
    evidence status. For a blank project use New project in an empty Git

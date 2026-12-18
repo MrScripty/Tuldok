@@ -32,17 +32,39 @@ remain importable. See [environment compatibility](project-folder.md#environment
 | Project.evidence(validation, final=(), trials=(), count_above=()) | Portable receipt dict for committed products. See [case counts](#record-a-case-count). |
 | Project.handoff(validation=None, final=(), variables=(), study=None, note=None, review=None, trials=(), count_above=()) | Markdown string with one [portable comparison](project-folder.md#portable-comparison). Supply validation references or a [table review](#reuse-an-inspected-table). No file is written. |
 | Project.check_trials(run=None, control=None, review=None, cite_trials=False) | Inspect a working-file validation step and optional separate control. Returns the same comparison fields as resume plus trials, notes, private review and portable receipt. [Details](#check-a-local-trial). |
-| Project.resume(receipt, include_final=False, followup=None, table=None, from_plans=None) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final, coverage, files and assessments. Each file has target, subject, name, run, commit, [original](project-folder.md#portable-comparison), comparison, path, sha256, expected, state (matched or different) and csv (named step CSV). Older versions may omit original, commit, state and csv. Keep local paths private. |
+| Project.resume(receipt, include_final=False, followup=None, table=None, from_plans=None, observations=False) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final, coverage, files and assessments. Each file has target, subject, name, run, commit, [original](project-folder.md#portable-comparison), comparison, path, sha256, expected, state (matched or different) and csv (named step CSV). Older versions may omit original, commit, state and csv. Keep local paths private. For [matched rows](#use-matched-benchmark-rows), request `observations=True`. |
 | resume.from_plans | Optional list of local plan IDs. [Historical inspection](../agent-workflows.md#inspect-an-earlier-local-build) echoes the selection. Its plan omits review and cannot be submitted. |
-| resume.receipt_check | `all_files_matched` is true only if every declared panel was selected and all its recorded outputs matched. `inputs_sha256` is the selected committed input fingerprint that matched the receipt, including on a pending plan. Older versions may omit this object. |
+| resume.receipt_check | `all_files_matched` is true only if every declared panel was selected and all its recorded outputs matched. `inputs_sha256` is the selected committed input fingerprint that matched the receipt, including on a pending plan. Optional `matched_observation_rows` counts entries in the selected benchmark result files when the selected files all match. It includes unavailable entries and repeated cases across subjects and metrics. Older versions may omit this object. |
 | resume.count_checks[] | Present for receipts with [case counts](#record-a-case-count). Check each state separately from file agreement. |
 | resume.coverage | validation and final are each unchecked while selected work needs building, then matched or different for that panel. Final is omitted when declared but excluded, undeclared when absent. The top-level state applies to selected files only. Older clients may omit coverage. |
 | resume.table | Optional page in the [ordinary CSV shape](#ordinary-csv-outputs). Absent by default, null for a requested page on needs-build or different. |
 | resume.assessments[] | One assess report per selected benchmark with criteria. Validation only unless include_final is true. An empty list makes no scientific claim. Older versions omit this list. |
-| assess | benchmark, commit or null, reproduction (pending, unavailable, undeclared, different or matched), reason or null, statistics (names selected for comparison), metrics and objectives. Older versions omit statistics. |
+| assess | benchmark, commit or null, reproduction (Git summary comparison only, pending, unavailable, undeclared, different or matched), reason or null, statistics (names selected for comparison), metrics and objectives. Older versions omit statistics. |
 | assess.metrics[] | metric, absolute and relative limits, optional observations, comparisons, mismatches and up to ten difference examples with subject, group, field, published and local values. For a single comparison with no differences, optional `statistic` contains those five fields. Within tolerance the two values can differ. Always check `reproduction` for provenance. |
 | assess.objectives[] | rule, status (pending, incomplete, missed or met), passed count or null, cases, misses (null for incomplete or pending, absent in older versions) and up to ten examples with case, value and target. A complete one-case objective includes its measured value for either outcome. Check availability before interpreting a value. |
 | compare | rows for the requested page, total, summary, selected case and trace when available. Inspect reason when no trace exists |
+
+## Open a measured example
+
+Use an assess report or a selected resume assessment. Inside a Python
+v1 Project session called `project`, open one example of interest.
+
+```python
+example = next((e for row in report["objectives"] if row["status"] == "missed"
+                for e in row["examples"] if "selection" in e), None)
+if example:
+    case = project.inspect_case(example["selection"])
+    print(case["rows"][0], case["lineage"][0]["run"])
+    print(case["trace"] or case["reason"])
+```
+
+Save just the selection object to use `tu inspect-case project selection.json --json`
+or pass it on standard input with `-`. The same object is the argument
+to [project.inspect_cases](project-folder.md#inspect-individual-cases).
+The optional comparison contains the baseline trace and lineage. A stale
+error means the checked pair is no longer available as current evidence.
+Refresh the report and review the change. Keep older and incomplete
+examples without a selection as recorded observations.
 
 ## Preview a pending request
 
@@ -195,6 +217,11 @@ private request records and logs out of the bundle.
 
 ## Independent experiments
 
+The generated handoff and text replay show an optional way to extend
+validation in parallel. Replace LABEL with your own lowercase label
+and NAME with the resulting directory name. Choose a validation parent
+for any variant. Checking a receipt never creates an experiment.
+
 Run `tu experiment mixed --json` from the code root or specify
 `--code-root DIR`. Use `--name-only` for shell substitution. In Python
 call `item = v1.experiment(".", "mixed")`. Each call creates a new
@@ -276,7 +303,7 @@ study = dict(
                     objectives=[dict(title="At most 5% error", subject="control",
                                      metric="error", at_most=0.05)]))
 args = dict(name="audit", title="Is the validation error at most 5%?",
-            command=["python", "score.py", "audit", "{subject.name}",
+            command=["python", "score.py", "{benchmark.name}", "{subject.name}",
                      "{inputs.cases}", "{output}/values.json"],
             inputs={"cases": ["steps/baseline", "cases"]}, seconds=60,
             outputs={"results": "values.json"}, sources=["measurements_v1.py"], study=study)
@@ -309,7 +336,7 @@ in study.json or pipe it to `--study -`.
 ```bash
 tu script --study study.json --title "Is the validation error at most 5%?" \
     --seconds 60 --source measurements_v1.py --input cases=steps/baseline:cases \
-    --output results=values.json project audit -- python score.py audit \
+    --output results=values.json project audit -- python score.py '{benchmark.name}' \
     '{subject.name}' '{inputs.cases}' '{output}/values.json'
 ```
 
@@ -862,7 +889,23 @@ contains `validation`, `selection`, `observation`, `followups`, `checksum`
 and state `unchecked`. These are the author's recorded values.
 No local table, command or build is implied.
 
-For a text view, `tu saved-case project --summary` prints the same
+With `v1.read_decision("project", include_handoff=True)`, a missing
+default note allows one extra result field, `handoff`. The owner's
+Overview and `tu saved-case project --summary` use this option. The
+service reserves `{"include_handoff": true}` for the owner and accepts
+no other arguments with it. Named notes and default JSON stay unchanged.
+
+The reader takes a regular `HANDOFF.md` (up to 256 KiB, printable UTF-8,
+tabs and LF or CRLF) and the matching project manifest from the same
+commit. The committed code root must be the Git root. Missing Git or
+a missing report leaves the field absent. A readable report gives
+`commit`, `text` and `state` set to `unchecked`. A valid embedded
+receipt adds arrays of declared `validation` and `final` targets.
+A read failure can give just `problem`. A malformed receipt leaves
+the prose with a problem and no target lists. Separate receipts must
+be selected explicitly. No working edits to HANDOFF.md appear.
+
+For a saved note, `tu saved-case project --summary` prints the same
 unchecked reports newest first. The displayed `--check` command
 uses the complete decision checksum to check the original case
 as JSON. Each linked report has a preview
@@ -1137,32 +1180,70 @@ tu plan project benchmarks/matched
 ```
 
 The evaluator must write `matched` as the benchmark in its results.
-If it takes an explicit benchmark name, change that argument too.
-For the [audit example](#register-an-evaluator) use
-`--replace audit=matched` with parent `benchmarks/audit`. Review
+If the evaluator takes a separate result name, bind it once as
+`{benchmark.name}` like the [audit example](#register-an-evaluator).
+For a legacy command that takes a literal `audit`, use
+`--replace 'audit={benchmark.name}'` or
+`replace={"audit": "{benchmark.name}"}`. Later variants inherit the
+binding. Each launch supplies its own bare name. Use a literal for
+standalone invocation. Keep any panel selector separate. Review
 what the evaluator actually measures before changing a case count.
 The count describes the panel. It does not select the data.
 
 ```python
 from tuldok_project import v1
 
-edits = dict(title="Matched conditions", replace={"validation": "matched"}, cases=8)
+edits = dict(title="Matched conditions", description="Exploratory matched panel",
+             replace={"validation": "matched"}, cases=8)
 proposal = v1.preview_variant("project", "benchmarks/validation", "matched", **edits)
 print(proposal["changes"], proposal["text"])
 # After reviewing the arguments, controls and target
 v1.save_variant("project", proposal=proposal)
 ```
 
-* Use at least one literal argument change. Replace and drop require
+For a different evaluator, leave the shared code in place. Use
+`--module` for a separate local module with a script or module parent,
+or `--script` for another local .py file with a file parent. Write the
+new entry first. Use the same [entry rules](#change-a-saved-trial)
+for interpreter flags, package initializers and module search.
+Benchmark review requires both entries to resolve to regular local
+files. The preview records the paths. Build approval checks contents.
+
+For example, the following parent calls a module with two distinct
+arguments for the result identity and the panel. Choose the new
+validation method before reviewing this change.
+
+```bash
+name=$(tu experiment quarter --name-only)
+# Write "$name/model.py" and tests. Check imports against the original sources.
+tu sources . -- python -m "$name.model"
+tu vary project benchmarks/diffusion-half "$name" --module "$name.model" \
+  --replace 'diffusion-half={benchmark.name}' --replace half=quarter --preview > "../$name.json"
+cat "../$name.json"
+tu vary project --from-preview "../$name.json" --save-only
+```
+
+* Change the entry or at least one literal argument. Replace and drop require
   a unique exact application argument. Append adds arguments in order.
-  The script or module, placeholders, outputs, sources, subject
-  arguments, tolerances and input bindings stay fixed. The title
+  A replacement value or appended argument can be exactly
+  `{benchmark.name}`. Other new placeholders and edits to existing
+  placeholders are refused. Outputs, subject arguments, tolerances and
+  input bindings stay fixed. An explicit entry change adds its sources,
+  preserving the original entry and sources. Review the `run.sources`
+  change for missing imports. The title
   defaults to the new name. Omitting cases keeps the current count.
-  The description travels with the protocol. Check its wording.
+  To replace the parent description during review, pass
+  `--description "Exploratory validation"` or the Python or agent
+  argument `description`. Use an empty string to clear the text.
+  Omit the argument to keep the original description and preserve
+  compatibility with earlier previews. Older editors can read saved
+  descriptions. Look for `description` in the properties of
+  `draft_benchmark_variant` before sending it to an older workspace.
   Evidence, cards, labels and earlier work belong to the parent.
 * The [variant](#change-a-saved-trial) includes the title and optional
-  case count in edits. Changes list command positions, fields with
-  before and after values for title and cases.count and removed fields
+  case count in edits, plus the chosen description, script or module when supplied.
+  Changes list command positions, fields with
+  before and after values for title, description and cases.count and removed fields
   with removed set to true. A preview checks the new name and definition.
   Saving repeats the edits and rejects a changed preview, parent or
   environment. With direct edits use an optional review ID.
@@ -1177,7 +1258,11 @@ v1.save_variant("project", proposal=proposal)
   commit the definitions and use the ordinary build workflow.
   A trial request for a benchmark fails before saving. Check
   `v1.capabilities().get("benchmark_variants", False)` for support.
-  Existing clients can read the generated benchmark definition.
+  To check entry support, look for `module` or `script` in the argument
+  properties of `draft_benchmark_variant`. Check
+  `v1.capabilities().get("benchmark_name_placeholder", False)`
+  before using the binding with an older installation. Existing
+  definitions with ordinary arguments stay unchanged.
 
 ## Change a saved trial
 
@@ -1411,6 +1496,40 @@ claim. Check `receipt_check.all_files_matched` before reporting a match
 for the entire receipt, and inspect `coverage` for a specific panel.
 A receipt with no final panel can be fully matched on validation alone.
 An authorized final replication requires `coverage.final` of `matched`.
+
+## Use matched benchmark rows
+
+To analyze a small comparison in the same inspection, use
+`tu resume project HANDOFF.md --json --observations` or pass
+`observations=True` to `Project.resume`. The inspect operation
+`project.resume` takes the same boolean. To check support look for
+`observations` in the resume argument schema's properties.
+
+```python
+# receipt is the handoff Markdown or a receipt dict. Select validation.
+check = project.resume(receipt, observations=True)
+if check["state"] != "matched":
+    raise ValueError("Inspect the plan and differences before analyzing results")
+for file in check["files"]:
+    if file["comparison"] == "observations":
+        for row in file["values"]:
+            print(file["target"], file["subject"], row["case"], row["metric"], row["value"])
+```
+
+Each matched result carries the original `values` array in file order,
+including optional group objects and nulls with reasons. Keep the output
+private. These are the exact rows used for the digest. A second query
+for current values could select a newer run. Use `from_plans` for a
+specific historical selection. Use `include_final=True` only for an
+authorized frozen check and verify final coverage before using it.
+
+Byte comparisons have no such array. Pending or differing selections
+return no arrays, even on individually matched files. The option
+cannot accompany a follow-up, table, build or offline summary.
+If the selected result documents together exceed 2 MiB the operation
+returns `unsupported`. Retry without observations. For large studies,
+read the local files named by the comparison and verify the normalized
+digests against the bytes you analyze after the inspection ends.
 
 ## Record a case count
 

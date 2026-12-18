@@ -1,5 +1,6 @@
 """Inspect only committed comparison claims in the exact export revision."""
 import json
+import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -21,6 +22,83 @@ class Evidence(BuildCase):
         self.top = Path(snapshot._repository(self.folder)[0])
         self.cited = self.receipt['runs'][FIRST]['run']
         self.path = self.top / 'study.json'
+
+    def use_root(self):
+        path = self.folder / 'tuldok.json'
+        manifest = json.loads(path.read_text())
+        path.write_text(json.dumps(dict(manifest, code_root='..')))
+        return self.top / 'HANDOFF.md'
+
+    def test_read_committed_handoff_only_when_no_saved_study(self):
+        path = self.use_root()
+        message = '# Check the result\n\nOne miss.\n\n' + replay.block(replay.FENCE, self.receipt)
+        path.write_text(message)
+        self.commit('Publish a handoff for the project at this root.')
+        commit = snapshot.head(self.folder)
+        path.write_text('Local edits must stay private.')
+        with patch.object(snapshot, '_repository', wraps=snapshot._repository) as locate, \
+                patch.object(snapshot, 'head', wraps=snapshot.head) as revision, \
+                patch.object(integrity, 'verified_files', side_effect=AssertionError), \
+                patch('psycopg.connect', side_effect=AssertionError):
+            result = v1.read_decision(self.folder, include_handoff=True)
+            locate.assert_called_once()
+            revision.assert_called_once()
+        note = result['handoff']
+        self.assertEqual((note['text'], note['commit']), (message, commit))
+        self.assertEqual(note['final'], [LAST])
+        self.assertEqual(note['validation'], [FIRST])
+        self.assertNotIn('handoff', v1.read_decision(self.folder))
+        summary = run('saved-case', self.folder, '--summary', database=False)
+        self.assertEqual(summary.returncode, 0, summary.stderr)
+        self.assertIn('One miss.', summary.stdout)
+        self.assertIn('unchecked', summary.stdout)
+        self.assertIn(LAST, summary.stdout)
+        self.assertNotIn('Local edits', summary.stdout)
+        study = self.folder / 'notes/validation-case.md'
+        study.parent.mkdir(exist_ok=True)
+        study.write_text(self.study)
+        with patch.object(snapshot, 'head', side_effect=AssertionError):
+            self.assertIn('study', v1.read_decision(self.folder, include_handoff=True))
+
+    def test_checkout_handoff_refusals(self):
+        with tempfile.TemporaryDirectory() as outside:
+            v1.initialize(outside, 'Offline')
+            (Path(outside) / 'HANDOFF.md').write_text('Local only.')
+            self.assertNotIn('handoff', v1.read_decision(outside, include_handoff=True))
+        with self.assertRaises(v1.Error):
+            v1.read_decision(self.folder, note='absent.md', include_handoff=True)
+
+        def read():
+            return v1.read_decision(self.folder, include_handoff=True).get('handoff')
+        with patch.object(snapshot, '_read_blob', side_effect=AssertionError):
+            self.assertIsNone(read())
+        path = self.top / 'HANDOFF.md'
+        path.write_text('Only at the repository root.')
+        self.commit('Unrelated project rooted inside the repository.')
+        self.assertIsNone(read())
+        self.use_root()
+        self.commit('Declare a root project.')
+        self.assertEqual(read()['text'], path.read_text())
+        manifest = self.folder / 'tuldok.json'
+        current = manifest.read_text()
+        manifest.write_text(current.replace(self.project_id, 'b' * 32))
+        self.assertIsNone(read())
+        manifest.write_text(current)
+        path.unlink()
+        path.symlink_to('project/tuldok.json')
+        self.commit('A link cannot supply the handoff.')
+        self.assertIsNone(read())
+        path.unlink()
+        for invalid in (b'\xff', b'\x00', b'text\rrewrite', b'X' * (256 * 1024 + 1)):
+            path.write_bytes(invalid)
+            self.commit('Invalid handoff bytes.')
+            self.assertIn('problem', read())
+            self.assertNotIn('text', read())
+        path.write_text('Title\n' + replay.FENCE + '\n{}\n```\n')
+        self.commit('Invalid embedded receipt.')
+        self.assertIn('problem', read())
+        self.assertNotIn('final', read())
+        self.assertEqual(read()['text'], path.read_text())
 
     def test_history_and_snapshot_separate_citations_from_ordinary_prose(self):
         (self.top / 'HANDOFF.md').write_text('An earlier run ' + 'e' * 32)

@@ -24,7 +24,7 @@ LAUNCH = {
 
 
 def locate(directory, review):
-    record = measured(directory)
+    record = measured(directory, recipient=True)
     marks = record['marks']
     operation, ordinal, label = LAUNCH[directory.name]
     start, stamp = (directory / 'marks').read_text().splitlines()[0].split()

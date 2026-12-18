@@ -90,18 +90,28 @@ function workspaceParts() {
   return window.LabScreens.parts;
 }
 
+test('receipt summaries share the study labels and leave absent comparisons out', () => {
+  const {summaryLabel} = workspaceParts();
+  for (const [reproduction, label] of Object.entries({
+    matched: 'Registered statistics match', different: 'Registered statistics differ',
+    pending: 'Git summary comparison pending', unavailable: 'Git summary comparison unavailable'
+  })) assert.equal(summaryLabel({reproduction}), label);
+  assert.equal(summaryLabel({reproduction:'undeclared'}), undefined);
+  assert.equal(summaryLabel(undefined), undefined);
+});
+
 test('a file difference alone cannot decide agreement or a scientific target', () => {
   const {studyEvidence} = workspaceParts();
   const counts = {subjects_with_values: 3, differs_from_file: true};
   assert.match(studyEvidence(counts, true), /Open study to check/);
   assert.doesNotMatch(studyEvidence(counts, false), /match|registered/);
   const checked = status => studyEvidence(counts, true, {reproduction:status});
-  assert.match(checked('matched'), /Registered statistics match.*file/i);
+  assert.match(checked('matched'), /Registered statistics match.*Unsaved local summary/i);
   assert.match(studyEvidence(counts, true, {reproduction:'matched',
     objectives:[{status:'missed'}, {status:'met'}, {status:'incomplete'}, {status:'incomplete'}]}),
     /statistics match · 1 objective missed · 2 objectives incomplete/);
   assert.match(checked('different'), /statistics differ/);
-  assert.match(checked('unavailable'), /Comparison unavailable/);
+  assert.match(checked('unavailable'), /Git summary comparison unavailable.*Unsaved local summary/);
   assert.doesNotMatch(checked('pending'), /match|passed/);
   assert.equal(studyEvidence({rows_file:4}, true), 'Shared summary');
 });

@@ -2,7 +2,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from measure import activity, pair_record, phases, recipient_score, score, summarize
+from measure import activity, measured, pair_record, phases, recipient_score, score, summarize
 from recipient_launch import locate
 
 
@@ -47,6 +47,26 @@ class TrialTest(unittest.TestCase):
             self.assertEqual(failed, dict(replay=600, active=600, complete=False))
         self.assertEqual(summarize([failed, success, success], recipient_only=True),
                          dict(completed=2, attempts=3, replay=[20, 20, 600], active=[33, 33, 600]))
+
+    def test_recipient_can_diagnose_twice_without_repeating_a_scored_mark(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root)
+            (path / 'setup').write_text('10\n12\n')
+            original = ('start 100\nexplain 101\ndiagnosis 103\nrecovery 104\nreplay 110\n'
+                        'diagnosis 111\nrecovery 112\nfinish 120\n')
+            (path / 'marks').write_text(original)
+            peer = measured(path, recipient=True)
+            self.assertEqual(peer['marks'], dict(start=0, explain=1, replay=10, finish=20))
+            self.assertEqual(peer['diagnostics'], [['diagnosis', 3], ['recovery', 4],
+                                                   ['diagnosis', 11], ['recovery', 12]])
+            self.assertEqual(recipient_score(peer, self.review), dict(replay=10, active=20, complete=True))
+            with self.assertRaises(ValueError):
+                measured(path)
+            for event in ('start', 'explain', 'replay', 'finish', 'diagnosis 119', 'recovery NaN'):
+                extra = event if ' ' in event else event + ' 120'
+                (path / 'marks').write_text(original + extra + '\n')
+                with self.assertRaises(ValueError):
+                    measured(path, recipient=True)
 
     def test_handoff_windows_split_attended_and_elapsed_time_at_marks(self):
         self.review['author_waits'].append([18, 24])

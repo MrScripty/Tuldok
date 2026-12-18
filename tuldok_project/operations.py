@@ -69,8 +69,9 @@ class Operation:
 _REFERENCE = {'type': 'string', 'minLength': 1, 'maxLength': 200}
 _NAME = {'type': 'string', 'minLength': 1, 'maxLength': 200}   # a bare name or a <directory>/<name> reference
 _RUN = {'type': 'string', 'minLength': 6, 'maxLength': 128}
+_PRODUCER = {'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32}
 HISTORY_PLANS = {'type': 'array', 'minItems': 1, 'maxItems': TARGET_LIMIT, 'uniqueItems': True,
-                 'items': {'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32}}
+                 'items': _PRODUCER}
 _REQUEST = {'type': 'string', 'minLength': 6, 'maxLength': 128}
 _TEXT = {'type': 'string'}
 _FLAG = {'type': 'boolean'}
@@ -149,7 +150,8 @@ _SAVED_TABLE = _arguments(['saved'], saved={'const': True}, offset=_OFFSET)
 STUDY_NOTE = _arguments(['question', *_FOLLOWUP], question=_PROSE, **_FOLLOWUP, view=STUDY_VIEW)
 _RECEIPT = {'type': 'string', 'maxLength': RECEIPT_LIMIT}
 _BENCHMARK_EDITS = dict(parent={'type': 'string', 'pattern': '^benchmarks/[a-z0-9][a-z0-9._-]{0,119}$'},
-                        name=_NAME, title=_TEXT, cases={'type': 'integer', 'minimum': 0},
+                        name=_NAME, title=_TEXT, description=_TEXT, cases={'type': 'integer', 'minimum': 0},
+                        module=_NAME, script=_NAME,
                         replace={'type': 'object', 'additionalProperties': _TEXT},
                         drop={'type': 'array', 'items': _TEXT}, append={'type': 'array', 'items': _TEXT})
 _VARIANT = dict(receipt=_RECEIPT, reference=_REFERENCE, question=_PROSE,
@@ -295,8 +297,10 @@ OPERATIONS = (
               ('markdown', 'path', 'validation', 'runs')),
     Operation('saved_case', 'Read a study or case from notes/ (default validation-case.md) and use its checksum '
               'to check validation or a linked case follow-up, list unchecked study history or '
-              'verify from_plans without building, optionally comparing them to against_plans.',
-              'inspect', False, {**_arguments(note=_TEXT, check={'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+              'verify from_plans without building, optionally comparing them to against_plans '
+              '(owners may use include_handoff alone to discover a committed report if the default note is missing).',
+              'inspect', False, {**_arguments(note=_TEXT, include_handoff={'const': True},
+                                              check={'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
                                               followup=_REPORT_NUMBER, view=_FLAG, offset=_OFFSET,
                                               history={'const': True}, from_plans=HISTORY_PLANS,
                                               against_plans=HISTORY_PLANS),
@@ -304,6 +308,7 @@ OPERATIONS = (
                                                        'history': ['check'], 'from_plans': ['check'],
                                                        'against_plans': ['from_plans']},
                                  'dependentSchemas': {
+                                     'include_handoff': {'maxProperties': 1},
                                      'offset': {'properties': {'view': {'const': True}}},
                                      'history': {'properties': {'view': {'const': False}, 'from_plans': False,
                                                                 'followup': False}},
@@ -313,7 +318,7 @@ OPERATIONS = (
     Operation('open_case_note', 'Check a Markdown case decision against local validation evidence without building.',
               'inspect', False, _arguments(['receipt'], receipt=_RECEIPT),
               ('state', 'selection', 'observation', 'page', 'validation', 'checksum', 'command', 'rebuild', 'followups')),
-    Operation('draft_benchmark_variant', 'Preview exact evaluator argument edits on a saved benchmark without running it.',
+    Operation('draft_benchmark_variant', 'Preview an evaluator or argument change without running it, using {benchmark.name} for a result name.',
               'inspect', False, _arguments(['parent', 'name'], **_BENCHMARK_EDITS),
               ('parent', 'target', 'changes', 'edits', 'text', 'review')),
     Operation('keep_benchmark_variant', 'Stage a reviewed benchmark as a new unsaved definition without running it.',
@@ -327,10 +332,16 @@ OPERATIONS = (
               'edit', True, _arguments([*_VARIANT, 'review'], **_VARIANT,
                                        review={'type': 'string', 'pattern': '^[0-9a-f]{64}$'}),
               ('reference', 'unsaved')),
-    Operation('inspect_cases', 'Trace ranked cases to inputs and the selected and baseline predictions.',
-              'inspect', False, _arguments(['benchmark', 'subject', 'metric'], benchmark=_NAME,
-                                           subject=_TEXT, metric=_TEXT, group=_TEXT, offset=_OFFSET,
-                                           case=_TEXT, case_group=_TEXT, baseline=_TEXT),
+    Operation('inspect_cases', 'Trace ranked cases or pass an assessment example’s selection unchanged '
+              'for one exact measurement and its producing runs.',
+              'inspect', False, {**_arguments(['benchmark', 'subject', 'metric'], benchmark=_NAME,
+                                              subject=_TEXT, metric=_TEXT, group=_TEXT, offset=_OFFSET,
+                                              case=_TEXT, case_group=_TEXT, baseline=_TEXT,
+                                              run=_PRODUCER, baseline_run=_PRODUCER),
+                                 'dependentRequired': {'baseline_run': ['baseline', 'run']},
+                                 'dependentSchemas': {'run': {'required': ['case', 'case_group'],
+                                                              'properties': {'offset': False, 'group': False},
+                                                              'dependentRequired': {'baseline': ['baseline_run']}}}},
               ('group', 'summary', 'rows', 'total', 'offset', 'rules', 'lineage', 'truncated',
                'selected', 'selected_group', 'trace', 'reason')),
     Operation('results', "Read a page of summary rows filtered by subject, metric or group, with the benchmark "
@@ -366,10 +377,10 @@ OPERATIONS = (
               'inspect', False, _CHECK_TRIALS,
               ('state', 'plan', 'validation', 'final', 'trials', 'notes', 'files', 'coverage', 'assessments', 'receipt', 'review')),
     Operation('resume', 'Check receipt coverage by panel, with include_final for final work and optional '
-              'from_plans for read-only comparison of earlier local builds.',
+              'from_plans for earlier local builds or observations for matched benchmark rows.',
               'inspect', False, _arguments(['receipt'], receipt=_RECEIPT,
                                            include_final=_FLAG, followup=_REPORT_NUMBER, from_plans=HISTORY_PLANS,
-                                           table={'oneOf': [REPLAY_TABLE, _SAVED_TABLE]}),
+                                           observations=_FLAG, table={'oneOf': [REPLAY_TABLE, _SAVED_TABLE]}),
               ('state', 'plan', 'files', 'validation', 'final', 'coverage', 'assessments', 'receipt_check')),
     Operation('estimates', 'List the stored estimates of disk and time for the definitions as they now are.',
               'inspect', False, _arguments(), ('estimates',)),

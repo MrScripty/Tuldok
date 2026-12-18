@@ -101,19 +101,21 @@ def tree_digest(root, *, snapshot=False):
     return _tree_digest(root, snapshot, {}, 0)
 
 
-def verified_files(root, expected, paths, *, limit, digests=None):
+def verified_files(root, expected, paths, *, limit, digests=None, optional=False):
     """Capture selected regular files during the same walk that checks their product identity."""
     selected = {path: None for path in paths}
     # Only publish requested leaf hashes once the full product has passed.
     leaves = dict.fromkeys(digests) if digests is not None else {}
-    if not expected or _tree_digest(root, False, selected, limit, leaves) != expected or None in selected.values():
+    # Optional files can be absent or too large to display. Their bytes still count toward identity.
+    if (not expected or _tree_digest(root, False, selected, limit, leaves, optional=optional) != expected
+            or (not optional and None in selected.values())):
         raise OSError('Product identity changed or a declared file is missing.')
     if digests is not None:
         digests.update(leaves)
     return selected
 
 
-def _tree_digest(root, snapshot, selected, limit, leaves=None):
+def _tree_digest(root, snapshot, selected, limit, leaves=None, *, optional=False):
     digest = hashlib.sha256(b'tuldok-code-v1\0' if snapshot else b'tuldok-output-v1\0')
 
     def visit(directory):
@@ -135,7 +137,7 @@ def _tree_digest(root, snapshot, selected, limit, leaves=None):
                 digest.update(b'd' + key)
                 visit(path)
                 continue
-            if relative in selected:
+            if relative in selected and (not optional or info.st_size <= limit):
                 if not stat.S_ISREG(mode):
                     raise OSError('expected a regular file')
                 selected[relative] = bytearray()

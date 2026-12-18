@@ -557,11 +557,7 @@ class Service:
     def _inspect_cases(self, arguments, actor):
         from . import case_inspection
         with self._open() as project:
-            return case_inspection.inspect(project, documents.bare_name(arguments['benchmark'], 'benchmarks'),
-                                           arguments['subject'], arguments['metric'],
-                                           group=arguments.get('group', ''), offset=arguments.get('offset', 0),
-                                           case=arguments.get('case'), case_group=arguments.get('case_group'),
-                                           baseline=arguments.get('baseline'))
+            return case_inspection.inspect(project, **arguments)
 
     def _results(self, arguments, actor):
         offset, limit = arguments.get('offset', 0), arguments.get('limit', 500)
@@ -667,7 +663,10 @@ class Service:
         from . import case_notes
         expected = arguments.get('check')
         if expected is None:
-            return case_notes.discover(self.folder, self.project_id, note=arguments.get('note'))
+            if arguments.get('include_handoff') and not _allowed('owner', actor):
+                raise store.ProjectError('Reading the Git root handoff requires the owner.', 'forbidden')
+            from . import receipt_review
+            return receipt_review.discover(self.folder, self.project_id, **arguments)
         with self._lock:
             found = case_notes.read_saved(self.folder, arguments.get('note'), required=True)
             with self._open() as project:

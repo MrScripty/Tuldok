@@ -45,13 +45,48 @@ window.LabCases = (() => {
     box.dataset.side = side;
     box.appendChild(h('summary', null, title + ' · ' + data.lineage.length + ' runs'));
     for (const run of data.lineage) {
-      const button = action(run.reference, side + ':run:' + run.run, () => route(run.run, side));
+      const source = route ? action(run.reference, side + ':run:' + run.run, () => route(run.run, side))
+        : h('strong', 'mono', run.reference + ' · ' + run.run);
       const summary = [run.commit, run.environment, ...run.sources, run.settings_file,
         run.settings && JSON.stringify(run.settings), ...Object.entries(run.inputs).map(([key, id]) => key + ' ← ' + id)];
-      box.append(button, h('p', 'mono', summary.filter(Boolean).join('\n')));
+      box.append(source, h('p', 'mono', summary.filter(Boolean).join('\n')));
     }
     if (data.truncated) box.appendChild(h('p', 'note', 'Showing the first 64 runs. Follow the input IDs for earlier steps.'));
     body.appendChild(box);
+  }
+  function checkedCase(cases, label, selection, key) {
+    const line = h('p', 'mono');
+    cases.appendChild(line);
+    if (!selection) { line.textContent = label; return; }
+    const body = h('div', 'checked-case');
+    body.hidden = true;
+    body.setAttribute('aria-live', 'polite');
+    const button = action(label, key, async () => {
+      body.hidden = !body.hidden;
+      button.setAttribute('aria-expanded', String(!body.hidden));
+      // One captured result per example in this report. Closing keeps the checked evidence in place.
+      if (body.hidden || (body.hasChildNodes() && !body.querySelector('.failure'))) return;
+      body.textContent = 'Checking the producing runs…';
+      try {
+        const result = await P.call('inspect_cases', selection);
+        const row = result.rows[0];
+        const group = row.group === 'id=' + row.case ? '' : row.group;
+        body.replaceChildren(h('strong', null, [selection.benchmark, row.case, group].filter(Boolean).join(' · ')));
+        for (const [side, data, value] of [['subject', result, row.value], ['baseline', result.comparison, row.baseline]]) {
+          if (!data) continue;
+          const title = (side === 'baseline' ? 'Baseline · ' : '') + selection[side];
+          body.appendChild(h('p', 'mono', title + ' · ' + selection.metric + ' ' + value + ' · run ' + data.lineage[0].run));
+          if (data.trace.length) trace(body, data, {id:selection.metric}, null);
+          else body.appendChild(h('p', 'note', data.trace_reason || data.reason));
+          provenance(body, data, null, side);
+        }
+      } catch (error) {
+        body.replaceChildren(h('p', 'failure', error.message));
+      }
+    });
+    button.setAttribute('aria-expanded', 'false');
+    line.appendChild(button);
+    cases.appendChild(body);
   }
   function comparison(panel, data, subject, baseline, metric, choose, route) {
     const c = data.comparison;
@@ -257,5 +292,5 @@ window.LabCases = (() => {
     });
     return panel;
   }
-  return {section, focus};
+  return {section, focus, checkedCase};
 })();

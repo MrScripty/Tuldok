@@ -223,6 +223,7 @@ directory) and may not lead outside it through a symbolic link.
 | `{inputs.<name>}` | the path of that input; `<name>` must be a key of `inputs` |
 | `{subject}` | benchmarks only: the current subject's `argument` |
 | `{subject.name}` | benchmarks only: the current subject's name |
+| `{benchmark.name}` | the bare name from the benchmark definition, including during estimation |
 | `{env.DATA}` | ordinary steps only, the pinned local file or directory supplied for DATA. Use one full argument after a Python script or module. Excluded from estimates and env values |
 
 Any other placeholder is an error, and so is a brace without its partner. Write
@@ -2252,7 +2253,16 @@ no database; it prints progress lines like any command.
 | `{settings}` | `<run directory>/settings.json` for inline `settings`; the settings file's path in the snapshot for `settings_file` |
 | `{inputs.<name>}` | the input's current product directory; for `{"from", "output"}`, the path of that output inside it |
 | `{subject.name}` | the subject's name |
+| `{benchmark.name}` | the name after `benchmarks/` in the selected reference |
 | `{subject}` | the subject's `argument`, with `{recipe}` replaced by the current product directory of the subject's recipe; the subject's name when it has no `argument` |
+
+Use `{benchmark.name}` when the evaluator accepts its result name as
+an argument. The command, estimate and environment see the same name.
+The panel selector remains an ordinary argument. Keep the placeholder
+in the reviewed command. Run records show the expanded arguments.
+Tuldok still checks the benchmark and subject in the result file.
+Older checkers reject the new placeholder. Before downgrading replace
+it with the definition's own literal name and review the changed input.
 
 Inline settings keep the JSON numbers from the definition, including
 signed zero, long decimals and large integer seeds. The command, the
@@ -2393,6 +2403,18 @@ A terminal metric must equal the recorded value. No trace can alter assessment.
 The read-only `inspect_cases` operation returns 50 rows per page and follows
 up to 64 producing runs. The optional file is limited to 4 MiB and 512
 points per case. Larger arrays can use retained benchmark fields.
+
+For an exact case, pass a complete assessment example's optional
+`selection` unchanged to `project.inspect_cases`. It carries benchmark,
+subject, metric, case, case_group (the full string, possibly empty) and
+run (32 lowercase hexadecimal digits). A relative rule also includes
+baseline and baseline_run. Omit group and offset. The response contains
+one row regardless of rank. Comparison counts describe just that pair.
+The summary still describes the entire metric. See reason or
+comparison.trace_reason for an unavailable trace. A displaced or damaged
+run, including the control, gives a stale refusal. Check the comparison
+again before selecting another example. A historical report can remain
+readable after its producing run has been displaced.
 
 ### Tolerances and objectives
 
@@ -4153,7 +4175,18 @@ Background: [the design notes for this format](../plans/definition-first-project
 [evidence and resume examples](../agent-quickstart.md#hand-off-a-deterministic-comparison)
 use the [v1 JSON schema](../../tuldok_project/schemas/replay.schema.json).
 A receipt is an ordinary Git file outside the project definitions.
-Overview reads only the optional `notes/validation-case.md` decision.
+Overview prefers the optional `notes/validation-case.md` decision.
+When absent, the owner can read the repository's committed `HANDOFF.md`
+on Overview if the project at that revision has the same ID and its
+code root is the Git root. Use a regular UTF-8 file up to 256 KiB.
+A report is unchecked even when it includes a valid receipt.
+The owner can explicitly check that receipt or, when none is embedded,
+choose a separate local JSON or Markdown receipt. Overview passes
+the selected text and scope to `project.resume`. The file contents go
+to the workspace only on a check. A separate receipt has no automatic
+binding to the prose. Compare the displayed targets with the author's
+instructions. Each result describes local files at the time shown.
+Check again after a build or change of inputs.
 Other [study notes](script-v1.md#validation-study-handoff) can coexist
 in `notes/`. Name them in the delivery and review their prerequisites
 individually. The [export review](script-v1.md#local-export-review)

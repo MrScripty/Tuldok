@@ -9,18 +9,35 @@ import statistics
 
 AUTHOR = 900
 RECIPIENT = 600
+_DIAGNOSTICS = {'diagnosis', 'recovery'}
 
 
-def marks(directory):
-    events = {}
+def _timing(directory, recipient):
+    events = []
+    seen = set()
+    repeated = False
     for line in (directory / 'marks').read_text().splitlines():
         event, timestamp = line.split()
         value = Decimal(timestamp)
-        if event in events or not value.is_finite() or (events and value < max(events.values())):
-            raise ValueError(f'Check clock or duplicate mark in {directory}: {event}')
-        events[event] = value
-    start = events['start']
-    return {key: float(value - start) for key, value in events.items()}
+        if not value.is_finite() or (events and value < events[-1][1]):
+            raise ValueError(f'Check clock in {directory}: {event}')
+        if event in seen:
+            if not recipient or event not in _DIAGNOSTICS:
+                raise ValueError(f'Duplicate mark in {directory}: {event}')
+            repeated = True
+        events.append((event, value))
+        seen.add(event)
+    if not events or events[0][0] != 'start':
+        raise ValueError(f'Expected start first in {directory}')
+    start = events[0][1]
+    marks, diagnostics = {}, []
+    for event, value in events:
+        seconds = float(value - start)
+        if repeated and event in _DIAGNOSTICS:
+            diagnostics.append([event, seconds])
+        else:
+            marks[event] = seconds
+    return dict(marks=marks, diagnostics=diagnostics) if repeated else dict(marks=marks)
 
 
 def activity(begin, end, waits):
@@ -35,9 +52,9 @@ def activity(begin, end, waits):
     return active + max(0, end - cursor)
 
 
-def measured(directory):
+def measured(directory, *, recipient=False):
     start, end = map(Decimal, (directory / 'setup').read_text().splitlines())
-    record = {'setup': float(end - start), 'marks': marks(directory), 'commands': []}
+    record = {'setup': float(end - start), **_timing(directory, recipient), 'commands': []}
     compute = directory / 'compute'
     if not compute.exists():
         return record
@@ -143,11 +160,11 @@ if __name__ == '__main__':
     trials = {}
     for label, review in json.loads(args.reviews.read_text()).items():
         if args.recipient_only:
-            peer = measured(args.root / label)
+            peer = measured(args.root / label, recipient=True)
             trials[label] = dict(recipient=peer, score=recipient_score(peer, review))
             continue
         author = measured(args.root / label)
-        peer = measured(args.root / review['peer']) if review['peer'] else None
+        peer = measured(args.root / review['peer'], recipient=True) if review['peer'] else None
         trials[label] = pair_record(author, peer, review, observed=args.observed)
     summary = summarize([t['score'] for t in trials.values()], recipient_only=args.recipient_only)
     print(json.dumps(dict(trials=trials, summary=summary), allow_nan=False, indent=2))

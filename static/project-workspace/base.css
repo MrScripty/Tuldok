@@ -357,12 +357,17 @@ table.tv td.nowrap, table.tv td.ck { white-space: nowrap; }
 .assessment h3 { margin: 0 0 6px; font-size: 16px; }
 .assessment p { margin: 4px 0; }
 .assessment details { margin: 6px 0; }
-.assessment summary { cursor: pointer; color: var(--accent); width: fit-content; }
-.assessment summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
-.assessment .objective { display: flex; gap: 6px 16px; justify-content: space-between; align-items: baseline; flex-wrap: wrap; padding: 10px 0 6px; border-top: 1px solid var(--line); }
-.assessment .score { font-variant-numeric: tabular-nums; color: var(--ink-2); }
-.assessment .score.met { color: var(--good); }
-.assessment .score.missed { color: var(--serious); }
+:is(.assessment, .receipt-result) summary { cursor: pointer; color: var(--accent); width: fit-content; }
+:is(.assessment, .receipt-result) summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+:is(.assessment, .receipt-result) .objective { display: flex; gap: 6px 16px; justify-content: space-between; align-items: baseline; flex-wrap: wrap; padding: 10px 0 6px; border-top: 1px solid var(--line); }
+:is(.assessment, .receipt-result) .score { font-variant-numeric: tabular-nums; color: var(--ink-2); }
+:is(.assessment, .receipt-result) .score.met { color: var(--good); }
+:is(.assessment, .receipt-result) .score.missed { color: var(--serious); }
+.objective > div { min-width: 0; max-width: 100%; }
+.objective .btn { max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.objective .btn[aria-expanded="true"] { color: var(--accent); border-color: currentColor; }
+.checked-case { padding: 12px; background: var(--surface-2); border-radius: 8px; overflow-wrap: anywhere; }
+.checked-case .trace-source p { overflow-wrap: anywhere; }
 .assessment .act-group { margin-top: 10px; }
 .bench-cmp, .bench-all { margin-top: 28px; }
 .tv-wrap { overflow-x: auto; max-width: 100%; }
@@ -1185,6 +1190,17 @@ p.csv-explain { max-width: none; margin: 6px 0 10px; }
 .decision-scores dt span { display: block; }
 .decision-scores dd { margin: 0; text-align: right; font-size: 20px; font-weight: 600; }
 .saved-decision:empty { display: none; }
+.delivered-finding { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 16px 16px; }
+.receipt-panels { display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: baseline; }
+.receipt-controls > section:not(:empty) { margin-top: 12px; }
+.receipt-result h3 { margin: 12px 0 6px; }
+.receipt-result p { margin: 6px 0; }
+.handoff-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; justify-content: space-between; }
+.delivered-finding .note { margin: 6px 0; color: var(--ink-2); font-size: 13px; }
+.delivered-finding .card-md { margin-top: 12px; max-width: 100%; }
+.delivered-finding .handoff-source { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.delivered-finding .card-md h1 { font-size: 18px; }
+.delivered-finding .card-md pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .study-history { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }
 .study-history > summary { color: var(--accent); cursor: pointer; font-weight: 600; }
 .study-history fieldset { margin: 12px 0 0; min-width: 0; max-height: 19rem; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }

@@ -164,14 +164,6 @@ def read_saved(directory, note, *, required=False):
     return workspace.read_note(directory, note_path(note), optional=note is None and not required)
 
 
-def discover(directory, project_id, *, note=None):
-    """Read one decision without opening the workspace or its products."""
-    found = read_saved(directory, note)
-    if found is None:
-        return dict(path=SAVED_PATH, decision=None)
-    return saved_record(project_id, **found)
-
-
 def saved_record(project_id, *, path, text, project=None, expected=None, followup=None, view=False, offset=0,
                  history=False, from_plans=None, against_plans=None):
     saved, blocks = replay.read_handoff(project_id, text, _FENCE, _FOLLOWUP, _LINK)

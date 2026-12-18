@@ -366,6 +366,11 @@ class PlanCommand(FolderCase):
         self.assertEqual(lines[0], '5 steps to build, 1 to set up, 0 blocked: benchmarks/rollout can be built.')
         header = next(line for line in lines if line.startswith('#'))
         self.assertEqual(header.split(), ['#', 'action', 'gpu', 'disk', 'time', 'reference'])
+        notice = ' '.join(lines[:lines.index(header)])
+        self.assertIn('Closed input declines', notice)
+        self.assertIn('authorized', notice)
+        self.assertIn('--yes', notice)
+        self.assertEqual(' '.join(lines).count('--yes'), 1)
         self.assertIn('worktree', ' '.join(lines))
         rows = [line.split() for line in lines[lines.index(header) + 1:] if line[:1].isdigit()]
         self.assertEqual([row[:2] + row[-1:] for row in rows], [
@@ -392,6 +397,7 @@ class PlanCommand(FolderCase):
     def test_a_blocked_target_names_its_cause_and_still_exits_0(self):
         lines = self.run_ok('plan', self.folder, 'recipes/early-fit').splitlines()
         self.assertEqual(lines[0], '0 steps to build, 0 to set up, 1 blocked: recipes/early-fit cannot be built.')
+        self.assertNotIn('--yes', ' '.join(lines))
         start = lines.index('recipes/early-fit cannot be built:')
         self.assertEqual(lines[start + 1], '  no  recipes/early-fit')
         self.assertEqual(' '.join(line.strip() for line in lines[start + 2:start + 4]),
@@ -403,6 +409,7 @@ class PlanCommand(FolderCase):
 
     def test_json_charts_models_and_all(self):
         made = self.run_json('plan', self.folder, 'charts/rollout-ranking', 'models/stepper')
+        self.assertNotIn('--yes', json.dumps(made))
         self.assertEqual(made['targets'], ['benchmarks/rollout', 'models/stepper'])
         for field in ('buildable', 'counts', 'gpu_steps', 'disk_gb', 'disk_unknown', 'wall_hours', 'wall_unknown',
                       'notes', 'steps'):
@@ -410,6 +417,7 @@ class PlanCommand(FolderCase):
         self.assertTrue(made['buildable'])
         self.assertEqual(made['counts'], {'build': 5, 'set-up': 1, 'blocked': 0, 'ready': 0, 'built': 0})
         model = self.run_ok('plan', self.folder, 'models/stepper').splitlines()
+        self.assertNotIn('--yes', ' '.join(model))
         self.assertEqual(model[0], 'Nothing to build for models/stepper.')
         self.assertEqual(' '.join(model[1:3]),
                          'models/stepper is a model; a model is not built, only the recipes that train it.')
@@ -422,6 +430,7 @@ class PlanCommand(FolderCase):
         every = self.run_ok('plan', self.folder, '--all').splitlines()
         self.assertEqual(every[:2], ['5 steps to build, 1 to set up, 1 blocked: 1 of 6 targets (every dataset,',
                                      'recipe, step and benchmark) cannot be built.'])
+        self.assertNotIn('--yes', ' '.join(every))
         self.assertFalse(self.run_json('plan', self.folder, '--all')['buildable'])
         selected = self.run_json('plan', self.folder, '--eligible')
         self.assertTrue(selected['buildable'])
