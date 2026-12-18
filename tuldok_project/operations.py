@@ -246,6 +246,12 @@ _REVIEW_OPTIONS = dict(include=_TARGETS, columns=_VIEW_COLUMNS, percent=_VIEW_CO
 _COUNT_ABOVE = {'type': 'array', 'maxItems': TARGET_LIMIT, 'uniqueItems': True,
                 'items': _arguments(['benchmark', 'subject', 'metric', 'above'], benchmark=_NAME,
                                     subject=_NAME, metric=_NAME, above={'type': 'number'})}
+BENCHMARK_REVIEW_FORMAT = 'tuldok_benchmark_review_v1'
+_BENCHMARK_REVIEW = _arguments(['format', 'project', 'validation', 'count_above', 'variables', 'checksum'],
+                               format={'const': BENCHMARK_REVIEW_FORMAT}, project=_TRIAL_ID,
+                               validation=_TARGETS, count_above=_COUNT_ABOVE, checksum=_REFRESH_KEY,
+                               variables={'type': 'array', 'items': _NAME, 'maxItems': TARGET_LIMIT})
+HANDOFF_REVIEW = {'oneOf': [TABLE_REVIEW, _BENCHMARK_REVIEW]}
 _CITATIONS = {'type': 'array', 'items': _RUN, 'maxItems': TARGET_LIMIT, 'uniqueItems': True}
 _CHECK_TRIALS = {**_arguments(run=_RUN, control=_RUN, review=TRIAL_REVIEW, cite_trials=_FLAG),
                  'oneOf': [{'required': ['run'], 'not': {'required': ['review']}},
@@ -382,18 +388,18 @@ OPERATIONS = (
               _arguments(['chart'], chart=_NAME, svg=_FLAG, theme=_THEME), ('data',)),
     Operation('report', 'Read the HTML report of the project: where it stands, every chart, the results and the '
               'definitions.', 'inspect', False, _arguments(theme=_THEME), ('html',)),
-    Operation('plan', 'Plan building the targets (or every buildable definition) without running anything.',
+    Operation('plan', 'Preview builds without running them, using targets_only to refuse additional dependency builds.',
               'inspect', False, _arguments(['targets'], targets=_TARGETS, every=_FLAG, eligible=_FLAG, recover=_FLAG,
-                                            scratch=_FLAG), PLAN),
+                                            scratch=_FLAG, targets_only=_FLAG), PLAN),
     Operation('evidence', 'Record inputs and output hashes, optionally with count_above for benchmark cases.',
               'inspect', False, _arguments(['validation'], validation=_TARGETS, final=_TARGETS, trials=_CITATIONS,
                                             count_above=_COUNT_ABOVE),
               ('format', 'project', 'validation', 'final', 'validation_inputs', 'all_inputs', 'runs')),
-    Operation('handoff', 'Draft a Git handoff from validation targets or a table review with benchmark counts '
+    Operation('handoff', 'Draft a Git handoff from targets, a table review or a matched benchmark study_review with counts '
               '(declared upper limits or count_above) and an optional '
               'study filename inside notes/ (default validation-case.md).',
               'inspect', False, {**_arguments(validation=_TARGETS, final=_TARGETS, study=STUDY_NOTE, note=_TEXT,
-                                              review=TABLE_REVIEW, trials=_CITATIONS, count_above=_COUNT_ABOVE,
+                                              review=HANDOFF_REVIEW, trials=_CITATIONS, count_above=_COUNT_ABOVE,
                                               variables={'type': 'array', 'items': _NAME, 'maxItems': TARGET_LIMIT}),
                                  'oneOf': [{'required': ['validation']}, {'required': ['review']}],
                                  'dependentRequired': {'note': ['study'], 'review': ['study']}},
@@ -404,7 +410,8 @@ OPERATIONS = (
     Operation('resume', 'Check receipt coverage by panel, with include_final for final work and optional '
               'from_plans for earlier builds, observations for matched rows or table.saved="if-present" '
               'for validation with any saved CSV view, or use report alone or with include_final to inspect '
-              'a receipt, saved study or paired case decision.',
+              'a receipt, saved study or paired case decision, returning study_review for handoff '
+              'on eligible matched benchmarks.',
               'inspect', False, _arguments(['receipt'], receipt=_RECEIPT,
                                            include_final=_FLAG, followup=_REPORT_NUMBER, from_plans=HISTORY_PLANS,
                                            observations=_FLAG, report={'const': True}, table={'oneOf': [REPLAY_TABLE, _SAVED_TABLE]}),
@@ -428,8 +435,8 @@ OPERATIONS = (
     Operation('build_requests', 'List the build requests, newest first, optionally in one state.', 'inspect', False,
               _arguments(state={'type': 'string', 'enum': list(REQUEST_STATES)}, limit=_limit(500)), ('requests',)),
     Operation('build_request', 'Read one request and its runs, optionally checking a pending plan and limits '
-              'with preview before approval.', 'inspect', False,
-              _arguments(['request'], request=_REQUEST, preview={'type': 'boolean'}), REQUEST + ('runs',)),
+              'with preview before approval and include_experiment for owner source review.', 'inspect', False,
+              _arguments(['request'], request=_REQUEST, preview=_FLAG, include_experiment=_FLAG), REQUEST + ('runs',)),
     Operation('wait_build', 'Wait for a build request by full ID and return current details, runs and whether '
               'it ended, even on timeout.', 'inspect', False,
               _arguments(['request', 'seconds'], request={'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32},
@@ -689,9 +696,10 @@ OPERATIONS = (
                          profile={'type': ['string', 'null'], 'minLength': 1, 'maxLength': 128},
                          prefix={'type': ['string', 'null'], 'maxLength': 1000}), EMBEDDER),
     Operation('request_build', "Queue an owner's build immediately or require owner approval for deferred and agent "
-              "requests, deduplicating reviewed agent retries with client_key.", 'request', True,
+              "requests, with targets_only to refuse extra builds and client_key for reviewed agent retries.", 'request', True,
               _arguments(['targets'], targets=_TARGETS, every=_FLAG, eligible=_FLAG, scratch=_FLAG, recover=_FLAG,
-                         defer=_FLAG, client_key={'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32},
+                         defer=_FLAG, targets_only=_FLAG,
+                         client_key={'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32},
                          review={'type': 'string', 'pattern': '^[0-9a-f]{64}$'}), REQUEST),
     Operation('approve_build', 'Approve a build request awaiting approval, if what it covers is unchanged.', 'owner',
               True, _arguments(['request'], request=_REQUEST), REQUEST),

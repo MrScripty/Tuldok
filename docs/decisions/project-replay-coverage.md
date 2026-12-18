@@ -559,3 +559,60 @@ the same limit on traversal and never report partial overlap.
 The optional reason affects read results only. Older clients
 can use the general state. Reverting drops the detail and leaves
 the Git history, run database and scientific checks unchanged.
+
+## Identify the observations in the ranked case list
+
+A reader following a checked Lab study could read three significant
+digits locally. Higher precision required trusting a table in the
+author's note. The ranked case response already supplies each value,
+the full group and the producing run. Use that response directly.
+Share one display rule across the ranked list, paired results and
+objective examples. Suppress an id group that only repeats the case
+label. Keep every key when selecting the row or requesting its trace.
+
+Train keeps a reference to its completed comparison. The case list
+shows the producer from the inspected lineage. Only a matched study
+with observations for this benchmark and subject can supply a run
+for comparison. A different run prompts another check. This describes
+local producer identity only. The original citation, input overlap and
+scientific interpretation remain separate. Neither display requires
+a new product inspection.
+
+This change affects the desktop only. Reverting it restores compact
+case labels and leaves the services, receipts and stored data intact.
+
+## Draft a new decision from matched benchmark evidence
+
+Previously only a paired CSV inspection could transfer its selection
+to the study editor. A benchmark reader had to reconstruct targets,
+counts and producer identity separately after checking the study.
+
+Replay now takes the current producers from its existing comparison.
+The same selection function binds those producers for the preview.
+The desktop asks for no extra check until preview. The handoff
+operation rechecks the selection once for Python, CLI, agent and
+desktop callers. A replacement run invalidates the review even when
+the normalized measurements agree. This detects stale selections.
+It grants no authority to run work or certify an interpretation.
+
+The two editors share the form and download behavior. A benchmark
+draft is scoped to its source study and checked evidence. A new
+decision is an ordinary validation study, so older readers still
+open it. The CSV review format stays unchanged. Roll back by removing
+the optional result and its consumers together. No data migration
+or project changes are required.
+
+## Include the committed decision in report selection
+
+A returned Lab project showed the new decision on Overview but
+offered only the original study in Train. Include the fixed Overview
+path in the existing bounded Git read after named documents. Use the
+same project, receipt and experiment target checks as a named study.
+Mark this entry with `overview=true` so clients can label it without
+knowing the reserved filename. Ignore other decision types and unrelated
+studies here. Ordinary file selection is unchanged.
+
+Overview continues to read the working project. The chooser shows
+committed text and the revision it came from. Combining their caches
+would risk labeling a working edit as committed. Reverting this extra
+selection keeps the file available through Overview and Choose file.

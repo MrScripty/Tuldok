@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from test_tuldok_project_builds import BuildCase
 from test_tuldok_project_cli import run
-from tuldok_project import builds, dependencies, integrity, replay, result_rows, snapshot, store, v1
+from tuldok_project import builds, case_notes, dependencies, integrity, replay, result_rows, snapshot, store, v1
 
 CONTROL = 'steps/gpu-one'
 FINAL = 'steps/gpu-two'
@@ -679,6 +679,74 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
             del receipt['runs']['benchmarks/score#zero']
             with self.assertRaisesRegex(v1.Error, 'score#zero'):
                 session.resume(receipt)
+
+    def test_redirect_a_matched_benchmark_without_reselecting_its_evidence(self):
+        source = (self.code / 'score.py').read_text()
+        self.write_code('score.py', source.replace('time.perf_counter() - started', '0.125'))
+        self.commit('Use repeatable timing observations for a replacement producer.')
+        self.build_all()
+        before = self.runs()
+        target = 'benchmarks/score'
+        rule = dict(benchmark='score', subject='zero', metric='error', above=0.524071)
+        fields = dict(question='Better?', outcome='One miss', evidence='Zero control', limitation='Small',
+                      next_experiment='Try a third fit')
+        changed = dict(fields, next_experiment='Review the labels first')
+        with v1.Project(self.folder) as client:
+            original = client.handoff([target], study=fields, count_above=[rule], variables=['BANK'])
+            with patch.object(builds, 'Inspection', wraps=builds.Inspection) as reads:
+                checked = client.resume(original, report=True)
+                reads.assert_called_once()
+            review = checked['study_review']
+            self.assertEqual(review['validation'], [target])
+            self.assertNotIn(str(self.root), json.dumps(review))
+            self.assertEqual(client.resume(original)['study_review'], review)
+            plans = list({row['plan_id'] for row in before if row['reference'] == target})
+            self.assertNotIn('study_review', client.resume(original, from_plans=plans))
+            self.assertNotIn('study_review', client.resume(client.handoff([CONTROL], study=fields)))
+            self.assertNotIn('study_review', client.resume(client.handoff([target], final=[CONTROL])))
+            with patch.object(builds, 'Inspection', wraps=builds.Inspection) as reads:
+                text = client.handoff(review=review, study=changed)
+                reads.assert_called_once()
+            self.assertEqual(text, client.handoff([target], study=changed, count_above=[rule], variables=['BANK']))
+            self.assertEqual(client.resume(text)['files'], checked['files'])
+            integral = client.handoff([target], study=fields, count_above=[dict(rule, above=1.0)])
+            browser = client.resume(integral)['study_review']
+            browser['count_above'][0]['above'] = 1  # JSON.stringify(1.0)
+            self.assertEqual(client.resume(client.handoff(review=browser, study=changed))['study_review'], browser)
+            wrong = client.evidence([target], count_above=[rule])
+            wrong['counts'][0]['cases'] += 1
+            document = case_notes.study_intro(wrong, fields, '.', {}, 'validation-case.md')
+            result = client.resume('\n'.join(document + [replay.block(replay.FENCE, wrong)]))
+            self.assertEqual(result['count_checks'][0]['state'], 'different')
+            self.assertNotIn('study_review', result)
+            self.receipt.write_text(original)
+            result = run('resume', self.folder, self.receipt, '--json')
+            self.assertEqual(json.loads(result.stdout)['study_review'], review)
+            private = self.temporary / 'review.json'
+            private.write_text(json.dumps(review))
+            opts = [word for key, val in changed.items() for word in ('--' + key.replace('_', '-'), val)]
+            command = run('handoff', self.folder, '--review', private, *opts)
+            self.assertEqual(command.returncode, 0, command.stderr)
+            self.assertEqual(command.stdout, text)
+            self.assertEqual(before, self.runs())
+            for overrides in [dict(checksum='0' * 64), dict(variables=[]), dict(count_above=[]),
+                              dict(project='0' * 32), dict(validation=[CONTROL])]:
+                with self.subTest(overrides=overrides), self.assertRaises(v1.Error):
+                    client.handoff(review=dict(review, **overrides), study=changed)
+            for options in [dict(variables=['OTHER']), dict(count_above=[rule]), dict(final=[CONTROL])]:
+                with self.assertRaises(v1.Error):
+                    client.handoff(review=review, study=changed, **options)
+            path = Path(checked['files'][0]['path'])
+            path.write_bytes(b'broken')
+            self.assertNotIn('study_review', client.resume(original))
+            with self.assertRaises(v1.Error):
+                client.handoff(review=review, study=changed)
+            self.build_all()
+            refreshed = client.resume(original, report=True)
+            self.assertEqual(refreshed['state'], 'matched')
+            self.assertNotEqual(review, refreshed['study_review'])
+            with self.assertRaisesRegex(v1.Error, 'changed'):
+                client.handoff(review=review, study=changed)
 
     def test_benchmark_receipt_cannot_substitute_later_measurements(self):
         self.build_all()

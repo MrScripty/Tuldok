@@ -717,6 +717,111 @@ class Commands(RequestCase):
         self.assertEqual(self.call(served, 'build_requests', {})['requests'], [])
         self.assertEqual(self.runs(), [])
 
+    def experiment_request(self, *, link=False):
+        name = 'exp_validation'
+        root = self.code / name
+        root.mkdir()
+        if link:
+            (root / 'model.py').symlink_to('../score.py')
+        else:
+            (root / 'model.py').write_text('raise AssertionError("never launch")\n')
+        (root / 'README.md').write_text('x' * 65537 if link else 'Prior question <img src=x>')
+        path = self.folder / 'benchmarks' / (name + '.json')
+        definition = json.loads((path.parent / 'score.json').read_text())
+        definition['run']['command'][1:2] = ['-m', name + '.model']
+        definition['run']['sources'] = [name + '/model.py']
+        path.write_text(json.dumps(definition))
+        self.commit('Propose a new validation experiment.')
+        served = self.service(start=False)
+        request = self.call(served, 'request_build', dict(targets=['benchmarks/' + name]), AGENT)
+        return served, dict(request=request['id'], preview=True, include_experiment=True), root
+
+    def test_committed_experiment_is_owner_only_and_part_of_the_same_preview(self):
+        from tuldok_project import v1
+        served, query, root = self.experiment_request()
+        (root / 'model.py').write_text('local edit')
+        with mock.patch.object(build_requests, 'covers', wraps=build_requests.covers) as read:
+            self.assertEqual(self.refused(served, 'build_request', query, AGENT).code, 'forbidden')
+            self.assertEqual(self.refused(served, 'build_request', dict(query, preview=False)).code, 'invalid')
+            self.assertEqual(read.call_count, 0)
+            shown = self.call(served, 'build_request', query)
+            read.assert_called_once()
+        pack = shown['experiment']
+        self.assertEqual(pack['commit'], shown['covers']['commit'])
+        self.assertEqual(pack['target'], 'benchmarks/exp_validation')
+        self.assertEqual(pack['files']['model']['text'], 'raise AssertionError("never launch")\n')
+        self.assertEqual(pack['files']['note']['text'], 'Prior question <img src=x>')
+        self.assertEqual(pack['files']['model']['path'], 'code/exp_validation/model.py')
+        self.assertEqual(json.loads(pack['files']['definition']['text'])['run']['command'],
+                         shown['preview']['steps'][-1]['command'])
+        self.assertNotIn('experiment', self.call(served, 'build_request', dict(query, include_experiment=False)))
+        self.assertEqual(v1.review_request(self.folder, query['request'])['experiment'], pack)
+        cli = self.run_cli('request', self.folder, query['request'], '--experiment', '--json')
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertEqual(json.loads(cli.stdout)['experiment'], pack)
+        self.commit('Change the implementation.')
+        stale = self.call(served, 'build_request', query)
+        self.assertIsNone(stale['preview'])
+        self.assertNotIn('experiment', stale)
+        self.assertFalse(self.runs())
+
+    def test_review_never_follows_an_entry_link_or_a_modified_definition(self):
+        served, query, root = self.experiment_request(link=True)
+        pack = self.call(served, 'build_request', query)['experiment']
+        for role in ('model', 'note'):
+            self.assertIn('problem', pack['files'][role])
+            self.assertNotIn('text', pack['files'][role])
+        self.edit(pack['target'], lambda doc: doc.update(title='Uncommitted'))
+        request = self.call(served, 'request_build', dict(targets=[pack['target']]), AGENT)
+        shown = self.call(served, 'build_request', dict(query, request=request['id']))
+        self.assertIn('problem', shown['experiment'])
+        self.assertNotIn('files', shown['experiment'])
+        self.assertEqual(shown['state'], 'awaiting-approval')
+
+    def test_targets_only_refuses_extra_jobs_and_allows_frozen_reuse(self):
+        from tuldok_project import v1
+        path = self.temporary / 'frozen.json'
+        target = 'benchmarks/score'
+        served = self.service(start=False)
+        with v1.Project(self.folder, request=True) as client:
+            plain = client.plan(target)
+            dependencies = [s['reference'] for s in plain['steps']
+                            if s['action'] == 'build' and s['reference'] != target]
+            self.assertIn('recipes/fit-a', dependencies)
+            with self.assertRaises(v1.Error) as failure:
+                client.plan(target, targets_only=True)
+            self.assertEqual(failure.exception.references, dependencies)
+            self.assertEqual(failure.exception.code, 'blocked')
+            for operation in ('plan', 'request_build'):
+                refused = self.refused(served, operation, dict(SCORE, targets_only=True), AGENT)
+                self.assertEqual(str(refused), str(failure.exception))
+                for selection in (dict(every=True), dict(eligible=True)):
+                    args = dict(targets=[], targets_only=True, **selection)
+                    self.assertEqual(self.refused(served, operation, args, AGENT).code, 'invalid')
+            with self.assertRaises(v1.Error):
+                client.submit(plain, key='4' * 32, targets_only=True)
+            for command, options in [('plan', ['--save-review', path]), ('build', ['--yes'])]:
+                result = self.run_cli(command, self.folder, target, '--targets-only', *options)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(str(failure.exception), result.stderr)
+            self.assertFalse(path.exists())
+            self.assertFalse(client.call('build_requests')['requests'])
+            self.assertFalse(self.runs())
+            self.assertTrue(self.build(*dependencies)['ok'])
+            before = self.runs()
+            guarded = client.plan(target, targets_only=True)
+            self.assertEqual(guarded['counts']['build'], 1)
+            result = self.run_cli('plan', self.folder, target, '--targets-only', '--save-review', path)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(path.read_text())['review'], guarded['review'])
+            pending = client.submit(guarded, key='4' * 32, targets_only=True)
+            self.assertEqual(pending['state'], 'awaiting-approval')
+            self.assertEqual([r['reference'] for r in pending['covers']['steps']], [target])
+            self.assertTrue(set(dependencies).issubset(pending['covers']['products']))
+            self.edit('recipes/fit-a', lambda doc: doc['run'].update(resources={'disk_gb': 0.25}))
+            self.assertEqual(self.refused(served, 'approve_build', dict(request=pending['id'])).code, 'stale')
+            self.assertEqual(before, self.runs())
+
     def test_build_review_transfers_selection_without_approval(self):
         import shlex
 
@@ -910,6 +1015,17 @@ class Commands(RequestCase):
 
 
 class Reconnect(RequestCase):
+    def test_targets_only_cannot_relabel_a_retry(self):
+        from tuldok_project import v1
+        with v1.Project(self.folder, request=True) as client:
+            plan = client.plan('benchmarks/score')
+            pending = client.submit(plan, key='6' * 32)
+            with self.assertRaises(v1.Error) as failure:
+                client.submit(plan, key='6' * 32, targets_only=True)
+            self.assertIn(pending['id'], str(failure.exception))
+            self.assertEqual(client.submit(plan, key='6' * 32)['id'], pending['id'])
+            self.assertEqual(len(client.call('build_requests')['requests']), 1)
+
     def test_public_session_limits_and_reconnecting_cancel(self):
         from tuldok_project import v1
         catalog = v1.capabilities()

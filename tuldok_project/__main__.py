@@ -276,6 +276,8 @@ def _parser():
     building.add_argument('--all', action='store_true', help='build every dataset, recipe, step and benchmark')
     building.add_argument('--eligible', action='store_true', help='build all targets except blocked chains')
     for command in (planning, building):
+        command.add_argument('--targets-only', action='store_true',
+                             help='refuse builds outside the named targets, including training dependencies')
         command.add_argument('--recover', action='store_true',
                              help='rebuild scratch or adopted inputs of named steps or benchmarks from Git')
         command.add_argument('--scratch', action='store_true',
@@ -295,7 +297,7 @@ def _parser():
         targets = capture
         if capture is handoff:
             targets = handoff.add_mutually_exclusive_group(required=True)
-            targets.add_argument('--review', metavar='FILE', help='use the targets and view from table --save-review')
+            targets.add_argument('--review', metavar='FILE', help='use table --save-review or the study_review object from resume --json')
         targets.add_argument('--validation', action='append', required=capture is evidence, metavar='TARGET',
                              help='repeat for each validation step or benchmark')
         capture.add_argument('--count-above', nargs=4, action='append', default=[],
@@ -440,6 +442,7 @@ def _parser():
     request.add_argument('request', help='request id, or an unambiguous prefix for an immediate read')
     inspection = request.add_mutually_exclusive_group()
     inspection.add_argument('--preview', action='store_true', help='check a pending plan without approving it')
+    inspection.add_argument('--experiment', action='store_true', help='preview with committed experiment code as local owner')
     inspection.add_argument('--wait', type=int, metavar='SECONDS', help='wait 1 to 120 seconds for a full request id')
     request.add_argument('--json', action='store_true', help='print the full result as JSON')
     approving = add('approve', [opening], 'show what a build request covers, ask, then approve it')
@@ -1111,7 +1114,8 @@ def _plan_lines(plan, *, local_preview=False):
 
 
 def _plan_options(arguments):
-    return dict(targets=arguments.targets, every=arguments.all, eligible=arguments.eligible, recover=arguments.recover)
+    return dict(targets=arguments.targets, every=arguments.all, eligible=arguments.eligible, recover=arguments.recover,
+                targets_only=arguments.targets_only)
 
 
 def _plan(project, arguments):
@@ -1474,9 +1478,9 @@ def _handoff(project, arguments):
         import jsonschema
         from . import operations
 
-        review = _read_object(arguments.review, 'table review')
-        if not jsonschema.Draft202012Validator(operations.TABLE_REVIEW).is_valid(review):
-            raise UsageError('Use the private JSON from table --save-review.')
+        review = _read_object(arguments.review, 'handoff review')
+        if not jsonschema.Draft202012Validator(operations.HANDOFF_REVIEW).is_valid(review):
+            raise UsageError('Use the private JSON from table --save-review or study_review from resume --json.')
     result = replay.handoff(project, arguments.validation, arguments.final, arguments.variable,
                             study=fields or None, note=arguments.note, review=review, trials=arguments.trial,
                             count_above=_count_above(arguments))
@@ -1825,7 +1829,7 @@ def _build(arguments, dsn):
             if choice['project'] != project.project_id:
                 raise UsageError('This build review belongs to another project.')
             selection = dict(targets=choice['targets'], every=choice['every'], recover=choice['recover'],
-                             expected=choice['review'])
+                             expected=choice['review'], targets_only=arguments.targets_only)
         current = _local_runtime(project, arguments.connect)
         made = plan.review(project, **selection, working_files=arguments.scratch, runtime=current, extra_env=extra_env)
         if choice is not None and choice['targets'] != made['targets']:
@@ -2112,16 +2116,26 @@ def _inspect_case(arguments, dsn):
 def _request(arguments, dsn):
     from . import v1
 
-    with v1.Project(arguments.folder, dsn=dsn) as client:
-        if arguments.wait is None:
-            shown = client.status(arguments.request, preview=arguments.preview)
-        else:
-            shown = client.wait(arguments.request, seconds=arguments.wait)
+    if arguments.experiment:
+        shown = v1.review_request(arguments.folder, arguments.request, dsn=dsn)
+    else:
+        with v1.Project(arguments.folder, dsn=dsn) as client:
+            if arguments.wait is None:
+                shown = client.status(arguments.request, preview=arguments.preview)
+            else:
+                shown = client.wait(arguments.request, seconds=arguments.wait)
     if arguments.json:
         _json(shown)
         return 0
     print(shown['id'], shown['state'], _request_targets(shown))
     _print_request_preview(shown)
+    if experiment := shown.get('experiment'):
+        print('Committed experiment at', experiment['commit'], '· review imports separately')
+        if 'problem' in experiment:
+            print(experiment['problem'])
+        for file in experiment.get('files', {}).values():
+            print(file['path'])
+            print(file.get('text', file.get('problem')))
     if shown.get('ended') is False:
         print('Still pending. Check the same request again.')
     if shown['cancel_requested']:

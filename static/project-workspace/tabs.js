@@ -1176,19 +1176,37 @@
       if (checked.study_filename) {
         box.appendChild(h('p', 'small', 'Keep the suggested name to link this study in Experiment notes.'));
       }
-      const inputs = [['note', 'Study filename', { single: true }], ['question', 'Research question'],
-        ['outcome', 'What happened'], ['evidence', 'Evidence'], ...nextFields];
-      panel.replaceChildren(noteEditor(box, drafts, {
-        key: JSON.stringify([review.checksum, variables]), slot: 'studyDraft', inputs, initial: { note: checked.study_filename },
-        label: 'Preview validation study', busy: 'Rechecking the reviewed evidence…', download: 'Download study',
-        submit: async ({ note, ...study }) => {
-          const { markdown } = await P.call('handoff', { review, study, note, variables });
-          return { markdown, path: note };
-        }
-      }));
+      panel.replaceChildren(studyEditor(box, drafts, review, checked.study_filename, { variables }));
       if (focus) box.querySelector('input').focus();
     }, prepare);
     display(false);
+  }
+
+  function studyEditor(box, drafts, review, filename, { variables = [], source } = {}) {
+    const inputs = [['note', 'Study filename', { single: true }], ['question', 'Research question'],
+      ['outcome', 'What happened'], ['evidence', 'Evidence'], ...nextFields];
+    return noteEditor(box, drafts, {
+      key: JSON.stringify([review.checksum, variables, source]), slot: source ? 'decisionDraft' : 'studyDraft',
+      inputs, initial: { note: filename }, label: 'Preview validation study',
+      busy: 'Rechecking the reviewed evidence…', download: 'Download study',
+      submit: async ({ note, ...study }) => {
+        const { markdown } = await P.call('handoff', { review, study, note, variables });
+        return { markdown, path: note };
+      }
+    });
+  }
+
+  function benchmarkDecision(note, workspace) {
+    const box = h('details', 'csv-form case-note study-editor');
+    const saved = workspace.ui.savedDecision?.value;
+    const filename = saved && !saved.error && !saved.study && !saved.decision ? saved.path : '';
+    box.append(h('summary', null, 'Record a decision'),
+      h('p', 'small', 'What should change and why? Cite the cases and values you checked. Include your prediction, controls, stopping rule and any review needed before execution.'),
+      h('p', 'small', 'Preview rechecks these validation runs and counts. It won’t save files or request work.'),
+      h('p', 'note csv-explain', filename
+        ? 'Keep the suggested name to show the decision on Overview after committing it. Check for sensitive details and keep the original report.'
+        : 'Choose a new lowercase .md filename and reopen it with Choose file. Keep existing decisions and check for sensitive details.'));
+    return studyEditor(box, workspace.drafts, note.comparison.study_review, filename, { source: note.checksum });
   }
 
   function draftCaseNote(page, state) {
@@ -2021,6 +2039,7 @@
         if (!note.study || note.study.checksum === study.checksum ||
             !note.targets.some(target => study.comparison.validation.includes(target))) continue;
         if (!links.childElementCount) links.appendChild(h('span', 'small', 'Other studies of these steps · unchecked'));
+        if (note.overview) links.appendChild(h('strong', 'small', 'Overview decision'));
         links.appendChild(reportLink(note));
       }
       links.hidden = !links.childElementCount;
@@ -2075,7 +2094,9 @@
         const row = h('div', 'report-row');
         const choice = button('btn report-choice', note.study.question, () => openReport(note, note));
         if (note === restore?.source) focus = choice;
-        row.append(choice, h('div', 'small muted', note.targets.join(' · ')));
+        const detail = h('div', 'small muted', note.targets.join(' · '));
+        if (note.overview) detail.prepend(h('strong', null, 'Overview decision · '));
+        row.append(choice, detail);
         card.appendChild(row);
       }
       if (studies.length && studies.length < notes.length) card.appendChild(h('p', 'note', 'Experiment notes'));
@@ -2186,7 +2207,7 @@
     opened.read = read.then(note => {
       // Record completion even if the reader is away. A redraw must not change the check time.
       if (note?.comparison && !note.comparison.citation && note.question) {
-        opened.studyCheck = { name: note.question, checkedAt: new Date() };
+        opened.studyCheck = { name: note.question, checkedAt: new Date(), comparison: note.comparison };
       }
       return note;
     });
@@ -2701,7 +2722,7 @@
     return group;
   }
 
-  function checkedReport(note, opened, act, changePage, reports) {
+  function checkedReport(note, opened, act, changePage, reports, workspace) {
     const { citation, state, validation } = note.comparison;
     const box = comparisonEvidence(note, changePage, name => act.openBenchmark(name));
     if (opened.studyCheck) {
@@ -2719,6 +2740,7 @@
         : button('btn sm primary', citation ? 'Review follow-up rebuild' : 'Review validation rebuild', () => act.select(rebuildKey(note))));
     }
     if (!citation) box.append(h('h4', 'proposal', 'Proposed next experiment'), h('p', 'decision-text', note.next_experiment));
+    if (!citation && note.comparison.study_review && A.may('owner')) box.appendChild(benchmarkDecision(note, workspace));
     box.append(button('btn sm ghost', citation ? 'Check follow-up again' : 'Check study again', () => recheckCase(opened, act)),
       backToDecision(act, note.origin, citation));
     return box;
@@ -2868,7 +2890,7 @@
       }
       const { selection: s, page } = note;
       if (note.comparison) {
-        result.replaceChildren(checkedReport(note, opened, act, changePage, reports));
+        result.replaceChildren(checkedReport(note, opened, act, changePage, reports, state));
         if (paging) result.querySelector('.saved-rows [role="status"]')?.focus();
         return;
       }

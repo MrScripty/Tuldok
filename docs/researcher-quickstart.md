@@ -105,7 +105,15 @@ and dependencies before you proceed.
    Review updated plan. Leave scratch off. Request build queues work now. Save for approval
    lets an owner approve or decline later in Train. Open the pending
    request and choose **Review commands and limits**. Inspect the input
-   references, requested threads and launcher limits. A changed plan
+   references, requested threads and launcher limits. Expand **Reused
+   runs** to check the IDs of frozen products. If the request would
+   rebuild a fit you meant to keep, decline and explain why.
+
+   For a single committed experiment using its standard Python module,
+   the owner can expand **Experiment note**, **Evaluator code** and
+   **Definition**. Compare the question and stopping rule with the code
+   at the displayed revision. Check imports and data rights separately.
+   Without this view, review the revision in Git. A changed plan
    needs a fresh request. Inspect a running job
    for progress and logs. The strip and the open run update from the
    same progress reading. **Read at** gives the last project inspection
@@ -132,6 +140,12 @@ and dependencies before you proceed.
    A missing baseline prediction leaves the paired scores visible.
    Open Code, settings and inputs. Follow a run and use Back to
    case to return to its source list. Baseline source works the same way.
+   **Inspect cases** lists the local run and each individual measurement
+   at the precision returned by the inspector. Summary statistics are
+   rounded. If you came from a matched study in Train, compare the local
+   run with the one checked there. A different run needs a new study
+   check. Use **Train** to return to the report and **Sources and runs**
+   for the author's cited IDs.
    Measurements remain available without a saved trace. If you need
    predictions, record them in a new experiment and review its build.
    An unchanged repeat plan should show zero steps to build.
@@ -217,6 +231,28 @@ validation study** for a project study. If the author saved a CSV
 view, the button also says **and show rows**. For a local file,
 choose **Check validation**. A match checks the files. The interpretation
 still needs scientific review.
+
+## Record a decision from a benchmark
+
+After checking a validation study, look below **Proposed next
+experiment** for **Record a decision**. Owners can use it when all
+targets are benchmarks, the current files and counts match and the
+study covers validation alone. A failed scientific objective can
+still be part of the evidence.
+
+Describe what to do next and why. Cite the case IDs, measurements
+and controls you inspected. Include your prediction, a limitation,
+when to stop and who should review the proposal before execution.
+**Preview validation study** checks those local runs again. If they
+changed, check the report again and review the new evidence first.
+
+Read the Markdown for sensitive details. **Download study** gives you a
+file to review and commit under `notes/`. Keep the suggested
+`validation-case.md` to show the decision on Overview when that
+filename is free. Once committed, it also appears in **Open report**
+when it covers a named experiment. Otherwise use a new lowercase
+Markdown filename and **Choose file**. Preserve the original report. Nothing runs
+or gets approved when you record a decision.
 
 ## Check a validation study
 

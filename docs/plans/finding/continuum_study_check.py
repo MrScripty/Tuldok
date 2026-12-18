@@ -88,7 +88,63 @@ def check(page, folder, shots):
         page.set_viewport_size({'width': 1366, 'height': 768})
         evidence.evaluate("e => e.scrollIntoView({block:'start'})")
         page.screenshot(path=shots / 'continuum-check.png', animations='disabled')
-        # Inject only the negative cases after exercising both real documents.
+        # The ranked values must come from the producer checked above, at local precision.
+        name, = [target.split('/')[1] for target in study['targets']]
+        time, = [file for file in result['files'] if file['subject'] == 'time']
+        button('Inspect ' + name).press('Enter')
+        with page.expect_response('**/api/project/inspect_cases') as inspected:
+            button('Shear grid time').press('Enter')
+        data = inspected.value.json()
+        assert data['lineage'][0]['run'] == time['run']
+        assert inspected.value.request.post_data_json['metric'] == 'continuum_abs_l2'
+        panel = page.locator('.case-inspection')
+        panel.locator('.trace-detail h4').wait_for()
+        assert 'Same local run as the study checked in Train' in panel.inner_text()
+        assert time['run'] in panel.inner_text()
+        ranked = panel.locator('.trace-list')
+        for steps, expected_error in [(128, 0.21358427005809447), (256, 0.28589538376320217)]:
+            case = 'n34-m2-a11-oblique-' + str(steps)
+            row, = [item for item in data['rows'] if item['case'] == case]
+            assert row['value'] == expected_error
+            item = ranked.get_by_text(case, exact=True)
+            assert str(expected_error) in item.locator('..').inner_text()
+            assert 'id=' + case not in ranked.inner_text()
+        assert calls.count('inspect_cases') == 1
+        panel.evaluate("e => e.scrollIntoView({block:'center'})")
+        page.screenshot(path=shots / 'continuum-cases.png', animations='disabled')
+        with page.expect_response('**/api/project/inspect_cases') as selected:
+            item.click()
+        args = selected.value.request.post_data_json
+        assert (args['case'], args['case_group']) == (case, 'id=' + case)
+        panel.locator('.trace-detail h4').get_by_text(case, exact=False).wait_for()
+        assert str(expected_error) in panel.locator('.trace-detail h4').inner_text()
+        page.set_viewport_size({'width': 480, 'height': 852})
+        panel.locator('.trace-detail h4').wait_for()
+        assert ranked.evaluate('e => e.scrollWidth <= e.clientWidth')
+        assert page.locator('#main').bounding_box()['height'] > 150
+        assert page.locator('#main').evaluate(
+            "e => e.getBoundingClientRect().bottom <= document.getElementById('drawer').getBoundingClientRect().top")
+        ranked.evaluate("e => e.scrollIntoView({block:'center'})")
+        page.screenshot(path=shots / 'continuum-narrow.png', animations='disabled')
+        assert panel.evaluate('e => e.scrollWidth <= e.clientWidth')
+
+        # A replacement producer can have identical values. Do not transfer the check.
+        def replacement_run(route):
+            response = route.fetch()
+            changed = response.json()
+            changed['lineage'][0]['run'] = 'a' * 32
+            route.fulfill(response=response, json=changed)
+
+        page.route('**/api/project/inspect_cases', replacement_run, times=1)
+        ranked.get_by_text('n34-m2-a11-oblique-128', exact=True).click()
+        panel.get_by_text('Different local run', exact=False).wait_for()
+        assert 'Same local run' not in panel.inner_text()
+        assert 'a' * 32 in panel.inner_text()
+        page.set_viewport_size({'width': 1366, 'height': 768})
+        page.get_by_role('link', name='Train', exact=True).press('Enter')
+        evidence.get_by_text('The local outputs match the receipt.', exact=True).wait_for()
+        assert time['run'][:8] in evidence.text_content()
+        # Inject only the negative note cases after exercising both real documents.
         button('Open report').press('Enter')
 
         def preview(replacement):

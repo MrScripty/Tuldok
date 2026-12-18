@@ -292,8 +292,10 @@ def _recovery(state, runs):
     return {'message': message, 'run': run['id'] if run else None}
 
 
-def show(project, request_id, *, preview=False):
+def show(project, request_id, *, preview=False, include_experiment=False):
     """One request with its covers, and runs: the runs of its build (its plan), oldest first."""
+    if include_experiment and not preview:
+        raise store.ProjectError('Use include_experiment with a pending preview.', 'invalid')
     row = _row(project, find(project, request_id))
     shown = _shown(row)
     if preview:
@@ -305,6 +307,10 @@ def show(project, request_id, *, preview=False):
             _now, made, shown['preview_problem'] = _current(project, row, 'not previewed')
             if made is not None:
                 shown['preview'] = dict(plan.add_advice(project, made))
+                if include_experiment:
+                    from . import receipt_review
+                    if experiment := receipt_review.request_experiment(project, row['covers'], made):
+                        shown['experiment'] = experiment
     builds.reap_orphans(project._connection, project.schema)
     rows = [] if shown['plan_id'] is None else project._execute(
         'SELECT ' + ', '.join(builds._RUN_COLUMNS) + ' FROM {schema}.runs WHERE plan_id = %s ORDER BY queued_at, id',
@@ -361,7 +367,7 @@ def _reconnect(project, actor, key, targets, review, recover):
 
 
 def request(project, targets, *, every, scratch, actor, eligible=False, recover=False, review=None, defer=False,
-            client_key=None):
+            client_key=None, targets_only=False):
     """Ask for a build of targets; return the request (with covers).
 
     Refused (ProjectError): not-found for a target that is not a definition,
@@ -380,10 +386,12 @@ def request(project, targets, *, every, scratch, actor, eligible=False, recover=
                                      'invalid')
         request_id, earlier = _reconnect(project, actor, client_key, targets, review, recover)
         if earlier is not None:
+            if targets_only:
+                planning.require_targets_only(earlier['covers'], targets, request_id=request_id)
             return earlier
     planning.require_build_mode(recover=recover, scratch=scratch)
     made = planning.build_plan(project, list(targets), every=every, eligible=eligible, recover=recover,
-                               working_files=scratch)
+                               working_files=scratch, targets_only=targets_only)
     if client_key is not None and list(targets) != made['targets']:
         raise store.ProjectError('Use the resolved targets returned by plan with client_key.', 'invalid')
     if eligible:

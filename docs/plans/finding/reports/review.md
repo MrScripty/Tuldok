@@ -656,11 +656,29 @@ At fedf3fb7 the author’s note can open the cited report directly.
 Review the separate Lab snapshot at dc5ae19 after db5ff74eb.
 The snapshot omits older revision objects.
 
-**Next experiment.** Have an unfamiliar reader trace one reported
-pair of continuum errors to the corresponding local observations,
-distinguish the two reference solutions and choose a next experiment.
-Observe whether the workspace preserves the exact run and case when
-moving between the report and the benchmark.
+At dbb07b48 after 0e304a64, [two unfamiliar readers](continuum-reader.md)
+could distinguish solver agreement from continuum accuracy. The second
+could check both unrounded case values and the local producer directly.
+All 5,808 stored statistical comparisons retained their original results.
+
+The [change of direction](redirect.md) reached a fresh agent through
+Git. Review Tuldok 240232f3 and 837d3546 after 071015a0, then Lab
+a76b4a0 on the separate snapshot after dc5ae19. Tuldok 711bf3ca
+includes the committed decision in the chooser with its original
+report. The recipient recovered the new priority, measurements,
+producers and stopping rule. The proposed experiment awaits review.
+
+[Two independent proposals](proposal.md) preserved the original
+benchmark. Both authors withheld work that required refitting.
+A reviewer could inspect the evaluator and all four reused runs.
+An owner decline survived reconnect with the earlier study intact.
+Review Tuldok 2ac42865, 1704ee91 and baf9e403 after e475d9da,
+then the separate Lab candidate 98d4494. Neither proposal ran.
+
+**Next experiment.** Check whether a reviewer can distinguish the
+original frozen fits from valid replacements made by a different
+run. Compare the proposed producers with the earlier decision before
+approval. Limiting scheduled targets alone cannot ensure this.
 
 ## Review order
 

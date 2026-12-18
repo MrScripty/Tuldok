@@ -3,6 +3,25 @@
 window.LabCases = (() => {
   const { h, fmtSci: fmt } = window.LabCharts, P = window.TuldokProject;
   const text = value => typeof value === 'number' ? fmt(value) : value;
+  // Keep the full group for selection, even when its only key repeats the case ID.
+  const groupLabel = row => row.group === 'id=' + row.case ? '' : row.group;
+  const caseLabel = row => [row.case, groupLabel(row)].filter(Boolean).join(' · ');
+
+  function measurementSource(data, args, comparison) {
+    const run = data.lineage[0].run;
+    const source = h('p', 'small measurement-source');
+    source.append('Local run ', h('span', 'mono', run));
+    const checked = comparison?.state === 'matched' && comparison.files.find(file =>
+      file.target === 'benchmarks/' + args.benchmark && file.subject === args.subject &&
+      file.comparison === 'observations');
+    if (checked) {
+      if (checked.run === run) source.append(' · Same local run as the study checked in Train');
+      else source.appendChild(h('strong', 'reason',
+        ' · Different local run. Return to Train and check the study again before using these values.'));
+    }
+    return source;
+  }
+
   function action(label, key, run) {
     const button = h('button', 'btn sm', label);
     button.type = 'button'; button.dataset.key = 'cases:' + key;
@@ -77,8 +96,7 @@ window.LabCases = (() => {
       try {
         const result = await P.call('inspect_cases', selection);
         const row = result.rows[0];
-        const group = row.group === 'id=' + row.case ? '' : row.group;
-        body.replaceChildren(h('strong', null, [selection.benchmark, row.case, group].filter(Boolean).join(' · ')));
+        body.replaceChildren(h('strong', null, selection.benchmark + ' · ' + caseLabel(row)));
         for (const [side, data, value] of [['subject', result, row.value], ['baseline', result.comparison, row.baseline]]) {
           if (!data) continue;
           const title = (side === 'baseline' ? 'Baseline · ' : '') + selection[side];
@@ -130,7 +148,7 @@ window.LabCases = (() => {
       const tr = h('tr'), label = h('td'), delta = difference(row);
       const inspect = action(row.case, 'pair:' + i, () => choose(row));
       label.appendChild(inspect);
-      if (row.group && row.group !== 'id=' + row.case) label.appendChild(h('div', 'small', row.group));
+      if (groupLabel(row)) label.appendChild(h('div', 'small', groupLabel(row)));
       inspect.title = row.group;
       tr.appendChild(label);
       for (const [v, reason] of [[row.baseline, row.baseline_reason], [row.value, row.reason], [delta]]) {
@@ -241,6 +259,7 @@ window.LabCases = (() => {
         if (args.offset) panel.appendChild(action('First page', 'first', () => change(0)));
         return;
       }
+      panel.appendChild(measurementSource(data, args, ui.openedCase?.studyCheck?.comparison));
       const summary = data.summary;
       const stats = [...new Set([statistic, 'min', 'p10', 'median', 'p90', 'max'])];
       panel.appendChild(h('p', 'small', statistic + ' ' + fmt(summary[statistic]) +
@@ -254,17 +273,16 @@ window.LabCases = (() => {
       if (end < data.total) list.appendChild(action('Next', 'next', () => change(end)));
       const matches = row => row.case === data.selected && row.group === data.selected_group;
       for (const [i, row] of data.rows.entries()) {
-        const label = [row.case, row.group].filter(Boolean).join(' · ');
-        const b = action(label, 'row:' + i, () => change(data.offset, row));
+        const b = action('', 'row:' + i, () => change(data.offset, row));
+        b.appendChild(h('span', null, caseLabel(row)));
         b.setAttribute('aria-pressed', String(matches(row)));
-        b.appendChild(h('span', 'mono', row.value == null ? 'Unavailable' : fmt(row.value)));
+        b.appendChild(h('span', 'mono', row.value == null ? 'Unavailable' : String(row.value)));
         b.title = [row.group, row.reason || row.value].filter(v => v != null).join(' · ');
         list.appendChild(b);
       }
       const selected = data.rows.find(matches);
       if (selected) {
-        const detail = [selected.case, selected.group, selected.reason || fmt(selected.value)];
-        body.appendChild(h('h4', null, detail.filter(Boolean).join(' · ')));
+        body.appendChild(h('h4', null, caseLabel(selected) + ' · ' + (selected.reason || selected.value)));
         criteria(body, data);
         const other = data.comparison;
         const paired = baseline && other && !other.reason;

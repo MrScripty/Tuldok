@@ -263,10 +263,6 @@ def capture_evidence(project, validation, final, *, table=None, trials=(), revie
     runs, _ = _files(checked.inspection, checked.plan, checked.expected)
     page = output_tables.captured(checked.inspection, capture.selected, table, validate_all=True) if capture else None
     saved = _receipt(project, validation, final, checked.validation_inputs, checked.selected_inputs, runs)
-    if review is not None:
-        from . import case_notes
-        if case_notes.selection_record(saved, table) != review:
-            raise ProjectError('The selection, inputs or producing runs changed. Inspect the table again.', 'stale')
     originals = {}
     if trials:
         if len(trials) > len(validation):
@@ -284,6 +280,10 @@ def capture_evidence(project, validation, final, *, table=None, trials=(), revie
         _record_counts(saved, checked, count_above)
     elif automatic_counts:
         notes = _default_counts(saved, checked)
+    if review is not None:
+        from . import case_notes
+        if case_notes.selection_record(saved, table, variables=review.get('variables', ())) != review:
+            raise ProjectError('The selection, inputs or producing runs changed. Review the evidence again.', 'stale')
     return _Evidence(_finish_receipt(saved, originals), checked, page, notes)
 
 
@@ -364,13 +364,19 @@ def handoff(project, validation, final, variables=(), *, study=None, note=None, 
     """Draft a replay using recorded evidence. Never include local environment values or logs."""
     from . import case_notes
     filename = case_notes.note_path(note)
+    benchmark = review is not None and review['format'] == operations.BENCHMARK_REVIEW_FORMAT
     if review is not None:
         if validation is not None or not study or 'view' in study or final:
-            raise ProjectError('Use a table review with the study fields alone, without targets or a view.', 'invalid')
+            raise ProjectError('Use a review with the study fields alone, without targets or a view.', 'invalid')
         if review['project'] != project.project_id:
-            raise ProjectError('Use a table review from this project.', 'invalid')
+            raise ProjectError('Use a review from this project.', 'invalid')
         validation = review['validation']
-        study = dict(study, view=review['view'])
+        if benchmark:
+            if variables or trials or count_above:
+                raise ProjectError('Use the benchmark review without extra variables, trials or counts.', 'invalid')
+            variables, count_above = review['variables'], review['count_above']
+        else:
+            study = dict(study, view=review['view'])
     if study is not None:
         case_notes.validate_study(study, final)
     elif note is not None:
@@ -380,7 +386,7 @@ def handoff(project, validation, final, variables=(), *, study=None, note=None, 
         raise ProjectError('Use variable names only, without values.', 'invalid')
     view = study.get('view') if study else None
     captured = capture_evidence(project, validation, final, table=view, trials=trials, review=review,
-                                count_above=count_above, automatic_counts=True)
+                                count_above=count_above, automatic_counts=not benchmark)
     saved, checked = captured.receipt, captured.checked
     # The receipt covers final work too. The generated command selects validation only.
     bindings = local_inputs.bindings(checked.validation_steps) if final else checked.plan.input_bindings
@@ -689,13 +695,20 @@ def _check_receipt(checked, saved, include_final, study):
     for key, outputs in checked.expected.items():
         if key not in saved['runs'] or set(saved['runs'][key]['files']) != outputs:
             raise ProjectError(f'Check the producing run and named files for {key} in the handoff.', 'invalid')
-    result, _ = _compare(inspection, made, checked.expected, saved['runs'], validation, final,
-                         counts=saved.get('counts', ()))
+    result, runs = _compare(inspection, made, checked.expected, saved['runs'], validation, final,
+                            counts=saved.get('counts', ()))
     # The selection can match even when a frozen final panel was left out.
     result['receipt_check'] = dict(inputs_sha256=checked.selected_inputs,
                                    all_files_matched=result['state'] == 'matched'
                                    and result['coverage']['final'] != 'omitted')
     if result['state'] == 'matched':
+        if (study and not inspection.from_plans
+                and all(check['state'] == 'matched' for check in result.get('count_checks', ()))):
+            from . import case_notes
+            hints = [name for name, kind in study.get('prerequisites', {}).items() if kind == 'author']
+            review = case_notes.selection_record(dict(saved, runs=runs), None, variables=hints)
+            if review:
+                result['study_review'] = review
         # Historical selections can share a capture. Count only the selected outputs.
         total = 0
         for file in result['files']:

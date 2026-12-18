@@ -67,7 +67,7 @@ class Reports(unittest.TestCase):
         self.assertIn('One loss.', text)
         self.assertNotIn('Local edits.', text)
 
-    def study(self, name, target, *, project_id=None):
+    def study(self, name, target, *, project_id=None, question='Recover two cases?'):
         path = self.folder / 'notes' / (name + '.md')
         path.parent.mkdir(exist_ok=True)
         identity = json.loads((self.folder / 'tuldok.json').read_text())['id']
@@ -75,7 +75,7 @@ class Reports(unittest.TestCase):
         receipt = dict(format='tuldok_replay_v1', project=project_id or identity,
                        validation=[target], final=[], validation_inputs='a' * 64, all_inputs='a' * 64,
                        runs={citation: dict(run='b' * 32, commit='c' * 40, files={'cases': 'f' * 64})})
-        fields = dict(question='Recover two cases?', outcome='No gains.', evidence='One loss.',
+        fields = dict(question=question, outcome='No gains.', evidence='One loss.',
                       limitation='Validation only.', next_experiment='Inspect the neighborhood.')
         intro = case_notes.study_intro(receipt, fields, 'project', {}, path.name)
         path.write_text('\n'.join(intro + [replay.block(replay.FENCE, receipt)]))
@@ -105,6 +105,48 @@ class Reports(unittest.TestCase):
         self.assertIn('--check ' + item['study']['checksum'], cli.stdout)
         self.assertNotIn('Local edit.', cli.stdout)
         self.assertEqual(json.loads(run('experiment-notes', self.folder, '--json', database=False).stdout), result)
+
+    def test_committed_decision_and_original_are_choices_for_the_same_experiment(self):
+        name = self.note('cadence', b'Controls', 'benchmarks').parent.name
+        ref = 'benchmarks/' + name
+        author = self.study(name, ref)
+        decision = self.study('validation-case', ref, question='Try another cadence?')
+        self.study('other', ref)
+        original = decision.read_text()
+        self.commit()
+        decision.write_text('Uncommitted edit')
+        with patch.object(snapshot, 'head', wraps=snapshot.head) as head, \
+                patch('psycopg.connect', side_effect=AssertionError):
+            notes = v1.read_experiment_notes(self.folder)['notes']
+            head.assert_called_once()
+        studies = [n for n in notes if n.get('study')]
+        self.assertEqual([Path(n['path']).name for n in studies], [author.name, decision.name])
+        self.assertTrue(studies[-1]['overview'])
+        self.assertNotIn('overview', studies[0])
+        self.assertEqual(studies[-1]['text'], original)
+        self.assertEqual(studies[-1]['targets'], [ref])
+        for content in ('Unrelated', self.study('other', 'steps/another').read_text()):
+            decision.write_text(content)
+            self.commit()
+            self.assertEqual(v1.read_experiment_notes(self.folder)['notes'], notes[:-1])
+
+    def test_misplaced_protocol_points_to_the_experiment_note_without_offering_a_check(self):
+        readme = self.note('phase', b'', 'benchmarks')
+        name = readme.parent.name
+        readme.unlink()
+        misplaced = self.study(name, 'benchmarks/' + name)
+        misplaced.write_text('Proposal only.')
+        self.commit()
+        item, = v1.read_experiment_notes(self.folder)['notes']
+        self.assertIn(name + '/README.md', item['problem'])
+        self.assertNotIn('text', item)
+        self.assertNotIn('study', item)
+        self.assertIn(item['problem'], run('experiment-notes', self.folder, database=False).stdout)
+        misplaced.rename(readme)
+        self.commit()
+        corrected, = v1.read_experiment_notes(self.folder)['notes']
+        self.assertEqual(corrected['text'], 'Proposal only.')
+        self.assertNotIn('study', corrected)
 
     def test_wrong_or_damaged_evidence_never_offers_a_check(self):
         for label in ('wrong', 'other', 'broken', 'link', 'valid'):

@@ -219,3 +219,36 @@ Before rolling back, finish or decline pending working-file requests
 and keep private stores intact. Older clients retain scratch history
 but cannot verify reuse this way. Rebuild from Git for publication.
 See [the request contract](../contracts/script-v1.md#retry-with-working-files).
+
+## Limit builds to named targets
+
+A validation proposal using two frozen fits would have built four
+additional dependencies in an empty profile. The agent manually
+checked the plan and withheld the request. The populated profile
+needed only one benchmark. Both plans were valid for their machines.
+
+The planner now checks the existing approval record's scheduled
+steps against explicit targets on request. This single rule covers
+the CLI, Python and served commands. A reconnect checks the original
+record before returning it. The guard performs no new product reads.
+Approval and worker checks still bind the exact steps, subjects and
+reused products. No second plan, permission or stored flag is needed.
+Default behavior and saved selections are unchanged. On rollback
+omit the option and inspect every scheduled step manually.
+
+## Inspect a pending experiment at its requested revision
+
+The first owner could find the protocol and commands but could
+not check the evaluator. The optional owner preview now takes
+the commit, scheduled reference and definition digest from the
+same successful request comparison. It reads the standard module,
+README and definition through the bounded project document reader.
+It uses the experiment layout and committed manifest. No user-supplied
+source path, import traversal, product read or second plan is needed
+to add these files. A working edit cannot replace the Git text.
+
+The local owner command and signed-in desktop share this read.
+Plain status, agent previews, stale plans and scratch plans carry no
+source text. Approvals still recheck the selection. No schema or
+permission migration is needed. Omit the optional request field when
+rolling back. Inspect nonstandard commands and dependencies in Git.

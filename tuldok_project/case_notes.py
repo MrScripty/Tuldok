@@ -209,10 +209,28 @@ def _capture_selection(project, sources, targets, table):
     return captured
 
 
-def selection_record(saved, view):
-    # Bind the exact producing runs, outputs and selected inputs without retaining CSV rows.
-    return dict(format='tuldok_table_review_v1', project=saved['project'], validation=saved['validation'],
-                view=view, checksum=_checksum(saved, view))
+def selection_record(saved, view, *, variables=()):
+    """Bind a validation selection to its local producers without retaining rows or paths."""
+    selection = dict(project=saved['project'], validation=saved['validation'])
+    if view is not None:
+        # A CSV review precedes any optional handoff counts or trial citations.
+        receipt = {key: value for key, value in saved.items() if key != 'counts'}
+        return dict(selection, format='tuldok_table_review_v1', view=view, checksum=_checksum(receipt, view))
+    if saved['final'] or not all(ref.startswith('benchmarks/') for ref in saved['validation']):
+        return None
+    # JSON.stringify sends 1.0 back as 1. Normalize exact integers only in the review.
+    if 'counts' in saved:
+        def normalized(item):
+            limit = item['above']
+            return dict(item, above=int(limit)) if isinstance(limit, float) and limit.is_integer() else item
+        saved = dict(saved, counts=[normalized(item) for item in saved['counts']])
+    counts = [{key: item[key] for key in ('benchmark', 'subject', 'metric', 'above')}
+              for item in saved.get('counts', ())]
+    names = sorted(variables)
+    if len(names) > operations.TARGET_LIMIT:
+        return None
+    return dict(selection, format=operations.BENCHMARK_REVIEW_FORMAT, count_above=counts,
+                variables=names, checksum=_checksum(saved, names))
 
 
 def review_table(project, args):
