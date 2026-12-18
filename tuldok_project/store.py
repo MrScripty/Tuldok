@@ -680,11 +680,21 @@ class Project:
         states = self._states()
         query = f'SELECT {_REFERENCE_SQL}, kind, title, unsaved, removed FROM {{schema}}.definitions'
         rows = (self._execute(query + ' WHERE kind = %s', (kind,)) if kind is not None else self._execute(query)).fetchall()
-        labelled = generations.labelled(self._documents(removed=False))
+        documents_by_ref = self._documents(removed=False)
+        labelled = generations.labelled(documents_by_ref)
         found = [{'reference': reference, 'kind': row_kind, 'title': title, 'state': states[reference],
                   'unsaved': unsaved, 'removed': removed}
                  for reference, row_kind, title, unsaved, removed in sorted(rows)]
-        for row in found:   # only where there is one (spec-generations.md section 3)
+        for row in found:
+            # Index authored questions and chart destinations in this same project read.
+            # Neither a definition nor a chart establishes that a result reproduced.
+            doc = documents_by_ref.get(row['reference'])
+            if doc and row['kind'] == 'benchmark':
+                row.update(description=doc.get('description', ''), assessed='assessment' in doc,
+                           subject_count=len(doc['subjects']), case_count=doc.get('cases', {}).get('count'),
+                           environment=doc.get('run', {}).get('environment'))
+            if doc and row['kind'] == 'chart':
+                row.update(benchmark=doc['benchmark'], form=doc['form'])
             if row['reference'] in labelled:
                 row['generation'] = labelled[row['reference']]
         return found

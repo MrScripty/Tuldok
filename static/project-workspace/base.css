@@ -341,12 +341,15 @@ table.tv td.nowrap, table.tv td.ck { white-space: nowrap; }
 .chart .rv { fill: var(--ink-2); font-size: 12px; font-family: var(--font); font-variant-numeric: tabular-nums; }
 .chart .hit.band { fill: transparent; }
 .chart .hit.band:hover, .chart .hit.band:focus-visible { fill: var(--surface-2); }
-.legend .chip.other::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-2); }
+.legend .chip.other::before, .point-choices .chip.other::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-2); }
 .chart.cases svg { height: auto; }
 .cases .b.none { fill: none; stroke: var(--ink-3); stroke-width: 1; }
 .cases g:hover > .b, .cases g:focus-within > .b { fill: var(--ink); }
 .chart .hit ~ * { pointer-events: none; }   /* the marks over a hit area never take the pointer from it */
 .bench-chart { margin-top: 22px; }
+.point-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0; }
+.bench-chart .hit.highlight + .pt { stroke: var(--ink); stroke-width: 4; opacity: 1; }
+.point-choices button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .bench-chart h3.panel { font-size: 13px; color: var(--ink-2); margin: 14px 0 4px; }
 .bench-desc { margin: -4px 0 8px; }
 .bench-note { margin: 0 0 12px; }
@@ -662,6 +665,9 @@ textarea { font: inherit; resize: vertical; }
 .author-fields > * { min-width: 0; }
 .author-fields .hint { overflow-wrap: anywhere; }
 .author-fields textarea.code { font-family: var(--mono); }
+.study-controls { display: grid; gap: 10px; }
+.save-scope { padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
+.save-scope p { margin: 6px 0 0; }
 .author-subject > summary { cursor: pointer; font-weight: 600; padding: 10px 0; }
 textarea.code { width: 100%; min-width: 0; font: 12px/1.5 var(--mono); white-space: pre; overflow: auto; tab-size: 2; padding: 8px; }
 .form input[type="number"] { width: 100%; min-width: 0; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 5px 8px; min-height: 30px; }
@@ -1064,3 +1070,32 @@ div.trn-thumb { display: grid; place-items: center; text-align: center; padding:
 .trace-source { margin-top: 14px; }
 .trace-source summary { cursor: pointer; margin-bottom: 8px; }
 .trace-source p { white-space: pre-wrap; font-size: 12px; }
+
+/* Research questions and the selected experiment */
+.studies { margin-bottom: 20px; }
+.studies .filters { align-items: center; margin-bottom: 10px; }
+.studies .filters input { flex: 1 1 17rem; max-width: 32rem; min-width: 0; }
+.studies article, .study-heading, .study-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; }
+.studies article { background: var(--surface); padding: 12px 16px; border: 1px solid var(--line); margin: 0 0 7px; border-radius: var(--radius); }
+.studies article > div { flex: 1 1 25rem; min-width: 0; overflow-wrap: anywhere; }
+.studies h3, .studies article p, .study-heading h2 { margin: 0; }
+.studies .linkish { font-size: 16px; font-weight: 650; text-align: left; }
+.study-meta { font-size: 13px; color: var(--ink-2); margin: 5px 0; }
+.studies article p { max-width: 100ch; }
+.studies > div:not(.single-study) article p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.study-heading { margin: 14px 0 6px; }
+.study-heading h2 { flex: 1 1 20rem; overflow-wrap: anywhere; }
+.study-description { max-width: 96ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+.study-history { padding: 10px; background: var(--surface); border-left: 3px solid var(--warn); }
+.study-history summary { cursor: pointer; }
+.variant-list { border-left: 2px solid var(--line); padding: 0 0 6px 12px; }
+.variant-list summary { overflow-wrap: anywhere; }
+.variant-list > button { margin-top: 6px; }
+.author-fields pre { overflow: auto; font: 12px/1.5 var(--mono); }
+.paired { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 16px; overflow-wrap: anywhere; }
+.paired .trace-scroll { max-height: 26rem; }
+.paired th { position: sticky; top: 0; background: var(--surface); }
+.paired td:first-child, .paired th:first-child { text-align: left; }
+.paired .improved { color: var(--good); }
+.paired .regressed { color: var(--serious); }
+.delta-bar { display: block; height: 4px; margin: 3px 0 0 auto; background: currentColor; border-radius: 2px; }

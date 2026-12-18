@@ -70,7 +70,13 @@ window.TuldokProject = (() => {
     const key = keyOf(name, args);
     if (!kept.has(key)) {
       const entry = { text: null };
-      entry.answer = call(name, args).then(value => { entry.text = JSON.stringify(value); entry.value = value; return value; }, error => { if (kept.get(key) === entry) kept.delete(key); throw error; });
+      const release = () => { if (kept.get(key) === entry) kept.delete(key); };
+      entry.answer = call(name, args).then(value => {
+        // An interval redraw can join a pending inspection. Later visits must recheck local products.
+        if (name === 'inspect_cases') release();
+        else { entry.text = JSON.stringify(value); entry.value = value; }
+        return value;
+      }, error => { release(); throw error; });
       kept.set(key, entry);
     }
     return kept.get(key).answer;

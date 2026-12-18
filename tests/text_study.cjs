@@ -6,6 +6,8 @@ module.exports = async function study(phase, {
   folder, CPU, api, open, hash, enc, byKey, until, evaluate, centre, press, replace, key, settled,
   shot, done, newestRequest, requestState, stripText
 }) {
+  // Open the panel containing the requested field, regardless of the order of the editor sections.
+  const openPanel = field => press('details:has(' + byKey(field) + ') > summary');
   const choose = async (name,value) => {
     const select = byKey(name);
     await centre(select);
@@ -183,7 +185,7 @@ module.exports = async function study(phase, {
     assert.equal((await api('definition',{reference:child})).document.run.settings.smoothing,0.1);
     await hash('overview');
     await press(byKey('open-edit:benchmarks/routing'));
-    await press('.author-subject:last-of-type summary');
+    await openPanel('subject:benchmarks/routing:recipe');
     await choose('subject:benchmarks/routing:recipe',child);
     await shot('add-subject');
     await press(byKey('subject:benchmarks/routing:add'));
@@ -225,7 +227,7 @@ module.exports = async function study(phase, {
     await hash('overview');
     const editor = 'benchmarks/routing';
     await press(byKey('open-edit:'+editor));
-    await press('.author-subject summary');
+    await openPanel('finding:'+editor+':text');
     const note = 'Can the model keep log loss at or below 1 on all nine messages? Laplace smoothing met this target on eight. Both models routed delivery message 6 to account access. Reducing smoothing from 1 to 0.1 lowered the median loss from 0.288 to 0.012 but raised the mean from 0.500 to 0.897. The failed delivery case became more costly. These nine authored messages support an exploratory comparison only.';
     await replace(byKey('finding:'+editor+':text'),note);
     await press(byKey('finding:'+editor+':apply'));

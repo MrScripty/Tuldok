@@ -519,7 +519,8 @@ class Service:
             return case_inspection.inspect(project, _bare(arguments['benchmark'], 'benchmarks'),
                                            arguments['subject'], arguments['metric'],
                                            group=arguments.get('group', ''), offset=arguments.get('offset', 0),
-                                           case=arguments.get('case'), case_group=arguments.get('case_group'))
+                                           case=arguments.get('case'), case_group=arguments.get('case_group'),
+                                           baseline=arguments.get('baseline'))
 
     def _results(self, arguments, actor):
         offset, limit = arguments.get('offset', 0), arguments.get('limit', 500)
@@ -1202,7 +1203,7 @@ class Service:
             return build_requests.request(project, arguments['targets'], every=arguments.get('every', False),
                                           eligible=arguments.get('eligible', False), recover=arguments.get('recover', False),
                                           scratch=arguments.get('scratch', False), actor=actor,
-                                          review=arguments.get('review'))
+                                          review=arguments.get('review'), defer=arguments.get('defer', False))
 
     def _approve_build(self, arguments, actor):
         with self._open() as project:

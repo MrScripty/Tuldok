@@ -26,3 +26,158 @@ test('an earlier definitions failure cannot replace a reopened chart form', asyn
   await Promise.resolve();
   assert.equal(aside.display, 'new request');
 });
+
+function variant(globals = {}) {
+  const window = {LabCharts: {}, TuldokProject: {}, LabActions: {}};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../static/project-workspace/author.js'), 'utf8'),
+    {window, structuredClone, ...globals});
+  return window.LabAuthor;
+}
+
+test('branch retains execution and replay rules but starts with no published claims', () => {
+  const {branchValues, branchDocument} = variant();
+  const parent = {kind: 'benchmark', title: 'A', evidence: {}, card: 'notes/a', description: 'prior',
+    run: {command: ['python', 'check', '', ' x '], resources: {cpu_threads: 1}, inputs: {data: 'datasets/train'}},
+    cases: {count: 2, split: 'test'}, subjects: [{name: 'one', recipe: 'recipes/one'}, {name: 'control'}],
+    metrics: [{id: 'loss', title: 'Loss', better: 'lower', units: 'ratio'}],
+    assessment: {tolerances: {loss: {observations: 2, absolute: 0, relative: 0.1}},
+      objectives: [{title: 'Match', subject: 'one', baseline: 'control', metric: 'loss', at_most: 1}]}};
+  const before = structuredClone(parent);
+  const draft = branchValues(parent);
+  draft.question = 'Will this help?';
+  draft.subjects[0].recipe = 'recipes/other';
+  draft.metrics.push({id: 'runtime', title: 'Runtime', better: 'lower', absolute: '', relative: ''});
+  const doc = JSON.parse(JSON.stringify(branchDocument(draft, 'benchmarks/a')));
+  assert.deepEqual(doc.run, parent.run);
+  assert.deepEqual(doc.assessment, parent.assessment);
+  assert.deepEqual(doc.cases, parent.cases);
+  assert.equal(doc.subjects[0].recipe, 'recipes/other');
+  assert.deepEqual(doc.subjects[1], {name: 'control'});
+  assert.equal(doc.description, 'Derived from benchmarks/a.\nWill this help?');
+  assert.ok(!doc.card && !doc.evidence);
+  draft.metrics[1].absolute = '0';
+  assert.throws(() => branchDocument(draft, 'benchmarks/a'), /relative tolerance/);
+  assert.deepEqual(parent, before);
+});
+
+test('an ID or title wins over mentions in the findings of earlier work', () => {
+  const window = {LabCharts: {}, TuldokProject: {}, LabTree: {}};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../static/project-workspace/screens.js'), 'utf8'), {window});
+  const search = window.LabScreens.parts.studyMatches;
+  const studies = [
+    {reference: 'benchmarks/original', title: 'Original', description: 'Compare short-run on a held-out split.'},
+    {reference: 'benchmarks/short-run-v2', title: 'Short-run follow-up'},
+    {reference: 'benchmarks/short-run', title: 'Held-out split'}
+  ];
+  assert.equal(search(studies, 'short-run')[0], studies[2]);
+  assert.deepEqual(search(studies, 'HELD-out split'), [studies[2], studies[0]]);
+  assert.deepEqual(search(studies, ''), studies);
+  assert.equal(search(studies, 'absent').length, 0);
+});
+
+function workspaceParts() {
+  const window = {LabCharts: {}, TuldokProject: {}, LabTree: {}};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../static/project-workspace/screens.js'), 'utf8'), {window});
+  return window.LabScreens.parts;
+}
+
+test('a file difference alone cannot decide agreement or a scientific target', () => {
+  const {studyEvidence} = workspaceParts();
+  const counts = {subjects_with_values: 3, differs_from_file: true};
+  assert.match(studyEvidence(counts, true), /Open study to check/);
+  assert.doesNotMatch(studyEvidence(counts, false), /match|registered/);
+  const checked = status => studyEvidence(counts, true, {reproduction:status});
+  assert.match(checked('matched'), /Registered statistics match.*file/i);
+  assert.match(checked('different'), /statistics differ/);
+  assert.match(checked('unavailable'), /Comparison unavailable/);
+  assert.doesNotMatch(checked('pending'), /match|passed/);
+  assert.equal(studyEvidence({rows_file:4}, true), 'Shared summary');
+});
+
+test('only a structured event can supply a progress fraction', () => {
+  const {progressReading} = workspaceParts();
+  const logs = {stdout:{size:0}, stderr:{size:763, text:'private output'}};
+  assert.match(progressReading(logs).activity, /763 B.*Standard error/);
+  assert.doesNotMatch(progressReading(logs).activity, /private|%/);
+  assert.ok(!progressReading(logs).event);
+  const event = {stage:'checking', completed:1, total:2, metrics:{}};
+  assert.equal(progressReading({...logs,event}).event,event);
+  assert.match(progressReading({}).activity,/Waiting/);
+  assert.match(progressReading(null).activity,/unavailable/);
+});
+
+test('only concurrent inspections share work and invalidation isolates a new request', async () => {
+  const pending = [];
+  const window = {TuldokAuth: {fetch(url) {
+    if (url.endsWith('/capabilities')) return {ok: true, json: () => ({
+      operations: [{id: 'project.inspect_cases', contracts: [{version: 1, sha256: 'sha'}]}]})};
+    return new Promise(resolve => pending.push(value => resolve({ok: true, json: () => value})));
+  }}};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../static/project-workspace/adapter.js'), 'utf8'), {window});
+  const project = window.TuldokProject;
+  const inspect = () => project.read('inspect_cases', {subject:'first'});
+  const first = inspect();
+  assert.equal(inspect(), first);
+  project.forgetBut(project.WATCHED);
+  const next = inspect();
+  assert.notEqual(first, next);
+  await new Promise(resolve => setImmediate(resolve));
+  pending.shift()('original');
+  assert.equal(await first, 'original');
+  assert.equal(inspect(), next);
+  pending.shift()('changed');
+  assert.equal(await next, 'changed');
+  assert.equal(project.peek('inspect_cases', {subject:'first'}), undefined);
+  const fresh = inspect();
+  assert.notEqual(fresh, next);
+  await new Promise(resolve => setImmediate(resolve));
+  pending.shift()('rechecked');
+  assert.equal(await fresh, 'rechecked');
+});
+
+test('a copy distinguishes missing, empty and multiline subject arguments', () => {
+  const {branchValues, branchDocument} = variant();
+  const subjects = [{name:'missing'}, {name:'empty', argument:''}, {name:'lines', argument:' x\r\ny\nz\r '}];
+  const v = branchValues({title:'Input check', run:{command:['python', 'a\nb', '']}, subjects, metrics:[]});
+  v.question = 'One change';
+  const doc = JSON.parse(JSON.stringify(branchDocument(v, 'benchmarks/check')));
+  assert.deepEqual(doc.subjects, subjects);
+  assert.deepEqual(doc.run.command, ['python', 'a\nb', '']);
+  assert.equal(Object.hasOwn(doc, 'cases'), false);
+  v.subjects[0].whenBlank = 'empty';
+  v.subjects[1].whenBlank = 'name';
+  v.command = JSON.stringify(['python', 'a\nb', '', 'copy']);
+  const edited = JSON.parse(JSON.stringify(branchDocument(v, 'benchmarks/check')));
+  assert.deepEqual(edited.subjects, [{name:'missing', argument:''}, {name:'empty'}, subjects[2]]);
+  assert.deepEqual(edited.run.command, ['python', 'a\nb', '', 'copy']);
+  v.command = '["python", 2]';
+  assert.throws(() => branchDocument(v, 'benchmarks/check'), /array of strings/);
+});
+
+test('browsers without lossless numeric parsing refuse a numeric study before Keep', () => {
+  const {parseDefinition} = variant({JSON: {parse: JSON.parse}});
+  assert.equal(parseDefinition('{"note":"9007199254740993"}').note, '9007199254740993');
+  assert.throws(() => parseDefinition('{"seed":9007199254740993}'), /exact JSON number support/);
+});
+
+test('numeric control tokens survive copying, redrawing and a deliberate change', () => {
+  const {parseDefinition, branchValues, branchDocument} = variant();
+  const text = `{"title":"A","run":{"command":["python","score"],"settings":{"seed":9007199254740993,
+    "nested":[-9007199254740995,1.0,0.123456789123456789,"9007199254740993"]}},
+    "cases":{"count":9007199254740993},"subjects":[{"name":"fit"}],
+    "metrics":[{"id":"err","title":"Error","better":"lower","units":""}],
+    "assessment":{"tolerances":{"err":{"absolute":1e-12,"relative":0,"observations":9007199254740993}},
+      "objectives":[{"title":"Limit","subject":"fit","metric":"err","at_most":9007199254740995}]}}`;
+  const draft = branchValues(parseDefinition(text));
+  draft.question = 'Trial';
+  const copy = () => JSON.stringify(branchDocument(draft, 'benchmarks/a'));
+  const first = copy();
+  assert.match(first, /"seed":9007199254740993,/);
+  assert.match(first, /"nested":\[-9007199254740995,1\.0,0\.123456789123456789,"9007199254740993"\]/);
+  assert.match(first, /"count":9007199254740993/);
+  assert.match(first, /"observations":9007199254740993/);
+  assert.match(first, /"at_most":9007199254740995/);
+  assert.match(first, /"units":""/);
+  draft.objectives[0].limit = '9007199254740997';
+  assert.equal(copy(), first.replace('"at_most":9007199254740995', '"at_most":9007199254740997'));
+});

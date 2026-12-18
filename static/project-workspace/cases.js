@@ -38,11 +38,13 @@ window.LabCases = (() => {
     wrap.appendChild(table);
     body.appendChild(wrap);
   }
-  function provenance(body, data, act) {
+  function provenance(body, data, route, side = 'subject') {
+    const title = side === 'baseline' ? 'Baseline source' : 'Code, settings and inputs';
     const box = h('details', 'trace-source');
-    box.appendChild(h('summary', null, 'Code, settings and inputs · ' + data.lineage.length + ' runs'));
+    box.dataset.side = side;
+    box.appendChild(h('summary', null, title + ' · ' + data.lineage.length + ' runs'));
     for (const run of data.lineage) {
-      const button = action(run.reference, 'run:' + run.run, () => act.go('train', 'run:' + run.run));
+      const button = action(run.reference, side + ':run:' + run.run, () => route(run.run, side));
       const summary = [run.commit, run.environment, ...run.sources, run.settings_file,
         run.settings && JSON.stringify(run.settings), ...Object.entries(run.inputs).map(([key, id]) => key + ' ← ' + id)];
       box.append(button, h('p', 'mono', summary.filter(Boolean).join('\n')));
@@ -50,12 +52,108 @@ window.LabCases = (() => {
     if (data.truncated) box.appendChild(h('p', 'note', 'Showing the first 64 runs. Follow the input IDs for earlier steps.'));
     body.appendChild(box);
   }
+  function comparison(panel, data, subject, baseline, metric, choose, route) {
+    const c = data.comparison;
+    if (!c) return;
+    if (c.reason) { panel.appendChild(h('p', 'reason', c.reason)); return; }
+    const {higher, lower, equal, missing} = c.counts;
+    const order = metric.better, low = order === 'lower', neutral = order === 'none';
+    const changes = neutral ? lower + ' lower · ' + higher + ' higher'
+      : (low ? lower : higher) + ' improved · ' + (low ? higher : lower) + ' regressed';
+    const box = h('section', 'paired');
+    const counts = h('strong', null, changes + ' · ' + equal + ' equal · ' + missing + ' unpaired');
+    counts.setAttribute('role', 'status');
+    box.append(counts, h('p', 'small', 'All matching cases and full groups · ' + metric.title +
+      (metric.units ? ' (' + metric.units + ')' : '') + (neutral ? '' : ' · ' + order + ' is better') +
+      '. Change = ' + subject.name + ' − ' + baseline.name + '. Bars scale to the largest absolute change on this page.'));
+    const settings = h('details', 'trace-source');
+    settings.appendChild(h('summary', null, 'Compare inputs and settings'));
+    for (const [item, source] of [[subject, data], [baseline, c]]) {
+      settings.appendChild(h('h4', null, item.name + ' · ' + (item.recipe || 'Control') + (item.argument ? ' · ' + item.argument : '')));
+      for (const run of source.lineage) {
+        settings.appendChild(h('p', 'mono', [run.reference, run.run.slice(0, 10), run.commit.slice(0, 10),
+          run.settings_file, run.settings && JSON.stringify(run.settings)].filter(Boolean).join(' · ')));
+      }
+      if (source.truncated) settings.appendChild(h('p', 'note', 'Showing the first 64 runs.'));
+    }
+    box.appendChild(settings);
+    const scroller = h('div', 'trace-scroll'), table = h('table');
+    const header = h('tr');
+    for (const name of ['Case and group', baseline.name, subject.name, 'Change', 'Outcome']) header.appendChild(h('th', null, name));
+    table.appendChild(header);
+    const difference = r => r.value == null || r.baseline == null ? null : r.value - r.baseline;
+    const scale = Math.max(...data.rows.map(r => Math.abs(difference(r))).filter(Number.isFinite));
+    for (const [i, row] of data.rows.entries()) {
+      const tr = h('tr'), label = h('td'), delta = difference(row);
+      const inspect = action(row.case, 'pair:' + i, () => choose(row));
+      label.appendChild(inspect);
+      if (row.group && row.group !== 'id=' + row.case) label.appendChild(h('div', 'small', row.group));
+      inspect.title = row.group;
+      tr.appendChild(label);
+      for (const [v, reason] of [[row.baseline, row.baseline_reason], [row.value, row.reason], [delta]]) {
+        const cell = h('td', 'mono', Number.isFinite(v) ? text(v) : '—');
+        cell.title = reason || (v == null ? 'Unpaired' : String(v));
+        tr.appendChild(cell);
+      }
+      const sign = delta < 0 ? 'Lower' : 'Higher';
+      const outcome = delta == null ? 'Unpaired' : delta === 0 ? 'Equal' : neutral ? sign :
+        (delta < 0) === low ? 'Improved' : 'Regressed';
+      const cell = h('td', outcome.toLowerCase(), outcome);
+      if (scale && Number.isFinite(delta)) {
+        const bar = h('span', 'delta-bar');
+        bar.style.width = Math.abs(delta) / scale * 100 + '%';
+        cell.appendChild(bar);
+      }
+      tr.appendChild(cell);
+      table.appendChild(tr);
+    }
+    scroller.appendChild(table);
+    box.appendChild(scroller);
+    provenance(box, c, route, 'baseline');
+    panel.appendChild(box);
+  }
+  function focus(target = document.querySelector('.case-inspection h3')) {
+    if (!target) return;
+    if (target.tagName !== 'BUTTON') target.tabIndex = -1;
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:'center'});
+  }
+  // Charts can redraw while a researcher reads the source. Keep disclosures for
+  // this inspection only, and restore keyboard focus only to the requested run.
+  function restoreSources(panel, choice, data) {
+    const runs = result => result?.lineage?.map(item => item.run);
+    const key = JSON.stringify([data.selected, data.selected_group, runs(data), runs(data.comparison)]);
+    const open = choice.disclosures?.key === key ? choice.disclosures.open : new Set();
+    const sameCase = choice.case === data.selected && choice.case_group === data.selected_group;
+    let target;
+    for (const box of panel.querySelectorAll('.trace-source')) {
+      const side = box.dataset.side || 'settings';
+      if (sameCase && choice.source?.side === side) {
+        const wanted = 'cases:' + side + ':run:' + choice.source.run;
+        target = Array.from(box.querySelectorAll('button')).find(b => b.dataset.key === wanted);
+        if (target) open.add(side);
+      }
+      box.open = open.has(side);
+      box.addEventListener('toggle', () => {
+        if (!box.isConnected) return;
+        if (box.open) open.add(side);
+        else {
+          open.delete(side);
+          if (choice.source?.side === side) delete choice.source;
+        }
+        choice.disclosures = {key, open};
+      });
+    }
+    return target;
+  }
   function section(view, subject, ui, act) {
     const panel = h('section', 'case-inspection'), head = h('div', 'filters');
     const choice = ui.inspection?.benchmark === view.name && ui.inspection.subject === subject.name ? ui.inspection : {};
     const metric = view.metrics.find(m => m.id === choice.metric) || view.metrics[0];
     const args = {benchmark: view.name, subject: subject.name, metric: metric.id,
       group: choice.group || '', offset: choice.offset || 0};
+    const baseline = view.subjects.find(s => s.name === choice.baseline && s !== subject);
+    if (baseline) args.baseline = baseline.name;
     const statistic = choice.statistic || 'median';
     const change = (offset, row, name = metric.id, group = args.group) =>
       act.setUI('inspection', {...args, statistic, offset, case:row?.case, case_group:row?.group, metric:name, group});
@@ -66,18 +164,36 @@ window.LabCases = (() => {
       const opt = h('option', null, m.title); opt.value = m.id; select.appendChild(opt);
     }
     select.value = metric.id;
-    select.addEventListener('change', () => change(0, null, select.value));
+    select.addEventListener('change', () => change(0, choice.case == null ? null :
+      {case:choice.case, group:choice.case_group}, select.value));
+    const compare = h('select');
+    compare.dataset.key = 'cases:baseline';
+    compare.setAttribute('aria-label', 'Compare cases against');
+    compare.add(new Option('Compare cases against…', ''));
+    for (const other of view.subjects) {
+      if (other !== subject) compare.add(new Option(other.title + ' · ' + other.name, other.name));
+    }
+    compare.value = baseline?.name || '';
+    compare.addEventListener('change', () => act.setUI('inspection', {...args, statistic, baseline:compare.value}));
     head.append(h('h3', null, 'Inspect cases · ' + subject.title), select);
+    if (view.subjects.length > 1) head.appendChild(compare);
     head.appendChild(h('strong', null, args.group || 'All groups'));
     if (args.group) head.appendChild(action('Show all groups', 'all', () => change(0, null, metric.id, '')));
     const pending = h('p', 'note', 'Reading…');
     panel.append(head, pending);
-    P.call('inspect_cases', args).then(data => {
+    const arrive = target => {
+      if (panel.isConnected && ui.focusCase) {
+        act.keepUI('focusCase', false);
+        focus(target || head.querySelector('h3'));
+      }
+    };
+    P.read('inspect_cases', args).then(data => {
       pending.remove();
       if (data.reason) panel.appendChild(h('p', 'note', data.reason));
       if (!data.rows.length) {
         const plan = action('Review committed rebuild', 'plan', () => act.go('train', 'plan:recover:benchmarks/' + view.name));
         panel.appendChild(plan);
+        arrive();
         if (args.offset) panel.appendChild(action('First page', 'first', () => change(0)));
         return;
       }
@@ -108,11 +224,25 @@ window.LabCases = (() => {
         criteria(body, data);
         trace(body, data, metric);
       }
-      provenance(body, data, act);
+      const route = (run, side) => {
+        act.keepUI('fromCase', {run, key: subject.key, inspection: {...args, statistic, source: {run, side},
+          case: data.selected, case_group: data.selected_group}});
+        act.go('train', 'run:' + run);
+      };
+      provenance(body, data, route);
       grid.append(list, body);
       panel.appendChild(grid);
-    }).catch(error => { pending.remove(); panel.appendChild(h('p', 'failure', error.message)); });
+      comparison(panel, data, subject, baseline, metric, row => {
+        act.keepUI('focusCase', true);
+        change(data.offset, row);
+      }, route);
+      arrive(restoreSources(panel, choice, data) || body.querySelector('h4'));
+    }).catch(error => {
+      pending.remove();
+      panel.appendChild(h('p', 'failure', error.message));
+      arrive();
+    });
     return panel;
   }
-  return {section};
+  return {section, focus};
 })();

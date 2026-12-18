@@ -43,6 +43,7 @@ def picker_action(env, repo, button, value):
         window = tkinter.Tk()
         picker = desktop.Picker(window)
         picker.files, picker.questions, picker.dialog = mock.Mock(), mock.Mock(), mock.Mock()
+        picker.review_export = mock.Mock(return_value=True)
         picker.questions.askstring.return_value = value
         picker.files.askdirectory.return_value = str(repo)
         picker.files.askopenfilename.return_value = str(repo / 'project/tuldok.json')
@@ -54,7 +55,10 @@ def picker_action(env, repo, button, value):
             window.update()
             picker.dialog.showerror.assert_not_called()
             if button == 'export':
-                if 'Project files present' not in picker.dialog.askokcancel.call_args.args[1]:
+                revision, warnings = desktop_git.sharing_review(repo / 'project')
+                picker.review_export.assert_called_once_with(
+                    revision, desktop_git.preview(repo / 'project', revision, warnings), False)
+                if warnings or 'project/results/routing.csv' not in picker.review_export.call_args.args[1]:
                     raise AssertionError('Review flagged incomplete Git transfer.')
         finally:
             if picker.workspace:

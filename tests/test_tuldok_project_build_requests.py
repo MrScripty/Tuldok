@@ -151,6 +151,22 @@ class Requesting(RequestCase):
         self.assertEqual(rows, [('request_build', asked['id'], 'done')])
         self.assertEqual(self.refused(served, 'request_build', SCORE).code, 'nothing-to-build')
 
+    def test_owner_can_save_a_request_for_review_without_starting_it(self):
+        served = self.service()
+        args = dict(SCORE, defer=True)
+        first = self.call(served, 'request_build', args)
+        self.assertEqual(first['state'], 'awaiting-approval')
+        self.assertIsNone(first['decided_by'])
+        self.assertEqual(first['requested_by']['kind'], 'owner')
+        self.assertEqual(self.refused(served, 'approve_build', {'request': first['id']}, actor=AGENT).code,
+                         'forbidden')
+        refused = self.call(served, 'decline_build', {'request': first['id'], 'reason': 'Review the data'})
+        self.assertEqual((refused['state'], refused['problem']), ('declined', 'Review the data'))
+        self.assertEqual(self.runs(), [])
+        second = self.call(served, 'request_build', args)
+        self.call(served, 'approve_build', {'request': second['id']})
+        self.assertEqual(self.wait_for(second['id'])['state'], 'succeeded')
+
     def test_an_agents_request_waits_until_approved(self):
         served = self.service()
         asked = self.call(served, 'request_build', SCORE, actor=AGENT)

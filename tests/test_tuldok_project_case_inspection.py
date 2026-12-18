@@ -90,3 +90,36 @@ with open(os.path.join(arguments.out, 'predictions.json'), 'w') as handle:
         weights = Path(self.products('recipes/fit-a')[0]['directory']) / 'weights.json'
         weights.write_bytes(b'?' + weights.read_bytes()[1:])
         self.assertEqual(self.inspect()['lineage'], [])
+
+    def test_baseline_pairs_full_groups_and_counts_the_union(self):
+        self.edit('benchmarks/score', lambda doc: doc.update(summary={'group_by': ['region']}))
+        source = (self.code / 'score.py').read_text()
+        self.write_code('score.py', source[:source.index('values = []')] + """
+regions = [('east', 2), ('west', 5), ('south', 7)] if arguments.name == 'zero' else [
+    ('north', 2), ('east', 3), ('west', 1)]
+values = [dict(case='same', metric='error', value=value, group=dict(region=region))
+          for region, value in regions]
+""" + source[source.index('document = '):])
+        self.commit('Use one repeated case in different groups')
+        self.build_all()
+        with self.opened() as project:
+            def compare(**options):
+                return cases.inspect(project, 'score', 'fit-a', 'error', baseline='zero', **options)
+            both = compare()
+            self.assertEqual(both['comparison']['counts'], dict(lower=1, higher=1, equal=0, missing=2))
+            self.assertEqual([r['baseline'] for r in both['rows']], [2, None, 5])
+            self.assertEqual(compare(group='region=west')['comparison']['counts'],
+                             dict(lower=1, higher=0, equal=0, missing=0))
+            self.assertEqual(both['comparison']['lineage'][0]['reference'], 'benchmarks/score')
+            with self.assertRaises(cases.ProjectError):
+                cases.inspect(project, 'score', 'fit-a', 'error', baseline='fit-a')
+
+    def test_comparison_refuses_damaged_baseline_but_keeps_current_rows(self):
+        self.build_all()
+        weights = Path(self.products('recipes/fit-a')[0]['directory']) / 'weights.json'
+        weights.write_bytes(b'?' + weights.read_bytes()[1:])
+        with self.opened() as project:
+            data = cases.inspect(project, 'score', 'zero', 'error', baseline='fit-a')
+            self.assertTrue(data['rows'])
+            self.assertIn('Rebuild', data['comparison']['reason'])
+            self.assertNotIn('baseline', data['rows'][0])

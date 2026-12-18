@@ -344,7 +344,7 @@ window.LabActions = (() => {
         li.appendChild(t); ol.appendChild(li);
       }
       d.appendChild(ol); ins.appendChild(d);
-      if (may('request')) {
+      if (may('request') && c.build) {
         const key = 'request:' + sel, s = slot(key);
         if (!recover) {
           const f = h('div', 'form');
@@ -354,7 +354,7 @@ window.LabActions = (() => {
           f.appendChild(lab); ins.appendChild(f);
         }
         const label = isAgent() ? 'Ask the owner for this build' : 'Request build';
-        ins.appendChild(group(key, [{ id: 'request', label, cls: 'btn primary', who: 'request', op: 'request_build', busy: isAgent() ? 'Asking…' : 'Requesting…',
+        const request = { id: 'request', label, cls: 'btn primary', who: 'request', op: 'request_build', busy: isAgent() ? 'Asking…' : 'Requesting…',
           extra: error => {
             if (error.code !== 'stale') return null;
             const refresh = btn('btn sm', 'Review a fresh plan', key + ':refresh');
@@ -365,8 +365,11 @@ window.LabActions = (() => {
             });
             return refresh;
           },
-          args: st => ({ ...scope, review: plan.review, scratch: !recover && !!st.text.scratch }), done: r => go('train', 'request:' + r.id) }]));
-        ins.appendChild(h('p', 'note', isAgent() ? 'The owner approves or declines what you ask for; nothing runs before.' : 'Your request is queued at once and runs when the build worker takes it.'));
+          args: st => ({ ...scope, review: plan.review, scratch: !recover && !!st.text.scratch }), done: r => go('train', 'request:' + r.id) };
+        ins.appendChild(group(key, [request, {...request, id: 'defer', who: 'owner', label: 'Save for approval',
+          cls: 'btn', busy: 'Saving…', args: st => ({...request.args(st), defer: true})}]));
+        ins.appendChild(h('p', 'note', isAgent() ? 'The owner must approve before work starts.' :
+          'Request build queues work immediately. Save for approval keeps it on hold until you approve or decline in Train.'));
       }
       S.parts.putDrawer(aside, ins);
     }, error => { if (live()) S.parts.putDrawer(aside, refusal(error)); });

@@ -175,6 +175,23 @@ class StoreCase(unittest.TestCase):
 
 class Open(StoreCase):
 
+    def test_discovery_lists_benchmark_scope_and_chart_target_without_reading_each_chart(self):
+        project = self.open()
+        rows = {d['reference']: d for d in project.definitions()}
+        self.assertEqual(rows['charts/speed-accuracy']['benchmark'], 'benchmarks/rollout')
+        self.assertEqual(rows['charts/speed-accuracy']['form'], 'tradeoff')
+        study = rows['benchmarks/rollout']
+        self.assertEqual(study['case_count'], 4)
+        self.assertEqual(study['subject_count'], 3)
+        self.assertFalse(study['assessed'])
+        self.assertEqual(study['environment'], 'environments/lab-cpu')
+        self.assertNotIn('run', study)
+        document = project.definition('benchmarks/rollout')['document']
+        document['description'] = 'Which inputs help?'
+        project.set_definition('benchmarks/rollout', json.dumps(document))
+        self.assertEqual(project.definitions(kind='benchmark')[0]['description'], 'Which inputs help?')
+
+
     def test_first_open_imports_every_definition(self):
         project = self.open()
         summary = project.summary()
