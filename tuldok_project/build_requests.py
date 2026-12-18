@@ -269,7 +269,23 @@ def review_id(project, made):
     return covers_sha256(reviewed)
 
 
-def request(project, targets, *, every, scratch, actor, eligible=False, recover=False, review=None, defer=False):
+def _reconnect(project, actor, key, targets, review, recover):
+    """Under the project lock, find an earlier submission even after it finished or was declined."""
+    request_id = covers_sha256(['agent-v1', project.project_id, actor['actor_id'], key])[:32]
+    if not project._execute('SELECT 1 FROM {schema}.build_requests WHERE id = %s', (request_id,)).fetchone():
+        return request_id, None
+    previous = _row(project, request_id)
+    # An owner's approval may have added private input digests after the agent reviewed the plan.
+    covered = {k: v for k, v in previous['covers'].items() if k != 'external'}
+    if (previous['requested_by']['actor_id'] != actor['actor_id'] or previous['targets'] != list(targets)
+            or covered.get('recover', False) != recover or covers_sha256(covered) != review):
+        raise store.ProjectError('This key already identifies another review. Inspect the original request.',
+                                 'conflict', references=[request_id])
+    return request_id, _shown(previous)
+
+
+def request(project, targets, *, every, scratch, actor, eligible=False, recover=False, review=None, defer=False,
+            client_key=None):
     """Ask for a build of targets; return the request (with covers).
 
     Refused (ProjectError): not-found for a target that is not a definition,
@@ -280,9 +296,19 @@ def request(project, targets, *, every, scratch, actor, eligible=False, recover=
     """
     from . import plan as planning
 
-    if recover and scratch:
-        raise store.ProjectError('Recovery requires a committed build.', 'invalid')
+    request_id = None
+    if client_key is not None:
+        if (actor.get('kind') != 'agent' or not actor.get('actor_id') or not review or not targets
+                or every or eligible or scratch):
+            raise store.ProjectError('Use client_key as an agent with a review and explicit committed targets.',
+                                     'invalid')
+        request_id, earlier = _reconnect(project, actor, client_key, targets, review, recover)
+        if earlier is not None:
+            return earlier
+    planning.require_build_mode(recover=recover, scratch=scratch)
     made = planning.build_plan(project, list(targets), every=every, eligible=eligible, recover=recover)
+    if client_key is not None and list(targets) != made['targets']:
+        raise store.ProjectError('Use the resolved targets returned by plan with client_key.', 'invalid')
     if review is not None and review != review_id(project, made):
         raise store.ProjectError('The dependencies of ' + ', '.join(made['targets'][:5]) +
                                  ' changed after planning. Review a fresh plan before requesting a build.', 'stale')
@@ -290,9 +316,7 @@ def request(project, targets, *, every, scratch, actor, eligible=False, recover=
         # Approval and later rechecks cover this exact list, even when another
         # target becomes runnable before the worker gets to the request.
         targets = made['targets']
-    if made['blocked_targets']:
-        raise store.ProjectError('These targets cannot be built: ' + ', '.join(made['blocked_targets'])
-                                 + '. See plan for why.', 'blocked', references=made['blocked_targets'])
+    planning.require_unblocked(made)
     if made['counts']['build'] == 0:
         raise store.ProjectError('Nothing would be built: everything asked for is built already.', 'nothing-to-build')
     pending = project._execute('SELECT count(*) FROM {schema}.build_requests WHERE state = ANY(%s)',
@@ -304,7 +328,7 @@ def request(project, targets, *, every, scratch, actor, eligible=False, recover=
     queue_now = actor.get('kind') == 'owner' and not defer
     if queue_now:
         bind_external(project, covered)
-    request_id = uuid.uuid4().hex
+    request_id = request_id or uuid.uuid4().hex
     project._execute('''INSERT INTO {schema}.build_requests (id, state, targets, every, scratch, covers, covers_sha256,
                             requested_at, requested_by, decided_at, decided_by)
                         VALUES (%s, %s, %s, %s, %s, %s, %s, now(), %s, CASE WHEN %s THEN now() END, %s)''',

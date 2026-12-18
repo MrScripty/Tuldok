@@ -364,15 +364,17 @@ class PlanCommand(FolderCase):
     def test_a_buildable_plan_as_text(self):
         lines = self.run_ok('plan', self.folder, 'benchmarks/rollout').splitlines()
         self.assertEqual(lines[0], '5 steps to build, 1 to set up, 0 blocked: benchmarks/rollout can be built.')
-        self.assertEqual(lines[2].split(), ['#', 'action', 'gpu', 'disk', 'time', 'reference'])
-        rows = [line.split() for line in lines[3:] if line[:1].isdigit()]
+        header = next(line for line in lines if line.startswith('#'))
+        self.assertEqual(header.split(), ['#', 'action', 'gpu', 'disk', 'time', 'reference'])
+        self.assertIn('worktree', ' '.join(lines))
+        rows = [line.split() for line in lines[lines.index(header) + 1:] if line[:1].isdigit()]
         self.assertEqual([row[:2] + row[-1:] for row in rows], [
             ['1', 'set-up', 'environments/lab-cpu'], ['2', 'build', 'steps/solver'], ['3', 'build', 'datasets/waves'],
             ['4', 'build', 'recipes/stepper-k1'], ['5', 'build', 'recipes/stepper-k2'],
             ['6', 'build', 'benchmarks/rollout']])
         self.assertIn(['4', 'build', '-', '0.1', 'GB', '0.5', 'h', 'recipes/stepper-k1'], rows)
         self.assertIn(['2', 'build', '-', '?', '0.1', 'h', 'steps/solver'], rows)  # no gpu declared: none needed
-        reference_column = lines[2].index('reference')
+        reference_column = header.index('reference')
         self.assertTrue(all(line.index('environments/lab-cpu') == reference_column
                             for line in lines if line.startswith('1 ')))
         self.assertIn('start: recipes/stepper-k1 (weights)', [line.strip() for line in lines])

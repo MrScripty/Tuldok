@@ -89,6 +89,29 @@ def _parser():
     database.add_argument('folder', help='the project folder (the one holding tuldok.json)')
     database.add_argument('--database-url', help=f'the Postgres database; default ${DATABASE_VARIABLE}')
 
+    ordinary = argparse.ArgumentParser(add_help=False, parents=[database])
+    ordinary.add_argument('--environment', default='cpu', help='environment name, defaults to cpu')
+    ordinary.add_argument('--source', action='append', default=[], help='additional relative source path')
+    ordinary.add_argument('--input', action='append', default=[], metavar='NAME=REFERENCE:OUTPUT')
+    ordinary.add_argument('--output', action='append', required=True, metavar='NAME=PATH')
+    ordinary.add_argument('--seconds', type=int, help='wall limit for this step')
+    ordinary.add_argument('name', help='new step name')
+    ordinary.add_argument('argv', nargs='+', help='after -- give python, script and arguments')
+
+    script = commands.add_parser('script', parents=[ordinary],
+                                 help='save an ordinary CPU Python command as a new step. See docs/agent-quickstart.md')
+    script.add_argument('--package', action='append', default=[], metavar='NAME=VERSION')
+    script.add_argument('--python', help='Python version for a new environment, defaults to this major.minor')
+    trial = commands.add_parser('trial', parents=[ordinary],
+                                help='save and try a new local Python step on working files, then show its outputs',
+                                epilog='Example: trial --cpu "$CPU" --use numpy --output cases=cases.csv project '
+                                       'control -- python fit.py {output}/cases.csv')
+    trial.add_argument('--cpu', help='absolute path of a trusted local Python interpreter')
+    trial.add_argument('--use', action='append', default=[], metavar='PACKAGE',
+                       help='pin an installed package from --cpu. Repeat for each package on first use')
+    trial.add_argument('--env', action='append', default=[], metavar='NAME=VALUE', help='local variable for this trial')
+    trial.add_argument('--yes', action='store_true', help='confirm this local exploratory command without a prompt')
+
     opening = argparse.ArgumentParser(add_help=False, parents=[database])
     opening.add_argument('--rebind', action='store_true',
                          help='take the copy over from the folder it is bound to and bind it to this one')
@@ -179,11 +202,33 @@ def _parser():
     building.add_argument('targets', nargs='*', metavar='TARGET', help='references, for example recipes/pilot-dense-k1')
     building.add_argument('--all', action='store_true', help='build every dataset, recipe, step and benchmark')
     building.add_argument('--eligible', action='store_true', help='build all targets except blocked chains')
+    for command in (planning, building):
+        command.add_argument('--recover', action='store_true',
+                             help='rebuild scratch or adopted inputs of named steps or benchmarks from Git')
     building.add_argument('--scratch', action='store_true',
                           help='run from the code root as it is, uncommitted changes included; marks the products')
     building.add_argument('--yes', action='store_true', help='do not ask for confirmation')
     building.add_argument('--env', action='append', default=[], metavar='NAME=VALUE',
                           help="add a variable to every command's environment; may be repeated")
+    evidence = add('evidence', [opening], 'print a portable JSON receipt for committed deterministic script outputs')
+    handoff = add('handoff', [opening], 'print a Markdown replay section for HANDOFF.md, including evidence')
+    handoff.add_argument('--variable', action='append', default=[], metavar='NAME',
+                         help='name a local build variable for the recipient to supply, never a value')
+    for capture in (evidence, handoff):
+        capture.add_argument('--validation', action='append', required=True, metavar='TARGET',
+                             help='repeat for each validation step or benchmark')
+        capture.add_argument('--final', action='append', default=[], metavar='TARGET',
+                             help='repeat for frozen final steps or benchmarks')
+    resume = add('resume', [database], 'check a receipt and show the validation plan, without running by default')
+    resume.add_argument('--json', action='store_true', help='print inspection as one JSON document')
+    resume.add_argument('receipt', help='JSON file from evidence or Markdown containing one handoff block')
+    for executable in (building, resume):
+        executable.add_argument('--connect', metavar='ENVIRONMENT=INTERPRETER',
+                                help='connect an unbound runtime to a trusted local Python before review')
+    resume.add_argument('--include-final', action='store_true', help='also check the frozen final comparison')
+    resume.add_argument('--build', action='store_true', help='ask before running missing work and checking files')
+    resume.add_argument('--yes', action='store_true', help='confirm a reviewed local build without a prompt')
+    resume.add_argument('--env', action='append', default=[], metavar='NAME=VALUE', help='local build variable')
     listing_runs = add('runs', [reading], 'list the runs, newest first')
     listing_runs.add_argument('reference', nargs='?', help='only the runs of this definition')
     listing_products = add('products', [reading], 'list the current products')
@@ -829,6 +874,8 @@ def _plan_lines(plan):
             lines.append('  '.join(str(cell).ljust(widths[index]) for index, cell in enumerate(row[:5]))
                          + '  ' + str(row[5]))
             if step is not None:
+                if step['action'] == 'build' and step.get('command'):
+                    lines += _wrapped('command ' + json.dumps(step['command']), indent)
                 lines += [indent + detail for detail in _step_details(step)]
     blocked = {step['reference']: step for step in plan['steps'] if step['action'] == 'blocked'}
     for reference in plan['blocked_targets']:
@@ -842,7 +889,8 @@ def _plan_lines(plan):
 def _plan(project, arguments):
     from . import plan
 
-    made = plan.build_plan(project, arguments.targets, every=arguments.all, eligible=arguments.eligible)
+    made = plan.review(project, arguments.targets, every=arguments.all, eligible=arguments.eligible,
+                       recover=arguments.recover)
     if arguments.json:
         _json(made)
     else:
@@ -1138,6 +1186,71 @@ def _build_event(kind, item):
             print(line)
 
 
+def _evidence(project, arguments):
+    from . import replay
+    _json(replay.evidence(project, arguments.validation, arguments.final))
+    return 0
+
+
+def _handoff(project, arguments):
+    from . import replay
+    print(replay.handoff(project, arguments.validation, arguments.final, arguments.variable)['markdown'], end='')
+    return 0
+
+
+def _local_runtime(project, binding):
+    if binding is None:
+        return None
+    from . import environments
+    name, separator, executable = binding.partition('=')
+    if not separator or not name or not executable:
+        raise UsageError('Use --connect ENVIRONMENT=INTERPRETER.')
+    current = environments.ensure_connected(project, name, executable)
+    print(f'Using {current["interpreter"]} for {current["reference"]}.')
+    return current
+
+
+def _resume(arguments, dsn):
+    from . import builds, operations, replay
+
+    if arguments.json and arguments.build:
+        raise UsageError('Use --json for inspection or --build for an interactive replay.')
+    if not arguments.build and (arguments.env or arguments.yes or arguments.connect is not None):
+        raise UsageError('Use --yes, --env and --connect only with --build.')
+    extra_env = _extra_env(arguments.env)
+    try:
+        with open(arguments.receipt, 'rb') as source:
+            receipt = source.read(operations.RECEIPT_LIMIT + 1)
+    except OSError as exc:
+        raise UsageError(f'Cannot read the receipt. {exc.strerror}') from None
+
+    def inspect(binding=None):
+        with builds.opened(arguments.folder, dsn, wait=OPEN_WAIT_SECONDS) as project:
+            saved = replay.read_receipt(project, receipt)
+            runtime = _local_runtime(project, binding)
+            return replay.check(project, saved, arguments.include_final, runtime=runtime)
+
+    result = inspect(arguments.connect)
+    if arguments.json:
+        _json(result)
+    else:
+        made = result['plan']
+        print('Including frozen final steps.' if arguments.include_final else 'Validation only.')
+        for line in _plan_lines(made):
+            print(line.rstrip())
+        if arguments.build and result['state'] == 'needs-build':
+            done = builds.execute(arguments.folder, made, confirm=(lambda _: True) if arguments.yes else _ask,
+                                  extra_env=extra_env, dsn=dsn, on_event=_build_event)
+            if not done['ok']:
+                return 1
+            result = inspect()
+        print('File comparison', result['state'])
+        for item in result['files']:
+            label = 'matched' if item['expected'] == item['sha256'] else 'different'
+            print(label, item['target'], item['subject'] or '-', item['name'], item['path'])
+    return int(result['state'] == 'different' or (arguments.build and result['state'] != 'matched'))
+
+
 def _build(arguments, dsn):
     from . import builds, plan, store
 
@@ -1147,7 +1260,9 @@ def _build(arguments, dsn):
     project = store.open_project(arguments.folder, rebind=arguments.rebind, on_conflict=arguments.on_conflict,
                                  dsn=dsn)
     try:
-        made = plan.build_plan(project, arguments.targets, every=arguments.all, eligible=arguments.eligible)
+        current = _local_runtime(project, arguments.connect)
+        made = plan.review(project, arguments.targets, every=arguments.all, eligible=arguments.eligible,
+                           recover=arguments.recover, working_files=arguments.scratch, runtime=current)
     finally:
         project.close()
     for line in _plan_lines(made):
@@ -1532,7 +1647,7 @@ _STORE_COMMANDS = {'open': _open, 'list': _list, 'show': _show, 'graph': _graph,
                    'import-values': _import_values, 'chart': _chart, 'report': _report, 'plan': _plan, 'assess': _assess,
                    'environments': _environments, 'connect': _connect, 'check-environment': _check_environment,
                    'set-up': _set_up, 'disconnect': _disconnect, 'runs': _runs, 'products': _products,
-                   'requests': _requests, 'adopt': _adopt}
+                   'requests': _requests, 'adopt': _adopt, 'evidence': _evidence, 'handoff': _handoff}
 
 
 def _project_id(folder):
@@ -1634,6 +1749,61 @@ def _run_store(arguments, dsn):
         return _STORE_COMMANDS[arguments.command](project, arguments)
 
 
+def _trial(arguments, options):
+    from . import v1
+
+    def confirm(review):
+        print(f'Exploratory working files. Saved {review["target"]}.')
+        print(f'Using {review["interpreter"]} with Python {review["python"]}', json.dumps(review['packages']))
+        print('Sources', json.dumps(review['sources']), 'Local variable names', json.dumps(review['variables']))
+        print('Named outputs', json.dumps(review['outputs']))
+        print(f'Launcher limits {review["seconds"]} seconds and {review["disk_gb"]} GB.')
+        print('Review local imports and data checks. Only literal entry points are inferred.')
+        for line in _plan_lines(review['plan']):
+            print(line.rstrip())
+        return arguments.yes or _ask(review['plan'])
+
+    answer = v1.trial(arguments.folder, arguments.name, arguments.argv, interpreter=arguments.cpu,
+                      use=arguments.use, seconds=arguments.seconds if arguments.seconds is not None else 60,
+                      extra_env=_extra_env(arguments.env), confirm=confirm, on_event=_build_event, **options)
+    for name, stream in [('stdout', sys.stdout), ('stderr', sys.stderr)]:
+        log = answer[name]
+        if log and log['skipped']:
+            print(f'Earlier {name} omitted. Inspect the run for full logs.', file=stream)
+        if log and log['text']:
+            print(log['text'].rstrip(), file=stream)
+    for name, path in answer['outputs'].items():
+        print(name, path)
+    if answer['state'] == 'succeeded':
+        print('Exploratory only. Commit the definition and inputs, then plan and build with --recover.')
+        return 0
+    print(f'Saved {answer["target"]}. Review runs before retrying the saved step with build --scratch.',
+          file=sys.stderr)
+    return 1
+
+
+def _script(arguments, dsn):
+    from . import v1
+
+    def pairs(values):
+        result = {}
+        for value in values:
+            key, equal, item = value.partition('=')
+            if not key or not equal or not item or key in result:
+                raise UsageError('Use NAME=VALUE with each name appearing once.')
+            result[key] = item
+        return result
+
+    inputs = {key: value.split(':', 1) for key, value in pairs(arguments.input).items()}
+    options = dict(environment=arguments.environment, sources=arguments.source,
+                   outputs=pairs(arguments.output), inputs=inputs, dsn=dsn)
+    if arguments.command == 'trial':
+        return _trial(arguments, options)
+    _json(v1.script(arguments.folder, arguments.name, arguments.argv, python=arguments.python,
+                    packages=pairs(arguments.package) or None, seconds=arguments.seconds, **options))
+    return 0
+
+
 def _database_command(arguments):
     import psycopg
     from metadata import StorageError
@@ -1645,6 +1815,10 @@ def _database_command(arguments):
         print(f'No database is set: pass --database-url or set {DATABASE_VARIABLE}.', file=sys.stderr)
         return 2
     try:
+        if arguments.command == 'resume':
+            return _resume(arguments, dsn)
+        if arguments.command in ('script', 'trial'):
+            return _script(arguments, dsn)
         if arguments.command == 'forget':
             return _forget(arguments, dsn)
         if arguments.command == 'build':

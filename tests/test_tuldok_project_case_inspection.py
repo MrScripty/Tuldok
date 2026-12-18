@@ -99,6 +99,9 @@ regions = [('east', 2), ('west', 5), ('south', 7)] if arguments.name == 'zero' e
     ('north', 2), ('east', 3), ('west', 1)]
 values = [dict(case='same', metric='error', value=value, group=dict(region=region))
           for region, value in regions]
+with open(os.path.join(arguments.out, 'predictions.json'), 'w') as handle:
+    json.dump([dict(case='same', group='region=' + region, target=0, prediction=value, error=value)
+               for region, value in reversed(regions)], handle)
 """ + source[source.index('document = '):])
         self.commit('Use one repeated case in different groups')
         self.build_all()
@@ -111,8 +114,34 @@ values = [dict(case='same', metric='error', value=value, group=dict(region=regio
             self.assertEqual(compare(group='region=west')['comparison']['counts'],
                              dict(lower=1, higher=0, equal=0, missing=0))
             self.assertEqual(both['comparison']['lineage'][0]['reference'], 'benchmarks/score')
+            self.assertEqual(both['trace'][0]['prediction'], 3)
+            self.assertEqual(both['comparison']['trace'][0]['prediction'], 2)
+            west = compare(group='region=west')
+            self.assertEqual(west['comparison']['trace'][0]['prediction'], 5)
+            missing = compare(group='region=north')
+            self.assertFalse(missing['comparison']['trace'])
+            self.assertIn('No matching row', missing['comparison']['trace_reason'])
+            self.assertEqual(missing['trace'][0]['prediction'], 2)
             with self.assertRaises(cases.ProjectError):
                 cases.inspect(project, 'score', 'fit-a', 'error', baseline='fit-a')
+
+    def test_baseline_ambiguity_outside_the_filter_does_not_hide_the_subject(self):
+        self.edit('benchmarks/score', lambda doc: doc.update(summary={'group_by': ['region']}))
+        source = (self.code / 'score.py').read_text()
+        self.write_code('score.py', source[:source.index('values = []')] + """
+regions = ['east', 'west'] if arguments.name == 'zero' else ['east']
+values = [dict(case='same', metric='error', value=1, group=dict(region=region)) for region in regions]
+with open(os.path.join(arguments.out, 'predictions.json'), 'w') as handle:
+    json.dump([dict(case='same', target=0, prediction=1, error=1)], handle)
+""" + source[source.index('document = '):])
+        self.commit('Leave the group out of an ambiguous baseline trace')
+        self.build_all()
+        with self.opened() as project:
+            data = cases.inspect(project, 'score', 'fit-a', 'error', baseline='zero', group='region=east')
+            self.assertEqual(data['trace'][0]['prediction'], 1)
+            self.assertEqual(data['comparison']['counts']['equal'], 1)
+            self.assertFalse(data['comparison']['trace'])
+            self.assertIn('Ambiguous', data['comparison']['trace_reason'])
 
     def test_comparison_refuses_damaged_baseline_but_keeps_current_rows(self):
         self.build_all()

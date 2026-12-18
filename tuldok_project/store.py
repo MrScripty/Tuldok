@@ -455,13 +455,18 @@ class Project:
         if report.project.get('id') != self.project_id:
             raise ProjectError('tuldok.json changed while the folder was being opened; open it again.', 'invalid')
         disk = report.definitions
+        kept = self._execute(f'SELECT {_REFERENCE_SQL}, text, removed FROM {{schema}}.definitions '
+                             'WHERE unsaved OR removed').fetchall() if self._schema_exists() else []
+        pending_text = {ref: text for ref, text, removed in kept if not removed}
         take, delete, reseat, conflicts = [], [], [], []
         for reference in sorted(set(disk) | set(rows)):
             disk_sha = disk[reference].sha256 if reference in disk else None
             row_sha, pending = rows.get(reference, (None, False))
             if disk_sha == row_sha:
                 continue
-            if pending:
+            # A save may have reached the atomic rename but missed its database update.
+            # Accept only the exact bytes of the pending write. Removals still need review.
+            if pending and (reference not in disk or pending_text.get(reference) != disk[reference].text):
                 conflicts.append(reference)
                 if on_conflict == 'keep':
                     reseat.append((reference, disk_sha))
@@ -493,8 +498,6 @@ class Project:
 
         # The project as it will be: the folder, with the unsaved edits the database keeps.
         merged = dict(disk)
-        kept = self._execute(f'SELECT {_REFERENCE_SQL}, text, removed FROM {{schema}}.definitions '
-                             'WHERE unsaved OR removed').fetchall() if self._schema_exists() else []
         kept = [(reference, text, removed) for reference, text, removed in kept if reference not in take
                 and reference not in delete]
         for reference, text, removed in kept:
@@ -809,6 +812,14 @@ class Project:
         state = self._state()
         with self._connection.transaction():
             return self._text_problems(reference, text, state)[1]
+
+    def create_definitions(self, additions):
+        """Stage related new definitions together, leaving unrelated edits for their author."""
+        with self._connection.transaction():
+            if any(self.status().values()):
+                raise ProjectError('Review pending changes before adding scripts. See status.', 'conflict')
+            for reference, text in additions.items():
+                self.set_definition(reference, text, create_only=True)
 
     def set_definition(self, reference, text, *, create_only=False):
         """Validate text as the definition at reference and store it as an unsaved edit (4.4).

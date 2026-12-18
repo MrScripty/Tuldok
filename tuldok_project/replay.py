@@ -1,0 +1,237 @@
+"""Portable exact comparisons for deterministic script steps and benchmark observations.
+
+A receipt selects declared steps. Only the current project's reviewed plan
+and run records supply commands and paths. No receipt authorizes work.
+"""
+import hashlib
+import json
+import os
+import re
+
+from . import builds, dependencies, documents, folder, integrity, local, operations, plan, result_rows, snapshot
+from .store import ProjectError
+
+
+def _targets(validation, final):
+    targets = validation + final
+    if (not validation or len(targets) > operations.TARGET_LIMIT or len(set(targets)) != len(targets)
+            or any(not documents.parse_reference(ref) or not ref.startswith(('steps/', 'benchmarks/')) for ref in targets)):
+        raise ProjectError('Choose distinct steps or benchmarks, including validation.', 'invalid')
+    return targets
+
+
+def _inputs(project, made, validation, final):
+    """Bind the plan to Git while permitting later commits to add notes or independent variants."""
+    state = project._state()
+    root = state['folder']
+    definitions = project._documents(removed=False)
+    hashes = made.review['definitions']
+    if made['targets'] == validation and set(final).intersection(hashes):
+        raise ProjectError('Validation depends on a final step. Separate the two before sharing.', 'invalid')
+    try:
+        code_root = builds._code_root(project)
+        code = snapshot.prepare(code_root, state['project'].get('code_paths'), home=local.home(project.project_id))
+        snapshot.verify_route(root, state['code_root'], code_root, code.commit)
+        if snapshot.head(root) != code.commit or made.review['commit'] not in (None, code.commit):
+            raise ProjectError('Review the project and source at one Git revision.', 'stale')
+        made.review['commit'] = code.commit
+        manifest = snapshot.file_at(root, code.commit, folder.PROJECT_FILE, folder.PROJECT_LIMIT)
+        if not manifest or documents.decode(manifest[1]) != state['project']:
+            raise ProjectError('Commit the current project manifest first.', 'stale')
+        for ref, digest in hashes.items():
+            entry = snapshot.file_at(root, code.commit, ref + '.json', folder.DEFINITION_LIMIT)
+            if not entry or hashlib.sha256(entry[1]).hexdigest() != digest:
+                raise ProjectError(f'Save and commit {ref} before reviewing the handoff.', 'stale')
+        sources = {}
+        for step in made['steps']:
+            if step['kind'] == 'environment':
+                continue
+            ref = step['reference']
+            if step.get('subjects', {}).get('skipped'):
+                raise ProjectError(f'Restore the blocked subjects of {ref} before sharing.', 'blocked')
+            if step['step'] or not step['command'] or step['annotations']:
+                raise ProjectError(f'{ref} needs a separate input review. Use ordinary command steps.', 'invalid')
+            sources[ref], _ = dependencies.capture(definitions[ref], definitions, code)
+        return dependencies.fingerprint([validation, final, hashes, sources, state['code_root'],
+                                         state['project'].get('code_paths')])
+    except snapshot.SnapshotError as exc:
+        raise ProjectError(str(exc), exc.code, files=exc.files) from None
+    except (OSError, documents.DocumentError) as exc:
+        raise ProjectError(f'Cannot check committed study inputs. {exc}', 'stale') from None
+
+
+def _review(project, validation, final, include_final, *, runtime=None):
+    targets = validation + final if include_final else validation
+    made = plan.review(project, targets, recover=True, runtime=runtime)
+    plan.require_unblocked(made)
+    return made, _inputs(project, made, validation, final)
+
+
+def _key(ref, subject):
+    return ref + '#' + subject if subject else ref
+
+
+def _expected(project, targets):
+    definitions = project._documents(removed=False)
+    expected = {}
+    for ref in targets:
+        run = definitions[ref]['run']
+        if not run.get('outputs'):
+            raise ProjectError(f'Declare the case files produced by {ref} first.', 'invalid')
+        for subject in definitions[ref].get('subjects', [{'name': ''}]):
+            expected[_key(ref, subject['name'])] = set(run['outputs'])
+    return expected
+
+
+def _observations(path):
+    """Only the producing revision and clock change on an unchanged results replay."""
+    with open(path, 'rb') as source:
+        raw = source.read(result_rows.VALUES_LIMIT + 1)
+    if len(raw) > result_rows.VALUES_LIMIT:
+        raise OSError('Oversized benchmark results')
+    document = documents.decode(raw)
+    return dependencies.fingerprint({k: v for k, v in document.items() if k not in ('commit', 'produced')})
+
+
+def _files(project, made):
+    runs, files = {}, []
+    expected = _expected(project, made['targets'])
+    for ref in made['targets']:
+        for product in builds.products(project, ref):
+            subject = product['subject']
+            key = _key(ref, subject)
+            if (key not in expected or product['scratch'] or product['adopted'] or not product['commit']
+                    or (not subject and product['run_id'] != made.review['products'].get(ref))):
+                raise ProjectError(f'Review and rebuild {ref} from Git before sharing.', 'stale')
+            digests = {}
+            for name, output in product['outputs'].items():
+                path = os.path.join(product['directory'], output['path'])
+                observations = subject and output['role'] == 'results'
+                try:
+                    digests[name] = _observations(path) if observations else integrity.file_digest(path).hex()
+                except (OSError, ValueError, RecursionError):
+                    raise ProjectError(f'Check {key} output {name}. Replay requires regular files.', 'invalid') from None
+                files.append({'target': ref, 'subject': subject, 'name': name, 'path': path,
+                              'comparison': 'observations' if observations else 'bytes',
+                              'run': product['run_id'], 'sha256': digests[name]})
+            runs[key] = {'run': product['run_id'], 'commit': product['commit'], 'files': digests}
+    if {key: set(row['files']) for key, row in runs.items()} != expected:
+        raise ProjectError('Missing current products. Review all subjects and rebuild.', 'stale')
+    return runs, files
+
+
+def _capture(project, validation, final):
+    _targets(validation, final)
+    made, validation_inputs = _review(project, validation, final, False)
+    all_inputs = validation_inputs
+    if final:
+        made, all_inputs = _review(project, validation, final, True)
+    if made['counts']['build']:
+        raise ProjectError('Plan and build the selected steps with recovery before recording evidence.', 'not-ready')
+    runs, _ = _files(project, made)
+    result = {'format': 'tuldok_replay_v1', 'project': project.project_id, 'validation': validation, 'final': final,
+              'validation_inputs': validation_inputs, 'all_inputs': all_inputs, 'runs': runs}
+    if len(json.dumps(result, indent=2)) > operations.RECEIPT_LIMIT:
+        raise ProjectError('Select fewer steps to keep the receipt small.', 'invalid')
+    return result, made
+
+
+def evidence(project, validation, final):
+    return _capture(project, validation, final)[0]
+
+
+_FENCE = '```tuldok-replay-v1'
+
+
+def handoff(project, validation, final, variables=()):
+    """Draft just the replay instructions. Never include local environment values or logs."""
+    if len(variables) > operations.TARGET_LIMIT or any(
+            not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,199}', key) for key in variables):
+        raise ProjectError('Use variable names only, without values.', 'invalid')
+    variables = list(dict.fromkeys(variables))
+    saved, made = _capture(project, validation, final)
+    try:
+        _, prefix = snapshot._repository(project._state()['folder'])
+    except snapshot.SnapshotError as exc:
+        raise ProjectError(str(exc), exc.code) from None
+    path = prefix or '.'
+    # Shell examples contain only validated names. Unusual Git paths stay out of shell syntax.
+    if path != '.' and not all(documents.is_name(part) for part in path.split('/')):
+        path = '"$PROJECT"'
+    lines = ['## Reproduce the comparison', '',
+             'From the Git root, use `tu` for `python -m tuldok_project` in a private profile.',
+             'Review the code, external inputs and plan before approving. Rebuild missing products locally.', '']
+    if path == '"$PROJECT"':
+        lines.append('Set PROJECT to the folder containing tuldok.json.')
+    runtimes = [step['reference'] for step in made['steps'] if step['kind'] == 'environment']
+    args = ['tu resume', path, 'HANDOFF.md', '--build']
+    if len(runtimes) == 1:
+        name = runtimes[0].split('/')[1]
+        lines.append(f'Set CPU to a trusted installed Python matching `{runtimes[0]}.json`.')
+        args.append(f'--connect {name}="$CPU"')
+    elif runtimes:
+        lines.append('Connect these runtimes first with `tu connect`. ' +
+                     ', '.join(f'`{ref}.json`' for ref in runtimes))
+    if variables:
+        lines.append('Supply local values for ' + ', '.join(f'`{key}`' for key in variables) + '.')
+        args.extend(f'--env {key}="${{{key}:?}}"' for key in variables)
+    lines.extend(['', 'Validation only. Review the commands in ' +
+                  ', '.join(f'`{ref}.json`' for ref in validation) + '.', '',
+                  '```bash', ' '.join(args), '```', '',
+                  'Expect `matched`. Stop on a difference. Check the scientific criteria separately.',
+                  'Keep changes on validation in new steps. Preserve the listed inputs.'])
+    if final:
+        lines.extend(['', 'Only for authorized, unchanged final replay, append `--include-final`.',
+                      'This adds ' + ', '.join(f'`{ref}.json`' for ref in final) + '.'])
+    lines.extend(['', '### Original runs and file checks', '', _FENCE,
+                  json.dumps(saved, indent=2, sort_keys=True), '```', ''])
+    markdown = '\n'.join(lines)
+    if len(markdown.encode('utf-8')) > operations.RECEIPT_LIMIT:
+        raise ProjectError('Select fewer targets or use a separate JSON receipt.', 'invalid')
+    return {'markdown': markdown}
+
+
+def read_receipt(project, receipt):
+    try:
+        if isinstance(receipt, bytes):
+            receipt = receipt.decode('utf-8')
+        if len(receipt.encode('utf-8')) > operations.RECEIPT_LIMIT:
+            raise ValueError
+        if not receipt.lstrip().startswith('{'):
+            lines = receipt.splitlines()
+            if lines.count(_FENCE) != 1:
+                raise ValueError
+            start = lines.index(_FENCE) + 1
+            receipt = '\n'.join(lines[start:lines.index('```', start)])
+        saved = documents.decode(receipt)
+        if not documents.validator('replay').is_valid(saved):
+            raise ValueError
+    except (ValueError, RecursionError):
+        raise ProjectError('Use one intact handoff block or the original v1 JSON receipt.', 'invalid') from None
+    validation, final = saved['validation'], saved['final']
+    _targets(validation, final)
+    if saved['project'] != project.project_id:
+        raise ProjectError('Check the project and producing runs in the handoff.', 'invalid')
+    return saved
+
+
+def resume(project, receipt, include_final=False):
+    return check(project, read_receipt(project, receipt), include_final)
+
+
+def check(project, saved, include_final, *, runtime=None):
+    validation, final = saved['validation'], saved['final']
+    made, inputs = _review(project, validation, final, include_final, runtime=runtime)
+    if inputs != saved['all_inputs' if include_final else 'validation_inputs']:
+        raise ProjectError('Study inputs changed. Restore the reviewed definitions and code before replay.', 'stale')
+    for key, outputs in _expected(project, made['targets']).items():
+        if key not in saved['runs'] or set(saved['runs'][key]['files']) != outputs:
+            raise ProjectError(f'Check the producing run and named files for {key} in the handoff.', 'invalid')
+    result = {'plan': made, 'state': 'needs-build', 'files': [], 'validation': validation, 'final': final}
+    if not made['counts']['build']:
+        runs, files = _files(project, made)
+        for item in files:
+            item['expected'] = saved['runs'][_key(item['target'], item['subject'])]['files'][item['name']]
+        matched = all(row['files'] == saved['runs'][ref]['files'] for ref, row in runs.items())
+        result.update(state='matched' if matched else 'different', files=files)
+    return result

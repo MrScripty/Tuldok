@@ -1,0 +1,107 @@
+"""Exercise the ordinary script interface through the same folder as a local CLI user."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from test_tuldok_project_cli import DATABASE, run
+from tuldok_project import store
+
+
+@unittest.skipUnless(DATABASE, 'Use a disposable project database.')
+class Script(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        self.folder = root / 'study'
+        self.addCleanup(self.drop)
+        (root / 'fit.py').write_text('raise AssertionError("authoring must never execute this")\n')
+        self.command = ['python', '-B', 'fit.py', '--label', 'a b', '--save', '{output}/cases.csv']
+
+    def drop(self):
+        manifest = self.folder / 'tuldok.json'
+        if manifest.exists():
+            store.drop_project(json.loads(manifest.read_text())['id'])
+
+    def create(self):
+        result = run('script', '--package', 'numpy=2.5.4', '--output', 'cases=cases.csv',
+                     '--seconds', '60', self.folder, 'control', '--', *self.command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def test_cli_then_python_with_named_input(self):
+        created = self.create()
+        from tuldok_project import v1
+        self.assertEqual(created['target'], 'steps/control')
+        self.assertIn('imports', ' '.join(created['notes']))
+        previous = self.folder / 'steps/control.json'
+        original = previous.read_bytes()
+        control = json.loads(original)['run']
+        self.assertEqual(control['command'], self.command)
+        self.assertEqual(control['sources'], ['fit.py'])
+        self.assertEqual(control['resources']['wall_hours'] * 3600, 60)
+        self.assertNotIn(str(self.folder.parent), original.decode())
+        command = ['python', 'fit.py', '{inputs.control}', '{output}/report.json']
+        result = v1.script(self.folder, 'compare', command, outputs={'report': 'report.json'},
+                           inputs={'control': ('steps/control', 'cases')})
+        self.assertEqual(result['target'], 'steps/compare')
+        linked = json.loads((self.folder / 'steps/compare.json').read_text())
+        self.assertEqual(linked['run']['inputs'], {'control': {'from': 'steps/control', 'output': 'cases'}})
+        self.assertEqual(previous.read_bytes(), original)
+        self.assertEqual(run('check', self.folder).returncode, 0)
+
+    def test_collisions_and_pending_edits_never_save_other_work(self):
+        self.create()
+        from tuldok_project import v1
+        with self.assertRaises(v1.Error) as collision:
+            v1.script(self.folder, 'control', self.command, outputs={'cases': 'cases.csv'})
+        self.assertEqual(collision.exception.code, 'exists')
+        with store.open_project(self.folder) as project:
+            document = project.definition('steps/control')['document']
+            document['title'] = 'Unsaved work'
+            project.set_definition('steps/control', json.dumps(document))
+        with self.assertRaises(v1.Error) as pending:
+            v1.script(self.folder, 'variant', self.command, outputs={'cases': 'cases.csv'})
+        self.assertEqual(pending.exception.code, 'conflict')
+        self.assertNotIn('Unsaved work', (self.folder / 'steps/control.json').read_text())
+        with store.open_project(self.folder) as project:
+            self.assertEqual(project.status()['unsaved'], ['steps/control'])
+
+    def test_missing_source_rolls_back_environment_and_allows_retry(self):
+        result = run('script', '--package', 'numpy=2.5.4', '--source', 'missing.py',
+                     '--output', 'cases=cases.csv', self.folder, 'control', '--', *self.command)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('missing.py', result.stderr)
+        with store.open_project(self.folder) as project:
+            self.assertEqual(project.definitions(), [])
+        self.create()
+
+    def test_absolute_local_paths_stay_out_of_portable_commands(self):
+        result = run('script', '--package', 'numpy=2.5.4', '--output', 'cases=cases.csv',
+                     self.folder, 'control', '--', *self.command, '/local/digits.csv')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('absolute', result.stderr)
+        self.assertFalse(self.folder.exists())
+
+    def test_interrupted_save_keeps_both_definitions_for_explicit_retry(self):
+        from tuldok_project import v1
+        write = store._write_file
+        completed = []
+
+        def interrupt(root, reference, data):
+            if completed:
+                raise OSError('interrupted')
+            write(root, reference, data)
+            completed.append(reference)
+
+        with patch.object(store, '_write_file', interrupt), self.assertRaisesRegex(OSError, 'interrupted'):
+            v1.script(self.folder, 'control', self.command, outputs={'cases': 'cases.csv'},
+                      packages={'numpy': '2.5.4'})
+        self.assertEqual(len(completed), 1)
+        with store.open_project(self.folder) as project:
+            project.save()
+            self.assertFalse(any(project.status().values()))
+        self.assertTrue((self.folder / 'environments/cpu.json').is_file())
+        self.assertTrue((self.folder / 'steps/control.json').is_file())

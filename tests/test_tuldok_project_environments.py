@@ -605,7 +605,8 @@ class Commands(EnvironmentCase):
 
         lines = self.command('plan', self.folder, 'steps/solver').stdout.splitlines()
         self.assertEqual(lines[0], '1 step to build, 0 to set up, 0 blocked, 1 ready: steps/solver can be built.')
-        self.assertEqual(lines[3].split(), ['1', 'ready', '-', '-', '-', 'environments/lab-cpu'])
+        row = next(line for line in lines if line.endswith('environments/lab-cpu') and line.startswith('1 '))
+        self.assertEqual(row.split(), ['1', 'ready', '-', '-', '-', 'environments/lab-cpu'])
 
         done = self.command('disconnect', self.folder, 'lab-cpu').stdout
         self.assertEqual(done, f'environments/lab-cpu is no longer connected to {PYTHON}.\n')
@@ -618,8 +619,9 @@ class Commands(EnvironmentCase):
         self.assertEqual(json.loads(self.command('connect', self.folder, 'lab-cpu', PYTHON, '--json',
                                              status=1).stdout)['state'], 'failing')
         lines = self.command('plan', self.folder, 'steps/solver').stdout.splitlines()
-        self.assertEqual(lines[3].split()[:2], ['1', 'set-up'])
-        self.assertEqual(lines[4].strip(), 'its last check failed; see environments')
+        row = next(i for i, line in enumerate(lines) if line.startswith('1 ') and line.endswith('environments/lab-cpu'))
+        self.assertEqual(lines[row].split(), ['1', 'set-up', '-', '-', '-', 'environments/lab-cpu'])
+        self.assertEqual(lines[row + 1].strip(), 'its last check failed; see environments')
         self.command('check-environment', self.folder, status=1)
 
     def test_set_up_dry_run_and_real(self):

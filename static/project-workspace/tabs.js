@@ -184,11 +184,16 @@
       bar.appendChild(select('Benchmark', list.map(b => [b.benchmark, b.title + ' · ' + plural(b.subjects_with_results, 'subject') + ' with results']), view.name, v => act.setBenchmark(v), 'benchmark'));
       bar.appendChild(kindChips(state, act, view.subjects.map(s => s.kind)));
       bar.appendChild(select('Statistic', STATISTICS.map(s => [s, s.charAt(0).toUpperCase() + s.slice(1)]), stat, v => act.setUI('stat', v), 'stat'));
+      const subjects = button('btn sm', 'All subjects · ' + stat, () => window.LabCases.focus(main.querySelector('.bench-all')));
+      subjects.dataset.key = 'all-subjects';
+      bar.appendChild(subjects);
       if (view.charts.some(c => c.form === 'tradeoff')) bar.appendChild(toggle('Frontier only', ui.frontierOnly, () => act.setUI('frontierOnly', !ui.frontierOnly), 'frontier'));
       bar.appendChild(toggle('With results only', ui.resultsOnly, () => act.setUI('resultsOnly', !ui.resultsOnly), 'results-only'));
       bar.appendChild(toggle('Table view', ui.chartTables, () => act.setUI('chartTables', !ui.chartTables), 'tables'));
       bar.appendChild(searchBox(state, act, 'Find a subject'));
       frag.appendChild(bar);
+      if (view.charts.length) frag.appendChild(h('p', 'small bench-note',
+        'Statistic applies to the subject summary and comparisons. Each chart and its table use the statistic in the chart definition.'));
       const heading = h('div', 'study-heading');
       heading.appendChild(h('h2', null, view.title));
       if (A.may('request')) {
@@ -1001,7 +1006,12 @@
       if (['cancelled', 'failed', 'expired'].includes(r.state) && (r.every || r.targets.length)) {
         const retry = button('btn sm', 'Review a fresh plan', () => act.select((r.covers?.recover ? 'plan:recover:' : 'plan:') + (r.every ? '*' : r.targets.join(','))));
         retry.dataset.key = 'replan:' + r.id;
-        ins.append(h('p', 'small', 'Inspect any failed run below. Fix and commit changes first. A new plan rechecks prior products before reuse.'), retry);
+        const advice = {
+          failed: 'Inspect the failed run below. Commit any fixes before you try again.',
+          cancelled: 'Work stopped. Review which completed products can be reused before you restart.',
+          expired: 'The worker did not start in time. Check that it is running before requesting work again.'
+        };
+        ins.append(h('p', 'small', advice[r.state]), retry);
       }
       su.put('Asked by', who(r.requested_by) + ' · ' + time(r.requested_at));
       su.put('Targets', r.every ? 'everything buildable' + ((r.targets || []).length ? ', and ' + r.targets.join(', ') : '') : (r.targets || []).join(', ') || '—', 'mono');
@@ -1009,18 +1019,34 @@
       if (r.started_at) su.put('Started', time(r.started_at)); if (r.finished_at) su.put('Finished', time(r.finished_at));
       if (r.expires_at) su.put('Expires', time(r.expires_at));
       su.put('Code', r.scratch ? 'as it is on disk, uncommitted changes included; the product is marked scratch' : (r.covers && r.covers.commit ? 'commit ' + r.covers.commit : 'committed'), 'mono');
-      if (r.covers && r.covers.definitions) su.put('Definitions', plural(Object.keys(r.covers.definitions).length, 'definition') + ', as they stand when it is asked');
+      if (r.covers && r.covers.definitions) su.put('Definitions', plural(Object.keys(r.covers.definitions).length, 'definition') + ' at request time');
       if (r.problem) su.put(r.state === 'declined' ? 'Reason' : 'Problem', r.problem);
-      if (r.result) su.put('Result', json(r.result), 'mono');
+      if (Array.isArray(r.result) && r.result.length) {
+        const passed = r.result.filter(step => step.state === 'succeeded').length;
+        su.put('Execution', passed + ' of ' + plural(r.result.length, 'run') + ' succeeded');
+      }
       ins.appendChild(su.dl);
       const steps = (r.covers && r.covers.steps) || [];
       const ul = h('ul', 'links');
       for (const s of steps) { const m = data.map.byId.get(s.reference), li = h('li'); const b = button(null, m ? Tree.nameOf(m) : s.reference, m ? () => act.select(m.id) : null); if (!m) b.disabled = true; if (s.subjects && s.subjects.length) b.appendChild(h('span', 'why', 'subjects: ' + s.subjects.join(', '))); li.appendChild(b); ul.appendChild(li); }
       ins.appendChild(block('What it covers · ' + plural(steps.length, 'step'), steps.length ? ul : h('p', 'note', 'Nothing.')));
-      if (r.covers && r.covers.definitions) ins.appendChild(h('p', 'note', 'Approved as these ' + Object.keys(r.covers.definitions).length + ' definitions stand now: ' + Object.keys(r.covers.definitions).join(', ') + '.'));
+      if (r.covers && r.covers.definitions) {
+        const definitions = h('details');
+        const label = waiting ? 'Awaiting review' : r.state === 'declined' ? 'Declined' :
+          r.decided_at ? 'Approved' : 'Requested';
+        definitions.append(h('summary', null, label + ' · definitions at request time'),
+          h('p', 'note', Object.keys(r.covers.definitions).join(', ')));
+        ins.appendChild(definitions);
+      }
       const rl = h('ul', 'rows');
       for (const run of r.runs || []) { const li = h('li'), b = button('row'); b.style.gridTemplateColumns = 'minmax(0, 1fr) auto'; const t = h('span'); t.appendChild(h('span', 'title', run.reference + (run.subject ? ' · ' + run.subject : ''))); t.appendChild(h('span', 'sub', [time(run.finished_at || run.started_at || run.queued_at), seconds(run.seconds)].filter(Boolean).join(' · '))); b.appendChild(t); b.appendChild(runState(run.state)); b.addEventListener('click', () => act.select('run:' + run.id)); li.appendChild(b); rl.appendChild(li); }
-      ins.appendChild(block('Its runs', (r.runs || []).length ? rl : h('p', 'note', r.state === 'awaiting-approval' ? 'None: it has not been approved.' : 'None.')));
+      ins.appendChild(block('Its runs', rl.childElementCount ? rl : h('p', 'note',
+        waiting ? 'The owner must approve this request before work can start.' : 'No runs started.')));
+      if (r.result && r.result.length) {
+        const details = h('details');
+        details.append(h('summary', null, 'Run IDs and local paths'), h('pre', 'mono', JSON.stringify(r.result, null, 2)));
+        ins.appendChild(details);
+      }
     });
   }
 

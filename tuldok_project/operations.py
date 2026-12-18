@@ -33,6 +33,7 @@ KINDS = ('dataset', 'model', 'recipe', 'benchmark', 'step', 'environment', 'char
 CHANGES = ('training-policy', 'architecture', 'refinement', 'component')   # a recipe's kind of change
 RECORD_KINDS = ('text', 'image', 'audio', 'pointcloud', 'mesh', 'array', 'file')   # the kinds of a product's record
 TARGET_LIMIT = 50
+RECEIPT_LIMIT = 256 * 1024
 REASON_CHARACTERS = 400
 ANNOTATION_STATES = ('draft', 'accepted', 'needs-work', 'rejected')    # annotations.STATES
 # The counts of annotation_tasks, and the filters of annotated_records.
@@ -169,7 +170,7 @@ OPERATIONS = (
     Operation('assess', 'Compare managed measurements to committed findings and evaluate per-case objectives.',
               'inspect', False, _arguments(['benchmark'], benchmark=_NAME),
               ('benchmark', 'commit', 'reproduction', 'reason', 'metrics', 'objectives')),
-    Operation('inspect_cases', 'Trace a ranked page of current measurements to inputs and one prediction series.',
+    Operation('inspect_cases', 'Trace ranked cases to inputs and the selected and baseline predictions.',
               'inspect', False, _arguments(['benchmark', 'subject', 'metric'], benchmark=_NAME,
                                            subject=_TEXT, metric=_TEXT, group=_TEXT, offset=_OFFSET,
                                            case=_TEXT, case_group=_TEXT, baseline=_TEXT),
@@ -188,6 +189,16 @@ OPERATIONS = (
               'definitions.', 'inspect', False, _arguments(theme=_THEME), ('html',)),
     Operation('plan', 'Plan building the targets (or every buildable definition) without running anything.',
               'inspect', False, _arguments(['targets'], targets=_TARGETS, every=_FLAG, eligible=_FLAG, recover=_FLAG), PLAN),
+    Operation('evidence', 'Record the committed inputs and exact output hashes of deterministic steps and benchmarks.',
+              'inspect', False, _arguments(['validation'], validation=_TARGETS, final=_TARGETS),
+              ('format', 'project', 'validation', 'final', 'validation_inputs', 'all_inputs', 'runs')),
+    Operation('handoff', 'Draft Markdown replay instructions with the committed evidence for a Git handoff.',
+              'inspect', False, _arguments(['validation'], validation=_TARGETS, final=_TARGETS,
+                                           variables={'type': 'array', 'items': _NAME, 'maxItems': TARGET_LIMIT}),
+              ('markdown',)),
+    Operation('resume', 'Check a receipt or handoff and plan validation, optionally including frozen final steps.',
+              'inspect', False, _arguments(['receipt'], receipt={'type': 'string', 'maxLength': RECEIPT_LIMIT},
+                                           include_final=_FLAG), ('state', 'plan', 'files', 'validation', 'final')),
     Operation('estimates', 'List the stored estimates of disk and time for the definitions as they now are.',
               'inspect', False, _arguments(), ('estimates',)),
     Operation('environments', 'List the environments with the interpreter recorded on this machine and their last '
@@ -430,7 +441,7 @@ OPERATIONS = (
     Operation('revert_definition', 'Put back the file in the folder in place of a definition\'s unsaved edit or '
               'removal, or drop a definition the folder has no file for.', 'edit', True,
               _arguments(['reference'], reference=_REFERENCE), ('reference', 'dropped')),
-    Operation('save', 'Save edits and ordinary results, optionally publishing one assessed benchmark summary.',
+    Operation('save', 'Save edits and ordinary results, allowing only the owner to publish an assessed summary.',
               'edit', True, _arguments(publish_results=_NAME), SAVE),
     Operation('resolve_conflict', 'Open a project whose files changed on disk where it has unsaved edits, keeping '
               'or discarding those edits.', 'edit', True,
@@ -460,9 +471,9 @@ OPERATIONS = (
                          profile={'type': ['string', 'null'], 'minLength': 1, 'maxLength': 128},
                          prefix={'type': ['string', 'null'], 'maxLength': 1000}), EMBEDDER),
     Operation('request_build', "Queue an owner's build immediately or require owner approval for deferred and agent "
-              "requests, with any queued build expiring at expires_at if it has not started.", 'request', True,
+              "requests, deduplicating reviewed agent retries with client_key.", 'request', True,
               _arguments(['targets'], targets=_TARGETS, every=_FLAG, eligible=_FLAG, scratch=_FLAG, recover=_FLAG,
-                         defer=_FLAG,
+                         defer=_FLAG, client_key={'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32},
                          review={'type': 'string', 'pattern': '^[0-9a-f]{64}$'}), REQUEST),
     Operation('approve_build', 'Approve a build request awaiting approval, if what it covers is unchanged.', 'owner',
               True, _arguments(['request'], request=_REQUEST), REQUEST),

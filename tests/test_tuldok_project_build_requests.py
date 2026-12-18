@@ -111,6 +111,26 @@ class RequestCase(builds_base.BuildCase):
 
 class Requesting(RequestCase):
 
+    def test_competing_edits_in_worktrees_preserve_a_running_build(self):
+        self.hold_numbers()
+        served = self.service()
+        request = self.call(served, 'request_build', SCORE)
+        self.wait_until(lambda: (self.hold / 'started').exists())
+        try:
+            for name in ('first', 'second'):
+                draft = self.temporary / name
+                self.git('worktree', 'add', '-b', name, str(draft), request['covers']['commit'])
+                (draft / 'code' / 'variant.py').write_text(f'variant = "{name}"\n')
+                self.git('-C', str(draft), 'add', 'code/variant.py')
+                self.git('-C', str(draft), 'commit', '-m', name)
+            self.assertFalse((self.code / 'variant.py').exists())
+        finally:
+            (self.hold / 'release').touch()
+        done = self.wait_for(request['id'])
+        self.assertEqual(done['state'], 'succeeded', done['problem'])
+        self.assertEqual({row['commit'] for row in self.runs()}, {request['covers']['commit']})
+        self.assertEqual(self.call(served, 'plan', SCORE)['counts']['build'], 0)
+
     def test_an_owners_request_runs_through_a_started_service(self):
         served = self.service()
         self.assertEqual(self.call(served, 'summary', {})['worker'], 'running')
@@ -493,6 +513,60 @@ class Commands(RequestCase):
         return subprocess.run([sys.executable, '-m', 'tuldok_project', *map(str, arguments)], cwd=REPOSITORY,
                               env=environment, input=stdin, capture_output=True, text=True, timeout=120)
 
+    def test_blocked_step_refuses_direct_and_requested_work(self):
+        target = 'steps/gpu-one'
+        self.edit(target, lambda document: document.update(
+            earlier_work={'rebuild': 'needs-work', 'reason': 'Restore the original settings.'}))
+        served = self.service(start=False)
+        failure = self.refused(served, 'request_build', {'targets': [target]}, actor=AGENT)
+        self.assertEqual(failure.code, 'blocked')
+        self.assertEqual(failure.references, [target])
+        result = self.run_cli('build', self.folder, target, '--yes')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(str(failure), result.stderr)
+        self.assertEqual(self.call(served, 'build_requests', {})['requests'], [])
+        self.assertEqual(self.runs(), [])
+
+    def test_recover_one_draft_through_cli_and_service(self):
+        target = 'steps/gpu-one'
+        self.assertTrue(self.build(target, 'steps/gpu-two', scratch=True,
+                                   extra_env={'BUILDABLE_HOLD_SECONDS': '0'})['ok'])
+        originals = {r['id'] for r in self.runs()}
+        served = self.service(start=False)
+        request = dict(targets=[target], recover=True)
+        normal = self.call(served, 'plan', {'targets': [target]})
+        self.assertEqual(normal['counts']['build'], 0)
+        self.assertIn('recover', ' '.join(normal['notes']))
+        cli = self.run_cli('plan', self.folder, target, '--recover', '--json')
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        planned = json.loads(cli.stdout)
+        service_plan = self.call(served, 'plan', request, actor=AGENT)
+        for reviewed in (planned, service_plan):
+            self.assertIn('worktree', ' '.join(reviewed['notes']))
+            self.assertIn('free', reviewed['notes'][0])
+            self.assertEqual(reviewed['counts']['build'], 1)
+        # Capacity is live. The actual approval material must be identical.
+        self.assertEqual({k: v for k, v in planned.items() if k != 'notes'},
+                         {k: v for k, v in service_plan.items() if k != 'notes'})
+        asked = self.call(served, 'request_build', dict(request, review=planned['review']), actor=AGENT)
+        self.assertEqual(asked['state'], 'awaiting-approval')
+        self.call(served, 'decline_build', dict(request=asked['id'], reason='preserve draft'))
+        self.assertEqual({r['id'] for r in self.runs()}, originals)
+        for args, options in ((dict(targets=[], every=True, recover=True), ['--all']),
+                              (dict(request, scratch=True), [target, '--scratch'])):
+            error = self.refused(served, 'request_build', args, actor=AGENT)
+            self.assertEqual(error.code, 'invalid')
+            refused = self.run_cli('build', self.folder, *options, '--recover', '--yes')
+            self.assertEqual(refused.returncode, 1, refused.stderr)
+            self.assertIn(str(error), refused.stderr)
+        self.assertEqual({r['id'] for r in self.runs()}, originals)
+        completed = self.run_cli('build', self.folder, target, '--recover', '--yes')
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn('command ["python", "hold.py", "--out", "{output}"]', ' '.join(completed.stdout.split()))
+        self.assertEqual(self.call(served, 'plan', request)['counts']['build'], 0)
+        self.assertEqual({r['id'] for r in self.runs() if r['scratch']}, originals)
+        self.assertEqual([r['reference'] for r in self.runs() if not r['scratch']], [target])
+
     def test_requests_approve_and_decline(self):
         empty = self.run_cli('requests', self.folder)
         self.assertEqual((empty.returncode, empty.stdout), (0, 'No build has been requested.\n'), empty.stderr)
@@ -544,6 +618,67 @@ class Commands(RequestCase):
 
         served.start()  # the app serving the folder runs what was approved on the command line
         self.assertEqual(self.wait_for(first['id'])['state'], 'succeeded')
+
+
+class Reconnect(RequestCase):
+    def test_public_session_limits_and_reconnecting_cancel(self):
+        from tuldok_project import v1
+        catalog = v1.capabilities()
+        self.assertIn('client_key', catalog['operations']['request_build']['arguments']['properties'])
+        self.assertIn('cancelled', catalog['request_states'])
+        with v1.Project(self.folder, edit=True) as reader:
+            plan = reader.plan('benchmarks/score')
+            for name, args in [('request_build', SCORE), ('save', {'publish_results': 'score'}),
+                               ('approve_build', {'request': '123456'}), ('cancel_build', {'request': '123456'})]:
+                with self.assertRaises(v1.Error) as refused:
+                    reader.call(name, **args)
+                self.assertEqual(refused.exception.code, 'forbidden')
+        key = '9' * 32
+        with v1.Project(self.folder, request=True) as writer:
+            request = writer.submit(plan, key=key)
+            self.assertEqual(request['state'], 'awaiting-approval')
+        with v1.Project(self.folder, request=True, cancel=True) as resumed:
+            self.assertEqual(resumed.submit(plan, key=key)['id'], request['id'])
+            resumed.cancel(request['id'])
+            status = resumed.status(request['id'])
+            self.assertEqual((status['state'], status['runs']), ('cancelled', []))
+            self.assertEqual(resumed.submit(plan, key=key)['state'], 'cancelled')
+            self.assertEqual(len(resumed.call('build_requests')['requests']), 1)
+
+    def test_key_reuses_the_original_request_after_lost_reply_and_completion(self):
+        owner = self.service()
+        review = self.call(owner, 'plan', SCORE)['review']
+        args = dict(SCORE, review=review, client_key='a' * 32)
+        asked = self.call(owner, 'request_build', args, actor=AGENT)
+        self.assertEqual(asked['state'], 'awaiting-approval')
+        fresh = self.service(start=False)
+        self.assertEqual(self.call(fresh, 'request_build', args, actor=AGENT), asked)
+        self.call(owner, 'approve_build', {'request': asked['id']})
+        self.assertEqual(self.wait_for(asked['id'])['state'], 'succeeded')
+        done = self.call(fresh, 'request_build', args, actor=AGENT)
+        self.assertEqual((done['id'], done['state']), (asked['id'], 'succeeded'))
+        for changed in (dict(args, targets=['datasets/numbers']), dict(args, recover=True),
+                        dict(args, review='1' * 64)):
+            error = self.refused(fresh, 'request_build', changed, actor=AGENT)
+            self.assertEqual(error.code, 'conflict')
+            self.assertEqual(error.references, [asked['id']])
+        requests = self.call(owner, 'build_requests', {})['requests']
+        self.assertEqual([item['id'] for item in requests], [asked['id']])
+
+    def test_key_needs_an_agent_and_explicit_committed_review(self):
+        served = self.service(start=False)
+        args = dict(SCORE, review=self.call(served, 'plan', SCORE)['review'], client_key='b' * 32)
+        for bad in (dict(args, scratch=True), dict(args, every=True), dict(args, eligible=True),
+                    dict(SCORE, client_key=args['client_key']), dict(args, client_key='bad')):
+            self.assertEqual(self.refused(served, 'request_build', bad, actor=AGENT).code, 'invalid')
+        self.assertEqual(self.refused(served, 'request_build', args).code, 'invalid')
+        self.assertEqual(self.call(served, 'build_requests', {})['requests'], [])
+        first = self.call(served, 'request_build', args, actor=AGENT)
+        second = self.call(served, 'request_build', args, actor=dict(AGENT, actor_id='other'))
+        self.assertNotEqual(first['id'], second['id'])
+        self.call(served, 'decline_build', {'request': first['id'], 'reason': 'too expensive'})
+        replay = self.call(served, 'request_build', args, actor=AGENT)
+        self.assertEqual((replay['state'], replay['problem']), ('declined', 'too expensive'))
 
 
 if __name__ == '__main__':
