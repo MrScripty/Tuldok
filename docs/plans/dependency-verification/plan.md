@@ -73,5 +73,57 @@ Each slice includes the corresponding project tests, contract and ledger.
 | S | dependencies, snapshot and desktop_git resolve committed command sources | ZIP search prefixes, ignored checkout files, omitted archives, incremental and clean builds |
 | T | results and builds define measurement identity. result_rows, charts, assessment and store carry and enforce it | Controlled arguments, recipe arguments, shared settings and display edits, legacy data, both export modes and an independent rebuild |
 
+A training edit under an unchanged recipe reference exposed a second
+attribution boundary in the recipient tests. Slice U extends T with a
+portable digest of the actual input chain, verified against the same
+dependency captures on import and against the observed runs on assessment.
+
 Recheck the integrated commit on the offline project, catalog, browser,
 Lab and scale suites. Do not promote upstream.
+
+## Verified history follow-up at a8efd46b
+
+Keep upstream on hold. Reproduce each finding, check the repair on a
+local feature branch and integrate in order on rc/verified-history.
+
+* V restores managed identities only from recorded evidence. A broken
+  chain must lead to an approved selective rebuild before publication.
+* W compares legacy cited definitions and delivered dependency bytes
+  with the observed chain. Keep numerical differences visible separately.
+* X resolves Python packages across directory and ZIP search paths.
+  Review and capture must require a usable entry point without executing it.
+
+Replay all three against old writers, repeat the two CPU studies and
+run the integrated project, catalog, browser and performance gates.
+
+## Verified inputs follow-up at 44387106
+
+Start local feature branches at the retained candidate, integrate each
+tested change in order on rc/verified-inputs and keep upstream on hold.
+
+* Resolve the effective Python module for capture, launch and sharing.
+  Require incremental results and certification to agree with a clean store.
+* Check recorded product links and frozen task evidence at the consuming
+  run before restoring measured identities. An approved rebuild must fix
+  the incomplete record and its dependents once, preserving valid siblings.
+* Apply execution validation to historical inputs. Preserve comparisons
+  for identified subjects while withholding unsupported method claims.
+
+Replay the independent examples and the existing offline acceptance gates
+on the integrated commit, limiting Lab jobs to the two CPU studies.
+
+## Annotation evidence follow-up at dfefeddc
+
+Keep upstream on hold and preserve the previous candidate. Integrate on
+rc/verified-annotations after focused verification of each local change.
+
+* Bind each annotation record to the file at the freeze's own commit.
+  Recheck that evidence in status, measurement creation and restoration.
+  Use an independent Git read for each new blob and keep warm reads bounded.
+* Require recovery of the freeze and its three consumers once. Check
+  publication, approval, the untouched control and a clean installation.
+* Give the CPU inventory fixture explicit directory modes. Check three
+  permission masks and retain the strict rejection of writable inventory.
+
+Repeat offline project, catalog, browser, sharing and performance checks.
+Only the two selected Lab CPU studies are in scope.

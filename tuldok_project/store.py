@@ -416,6 +416,7 @@ class Project:
         if exists:
             with self._connection.transaction():
                 self._create_schema()  # brings an older schema up to date; additive only
+                builds.restore_measurement_identities(self, root)
         state = self._state() if exists else None
         if state is not None and state['folder'] != root and not rebind:
             raise ProjectError(f'This project is bound to {state["folder"]}, not {root}; '

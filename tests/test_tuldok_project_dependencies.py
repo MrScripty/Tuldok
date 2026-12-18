@@ -14,7 +14,7 @@ from unittest import mock
 
 import test_tuldok_project_builds as fixture
 import test_tuldok_project_steps as steps
-from tuldok_project import annotations, builds, environments, local, plan, snapshot, store, sweeps
+from tuldok_project import annotations, assessment, builds, environments, local, plan, snapshot, store, sweeps
 
 NUMBERS = 'datasets/numbers'
 FIT = 'recipes/fit-a'
@@ -57,6 +57,191 @@ class Research(fixture.BuildCase):
         with self.opened() as project:
             self.assertEqual(builds.runs(project), [])
             self.assertTrue(environments.connect(project, 'environments/test-python', sys.executable)['ok'])
+
+    def test_local_search_override_cannot_change_a_managed_module(self):
+        (self.code / 'src').mkdir()
+        self.edit(NUMBERS, lambda d: d['run'].update(command=['python', '-m', 'generator', '{output}'],
+                                                    env={'PYTHONPATH': 'src'}, sources=[]))
+        for path, value in [('generator.py', 123), ('src/generator.py', 456)]:
+            self.write_code(path, 'import json,pathlib,sys\n'
+                            f'pathlib.Path(sys.argv[1],"numbers.json").write_text(json.dumps({{"numbers":[{value}]*6}}))')
+        self.commit('Declare ordinary Python search order')
+        self.assertFalse(self.build(NUMBERS, extra_env={'PYTHONSAFEPATH': '1'})['ok'])
+        self.assertIn('run.env', self.runs(NUMBERS)[0]['problem'])
+        self.assertTrue(self.build(NUMBERS)['ok'])
+        self.assertEqual(self.output(NUMBERS, 'numbers.json')['numbers'], [123] * 6)
+        with self.opened() as p:
+            p._execute("UPDATE {schema}.runs SET env = env || jsonb_build_object('PYTHONSAFEPATH', '1')")
+        self.assertEqual(self.plan(NUMBERS)['counts']['build'], 1)
+        self.assertTrue(self.build(NUMBERS)['ok'])
+        self.assertEqual(self.plan(NUMBERS)['counts']['build'], 0)
+
+    def repair(self, reference, update, expected, *, recover, upgrade):
+        self.edit(SCORE, lambda d: d.update(assessment={'tolerances': {'error': {'absolute': 0, 'relative': 0}}}))
+        self.commit('Declare the score tolerance')
+        self.build_all()
+        with self.opened() as p:
+            p.save(publish_results='score')
+        self.commit('Publish the study')
+        file = self.folder / 'results/score.csv'
+        original = file.read_bytes()
+        with self.opened() as p:
+            self.assertEqual(assessment.assess(p, 'score')['reproduction'], 'matched')
+            runs = {r['id'] for r in builds.runs(p)}
+            control = builds.products(p, SCORE)
+            p._execute('UPDATE {schema}.runs SET ' + update + ' WHERE reference=%s', (reference,))
+            if upgrade:
+                p._execute('ALTER TABLE {schema}.runs DROP COLUMN measurement_identity')
+        with self.opened() as p:
+            if upgrade:
+                identity, = p._execute("SELECT measurement_identity FROM {schema}.runs "
+                                       "WHERE reference=%s AND subject='fit-a'", (SCORE,)).fetchone()
+                self.assertIsNone(identity)
+            info = builds.status(p)[reference]
+            self.assertEqual(info['state'], 'out-of-date', info)
+            self.assertIn('evidence', ' '.join(info['causes']))
+            self.assertEqual(assessment.assess(p, 'score')['reproduction'], 'pending')
+            with self.assertRaises(store.ProjectError):
+                p.save(publish_results='score')
+            for mode in (False, True):
+                self.assertEqual(plan.build_plan(p, [SCORE], recover=mode)['counts']['build'], len(expected))
+            made = plan.build_plan(p, [SCORE], recover=recover)
+        builds.execute(self.folder, made, confirm=lambda _: False)
+        self.assertEqual({r['id'] for r in self.runs()}, runs)
+        done = builds.execute(self.folder, made, confirm=lambda _: True)
+        self.assertEqual(self.ran(done), [(ref, 'fit-a' if ref == SCORE else '', 'succeeded') for ref in expected])
+        with self.opened() as p:
+            for mode in (False, True):
+                self.assertEqual(plan.build_plan(p, [SCORE], recover=mode)['counts']['build'], 0)
+            self.assertEqual(assessment.assess(p, 'score')['reproduction'], 'matched')
+            self.assertTrue(runs < {r['id'] for r in builds.runs(p)})
+            self.assertIn(next(item for item in control if item['subject'] == 'zero'), builds.products(p, SCORE))
+        self.assertEqual(file.read_bytes(), original)
+
+    def test_missing_output_on_a_recipe_link_rebuilds_the_recipe_once(self):
+        self.repair(FIT, "inputs = inputs #- ARRAY['data','output']", [FIT, SCORE], recover=False, upgrade=True)
+
+    def test_malformed_input_link_can_be_recovered_on_a_current_project(self):
+        self.repair(FIT, "inputs = jsonb_set(inputs, ARRAY['data'], 'true')", [FIT, SCORE],
+                    recover=True, upgrade=False)
+
+    def test_missing_annotation_hash_is_repairable_during_upgrade(self):
+        self.prepare_study()
+        self.repair(FROZEN, "annotations = annotations #- ARRAY['annotations/quality','sha256']",
+                    [FROZEN, SCALED, FIT, SCORE], recover=True, upgrade=True)
+
+    def test_wrong_annotation_filename_cannot_hide_behind_a_known_blob(self):
+        self.prepare_study()
+        self.repair(FROZEN, "annotations = jsonb_set(annotations, ARRAY['annotations/quality','file'], "
+                    "to_jsonb('annotations/other.jsonl'::text))",
+                    [FROZEN, SCALED, FIT, SCORE], recover=False, upgrade=False)
+
+    def test_bad_annotation_digest_requires_rebuilding_the_freeze(self):
+        self.prepare_study()
+        self.repair(FROZEN, "annotations = jsonb_set(annotations, ARRAY['annotations/quality','sha256'], "
+                    "to_jsonb(repeat('0', 64)))", [FROZEN, SCALED, FIT, SCORE], recover=False, upgrade=False)
+
+    def test_upgrade_cannot_restore_a_wrong_annotation_digest(self):
+        self.prepare_study()
+        self.repair(FROZEN, "annotations = jsonb_set(annotations, ARRAY['annotations/quality','sha256'], "
+                    "to_jsonb(repeat('0', 64)))", [FROZEN, SCALED, FIT, SCORE], recover=True, upgrade=True)
+
+    def test_unavailable_producing_commit_cannot_restore_a_frozen_label(self):
+        self.prepare_study()
+        self.repair(FROZEN, "commit = repeat('0', 40)", [FROZEN, SCALED, FIT, SCORE], recover=True, upgrade=True)
+
+    def test_false_absence_cannot_replace_a_frozen_label(self):
+        self.prepare_study()
+        self.repair(FROZEN, "annotations = jsonb_build_object('annotations/quality', jsonb_build_object("
+                    "'file', 'annotations/quality.jsonl', 'blob', NULL, 'sha256', NULL))",
+                    [FROZEN, SCALED, FIT, SCORE], recover=True, upgrade=True)
+
+    def test_new_blob_cannot_hide_a_label_edit(self):
+        self.check_label_edit(replace_digest=False)
+
+    def test_new_blob_and_digest_cannot_replace_the_producing_revision(self):
+        self.check_label_edit(replace_digest=True)
+
+    def check_label_edit(self, *, replace_digest):
+        self.prepare_study()
+        self.edit(SCORE, lambda d: d.update(assessment={'tolerances': {'error': {'absolute': 0, 'relative': 0}}}))
+        self.commit('Assess the fit')
+        self.build_all()
+        with self.opened() as p:
+            p.save(publish_results='score')
+        self.commit('Publish the fit')
+        original = (self.folder / 'results/score.csv').read_bytes()
+        self.assertEqual(self.plan(SCORE)['counts']['build'], 0)
+        self.label('bad')
+        self.commit('Change the label')
+        revision = snapshot.head(self.root)
+        path = 'annotations/quality.jsonl'
+        blob = subprocess.check_output(['git', '-C', self.root, 'rev-parse', 'HEAD:project/' + path], text=True).strip()
+        with self.opened() as p:
+            record, = p._execute('SELECT annotations FROM {schema}.runs WHERE reference=%s', (FROZEN,)).fetchone()
+            record['annotations/quality']['blob'] = blob
+            if replace_digest:
+                record['annotations/quality']['sha256'] = hashlib.sha256((self.folder / path).read_bytes()).hexdigest()
+            p._execute('UPDATE {schema}.runs SET annotations=%s WHERE reference=%s', (json.dumps(record), FROZEN))
+            self.assertIn(path + ' disagrees with commit', ' '.join(builds.status(p)[FROZEN]['causes']))
+            self.assertEqual(assessment.assess(p, 'score')['reproduction'], 'pending')
+            with self.assertRaises(store.ProjectError):
+                p.save(publish_results='score')
+            for mode in (False, True):
+                self.assertEqual(plan.build_plan(p, [SCORE], recover=mode)['counts']['build'], 4)
+        for clean in (False, True):
+            if clean:
+                self.fresh(revision)
+            done = self.build_all()
+            if not clean:
+                self.assertEqual(self.ran(done), [(ref, 'fit-a' if ref == SCORE else '', 'succeeded')
+                                                  for ref in (FROZEN, SCALED, FIT, SCORE)])
+            self.assertEqual(self.output(FIT, 'weights.json')['constant'], 0.276341)
+            self.assertEqual((self.folder / 'results/score.csv').read_bytes(), original)
+            with self.opened() as p:
+                report = assessment.assess(p, 'score')
+                self.assertEqual(report['reproduction'], 'unavailable')
+                self.assertEqual([(m['comparisons'], m['mismatches']) for m in report['metrics']], [(12, 6)])
+                for mode in (False, True):
+                    self.assertEqual(plan.build_plan(p, [SCORE], recover=mode)['counts']['build'], 0)
+
+    def test_safe_path_module_edit_invalidates_the_published_experiment(self):
+        (self.code / 'src').mkdir()
+        self.edit(SCORE, lambda d: d.update(assessment={'tolerances': {'error': {'absolute': 0, 'relative': 0}}}))
+        self.edit(NUMBERS, lambda d: d['run'].update(command=['python', '-P', '-m', 'generator', '{output}'],
+                                                    env={'PYTHONPATH': 'src'}, sources=[]))
+
+        def generate(name, value):
+            self.write_code(name, 'import json,pathlib,sys\n'
+                            f'pathlib.Path(sys.argv[1],"numbers.json").write_text(json.dumps({{"numbers":[{value}]*6}}))')
+            self.commit(f'Generate {value} in {name}')
+
+        def verify(values, constant, verdict, differences):
+            self.assertEqual(self.output(NUMBERS, 'numbers.json')['numbers'], [values] * 6)
+            self.assertEqual(self.output(FIT, 'weights.json')['constant'], constant)
+            with self.opened() as p:
+                report = assessment.assess(p, 'score')
+            self.assertEqual(report['reproduction'], verdict)
+            self.assertEqual([(r['comparisons'], r['mismatches']) for r in report['metrics']], [(12, differences)])
+            self.assertEqual(self.plan(SCORE)['counts']['build'], 0)
+
+        generate('generator.py', 777)
+        generate('src/generator.py', 123)
+        self.build_all()
+        with self.opened() as p:
+            p.save(publish_results='score')
+        self.commit('Publish the original study')
+        verify(123, 115.3125, 'matched', 0)
+        generate('generator.py', 888)
+        verify(123, 115.3125, 'matched', 0)
+        generate('src/generator.py', 456)
+        with self.opened() as p:
+            self.assertEqual(assessment.assess(p, 'score')['reproduction'], 'pending')
+        for clean in (False, True):
+            if clean:
+                self.fresh(snapshot.head(self.root))
+            self.assertEqual(len(self.build_all()['steps']), 4)
+            verify(456, 427.5, 'unavailable', 12)
 
     def test_zip_subdirectory_edit_rebuilds_without_explicit_sources(self):
         archive = self.code / 'lib.zip'

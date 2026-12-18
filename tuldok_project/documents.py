@@ -9,6 +9,7 @@ Problem, the one shape every checker in this package reports.
 """
 from dataclasses import dataclass
 from functools import lru_cache
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -121,6 +122,26 @@ def decode(raw):
 def is_name(value):
     """True when value follows the name rule of 2.1."""
     return isinstance(value, str) and NAME.fullmatch(value) is not None
+
+
+def execution_digest(document, subject=None):
+    """Identity shared by local freshness checks and portable measurements.
+
+    Ignore only known presentation fields. A setting named title is still
+    an input, and sibling subjects do not participate in a subject's run.
+    """
+    value = {key: item for key, item in document.items() if key not in ('title', 'serve')}
+    if isinstance(value.get('run'), dict):
+        value['run'] = {k: v for k, v in value['run'].items() if k != 'estimate'}
+    if value.get('kind') == 'benchmark':
+        for field in ('assessment', 'description', 'card', 'evidence'):
+            value.pop(field, None)
+        value['subjects'] = [s for s in value.get('subjects', []) if s.get('name') == subject]
+        for field in ('subjects', 'metrics'):
+            ignored = ('title', 'better') if field == 'metrics' else ('title',)
+            value[field] = [{k: v for k, v in item.items() if k not in ignored} for item in value.get(field, [])]
+    data = json.dumps(value, sort_keys=True, separators=(',', ':')).encode('ascii')
+    return hashlib.sha256(data).hexdigest()
 
 
 def parse_reference(value):

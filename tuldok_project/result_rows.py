@@ -55,7 +55,8 @@ _INSERT_SUMMARY = ('INSERT INTO {schema}.result_summaries (benchmark, ' + ', '.j
 # Read the actual recipe dependency of a managed run, never today's subject mapping.
 _SELECT_SUMMARY = 'SELECT ' + ', '.join(_SUMMARY_COLUMNS) + """,
     CASE WHEN s.run_id IS NOT NULL THEN (
-        SELECT COALESCE(r.inputs -> '{{recipe}}' ->> 'reference', '-')
+        SELECT COALESCE(r.inputs -> '{{recipe}}' ->> 'reference', '-') ||
+               COALESCE('@v1:' || r.measurement_identity, '')
         FROM {schema}.runs r WHERE r.id = s.run_id)
     WHEN s.origin = 'file' THEN (
         SELECT f.producers ->> s.subject FROM {schema}.results_files f WHERE f.benchmark = s.benchmark)
@@ -96,6 +97,7 @@ class StoredSummary:
 
     def as_dict(self):
         row = asdict(self.row)
+        del row['identity']
         if not self.row.producer:
             del row['producer']  # Preserve the original JSON for unbound rows.
         return {**row, 'origin': self.origin}
@@ -164,7 +166,7 @@ def check_values(text, find_benchmark, *, path=''):
         add('/format', f'The format must be exactly {FORMAT}.')
     producer = document.get('producer', '')
     if not results.valid_producer(producer):
-        add('/producer', 'The producer must be a recipe reference, - or empty.')
+        add('/producer', 'Use a recipe reference or - with an optional @v1 digest, or leave the producer empty.')
     commit, produced = document.get('commit'), document.get('produced')
     if 'commit' in document and not (isinstance(commit, str) and (commit == '' or results._COMMIT.fullmatch(commit))):
         add('/commit', 'The commit must be 40 lowercase hexadecimal characters or empty.')
@@ -270,8 +272,10 @@ def summaries_from_values(values_file):
                 missing[item.metric, group] += 1
             else:
                 measured[item.metric, group].append(item.value)
+    producer, identity = results.split_producer(values_file.producer)
     return [results.SummaryRow(subject=values_file.subject, metric=metric, group=group,
-                               commit=values_file.commit, produced=values_file.produced, producer=values_file.producer,
+                               commit=values_file.commit, produced=values_file.produced,
+                               producer=producer, identity=identity,
                                **results.summarise(measured[metric, group], missing[metric, group]))
             for metric, group in sorted(measured)]
 
@@ -286,7 +290,7 @@ def _fits(row, subjects, metrics, group_by):
 def _summary_parameters(benchmark, row, origin):
     return (benchmark, row.subject, row.metric, row.group, row.count, row.unavailable,
             *(None if getattr(row, name) is None else float(getattr(row, name)) for name in results.STATISTICS),
-            row.commit, row.produced, origin, row.producer if origin == 'values' else None)
+            row.commit, row.produced, origin, row.producer_token if origin == 'values' else None)
 
 
 def observation_problems(project, benchmarks, *, committed=False, states=None, require_producer=True):
@@ -323,13 +327,21 @@ def observation_problems(project, benchmarks, *, committed=False, states=None, r
         FROM {schema}.result_summaries s LEFT JOIN {schema}.results_files f USING (benchmark)
         JOIN {schema}.definitions d ON d.directory = 'benchmarks' AND d.name = s.benchmark AND NOT d.removed
         WHERE s.benchmark = ANY(%s) AND s.run_id IS NULL""", (names,))
+    receipts = {}
     for name, subject, producer, document in saved:
-        if require_producer and not producer:
+        label, identity = results.split_producer(producer)
+        if require_producer and not identity:
             problems[name, subject] = (f'Rebuild benchmarks/{name} for {subject} before comparing. '
                                        'Historical measurements lack producer evidence.')
         elif results.producer_changed(document, subject, producer):
             problems[name, subject] = (f'Rebuild benchmarks/{name} for {subject} before comparing. '
-                                       f'The saved measurements belong to {producer}.')
+                                       f'The saved measurements belong to a different execution of {label}.')
+        elif ':' in identity:
+            receipts[name, subject] = identity.partition(':')[2]
+    if receipts:
+        for name, subject in builds.changed_measurements(project, receipts):
+            problems[name, subject] = (f'Rebuild benchmarks/{name} for {subject} before comparing. '
+                                       'The measured inputs changed or cannot be verified here.')
     if not producers:
         return problems
     if states is None:
@@ -388,7 +400,7 @@ def import_file(connection, schema, benchmark, text, document):
         with connection.cursor() as cursor:
             cursor.executemany(_q(schema, _INSERT_SUMMARY), [_summary_parameters(benchmark, row, 'file') for row in rows])
     record_file(connection, schema, benchmark, sha256_text(text))
-    producers = {row.subject: row.producer for row in rows if row.producer}
+    producers = {row.subject: row.producer_token for row in rows if row.producer}
     connection.execute(_q(schema, 'UPDATE {schema}.results_files SET producers = %s WHERE benchmark = %s'),
                        (Jsonb(producers), benchmark))
 
@@ -451,7 +463,7 @@ def prune(connection, schema, benchmark, document):
 def _stored(record):
     *columns, producer, origin = record
     fields = dict(zip(_SUMMARY_COLUMNS, columns))
-    fields['producer'] = producer or ''
+    fields['producer'], fields['identity'] = results.split_producer(producer)
     fields['group'] = fields.pop('grp')
     return StoredSummary(results.SummaryRow(**fields), origin)
 

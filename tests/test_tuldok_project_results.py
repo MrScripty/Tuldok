@@ -155,6 +155,15 @@ class CheckResultsTests(unittest.TestCase):
         self.assertTrue(check_results(text.replace('recipes/stepper', '../secret'), BENCHMARK))
         self.assertTrue(check_results(text.replace('stepper-v2,rmse', 'baseline,step_time'), BENCHMARK))
 
+    def test_bound_producer_requires_a_complete_versioned_digest(self):
+        held = [row(producer='-', identity='a' * 64)]
+        text = write_results(held)
+        self.assertEqual(read_results(text), held)
+        self.assertEqual(check_results(text, BENCHMARK), [])
+        for suffix in ('', 'a' * 63, 'a' * 65, 'g' * 64, 'a' * 64 + ':', 'a' * 64 + ':bad'):
+            self.assertTrue(check_results(text.replace('a' * 64, suffix), BENCHMARK))
+        self.assertTrue(check_results(text.replace('@v1:', '@v2:'), BENCHMARK))
+
     def test_header_only_file_is_valid(self):
         self.assertEqual(check_results(HEADER + '\n', BENCHMARK), [])
 

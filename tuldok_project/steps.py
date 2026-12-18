@@ -993,8 +993,9 @@ def _resumed(resume, task, by_id, root, output, facts_of, counts):
 def _child_env(variables):
     """The environment of an annotator command: the run's, without what makes Tuldok's own code importable."""
     env = {key: value for key, value in os.environ.items() if key not in ('PYTHONSAFEPATH', 'PYTHONPATH')}
-    if os.environ.get('TULDOK_ANNOTATE_PYTHONPATH'):
-        env['PYTHONPATH'] = env.pop('TULDOK_ANNOTATE_PYTHONPATH')
+    for key in ('PYTHONPATH', 'PYTHONSAFEPATH'):
+        if 'TULDOK_ANNOTATE_' + key in env:
+            env[key] = env.pop('TULDOK_ANNOTATE_' + key)
     env.update(variables)
     return env
 

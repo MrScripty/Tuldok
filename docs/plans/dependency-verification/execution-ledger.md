@@ -129,3 +129,87 @@ filesystem entry. The verifier now binds the first file on the search
 path. It discovers managed entries in the unfiltered commit, avoiding
 an ignored initializer changing a clean run. All 43 focused tests passed,
 including real recipients, archive edits and a fresh clone.
+
+T · A plain recipe label or control marker did not identify which argument
+was measured. Save a versioned digest from the recorded definition and
+reuse its projection in local planning, recipients and assessments. The
+control regression failed before the change. Replayed both exports with
+changed arguments and shared settings, plus old plain markers. Rebuilding
+the new control produced the independently expected 1.184227. Direction
+of ranking is a display choice and still reorders existing values.
+
+U · Holding every name fixed exposed stale recipient attribution after
+a training edit. Seven input edits and a numerically identical rerun
+failed the new tests. The managed producer now also binds captured
+dependencies and transitive input receipts. Recipients check the proposed
+snapshot, withhold unverifiable subjects and keep an independent control.
+A fresh assessment needs the corresponding recorded evidence. An estimate
+edit leaves the measurements usable.
+
+V · The earlier schema held observation hashes but lacked measurement
+identities. A real adabfb0b store published an unverifiable CSV with
+zero recovery jobs. Reconstruct missing identities from the linked run
+records during upgrade. Recheck them in status with the current chain.
+A complete old store can publish with zero jobs. A damaged subject
+offers one replacement job and leaves its control and old rows intact.
+
+W · Legacy assessment used only the benchmark from the cited commit.
+Training settings that yield the same number, or a change to the
+training source, both passed. Compare the current receipt with the
+cited Git archive and the transitive input definitions for each subject.
+The twelve numbers still agree in the controlled example. The altered
+method and a missing historical source both withhold certification.
+
+X · The presence of any ZIP path counted as finding an entry point.
+Both exported recipients failed with a missing package main. The same
+issue arose with a complete later package. Resolve regular packages and
+namespace portions in search order, retain the archive as a dependency,
+and require the executable in the selected package. A ZIP-only namespace
+without a directory record also failed in Python. The repaired cases
+now run on both kinds of recipient with zero repeat jobs.
+
+## Effective Python module search
+
+A safe-path command selected src/generator.py while the receipt bound
+generator.py. An edit left six 123s and a matched score, while a fresh
+build produced six 456s. Use Python's actual search order, including
+interpreter isolation and nested env wrappers. Preserve both Python search
+variables across the annotator launcher. An undeclared local override
+that changes this search must fail before a managed result is accepted.
+The direct benchmark now agrees with an independent build and retains
+all 12 numerical differences. The unselected root edit costs zero jobs.
+
+## Recover the consuming run
+
+A recipe's incomplete link left it current even after a downstream
+identity check failed. A freeze with a task and blob but no digest
+failed during upgrade. Both planning and identity reconstruction now
+check the same recorded links and annotation evidence. An absent line
+file is explicit. Declining leaves the history unchanged. Approving
+replaces the recipe and one subject, or the freeze, transform, recipe
+and one subject. Both plans then schedule zero jobs.
+
+## Incomplete historical methods
+
+A schema-valid import without settings raised an exception in assessment.
+A historical freeze or annotator without tasks had the same defect.
+Use the current execution checks for each cited definition before
+collecting inputs. The result names the invalid field and retains
+numeric comparisons where the producer is known. A lone subject digest
+also permits comparison without certification. Conflicting or unknown
+producers still withhold the comparison itself.
+
+## Annotation evidence at the original commit
+
+A matching blob field allowed the recorded SHA-256 to validate itself.
+A wrong digest also entered restored identities during upgrade. Resolve
+each task's file at the freeze's own commit first. Check both identifiers
+against the Git bytes, including an explicit absence. Share those lookups
+within a pass and keep a bounded cache of computed blob digests. Compare
+the verified input with the proposed revision separately.
+
+A damaged freeze blocks publication and requires the freeze, transform,
+fit and measured subject again. Declining preserves the run IDs. After
+approval the existing and fresh stores agree. A corrected digest recovers
+the original match. A real label change yields six numerical differences
+and withholds reproduction. The control and published CSV stay intact.

@@ -977,20 +977,69 @@ over all cases or over one group of them.
 | `mean`, `median`, `p10`, `p90`, `min`, `max` | a decimal number matching `-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?`, or empty. All six are empty when `count` is 0. When `count` is above 0, each statistic in the benchmark's `summary.statistics` (all six by default) is filled; the others may be empty |
 | `commit` | 40 lowercase hexadecimal characters (the Git commit of the code that measured), or empty |
 | `produced` | a real date `YYYY-MM-DD` or time `YYYY-MM-DDTHH:MM:SSZ` |
-| `producer` | original recipe reference, `-` for a subject without a recipe, or empty when unknown. All rows for a subject agree |
+| `producer` | original recipe reference or `-` for a control, optionally followed by `@v1:` and a SHA-256 digest in lowercase hex. Empty means unknown. All rows for a subject agree |
 
-Tuldok saves the producer from each managed run's actual inputs. A recipient
-can read the original identity from the CSV even without any local runs.
-Reassigning a subject withholds its previous scores from the new recipe,
-including in shared charts and comparisons against published results.
-The producer alone cannot certify that the recipe was reproduced.
-Existing 13-column files require no conversion. A historical summary
-without a producer remains readable under its original subject name.
+Tuldok saves the producer from each managed run's actual inputs. The
+digest covers the measured subject, its recipe and argument, the run
+definition, cases, metric identities, units and summary settings. It
+ignores sibling subjects, display titles, metric ranking direction,
+estimates and assessment policy. The same execution projection determines
+whether a local run is current. Recipients withhold incompatible scores
+from charts, recipe details, comparisons and assessments.
+Managed measurements append a second digest after a colon. This digest
+binds the saved dependency captures for the benchmark and the specific
+products it used, including upstream execution settings, scripts, models,
+environments, imported bytes and frozen annotations. It excludes local
+paths to products and local run identifiers. A recipient checks those
+inputs in the proposed snapshot before attributing results. Missing
+snapshots and private sources that require local approval withhold that
+attribution. Opening a chart never authorizes reading an external source.
+
+A manually declared first digest identifies a benchmark subject. The
+producer alone cannot certify that the recipe was reproduced. A managed
+comparison checks the input digest against a verified run as well as
+checking case coverage, counts and numerical tolerances.
+On upgrade, linked local measurements with an intact observation hash
+can recover both digests from the original run definitions, input links,
+dependency captures and product records. Tuldok checks these against
+the selected chain during planning and publication. Missing or
+inconsistent evidence requires review and a rebuild of the affected
+subjects and any stale inputs. Existing observations and products stay
+in the run history. Opening a project starts no jobs.
+Each consumer checks its own input references, selected outputs and run
+identifiers. A freeze checks its task list, expected annotation filenames,
+blob identifiers and SHA-256 records. For a managed freeze the task file
+at the run's original commit must have the recorded Git blob ID and
+SHA-256. A recorded absence must agree with that commit too. Tuldok
+verifies the bytes against the Git object ID and can reuse their computed
+digest while the object is available. A digest supplied by a run cannot
+populate this cache. The same check applies when restoring a measurement
+on upgrade. An inaccessible original or a mismatch requires recovery,
+even if the recorded identifiers agree with today's file. Recovery starts
+at the freeze and continues through its dependents.
+
+Existing 13-column files and earlier files with a plain recipe or `-`
+require no conversion. A summary without a digest remains readable as
+history under its original subject name.
 Charts, SVGs and reports flag missing evidence and omit the recipe link.
 The map, recipe details and statistical comparisons require an identified
 producer. When checking a managed reproduction against a historical
-publication, the benchmark at the row's cited Git revision can establish
-the original producer. If that evidence is missing, the check is unavailable.
+publication, the benchmark at each row's cited Git revision must establish
+the original subject and execution settings. Tuldok reads the cited project
+and traverses only the inputs of that subject. It captures the declared
+sources from the original Git archive, including substitutions, links and
+code selection. The resulting input digest must match the new managed run.
+
+If subject identity is established but the original inputs are different
+or cannot be checked, the assessment shows numerical comparisons and reports
+reproduction as unavailable. A historical citation alone cannot establish
+private endpoint settings or authorize reading external data. An unknown
+subject or changed producer precludes a comparison. Reproduction requires
+both input agreement and matching statistics. Historical dependencies
+must pass the same execution checks as current definitions. When a
+cited step lacks a required setting, assessment identifies the file
+and field. A matching subject digest without the measured input digest
+can support a numerical comparison alone.
 
 Rows are unique on (`subject`, `metric`, `group`) and sorted by those three
 compared as plain strings, so `cells_per_metre=16` comes before
@@ -1331,7 +1380,7 @@ into the database copy. Format `tuldok_results_v1`, strict JSON as in
 | `format` | exactly `tuldok_results_v1` |
 | `benchmark` | the name of a benchmark of the project |
 | `subject` | one of that benchmark's subject names |
-| `producer` | optional original recipe reference or `-` for a control. Empty or omitted means historical measurements of unknown origin |
+| `producer` | optional producer token as defined for the summary CSV. Missing or unqualified tokens carry historical measurements. A declaration alone does not establish a managed run |
 | `commit` | 40 lowercase hexadecimal characters, or empty |
 | `produced` | a date `YYYY-MM-DD` or a time `YYYY-MM-DDTHH:MM:SSZ` |
 | `values` | a list of at least one value |
@@ -1987,9 +2036,21 @@ and PyPy commands this includes versioned or absolute interpreter names,
 literal scripts following interpreter flags, local `-m` modules and their
 package initializers. Local module discovery covers the working directory,
 relative entries in the definition's `PYTHONPATH`, package `__main__.py`
-files and literal module names containing hyphens. For a search path inside
+files and literal module names containing hyphens. With `-P` or nonempty
+`PYTHONSAFEPATH`, Python omits the implicit working directory. A dot or
+empty component of a nonempty search path still names that directory.
+`-E` ignores Python environment variables and `-I` also removes the
+implicit directory. Annotator commands receive their declared search
+options separately from Tuldok's launcher. A local override that changes
+the module search must be declared in `run.env` for a managed build.
+For a search path inside
 a ZIP file the entire containing archive is an input, regardless of its
-extension. Clean builds and export review discover these files in the
+extension. The verifier reads archive member names without importing
+user code. It follows package search order, so a regular package must
+supply its own executable module. Namespace portions can combine across
+roots. In a ZIP, a namespace portion needs its directory entry. The
+presence of an unrelated archive cannot establish an entry point.
+Clean builds and export review discover these files in the
 committed tree before selecting paths and applying archive rules. An ignored
 checkout-only initializer has no effect. Scratch builds use the working tree.
 The verifier follows `env`

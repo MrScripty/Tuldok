@@ -27,7 +27,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from tuldok_project import build_requests, graph, local, plan, workspace  # noqa: E402
+from tuldok_project import build_requests, documents, graph, local, plan, results, workspace  # noqa: E402
 from tuldok_project.check import check_folder  # noqa: E402
 from tuldok_project.service import Service  # noqa: E402
 from tuldok_project.store import ProjectError  # noqa: E402
@@ -328,7 +328,8 @@ def _append_subject(folder, name, recipe, row):
     path.write_text(json.dumps(document, indent=2) + '\n', encoding='utf-8')
     results_path = folder / 'results' / 'rollout.csv'
     header, *lines = results_path.read_text(encoding='utf-8').splitlines()
-    lines.append(f'{name},rmse,,{row},{COMMIT},2026-11-02,{recipe}')
+    token = results.encode_producer(recipe, documents.execution_digest(document, name))
+    lines.append(f'{name},rmse,,{row},{COMMIT},2026-11-02,{token}')
     lines.sort(key=lambda line: line.split(',')[:3])
     results_path.write_text('\n'.join([header, *lines]) + '\n', encoding='utf-8')
 

@@ -16,7 +16,7 @@ off, literal pathspecs and a time limit.
 """
 import copy
 from dataclasses import dataclass
-from functools import cached_property
+from functools import cached_property, lru_cache
 import hashlib
 import os
 import re
@@ -256,6 +256,17 @@ def verify_route(folder, declared, code_root, commit):
         tree = CommitFiles(top, commit, None)
         if tree.realpath(route) != code_root:
             raise SnapshotError('The code_root link differs from the commit. Commit the link and retry.', 'dirty')
+
+
+def cited(folder, commit, declared, code_paths, home):
+    """Materialize the original project route and archive without moving the checkout."""
+    top, prefix = _repository(folder)
+    tree = CommitFiles(top, commit, None)
+    route = tree.realpath(os.path.join(top, prefix, declared))
+    if not tree.isdir(route) or os.path.realpath(route) != route:
+        raise SnapshotError('The historical code root cannot be established.', 'invalid')
+    prefix = os.path.relpath(route, top)
+    return _materialize(top, '' if prefix == '.' else prefix, commit, _validated(code_paths), home)
 
 
 def verify_cache(code, home):
@@ -607,6 +618,40 @@ def file_at(directory, commit, path, limit):
     (to compare without reading). Raises SnapshotError: not-in-git,
     git-failed, and too-large when the file is over limit bytes.
     """
+    entry = _file_entry(directory, commit, path, limit)
+    if entry is None:
+        return None
+    blob, size = entry
+    return blob, None if limit is None else _read_blob(directory, blob, size)
+
+
+def file_identity_at(directory, commit, path, limit):
+    """Resolve the path in this commit even when we already know the blob's SHA-256."""
+    directory = os.path.abspath(os.fspath(directory))
+    entry = _file_entry(directory, commit, path, limit)
+    if entry is None:
+        return None, None
+    blob, size = entry
+    return blob, _blob_sha256(directory, blob, size)
+
+
+@lru_cache(maxsize=256)
+def _blob_sha256(directory, blob, size):
+    """Cache only digests computed from Git bytes, never run records or whole files."""
+    return hashlib.sha256(_read_blob(directory, blob, size)).hexdigest()
+
+
+def _read_blob(directory, blob, size):
+    data = _git(directory, f'read blob {blob}', 'cat-file', 'blob', blob)
+    identifier = hashlib.sha1(usedforsecurity=False) if len(blob) == 40 else hashlib.sha256()
+    identifier.update(f'blob {size}\0'.encode('ascii'))
+    identifier.update(data)
+    if len(data) != size or identifier.hexdigest() != blob:
+        raise SnapshotError(f'The contents of Git blob {blob} do not match its identifier.', 'git-failed')
+    return data
+
+
+def _file_entry(directory, commit, path, limit):
     directory = os.path.abspath(os.fspath(directory))
     if not isinstance(commit, str) or not _COMMIT.match(commit):
         raise SnapshotError(f'{commit!r} is not a full commit id.', 'invalid')
@@ -621,11 +666,11 @@ def file_at(directory, commit, path, limit):
             continue
         if len(words) != 4 or words[1] != b'blob':
             return None
-        blob, size = words[2].decode('ascii'), int(words[3])
-        if limit is None:
-            return blob, None
-        if size > limit:
+        if not words[3].isdigit():
+            raise SnapshotError(f'Cannot read the size of {path} in commit {commit[:12]}.', 'git-failed')
+        size = int(words[3])
+        if limit is not None and size > limit:
             raise SnapshotError(f'{path} is {size} bytes in commit {commit[:12]}; at most {limit} are read.',
                                 'too-large')
-        return blob, _git(directory, f'read {path} in commit {commit[:12]}', 'cat-file', 'blob', blob)
+        return words[2].decode('ascii'), size
     return None

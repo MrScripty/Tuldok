@@ -2,7 +2,7 @@
   "format": "tuldok_results_v1",
   "benchmark": "rollout",
   "subject": "early-fit",
-  "producer": "recipes/early-fit",
+  "producer": "recipes/early-fit@v1:06578063e5b031b6cef9ab8ee60be4b3553d2a0a04138815f70b07790819d719",
   "commit": "0123456789abcdef0123456789abcdef01234567",
   "produced": "2026-11-02",
   "values": [
