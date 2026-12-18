@@ -1,4 +1,5 @@
 """Inspect an ordinary script's predictions without creating a benchmark."""
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -52,6 +53,10 @@ class OutputTables(unittest.TestCase):
             self.assertEqual(result['rows'][-1], ['5', 'X', 'X', None, 'unpaired'])
             self.assertTrue(result['source']['scratch'])
             self.assertEqual(result['baseline']['run'], control['run'])
+            for key, trial in (('source', self.current), ('baseline', control)):
+                expected = hashlib.sha256(Path(trial['outputs']['cases']).read_bytes()).hexdigest()
+                self.assertEqual(result[key]['file_sha256'], expected)
+                self.assertNotEqual(result[key]['content_sha256'], expected)
             self.assertTrue(result['exploratory'])
             detail = client.table(self.current['run'], 'cases', compare=compare, outcome='regressed')
             self.assertEqual(detail['rows'], result['rows'][:1])
@@ -145,7 +150,7 @@ class Files(unittest.TestCase):
 
 class VariantText(unittest.TestCase):
     def test_only_command_changes_even_with_nested_names_and_exact_number_tokens(self):
-        from tuldok_project.case_variants import _text
+        from tuldok_project.variants import copy_step
         raw = r'''{
           "format": "tuldok_definition_v1",
           "kind": "step", "title": "parent", "description": "old evidence",
@@ -155,7 +160,7 @@ class VariantText(unittest.TestCase):
                   "resources":{"wall_hours":1.0000e-4}}
         }'''
         command = [*json.loads(raw)['run']['command'], '--test']
-        text = _text(raw, json.loads(raw), 'child', 'new question', command)
+        text = copy_step(raw, json.loads(raw), 'child', 'new question', command)
         expected = json.loads(raw)
         expected.update(title='child', description='new question')
         expected['run']['command'] = command

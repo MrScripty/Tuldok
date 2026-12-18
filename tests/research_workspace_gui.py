@@ -617,7 +617,7 @@ def assert_same_controls(original, copy):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     pair_modes = ('pair-draft', 'pair-preview', 'pair-approve', 'pair-matched', 'reader-review')
-    parser.add_argument('mode', choices=('export', 'replay', 'measure', 'feedback', 'background', 'trial-check', *pair_modes))
+    parser.add_argument('mode', choices=('export', 'replay', 'measure', 'feedback', 'background', 'local-data', 'trial-check', *pair_modes))
     parser.add_argument('manifest', type=Path)
     parser.add_argument('out', type=Path)
     parser.add_argument('targets', nargs='*')
@@ -638,6 +638,23 @@ def main():
         if args.mode == 'export':
             for mode in ('snapshot', 'export'):
                 desktop.export(mode)
+        elif args.mode == 'local-data':
+            with desktop.browser(1366, 768, studies=False) as app, v1.Project(args.manifest.parent) as project:
+                before = project.call('runs')
+                assert not before['runs']
+                app.page.set_default_timeout(12000)
+                app.page.evaluate("location.hash = '#train/plan%3Asteps%2Fbaseline'")
+                plan = app.page.locator('#aside .plan-view')
+                plan.wait_for()
+                shown = plan.inner_text()
+                assert '--env DATA' in shown and 'file:09f66e6d' in shown
+                assert not plan.get_by_role('button', name='Request build').count()
+                assert not plan.get_by_role('button', name='Save for approval').count()
+                assert project.plan('steps/baseline')['request_problem'] in shown
+                assert plan.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+                assert before == project.call('runs')
+                app.page.screenshot(path=desktop.out / 'local-data.png')
+            print('Verified', args.mode)
         elif args.mode == 'trial-check':
             from docs.plans.finding import trial_check
             with desktop.browser(1366, 768, studies=False) as app:

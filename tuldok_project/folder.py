@@ -288,6 +288,36 @@ def create(path, name, code_root='.'):
     return document
 
 
+def allows_attachment(project, destination, *, private=False):
+    """Only shareable attachments may go in the managed notes/ tree."""
+    root = os.path.realpath(project)
+    parent = os.path.realpath(os.path.dirname(destination) or '.')
+    return (os.path.commonpath([root, parent]) != root
+            or (not private and os.path.relpath(parent, root).split(os.sep)[0] == NOTES))
+
+
+def root_layout(root_fd):
+    """Return usable entries and all root violations for both import and attachment."""
+    top, problems = [], []
+    listed = dict(entries(root_fd))
+    for name, kind in listed.items():
+        if name == PROJECT_FILE or name in OPTIONAL_FILES:
+            wanted = 'file'
+        elif name in documents.KINDS or name in (RESULTS, NOTES):
+            wanted = 'directory'
+        else:
+            problems.append(Problem('error', name, '', 'This entry is not part of the project folder format. '
+                                    'Move it into notes/ or out of the folder.'))
+            continue
+        if kind == wanted:
+            top.append(name)
+        else:
+            problems.append(Problem('error', name, '', _wrong_type(kind, wanted)))
+    if PROJECT_FILE not in listed:
+        problems.append(Problem('error', PROJECT_FILE, '', 'The folder has no tuldok.json; add one with format, id and name.'))
+    return top, problems
+
+
 def read_folder(path):
     """Read the project folder at path; return a Folder with every file read and every layout problem."""
     root = os.path.abspath(os.fspath(path))
@@ -298,27 +328,17 @@ def read_folder(path):
         folder.problems.append(Problem('error', '.', '', f'The project folder {root} cannot be opened: {exc.strerror}.'))
         return folder
     try:
-        top = dict(entries(root_fd))
-        for name, entry_kind in sorted(top.items()):
-            if name == PROJECT_FILE or name in OPTIONAL_FILES:
-                # README.md and .gitignore are allowed but not read; a link is still refused.
-                if entry_kind != 'file':
-                    folder.problems.append(Problem('error', name, '', _wrong_type(entry_kind, 'file')))
-                elif name == PROJECT_FILE:
-                    folder.project = _load(folder, root_fd, name, name, PROJECT_LIMIT, decode=True)
-            elif name in documents.KINDS or name in (RESULTS, NOTES):
-                if entry_kind != 'directory':
-                    folder.problems.append(Problem('error', name, '', _wrong_type(entry_kind, 'directory')))
-                elif name == RESULTS:
-                    _read_results(folder, root_fd)
-                elif name == NOTES:
-                    read_notes(folder, root_fd)
-                else:
-                    _read_definitions(folder, root_fd, name)
-            else:
-                folder.problems.append(Problem('error', name, '', 'This entry is not part of the project folder format; move it into notes/ or out of the folder.'))
-        if PROJECT_FILE not in top:
-            folder.problems.append(Problem('error', PROJECT_FILE, '', 'The folder has no tuldok.json; add one with format, id and name.'))
+        top, problems = root_layout(root_fd)
+        folder.problems.extend(problems)
+        for name in top:
+            if name == PROJECT_FILE:
+                folder.project = _load(folder, root_fd, name, name, PROJECT_LIMIT, decode=True)
+            elif name == RESULTS:
+                _read_results(folder, root_fd)
+            elif name == NOTES:
+                read_notes(folder, root_fd)
+            elif name in documents.KINDS:
+                _read_definitions(folder, root_fd, name)
     finally:
         os.close(root_fd)
     return folder

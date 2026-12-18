@@ -15,19 +15,54 @@ no saved decision, look for the project's handoff instructions.
 
 ## Get a validation result
 
-Suppose fit.py reads a checked local file from DATA and writes cases.csv
-in the directory passed on its command line. From the source root try
+Suppose fit.py takes a local input path and an output directory and
+writes cases.csv. From the source root try
 a baseline and a variant. Tuldok records the installed Python and
 NumPy versions and prints the plan before asking. Repeat --use for
-other packages and --source for local imports. Each trial prints the
-run ID, end of the logs and paths to its files.
+other packages. Each trial prints the run ID, end of the logs and
+paths to its files.
+
+**Local imports?** From the code root, preview them once with
+`tu sources . -- python fit.py > ../sources.json` or substitute
+`python -m package.module`. Read the JSON and its notes. Correct
+missing or extra paths. Add `--sources-from ../sources.json` to the
+baseline below. Its variant keeps that list. For individual files use
+`--source path`. The [preview](contracts/script-v1.md#review-local-sources)
+never runs your program. Revisit the list when imports change.
 
 ```bash
 tu trial --cpu "$CPU" --use numpy --env DATA="$DATA" --output cases=cases.csv \
-    project baseline -- python fit.py '{output}' --baseline
-tu trial --env DATA="$DATA" --output cases=cases.csv \
-    project variant -- python fit.py '{output}' --variant
+    project baseline -- python fit.py '{env.DATA}' '{output}' --baseline
+tu vary project baseline variant --replace=--baseline=--variant --env DATA="$DATA"
 ```
+
+Use [vary](contracts/script-v1.md#change-a-saved-trial) when only
+arguments or output paths change. It keeps the saved CPU step's
+sources, limits and input pins. Check the diff and full command
+before approving. Change an exact argument with `--replace old=new`,
+remove one with `--drop=--baseline` or add one with `--append=--new`.
+If the first command used `'{output}/control.csv'` for the output
+named cases, `--output cases=variant.csv` changes that argument and
+path together. The name stays the same, so choose a name like
+`cases` or `report` for both. To change the script or source list,
+start a new trial.
+
+For separate review and approval, use these two commands in place
+of the vary command above. Review the proposed edits and command
+before using your private preview. Keep the file outside Git.
+
+```bash
+tu vary project baseline variant --replace=--baseline=--variant --preview > ../variant.json
+tu vary project --from-preview ../variant.json --env DATA="$DATA"
+```
+
+Use `'{env.DATA}'` where the original command takes a data path.
+Set DATA to an absolute path to a regular file or a directory of
+inputs only. Tuldok pins its contents in the step and keeps the path
+local. It works with `python -m package.module` too. Review the
+[limits](contracts/script-v1.md#local-data-arguments) before sharing.
+If the script already reads DATA from its environment, keep the
+original arguments and the script's own data checks.
 
 For a **preauthorized** noninteractive trial put --yes before the
 project path. Closed stdin declines execution and leaves the step
@@ -48,7 +83,9 @@ tu table project VARIANT_ID cases --compare BASELINE_ID cases case truth predict
 
 This pairs exact case IDs and compares labels as text. Check unmatched
 cases and confirm the split yourself. The [Python and agent operation](contracts/script-v1.md#ordinary-csv-outputs)
-returns both run IDs and error counts. The comparison stays exploratory.
+returns both run IDs and error counts. Compare each file_sha256
+with the receipt for that CSV. The content_sha256 covers the entire
+output directory. The comparison stays exploratory.
 
 When the method is ready, review the diff, commit the protocol, scripts
 and definitions, then rebuild the selected validation steps from Git.
@@ -56,17 +93,47 @@ Only committed inputs can support a [handoff](#hand-off-a-deterministic-comparis
 Verify the case IDs, controls and metrics again before final scoring.
 
 ```bash
-tu check-trials project VARIANT_ID --control BASELINE_ID --build --env DATA="$DATA"
+tu check-trials project steps/variant --control steps/baseline --build --env DATA="$DATA" --receipt replay.json
 ```
 
-Use the **original trial IDs**. Omit --build and --env for a preview.
+Use `steps/NAME` for a step with one successful working-file trial.
+For multiple trials or a committed control use its original run ID.
 Check that the commands and their inputs use validation data only.
+
+**Preview and approve separately?** Keep the same pair with a private
+file outside Git. Use a new filename. After reviewing the plan, the
+second command prompts before building. Use --yes only with prior
+authorization. Choose either this sequence or the single command above.
+
+```bash
+tu check-trials project steps/variant --control steps/baseline --save-review ../pair.json
+tu check-trials project --review ../pair.json --build --env DATA="$DATA" --receipt replay.json
+```
+
+After a disconnect, `tu check-trials project --review ../pair.json`
+checks the original pair without launching work. Keep pair.json local.
 The rebuild asks first and compares every named file, including scores.
 If any differ, inspect the files and keep both runs. A match gives
-the new Git run IDs. Use --json on a fresh preview to get the portable
-[receipt](contracts/script-v1.md#check-a-local-trial) in `receipt`.
-Keep the rest of that response local. Matching files alone cannot
-establish the data source or the scientific conclusion.
+the new Git run IDs and writes only the portable
+[receipt](contracts/script-v1.md#check-a-local-trial) to a new file.
+Keep replay.json **beside** the project directory or under
+`project/notes/`. A loose JSON file directly in `project/` blocks
+import. Review it before committing and run `tu check project` after
+adding the handoff files. Keep full --json output local. Matching
+files alone cannot establish the data source or the scientific conclusion.
+
+To compare both CSVs from that receipt without looking up run IDs,
+use the selected step first and the control second. Substitute your
+own column names in key, truth, prediction and baseline order.
+
+```bash
+tu resume project replay.json --table variant cases \
+    --compare baseline cases case truth prediction prediction --outcome regressed
+```
+
+The comparison uses the verified files from the same replay. Read
+[paired table options](contracts/script-v1.md#read-a-table-during-replay)
+for case filters and paging.
 
 For one paired validation case, use the current committed run IDs and
 the same columns as the table. Review the case ID and author text for
@@ -161,6 +228,7 @@ works with existing receipts.
 Use the Tuldok interpreter with the app on PYTHONPATH. Supply the
 installed scientific interpreter separately as CPU. From your Git root,
 choose the CLI or Python form. Substitute your actual pinned packages.
+In this example fit.py reads DATA from its environment directly.
 No project code runs while adding the step.
 
 ```bash

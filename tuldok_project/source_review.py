@@ -1,0 +1,150 @@
+"""Optional local authoring aid. Never consulted when checking a saved definition."""
+import ast
+from functools import cache
+from pathlib import Path
+import stat
+import warnings
+
+from . import dependencies, documents, folder, snapshot
+from .store import ProjectError
+
+
+def _imports(node, package):
+    if isinstance(node, ast.Import):
+        for item in node.names:
+            yield item.name, False
+    elif isinstance(node, ast.ImportFrom):
+        base = node.module or ''
+        if node.level:
+            if node.level > len(package):
+                raise ValueError
+            base = '.'.join([*package[:len(package) + 1 - node.level], *base.split('.')]).rstrip('.')
+        yield base, False
+        for item in node.names:
+            if item.name != '*':
+                yield base + '.' + item.name, True  # Might be an attribute instead.
+
+
+def _adjacent_json(call):
+    match call:
+        case ast.Call(func=ast.Attribute(attr='with_name', value=ast.Call(
+                func=ast.Name(id='Path'), args=[ast.Name(id='__file__')])),
+                args=[ast.Constant(value=str(name))]) if name.endswith('.json'):
+            return name
+    return None
+
+
+def _parse(path):
+    with path.open('rb') as source:
+        raw = source.read(folder.DEFINITION_LIMIT + 1)
+    if len(raw) > folder.DEFINITION_LIMIT:
+        raise ValueError
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore', SyntaxWarning)
+        return ast.parse(raw.decode('utf-8-sig'))
+
+
+def review(root, command):
+    if not documents.is_python_command(command):
+        raise ProjectError('Supply an argument array beginning with python.', 'invalid')
+    entry = documents.python_entry(command[1:])
+    if not entry:
+        raise ProjectError('Choose a local Python script or -m module.', 'invalid')
+    mode, argument, flags, _ = entry
+    paths = {}
+    pending = []
+    notes = {'Review conditional imports, dynamic paths, unrecognized configuration and package pins. '
+             'Add missing sources and remove unrelated suggestions.': None}
+
+    @cache
+    def kind(name):
+        if documents.relative_path_problem(name):
+            raise ValueError
+        if len(Path(name).parts) > 128:
+            raise ProjectError('Source paths are too deep. Declare paths manually.', 'invalid')
+        parent = Path(name).parent
+        if parent != Path('.') and kind(str(parent)) != 'directory':
+            return None
+        try:
+            bits = (root / name).lstat().st_mode
+        except FileNotFoundError:
+            return None
+        except OSError:
+            notes[f'Cannot inspect {name}. Review manually.'] = None
+            return None
+        if stat.S_ISDIR(bits):
+            return 'directory'
+        if stat.S_ISREG(bits):
+            return 'file'
+        notes[f'Skipped link or special file {name}. Review manually.'] = None
+        return None
+
+    def include(name, *, python=True):
+        if name in paths:
+            return
+        if len(paths) >= 256:
+            raise ProjectError('Too many sources to suggest. Declare paths manually.', 'invalid')
+        paths[name] = None
+        if python:
+            pending.append(name)
+
+    try:
+        if mode == 'script' and not kind(argument.removeprefix('./')):
+            raise ValueError
+        for name in dependencies.python_files(entry, root, {}, kind, None):
+            if kind(name) != 'file':
+                raise ValueError
+            include(name)
+        if not paths:
+            raise ValueError
+    except (OSError, ValueError, RecursionError, snapshot.SnapshotError):
+        raise ProjectError('Cannot resolve a regular local Python entry. Review the path and flags.', 'invalid') from None
+
+    directory = Path(next(iter(paths))).parent if mode == 'script' else Path('.')
+    search = dependencies.python_search({}, flags, directory='' if directory == Path('.') else str(directory))
+    visited = set()
+
+    def inspect_call(name, call):
+        function = getattr(call.func, 'attr', None) or getattr(call.func, 'id', None)
+        if function in ('__import__', 'import_module'):
+            notes[f'Check dynamic imports in {name}.'] = None
+        config = _adjacent_json(call)
+        if not config:
+            return
+        if '/' in config or documents.relative_path_problem(config):
+            notes[f'Check the configuration path in {name}.'] = None
+            return
+        adjacent = str(Path(name).with_name(config))
+        if kind(adjacent) == 'file':
+            include(adjacent, python=False)
+        else:
+            notes[f'Check adjacent configuration {adjacent} in {name}.'] = None
+
+    def inspect_import(name, module, optional):
+        if module not in visited:
+            try:
+                for path in dependencies.module_files(root, module, search, kind, entry=False):
+                    include(path)
+            except snapshot.SnapshotError:
+                if not optional:
+                    notes[f'Check import {module} in {name}.'] = None
+                return
+            visited.add(module)
+
+    for name in pending:
+        package = Path(name).relative_to(directory).parent.parts
+        try:
+            tree = _parse(root / name)
+        except (OSError, ValueError, SyntaxError, RecursionError):
+            notes[f'Cannot parse {name}. Check syntax, UTF-8 and the 1 MiB limit.'] = None
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                inspect_call(name, node)
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                try:
+                    for module, optional in _imports(node, package):
+                        inspect_import(name, module, optional)
+                except ValueError:
+                    notes[f'Check relative imports in {name}.'] = None
+    return {'sources': list(paths), 'notes': list(notes)}

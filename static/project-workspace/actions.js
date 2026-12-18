@@ -231,6 +231,7 @@ window.LabActions = (() => {
     }
     const uses = Object.entries(st.inputs || {}).map(([name, i]) => name + ' from ' + i.reference + (i.output ? ' (' + i.output + ')' : ''));
     if (uses.length) out.push('Uses ' + uses.join(', ') + '.');
+    for (const [name, pin] of Object.entries(st.local_inputs || {})) out.push('Local input ' + name + ' · ' + pin);
     if (st.environment && st.kind !== 'environment') out.push('Runs in ' + st.environment + '.');
     if (st.requirements) {
       const {python, device, packages} = st.requirements;
@@ -310,6 +311,7 @@ window.LabActions = (() => {
     const c = plan.counts, meta = h('div', 'ins-meta');
     const [tone, status] = !plan.buildable ? ['serious', 'cannot be built']
       : !c.build ? ['neutral', 'nothing to build']
+      : plan.request_problem ? ['warn', 'local build required']
       : c['set-up'] ? ['warn', 'environment setup required'] : ['good', 'can be built'];
     meta.appendChild(window.LabScreens.stateEl(tone, status));
     hd.appendChild(meta); ins.appendChild(hd);
@@ -329,6 +331,7 @@ window.LabActions = (() => {
         ins.appendChild(available);
       }
     }
+    if (plan.request_problem) ins.appendChild(h('p', 'small', plan.request_problem));
     if (plan.notes.length) {
       const notes = h('details', 'plan-notes');
       notes.appendChild(h('summary', null, eligible ? 'Review exclusions and dependencies' : 'Plan notes'));
@@ -357,7 +360,7 @@ window.LabActions = (() => {
       li.appendChild(t); ol.appendChild(li);
     }
     d.appendChild(ol); ins.appendChild(d);
-    if (may('request') && c.build) {
+    if (may('request') && c.build && !plan.request_problem) {
       const s = slot(key);
       if (!recover) {
         const f = h('div', 'form');

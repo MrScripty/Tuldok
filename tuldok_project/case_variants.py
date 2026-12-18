@@ -1,40 +1,6 @@
 """Create-only command variants of a matched validation comparison."""
-from itertools import zip_longest
-import json
-import re
-
-from . import case_notes, dependencies, documents, folder
+from . import case_notes, dependencies, documents, variants
 from .store import ProjectError
-
-
-_SPACE = re.compile(r'\s*')
-_SEPARATOR = re.compile(r'\s*:\s*')
-
-
-def _value_span(text, key):
-    """Locate one member of a validated JSON object without re-encoding siblings or their numbers."""
-    decoder = json.JSONDecoder()
-    pos = text.index('{') + 1
-    while True:
-        pos = _SPACE.match(text, pos).end()
-        name, pos = decoder.raw_decode(text, pos)
-        start = _SEPARATOR.match(text, pos).end()
-        _, pos = decoder.raw_decode(text, start)
-        if name == key:
-            return start, pos
-        pos = text.index(',', pos) + 1
-
-
-def _text(original, parent, name, description, command):
-    """Only the generation and the run belong to the new question. Do not inherit earlier findings."""
-    start, end = _value_span(original, 'run')
-    run = original[start:end]
-    start, end = _value_span(run, 'command')
-    run = run[:start] + json.dumps(command, ensure_ascii=False) + run[end:]
-    metadata = dict(format=parent['format'], kind='step', title=name, description=description)
-    if 'generation' in parent:
-        metadata['generation'] = parent['generation']
-    return json.dumps(metadata, indent=2, ensure_ascii=False)[:-2] + ',\n  "run": ' + run + '\n}\n'
 
 
 def _proposal(project, receipt, reference, question, command):
@@ -49,10 +15,7 @@ def _proposal(project, receipt, reference, question, command):
     if opened['state'] != 'matched':
         raise ProjectError('Reproduce the original case and control before branching. Check the case note.', 'stale')
     previous = opened['command']
-    changes = [dict(index=i, before=old, after=new) for i, (old, new) in enumerate(zip_longest(previous, command))
-               if old != new]
-    if not changes:
-        raise ProjectError('Change at least one command argument before reviewing a variant.', 'invalid')
+    changes = variants.changes(previous, command)
 
     def origin(source):
         return {key: source[key] for key in ('reference', 'run', 'output', 'commit')}
@@ -62,13 +25,7 @@ def _proposal(project, receipt, reference, question, command):
     description = (f"From {parent['reference']} at {parent['commit']}. Control {control['reference']} "
                    f"at {control['commit']}.\nCase note {opened['checksum']}.\n{question}")
     original = inspection.texts[parent['reference']]
-    text = _text(original, inspection.definitions[parent['reference']], parsed[1], description, command)
-    try:
-        size = len(text.encode())
-    except UnicodeError:
-        raise ProjectError('Use UTF-8 text in the command and question.', 'invalid') from None
-    if size > folder.DEFINITION_LIMIT:
-        raise ProjectError('Shorten the proposed step to fit the project definition limit.', 'invalid')
+    text = variants.copy_step(original, inspection.definitions[parent['reference']], parsed[1], description, command)
     result = dict(reference=reference, parent=parent, control=control, changes=changes, text=text)
     result['review'] = dependencies.fingerprint([receipt, result])
     return result

@@ -22,8 +22,10 @@ is missing, review the project prerequisites and preview with
 """
 
 
-def _capture(refs, selection):
-    return replay.FileCapture(refs, {(refs[0], selection['output']), (refs[-1], selection['control'])}, output_tables.BYTES)
+def _table(refs, selection):
+    columns = {key: selection[key] for key in ('key', 'truth', 'prediction', 'baseline')}
+    return dict(target=refs[0], output=selection['output'], case=selection['case'],
+                compare=dict(target=refs[-1], output=selection['control'], **columns))
 
 
 def _observation(page):
@@ -59,9 +61,9 @@ def draft(project, args):
     compare = args['compare']
     selection = {k: v for k, v in args.items() if k not in ('run', 'compare')}
     selection.update(control=compare['output'], **{k: v for k, v in compare.items() if k not in ('run', 'output')})
-    capture = _capture(refs, selection)
+    capture = replay.table_capture(refs, _table(refs, selection))
     saved, _ = replay.capture_evidence(project, refs, [], capture=capture)
-    page = output_tables.inspect(sources, args, captured=capture.data)
+    page = output_tables.inspect(sources, args, captured=capture)
     content = _entry(saved, dict(selection=selection, observation=_observation(page)))
     markdown = '\n'.join([_DESCRIPTION, replay.block(_FENCE, content), '### Original runs and file checks', '',
                           replay.block(replay.FENCE, saved)])
@@ -275,14 +277,10 @@ def inspect_note(project, text, *, expected=None, followup=None):
     if followup is not None:
         return dict(**note, state='unchecked', comparison=check_link(project, note, followup)), None
     selection, refs = note['selection'], saved['validation']
-    capture = _capture(refs, selection)
-    result, inspection = replay.inspect_comparison(project, saved, False, capture=capture)
-    page = command = None
-    if result['state'] == 'matched':
-        selections = [(refs[0], selection['output']), (refs[-1], selection['control'])]
-        columns = {key: selection[key] for key in ('key', 'truth', 'prediction', 'baseline')}
-        args = dict(case=selection['case'], compare=columns)
-        page = output_tables.captured(inspection, selections, args)
+    result, inspection = replay.inspect_comparison(project, saved, False, table=_table(refs, selection))
+    page = result['table']
+    command = None
+    if page is not None:
         if _observation(page) != note['observation']:
             raise ProjectError('The local comparison disagrees with the recorded observation.', 'conflict')
         command = inspection.definitions[refs[0]]['run']['command']

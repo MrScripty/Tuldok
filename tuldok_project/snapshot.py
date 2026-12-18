@@ -16,7 +16,7 @@ off, literal pathspecs and a time limit.
 """
 import copy
 from dataclasses import dataclass
-from functools import cached_property, lru_cache
+from functools import cached_property, lru_cache, partial
 import hashlib
 import os
 import re
@@ -35,6 +35,7 @@ DIGEST_CHARACTERS = 12
 MAX_CODE_PATHS = 64
 NAMED_CHANGES = 10
 _COMMIT = re.compile(r'^(?:[0-9a-f]{40}|[0-9a-f]{64})$')
+_PREVIEW_NAME = re.compile(rf'(?:[0-9a-f]{{40}}|[0-9a-f]{{64}})(?:-[0-9a-f]{{{DIGEST_CHARACTERS}}})?')
 _PARTIAL = '.partial-'
 # Re-extract earlier archives once. Their substitutions could depend on
 # wall time (unversioned) or the contents of the local object database (v2).
@@ -74,6 +75,7 @@ class Snapshot:
     code_root is the directory the command runs in: <directory>/<prefix> for a
     clean run, the code root itself for a scratch run. directory is
     <local home>/code/<snapshot_name> for a clean run and None for a scratch run.
+    A locked inspection may instead use the replaceable code-previews directory.
     commit is HEAD of the code root's repository ('' for a scratch run outside
     Git); prefix is the code root's path inside the repository ('' at its top).
     """
@@ -204,11 +206,13 @@ def _validated(code_paths):
     return paths
 
 
-def prepare(code_root, code_paths=None, *, home, scratch=False):
+def prepare(code_root, code_paths=None, *, home, scratch=False, inspection=False):
     """Return the Snapshot a run at code_root sees; code_paths (relative to the code root) limits it, None is all.
 
     home is the project's local home (local.home). A clean run reuses or makes
     <home>/code/<snapshot_name(commit, code_paths, prefix)>/. A scratch run uses code_root in place and writes nothing.
+    Only a reader holding the project lock may request inspection. Its returned paths expire at
+    the next inspection. Execution and serving always require the default durable archive.
     Raises SnapshotError when the code cannot be prepared.
     """
     code_root = os.path.abspath(os.fspath(code_root))
@@ -221,10 +225,27 @@ def prepare(code_root, code_paths=None, *, home, scratch=False):
             commit = ''  # a scratch run needs no commit; outside Git it simply has none
         return Snapshot(commit, True, code_root, None, '')
 
+    return _materialize(*_selection(code_root, paths), home, inspection=inspection)
+
+
+def _selection(code_root, paths):
     top, prefix = _repository(code_root)
     commit = head(code_root)
     require_clean(code_root, prefix, paths)
-    return _materialize(top, prefix, commit, paths, home)
+    return top, prefix, commit, paths
+
+
+def reserve(code_root, code_paths, *, home, scratch=False):
+    """Select under the project lock. Call the result outside it to verify or extract execution code."""
+    if scratch or not os.path.lexists(os.path.join(home, 'code-previews')):
+        return partial(prepare, code_root, code_paths, home=home, scratch=scratch)
+    selected = _selection(os.path.abspath(code_root), _validated(code_paths))
+    _, prefix, commit, paths = selected
+    try:
+        _claim_preview(home, snapshot_name(commit, paths, prefix))
+    except OSError as exc:
+        raise SnapshotError('Cannot retain the preview. Check local storage and try again.', 'invalid') from exc
+    return partial(_materialize, *selected, home)
 
 
 def require_clean(code_root, prefix, paths):
@@ -237,12 +258,12 @@ def require_clean(code_root, prefix, paths):
                             f'Commit or discard them, or ask for a scratch run.', 'dirty', files=shown)
 
 
-def proposed(code_root, code_paths, home):
+def proposed(code_root, code_paths, home, *, inspection=False):
     """The same committed archive as prepare, plus any tracked edits for a separate dirty-tree check."""
     paths = _validated(code_paths)
     top, prefix = _repository(code_root)
     commit = head(code_root)
-    code = _materialize(top, prefix, commit, paths, home)
+    code = _materialize(top, prefix, commit, paths, home, inspection=inspection)
     edits = _changed_tracked(code_root, paths or ['.'])
     if not edits:
         return code, None
@@ -279,19 +300,84 @@ def verify_cache(code, home):
         raise SnapshotError('The cached code changed. Review a fresh plan to restore the committed files.', 'invalid')
 
 
-def _materialize(top, prefix, commit, paths, home):
-    directory = os.path.join(os.fspath(home), CODE, snapshot_name(commit, paths, prefix))
+def _preview_paths(home, name):
+    root = os.path.join(home, 'code-previews')
+    os.makedirs(root, mode=0o700, exist_ok=True)
+    directory = os.path.join(root, name)
+    receipt = directory + '.receipt'
+    for path, check in ((root, stat.S_ISDIR), (directory, stat.S_ISDIR), (receipt, stat.S_ISREG)):
+        if os.path.lexists(path) and not check(os.lstat(path).st_mode):
+            raise SnapshotError('Check the local preview cache. Expected ordinary directories and receipts.', 'invalid')
+    return directory, receipt
+
+
+def _retire_previews(current):
+    """Called under the project lock after installation. Leave unknown entries alone."""
+    root = os.path.dirname(current)
+    with os.scandir(root) as entries:
+        for entry in entries:
+            if (entry.path == current or not entry.is_dir(follow_symlinks=False)
+                    or not _PREVIEW_NAME.fullmatch(entry.name)):
+                continue
+            receipt = entry.path + '.receipt'
+            if not os.path.lexists(receipt) or not stat.S_ISREG(os.lstat(receipt).st_mode):
+                continue
+            with open(receipt, 'rb') as stream:
+                marker = stream.read(len(_RECEIPT_VERSION) + 65)
+            if marker.startswith(_RECEIPT_VERSION) and re.fullmatch(b'[0-9a-f]{64}', marker[len(_RECEIPT_VERSION):]):
+                _remove(entry.path)
+                os.unlink(receipt)
+
+
+def _execution_paths(home, name):
+    return os.path.join(home, CODE, name), os.path.join(home, 'code-integrity', name)
+
+
+def _claim_preview(home, name):
+    """Move a candidate under the project lock. The caller still verifies it as an execution archive."""
+    if not os.path.lexists(os.path.join(home, 'code-previews', name)):
+        return
+    directory, receipt = _execution_paths(home, name)
+    source, marker = _preview_paths(home, name)
+    if os.path.lexists(directory) or not os.path.exists(source) or not os.path.exists(marker):
+        return
+    os.makedirs(os.path.dirname(directory), exist_ok=True)
+    os.makedirs(os.path.dirname(receipt), exist_ok=True)
+    # A missing or mismatched receipt after interruption triggers the ordinary repair.
+    # Moving a directory between parents updates its '..' entry. Permit that on
+    # the root alone and restore its mode before publishing the receipt.
+    descriptor = os.open(source, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fchmod(descriptor, 0o755)
+        try:
+            os.rename(source, directory)
+        finally:
+            os.fchmod(descriptor, 0o555)
+    finally:
+        os.close(descriptor)
+    os.replace(marker, receipt)
+
+
+def _materialize(top, prefix, commit, paths, home, *, inspection=False):
+    name = snapshot_name(commit, paths, prefix)
+    directory, receipt = _execution_paths(home, name)
     pathspecs = _pathspecs(prefix, paths)
     # A previous import may share an inode with a product. A read-only bit
     # cannot establish that this tree still contains the delivered bytes.
-    receipt = os.path.join(os.fspath(home), 'code-integrity', os.path.basename(directory))
+    preview = inspection and not os.path.lexists(directory)
     try:
-        if not _intact(directory, receipt):
+        if preview:
+            directory, receipt = _preview_paths(home, name)
+        if _intact(directory, receipt):
+            _require_paths(directory, pathspecs)
+        else:
+            # extract_code checks required paths before publishing a new snapshot.
             _build(top, commit, pathspecs, directory, receipt)
+            if preview:
+                _retire_previews(directory)
     except (OSError, RecursionError) as exc:
         raise SnapshotError(f'Cannot verify the cached code for {commit[:12]}. Check local storage.',
                             'invalid') from exc
-    _require_paths(directory, pathspecs)
     snapshot_root = os.path.join(directory, prefix) if prefix else directory
     return Snapshot(commit, False, snapshot_root, directory, prefix, os.path.join(top, prefix))
 

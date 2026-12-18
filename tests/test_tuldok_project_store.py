@@ -247,6 +247,53 @@ class Open(StoreCase):
         self.assertEqual(self.dump(), before)
         self.assertEqual(len(project.definitions()), 13)
 
+    def test_root_layout_agrees_on_reopen_and_preserves_pending_work(self):
+        project = self.open()
+        ref = 'datasets/waves'
+        project.set_definition(ref, self.edited(ref, lambda doc: doc.update(title='Pending waves')))
+        misplaced = self.folder / 'validation-receipt.json'
+        misplaced.write_text('{}')
+        self.assertEqual(project.status()['irregular'], [misplaced.name])
+        self.close(project)
+        before = self.dump()
+        with self.assertRaises(ProjectError) as refused:
+            self.open()
+        self.assertEqual(refused.exception.code, 'invalid')
+        self.assertEqual(refused.exception.problems, check.check_folder(self.folder).problems)
+        self.assertEqual(self.dump(), before)
+        (self.folder / 'notes').mkdir(exist_ok=True)
+        misplaced.rename(self.folder / 'notes' / misplaced.name)
+        self.assertEqual(self.open().status()['unsaved'], [ref])
+
+    def test_optional_root_link_and_wrong_directory_type_block_attachment(self):
+        self.close(self.open())
+        for name in ('README.md', 'notes'):
+            path = self.folder / name
+            if path.exists():
+                path.rename(self.temporary / name)
+            path.symlink_to(self.folder / 'tuldok.json')
+            with self.subTest(entry=name), self.assertRaises(ProjectError) as refused:
+                self.open()
+            self.assertIn(name, [p.path for p in refused.exception.problems])
+            path.unlink()
+
+    def test_disk_inventory_lists_root_once(self):
+        seen = []
+        original = store.folder_reader.entries
+
+        def record(fd):
+            if os.path.samestat(os.fstat(fd), self.folder.stat()):
+                seen.append(fd)
+            return original(fd)
+
+        with mock.patch.object(store.folder_reader, 'entries', side_effect=record):
+            self.close(self.open())
+            self.assertEqual(len(seen), 1)
+            project = self.open()
+            self.assertEqual(len(seen), 2)
+            project.status()
+            self.assertEqual(len(seen), 3)
+
     def test_changed_added_and_removed_files_are_imported(self):
         self.close(self.open())
         self.write('datasets/waves', self.edited('datasets/waves', lambda d: d.update(title='Waves again')))

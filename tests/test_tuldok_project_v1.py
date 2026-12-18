@@ -52,6 +52,26 @@ class Script(unittest.TestCase):
         self.assertEqual(previous.read_bytes(), original)
         self.assertEqual(run('check', self.folder).returncode, 0)
 
+    def test_pinned_data_is_the_same_in_drafts_python_and_cli_without_local_access(self):
+        self.create()
+        pin = 'file:' + '1' * 64
+        command = ['python', '-B', 'fit.py', '{env.DATA}', '{output}/cases.csv']
+        args = dict(name='shared', command=command, outputs={'cases': 'cases.csv'}, local_inputs={'DATA': pin})
+        with patch('tuldok_project.local_inputs._identity', side_effect=AssertionError), \
+                v1.Project(self.folder, edit=True) as project:
+            draft = project.call('draft_script', **args)
+            project.call('revert_definition', reference=draft['target'])
+            saved = v1.script(self.folder, **args)
+            self.assertEqual(saved['definition'], draft['definition'])
+            for invalid in ({'OTHER': pin}, {'DATA': '/private/archive'}, {'DATA': 'file:abc'}):
+                with self.assertRaises(v1.Error):
+                    project.call('draft_script', **dict(args, name='bad', local_inputs=invalid))
+            self.assertEqual(project.call('status')['unsaved'], [])
+        cli = run('script', '--title', 'shared', '--output', 'cases=cases.csv', '--local-input',
+                  'DATA=' + pin, self.folder, 'other', '--', *command)
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertEqual(json.loads(cli.stdout)['definition'], saved['definition'])
+
     def test_one_declaration_for_cli_workspace_and_local_python(self):
         self.create()
         study = dict(subjects=[dict(name='control', argument=''), dict(name='new', argument='--a\n--b')],

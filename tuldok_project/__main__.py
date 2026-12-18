@@ -86,6 +86,10 @@ def _parser():
     note.add_argument('folder', help='the project folder (the one holding tuldok.json)')
     note.add_argument('path', help='the path relative to notes/, for example fits/early-fit.md')
 
+    sources = commands.add_parser('sources', help='suggest local Python dependencies as JSON without running code')
+    sources.add_argument('code_root', help='source directory, often .')
+    sources.add_argument('argv', nargs='+', help='after -- give python, script or -m module and arguments')
+
     database = argparse.ArgumentParser(add_help=False)
     database.add_argument('folder', help='the project folder (the one holding tuldok.json)')
     database.add_argument('--database-url', help=f'the Postgres database; default ${DATABASE_VARIABLE}')
@@ -93,6 +97,8 @@ def _parser():
     ordinary = argparse.ArgumentParser(add_help=False, parents=[database])
     ordinary.add_argument('--environment', default='cpu', help='environment name, defaults to cpu')
     ordinary.add_argument('--source', action='append', default=[], help='additional relative source path')
+    ordinary.add_argument('--sources-from', metavar='FILE',
+                          help='reuse reviewed JSON from sources . -- python fit.py, plus any --source paths')
     ordinary.add_argument('--input', action='append', default=[], metavar='NAME=REFERENCE:OUTPUT')
     ordinary.add_argument('--output', action='append', required=True, metavar='NAME=PATH')
     ordinary.add_argument('--seconds', type=int, help='wall limit for this step')
@@ -101,19 +107,39 @@ def _parser():
 
     script = commands.add_parser('script', parents=[ordinary],
                                  help='save a CPU Python command as a new step or benchmark. See docs/agent-quickstart.md')
+    script.add_argument('--local-input', action='append', default=[], metavar='NAME=PIN',
+                        help='declare a pinned data argument such as {env.DATA} with its file: or tree: digest')
     script.add_argument('--title', help='display name or research question')
     script.add_argument('--study', metavar='FILE', help='benchmark fields as JSON, or - for stdin. Declare --output results=PATH')
     script.add_argument('--package', action='append', default=[], metavar='NAME=VERSION')
     script.add_argument('--python', help='Python version for a new environment, defaults to this major.minor')
     trial = commands.add_parser('trial', parents=[ordinary],
-                                help='save and try a new local Python step on working files, then show its outputs',
+                                help='save and try a local Python step. To change a saved command see vary',
                                 epilog='Example: trial --cpu "$CPU" --use numpy --output cases=cases.csv project '
                                        'control -- python fit.py {output}/cases.csv')
     trial.add_argument('--cpu', help='absolute path of a trusted local Python interpreter')
     trial.add_argument('--use', action='append', default=[], metavar='PACKAGE',
                        help='pin an installed package from --cpu. Repeat for each package on first use')
-    trial.add_argument('--env', action='append', default=[], metavar='NAME=VALUE', help='local variable for this trial')
+    trial.add_argument('--env', action='append', default=[], metavar='NAME=VALUE', help='local variable. Use {env.DATA} as an argument to pin a file or directory passed with --env DATA=PATH')
     trial.add_argument('--yes', action='store_true', help='confirm this local exploratory command without a prompt')
+
+    vary = commands.add_parser('vary', parents=[database],
+                               help='try a new variant of a saved CPU step, keeping its inputs and limits',
+                               epilog='Example: vary project baseline second --replace baseline=validation '
+                                      '--output rows=validation.csv --preview')
+    vary.add_argument('parent', nargs='?', help='existing step name or steps/NAME')
+    vary.add_argument('name', nargs='?', help='new step name')
+    vary.add_argument('--replace', action='append', default=[], metavar='OLD=NEW',
+                      help='change one exact application argument. For flags use --replace=--old=--new')
+    vary.add_argument('--drop', action='append', default=[], metavar='ARG', help='remove one argument, e.g. --drop=--baseline')
+    vary.add_argument('--append', action='append', default=[], metavar='ARG', help='append one argument, repeat in order')
+    vary.add_argument('--output', action='append', default=[], metavar='NAME=PATH',
+                      help='change an existing named output path and its exact {output}/PATH argument')
+    vary.add_argument('--preview', action='store_true', help='print the proposed definition and review ID as JSON without saving')
+    vary.add_argument('--from-preview', metavar='FILE', help='use the saved preview instead of names and edits')
+    vary.add_argument('--review', help='require this review ID when repeating the edits')
+    vary.add_argument('--env', action='append', default=[], metavar='NAME=VALUE', help='supply local bindings again')
+    vary.add_argument('--yes', action='store_true', help='confirm this local exploratory command without a prompt')
 
     opening = argparse.ArgumentParser(add_help=False, parents=[database])
     opening.add_argument('--rebind', action='store_true',
@@ -226,8 +252,11 @@ def _parser():
     resume.description += '.\n' + discover
     resume.formatter_class = argparse.RawDescriptionHelpFormatter
     trials = add('check-trials', [database], 'compare trial files with a committed validation rebuild')
-    trials.add_argument('run', help='working-file validation step run ID')
-    trials.add_argument('--control', metavar='RUN', help='original run ID for a distinct control step')
+    trials.add_argument('--receipt', metavar='FILE', help='save matched JSON to a new file beside the project folder or under its notes/')
+    trials.add_argument('run', nargs='?', help='original trial ID or steps/NAME with one successful trial')
+    trials.add_argument('--control', metavar='RUN', help='distinct trial by steps/NAME or original run ID')
+    trials.add_argument('--save-review', metavar='FILE', help='save the exact local selection for a later build outside Git')
+    trials.add_argument('--review', metavar='FILE', help='reuse the private selection instead of run and --control')
     resume.add_argument('receipt', help='JSON file from evidence or Markdown containing one handoff block')
     connect_help = 'connect an unbound runtime to a trusted local Python before review'
     building.add_argument('--connect', metavar='ENVIRONMENT=INTERPRETER', help=connect_help)
@@ -288,17 +317,19 @@ def _parser():
     variant.add_argument('--question', required=True, help='question and prediction for the new step')
     variant.add_argument('--argv', required=True, help='full proposed command as a JSON array of strings')
     variant.add_argument('--keep', metavar='REVIEW', help='stage the exact preview as an unsaved edit')
-    for view in (table, draft):
-        view.add_argument('run', help='selected step run id')
-        view.add_argument('output', help='declared CSV output name')
+    for view in (table, draft, resume):
+        if view is not resume:
+            view.add_argument('run', help='selected step run id')
+            view.add_argument('output', help='declared CSV output name')
         view.add_argument('--compare', nargs=6, required=view is draft,
-                          metavar=('RUN', 'OUTPUT', 'KEY', 'TRUTH', 'PREDICTION', 'BASELINE'),
-                          help='compare exact labels against a baseline run and output using the four named columns')
+                          metavar=('STEP' if view is resume else 'RUN', 'OUTPUT', 'KEY', 'TRUTH', 'PREDICTION', 'BASELINE'),
+                          help='compare exact labels with a control output using the four named columns')
         view.add_argument('--case', required=view is draft, help='filter by exact case id')
     for field in ('reasoning', 'limitation', 'next-experiment'):
         draft.add_argument('--' + field, required=True, help='text to include in the shared decision')
-    table.add_argument('--outcome', help='filter by improved, regressed, both_correct, both_wrong or unpaired')
-    table.add_argument('--offset', type=int, default=0, help='first row in the filtered selection, starting at zero')
+    for view in (table, resume):
+        view.add_argument('--outcome', help='filter by improved, regressed, both_correct, both_wrong or unpaired')
+        view.add_argument('--offset', type=int, help='first row in the filtered selection, starting at zero')
     request = add('request', [database], 'read one build request and its runs')
     request.add_argument('request', help='request id, or an unambiguous prefix for an immediate read')
     request.add_argument('--wait', type=int, metavar='SECONDS', help='wait 1 to 120 seconds for a full request id')
@@ -822,6 +853,8 @@ def _step_details(step):
     for name, given in step['inputs'].items():
         output = f' ({given["output"]})' if given['output'] else ''
         details.append(f'{name}: {given["reference"]}{output}')
+    for key, pin in step.get('local_inputs', {}).items():
+        details.append(f'Local input --env {key}=PATH matching {pin}')
     if step['environment']:
         details.append(f'in {step["environment"]}')
     if step['kind'] == 'environment' and step['state'] == 'failing':
@@ -1276,10 +1309,79 @@ def _read_receipt(path):
         raise UsageError(f'Cannot read the receipt. {exc.strerror}') from None
 
 
+def _write_comparison(path, receipt, *, label='receipt'):
+    """Publish complete bytes only, with no replacement even if another writer won the race."""
+    import tempfile
+
+    try:
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=os.path.dirname(os.path.abspath(path))) as out:
+            json.dump(receipt, out, indent=2)
+            out.write('\n')
+            out.flush()
+            os.fsync(out.fileno())
+            os.link(out.name, path)
+    except OSError as exc:
+        raise UsageError(f'Cannot save the {label}. {exc.strerror}. Choose a new file and repeat the check.') from None
+
+
+def _trial_selection(arguments):
+    if arguments.review is not None:
+        import jsonschema
+        from . import operations
+
+        if arguments.run is not None or arguments.control is not None or arguments.save_review is not None:
+            raise UsageError('Use --review alone to select a trial comparison.')
+        review = _read_object(arguments.review, 'trial review')
+        if not jsonschema.Draft202012Validator(operations.TRIAL_REVIEW).is_valid(review):
+            raise UsageError('Use the private JSON from --save-review for this project.')
+        return dict(review=review)
+    if not arguments.run:
+        raise UsageError('Choose an original run ID, steps/NAME or --review FILE.')
+    if arguments.save_review is not None:
+        if arguments.build or arguments.receipt is not None:
+            raise UsageError('Use --save-review for a preview, then --review FILE for the approved build.')
+        if os.path.lexists(arguments.save_review):
+            raise UsageError('Choose a new private review file. Existing files are never replaced.')
+        if not folder_reader.allows_attachment(arguments.folder, arguments.save_review, private=True):
+            raise UsageError('Keep the private review outside the project and Git.')
+    return dict(run=arguments.run, control=arguments.control)
+
+
+def _table_options(arguments, identity):
+    options = {key: getattr(arguments, key) for key in ('case', 'offset', 'outcome')
+               if getattr(arguments, key, None) is not None}
+    if arguments.compare:
+        keys = (identity, 'output', 'key', 'truth', 'prediction', 'baseline')
+        options['compare'] = dict(zip(keys, arguments.compare, strict=True))
+    return options
+
+
+def _replay_table(arguments):
+    options = _table_options(arguments, 'target')
+    if not arguments.table:
+        if options:
+            raise UsageError('Choose --table STEP OUTPUT before comparing or filtering a replay.')
+        return None
+    import jsonschema
+    from . import operations
+
+    table = dict(target=arguments.table[0], output=arguments.table[1], **options)
+    if not jsonschema.Draft202012Validator(operations.REPLAY_TABLE).is_valid(table):
+        raise UsageError('Check table names and offset. Use --compare for case or outcome filters.')
+    return table
+
+
 def _comparison(arguments, dsn):
     from . import builds, replay
 
     trials = arguments.command == 'check-trials'
+    selection = _trial_selection(arguments) if trials else None
+    table = None if trials else _replay_table(arguments)
+    if trials and arguments.receipt is not None:
+        if os.path.lexists(arguments.receipt):
+            raise UsageError('Choose a new receipt file. Existing files are never replaced.')
+        if not folder_reader.allows_attachment(arguments.folder, arguments.receipt):
+            raise UsageError('Save the receipt outside the project folder or under its notes/ directory.')
     if arguments.json and arguments.build:
         raise UsageError('Use --json for inspection or --build for an interactive replay.')
     if not arguments.build and (arguments.env or arguments.yes or arguments.connect is not None):
@@ -1291,16 +1393,16 @@ def _comparison(arguments, dsn):
     extra_env = _extra_env(arguments.env)
     receipt = None if trials else _read_receipt(arguments.receipt)
 
-    def inspect(binding=None):
+    def inspect(binding=None, *, selected=None):
         with builds.opened(arguments.folder, dsn, wait=OPEN_WAIT_SECONDS) as project:
             if trials:
-                return replay.check_trials(project, arguments.run, arguments.control,
-                                           connect=lambda: _local_runtime(project, binding))
-            table = dict(target=arguments.table[0], output=arguments.table[1]) if arguments.table else None
+                return replay.check_trials(project, **selected, connect=lambda: _local_runtime(project, binding))
             return replay.resume(project, receipt, arguments.include_final, followup=arguments.followup, table=table,
                                  connect=lambda: _local_runtime(project, binding))
 
-    result = inspect(arguments.connect)
+    result = inspect(arguments.connect, selected=selection)
+    if trials and arguments.save_review is not None:
+        _write_comparison(arguments.save_review, result['review'], label='trial review')
     if arguments.json:
         _json(result)
     else:
@@ -1308,6 +1410,10 @@ def _comparison(arguments, dsn):
         if 'citation' in result:
             print('Follow-up', arguments.followup, '·', result['citation']['path'], '· author interpretation unchecked')
         if trials:
+            if arguments.save_review is not None:
+                import shlex
+                print('Private review saved. To build later, add any required --env options to this command.')
+                print(shlex.join(['tu', 'check-trials', arguments.folder, '--review', arguments.save_review, '--build']))
             for note in result['notes']:
                 print(note)
             for original in result['trials']:
@@ -1315,12 +1421,15 @@ def _comparison(arguments, dsn):
         print('Including frozen final steps.' if not trials and arguments.include_final else 'Validation only.')
         for line in _plan_lines(made):
             print(line.rstrip())
+        if arguments.build and result['state'] == 'matched' and extra_env:
+            from . import local_inputs
+            local_inputs.verify_selection(made['steps'], extra_env)
         if arguments.build and result['state'] == 'needs-build':
             done = builds.execute(arguments.folder, made, confirm=(lambda _: True) if arguments.yes else _ask,
                                   extra_env=extra_env, dsn=dsn, on_event=_build_event)
             if not done['ok']:
                 return 1
-            result = inspect()
+            result = inspect(selected=dict(review=result['review']) if trials else None)
         print('File comparison', result['state'])
         for item in result['files']:
             print(item['state'], item['target'], item['subject'] or '-', item['name'], 'run', item['run'], item['path'])
@@ -1329,11 +1438,18 @@ def _comparison(arguments, dsn):
         if page := result.get('table'):
             source = page['source']
             print('Exploratory CSV', source['reference'], source['output'], 'run', source['run'])
+            if control := page['baseline']:
+                print('Control CSV', control['reference'], control['output'], 'run', control['run'])
+                print('Outcomes', json.dumps(page['counts']))
             print(json.dumps(page['columns']))
             for row in page['rows']:
                 print(json.dumps(row))
             if page['next'] is not None:
-                print('More rows available with tu table on this run and output. Next offset', page['next'])
+                print('Repeat with --offset', page['next'], 'for more rows.')
+    if trials and arguments.receipt is not None:
+        if result['receipt'] is None:
+            return 1
+        _write_comparison(arguments.receipt, result['receipt'])
     return int(result['state'] == 'different' or (arguments.build and result['state'] != 'matched'))
 
 
@@ -1433,19 +1549,12 @@ def _table(arguments, dsn):
             else:
                 _json(client.open_case_note(text))
             return 0
-        options = {}
-        if arguments.case is not None:
-            options['case'] = arguments.case
-        if arguments.compare:
-            keys = ('run', 'output', 'key', 'truth', 'prediction', 'baseline')
-            options['compare'] = dict(zip(keys, arguments.compare, strict=True))
+        options = _table_options(arguments, 'run')
         if arguments.command == 'case-note':
             print(client.case_note(arguments.run, arguments.output, **options, reasoning=arguments.reasoning,
                                    limitation=arguments.limitation, next_experiment=arguments.next_experiment), end='')
         else:
-            if arguments.outcome:
-                options['outcome'] = arguments.outcome
-            _json(client.table(arguments.run, arguments.output, offset=arguments.offset, **options))
+            _json(client.table(arguments.run, arguments.output, **options))
     return 0
 
 
@@ -1935,22 +2044,31 @@ def _run_store(arguments, dsn):
 
 
 def _trial(arguments, options):
-    from . import v1
+    import shlex
+    from . import scripts, v1
 
     def confirm(review):
         print(f'Exploratory working files. Saved {review["target"]}.')
+        if 'variant' in review:
+            proposal = review['variant']
+            print('Changes from', proposal['parent'], json.dumps(proposal['changes']))
         print(f'Using {review["interpreter"]} with Python {review["python"]}', json.dumps(review['packages']))
         print('Sources', json.dumps(review['sources']), 'Local variable names', json.dumps(review['variables']))
         print('Named outputs', json.dumps(review['outputs']))
         print(f'Launcher limits {review["seconds"]} seconds and {review["disk_gb"]} GB.')
-        print('Review local imports and data checks. Only literal entry points are inferred.')
+        print(scripts.SOURCE_ADVICE)
         for line in _plan_lines(review['plan']):
             print(line.rstrip())
         return arguments.yes or _ask(review['plan'])
 
-    answer = v1.trial(arguments.folder, arguments.name, arguments.argv, interpreter=arguments.cpu,
-                      use=arguments.use, seconds=arguments.seconds if arguments.seconds is not None else 60,
-                      extra_env=_extra_env(arguments.env), confirm=confirm, on_event=_build_event, **options)
+    execution = dict(extra_env=_extra_env(arguments.env), confirm=confirm, on_event=_build_event)
+    if arguments.command == 'vary':
+        answer = v1.vary(arguments.folder, arguments.parent, arguments.name, review=arguments.review,
+                         **execution, **options)
+    else:
+        answer = v1.trial(arguments.folder, arguments.name, arguments.argv, interpreter=arguments.cpu,
+                          use=arguments.use, seconds=arguments.seconds if arguments.seconds is not None else 60,
+                          **execution, **options)
     for name, stream in [('stdout', sys.stdout), ('stderr', sys.stderr)]:
         log = answer[name]
         if log and log['skipped']:
@@ -1960,14 +2078,17 @@ def _trial(arguments, options):
     for name, path in answer['outputs'].items():
         print(name, path)
     if answer['state'] == 'succeeded':
-        print('Exploratory only. Commit the definition and inputs, then plan and build with --recover.')
+        print('Exploratory only. Commit the project manifest, definitions and reviewed code. Keep local data private.')
+        print('To change this command in a new trial, see tu vary --help.')
+        print('For validation, preview the committed comparison. Add --control RUN_ID for a separate control.')
+        print(shlex.join(['tu', 'check-trials', arguments.folder, answer['run']]))
         return 0
     print(f'Saved {answer["target"]}. Review runs before retrying the saved step with build --scratch.',
           file=sys.stderr)
     return 1
 
 
-def _study(path):
+def _read_object(path, label):
     if path is None:
         return None
     limit = folder_reader.DEFINITION_LIMIT
@@ -1978,10 +2099,10 @@ def _study(path):
             with open(path, 'rb') as source:
                 raw = source.read(limit + 1)
         if len(raw) > limit:
-            raise UsageError('The study exceeds the project definition size limit.')
+            raise UsageError(f'The {label} exceeds the project definition size limit.')
         return documents.decode(raw)
     except (OSError, ValueError, RecursionError) as exc:
-        raise UsageError(f'Cannot read the study. {exc}') from None
+        raise UsageError(f'Cannot read the {label}. {exc}') from None
 
 
 def _script(arguments, dsn):
@@ -1996,14 +2117,39 @@ def _script(arguments, dsn):
             result[key] = item
         return result
 
+    if arguments.command == 'vary':
+        if arguments.from_preview is not None:
+            if (arguments.parent is not None or arguments.name is not None or arguments.review is not None
+                    or arguments.replace or arguments.drop or arguments.append or arguments.output or arguments.preview):
+                raise UsageError('Use --from-preview alone with the project and local execution options.')
+            saved = _read_object(arguments.from_preview, 'variant preview')
+            return _trial(arguments, dict(proposal=saved, dsn=dsn))
+        if arguments.parent is None or arguments.name is None:
+            raise UsageError('Name the parent and new step, or supply --from-preview FILE.')
+        options = dict(replace=pairs(arguments.replace), drop=arguments.drop, append=arguments.append,
+                       outputs=pairs(arguments.output), dsn=dsn)
+        if arguments.preview:
+            if arguments.yes or arguments.review is not None or arguments.env:
+                raise UsageError('Preview without --yes, --review or local --env bindings.')
+            _json(v1.preview_variant(arguments.folder, arguments.parent, arguments.name, **options))
+            return 0
+        return _trial(arguments, options)
+
     inputs = {key: value.split(':', 1) for key, value in pairs(arguments.input).items()}
-    options = dict(environment=arguments.environment, sources=arguments.source,
+    paths = []
+    if arguments.sources_from is not None:
+        review = _read_object(arguments.sources_from, 'source review')
+        paths = review.get('sources') if isinstance(review, dict) else None
+        if not isinstance(paths, list) or not all(isinstance(path, str) for path in paths):
+            raise UsageError('Use a reviewed JSON object with a sources array of paths.')
+    options = dict(environment=arguments.environment, sources=paths + arguments.source,
                    outputs=pairs(arguments.output), inputs=inputs, dsn=dsn)
     if arguments.command == 'trial':
         return _trial(arguments, options)
     _json(v1.script(arguments.folder, arguments.name, arguments.argv, python=arguments.python,
                     packages=pairs(arguments.package) or None, seconds=arguments.seconds,
-                    title=arguments.title, study=_study(arguments.study), **options))
+                    title=arguments.title, study=_read_object(arguments.study, 'study'),
+                    local_inputs=pairs(arguments.local_input) or None, **options))
     return 0
 
 
@@ -2020,7 +2166,7 @@ def _database_command(arguments):
     try:
         if arguments.command in ('resume', 'check-trials'):
             return _comparison(arguments, dsn)
-        if arguments.command in ('script', 'trial'):
+        if arguments.command in ('script', 'trial', 'vary'):
             return _script(arguments, dsn)
         if arguments.command == 'forget':
             return _forget(arguments, dsn)
@@ -2064,6 +2210,14 @@ def _database_command(arguments):
 
 def main(argv=None):
     arguments = _parser().parse_args(argv)  # exits with status 2 on a usage error
+    if arguments.command == 'sources':
+        from . import v1
+        try:
+            _json(v1.sources(arguments.code_root, arguments.argv))
+            return 0
+        except v1.Error as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
     if arguments.command == 'check':
         return _check(arguments)
     if arguments.command == 'note':

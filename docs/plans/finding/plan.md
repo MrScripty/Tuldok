@@ -1,7 +1,7 @@
 # Ordinary code to a defensible finding
 
 Active · acceptance partial · [handoff repeat recorded](reports/handoff.md) · [trial comparison](reports/trial-comparison.md).
-Next focus **Help a new reader find the current comparison**. [Reader observations](reports/readers.md). [Reader exercise](reader-study.md) · [Reproduction without logs](reports/walkthrough.md#verify-a-diagnostic-without-its-logs). [Linked comparisons](reports/walkthrough.md#check-evidence-from-the-case-history). [Study registration](reports/walkthrough.md#register-a-scientific-check-from-python). [Scientific review](reports/walkthrough.md#review-the-independent-audit). [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
+Next focus **Show the exact evidence for a matched comparison**. [Trial variants and storage](reports/variants.md). [Comparison and handoff](reports/pairs.md). [Source review](reports/sources.md). [Ordinary command adoption](reports/adopt.md). [Reader observations](reports/readers.md). [Reader exercise](reader-study.md) · [Reproduction without logs](reports/walkthrough.md#verify-a-diagnostic-without-its-logs). [Linked comparisons](reports/walkthrough.md#check-evidence-from-the-case-history). [Study registration](reports/walkthrough.md#register-a-scientific-check-from-python). [Scientific review](reports/walkthrough.md#review-the-independent-audit). [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
 
 Measure whether Tuldok earns adoption for both starting and extending a
 study. Keep the original commands, freedom of implementation and explicit
@@ -1133,3 +1133,263 @@ and prerequisites. Record their first choice without prompting for
 a file or command. Score a discovery only if the reader identifies
 the combined scope unaided. Record directed or observer checks
 separately. Keep the prior timing and preference decisions unchanged.
+
+## Adopt ordinary validation commands
+
+At acce48ca observe one fresh GPT-6.2 Sol Low author per task with
+the [adoption brief](adopt.md). Give each the original standalone
+checkout, digits 156c0f9 or Lab 30b076717, and its existing local
+input. Keep the original archive and bank as private prerequisites.
+Use prepare.sh, isolated profiles, project CLI and public guides.
+Review the two registered commands before allowing local execution.
+No new scientific evaluation. Stop at 600 seconds per author.
+
+Require both working-file runs, a committed rebuild, exact agreement
+with the original standalone validation files, receipt, honest
+interpretation, portable instructions and zero jobs on repeat.
+Compare the original controls.csv and validate.csv or baseline.json
+and validation.json directly. Reject private files and machine paths
+in Git. Record setup, marks, compute, failures, assistance, changes to
+ordinary commands and extra code. Select the obstacle that prevents
+completion on both tasks first, otherwise the most frequent manual
+reconstruction. Check the correction with isolated fresh profiles,
+including refusals and an unchanged repeat. Keep exploratory findings
+separate from the registered productivity trials.
+
+## Carry local inputs into the handoff
+
+[Both authors](reports/adopt.md) reconstructed argument handling and
+extracted the same receipt by hand. Keep the existing trial review,
+comparison and launch decisions. Let a local operator pass a file
+or directory as one explicit Python argument without an adapter.
+Bind the bytes to the definition without storing the path. Reject
+missing, changed or unsafe inputs before running and recheck at
+publication. Discovery must never read ambient paths. Show requirements
+on review. A change of location alone must not require a new identity.
+
+Write only the portable receipt of a successful check when requested,
+without a second inspection. Never replace an existing destination or
+produce a receipt on refusal, failure or mismatch. Use the same public
+Python and agent comparison result. Repeat the adoption brief with
+fresh Sol Low authors on the original standalone tips, keeping the
+inputs and scoring rules. Verify their receipts in clean profiles.
+Keep all failed attempts. No timing claim from these observations.
+
+## Review Python sources once
+
+The second Lab author traced nine additional paths by hand for
+two trials of one module. Test a local, optional source review before
+opening a workspace. Resolve imports with the existing Python entry
+rules, show uncertainty and never import the project. Keep the
+reviewed list reusable across scripts and trials. Only the ordinary
+saved declaration governs later checks. No scan on display, planning,
+rebuild, resume or unrelated edits. Give delegated editors the same
+list via the existing sources argument without new file access.
+
+Compare suggestions against the two prior author lists at d7eee9cdd
+and d1ff231. Require all ten Lab files including the adjacent protocol
+and only digits.py for Digits. Report extras and omissions. Exercise
+unsafe paths, cycles, ambiguous imports and damaged files. Check
+that a changed declared input schedules the relevant work, an
+unrelated change schedules none and clean recipients match both
+original outputs. Keep the adoption brief, inputs, budgets and
+standalone tips. Observe one fresh Sol Low author per task without
+prompting them about the feature. Count manual source declarations,
+missed inputs and failed attempts. This diagnostic cannot establish
+the registered productivity targets or human preference.
+
+## Apply the same folder rules on reopen
+
+Retain the failed Lab handoff at 3f79f3515. An author moved the
+portable receipt to project/validation-receipt.json. Their existing
+profile reported a match. A new profile refused the unknown entry.
+Require the checker, initial import and attachment to agree on root
+entries. Reuse one root listing per disk inventory. Preserve the
+shortcut for valid unchanged folders and leave pending edits intact.
+Reject proposed receipt destinations inside the managed folder
+except under notes/ before any rebuild. Show the committed comparison
+route after trial success and keep local data private.
+
+Test the unchanged author and recipient copies. Correct only the
+receipt location and instructions in a separate clone. Require
+identical receipt bytes and both original outputs after replay,
+no jobs on repeat, two planned after a shared source edit and zero
+after an unrelated edit. Retain the author's failure in the result.
+
+Repeat the affected Lab adoption once with another fresh Sol Low
+author, the same brief, starting commit and limits. Count success
+only if a clean recipient can use the delivered tree without repair,
+rebuild just the specified pair and verify both outputs and an
+unchanged repeat. Keep observer recovery separate from author results.
+
+## Compare the selected CSV with its receipt
+
+The Digits author compared raw bytes manually after encountering
+different hashes for the product and the output file. Keep the
+existing product identity. Expose the selected file digest from
+the same verification in direct and replayed tables. Require exact
+agreement with the committed CSV receipt on both sides, no extra
+file walk, unchanged rejection of damage and no receipt change.
+
+## Keep the selected trial and control through approval
+
+At dbc2b894 three Sol Low authors had to repeat the original IDs
+for the same validation comparison. Let a full step reference
+select one successful working-file run, refusing ambiguity.
+Preserve exact IDs for older clients and committed controls.
+Support a single interactive review, and a private selection
+for separate preview, approval and recovery. Bind the selected
+roles, original outputs, project, committed inputs and reviewed
+plan. Never copy environment values, confer approval, guess a
+control or use the most recent run as a default.
+
+Test CLI, Python and authenticated inspection against the same
+selection, changed inputs, substituted controls, duplicate trials,
+decline, damage, and retries after a lost response. Reuse the
+existing comparison and execution checks. Require no extra
+inspection for saving a selection, two jobs on initial paired
+rebuild, none on unchanged repeat, and no change to the portable
+receipt. Re-run the adoption brief with one fresh Sol Low author
+per task on the same standalone commits, hardware, local data,
+authorization, instructions and limits. Count original IDs
+copied for the comparison, errors, recoveries and manual work.
+Rebuild untouched deliveries on fresh profiles. Require the
+original four outputs and zero jobs on repeat. Retain failures.
+These diagnostic observations do not replace the timing gates.
+
+## Compare two named outputs during replay
+
+The Digits author at c97b3a7 copied IDs again to inspect a CSV
+regression. The receipt already binds every selected file. Let
+a recipient choose two steps and outputs by name in one replay.
+Use the existing comparison rules and require explicit prediction,
+truth, key and baseline columns. Require the same rows, rates and
+digests as the direct table. Check each selected product once,
+including when both outputs come from one run. Keep sealed final
+targets out unless explicitly included. Reject outside references
+before building. Never return cases on a mismatch or missing work.
+Use the previously registered adoption repeat to observe discovery.
+
+## Read a new author's comparison
+
+After the scripted checks, give each untouched delivery (Digits
+19e8a64 and Lab f243fc77c) to one fresh Sol Low recipient on
+832c575c, with a clean profile and the same inputs at new paths.
+Follow [the reader brief](pair-reader.md). Supply no command
+hints or results. Allow 600 seconds each. Record setup, first
+explanation, exact validation match, finish, errors, assistance
+and any manual reconstruction. Check for two jobs and no repeat.
+Require an accurate explanation and limitation before building,
+then both output identities and an individual observation from
+the new products. For Digits check a regressed case with truth
+and both predictions. For Lab check one mode's change against
+the protocol threshold. Accept ordinary tools. Record the route
+chosen. This tests comprehension and discovery only. The earlier
+timing and extension criteria stay unchanged.
+
+## Keep the rejected validation follow-up with Lab
+
+Both new readers saw old final instructions. The Lab reader proposed
+a change that had already been tried in the separate export checkout.
+Trace the method and report to their original Git trees. Preserve
+the four additive files from the exported Lab study, with its tests
+and protocol, in a local Lab feature branch based on d323f3db9.
+Update the current Lab handoff to explain why a narrower success
+and the broader rejection are compatible. Keep every original
+definition, receipt, method, task checkout and final observation intact.
+
+Before integrating, verify the snapshot base, compare all 108 retained
+measurements by key using the existing offline training bank and the
+registered tolerances, check all 12 table rows, the original prediction,
+miss counts, controls and the 20 study tests. Check the project and
+preview the validation benchmark in a clean profile. Do not rebuild
+the recorder or score final. Verify the integrated revision. A fresh
+Sol Low reader with just the updated Lab checkout should explain the
+original and follow-up decisions, the counterexample and a distinct
+next check without a hint about the rejected proposal or any execution.
+Keep this check separate from the original recipient results.
+
+## Reuse a reviewed trial when proposing a variant
+
+On 6eec4256 the two [Sol Low authors](reports/pairs.md) repeated
+Python, the entry point, the data placeholder and runtime options
+in the second declaration. Lab repeated a list of ten dependencies.
+The existing case variant needs a reproduced case note and a whole
+new command. Neither exists at the first exploratory comparison.
+Keep that evidence gate. Share its precise copying rule with
+variants of saved CPU steps. Compare the declaration, without making
+any claim that the parent has passed verification.
+
+On feat/finding-vary offer an explicit named parent and new name.
+Let an author change individual application arguments and output
+paths. Keep unchanged JSON including precise numbers, source lists,
+input links, thread settings, data identities and time limits.
+Keep machine paths explicit at execution. Show the changes and
+resulting definition before execution. Support a read-only preview
+and refuse stale proposals, ambiguous changes, conflicting names,
+unsafe paths and altered pinned data. Use the existing local trial
+review and launcher for both Python and CLI. Keep delegated and
+case permissions unchanged. Rollback must leave ordinary steps.
+
+Test both projects' commands and the existing case variant. Prove
+a decline launches nothing, repeated creation preserves the first
+step and a source edit at approval stops the run. Repeat the same
+adoption brief with one fresh Sol Low author per task. Count use
+of the new route, declarations repeated, errors and any coaching.
+Check both deliveries from new profiles with relocated inputs and
+altered copies. Require the four original validation files, two
+jobs per fresh recipient and none on repeat. Keep failures and
+the existing timing decision. No final evaluation.
+
+## Run the exact preview without extracting a token
+
+Both authors on a6a98cbd previewed the variant and repeated its
+edits. Lab's first approval supplied an empty review ID after
+a missing Python command. Keep that failure. Let the CLI read
+the saved preview and let Python take the same object. Recreate
+the proposal through the same validated edits on the current
+project. Never save or execute text supplied by a preview file.
+Reject mixed options, missing data at launch, changed edits, stale
+parents, a substituted command and a duplicate target. Keep the
+owner prompt, decline behavior and explicit private bindings.
+
+Repeat both unchanged author tasks on clean profiles with new
+Sol Low users. Check discovery, repeated edits, token extraction
+and errors. Recheck recipient plans, altered input refusal, all
+four original files and zero jobs on repeat. Keep the previous
+author results separate. No timing inference from these trials.
+
+## Measure source retention during a plan
+
+The latest Lab recipient had four private source snapshots after
+one rebuild and three plan probes. At 0acdd630 on the same Digits
+and Lab recipients, measure the incremental contents of code/ before
+and after one new unrelated commit, a repeated plan and a return to
+the delivered revision. Count logical file bytes and trees, separating
+the run store. Compare equal files with the previous revision and
+verify zero jobs and unchanged run lists. No changes to delivered
+trees, products, original caches or inputs. Use disposable probe
+branches only. Trace which layer determines retention. Require
+the same committed source checks for any subsequent change.
+
+## Bound storage for inspected revisions
+
+The unrelated 18-byte commit added 30,204,327 regular file bytes
+for Lab and 15,746 for Digits. Repeating the plan reused each copy.
+Use a separate replaceable cache for a locked current-code inspection.
+Retain at most one normal preview tree in addition to existing
+per-revision archives. Prefer an existing durable snapshot. Never
+evict a run, estimate, historical or serving snapshot. Keep scratch
+commands on their working files. Never delete old project caches.
+Use the existing archive identity, extraction and verification rules.
+A damaged preview must be restored from Git. A failed extraction
+must leave the last good preview usable. Prevent the new cache from
+following links out of its storage location.
+
+Test multiple revisions, paths, tampering, a failed extraction,
+existing run reuse and the no-job plan and receipt paths. Repeat
+the retention probe twice on both disposable profiles. Count all
+new preview trees as well as durable copies. Require a warm repeat
+to avoid another extraction and subsequent commits to stop growing
+the number of copies. Keep unrelated, changed and restored source
+decisions unchanged. Recheck existing project and catalog contracts.

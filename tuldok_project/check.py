@@ -48,8 +48,8 @@ class Report:
 
 
 def check_folder(folder, *, code=True):
-    """Check the project folder at `folder`; with code=False, paths into the code root are not looked up."""
-    read = folder_reader.read_folder(folder)
+    """Check a folder path or an already read Folder. With code=False skip code root lookups."""
+    read = folder if isinstance(folder, folder_reader.Folder) else folder_reader.read_folder(folder)
     problems = list(read.problems)
 
     def add(severity, path, pointer, message):
@@ -118,6 +118,8 @@ def check_execution(document, kind, path, add):
     """Execution rules shared by current definitions and historical dependency reads."""
     run = document.get('run')
     if isinstance(run, dict):
+        if 'local_inputs' in run and kind != 'step':
+            add('error', path, '/run/local_inputs', 'Local data arguments require an ordinary step.')
         _check_run(run, path, benchmark=kind == 'benchmark', add=add)
     if kind == 'benchmark':
         _check_benchmark(document, path, add)
@@ -459,6 +461,11 @@ def check_steps(definitions, add):
 def _check_run(run, path, *, benchmark, add):
     inputs = set(run['inputs']) if isinstance(run.get('inputs'), dict) else set()
     context = {'inputs': inputs, 'has_settings': 'settings' in run or 'settings_file' in run, 'benchmark': benchmark}
+    pins = run.get('local_inputs') if isinstance(run.get('local_inputs'), dict) else {}
+    names = set(documents.local_arguments(run.get('command')))
+    if names != set(pins) or names.intersection(run.get('env') if isinstance(run.get('env'), dict) else {}):
+        add('error', path, '/run/local_inputs',
+            'Pin exactly the local arguments after the Python entry point. Keep their values out of run.env.')
     texts = []
     if isinstance(run.get('command'), list):
         texts += [(documents.pointer('run', 'command', i), value) for i, value in enumerate(run['command'])]
@@ -469,7 +476,8 @@ def _check_run(run, path, *, benchmark, add):
         texts += [(documents.pointer('run', 'estimate', 'command', i), value) for i, value in enumerate(estimate['command'])]
     for pointer, value in texts:
         if isinstance(value, str):
-            for message in documents.command_placeholder_problems(value, **context):
+            local = pins if pointer.startswith('/run/command/') else ()
+            for message in documents.command_placeholder_problems(value, local_inputs=local, **context):
                 add('error', path, pointer, message)
 
     outputs = run.get('outputs')

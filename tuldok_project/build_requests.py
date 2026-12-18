@@ -364,6 +364,8 @@ def request(project, targets, *, every, scratch, actor, eligible=False, recover=
         targets = made['targets']
     covered = _request_coverage(project, made, targets, every=every, scratch=scratch, review=review)
     planning.require_unblocked(made)
+    if made.get('request_problem'):
+        raise store.ProjectError(made['request_problem'], 'not-ready')
     if made['counts']['build'] == 0:
         raise store.ProjectError('Nothing would be built: everything asked for is built already.', 'nothing-to-build')
     pending = project._execute('SELECT count(*) FROM {schema}.build_requests WHERE state = ANY(%s)',

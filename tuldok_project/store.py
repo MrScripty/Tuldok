@@ -174,14 +174,15 @@ def _read_project_file(root):
 @dataclass(frozen=True)
 class DiskListing:
     """The definition files on disk: reference -> SHA-256, paths that are not plain definition files, and the
-    tasks' line files: task name -> (size, mtime in nanoseconds), which are not read here."""
+    task line files by size and mtime in nanoseconds. Results hold the CSV bytes by benchmark."""
     files: dict
     irregular: tuple
     lines: dict
+    results: dict
 
 
-def _list_definitions(root):
-    """List the definition files with their SHA-256, without decoding or judging their content.
+def _disk_listing(root):
+    """Inventory one folder for attachment or status without decoding definitions.
 
     Anything the layout rules would refuse (a link, a non-.json entry, a bad
     name, an oversize file) is put in irregular, which sends open() to the checker.
@@ -192,75 +193,67 @@ def _list_definitions(root):
     files, irregular, lines = {}, [], {}
     root_fd = _open_root(root)
     try:
-        top = dict(folder_reader.entries(root_fd))
+        top, problems = folder_reader.root_layout(root_fd)
+        irregular.extend(problem.path for problem in problems)
         for directory in documents.KINDS:
-            if directory not in top:
-                continue
-            if top[directory] != 'directory':
-                irregular.append(directory)
-                continue
-            fd = os.open(directory, folder_reader.DIRECTORY_FLAGS, dir_fd=root_fd)
-            try:
-                listed = folder_reader.entries(fd)
-                tasks = {name for name, entry_kind in listed if entry_kind == 'file'}
-                for name, entry_kind in listed:
-                    path = f'{directory}/{name}'
-                    if (directory == folder_reader.ANNOTATIONS and entry_kind == 'directory'
-                            and documents.is_name(name) and name + '.json' in tasks):
-                        continue   # a task's sidecars (spec-t4.md section 2): named by content, never rewritten
-                    if (directory == folder_reader.ANNOTATIONS and name.endswith(folder_reader.LINES_SUFFIX)
-                            and entry_kind == 'file'
-                            and name[:-len(folder_reader.LINES_SUFFIX)] + '.json' in tasks):
-                        # a task's annotations (spec-d4.md section 2): not a definition file, and not read here
-                        try:
-                            info = os.stat(name, dir_fd=fd, follow_symlinks=False)
-                        except FileNotFoundError:
-                            continue
-                        lines[name[:-len(folder_reader.LINES_SUFFIX)]] = (info.st_size, info.st_mtime_ns)
-                        continue
-                    stem = name[:-len('.json')] if name.endswith('.json') else None
-                    if entry_kind != 'file' or stem is None or not documents.is_name(stem):
-                        irregular.append(path)
-                        continue
-                    try:
-                        raw = folder_reader.read(fd, name, folder_reader.DEFINITION_LIMIT)
-                    except folder_reader.Unsafe:
-                        irregular.append(path)
-                        continue
-                    files[documents.reference(directory, stem)] = _sha(raw)
-            finally:
-                os.close(fd)
+            if directory in top:
+                _list_definitions(root_fd, directory, files, irregular, lines)
+        results = _list_results(root_fd, irregular) if folder_reader.RESULTS in top else {}
     finally:
         os.close(root_fd)
-    return DiskListing(files, tuple(irregular), lines)
+    return DiskListing(files, tuple(irregular), lines, results)
 
 
-def _list_results(root):
-    """The results files on disk: ({benchmark name: bytes}, paths that are not plain results files)."""
-    files, irregular = {}, []
-    root_fd = _open_root(root)
+def _list_definitions(root_fd, directory, files, irregular, lines):
+    fd = os.open(directory, folder_reader.DIRECTORY_FLAGS, dir_fd=root_fd)
     try:
-        top = dict(folder_reader.entries(root_fd))
-        if folder_reader.RESULTS not in top:
-            return files, ()
-        if top[folder_reader.RESULTS] != 'directory':
-            return files, (folder_reader.RESULTS,)
-        fd = os.open(folder_reader.RESULTS, folder_reader.DIRECTORY_FLAGS, dir_fd=root_fd)
-        try:
-            for name, entry_kind in folder_reader.entries(fd):
-                stem = name[:-len('.csv')] if name.endswith('.csv') else None
-                if entry_kind != 'file' or stem is None or not documents.is_name(stem):
-                    irregular.append(f'{folder_reader.RESULTS}/{name}')
-                    continue
+        listed = folder_reader.entries(fd)
+        tasks = {name for name, entry_kind in listed if entry_kind == 'file'}
+        for name, entry_kind in listed:
+            path = f'{directory}/{name}'
+            if (directory == folder_reader.ANNOTATIONS and entry_kind == 'directory'
+                    and documents.is_name(name) and name + '.json' in tasks):
+                continue   # a task's sidecars (spec-t4.md section 2): named by content, never rewritten
+            if (directory == folder_reader.ANNOTATIONS and name.endswith(folder_reader.LINES_SUFFIX)
+                    and entry_kind == 'file'
+                    and name[:-len(folder_reader.LINES_SUFFIX)] + '.json' in tasks):
+                # a task's annotations (spec-d4.md section 2): not a definition file, and not read here
                 try:
-                    files[stem] = folder_reader.read(fd, name, folder_reader.RESULTS_LIMIT)
-                except folder_reader.Unsafe:
-                    irregular.append(f'{folder_reader.RESULTS}/{name}')
-        finally:
-            os.close(fd)
+                    info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                except FileNotFoundError:
+                    continue
+                lines[name[:-len(folder_reader.LINES_SUFFIX)]] = (info.st_size, info.st_mtime_ns)
+                continue
+            stem = name[:-len('.json')] if name.endswith('.json') else None
+            if entry_kind != 'file' or stem is None or not documents.is_name(stem):
+                irregular.append(path)
+                continue
+            try:
+                raw = folder_reader.read(fd, name, folder_reader.DEFINITION_LIMIT)
+            except folder_reader.Unsafe:
+                irregular.append(path)
+                continue
+            files[documents.reference(directory, stem)] = _sha(raw)
     finally:
-        os.close(root_fd)
-    return files, tuple(irregular)
+        os.close(fd)
+
+
+def _list_results(root_fd, irregular):
+    files = {}
+    fd = os.open(folder_reader.RESULTS, folder_reader.DIRECTORY_FLAGS, dir_fd=root_fd)
+    try:
+        for name, entry_kind in folder_reader.entries(fd):
+            stem = name[:-len('.csv')] if name.endswith('.csv') else None
+            if entry_kind != 'file' or stem is None or not documents.is_name(stem):
+                irregular.append(f'{folder_reader.RESULTS}/{name}')
+                continue
+            try:
+                files[stem] = folder_reader.read(fd, name, folder_reader.RESULTS_LIMIT)
+            except folder_reader.Unsafe:
+                irregular.append(f'{folder_reader.RESULTS}/{name}')
+    finally:
+        os.close(fd)
+    return files
 
 
 def _results_path(benchmark):
@@ -428,12 +421,13 @@ class Project:
                 rows[reference] = (file_sha256, unsaved or removed)
             recorded_results = result_rows.recorded_files(self._connection, self.schema)
             recorded_lines = annotation_rows.recorded_files(self._connection, self.schema)
-        listing = _list_definitions(root)
-        results_on_disk, results_irregular = _list_results(root)
+        if state is None:
+            return self._import(root, rows, on_conflict, recorded_results, recorded_lines)
+        listing = _disk_listing(root)
+        results_on_disk = listing.results
         on_disk = {reference: sha for reference, (sha, _) in rows.items() if sha is not None}
         code_root = project.get('code_root', '.')
-        if (state is not None and not listing.irregular and listing.files == on_disk
-                and not results_irregular
+        if (not listing.irregular and listing.files == on_disk
                 and {name: _sha(raw) for name, raw in results_on_disk.items()} == recorded_results
                 and state['name'] == project['name'] and state['code_root'] == code_root
                 and state['project'] == project):
@@ -445,15 +439,25 @@ class Project:
                     if state['folder'] != root:
                         self._execute('UPDATE {schema}.state SET folder = %s', (root,))
                 return
-        self._import(root, rows, on_conflict, results_on_disk, recorded_results, recorded_lines, listing.lines)
+        self._import(root, rows, on_conflict, recorded_results, recorded_lines, listing.lines)
 
-    def _import(self, root, rows, on_conflict, results_on_disk, recorded_results, recorded_lines, disk_lines):
-        report = check.check_folder(root)
+    def _import(self, root, rows, on_conflict, recorded_results, recorded_lines, stamps=None):
+        read = folder_reader.read_folder(root)
+        report = check.check_folder(read)
         if not report.ok:
             raise ProjectError(f'The project folder {root} has errors; fix them and open it again.', 'invalid',
                                problems=report.problems)
         if report.project.get('id') != self.project_id:
             raise ProjectError('tuldok.json changed while the folder was being opened; open it again.', 'invalid')
+        # Import the results the checker actually validated, even if a file changed after the inventory.
+        results_on_disk = {os.path.splitext(os.path.basename(f.path))[0]: f.raw for f in read.results}
+        # Annotation imports also need a live stamp. An unknown stamp forces a guarded read.
+        disk_lines = {}
+        for file in read.annotations:
+            name = os.path.basename(file.path).removesuffix(folder_reader.LINES_SUFFIX)
+            known = recorded_lines.get(name)
+            disk_lines[name] = stamps.get(name) if stamps and known and known[0] == file.sha256 else None
+        del read
         disk = report.definitions
         kept = self._execute(f'SELECT {_REFERENCE_SQL}, text, removed FROM {{schema}}.definitions '
                              'WHERE unsaved OR removed').fetchall() if self._schema_exists() else []
@@ -769,10 +773,10 @@ class Project:
         """
         state = self._state()
         rows = self._execute(f'SELECT {_REFERENCE_SQL}, file_sha256, unsaved, removed FROM {{schema}}.definitions').fetchall()
-        listing = _list_definitions(state['folder'])
+        listing = _disk_listing(state['folder'])
         recorded = {reference: sha for reference, sha, _, _ in rows if sha is not None}
         results_recorded, unsaved_results = result_rows.file_status(self._connection, self.schema, result_digests)
-        results_on_disk, results_irregular = _list_results(state['folder'])
+        results_on_disk = listing.results
         results_changed = sorted(
             _results_path(name) for name in set(results_on_disk) | set(results_recorded)
             if (_sha(results_on_disk[name]) if name in results_on_disk else None) != results_recorded.get(name))
@@ -782,7 +786,7 @@ class Project:
                 'changed': sorted(reference for reference, sha in listing.files.items()
                                   if reference in recorded and recorded[reference] != sha),
                 'missing': sorted(set(recorded) - set(listing.files)),
-                'irregular': list(listing.irregular) + list(results_irregular),
+                'irregular': list(listing.irregular),
                 'results_unsaved': sorted(unsaved_results),
                 'results_changed': results_changed,
                 'annotations_unsaved': [{'task': annotation_rows.reference(name), 'records': count}

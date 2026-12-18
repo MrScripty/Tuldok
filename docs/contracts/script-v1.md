@@ -20,9 +20,9 @@ identities. Inspect the grants before using them.
 | status.recovery | For failed, expired or cancelled requests, an object with message (string) and run (local run ID or null). Otherwise null. Absent on older servers. Also returned by wait. |
 | status.runs[] | Ordered local run records with id, reference, state, seconds, bytes and problem. Use run for details and progress for each log's next offset |
 | Project.handoff(validation, final=(), variables=()) | Markdown string with one [portable comparison](project-folder.md#portable-comparison). Supply sequences of references and variable names. No file is written. |
-| Project.check_trials(run, control=None) | Inspect a working-file validation step and optional separate control. Returns the same comparison fields as resume plus trials, notes and receipt. [Details](#check-a-local-trial). |
+| Project.check_trials(run=None, control=None, review=None) | Inspect a working-file validation step and optional separate control. Returns the same comparison fields as resume plus trials, notes, private review and portable receipt. [Details](#check-a-local-trial). |
 | Project.resume(receipt, include_final=False, followup=None, table=None) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final, files and assessments. Each file has target, subject, name, run, comparison, path, sha256, expected, state (matched or different) and csv (named step CSV). Older versions omit state and csv. Keep local paths private. |
-| resume.table | Optional first page in the [ordinary CSV shape](#ordinary-csv-outputs). Absent by default, null for a requested page on needs-build or different. |
+| resume.table | Optional page in the [ordinary CSV shape](#ordinary-csv-outputs). Absent by default, null for a requested page on needs-build or different. |
 | resume.assessments[] | One assess report per selected benchmark with criteria. Validation only unless include_final is true. An empty list makes no scientific claim. Older versions omit this list. |
 | assess | benchmark, commit or null, reproduction (pending, unavailable, undeclared, different or matched), reason or null, statistics (names selected for comparison), metrics and objectives. Older versions omit statistics. |
 | assess.metrics[] | metric, absolute and relative limits, optional observations, comparisons, mismatches and up to ten difference examples with subject, group, field, published and local values. For a single comparison with no differences, optional `statistic` contains those five fields. Within tolerance the two values can differ. Always check `reproduction` for provenance. |
@@ -70,6 +70,42 @@ v1.export("project", "../review.bundle", reviewed=review)
 Share separately through an authorized channel. A bundle does not
 include your private profile. Supply approved data and installed runtime
 requirements separately. Never send credentials, receipts or logs.
+
+## Review local sources
+
+Run `tu sources . -- python -m package.fit` from the code root, or
+use `v1.sources(".", ["python", "-m", "package.fit"])`. The result
+has two lists of strings. `sources` contains suggested relative paths.
+`notes` gives review advice and any detected problems. A script such
+as `python tools/fit.py` starts its import search beside the script.
+A module starts at the code root. No database, project, package
+installation or execution of the selected command is needed.
+
+Check the list against the command and your checkout. Inspect imports
+inside functions and conditional branches. The scan follows ordinary
+local Python imports, including package initializers and relative
+imports. It also suggests existing adjacent JSON files named literally
+by `Path(__file__).with_name("rules.json")`. It cannot establish which
+branches execute or distinguish every attribute from a submodule.
+Check computed imports, plugins, path changes, other configuration,
+datasets and installed dependencies yourself. No search of ambient
+PYTHONPATH. Use a trusted, stable tree. Links and special files are
+skipped with advice. Python files over 1 MiB, unreadable files and
+syntax outside the local UTF-8 parser can leave gaps. An unavailable
+entry, more than 256 paths or paths deeper than 128 components require
+manual declaration.
+
+Supply the corrected list as `sources` to trial, script or the
+edit-authorized draft_script operation. CLI trial and script take
+`--sources-from FILE` with the reviewed JSON object and optional
+extra `--source PATH` arguments. Only the list is used. Keep this
+temporary file outside Git. The ordinary entry point is still added.
+Recheck the list before using it with a different command or after
+changing imports. Only the resulting definition travels and governs
+dependency checks. An omitted file can cause incorrect reuse.
+Drafting gives no new access to read files on a remote workspace.
+Existing projects need no migration. Removing the optional preview
+still leaves ordinary source declarations usable by older clients.
 
 ## Register an evaluator
 
@@ -188,7 +224,7 @@ examples or splits are the same.
 | Field | Meaning |
 | --- | --- |
 | exploratory | Always true. No assessment, current dependency check or new run |
-| source, baseline | The selected and optional control record with run, reference, output, columns, rows (count), commit or null, content_sha256 for the product, current, scratch and adopted flags. Current describes the product pointer at read time |
+| source, baseline | The selected and optional control record with run, reference, output, columns, rows (count), commit or null, file_sha256 for the exact CSV bytes (compare with the receipt entry for that output), content_sha256 for the whole product tree including names, current, scratch and adopted flags. Older clients may omit file_sha256. Current describes the product pointer at read time |
 | columns, rows | Ordered header and lists of cells. Preview gives CSV strings. Comparison gives case, reference, baseline prediction, selected prediction and outcome. A missing side gives null |
 | counts | Full union grouped by improved, regressed, both_correct, both_wrong or unpaired. Improved means only the selected prediction matched the reference. Regressed means only the baseline did |
 | summary | Column mapping, matched count, baseline_errors, selected_errors, baseline_rate and selected_rate. Fractions use matched rows only and are null without pairs. Summary and counts ignore filters and are null on preview |
@@ -500,21 +536,163 @@ editor after keeping. Review the final diff and commit before planning.
 A preview does not establish that the new program will run, respect the
 validation split or measure the intended quantity.
 
+## Local data arguments
+
+An ordinary Python step can use `{env.DATA}` as a whole argument
+after the script or module. Use an uppercase variable name and an
+explicit absolute path. The CLI trial and local Python trial pin
+the data before saving the definition. For example, if fit.py
+accepts an archive and a CSV destination, use
+
+```bash
+tu trial --cpu "$CPU" --use numpy --env DATA="$DATA" --output cases=cases.csv \
+  project control -- python -B fit.py '{env.DATA}' '{output}/cases.csv'
+```
+
+In `v1.trial` pass the same argument array and `extra_env={"DATA": path}`.
+The local operator supplies the path with --env again at rebuild.
+Keep secrets out of argv and logs. No environment value is read
+implicitly. Supply a separate input directory containing only the
+files you intend to hash. The name and fingerprint travel in
+`run.local_inputs` and appear under the same key in the plan step.
+Review whether the digest itself is suitable to share.
+
+* `file:` precedes the lowercase SHA256 of a regular file. `tree:`
+  precedes the existing product tree digest over relative names,
+  types, directories and file bytes. Links inside the tree and
+  special files are refused. A copy at another path can match.
+* For a known pin use `tu script --local-input DATA=file:HEX`
+  or pass `local_inputs={"DATA": "file:HEX"}` to `v1.script` or
+  `project.draft_script` with the full 64 hex digits. Authoring
+  from a pin and inspecting a plan never read the local data.
+  A remote client cannot supply a host path through this operation.
+  If `plan.request_problem` is present, show it to the operator.
+  The request API returns `not-ready` before queueing a job. Use
+  an authorized local operator for a build requiring --env. This
+  restriction clears when the pinned step can be reused.
+* The executor checks supplied data before any job, at launch
+  and before publishing the output. Keep the source stable for
+  the whole run. These checks do not snapshot external files.
+  With no path supplied, a read or unchanged replay verifies the
+  recorded products against the committed pins. It says nothing
+  about any external copy currently on disk. Supplying a different
+  input to a build refuses reuse. Start a new trial for new data.
+* Existing commands that read environment variables directly retain
+  their previous behavior. Older clients cannot run a definition
+  that uses local_inputs. Keep the original script and previous
+  definitions for those clients.
+
+## Change a saved trial
+
+Use a saved CPU Python step with named outputs and a wall limit.
+The parent can be exploratory. No Git commit or previous success is
+required. This copies the current definition. Use [a matched case](#branch-a-matched-validation-case)
+when a specific prior observation is the reason for branching.
+
+For example, suppose the earlier command ends with
+`baseline '{env.DATA}' '{output}/baseline.json'` and the output
+is named report. The two steps can each have a report.
+
+```bash
+tu vary project baseline variant --replace baseline=validation --output report=validation.json --preview > ../variant.json
+tu vary project --from-preview ../variant.json --env DATA="$DATA"
+```
+
+Read the private JSON file before using it. Keep it outside Git.
+The second command repeats the validated edits from the preview
+and requires an exact match before saving a new ordinary step.
+It then shows the actual working
+files, environment, limits and command for local approval. Use
+`--yes` only with explicit authority. Decline keeps the saved step.
+Use a fresh name for another variant. To run the declined step later,
+review its saved definition and use `build --scratch`.
+
+```python
+import os
+from tuldok_project import v1
+
+edit = dict(replace={"baseline": "validation"}, outputs={"report": "validation.json"})
+proposal = v1.preview_variant("project", "baseline", "variant", **edit)
+print(proposal["changes"], proposal["text"])
+def approve(plan):
+    print(plan)
+    return input("Run this trial? [y/N] ").strip().lower() == "y"
+
+answer = v1.vary("project", proposal=proposal, confirm=approve, extra_env={"DATA": os.environ["DATA"]})
+```
+
+For a single interactive call, omit `--preview` and pass local
+variables with the edits. To repeat edits manually, optionally
+require `--review ID` (Python `review=`) with the original digest.
+Use trusted local files. The digest detects accidental changes.
+Anyone with the inputs could generate a new proposal. The CLI
+reads JSON files up to 1 MiB. For larger previews use Python.
+
+* Variant has parent and target references, proposed definition text,
+  edits (replace and outputs maps, drop and append lists),
+  a review digest and a list of changes. Each gives the zero-based
+  command index, before and after strings, with null for absent entries.
+  The digest binds this project's parent text, declared environment
+  and proposal. Working files and local data are checked at execution.
+  Preview grants no execution rights.
+* Replace maps exact arguments to replacements. Drop and append take
+  lists. Use `--drop=--flag` and `--append=--new` for flags. The CLI
+  splits replacements at the first equals sign. Match once after
+  the script or module, before applying any edits. An output edit
+  needs an existing name and one exact `{output}/PATH` argument.
+  Use an ordinary trial for a different interface.
+* The [trial review](project-folder.md#local-trials) gains variant
+  containing that proposal. The result is TrialResult. A changed
+  proposal is stale. A name collision is exists. Local data must
+  still match its pin. No private variable values, working files
+  or approvals are copied. Keep the data, source list and private
+  bindings under review when changing behavior.
+
 ## Check a local trial
 
 Use `project.check_trials` with inspect permission or the Python method
-below. Specify the original run IDs from this workspace, full or
-unambiguous. The first must be a successful working-file command.
-The optional control is a different step, exploratory or committed.
+below. Use a full `steps/NAME` reference when exactly one successful
+working-file trial exists in this profile. This includes displaced
+trials after a Git rebuild. No match gives not-found. Multiple matches
+give ambiguous. Use `tu runs project steps/NAME` to inspect the history
+and choose the original run ID or an unambiguous prefix. An explicit
+ID is always accepted for inspection under the existing checks. The
+first run must be a successful working-file command. The optional
+control is another step. For a committed control use its run ID.
 Choose validation steps yourself. The command cannot infer the split
 or exclude final data inside your script or its dependencies.
 
 ```python
 with v1.Project("project") as project:
-    check = project.check_trials(candidate_id, control=control_id)
+    check = project.check_trials("steps/variant", control="steps/baseline")
+    selection = check["review"]  # keep this JSON object private
     if check["state"] == "matched":
         receipt = check["receipt"]
+
+# After reconnecting to the same profile
+with v1.Project("project") as project:
+    current = project.check_trials(review=selection)
 ```
+
+* Use either run with optional control, or review alone. CLI
+  `--save-review FILE` saves the private selection during preview.
+  `--review FILE` reopens it. Compare the selected roles and inspect
+  the current commands before allowing work. Use a trusted file
+  outside Git. No private file travels to a recipient.
+* The local review object has format `tuldok_trial_review_v1`,
+  project and run (32 hexadecimal characters each), optional
+  control (same shape), plan and checksum (64 hexadecimal characters
+  each). It binds the original ordered runs, their named output hashes,
+  variable names, committed inputs and reviewed plan. No machine paths
+  or variable values are stored. The checksum detects accidental edits.
+  It provides no authentication or permission. Keep using the owner
+  prompt or the normal request workflow with `check["plan"]`.
+* A changed plan with work outstanding requires a new preview. Use
+  the original IDs to review remaining work after a partial build.
+  With zero jobs left, the same selection can inspect a completed
+  comparison. Damaged originals, substituted runs or changed inputs
+  cannot produce a match. Older clients can still select by original
+  ID and read the portable receipt.
 
 * `trials` lists selected then control. Each has target, full run ID
   in run, boolean scratch, variables (possible local input names)
@@ -532,6 +710,16 @@ with v1.Project("project") as project:
   in any named file yields `different` with no receipt and CLI exit 1.
   Inspect the differing files before continuing. Repeating the check
   won't force an unchanged build.
+* Add `--receipt replay.json` to the CLI check or rebuild to save the
+  returned receipt alone, with no second inspection. Choose a new
+  destination beside the managed project directory or under an existing
+  notes/ directory. An existing file or a destination elsewhere inside
+  the project is refused before building. If an older client accepted
+  a loose receipt in the project root, move it beside the project,
+  update the handoff instructions and run `tu check project`. The
+  receipt bytes and recorded runs stay the same. A pending check with
+  --receipt exits 1 without saving. Earlier clients can extract
+  `receipt` from the local --json response after a match.
 * Only `matched` supplies a v1 evidence receipt for the **committed**
   runs. final and assessments are empty. Keep paths and the original
   run details local. Verify data, controls and scientific criteria
@@ -559,10 +747,33 @@ if check["state"] == "matched":
 The inspect operation `project.resume` takes the same table object.
 For a linked report also supply followup. The CLI equivalent is
 `tu resume project review.json --table steps/overlap counts`.
-Only the first page is included, using the same size, CSV and row
-limits as output_table. Use table.source.run and table.next to
-continue through the ordinary table operation. A new read verifies
-the run again. Use the returned run ID directly.
+The same size, CSV and row limits as output_table apply. Supply
+table.next as the next offset or pass --offset on the CLI. A new
+read verifies the products again.
+
+For two classification columns choose the selected output and the
+control explicitly. Both steps must be named in the active receipt
+scope. They can be the same step. Specify the key and truth columns
+shared by the files, followed by the selected prediction column and
+the control prediction column. Use an exact case string or an
+outcome from [ordinary CSV outputs](#ordinary-csv-outputs) to filter
+rows. Counts and error rates still cover all pairs.
+
+```python
+table = dict(target="variant", output="cases", outcome="regressed",
+             compare=dict(target="baseline", output="cases", key="case",
+                          truth="truth", prediction="prediction", baseline="prediction"))
+result = project.resume(receipt, table=table)
+if result["state"] == "matched":
+    print(result["table"]["counts"], result["table"]["rows"])
+```
+
+The CLI form is `tu resume project replay.json --table variant cases
+--compare baseline cases case truth prediction prediction --outcome regressed`.
+The columns and case IDs remain text. A missing or different product
+gives a null table. A match uses the bytes captured during verification.
+A paired page has the same shape as project.table, including the two
+local run IDs, product identities and selected file hashes.
 
 A dependency that is not a selected target cannot be previewed this
 way. Select final work explicitly to inspect a final target. A linked

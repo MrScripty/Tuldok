@@ -113,6 +113,29 @@ class RequestCase(builds_base.BuildCase):
 
 class Requesting(RequestCase):
 
+    def test_required_local_arguments_are_visible_before_asking_for_work(self):
+        target = 'steps/gpu-one'
+        selection = dict(targets=[target])
+
+        def require_data(doc):
+            doc['run']['command'].append('{env.DATA}')
+            doc['run']['local_inputs'] = {'DATA': 'file:' + '0' * 64}
+
+        self.edit(target, require_data)
+        self.commit('A command needs local data.')
+        served = self.service(start=False)
+        with mock.patch.dict(os.environ, DATA=str(self.root)), \
+                mock.patch('tuldok_project.local_inputs._identity', side_effect=AssertionError):
+            plan = self.call(served, 'plan', selection)
+            self.assertIn('--env DATA', plan.get('request_problem', ''))
+            self.assertNotIn(str(self.root), plan['request_problem'])
+            for actor in (AGENT, OWNER):
+                error = self.refused(served, 'request_build', dict(selection, review=plan['review']), actor=actor)
+                self.assertEqual((error.code, str(error)), ('not-ready', plan['request_problem']))
+        with self.opened() as project:
+            self.assertEqual(build_requests.listing(project), [])
+        self.assertEqual(self.runs(), [])
+
     def test_request_cannot_store_a_new_commit_after_matching_the_review(self):
         from tuldok_project import plan
 

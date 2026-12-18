@@ -409,3 +409,35 @@ prefix for the CLI, service, interval and axes readers and replay.
 Each caller retains its own error reporting. Replay constructs the
 canonical step reference and checks membership in the requested scope.
 A wrong directory or second prefix cannot select an extra target.
+
+## Preserve an ordinary data argument
+
+Both validation authors wrote wrappers to turn a local variable into
+one positional argument. One also pinned a manifest there. Private
+paths, runtime credentials and raw data belong outside Git. A model
+author should not have to write a second Python entry point for this.
+
+The step records a file or tree digest for each explicit local data
+argument. The execution digest and portable replay already include
+the run declaration. Python source capture and argument selection now
+use one entry point parser. Local trials compute pins from explicit
+operator values. A draft carries only pins and never opens the data.
+Review and export show the local prerequisites. No receipt, GUI read
+or host environment can silently choose a file.
+
+One verifier uses the existing content digests. After approval it
+checks each supplied binding once across the plan. Launch and output
+acceptance are separate decisions because external inputs can change.
+Immutable storage is still the operator's responsibility. Changing
+a path while preserving bytes is supported. Different data needs a
+new reviewed trial. With no binding, historical evidence remains
+inspectable. The reviewed plan supplies the same request refusal
+to queued builds and Train whenever the worker lacks required paths.
+
+The optional CLI receipt writer publishes the existing matched
+check_trials receipt by linking complete bytes to a new name. It
+never reopens a product. Existing JSON, previous step definitions
+and catalog imports are unchanged. Use a compatible client for new
+pins or retain the previous adapter on its original branch. The
+original model commands still work without Tuldok. See the
+[author exercise](../plans/finding/reports/adopt.md).

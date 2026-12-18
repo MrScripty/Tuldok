@@ -1,0 +1,141 @@
+"""Change only explicit command arguments and named output paths in a step."""
+from itertools import zip_longest
+import json
+import re
+
+from . import dependencies, documents, folder, scripts
+from .store import ProjectError
+
+
+_SPACE = re.compile(r'\s*')
+_SEPARATOR = re.compile(r'\s*:\s*')
+
+
+def _value_span(text, key):
+    """Locate one member of a validated JSON object without re-encoding siblings or their numbers."""
+    decoder = json.JSONDecoder()
+    pos = text.index('{') + 1
+    while True:
+        pos = _SPACE.match(text, pos).end()
+        name, pos = decoder.raw_decode(text, pos)
+        start = _SEPARATOR.match(text, pos).end()
+        _, pos = decoder.raw_decode(text, start)
+        if name == key:
+            return start, pos
+        pos = text.index(',', pos) + 1
+
+
+def _replace_path(text, keys, value):
+    if not keys:
+        return json.dumps(value, ensure_ascii=False)
+    start, end = _value_span(text, keys[0])
+    return text[:start] + _replace_path(text[start:end], keys[1:], value) + text[end:]
+
+
+def copy_step(original, parent, name, description, command, outputs=None):
+    """Only the generation and the run belong to the new question. Do not inherit earlier findings."""
+    start, end = _value_span(original, 'run')
+    run = original[start:end]
+    run = _replace_path(run, ('command',), command)
+    for key, path in (outputs or {}).items():
+        run = _replace_path(run, ('outputs', key, 'path'), path)
+    metadata = dict(format=parent['format'], kind='step', title=name, description=description)
+    if 'generation' in parent:
+        metadata['generation'] = parent['generation']
+    text = json.dumps(metadata, indent=2, ensure_ascii=False)[:-2] + ',\n  "run": ' + run + '\n}\n'
+    try:
+        size = len(text.encode())
+    except UnicodeError:
+        raise ProjectError('Use UTF-8 text in the command and question.', 'invalid') from None
+    if size > folder.DEFINITION_LIMIT:
+        raise ProjectError('Shorten the proposed step to fit the project definition limit.', 'invalid')
+    return text
+
+
+def changes(previous, command):
+    changes = [dict(index=i, before=old, after=new) for i, (old, new) in enumerate(zip_longest(previous, command))
+               if old != new]
+    if not changes:
+        raise ProjectError('Change at least one command argument before reviewing a variant.', 'invalid')
+    return changes
+
+
+def _edits(run, replace, drop, append, outputs):
+    """Match the original argument vector once. Never substitute inside another value."""
+    if not all(isinstance(words, (tuple, list)) for words in (drop, append)) or not all(
+            isinstance(mapping, dict) for mapping in (replace, outputs)):
+        raise ProjectError('Supply lists for drop and append, mappings for replace and outputs.', 'invalid')
+    words = [*replace, *replace.values(), *drop, *append, *outputs, *outputs.values()]
+    if any(not isinstance(word, str) or '\0' in word for word in words):
+        raise ProjectError('Use text arguments without NUL characters.', 'invalid')
+    command = run['command']
+    entry = documents.python_entry(command[1:])
+    if not entry or not entry[1]:
+        raise ProjectError('Choose a Python script or module step.', 'invalid')
+    first = entry[3] + 1
+    args = command[first:]
+    edits = dict(replace)
+    for word in drop:
+        if word in edits:
+            raise ProjectError('Change each argument at most once.', 'invalid')
+        edits[word] = None
+    for spec in run['outputs'].values():
+        if '{output}/' + spec['path'] in edits:
+            raise ProjectError('Change an output path only through its output name.', 'invalid')
+    for key, path in outputs.items():
+        spec = run.get('outputs', {}).get(key)
+        if not spec or 'path' not in spec:
+            raise ProjectError('Use an existing output name with a relative path.', 'invalid')
+        old = '{output}/' + spec['path']
+        if old in edits:
+            raise ProjectError('Use distinct output arguments or declare a new trial.', 'invalid')
+        edits[old] = '{output}/' + path
+    for word in edits:
+        if args.count(word) != 1:
+            raise ProjectError(f'Expected one exact application argument {word!r}. '
+                               'For other changes declare a new trial.', 'invalid')
+    edited = (edits.get(word, word) for word in args)
+    updated = command[:first] + [word for word in edited if word is not None]
+    updated.extend(append)
+    scripts.require_portable_command(updated)
+    return updated
+
+
+def trial(project, parent, name, *, replace, drop, append, outputs):
+    """Derive a new command from the saved definition. No product or run selection is implied."""
+    source = documents.bare_name(parent, 'steps')
+    if not documents.is_name(source) or not documents.is_name(name):
+        raise ProjectError('Choose a saved step and a new step name.', 'invalid')
+    ref = 'steps/' + source
+    original = project.definition_record(ref)
+    if original['removed'] or original['unsaved']:
+        raise ProjectError('Save or resolve pending changes to the parent first.', 'conflict')
+    doc = original['document']
+    run = doc.get('run', {})
+    if (not documents.is_python_command(run.get('command')) or not run.get('environment')
+            or not run.get('resources', {}).get('wall_hours') or not run.get('outputs')):
+        raise ProjectError('Choose a Python step with an environment, named outputs and a wall limit.', 'invalid')
+    runtime = project.definition_record(run['environment'])
+    if runtime['document']['device'] != 'cpu':
+        raise ProjectError('Only local CPU steps can be tried this way.', 'invalid')
+    outputs = {} if outputs is None else outputs
+    edits = dict(replace={} if replace is None else replace, drop=drop, append=append, outputs=outputs)
+    command = _edits(run, **edits)
+    edits.update(drop=list(drop), append=list(append))
+    diff = changes(run['command'], command)
+    text = copy_step(original['text'], doc, name, 'Variant of ' + ref + '.', command, outputs)
+    proposal = dict(parent=ref, target='steps/' + name, edits=edits, changes=diff, text=text)
+    proposal['review'] = dependencies.fingerprint([project.project_id, original['text'], runtime['text'], proposal])
+    return proposal
+
+
+def reopen(project, saved):
+    """Only replay validated edits. Never trust a file to supply the definition to write."""
+    if (not isinstance(saved, dict) or not isinstance(saved.get('edits'), dict)
+            or saved['edits'].keys() != {'replace', 'drop', 'append', 'outputs'}):
+        raise ProjectError('Use the complete variant preview. For an older preview, repeat the edits.', 'invalid')
+    name = documents.bare_name(saved.get('target'), 'steps')
+    current = trial(project, saved.get('parent'), name, **saved['edits'])
+    if current != saved:
+        raise ProjectError('The preview or its inputs changed. Preview the variant again.', 'stale')
+    return current

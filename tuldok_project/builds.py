@@ -58,7 +58,7 @@ import uuid
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
-from . import annotations, check, dependencies, documents, environments, graph, integrity, launcher, local, result_rows, snapshot, store
+from . import annotations, check, dependencies, documents, environments, graph, integrity, launcher, local, local_inputs, result_rows, snapshot, store
 from . import folder as folder_reader
 from . import steps as steps_module
 
@@ -210,8 +210,9 @@ def reap_orphans(connection, schema):
 
 # -------------------------------------------------------------------- states
 
-def _code_root(project):
-    state = project._state()
+def _code_root(project, *, state=None):
+    if state is None:
+        state = project._state()
     return os.path.realpath(os.path.join(state['folder'], state['code_root']))
 
 
@@ -811,12 +812,13 @@ class Inspection:
 
     @cached_property
     def code_root(self):
-        return _code_root(self.project)
+        return _code_root(self.project, state=self.state)
 
     def proposal(self):
         if self._proposal is None:
             paths = self.state['project'].get('code_paths')
-            code, edits = snapshot.proposed(self.code_root, paths, local.home(self.project.project_id))
+            code, edits = snapshot.proposed(self.code_root, paths, local.home(self.project.project_id),
+                                            inspection=True)
             snapshot.verify_route(self.state['folder'], self.state['code_root'], self.code_root, code.commit)
             self._proposal = code, edits
         return self._proposal
@@ -837,7 +839,8 @@ class Inspection:
         """Replay requires a clean checkout even when status tolerated unrelated edits."""
         paths = self.state['project'].get('code_paths')
         if self._proposal is None or self._proposal[1] is not None:
-            code = snapshot.prepare(self.code_root, paths, home=local.home(self.project.project_id))
+            code = snapshot.prepare(self.code_root, paths, home=local.home(self.project.project_id),
+                                    inspection=True)
         else:
             code, _ = self._proposal
             if self.code_root != _code_root(self.project) or snapshot.head(self.code_root) != code.commit:
@@ -1203,6 +1206,8 @@ class _Build:
         if document is None or dependencies.fingerprint(document) != dependencies.fingerprint(
                 documents.decode(prepared['definition'])):
             raise StepProblem(f'{reference} changed. Review a fresh plan and rebuild.')
+        if not estimate and (pins := _run_block(document).get('local_inputs')):
+            local_inputs.verify(pins, self.extra_env)
         if prepared['environment']:
             runtime = prepared['environment']
             current = environments.show(project, runtime['reference'])
@@ -1376,6 +1381,10 @@ class _Build:
             if step is not None:
                 argv = self._step_argv(project, reference, run, step, values, prepared)
             else:
+                if not estimate:
+                    for key in run.get('local_inputs', {}):
+                        if key in self.extra_env:
+                            values['env.' + key] = self.extra_env[key]
                 argv = [_fill(part, values, missing, f'The command word {part!r}') for part in command]
                 argv[0] = self._program(command, argv, environment_record)
             prepared['argv'] = argv
@@ -1855,6 +1864,24 @@ def _snapshot_error(exc):
     return store.ProjectError(str(exc), exc.code, files=exc.files)
 
 
+def _reserve_code(project, scratch):
+    state = project._state()
+    paths = (store._read_project_file(state['folder']) or {}).get('code_paths')
+    root = _code_root(project, state=state)
+    home = local.home(project.project_id, create=True)
+    try:
+        materialize = snapshot.reserve(root, paths, home=home, scratch=scratch)
+    except snapshot.SnapshotError as exc:
+        raise _snapshot_error(exc) from None
+
+    def verified():
+        try:
+            return materialize()
+        except snapshot.SnapshotError as exc:
+            raise _snapshot_error(exc) from None
+    return verified
+
+
 def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn=None, on_event=None, expect=None,
             stop=None):
     """Run the build steps of plan (plan.build_plan's result) in order; return what was done.
@@ -1905,14 +1932,8 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
                               on_event=on_event, expect=build.expect, stop=stop)
     if to_build:
         with opened(folder, dsn) as project:
-            state = project._state()
-            code_paths = (store._read_project_file(state['folder']) or {}).get('code_paths')
-            code_root = _code_root(project)
-            home = local.home(project.project_id, create=True)
-        try:
-            build.code = snapshot.prepare(code_root, code_paths, home=home, scratch=scratch)
-        except snapshot.SnapshotError as exc:
-            raise _snapshot_error(exc) from None
+            materialize = _reserve_code(project, scratch)
+        build.code = materialize()
         approved = (build.expect or {}).get('commit') if not scratch else None
         if approved is not None and build.code.commit != approved:
             raise store.ProjectError(f'The code is at commit {build.code.commit[:12] or "(none)"}, not at '
@@ -1921,6 +1942,7 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
     if not confirm(plan):
         return result
     result['confirmed'] = True
+    local_inputs.verify_selection(plan['steps'], build.extra_env)
     with opened(folder, dsn) as project:
         if not to_build:
             current = planning.build_plan(project, plan['targets'], recover=plan.get('recover', False))
@@ -2009,7 +2031,27 @@ def builder_alive(row):
 
 def inspection_product(project, text):
     """Resolve a finished run for inspection without touching unrelated jobs or fetching the environment."""
-    run_id = find_run(project, text)
+    return _inspection_product(project, find_run(project, text))
+
+
+def trial_product(project, selector):
+    """A named step can replace a run ID only when its successful trial is unique."""
+    parsed = documents.parse_reference(selector)
+    if not parsed or parsed[0] != 'steps':
+        return inspection_product(project, selector)
+    rows = project._execute("""SELECT id FROM {schema}.runs
+                                WHERE reference = %s AND scratch AND state = 'succeeded'
+                                ORDER BY queued_at DESC, id LIMIT 2""", (selector,)).fetchall()
+    if not rows:
+        raise store.ProjectError(f'No successful working-file run for {selector}. '
+                                 'Use the run ID for a committed control.', 'not-found')
+    if len(rows) > 1:
+        raise store.ProjectError(f'Multiple trials for {selector}. Inspect runs and choose an original run ID.',
+                                 'ambiguous', references=[row[0] for row in rows])
+    return _inspection_product(project, rows[0][0])
+
+
+def _inspection_product(project, run_id):
     state, directory, reference, scratch, commit, outputs, current, digest = project._execute(
         '''SELECT r.state, r.directory, r.reference, r.scratch, r.commit, p.outputs, p.current, p.content_sha256
              FROM {schema}.runs r LEFT JOIN {schema}.products p ON p.run_id = r.id
@@ -2296,21 +2338,16 @@ def estimate(project_folder, targets, *, every=False, scratch=False, extra_env=N
     on_event = on_event or (lambda item: None)
     with opened(folder, dsn) as project:
         made = planning.build_plan(project, targets, every=every)
-        state = project._state()
-        code_paths = (store._read_project_file(state['folder']) or {}).get('code_paths')
-        code_root = _code_root(project)
-        home = local.home(project.project_id, create=True)
         documents_ = project._documents(removed=False)
+        to_build = [step['reference'] for step in made['steps'] if step['action'] == 'build']
+        with_command = [reference for reference in to_build
+                        if (_run_block(documents_[reference]).get('estimate') or {}).get('command')]
+        if with_command:
+            materialize = _reserve_code(project, scratch)
     build = _Build(folder, made, extra_env=extra_env, scratch=scratch, dsn=dsn, on_event=None)
     result = {'targets': made['targets'], 'scratch': scratch, 'commit': None, 'steps': []}
-    to_build = [step['reference'] for step in made['steps'] if step['action'] == 'build']
-    with_command = [reference for reference in to_build
-                    if (_run_block(documents_[reference]).get('estimate') or {}).get('command')]
     if with_command:
-        try:
-            build.code = snapshot.prepare(code_root, code_paths, home=home, scratch=scratch)
-        except snapshot.SnapshotError as exc:
-            raise _snapshot_error(exc) from None
+        build.code = materialize()
         result['commit'] = build.code.commit
     for reference in to_build:
         item = {'reference': reference, 'result': 'skipped', 'reason': None, 'values': None, 'seconds': None}

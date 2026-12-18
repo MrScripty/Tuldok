@@ -78,6 +78,135 @@ p = pathlib.Path(sys.argv[2])
         self.assertEqual(run(*args, '--build', stdin='').returncode, 0)
         self.assertEqual(len(self.runs()), 4)
 
+    def test_select_by_reference_then_reconnect_and_repeat(self):
+        path = self.temporary / 'selected.json'
+        receipt = self.temporary / 'receipt.json'
+        select = ['check-trials', self.folder, CANDIDATE, '--control', CONTROL]
+        saved = run(*select, '--save-review', path, '--json')
+        self.assertEqual(saved.returncode, 0, saved.stderr)
+        review = json.loads(path.read_text())
+        self.assertEqual(review, json.loads(saved.stdout)['review'])
+        self.assertEqual(review['run'], self.candidate)
+        self.assertEqual(review['control'], self.control)
+        self.assertNotIn('PRIVATE_DATA', path.read_text())
+        self.assertNotIn(str(self.root), path.read_text())
+        self.assertEqual(run(*select, '--save-review', path).returncode, 2)
+        self.assertEqual(run(*select, '--review', path).returncode, 2)
+        notes = self.folder / 'notes'
+        notes.mkdir(exist_ok=True)
+        refused = run(*select, '--save-review', notes / 'private.json')
+        self.assertEqual(refused.returncode, 2)
+        self.assertFalse((notes / 'private.json').exists())
+        with patch.object(builds, 'Inspection', wraps=builds.Inspection) as opened:
+            checked = self.client.check_trials(review=review)
+            self.assertEqual(opened.call_count, 1)
+        self.assert_same_review(self.check(), checked)
+        self.assert_same_review(self.client.check_trials(CANDIDATE, control=CONTROL), checked)
+        use = ['check-trials', self.folder, '--review', path, '--build']
+        self.assertEqual(run(*use, stdin='n\n').returncode, 1)
+        self.assertEqual(len(self.runs()), 2)
+        approved = run(*use, '--yes', '--receipt', receipt)
+        self.assertEqual(approved.returncode, 0, approved.stderr)
+        again = run(*use, stdin='')
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertIn('File comparison matched', again.stdout)
+        self.assertEqual(len(self.runs()), 4)
+        with v1.Project(self.folder) as other:
+            result = other.check_trials(review=review)
+            self.assertEqual(result['receipt'], json.loads(receipt.read_text()))
+            self.assertEqual(result['plan']['counts']['build'], 0)
+            self.assertNotIn(self.candidate, receipt.read_text())
+            self.assertEqual(result['receipt'], other.evidence([CANDIDATE, CONTROL]))
+
+    def test_review_rejects_foreign_substituted_and_changed_inputs_before_build(self):
+        review = self.check()['review']
+        path = self.temporary / 'review.json'
+        args = ['check-trials', self.folder, '--review', path, '--yes', '--build']
+        for invalid in (dict(review, project='0' * 32), dict(review, control=self.candidate),
+                        dict(review, run=self.control, control=self.candidate), dict(review, plan='0' * 64),
+                        dict(review, extra='unsupported'), {}, []):
+            with self.subTest(fields=invalid):
+                path.write_text(json.dumps(invalid))
+                refused = run(*args)
+                self.assertIn(refused.returncode, (1, 2))
+                self.assertNotIn('Traceback', refused.stderr)
+                with self.assertRaises(v1.Error):
+                    self.client.check_trials(review=invalid)
+        path.write_text(json.dumps(review))
+        self.write_code('hold.py', 'raise SystemExit("never execute stale code")')
+        self.commit('Change a reviewed source.')
+        with self.assertRaises(v1.Error) as stale:
+            self.client.check_trials(review=review)
+        self.assertEqual(stale.exception.code, 'stale')
+        self.assertEqual(run(*args).returncode, 1)
+        self.assertEqual(len(self.runs()), 2)
+
+    def test_partial_rebuild_requires_a_new_review_of_remaining_work(self):
+        selected = self.client.check_trials(CANDIDATE, control=CONTROL)
+        path = self.temporary / 'saved.json'
+        path.write_text(json.dumps(selected['review']))
+        self.assertEqual(run('build', self.folder, CONTROL, '--recover', '--yes').returncode, 0)
+        refused = run('check-trials', self.folder, '--review', path, '--build', '--yes')
+        self.assertEqual(refused.returncode, 1, refused.stderr)
+        self.assertIn('remaining plan', refused.stderr)
+        self.assertEqual(len(self.runs()), 3)
+        updated = self.client.check_trials(CANDIDATE, control=CONTROL)
+        self.assertEqual(updated['trials'], selected['trials'])
+        self.assertEqual(updated['plan']['counts']['build'], 1)
+        self.assertNotEqual(updated['review'], selected['review'])
+
+    def test_step_reference_never_picks_a_newer_trial(self):
+        original = self.client.check_trials(CANDIDATE, control=CONTROL)
+        self.edit(CANDIDATE, lambda doc: doc['run']['command'].append('--another-trial'))
+        second = self.build(CANDIDATE, scratch=True)
+        self.assertTrue(second['ok'])
+        self.assertEqual(len(second['steps']), 1)
+        self.git('restore', 'project/' + CANDIDATE + '.json')
+        with self.assertRaises(v1.Error) as refused:
+            self.client.check_trials(CANDIDATE, control=CONTROL)
+        self.assertEqual(refused.exception.code, 'ambiguous')
+        self.assertIn(self.candidate, refused.exception.references)
+        self.assertEqual(len(refused.exception.references), 2)
+        selected = self.client.check_trials(review=original['review'])
+        self.assertEqual(selected['trials'], original['trials'])
+
+    def test_write_only_matched_receipt_without_clobbering_a_destination(self):
+        dest = self.root / 'receipt.json'
+        args = ['check-trials', self.folder, self.candidate, '--control', self.control, '--receipt', dest]
+        self.assertEqual(run(*args).returncode, 1)
+        self.assertFalse(dest.exists())
+        self.assertEqual(run(*args, '--build', stdin='n\n').returncode, 1)
+        self.assertFalse(dest.exists())
+        dest.write_text('private')
+        self.assertEqual(run(*args, '--build', '--yes').returncode, 2)
+        self.assertEqual(dest.read_text(), 'private')
+        self.assertEqual(len(self.runs()), 2)
+        dest.unlink()
+        made = run(*args, '--build', '--yes')
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertEqual(json.loads(dest.read_text()), self.check()['receipt'])
+        self.assertNotIn(str(self.root), dest.read_text())
+        self.assertEqual(self.client.resume(dest.read_text())['state'], 'matched')
+        self.assertEqual(len(self.runs()), 4)
+
+    def test_receipt_cannot_break_the_next_import(self):
+        args = ['check-trials', self.folder, self.candidate, '--control', self.control, '--build', '--yes', '--receipt']
+        alias = self.root / 'alias'
+        alias.symlink_to(self.folder, target_is_directory=True)
+        for path in (self.folder / 'receipt.json', self.folder / 'steps' / 'extra.json', alias / 'receipt.json'):
+            refused = run(*args, path)
+            self.assertEqual(refused.returncode, 2, refused.stderr)
+            self.assertIn('notes/', refused.stderr)
+            self.assertFalse(path.exists())
+            self.assertEqual(len(self.runs()), 2)
+        notes = self.folder / 'notes'
+        notes.mkdir(exist_ok=True)
+        receipt = notes / 'receipt.json'
+        made = run(*args, receipt)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertEqual(run('check', self.folder).returncode, 0)
+        self.assertEqual(self.client.resume(receipt.read_text())['state'], 'matched')
+
     def test_existing_committed_control_is_reused_once(self):
         self.assertEqual(run('build', self.folder, CONTROL, '--recover', '--yes').returncode, 0)
         control = self.products(CONTROL)[0]['run_id']
@@ -108,7 +237,9 @@ p = pathlib.Path(sys.argv[2])
     def test_changed_score_does_not_yield_a_receipt_or_repeat_the_build(self):
         args = ['check-trials', self.folder, self.candidate]
         self.assertIn('control', ' '.join(self.client.check_trials(self.candidate)['notes']))
-        changed = run(*args, '--build', '--yes', '--env', 'SCORE=other')
+        dest = self.root / 'mismatch.json'
+        changed = run(*args, '--build', '--yes', '--env', 'SCORE=other', '--receipt', dest)
+        self.assertFalse(dest.exists())
         self.assertEqual(changed.returncode, 1, changed.stderr)
         result = run(*args, '--json')
         self.assertEqual(result.returncode, 1)

@@ -28,7 +28,7 @@ def _review(project, step, variables, runtime):
     return made, _sources(project, target, variables)
 
 
-def execute(directory, step, *, interpreter, variables, confirm, dsn, on_event):
+def execute(directory, step, *, interpreter, variables, confirm, dsn, on_event, variant=None):
     target = step['target']
     with builds.opened(directory, dsn) as project:
         runtime = environments.ensure_connected(project, step['environment'], interpreter)
@@ -38,6 +38,8 @@ def execute(directory, step, *, interpreter, variables, confirm, dsn, on_event):
                   interpreter=runtime['interpreter'], python=runtime['python'], packages=runtime['packages'],
                   outputs=run['outputs'], seconds=round(run['resources']['wall_hours'] * 3600),
                   disk_gb=builds.DEFAULT_DISK_GB, scratch=True)
+    if variant is not None:
+        review['variant'] = variant
 
     def approve(_):
         if confirm(deepcopy(review)) is not True:
