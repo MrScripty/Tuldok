@@ -614,10 +614,32 @@ window.WorkspaceCoordinator = function ({api, render, identity=()=>window.Tuldok
         if(selected.id!==id)throw Error('The admitted Run could not be identified.');
         ++runGeneration;coordinator.invalidate();publication.invalidate();phases.invalidate();preparation.invalidate();model.invalidate();fieldEvidence.invalidate();scientific.invalidate();candidatePackages.invalidate();run=selected;runId=id;predictions=null;predictionError=null;remember();return true;
     }
+    function clearSessionRuns(){
+      ++runGeneration;
+      clearTimeout(timer);
+      coordinator.invalidate();
+      publication.invalidate();
+      phases.invalidate();
+      model.invalidate();
+      fieldEvidence.invalidate();
+      scientific.invalidate();
+      candidatePackages.invalidate();
+      model.sessionChanged();
+      run=null;
+      runs=[];
+      runProgress=null;
+      predictions=null;
+      predictionError=null;
+      runsRoot.innerHTML='<p role="status">Sign in to review saved runs.</p>';
+    }
+    window.addEventListener('tuldok-session-ended',clearSessionRuns);
     window.addEventListener('tuldok-session',()=>{
-      ++runGeneration;++loadGeneration;clearTimeout(timer);coordinator.invalidate();publication.invalidate();phases.invalidate();preparation.invalidate();lineage.sessionChanged();runProgress=null;model.invalidate();fieldEvidence.invalidate();scientific.invalidate();candidatePackages.invalidate();model.sessionChanged();
+      clearSessionRuns();
+      ++loadGeneration;
+      preparation.invalidate();
+      lineage.sessionChanged();
       if(view==='pipeline'){definitions=null;graph=null;graphs=[];releases=[];pipelineRoot.innerHTML='<p>Session changed. Refreshing current catalog…</p>';if(window.TuldokAuth?.identity())loadPipeline();}
-      if(view==='runs'){run=null;runs=[];renderRuns();if(window.TuldokAuth?.identity())loadRuns();}
+      if(view==='runs'){renderRuns();if(window.TuldokAuth?.identity())loadRuns();}
     });
     return {
       isDirty: dirty,

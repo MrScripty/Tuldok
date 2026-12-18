@@ -28,6 +28,14 @@ window.TuldokAuth=(()=>{
     if(window.parent!==window)window.parent.postMessage({type:'tuldok-session-changed'},location.origin);
     for(const frame of document.querySelectorAll('iframe'))frame.contentWindow?.postMessage({type:'tuldok-session-changed'},location.origin);
   }
+  function endSession(message){
+    const hadIdentity=identity!==null;
+    identity=null;
+    render();
+    // A background read can discover revocation before the active view does.
+    if(hadIdentity)window.dispatchEvent(new CustomEvent('tuldok-session-ended'));
+    login(message);
+  }
   function accept(value){
     if(!value||!['owner','agent'].includes(value.kind)||!Array.isArray(value.scopes)||typeof value.label!=='string')throw Error('Unsupported session identity.');
     identity=value;render();window.dispatchEvent(new CustomEvent('tuldok-session',{detail:{kind:value.kind,scopes:[...value.scopes]}}));
@@ -37,10 +45,10 @@ window.TuldokAuth=(()=>{
     try{
       const response=await globalThis.fetch('/api/access/session',{credentials:'same-origin',cache:'no-store'});
       if(generation!==checkGeneration)return;
-      if(response.status===401){identity=null;render();login();return;}
+      if(response.status===401){endSession();return;}
       const value=await response.json();if(generation!==checkGeneration)return;if(!response.ok)throw Error(value.error||'Session unavailable.');
       accept(value);$('session-dialog').close();initialResolve();initial=false;
-    }catch(error){if(generation===checkGeneration){identity=null;render();login(error.message);}}
+    }catch(error){if(generation===checkGeneration){endSession(error.message);}}
     finally{checkedResolve();}
   }
   async function request(input,options={}){
@@ -53,7 +61,7 @@ window.TuldokAuth=(()=>{
     }
     const generation=checkGeneration;
     const response=await globalThis.fetch(input,{...options,credentials:'same-origin'});
-    if(response.status===401&&generation===checkGeneration){identity=null;render();login('Session expired or revoked. Your edits remain here. Sign in, then retry the action explicitly.');}
+    if(response.status===401&&generation===checkGeneration){endSession('Session expired or revoked. Your edits remain here. Sign in, then retry the action explicitly.');}
     return response;
   }
   function mount(){
@@ -80,7 +88,7 @@ window.TuldokAuth=(()=>{
       try{
         const response=await globalThis.fetch('/api/access/logout',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'});
         if(!response.ok&&response.status!==401)throw Error((await response.json()).error||'Sign out failed.');
-        identity=null;render();login('Signed out. Your current edits remain here.');notifyFrames();
+        endSession('Signed out. Your current edits remain here.');notifyFrames();
       }catch(error){login(error.message);}
       finally{busy=false;$('session-logout').disabled=false;}
     };

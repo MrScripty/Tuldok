@@ -95,10 +95,15 @@ function launch(command,args,options={}){const child=spawn(command,args,{cwd:roo
   await evaluate(`(()=>{const select=document.querySelector('#scientific-candidate');select.value='${info.candidate}';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
   await until(()=>evaluate('!document.querySelector("#scientific-compare")?.disabled'),'Restored exact candidate did not reload');
   await activate('#scientific-compare',true);await until(()=>evaluate('!!document.getElementById("scientific-result")'),'Pre-revocation comparison missing');
+  // A background read can discover revocation before the user touches the comparison.
+  // A new comparison would clear the result itself and hide a stale session.
+  const comparisons=requests.filter(row=>row.url.endsWith('/scientific-comparison')).length;
   const credential=await evaluate('TuldokAuth.identity().credential_id');await control('revoke '+credential);
-  await activate('#scientific-compare',true);
-  await until(()=>evaluate('!window.TuldokAuth?.identity()?.credential_id&&!document.getElementById("scientific-result")'),'Actual revoked session retained cached scientific values');
-  checks.push('Actual browser credential revocation clears the session and all cached scientific values after the refused read.');
+  await evaluate('document.querySelector("#real-phase-root [data-phase-refresh]")?.click()');
+  await until(()=>evaluate('!window.TuldokAuth.identity() && document.getElementById("session-dialog").open'),'Revocation was not observed');
+  assert.equal(await evaluate('!!document.getElementById("scientific-result")'),false,'A denied timing read retained cached scientific values');
+  assert.equal(requests.filter(row=>row.url.endsWith('/scientific-comparison')).length,comparisons);
+  checks.push('Revocation clears scientific values on a denied background read without resubmitting the comparison.');
   const forbidden=requests.filter(row=>row.method==='POST'&&/\/api\/workspace\//.test(row.url)&&!/(\/model-evidence|\/scientific-comparison|\/publication-results|\/preparation-timings)$/.test(row.url));
   assert.deepEqual(forbidden,[],'Read-only comparison dispatched an unexpected workspace mutation');
   assert.ok(requests.filter(row=>row.url.endsWith('/preparation-timings')).every(row=>row.headers['Tuldok-Operation-Contract']?.startsWith('graphs.preparation_timings/1/')),'Preparation timing reads must retain their explicit read-only contract');
