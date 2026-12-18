@@ -9,6 +9,7 @@ module.exports = async function study(phase, {
   const choose = async (name,value) => {
     const select = byKey(name);
     await centre(select);
+    await until(() => evaluate(`Array.from(document.querySelector(${JSON.stringify(select)}).options).some(option => option.value === ${JSON.stringify(value)})`), name + ' has ' + value);
     assert.ok(await evaluate("(() => { const e=document.querySelector("+JSON.stringify(select)+"); e.value="+JSON.stringify(value)+"; e.dispatchEvent(new Event('change',{bubbles:true})); return e.value==="+JSON.stringify(value)+"; })()"),name+' '+value);
   };
 
@@ -43,7 +44,8 @@ module.exports = async function study(phase, {
     await create('model','naive-bayes','Multinomial Naive Bayes',{entry:'classify.py'});
     await create('recipe','laplace','Laplace smoothing',{model:['models/naive-bayes'],settings:'smoothing=1',dataset:['datasets/training'],command:'python\nclassify.py\nfit\n--data\n{inputs.data}\n--out\n{output}\n--settings\n{settings}',sources:'classify.py',output:'model.json'},'Learn a token distribution per intent using add-one smoothing.');
     await create('benchmark','routing','Held-out message routing',{argument:'{recipe}/model.json',metric:'log_loss',count:'9',absolute:'1e-12',relative:'1e-9',target:'1',dataset:['datasets/evaluation'],command:'python\nclassify.py\nevaluate\n--data\n{inputs.data}\n--out\n{output}\n--model\n{subject}\n--subject\n{subject.name}\n--benchmark\nrouting',sources:'classify.py',output:'values.json'},'Can a classifier assign the correct intent more than exp(-1) probability on every evaluation message?');
-    await create('chart','loss','Log loss by model',{metric:'log_loss',statistic:['mean']});
+    await create('chart','loss','Log loss by model',{metric:['log_loss'],statistic:['mean']});
+    await create('chart','loss-table','Worst log loss',{metric:['log_loss'],statistic:['max'],form:['comparison']});
     await shot('created');
     if((await api('status')).unsaved.length) {
       await press(byKey('save:save'));
@@ -61,6 +63,7 @@ module.exports = async function study(phase, {
     assert.ok((await api('results',{benchmark:'routing'})).rows.every(r=>r.origin==='file'));
     await hash('benchmarks');
     await until(()=>evaluate("document.querySelector('#main').innerText.includes('delivery case')"),'committed finding');
+    await until(() => evaluate("document.querySelectorAll('.bench-chart').length === 2"), 'both saved charts');
     await shot('finding-before-running');
   }
   const ref='environments/cpu';

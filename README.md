@@ -90,7 +90,10 @@ and report which cases met the scientific objectives.
 
 Use **Overview → New definition** to create a runtime, dataset, annotation task,
 model, recipe, step, benchmark, chart or sweep. For programs, enter one command
-argument per line, then list the sources the command depends on.
+argument per line, then list the sources the command depends on. For a
+chart, select the benchmark first. Choose one of its metrics or use
+**Tradeoff** with a second metric for the horizontal axis. Use **Benchmarks**
+to switch statistics and inspect the chart as a table.
 **Advanced properties** accepts the type-specific JSON fields for other
 frameworks or input layouts. **Keep** validates each definition. **Save**
 writes the edits to the folder. [Try the CPU text study](examples/text-intents/README.md)

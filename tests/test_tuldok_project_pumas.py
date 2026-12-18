@@ -630,7 +630,12 @@ class Generated(Project):
         document = json.loads(definition.read_text())
         document['title'] = 'Generated again'
         definition.write_text(json.dumps(document, indent=2) + '\n')
-        self.git('commit', '-q', '-am', 'Again.')
+        self.git('commit', '-q', '-am', 'Change the display title.')
+        self.assertEqual(self.build('datasets/one-line')['steps'], [])
+        self.assertEqual(self.posts(), [])
+        document['run']['settings']['prompt'] = 'A different line.'
+        definition.write_text(json.dumps(document, indent=2) + '\n')
+        self.git('commit', '-q', '-am', 'Change the generation prompt.')
         done = self.build('datasets/one-line', ok=False)
         self.assertEqual(len(self.posts()), 3)
         stderr = self.stderr(done['steps'][0])

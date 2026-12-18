@@ -49,7 +49,7 @@ import threading
 import time
 import uuid
 
-from . import annotations
+from . import annotations, integrity
 
 KINDS = ('text', 'image', 'audio', 'pointcloud', 'mesh', 'array', 'file')
 EXTENSIONS = {
@@ -242,7 +242,10 @@ def _source_root(source, code_root):
 def _walk(root, matches, counts):
     """[(path under the source, real path)] of the regular files the pattern takes, sorted bytewise in UTF-8."""
     found = []
-    for directory, folders, names in os.walk(root):
+    def unreadable(error):
+        counts['unreadable'] += 1
+
+    for directory, folders, names in os.walk(root, onerror=unreadable):
         for name in list(folders):
             full = os.path.join(directory, name)
             if os.path.islink(full):
@@ -277,6 +280,20 @@ def _walk(root, matches, counts):
             found.append((relative, real))
     found.sort(key=lambda item: item[0].encode('utf-8'))
     return found
+
+
+def external_import_digest(settings):
+    """Bind the approved absolute source, including line imports and cross-device copies."""
+    root = _source_root(settings['source'], None)
+    matches = pattern_regex(settings.get('pattern', DEFAULT_PATTERN)).fullmatch
+    counts = dict.fromkeys(('links_out', 'not_files', 'unreadable', 'names_not_utf8'), 0)
+    files = _walk(root, matches, counts)
+    if counts['unreadable']:
+        raise StepError('Cannot verify every file in the external source.')
+    digest = hashlib.sha256(b'tuldok-external-import-v1\0')
+    for name, path in files:
+        digest.update(name.encode('utf-8') + b'\0' + integrity.file_digest(path))
+    return digest.hexdigest()
 
 
 def _addresses(paths):

@@ -57,7 +57,7 @@ import uuid
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
-from . import annotations, documents, environments, graph, launcher, local, result_rows, snapshot, store
+from . import annotations, documents, environments, graph, integrity, launcher, local, result_rows, snapshot, store
 from . import folder as folder_reader
 from . import steps as steps_module
 
@@ -125,6 +125,8 @@ TABLES = (
     # The launcher counts logs and settings as well. A directory-only product
     # needs the size of just its output tree for future availability checks.
     'ALTER TABLE {schema}.products ADD COLUMN IF NOT EXISTS directory_bytes bigint',
+    'ALTER TABLE {schema}.products ADD COLUMN IF NOT EXISTS content_sha256 text',
+    'ALTER TABLE {schema}.products ADD COLUMN IF NOT EXISTS source_sha256 text',
     '''CREATE TABLE IF NOT EXISTS {schema}.estimates (
            reference text PRIMARY KEY, definition_sha256 text NOT NULL,
            "values" jsonb NOT NULL, measured_at timestamptz NOT NULL)''',
@@ -257,19 +259,14 @@ def _input_words(key, reference):
     return f'the recipe {reference} of its subject' if key == RECIPE_INPUT else f'its input {key} ({reference})'
 
 
-_UNKNOWN_COMMIT = object()
-
-
 def _changes(code_root, commits):
-    """{commit: set of changed paths, or _UNKNOWN_COMMIT}; empty when the code root is not in Git."""
+    """Map each commit to changed paths or the reason the comparison is unknown."""
     found = {}
     for commit in sorted(commits):
         try:
             found[commit] = snapshot.changed_since(code_root, commit)
         except snapshot.SnapshotError as exc:
-            if exc.code == 'not-in-git':
-                return {}
-            found[commit] = _UNKNOWN_COMMIT if exc.code in ('unknown-commit', 'invalid') else set()
+            found[commit] = exc.code
     return found
 
 
@@ -278,24 +275,38 @@ def _under(path, source):
     return path == source or path.startswith(source + '/')
 
 
-def _same_execution(document, text, recorded, subject):
+def _same_execution(text, recorded, subject):
     if text == recorded:
         return True
-    if document.get('kind') != 'benchmark':
-        return False
-    # Only this subject reaches its command. A revised criterion evaluates
-    # existing observations. Keep JSON types distinct (true differs from 1).
+    # Ignore only display fields at known locations. A key named "title"
+    # inside a command's settings is still an input. Keep true distinct from 1.
     def execution(raw):
         value = documents.decode(raw)
-        for field in ('assessment', 'title', 'description', 'card', 'evidence'):
-            value.pop(field, None)
-        value['subjects'] = [s for s in _subjects(value) if s['name'] == subject['name']]
+        value.pop('title', None)
+        if value.get('kind') == 'benchmark':
+            for field in ('assessment', 'description', 'card', 'evidence'):
+                value.pop(field, None)
+            value['subjects'] = [s for s in _subjects(value) if s['name'] == subject['name']]
+            for item in [*value['subjects'], *value.get('metrics', [])]:
+                item.pop('title', None)
         return json.dumps(value, sort_keys=True)
     return execution(recorded) == execution(text)
 
 
+def _external_source_problem(settings, expected):
+    # Only revisit the settings of a previously approved import. A newly
+    # edited path has no authority to trigger filesystem reads during planning.
+    try:
+        current = steps_module.external_import_digest(json.loads(settings))
+    except (OSError, steps_module.StepError):
+        return 'its external source cannot be verified. Check access and retry'
+    if current != expected:
+        return 'its external source changed. Review the selected files and repeat the import'
+    return None
+
+
 def _product_problem(product):
-    """Check recorded outputs without reading dataset or checkpoint contents."""
+    """Explain missing files first, then verify the complete product."""
     root = product['directory']
     if not root or not os.path.isdir(root) or os.path.islink(root):
         return 'its local output directory is missing or inaccessible'
@@ -323,13 +334,24 @@ def _product_problem(product):
             return f'its output {output["path"]} is missing or inaccessible'
         if size != output['bytes']:
             return f'its output {output["path"]} changed size since run {_short(product["run_id"])}'
+    if product['source_sha256']:
+        problem = _external_source_problem(product['settings'], product['source_sha256'])
+        if problem:
+            return problem
+    if not product['content_sha256']:
+        return 'this earlier product has no content digest. Rebuild or re-adopt it'
+    try:
+        if integrity.tree_digest(root) != product['content_sha256']:
+            return f'its output content changed since run {_short(product["run_id"])}'
+    except (OSError, RecursionError):
+        return 'its output content could not be verified. Check permissions, links and active writers'
     return None
 
 
 def _own_causes(document, text, product, current, changes, code_root, definitions):
     """The out-of-date causes of one current product that do not depend on other definitions' states."""
     causes = []
-    if not _same_execution(document, text, product['definition'], product.get('subject_document')):
+    if not _same_execution(text, product['definition'], product.get('subject_document')):
         causes.append(f'its definition changed since run {_short(product["run_id"])}')
     environment = _run_block(document).get('environment')
     runtime = product['environment'] or {}
@@ -348,10 +370,10 @@ def _own_causes(document, text, product, current, changes, code_root, definition
         elif (recorded.get(key) or {}).get('run_id') != now['run_id']:
             causes.append(f'{_input_words(key, reference)} was rebuilt since (now run {_short(now["run_id"])})')
     if not product['scratch'] and product['commit']:
-        changed = changes.get(product['commit'], set())
-        if changed is _UNKNOWN_COMMIT:
-            causes.append(f'its commit {product["commit"][:12]} is no longer in the repository, '
-                          'so the code may have changed')
+        changed = changes[product['commit']]
+        if isinstance(changed, str):
+            causes.append(f'code freshness is unknown because Git could not compare {product["commit"][:12]} '
+                          f'({changed}). Check the checkout and retry')
         else:
             sources = [source for source in _run_block(document).get('sources', []) if isinstance(source, str)]
             lock = (definitions.get(environment, {}).get('install') or {}).get('requirements')
@@ -388,7 +410,7 @@ def step_tasks(document):
     return [task for task in (tasks if isinstance(tasks, list) else ()) if isinstance(task, str)]
 
 
-_LINE_HASHES = {}           # (path, size, mtime_ns, inode) -> SHA-256 of a working-tree line file, for scratch products
+_LINE_HASHES = {}           # File identity and change times -> SHA-256 for scratch annotations
 _LINE_HASHES_KEPT = 256
 
 
@@ -426,7 +448,7 @@ class _LineFiles:
                 return None
             except OSError:
                 return self._UNKNOWN
-            key = (path, info.st_size, info.st_mtime_ns, info.st_ino)
+            key = (path, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
             if key not in _LINE_HASHES:
                 try:
                     with open(path, 'rb') as handle:
@@ -454,7 +476,10 @@ class _LineFiles:
         found = []
         for reference, item in sorted((product.get('annotations') or {}).items()):
             now = self.now(item, product['scratch'])
-            if now is self._UNKNOWN or now == item.get('sha256'):
+            if now is self._UNKNOWN:
+                found.append(f'annotation freshness is unknown for {reference} ({item["file"]}). Check access and retry')
+                continue
+            if now == item.get('sha256'):
                 continue
             was = 'are gone' if now is None else 'changed'
             found.append(f'the annotations of {reference} ({item["file"]}) {was} since run {_short(product["run_id"])}')
@@ -500,15 +525,17 @@ def status(project, *, reproduction_targets=()):
     reproduce = _reproduction_inputs(definitions, reproduction_targets)
     current = {}
     for (run_id, reference, subject, outputs, scratch, commit, definition, settings, inputs, state,
-         read, directory, environment, size) in connection.execute(_q(
+         read, directory, environment, size, digest, source_digest) in connection.execute(_q(
             schema, '''SELECT p.run_id, p.reference, p.subject, p.outputs, r.scratch, r.commit, r.definition,
                               r.settings, r.inputs, r.state, r.annotations, p.directory, r.environment,
-                              CASE WHEN r.state = 'adopted' THEN r.bytes ELSE p.directory_bytes END
+                              CASE WHEN r.state = 'adopted' THEN r.bytes ELSE p.directory_bytes END,
+                              p.content_sha256, p.source_sha256
                        FROM {schema}.products p JOIN {schema}.runs r ON r.id = p.run_id WHERE p.current''')):
         current[reference, subject] = {'run_id': run_id, 'outputs': outputs, 'scratch': scratch, 'commit': commit,
                                        'definition': definition, 'settings': settings, 'inputs': inputs,
                                        'adopted': state == ADOPTED, 'annotations': read,
-                                       'directory': directory, 'environment': environment, 'bytes': size}
+                                       'directory': directory, 'environment': environment, 'bytes': size,
+                                       'content_sha256': digest, 'source_sha256': source_digest}
     latest = {reference: (run_id, state, problem) for reference, run_id, state, problem in connection.execute(_q(
         schema, '''SELECT DISTINCT ON (reference) reference, id, state, problem FROM {schema}.runs
                    ORDER BY reference, queued_at DESC, id''')).fetchall()}
@@ -742,14 +769,16 @@ def _size(path, *, strict=False):
 
 def _current_product(project, reference, subject='', *, require_files=False):
     row = project._execute("SELECT p.run_id, p.directory, p.outputs, CASE WHEN r.state = 'adopted' THEN r.bytes "
-                           'ELSE p.directory_bytes END FROM {schema}.products p '
+                           'ELSE p.directory_bytes END, p.content_sha256, p.source_sha256, r.settings '
+                           'FROM {schema}.products p '
                            'JOIN {schema}.runs r ON r.id = p.run_id '
                            'WHERE p.reference = %s AND p.subject = %s AND p.current', (reference, subject)).fetchone()
     if row is None:
         return None
     product = {'run_id': row[0], 'directory': row[1], 'outputs': row[2]}
     if require_files:
-        problem = _product_problem(dict(product, bytes=row[3]))
+        problem = _product_problem(dict(product, bytes=row[3], content_sha256=row[4],
+                                        source_sha256=row[5], settings=row[6]))
         if problem:
             raise StepProblem(f'Cannot use {reference} because {problem}. Check the plan and rebuild it.')
     return product
@@ -943,6 +972,12 @@ class _Build:
             raise StepProblem(f'{reference} runs the step {step}, which needs run.settings.')
         argv = [sys.executable, '-m', STEPS_MODULE, step, values['settings'], values['output']]
         if step == 'import':
+            settings = run['settings']
+            if os.path.isabs(settings['source']):
+                try:
+                    prepared['source_sha256'] = steps_module.external_import_digest(settings)
+                except (OSError, steps_module.StepError) as exc:
+                    raise StepProblem('Cannot verify the external source. Check access and retry.') from exc
             return argv + ['--code', self.code.code_root]
         if step == 'generate':
             return argv + self._generate_argv(project, run, values, prepared)
@@ -1202,6 +1237,16 @@ class _Build:
         if problem is None:
             own = _outcome_problem(outcome, prepared)
             problem = ' '.join(part for part in (outcome.problem, own) if part) or None
+        source_digest = prepared.get('source_sha256')
+        if state == 'succeeded' and source_digest:
+            problem = _external_source_problem(prepared['settings'], source_digest)
+            if problem:
+                state = 'failed'
+        if state == 'succeeded':
+            try:
+                digest = integrity.tree_digest(output)
+            except (OSError, RecursionError):
+                state, problem = 'failed', 'Cannot verify output content. Check permissions, links and active writers.'
         if state == 'succeeded':
             for name, declared in prepared['outputs'].items():
                 path = os.path.join(output, declared['path'])
@@ -1228,9 +1273,10 @@ class _Build:
                                  'WHERE reference = %s AND subject = %s AND current',
                                  (prepared['reference'], prepared['subject']))
                 project._execute('INSERT INTO {schema}.products (run_id, reference, subject, directory, outputs, '
-                                 'directory_bytes, current) VALUES (%s, %s, %s, %s, %s, %s, true)',
+                                 'directory_bytes, content_sha256, source_sha256, current) '
+                                 'VALUES (%s, %s, %s, %s, %s, %s, %s, %s, true)',
                                  (prepared['id'], prepared['reference'], prepared['subject'], output, Jsonb(outputs),
-                                  None if outputs else _size(output)))
+                                  None if outputs else _size(output), digest, source_digest))
             project._execute('''UPDATE {schema}.runs SET state = %s, finished_at = now(), exit_status = %s,
                                     seconds = %s, bytes = %s, strays = %s, problem = %s WHERE id = %s''',
                              (state, outcome.exit_status, outcome.seconds, outcome.bytes, outcome.strays, problem,
