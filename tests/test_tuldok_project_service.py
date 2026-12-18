@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 import jsonschema
 import psycopg
@@ -48,7 +49,8 @@ class Table(unittest.TestCase):
 
     def test_every_operation_is_declared_once(self):
         names = [operation.name for operation in operations.OPERATIONS]
-        self.assertEqual(len(names), 94)
+        self.assertEqual(len(names), 95)
+        self.assertEqual(operations.by_name('inspect_cases').who, 'inspect')
         self.assertEqual(operations.by_name('assess').who, 'inspect')
         self.assertEqual(operations.by_name('benchmark_evidence').who, 'inspect')
         self.assertEqual(len(set(names)), len(names))
@@ -204,6 +206,7 @@ class Reads(ServiceCase):
             'summary': {}, 'status': {}, 'check': {}, 'definitions': {'kind': 'recipe'},
             'definition': {'reference': 'recipes/fit-a'}, 'graph': {}, 'results_overview': {},
             'assess': {'benchmark': 'score'},
+            'inspect_cases': {'benchmark': 'score', 'subject': 'fit-a', 'metric': 'error'},
             'benchmark_evidence': {'benchmark': 'score', 'result_sha256': '0' * 64},
             'results': {'benchmark': 'benchmarks/score', 'limit': 3}, 'values': {'benchmark': 'score', 'subject': 'fit-a'},
             'chart': {'chart': 'score-ranking', 'svg': True, 'theme': 'dark'}, 'report': {'theme': 'dark'},
@@ -319,6 +322,15 @@ class Reads(ServiceCase):
         self.assertIsInstance(self.call('runs')['runs'][0]['queued_at'], str)
         self.assertEqual(self.refused('definition', {'reference': 'recipes/none'}).code, 'not-found')
         self.assertEqual(self.refused('chart', {'chart': 'Not A Name'}).code, 'not-found')
+
+    def test_plan_displays_current_capacity_without_claiming_space_is_reserved(self):
+        with patch('tuldok_project.local.free_bytes', return_value=None):
+            self.assertIn('unknown', self.call('plan', {'targets': ['datasets/numbers']})['notes'][0])
+        with patch('tuldok_project.local.free_bytes', return_value=0):
+            made = self.call('plan', {'targets': ['benchmarks/score']})
+            self.assertIn('0 GB free', made['notes'][0])
+            runtime = next(step for step in made['steps'] if step['kind'] == 'environment')
+            self.assertEqual(set(runtime['requirements']), {'python', 'device', 'packages'})
 
     def test_run_never_returns_variable_values(self):
         made = self.plan('datasets/numbers')

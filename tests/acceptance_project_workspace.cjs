@@ -79,7 +79,15 @@ async function open(hash) {
   await until(() => evaluate(`document.readyState === 'complete' && !!document.getElementById('needs-btn') && !document.getElementById('needs-btn').disabled`), 'the project read (' + hash + ')', 600);
   await settled('opened ' + hash);
 }
-async function hash(value) { await evaluate(`location.hash = ${JSON.stringify('#' + value)}`); await settled('#' + value); }
+async function hash(value) {
+  await evaluate(`new Promise(resolve => {
+    const next = ${JSON.stringify('#' + value)};
+    if (location.hash === next) return resolve();
+    addEventListener('hashchange', () => resolve(), {once:true});
+    location.hash = next;
+  })`);
+  await settled('#' + value);
+}
 async function mouse(x, y, click = false) {
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
   if (click) { await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 }); await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }); }
@@ -89,10 +97,28 @@ const enc = encodeURIComponent;
 async function centre(selector) {
   return until(() => evaluate(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(selector)})].find(e => e.offsetParent !== null); if (!e) return null; e.scrollIntoView({ block: 'nearest', inline: 'nearest' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`), 'shown: ' + selector, 200);
 }
-async function press(selector) { const { x, y } = await centre(selector); await mouse(x, y, true); }
+async function press(selector) {
+  // Wait for the actual control to hold its position through drawer and layout changes.
+  const {x, y} = await until(() => evaluate(`(async () => {
+    const e = [...document.querySelectorAll(${JSON.stringify(selector)})].find(el => el.getClientRects().length);
+    if (!e || e.disabled) return null;
+    e.scrollIntoView({block:'nearest', inline:'nearest'});
+    const first = e.getBoundingClientRect();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const r = e.getBoundingClientRect(), x = r.left + r.width/2, y = r.top + r.height/2;
+    if (r.x !== first.x || r.y !== first.y || !e.contains(document.elementFromPoint(x,y))) return null;
+    return {x,y};
+  })()`), 'clickable: ' + selector, 240);
+  await mouse(x, y, true);
+}
 async function key(name, code = name, keyCode = 0) { await send('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code, windowsVirtualKeyCode: keyCode }); await send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code, windowsVirtualKeyCode: keyCode }); }
 async function replace(selector, text) {
   await press(selector);
+  if (!await evaluate(`document.activeElement.matches(${JSON.stringify(selector)})`)) {
+    await settled('focus ' + selector);
+    await press(selector);
+    assert.ok(await evaluate(`document.activeElement.matches(${JSON.stringify(selector)})`), 'Focus ' + selector);
+  }
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2, commands: ['selectAll'] });
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2 });
   await key('Delete', 'Delete', 46);
@@ -133,6 +159,32 @@ const newestRequest = async () => (await api('build_requests', { limit: 1 })).re
   await auth.browser(send, origin);
 
   // The CPU-only workflow uses the same authenticated browser, input events and error checks.
+  if (process.argv[4] === '--inspect-study') {
+    const [name, recipe, worst, step] = process.argv.slice(6);
+    await open('benchmarks');
+    const pick = byKey('benchmark');
+    await centre(pick);
+    await evaluate(`(() => {const select=document.querySelector(${JSON.stringify(pick)});
+      select.value=${JSON.stringify(name)};select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await settled('study');
+    const point = '.bench-chart .hit[data-id=' + JSON.stringify(recipe) + ']';
+    await press(point);
+    await until(() => evaluate("!!document.querySelector('.trace-detail')"),'case inspection',600);
+    await centre('.case-inspection');
+    const display = await evaluate("document.querySelector('.case-inspection').innerText");
+    assert.ok(display.includes(worst),display);
+    assert.ok(display.includes('First recorded miss at step '+step+' '),display);
+    await shot('first-miss');
+    await press('.trace-source summary');
+    assert.ok((await evaluate("document.querySelector('.trace-source').innerText")).includes(recipe));
+    await shot('source');
+    await press(byKey('cases:row:1'));
+    await until(() => evaluate("document.querySelector('.trace-detail h4')?.innerText.includes("+JSON.stringify(worst)+") === false"), 'another case');
+    assert.deepEqual(errors, []);
+    assert.deepEqual(failures, []);
+    done('Selected '+recipe+' on '+name+', inspected '+worst+' at step '+step+' and followed the recorded inputs');
+    return;
+  }
   if (process.argv[4] === '--text-study') {
     await require('./text_study.cjs')(process.env.TULDOK_TEST_PHASE, {
       folder, CPU, api, open, hash, enc, byKey, until, evaluate, centre, press, replace, key, settled,

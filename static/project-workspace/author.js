@@ -132,10 +132,25 @@ window.LabAuthor = (() => {
       };
     }
     if (kind === 'dataset') {
-      field('source', 'Directory of records', '', 'Relative to the code root. Commit the source so collaborators can reproduce the import.');
-      field('rights', 'Permitted use of these records', '', '', null, 2);
-      field('lines', 'Text records', 'file', '', [['file', 'One per file'], ['line', 'One per non-empty line']]);
-      return () => ({ run: { step: 'import', settings: { source: v.source.trim(), rights: v.rights.trim(), lines: v.lines === 'line' } } });
+      const mode = field('mode', 'Prepare data', 'import', '', [
+        ['import', 'Import files'], ['freeze', 'Keep accepted records from a review']]);
+      const source = field('source', 'Directory of records', '', 'Relative to the code root. Commit the source so collaborators can reproduce the import.');
+      const rights = field('rights', 'Permitted use of these records', '', '', null, 2);
+      const lines = field('lines', 'Text records', 'file', '', [['file', 'One per file'], ['line', 'One per non-empty line']]);
+      const dataset = pick('dataset', 'Original dataset'), task = pick('annotation', 'Annotation task on that dataset');
+      const split = field('split', 'Split name', 'train', 'Save and commit annotations before building. Only accepted, current records enter this split.');
+      function showMode() {
+        for (const input of [source, rights, lines]) input.parentElement.hidden = v.mode !== 'import';
+        for (const input of [dataset, task, split]) input.parentElement.hidden = v.mode !== 'freeze';
+      }
+      mode.addEventListener('change', showMode);
+      showMode();
+      return () => {
+        if (v.mode === 'import') return {run: {step: 'import', settings: {source: v.source.trim(), rights: v.rights.trim(), lines: v.lines === 'line'}}};
+        if (!v.dataset || !v.annotation) throw Error('Create a dataset and its annotation task first.');
+        return {run: {step: 'freeze', inputs: {records: v.dataset}, annotations: [v.annotation],
+          settings: {seed: 0, shares: {[v.split.trim()]: 1}}}};
+      };
     }
     if (kind === 'recipe') {
       field('model', 'Model', '', '', [['', 'No separate model'], ...referenceOptions(all, 'model')]);
@@ -151,6 +166,7 @@ window.LabAuthor = (() => {
       field('relative', 'Relative replay tolerance', '0');
       field('target', 'Target for every case (optional)', '', 'Inclusive limit in the chosen direction');
     }
+    if (kind === 'step') box.appendChild(h('p', 'small', 'For a focused test, use a check script that exits with an error on failure and writes a report inside {output} on success. Plan this step from Overview.'));
     pick('environment', 'Runtime');
     field('dataset', 'Input dataset', '', 'Use {inputs.data} for its directory.', [['', 'No dataset'], ...referenceOptions(all, 'dataset')]);
     field('command', 'Command and arguments', '', 'One argument per line, starting with python or a program. Use {output} for the result directory.', null, 5);
@@ -267,5 +283,46 @@ window.LabAuthor = (() => {
       run: () => values.text.trim(), done: text => update(d => { if (text) d.description = text; else delete d.description; }) }]));
     return box;
   }
-  return { create, addSubject, finding };
+  function guide(definitions, act, state) {
+    const active = definitions.filter(d => !d.removed);
+    const has = kind => active.some(d => d.kind === kind);
+    const panel = h('section', 'author-start'), intro = h('div');
+    const next = !active.length ? 'Start your first study' :
+      active.some(d => d.unsaved) ? 'Save your changes before sharing' :
+      !has('dataset') ? 'Add data or connect a data preparation command' :
+      !has('recipe') ? 'Connect a script and its runtime' :
+      !has('benchmark') ? 'Define how to evaluate the model' : 'Run and review your study';
+    intro.append(h('h3', null, next), h('p', 'small muted',
+      !has('recipe') ? 'Add files in your editor. Use Dataset to import records, Environment for dependencies, Step for tests and Recipe for training.'
+        : 'Save and commit code and definitions. Plan one target to review its inputs, runtime and work before approving it.'));
+    const add = h('button', 'btn primary', 'New definition');
+    add.type = 'button'; add.dataset.key = 'new-definition';
+    add.addEventListener('click', () => act.select('new'));
+    panel.append(intro, add);
+    const targets = active.filter(d => ['step', 'dataset', 'recipe', 'benchmark'].includes(d.kind));
+    if (targets.length && A.may('request')) {
+      const row = h('div', 'study-plan form');
+      const options = targets.map(d => [d.reference, d.title + ' · ' + d.reference + ' · ' + P.stateWord(d.state)[0]]);
+      fieldBuilder(row, 'study', state.ui)('target', 'Test or build one target', '', '', options);
+      const plan = h('button', 'btn sm', 'Review plan');
+      plan.type = 'button'; plan.dataset.key = 'study:plan';
+      plan.addEventListener('click', () => act.go('train', 'plan:' + state.ui.target));
+      row.appendChild(plan);
+      panel.appendChild(row);
+    }
+    const links = h('nav', 'study-links');
+    links.setAttribute('aria-label', 'Research workflow');
+    for (const [kind, tab, label] of [['dataset','data','Inspect records'], ['annotation','annotate','Review records'],
+        ['environment','train','Connect runtime'], ['recipe','map','Branch a recipe'], ['benchmark','benchmarks','Compare and publish']]) {
+      if (has(kind)) {
+        const link = h('a', null, label);
+        link.href = '#' + tab;
+        links.appendChild(link);
+      }
+    }
+    if (links.childElementCount) panel.appendChild(links);
+    return panel;
+  }
+
+  return { create, addSubject, finding, guide };
 })();

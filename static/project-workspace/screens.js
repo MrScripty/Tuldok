@@ -278,15 +278,8 @@ window.LabScreens = (() => {
       const line = h('div', 'ov-line'); line.appendChild(stateEl(standing.tone, standing.word)); line.appendChild(h('p', 'ov-text', standing.text)); top.appendChild(line);
       const at = h('p', 'small faint', 'Read at ' + data.readAt); at.dataset.readAt = '1'; top.appendChild(at);   // set in place on every reading (app.js)
       frag.appendChild(top);
-      if (E && window.LabActions.may('edit')) {
-        const bar = h('section', 'author-start');
-        const guide = h('div');
-        guide.appendChild(h('h3', null, d.v?.definitions.length ? 'Extend this project' : 'Start your first study'));
-        guide.appendChild(h('p', 'small muted', 'Add data and a runtime, then connect a training recipe, a benchmark and a chart.'));
-        const add = h('button', 'btn primary', 'New definition');
-        add.type = 'button'; add.dataset.key = 'new-definition';
-        add.addEventListener('click', () => act.select('new'));
-        bar.append(guide, add); frag.appendChild(bar);
+      if (E && window.LabAuthor && d.v && window.LabActions.may('edit')) {
+        frag.appendChild(window.LabAuthor.guide(d.v.definitions, act, state));
       }
       const row = h('div', 'ov-row');
       const needs = h('section'); needs.appendChild(sect('Needs you', data.needs ? String(data.needs.length) : '…'));

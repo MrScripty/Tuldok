@@ -514,6 +514,13 @@ class Service:
         with self._open() as project:
             return assess(project, _bare(arguments['benchmark'], 'benchmarks'))
 
+    def _inspect_cases(self, arguments, actor):
+        from . import case_inspection
+        with self._open() as project:
+            return case_inspection.inspect(project, _bare(arguments['benchmark'], 'benchmarks'),
+                                           arguments['subject'], arguments['metric'],
+                                           offset=arguments.get('offset', 0), case=arguments.get('case'))
+
     def _results(self, arguments, actor):
         offset, limit = arguments.get('offset', 0), arguments.get('limit', 500)
         with self._open() as project:
@@ -575,8 +582,19 @@ class Service:
 
     def _plan(self, arguments, actor):
         with self._open() as project:
-            return plan.build_plan(project, arguments['targets'], every=arguments.get('every', False),
+            made = plan.build_plan(project, arguments['targets'], every=arguments.get('every', False),
                                    eligible=arguments.get('eligible', False))
+            # Capacity changes during review. Keep it advisory and outside the approved build identity.
+            if made['counts']['build']:
+                free = local.free_bytes(local.home(project.project_id))
+                if free is None:
+                    message = 'Free space on the product disk is unknown. Check it before requesting work.'
+                else:
+                    message = f'Product disk has {free / 1e9:.3g} GB free now.'
+                    if max(made['disk_gb'], made['estimated_disk_gb']) * 1e9 > free:
+                        message += ' Known disk budgets or estimates exceed free space. Review storage before running.'
+                made['notes'].insert(0, message)
+            return made
 
     def _estimates(self, arguments, actor):
         with self._open() as project:
@@ -608,6 +626,8 @@ class Service:
         ended = row['state'] not in builds.ACTIVE
         result = {'run': builds.run_summary(row), 'event': launcher.progress(row['directory'])['event'],
                   'ended': ended}
+        if not ended:
+            result['run']['free_bytes'] = local.free_bytes(local.home(self.project_id))
         for name in launcher.LOGS:
             # Offset 0 reads the last part of the log: read_log skips what is more than one tail back.
             result[name] = builds.read_log(row['directory'], name, arguments.get(f'{name}_offset', 0), final=ended)

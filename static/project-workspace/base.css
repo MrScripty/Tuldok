@@ -496,6 +496,9 @@ main.map > .empty { margin-top: 12px; }
 .tree-map { height: auto; max-height: 46vh; border: 1px solid var(--line); border-radius: var(--radius) var(--radius) 0 0; }
 .tree-list .tsect { top: 0; }
 main.with-drawer { padding-right: calc(min(420px, 92vw) + 20px); }
+/* Below 500px the inspector plus both 20px gutters can exceed the viewport.
+   Overlay it on the page so the close button stays within the window. */
+@media (max-width: 500px) { main.with-drawer { padding-right: 20px; } }
 .drawer { position: absolute; top: 0; right: 0; bottom: 0; width: min(420px, 92vw); background: var(--surface); border-left: 1px solid var(--line); padding: 18px 20px 40px; overflow: auto; z-index: 3; }
 .drawer { transform: translateX(100%); visibility: hidden; }
 .drawer.open { transform: none; visibility: visible; }
@@ -646,6 +649,11 @@ textarea { font: inherit; resize: vertical; }
 .seg button[aria-pressed="true"] { background: var(--accent-wash); color: var(--ink); }
 .code-field { display: grid; gap: 4px; min-width: 0; }
 .author-start { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; justify-content: space-between; padding: 14px 16px; border-radius: var(--radius); background: var(--accent-wash); }
+.author-start > div:first-child { flex: 1 1 24rem; }
+.author-start .study-plan, .study-links { display: flex; flex-wrap: wrap; flex-basis: 100%; gap: 8px 16px; align-items: end; }
+.study-plan label { min-width: 0; flex: 1 1 18rem; }
+.study-plan select { min-width: 0; max-width: 100%; }
+.study-links { font-size: 13px; }
 .author-start h3, .author-start p { margin: 0; }
 .author-start p { margin-top: 4px; }
 .author-fields { padding: 12px 0; border-top: 1px solid var(--line); }
@@ -1040,3 +1048,17 @@ div.trn-thumb { display: grid; place-items: center; text-align: center; padding:
 .benchmark-evidence .setup dd, .benchmark-evidence .retained-checkpoint { min-width: 0; overflow-wrap: anywhere; }
 .benchmark-evidence pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
 .benchmark-evidence select { max-width: 100%; }
+
+.case-inspection { padding: 16px; margin: 12px 0; border: 1px solid var(--line); border-radius: var(--radius); }
+.case-inspection h3, .case-inspection h4 { margin: 0; }
+.case-inspection select { max-width: 100%; }
+.trace-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 16px; }
+.trace-list, .trace-scroll { overflow: auto; max-height: 22rem; }
+.trace-list .btn[aria-pressed] { display: flex; justify-content: space-between; width: 100%; margin: 3px 0; white-space: normal; overflow-wrap: anywhere; }
+.trace-list .btn[aria-pressed=true] { background: var(--accent-wash); border-color: var(--accent); }
+.trace-detail { overflow-wrap: anywhere; min-width: 0; }
+.trace-scroll table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.trace-scroll td, .trace-scroll th { padding: 6px; text-align: right; border-bottom: 1px solid var(--line); }
+.trace-source { margin-top: 14px; }
+.trace-source summary { cursor: pointer; margin-bottom: 8px; }
+.trace-source p { white-space: pre-wrap; font-size: 12px; }

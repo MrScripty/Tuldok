@@ -17,6 +17,12 @@ them in order. Benchmark summaries travel with the project. Generated
 datasets, trained weights and run logs stay on the machine that produced
 them.
 
+Try the [CPU text classification study](examples/text-intents/README.md).
+From **Overview**, create a definition, choose a test or training target,
+and review its plan before running it. Use your editor for the source and
+Git for code and input files. Keep the scripts a command imports in its
+source list so a change invalidates every affected result.
+
 ![Tuldok Data workspace with an authored sample image and annotation controls](docs/images/workspaces-m2/catalog-data-1440.jpg)
 
 *Actual app capture using authored CC0 sample drawings. [Capture source and details](docs/images/workspaces-m2/README.md); more [image, text and audio views](docs/images/workspaces-combined-20261012/README.md).*
@@ -61,6 +67,9 @@ Existing catalogs need the explicit [schema upgrade](docs/contracts/workspace-st
 
 ## Research from a Git project
 
+See the [offline setup and research workflow](docs/research-projects.md)
+for a fresh local installation, a complete CPU example and beta upgrade notes.
+
 With the database environment loaded and Python's Tk support installed, run
 `.venv/bin/python -m tuldok_project.desktop`. Choose **New project** to create
 a Git repository in an empty directory, or **Open project** to select a
@@ -76,7 +85,11 @@ checkout after reviewing all tracked files, including those outside the project
 folder. **Export snapshot** writes the current committed tree as a standalone
 one-commit Git bundle. It works on shallow clones and omits previous revisions.
 **Export Git history** requires a full clone. Use it to preserve shared ancestry
-for contributions. It can include private or deleted files. The recipient runs
+for contributions and retain the revisions cited in summary CSVs. Review
+the export dialog for missing sources, external data or omitted commits.
+Resolve warnings or document how to acquire inputs and older history.
+Review the entire history for private or deleted files before you share it.
+The recipient runs
 `git clone /path/to/study.bundle study` and opens the cloned project in Tuldok.
 Nothing is uploaded.
 

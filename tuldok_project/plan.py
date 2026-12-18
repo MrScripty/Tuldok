@@ -290,6 +290,8 @@ def make_plan(definitions, targets, *, every=False, eligible=False, local=None, 
                 'reasons': list((built or {}).get(reference, {}).get('causes', [])),
                 'scratch': bool((built or {}).get(reference, {}).get('scratch', False)),
                 'adopted': reference in adopted}
+        if kind == 'environment':
+            step['requirements'] = {key: document.get(key) for key in ('python', 'device', 'packages')}
         if kind == 'benchmark':
             step['subjects'] = _subjects(document, states)
             if action == 'build' and not step['subjects']['run']:

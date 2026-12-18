@@ -1462,12 +1462,21 @@ Wrote report.html (4 charts, 24626 bytes).
 
 A plan says what has to be built on this machine to have one or more
 definitions, in what order, and what stands in the way. Making a plan runs
-nothing. It reads the database copy only: it starts no command, including a
-definition's `estimate` command, and opens no file of the folder; it asks Git
-what changed in the code only when something was built (see
-[Build states](#build-states)). The figures in a plan are the ones each
+no project code. It reads the database copy, verifies products and tracked
+inputs, and asks Git about changes (see [Build states](#build-states)). The figures in a plan are the ones each
 definition declares in `run.resources`, and beside them the ones its estimate
 command printed when `estimate` last ran it (see [Estimates](#estimates)).
+
+The browser plan shows command arguments, Python version, package pins,
+device and declared CPU threads, memory, disk and time. Check the interpreter
+again on **Train** after changing installed packages. The free space shown
+for the product store is a current reading. It cannot reserve capacity or
+predict additional scratch, snapshot or tool cache use. Thread and memory
+declarations are advisory. Watch free space, log tails and reported progress
+on a running step. Open its request to cancel the remaining work. For a failed
+step inspect standard error, commit corrections and choose **Review a fresh
+plan** on the request. Recheck targets and scratch mode before submitting.
+Completed products are checked for reuse. A cancelled step leaves no product.
 
 | Command | Does |
 | --- | --- |
@@ -2042,6 +2051,38 @@ run and result identities. The `benchmark_evidence` operation accepts
 remains bound to the definition. Changing the evidence selector does not
 rerun the experiment.
 
+### Inspect individual cases
+
+In **Benchmarks**, select a point or subject row. **Inspect cases** ranks
+current local measurements across all groups, worst first for a directed
+metric. Change the metric, page through the ranked cases or select one to
+see its prediction. **Code, settings and inputs** follows recorded input
+run IDs to their Git revisions. Select a run for its command and logs.
+A file-only summary cannot supply individual measurements. Connect the
+runtime and review the benchmark plan to reconstruct them.
+
+An evaluator can write an optional `predictions.json` in its output root.
+For example, a two-checkpoint regression case could save
+
+```json
+[
+  {"case":"sample-a","step":1,"target":2,"prediction":2.1,"absolute_error":0.1},
+  {"case":"sample-a","step":2,"target":4,"prediction":4.5,"absolute_error":0.5}
+]
+```
+
+Use an unambiguous case ID from the results. Use numbers or printable
+strings up to 512 characters for reference and prediction. Omit step for
+a single prediction. Sequences require distinct nonnegative integer steps.
+Include the metric ID as a numeric field to see the first recorded miss of
+an absolute objective. This diagnostic applies a case limit at each sampled
+step. It cannot locate an unrecorded crossing or evaluate a paired baseline
+at intermediate steps. Only the declared case measurements decide objectives.
+A terminal metric must equal the recorded value. No trace can alter assessment.
+The read-only `inspect_cases` operation returns 50 rows per page and follows
+up to 64 producing runs. The optional file is limited to 4 MiB and 512
+points per case. Larger arrays can use retained benchmark fields.
+
 ### Tolerances and objectives
 
 Put either or both parts of this example in the benchmark's `assessment` object.
@@ -2136,7 +2177,8 @@ A current product is **out of date** when:
   order and the display title do not affect execution. Benchmarks also ignore
   assessment changes, subject and metric titles, descriptions, evidence, card
   links and edits confined to other subjects. All command settings still count,
-  including settings named `title`.
+  including settings named `title`. Renaming a generated dataset sends no
+  generation request. Changing its prompt makes the dataset stale.
 - the run's environment probe no longer meets the environment declaration,
   or the tracked requirements file changed since its commit.
 - an assessed subject's managed measurements have been replaced or lack a run link;

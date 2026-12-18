@@ -1,0 +1,119 @@
+# Research projects from a clean checkout
+
+This guide covers the local Linux research workspace. Use a trusted Git
+checkout. A build executes project code with your user permissions.
+Read commands, installation instructions and data licences before approving
+work. Check scripts even when their runtime was previously approved.
+
+## Offline setup
+
+The candidate verification uses Python 3.12 with venv and Tk, Git, a browser
+and PostgreSQL 16 with its server tools on PATH. Set `WHEELS` to an existing
+local directory with compatible wheels for `requirements.txt` and its
+dependencies. For the example include NumPy 2.3.5. Use a new private directory
+outside the checkout. Run these commands from the Tuldok repository.
+
+```sh
+umask 077
+PRIVATE="$(mktemp -d)"
+python3 -m venv .venv
+.venv/bin/python -m pip install --no-index --find-links "$WHEELS" -r requirements.txt
+.venv/bin/python -m pip check
+python3 -m venv "$PRIVATE/cpu"
+CPU="$PRIVATE/cpu/bin/python"
+"$CPU" -m pip install --no-index --find-links "$WHEELS" numpy==2.3.5
+export TULDOK_PROJECT_HOME="$PRIVATE/products"
+export TULDOK_SETTINGS="$PRIVATE/settings.json"
+.venv/bin/python scripts/local_postgres.py init --directory "$PRIVATE/pg"
+eval "$(.venv/bin/python scripts/local_postgres.py env --directory "$PRIVATE/pg")"
+.venv/bin/python -m tuldok_project check examples/text-intents/project
+.venv/bin/python -m tuldok_project.desktop
+```
+
+For lasting work choose permanent private storage instead of a temporary
+directory. Retain the value of `PRIVATE` and the database directory. On later
+starts use `start` in place of `init` and repeat the two exports and the
+`env` command in that shell. If installation reports a missing wheel,
+check the wheelhouse and Python version. Connect an existing interpreter
+in **Train**. Automatic environment installers and project programs may
+need a network unless configured offline.
+
+## Inspect and reproduce
+
+1. **Open project** and select `examples/text-intents/project/tuldok.json`.
+   **Open workspace** opens the local browser. Copy **Get sign-in code**
+   into **Session**. Leave the picker open.
+2. Read the question, published statistics and objectives on **Benchmarks**.
+   Click a point. Before a build, the summary is available and individual
+   measurements need a local run. **Map** shows the parent training policy.
+3. Connect `$CPU` in **Train** using its absolute path. In **Overview**
+   select **Test class probabilities** and review the plan. Build that test,
+   then plan all of this small study. Expect two jobs followed by six.
+   Follow the [walkthrough](../examples/text-intents/README.md) to inspect
+   a failure, change a recipe and run only the affected dependencies.
+4. On **Benchmarks** a match means local statistics agree with committed
+   values under the declared tolerances. It can also describe the original
+   runs. Record the revision, fresh database, independent inputs and machine
+   used for a replication. Inspect the objective separately. The baseline
+   misses one case even on a successful replay. Plan again for zero work.
+
+## Create a study
+
+Choose **New project** and an empty directory. The picker creates a Git
+repository containing `project/tuldok.json`. Put source, dependency locks
+and small authorised inputs beside `project/` in your editor. Commit those
+files with Git. Use your configured author identity. Describe any external
+input's version, checksum, licence and acquisition in the project notes.
+
+* Use **Overview → New definition** to describe an environment, dataset
+  and optional annotation task. Build the input. Inspect **Data** and
+  **Annotate**. Save human decisions, commit and freeze a reviewed dataset
+  when its membership should affect training.
+* Create a **Step** for a focused check. Use an executable and arguments
+  on separate lines. For example the [check definition](../examples/text-intents/project/steps/check-model.json)
+  invokes Python with `check_model.py`, `{inputs.data}` and `{output}`.
+  Declare every imported local dependency. A failed check exits nonzero.
+  Open the run to inspect standard error. Commit a correction in your editor
+  and review a fresh plan on the failed request.
+* Add a model, recipe, benchmark and chart. Use **Advanced properties** to
+  connect multiple inputs, named outputs and complex settings. See the
+  [run contract](contracts/project-folder.md#the-run-block) and
+  [case trace](contracts/project-folder.md#inspect-individual-cases).
+  Decide metrics, controls, thresholds and replay tolerances before evaluation.
+* Keep edits, save and commit, then request the reviewed plan. Use **Train**
+  to watch reported progress, free disk and logs. Cancel a request there.
+  Replan after interruption. Branch a recipe on **Map**, edit its settings
+  and add the new subject to the benchmark. Record interpretation and limits
+  alongside the data. Use **Write summary for Git** and review the CSV diff.
+
+## Hand off a revision
+
+Commit saved research files in the picker. Manage source, conflicts, large
+changes and staging in Git. Use **Export Git history** on a full clone for
+source citations. The review checks declared paths and history. It cannot
+find undeclared dependencies, prove that third-party data is obtainable or
+review history for secrets. A snapshot omits the old commits. Inspect Git
+history for private data, credentials and old generated files before sharing.
+
+A recipient can use `git clone /path/to/study.bundle study` in a fresh
+installation and open `study/project/tuldok.json`. Keep generated products,
+settings, login codes, interpreters and PostgreSQL private. To stop, close
+the workspace in the picker after any builds have finished, quit the picker,
+then run
+
+```sh
+.venv/bin/python scripts/local_postgres.py stop --directory "$PRIVATE/pg"
+```
+
+For a scripted end-to-end check with a second application checkout see
+[Rehearse collaboration](../examples/text-intents/README.md#rehearse-collaboration-from-scratch).
+
+## Upgrading a beta project
+
+Commit or back up saved research and protect the existing database and
+product store before an upgrade. For testing, start in a clone with a new
+database and home. Older products without recorded content digests need a
+rebuild before verification. The first read hashes file contents. Repeated
+checks in the process use a bounded metadata cache. Use local filesystems
+with reliable file identity and change timestamps. Git comparison failures
+now require restoring the original history or rebuilding from a known source.

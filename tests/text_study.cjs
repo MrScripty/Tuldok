@@ -13,34 +13,35 @@ module.exports = async function study(phase, {
     assert.ok(await evaluate("(() => { const e=document.querySelector("+JSON.stringify(select)+"); e.value="+JSON.stringify(value)+"; e.dispatchEvent(new Event('change',{bubbles:true})); return e.value==="+JSON.stringify(value)+"; })()"),name+' '+value);
   };
 
+  async function create(kind, name, title, items, description='') {
+    const ref=kind+'s/'+name;
+    await press(byKey('new-definition'));
+    await choose('new:kind',kind);
+    await replace(byKey('new:name'),name);
+    await replace(byKey('new:title'),title);
+    if(description)await replace(byKey('new:description'),description);
+    for (const [field,value] of Object.entries(items)) {
+      const name='new:'+kind+':'+field;
+      if(Array.isArray(value))await choose(name,value[0]); else await replace(byKey(name),value);
+    }
+    if(kind==='benchmark'||kind==='environment')await shot(kind+'-creation');
+    await press('[data-key^="new:"][data-key$=":create"]');
+    await until(async()=>{const message=await evaluate("document.querySelector('#aside .refusal')?.innerText"); if(message) throw Error(message); return (await evaluate("location.hash")).includes('edit');},ref,120);
+    await settled(ref);
+    assert.equal((await api('definition',{reference:ref})).title,title);
+    done('Created '+ref+' in the workspace');
+    await hash('overview');
+  }
+
   if (phase === 'author') {
     await open('overview');
     await shot('overview');
-    const defs = new Set((await api('definitions')).definitions.map(d=>d.reference));
-    async function create(kind, name, title, items, description='') {
-      const ref=kind+'s/'+name;
-      if(defs.has(ref))return;
-      await press(byKey('new-definition'));
-      await choose('new:kind',kind);
-      await replace(byKey('new:name'),name);
-      await replace(byKey('new:title'),title);
-      if(description)await replace(byKey('new:description'),description);
-      for (const [field,value] of Object.entries(items)) {
-        const name='new:'+kind+':'+field;
-        if(Array.isArray(value))await choose(name,value[0]); else await replace(byKey(name),value);
-      }
-      if(kind==='benchmark'||kind==='environment')await shot(kind+'-creation');
-      await press('[data-key^="new:"][data-key$=":create"]');
-      await until(async()=>{const message=await evaluate("document.querySelector('#aside .refusal')?.innerText"); if(message) throw Error(message); return (await evaluate("location.hash")).includes('edit');},ref,120);
-      await settled(ref);
-      assert.equal((await api('definition',{reference:ref})).title,title);
-      done('Created '+ref+' in the workspace');
-      await hash('overview');
-    }
     const rights='Authored for this example and available under the repository license.';
     await create('environment','cpu','NumPy on CPU',{packages:'numpy==2.3.5'});
     for(const source of ['training','evaluation']) await create('dataset',source,source==='training'?'Training requests':'Evaluation requests',{source,rights,lines:['line']});
     await create('annotation','review','Review training examples',{dataset:['datasets/training']});
+    await create('step','check-model','Test class probabilities',{dataset:['datasets/training'],
+      command:'python\ncheck_model.py\n{inputs.data}\n{output}',sources:'check_model.py\nclassify.py',output:'checks.json'});
     await create('model','naive-bayes','Multinomial Naive Bayes',{entry:'classify.py'});
     await create('recipe','laplace','Laplace smoothing',{model:['models/naive-bayes'],settings:'smoothing=1',dataset:['datasets/training'],command:'python\nclassify.py\nfit\n--data\n{inputs.data}\n--out\n{output}\n--settings\n{settings}',sources:'classify.py',output:'model.json'},'Learn a token distribution per intent using add-one smoothing.');
     await create('benchmark','routing','Held-out message routing',{argument:'{recipe}/model.json',metric:'log_loss',count:'9',absolute:'1e-12',relative:'1e-9',target:'1',dataset:['datasets/evaluation'],command:'python\nclassify.py\nevaluate\n--data\n{inputs.data}\n--out\n{output}\n--model\n{subject}\n--subject\n{subject.name}\n--benchmark\nrouting',sources:'classify.py',output:'values.json'},'Can a classifier assign the correct intent more than exp(-1) probability on every evaluation message?');
@@ -54,7 +55,7 @@ module.exports = async function study(phase, {
     done('Saved all project definitions');
     return;
   }
-  assert.ok(['branch', 'publish', 'peer'].includes(phase));
+  assert.ok(['cancel', 'debug', 'branch', 'publish', 'peer'].includes(phase));
   await open('overview');
   if (phase === 'peer') {
     const before = await api('assess',{benchmark:'routing'});
@@ -65,6 +66,9 @@ module.exports = async function study(phase, {
     await until(()=>evaluate("document.querySelector('#main').innerText.includes('delivery case')"),'committed finding');
     await until(() => evaluate("document.querySelectorAll('.bench-chart').length === 2"), 'both saved charts');
     await shot('finding-before-running');
+    await press('.bench-chart .hit[data-id="recipes/laplace"]');
+    await until(() => evaluate("document.querySelector('.case-inspection')?.innerText.includes('Review benchmark plan')"),'explain missing cases');
+    await shot('pending-cases');
   }
   const ref='environments/cpu';
   if ((await api('environment',{reference:ref})).state!=='ready') {
@@ -74,22 +78,76 @@ module.exports = async function study(phase, {
     await until(async()=>(await api('environment',{reference:ref})).state==='ready','connected');
     done('Connected the CPU interpreter');
   }
-  const buildAll = async () => {
-    await hash('train');
-    await press(byKey('train:every:plan'));
-    await settled('plan');
+  const build = async (target, count) => {
+    if (target === '*') {
+      await hash('train');
+      await press(byKey('train:every:plan'));
+    } else {
+      await hash('overview');
+      await choose('study:target', target);
+      await press(byKey('study:plan'));
+    }
+    const submit = byKey('request:plan:'+target+':request');
+    // A route change can still be queued when the previous page reports idle.
+    const plan = await until(() => evaluate(`document.querySelector(${JSON.stringify(submit)})?.closest('.plan-view')?.innerText`),
+      'rendered plan for '+target);
+    assert.match(plan, /Product disk has/);
+    assert.match(plan, /numpy==2.3.5/);
     await shot('cpu-plan');
     const previous=await newestRequest();
-    await press(byKey('request:plan:*:request'));
+    await press(submit);
     const request=await until(async()=>{const current=await newestRequest();return current&&current.id!==previous?.id?current:null;},'Requested work');
+    if (phase === 'cancel') {
+      const run = await until(async() => (await api('build_request',{request:request.id})).runs
+        .find(r => r.reference===target && r.state==='running'), 'test running');
+      await press(byKey('open-run:'+run.id));
+      await until(() => evaluate("document.querySelector('#aside').innerText.includes('free on the product disk') && !!document.querySelector('#aside [role=progressbar]')"), 'live progress and disk');
+      await shot('live-check');
+      await press(byKey('open-request:'+request.id));
+      const stop = 'request:'+request.id+':cancel';
+      await press(byKey(stop)); await press(byKey(stop+':confirm'));
+    }
     await until(async()=>['succeeded','failed','cancelled'].includes(await requestState(request.id)),'training and evaluation',600,250);
     const end=await api('build_request',{request:request.id});
+    if (phase==='cancel' || phase==='debug') {
+      assert.equal(end.state, phase==='cancel'?'cancelled':'failed',JSON.stringify(end));
+      assert.equal(end.runs.length,count);
+      assert.equal((await api('products',{reference:target})).products.length,0);
+      if(phase==='debug') {
+        await press(byKey('open-run:'+end.runs.at(-1).id));
+        await until(() => evaluate("document.querySelector('#aside [data-log=stderr]')?.innerText.includes('AssertionError')"),'failing assertion');
+        await shot('assertion');
+        await press(byKey('open-request:'+request.id));
+      }
+      await press(byKey('replan:'+request.id));
+      await until(() => evaluate("document.querySelector('#aside').innerText.includes('1 step to build')"),'training import reused');
+      done('Inspected '+end.state+' test and reviewed recovery plan');
+      return;
+    }
     assert.equal(end.state,'succeeded',JSON.stringify(end));
-    assert.equal(end.runs.length, {branch:4,publish:2,peer:6}[phase]);
+    assert.equal(end.runs.length, count);
     done('Built '+end.runs.length+' jobs');
     await until(async()=>(await stripText()).trim().startsWith('Idle'),'idle');
   };
-  if((await api('plan',{every:true,targets:[]})).counts.build)await buildAll();
+  if (phase === 'cancel' || phase === 'debug') return build('steps/check-model',phase==='cancel'?2:1);
+  if (phase === 'branch') {
+    await build('steps/check-model', 1);
+    const tests = (await api('products', {reference:'steps/check-model'})).products;
+    const report = JSON.parse(fs.readFileSync(path.join(tests[0].directory,'checks.json')));
+    assert.equal(report.examples, 18);
+    assert.equal(report.classes, 3);
+    assert.equal((await api('runs')).runs.some(r => r.reference.startsWith('recipes/')), false);
+    done('Tested the imported training data and conditional probabilities before training');
+  }
+  await build('*', {branch:3,publish:3,peer:8}[phase]);
+  if (phase !== 'branch') {
+    const [curated] = (await api('products',{reference:'datasets/reviewed'})).products;
+    const record = JSON.parse(fs.readFileSync(path.join(curated.directory,'records.jsonl')));
+    const annotation = JSON.parse(fs.readFileSync(path.join(folder,'annotations','review.jsonl')));
+    assert.equal(record.id,annotation.record);
+    assert.equal(record.split,'reviewed');
+    done('Reconstructed the curated record from its committed annotation');
+  }
 
   if (phase === 'branch') {
     const saved = async()=>{await press(byKey('save:save')); await settled('saved');};
@@ -106,6 +164,10 @@ module.exports = async function study(phase, {
     await saved();
     assert.ok(fs.existsSync(path.join(folder,'annotations','review.jsonl')));
     done('Reviewed and saved one training record');
+    await hash('overview');
+    await create('dataset','reviewed','Reviewed requests',{mode:['freeze'],dataset:['datasets/training'],
+      annotation:['annotations/review'],split:'reviewed'});
+    await saved();
     const parent='recipes/laplace', child='recipes/light-smoothing';
     await hash('map/'+enc(parent));
     await press(byKey('modelact:'+parent+':branch'));
@@ -134,6 +196,16 @@ module.exports = async function study(phase, {
   await until(()=>evaluate("!!document.querySelector('.assessment')"),'assessment');
   await choose('stat','mean');
   await settled('means');
+  await press('.bench-chart .hit[data-id="recipes/light-smoothing"]');
+  await until(() => evaluate("!!document.querySelector('.trace-scroll')"),'misclassified case');
+  const trace = await evaluate("document.querySelector('.trace-detail').innerText");
+  assert.match(trace,/messages.txt__6/);
+  assert.match(trace,/delivery\s+access\s+7.45/);
+  await press('.trace-source summary');
+  const lineage = await evaluate("document.querySelector('.trace-source').innerText");
+  for (const item of ['classify.py','datasets/training','datasets/evaluation','"smoothing":0.1']) assert.ok(lineage.includes(item),lineage);
+  await shot('delivery-mistake');
+  done('Traced the worst plotted loss to the delivery message, predicted access, smoothing and both input splits');
   if (phase === 'publish') {
     const metrics=await api('intervals',{benchmark:'routing'});
     assert.equal(metrics.intervals.length,2);
@@ -167,7 +239,7 @@ module.exports = async function study(phase, {
   assert.equal(result.metrics[0].comparisons,12);
   assert.equal(result.objectives[0].passed,8);
   assert.equal((await api('plan',{every:true,targets:[]})).counts.build,0);
-  await until(()=>evaluate("document.querySelector('#main').innerText.includes('Published findings reproduced')"),'matched report');
+  await until(()=>evaluate("document.querySelector('#main').innerText.includes('Local measurements match the published statistics')"),'matched report');
   await shot('matched-peer');
   await hash('annotate');
   await until(()=>evaluate("document.querySelector('#main').innerText.includes('1 of 18')"),'reviewed record');

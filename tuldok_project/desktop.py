@@ -169,16 +169,21 @@ class Picker:
             self.status.set('Recorded ' + revision[:12] + '. Source files outside the project folder use your Git client.')
 
     def export(self, *, current_only=False):
+        revision, warnings = desktop_git.sharing_review(self.workspace.directory, current_only=current_only)
+        review = '\n'.join(warnings[:5]) if warnings else 'Project files present. Check installation and data instructions.'
+        if len(warnings) > 5:
+            review += f'\nPlus {len(warnings) - 5} other warnings.'
         explanation = ('This creates a new one-commit repository with every file in the current commit. '
                        'Use full history for contributions back to this repository.' if current_only else
                        'This includes every file and earlier revision in the history of the current commit.')
         if not self.dialog.askokcancel('Export snapshot' if current_only else 'Export committed history',
-                explanation + ' Check for sensitive files before sharing. Save the bundle outside the repository.'):
+                f'Revision {revision[:12]}\n{review}\n\n' + explanation + ' Check for sensitive files before sharing. Save the bundle outside the repository.'):
             return
         path = self.files.asksaveasfilename(title='Export a Git bundle', defaultextension='.bundle')
         if path:
-            desktop_git.bundle(self.workspace.directory, path, current_only=current_only)
-            self.status.set('Verified ' + path + '. Another researcher can use git clone on this bundle.')
+            desktop_git.bundle(self.workspace.directory, path, current_only=current_only, reviewed_revision=revision)
+            self.status.set('Git verified ' + path + ('. Review reconstruction warnings.' if warnings else
+                                                      '. Use git clone on this bundle.'))
 
     def close(self):
         if self.workspace and not self.dialog.askokcancel('Close project',
