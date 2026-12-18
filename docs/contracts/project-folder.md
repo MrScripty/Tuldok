@@ -2896,6 +2896,7 @@ and result keys of each operation are in its contract.
 | `definition` | inspect | Read one definition: its text, document, state, what it uses and what uses it. |
 | `graph` | inspect | Read every definition with its kind and state, and the edges between them. |
 | `results_overview` | inspect | List, per benchmark, how many subjects have results and whether they differ from the results file. |
+| `output_table` | inspect | Preview a step CSV or compare classification labels by shared ID. See [limits and results](script-v1.md#ordinary-csv-outputs). |
 | `assess` | inspect | Compare a benchmark with the committed findings and evaluate its objectives. |
 | `results` | inspect | Read one page of a benchmark's summary rows, optionally for one subject, metric or group. The response includes `comparison_problem` with the reason when a managed subject needs rebuilding. Historical rows stay readable. The `historical_subjects` list identifies rows that cannot be joined to current recipes, including in charts, generated reports and the map. Ordinary saves leave stale local summaries unpublished. An empty reason alone does not establish reproduction. |
 | `values` | inspect | Read one page of a benchmark subject's per-case values. |

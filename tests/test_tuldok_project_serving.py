@@ -18,7 +18,6 @@ import json
 import os
 from pathlib import Path
 import struct
-import subprocess
 import sys
 import tempfile
 import textwrap
@@ -34,7 +33,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from tuldok_project import check, dependencies, documents, launcher, local, serve_adapter, serve_protocol, serving  # noqa: E402
 from tuldok_project.serve_protocol import ServeError  # noqa: E402
-import test_tuldok_project_builds as builds_base  # noqa: E402
 import test_tuldok_project_http as http_base  # noqa: E402
 
 OWNER = {'actor_id': 'owner-1', 'kind': 'owner', 'label': 'The owner', 'scopes': ['inspect', 'approve-execution']}
@@ -445,9 +443,7 @@ class EndToEnd(http_base.Served):
                                                                   'example': {'x': [1, 2]}}))
         (self.folder / 'benchmarks' / 'served-latency.json').write_text(json.dumps(LATENCY, indent=2) + '\n',
                                                                         encoding='utf-8')
-        for arguments in (('add', '-A'), ('commit', '-q', '-m', 'Serve fit-a.')):   # self.root is the address here
-            subprocess.run([*builds_base.GIT, '-C', str(Path(self.temporary) / 'buildable'), *arguments], check=True,
-                           capture_output=True, timeout=60)
+        self.commit('Serve fit-a.')
         done = self.build('recipes/fit-a')
         self.assertTrue(done['ok'], done)
         with self.opened() as project:
@@ -469,7 +465,7 @@ class EndToEnd(http_base.Served):
         if token:
             headers['Authorization'] = 'Bearer ' + token
         data = raw if raw is not None else json.dumps(body).encode()
-        request = Request(f'{self.root}/api/serve/{name}/predict', data=data, headers=headers)
+        request = Request(f'{self.base_url}/api/serve/{name}/predict', data=data, headers=headers)
         try:
             response = urlopen(request, timeout=30)
         except HTTPError as error:
@@ -571,8 +567,7 @@ class EndToEnd(http_base.Served):
 
     def commit_change(self, script, text):
         self.write_code(script, text)
-        subprocess.run([*builds_base.GIT, '-C', str(Path(self.temporary) / 'buildable'),
-                        'commit', '-am', 'Change a dependency.', '-q'], check=True)
+        self.git('commit', '-am', 'Change a dependency.', '-q')
 
     def test_module_changes_expire_the_session_without_retraining(self):
         session = self.ok('serve_start', {'model': 'fit-a'}, self.owner.token)

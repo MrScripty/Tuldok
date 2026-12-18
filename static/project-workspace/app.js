@@ -26,6 +26,7 @@
     const hash = location.hash.replace(/^#/, ''), cut = hash.indexOf('/');
     const screen = cut < 0 ? hash : hash.slice(0, cut), id = cut < 0 ? '' : decodeURIComponent(hash.slice(cut + 1));
     state.screen = TABS.some(t => t[0] === screen) ? screen : 'map';
+    if (state.screen !== 'overview' || id === 'report') delete state.ui.savedDecision;
     if (id) state.sel[state.screen] = id; else delete state.sel[state.screen];
   }
   function go(screen, id) {
@@ -164,12 +165,16 @@
     document.title = TABS.find(t => t[0] === state.screen)[1] + (name ? ' · ' + name : '') + ' · Tuldok';
     if (failed || !data.map) {
       main.className = 'content'; main.textContent = ''; main._tree = null; main._view = null; main._painted = null;
+      if (!failed && state.screen === 'overview' && state.sel.overview !== 'report') main.appendChild(S.savedDecision(state, act));
       if (conflict) A.conflictPanel(main, conflict);
       else { const p = document.createElement('p'); p.className = failed ? 'failure' : 'note'; p.textContent = failed || 'Reading the project…'; main.appendChild(p); }
       drawer.classList.remove('open'); drawer.setAttribute('aria-hidden', 'true'); main.classList.remove('with-drawer'); aside.textContent = ''; aside._for = null; aside._again = false;
       return;
     }
-    const wasMap = main.classList.contains('map'), view = state.screen + '/' + (state.screen === 'overview' && state.sel.overview === 'report' ? 'report' : '');   // a selection opens the drawer and keeps the place; the report is its own view
+    const wasMap = main.classList.contains('map');
+    const table = state.screen === 'train' && state.sel.train?.startsWith('table:');
+    const report = state.screen === 'overview' && state.sel.overview === 'report';
+    const view = state.screen + '/' + (table ? state.sel.train : report ? 'report' : '');
     main.className = state.screen === 'map' ? 'map' : 'content';
     if (state.screen !== 'map' && wasMap) main._tree = null;
     if (main._view !== view) { main.scrollTop = 0; main.scrollLeft = 0; main._view = view; }   // a new screen starts at its top
@@ -267,7 +272,7 @@
    * control). The strip and open run share S.runProgress.
    */
   async function step(cause, info) {
-    if (failed) { if (cause === 'timer') return; P.forgetAll(); await first(); return settleFocus(info); }
+    if (failed) { if (cause === 'timer') return; delete state.ui.savedDecision; P.forgetAll(); await first(); return settleFocus(info); }
     const control = cause === 'control';
     let changed, inspected, keep;
     try {

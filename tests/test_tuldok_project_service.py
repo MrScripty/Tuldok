@@ -48,7 +48,7 @@ class Table(unittest.TestCase):
 
     def test_every_operation_is_declared_once(self):
         names = [operation.name for operation in operations.OPERATIONS]
-        self.assertEqual(len(names), 100)
+        self.assertEqual(len(names), 107)
         self.assertEqual(operations.by_name('inspect_cases').who, 'inspect')
         self.assertEqual(operations.by_name('assess').who, 'inspect')
         self.assertEqual(operations.by_name('benchmark_evidence').who, 'inspect')
@@ -79,7 +79,7 @@ class Table(unittest.TestCase):
 
     def test_mutations_and_owner_rows(self):
         mutations = {operation.name for operation in operations.OPERATIONS if operation.mutation}
-        self.assertEqual(mutations, {'set_definition', 'remove_definition', 'revert_definition', 'save', 'resolve_conflict',
+        self.assertEqual(mutations, {'keep_case_variant', 'set_definition', 'remove_definition', 'revert_definition', 'save', 'resolve_conflict',
                                      'import_values', 'check_environment', 'connect_environment',
                                      'disconnect_environment', 'request_build', 'approve_build', 'decline_build',
                                      'cancel_build', 'cancel_run', 'stop_run', 'set_annotation', 'revert_annotations',
@@ -205,6 +205,14 @@ class Reads(ServiceCase):
         selection = {'validation': ['steps/gpu-one']}
         receipt = self.call('evidence', selection, actor=agent('inspect'))
         arguments = {
+            'output_table': {'run': run_id, 'output': 'cases'},
+            'case_note': dict(run=run_id, output='cases', case='1', reasoning='Review', limitation='One',
+                              next_experiment='Test', compare=dict(run=run_id, output='cases', key='id',
+                                                                  truth='true', prediction='new', baseline='old')),
+            'case_followup': dict(receipt='missing', outcome='Observed', evidence='Runs', limitation='One',
+                                  next_experiment='Test'),
+            'saved_case': {}, 'open_case_note': {'receipt': 'missing'},
+            'draft_case_variant': dict(receipt='missing', reference='steps/x', question='Why?', command=['python']),
             'build_request': {'request': 'abcdef12'},
             'wait_build': {'request': 'a' * 32, 'seconds': 1},
             'evidence': selection, 'handoff': selection, 'resume': {'receipt': json.dumps(receipt)},
@@ -269,7 +277,10 @@ class Reads(ServiceCase):
                     # answers path null) and logged nothing; test_tuldok_project_model_graph, _training
                     self.assertEqual(self.refused(operation.name, arguments[operation.name]).code, 'not-found')
                     continue
-                if operation.name in ('field_compare', 'benchmark_evidence'):  # no retained fields in this fixture
+                if operation.name in ('open_case_note', 'draft_case_variant', 'case_followup'):
+                    self.assertEqual(self.refused(operation.name, arguments[operation.name]).code, 'invalid')
+                    continue
+                if operation.name in ('field_compare', 'benchmark_evidence', 'output_table', 'case_note'):  # no retained fields in this fixture
                     self.assertEqual(self.refused(operation.name, arguments[operation.name]).code, 'not-found')
                     continue
                 if operation.name == 'weights_compare':  # fit-a's weights are JSON; test_tuldok_project_weights

@@ -835,26 +835,34 @@ class Project:
             for reference, text in additions.items():
                 self.set_definition(reference, text, create_only=True)
 
+    def _checked_edit(self, reference, text, create_only):
+        """Apply the same name reservation and validation to a preview and the eventual edit."""
+        directory, name = _split(reference)
+        if create_only and self._execute('SELECT 1 FROM {schema}.definitions WHERE directory = %s AND name = %s',
+                                         (directory, name)).fetchone():
+            raise ProjectError(f'{reference} already exists. Choose another name.', 'exists', references=[reference])
+        document, problems = self._text_problems(reference, text, self._state())
+        errors = _errors(problems)
+        if document is None:
+            raise ProjectError(f'{reference} is not valid: {errors[0].message}', 'invalid', problems=errors)
+        if errors:
+            raise ProjectError(f'{reference} cannot be set; see the problems.', 'invalid', problems=errors,
+                               references=[reference])
+        return directory, name, document, problems
+
+    def preview_creation(self, reference, text):
+        """Check a proposed new definition without reserving its name or writing an edit."""
+        with self._connection.transaction():
+            return self._checked_edit(reference, text, True)[3]
+
     def set_definition(self, reference, text, *, create_only=False):
         """Validate text as the definition at reference and store it as an unsaved edit (4.4).
 
         It is checked by _text_problems. Raises ProjectError with code
         'invalid' and the errors, changing nothing, when any error is found.
         """
-        directory, name = _split(reference)
-        state = self._state()
         with self._connection.transaction():
-            if create_only and self._execute('SELECT 1 FROM {schema}.definitions WHERE directory = %s AND name = %s',
-                                             (directory, name)).fetchone():
-                raise ProjectError(f'{reference} already exists. Choose another name.', 'exists',
-                                   references=[reference])
-            document, problems = self._text_problems(reference, text, state)
-            errors = _errors(problems)
-            if document is None:
-                raise ProjectError(f'{reference} is not valid: {errors[0].message}', 'invalid', problems=errors)
-            if errors:
-                raise ProjectError(f'{reference} cannot be set; see the problems.', 'invalid', problems=errors,
-                                   references=[reference])
+            directory, name, document, _ = self._checked_edit(reference, text, create_only)
             self._execute('''INSERT INTO {schema}.definitions
                                  (directory, name, kind, title, text, document, unsaved, removed)
                              VALUES (%s, %s, %s, %s, %s, %s, true, false)

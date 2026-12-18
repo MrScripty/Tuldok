@@ -8,7 +8,7 @@ import json
 import os
 import re
 
-from . import build_requests, builds, dependencies, documents, folder, integrity, operations, plan, result_rows, snapshot
+from . import build_requests, dependencies, documents, folder, integrity, operations, plan, result_rows, snapshot
 from .store import ProjectError
 
 
@@ -77,11 +77,11 @@ def _inputs(inspection, made, subset, validation, final):
         raise ProjectError(f'Cannot check committed study inputs. {exc}', 'stale') from None
 
 
-def _review(project, validation, final, include_final, *, runtime=None):
+def _review(project, validation, final, include_final, *, runtime=None, capture=None):
     made, subset, inspection = plan.review_comparison(project, validation, final if include_final else [],
-                                                      runtime=runtime)
+                                                      runtime=runtime, files=capture)
     validation_inputs, selected = _inputs(inspection, made, subset, validation, final)
-    return made, validation_inputs, selected, _expected(inspection.definitions, made['targets'])
+    return made, validation_inputs, selected, _expected(inspection.definitions, made['targets']), inspection
 
 
 def _key(ref, subject):
@@ -109,13 +109,21 @@ def _observations(path):
     return dependencies.fingerprint({k: v for k, v in document.items() if k not in ('commit', 'produced')})
 
 
-def _files(project, made, expected):
+def committed_run(product):
+    return bool(product['commit']) and not product['scratch'] and not product['adopted']
+
+
+def _files(inspection, made, expected):
+    """Use the same current products status inspected under the project lock."""
     runs, files = {}, []
-    for ref in made['targets']:
-        for product in builds.products(project, ref):
-            subject = product['subject']
+    selected = {ref: [] for ref in made['targets']}
+    for (ref, subject), product in inspection.products.items():
+        if ref in selected:
+            selected[ref].append((subject, product))
+    for ref, products in selected.items():
+        for subject, product in sorted(products):
             key = _key(ref, subject)
-            if (key not in expected or product['scratch'] or product['adopted'] or not product['commit']
+            if (key not in expected or not committed_run(product)
                     or (not subject and product['run_id'] != made.review['products'].get(ref))):
                 raise ProjectError(f'Review and rebuild {ref} from Git before sharing.', 'stale')
             digests = {}
@@ -123,7 +131,11 @@ def _files(project, made, expected):
                 path = os.path.join(product['directory'], output['path'])
                 observations = subject and output['role'] == 'results'
                 try:
-                    digests[name] = _observations(path) if observations else integrity.file_digest(path).hex()
+                    key_file = product['run_id'], name
+                    if inspection.files and key_file in inspection.files.data:
+                        digests[name] = hashlib.sha256(inspection.files.data[key_file]).hexdigest()
+                    else:
+                        digests[name] = _observations(path) if observations else integrity.file_digest(path).hex()
                 except (OSError, ValueError, RecursionError):
                     raise ProjectError(f'Check {key} output {name}. Replay requires regular files.', 'invalid') from None
                 files.append({'target': ref, 'subject': subject, 'name': name, 'path': path,
@@ -135,12 +147,12 @@ def _files(project, made, expected):
     return runs, files
 
 
-def _capture(project, validation, final):
+def capture_evidence(project, validation, final, *, capture=None):
     _targets(validation, final)
-    made, validation_inputs, all_inputs, expected = _review(project, validation, final, True)
+    made, validation_inputs, all_inputs, expected, inspection = _review(project, validation, final, True, capture=capture)
     if made['counts']['build']:
         raise ProjectError('Plan and build the selected steps with recovery before recording evidence.', 'not-ready')
-    runs, _ = _files(project, made, expected)
+    runs, _ = _files(inspection, made, expected)
     result = {'format': 'tuldok_replay_v1', 'project': project.project_id, 'validation': validation, 'final': final,
               'validation_inputs': validation_inputs, 'all_inputs': all_inputs, 'runs': runs}
     if len(json.dumps(result, indent=2)) > operations.RECEIPT_LIMIT:
@@ -149,10 +161,10 @@ def _capture(project, validation, final):
 
 
 def evidence(project, validation, final):
-    return _capture(project, validation, final)[0]
+    return capture_evidence(project, validation, final)[0]
 
 
-_FENCE = '```tuldok-replay-v1'
+FENCE = '```tuldok-replay-v1'
 
 
 def handoff(project, validation, final, variables=()):
@@ -161,7 +173,7 @@ def handoff(project, validation, final, variables=()):
             not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,199}', key) for key in variables):
         raise ProjectError('Use variable names only, without values.', 'invalid')
     variables = list(dict.fromkeys(variables))
-    saved, made = _capture(project, validation, final)
+    saved, made = capture_evidence(project, validation, final)
     try:
         _, prefix = snapshot._repository(project._state()['folder'])
     except snapshot.SnapshotError as exc:
@@ -208,45 +220,73 @@ def handoff(project, validation, final, variables=()):
     lines.extend(['', 'Keep changes on validation in new steps. Preserve the listed inputs.',
                   'Recheck before staging new notes. If you edited tracked files in the source tree,',
                   'review and commit the changes before checking again.'])
-    lines.extend(['', '### Original runs and file checks', '', _FENCE,
-                  json.dumps(saved, indent=2, sort_keys=True), '```', ''])
+    lines.extend(['', '### Original runs and file checks', '', block(FENCE, saved)])
     markdown = '\n'.join(lines)
     if len(markdown.encode('utf-8')) > operations.RECEIPT_LIMIT:
         raise ProjectError('Select fewer targets or use a separate JSON receipt.', 'invalid')
     return {'markdown': markdown}
 
 
-def read_receipt(project, receipt):
+def block(fence, value):
+    return '\n'.join([fence, json.dumps(value, indent=2, sort_keys=True), '```', ''])
+
+
+def _blocks(text, fences):
+    """Scan once for the block types requested by this reader. Leave other prose alone."""
+    blocks = {name: [] for name in fences}
+    lines = iter(text.splitlines())
+    for line in lines:
+        if line in blocks:
+            content = []
+            for body in lines:
+                if body == '```':
+                    break
+                content.append(body)
+            else:
+                raise ValueError
+            blocks[line].append(documents.decode('\n'.join(content)))
+    return blocks
+
+
+def read_handoff(project_id, receipt, *extra):
     try:
         if isinstance(receipt, bytes):
             receipt = receipt.decode('utf-8')
         if len(receipt.encode('utf-8')) > operations.RECEIPT_LIMIT:
             raise ValueError
-        if not receipt.lstrip().startswith('{'):
-            lines = receipt.splitlines()
-            if lines.count(_FENCE) != 1:
-                raise ValueError
-            start = lines.index(_FENCE) + 1
-            receipt = '\n'.join(lines[start:lines.index('```', start)])
-        saved = documents.decode(receipt)
+        if not extra and receipt.lstrip().startswith('{'):
+            saved, blocks = documents.decode(receipt), {}
+        else:
+            blocks = _blocks(receipt, (FENCE, *extra))
+            saved, = blocks.pop(FENCE)
         if not documents.validator('replay').is_valid(saved):
             raise ValueError
     except (ValueError, RecursionError):
         raise ProjectError('Use one intact handoff block or the original v1 JSON receipt.', 'invalid') from None
     validation, final = saved['validation'], saved['final']
     _targets(validation, final)
-    if saved['project'] != project.project_id:
+    if saved['project'] != project_id:
         raise ProjectError('Check the project and producing runs in the handoff.', 'invalid')
-    return saved
+    return saved, blocks
+
+
+def read_receipt(project_id, receipt):
+    return read_handoff(project_id, receipt)[0]
 
 
 def resume(project, receipt, include_final=False):
-    return check(project, read_receipt(project, receipt), include_final)
+    return check(project, read_receipt(project.project_id, receipt), include_final)
 
 
 def check(project, saved, include_final, *, runtime=None):
+    return inspect_comparison(project, saved, include_final, runtime=runtime)[0]
+
+
+def inspect_comparison(project, saved, include_final, *, runtime=None, capture=None):
+    """Share the inspection only within this locked read. Never return it to a client."""
     validation, final = saved['validation'], saved['final']
-    made, _, inputs, expected = _review(project, validation, final, include_final, runtime=runtime)
+    made, _, inputs, expected, inspection = _review(project, validation, final, include_final, runtime=runtime,
+                                                    capture=capture)
     if inputs != saved['all_inputs' if include_final else 'validation_inputs']:
         raise ProjectError('Study inputs changed. Restore the reviewed definitions and code before replay.', 'stale')
     for key, outputs in expected.items():
@@ -254,9 +294,9 @@ def check(project, saved, include_final, *, runtime=None):
             raise ProjectError(f'Check the producing run and named files for {key} in the handoff.', 'invalid')
     result = {'plan': made, 'state': 'needs-build', 'files': [], 'validation': validation, 'final': final}
     if not made['counts']['build']:
-        runs, files = _files(project, made, expected)
+        runs, files = _files(inspection, made, expected)
         for item in files:
             item['expected'] = saved['runs'][_key(item['target'], item['subject'])]['files'][item['name']]
         matched = all(row['files'] == saved['runs'][ref]['files'] for ref, row in runs.items())
         result.update(state='matched' if matched else 'different', files=files)
-    return result
+    return result, inspection

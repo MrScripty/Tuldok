@@ -215,6 +215,37 @@ class Project:
     def cancel(self, request):
         return self.call('cancel_build', request=request)
 
+    def table(self, run, output, *, compare=None, **selection):
+        """Preview a named CSV or pair exact classification labels using explicit column names."""
+        if compare is not None:
+            selection['compare'] = compare
+        return self.call('output_table', run=run, output=output, **selection)
+
+    def case_note(self, run, output, *, compare, case, reasoning, limitation, next_experiment):
+        """Return a reviewable validation note. The case ID and author text will travel with it."""
+        return self.call('case_note', run=run, output=output, compare=compare, case=case, reasoning=reasoning,
+                         limitation=limitation, next_experiment=next_experiment)['markdown']
+
+    def case_followup(self, markdown, *, outcome, evidence, limitation, next_experiment):
+        """Return the expanded note for review. Cited evidence is author text and remains unchecked."""
+        return self.call('case_followup', receipt=markdown, outcome=outcome, evidence=evidence,
+                         limitation=limitation, next_experiment=next_experiment)['markdown']
+
+    def saved_case(self, *, check=None):
+        """Read the saved case without inspecting products. Pass its checksum to verify the same decision locally."""
+        return self.call('saved_case', **({} if check is None else {'check': check}))
+
+    def open_case_note(self, markdown):
+        """Return the saved decision and, only on a matching replay, the local case table."""
+        return self.call('open_case_note', receipt=markdown)
+
+    def case_variant(self, markdown, reference, *, question, command, review=None):
+        """Preview a variant. Pass the returned review to stage the exact proposal as a new unsaved step."""
+        args = dict(receipt=markdown, reference=reference, question=question, command=command)
+        if review is None:
+            return self.call('draft_case_variant', **args)
+        return self.call('keep_case_variant', **args, review=review)
+
     def compare(self, benchmark, subject, baseline, metric, **selection):
         return self.call('inspect_cases', benchmark=benchmark, subject=subject, baseline=baseline,
                          metric=metric, **selection)

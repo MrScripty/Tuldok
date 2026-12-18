@@ -208,12 +208,13 @@ def _project_map(view, definitions, tuldok, track, values, benchmark_counts):
     return {'groups': groups, 'models': models, 'edges': edges, 'comparisons': comparisons, 'track': track}
 
 
-def read_note(folder, path):
+def read_note(folder, path, *, optional=False):
     """{path, text} of notes/<path> in the folder on disk; ProjectError not-found for anything else.
 
     path is relative to notes/ and in normal form. Every directory on the
     way and the file itself are opened without following a link; the file
-    must be regular, at most NOTE_LIMIT bytes and UTF-8.
+    must be regular, at most NOTE_LIMIT bytes and UTF-8. Only an absent
+    directory or file returns None for optional discovery.
     """
     def refused(why):
         return ProjectError(f'There is no note {path!r}: {why}', 'not-found', references=[str(path)])
@@ -230,13 +231,17 @@ def read_note(folder, path):
         for part in (folder_reader.NOTES, *directories):
             try:
                 child = os.open(part, folder_reader.DIRECTORY_FLAGS, dir_fd=fd)
-            except OSError:
+            except OSError as exc:
+                if optional and isinstance(exc, FileNotFoundError):
+                    return None
                 raise refused(f'{part} is not a directory of the folder (a link is not followed).') from None
             os.close(fd)
             fd = child
         try:
             raw = folder_reader.read(fd, name, NOTE_LIMIT)
         except folder_reader.Unsafe as exc:
+            if optional and isinstance(exc, folder_reader.Missing):
+                return None
             raise refused(str(exc)) from None
     finally:
         os.close(fd)

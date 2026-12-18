@@ -40,16 +40,19 @@ window.TuldokProject = (() => {
       problems: Array.isArray(value.problems) ? value.problems : [], references: Array.isArray(value.references) ? value.references : [], files: Array.isArray(value.files) ? value.files : [] });
     return value;
   }
+  async function capabilities() {
+    const manifest = await json(await window.TuldokAuth.fetch('/api/agent/capabilities', { cache: 'no-store' }));
+    return new Map(manifest.operations.map(operation => {
+      const newest = operation.contracts.reduce((a, b) => (b.version > a.version ? b : a));
+      return [operation.id, operation.id + '/' + newest.version + '/' + newest.sha256];
+    }));
+  }
   async function selection(name) {
-    if (!contracts) {
-      const manifest = await json(await window.TuldokAuth.fetch('/api/agent/capabilities', { cache: 'no-store' }));
-      contracts = new Map(manifest.operations.map(operation => {
-        const newest = operation.contracts.reduce((a, b) => (b.version > a.version ? b : a));
-        return [operation.id, operation.id + '/' + newest.version + '/' + newest.sha256];
-      }));
-    }
-    if (!contracts.has(name)) throw Error('This Tuldok does not offer ' + name + '.');
-    return contracts.get(name);
+    // Overview can read the decision and workspace together on first paint.
+    if (!contracts) contracts = capabilities();
+    const available = await contracts;
+    if (!available.has(name)) throw Error('This Tuldok does not offer ' + name + '.');
+    return available.get(name);
   }
   async function call(name, body = {}) {
     try {
@@ -338,7 +341,7 @@ window.TuldokProject = (() => {
     const built = count(['built']), toBuild = models.filter(m => m.needsBuild).length, cannot = count(['cannot-rebuild']), work = count(['needs-work']);
     const parts = [(built ? built : 'none') + ' built', toBuild + ' to build', cannot + ' cannot be rebuilt'];
     if (work) parts.push(work + (work === 1 ? ' needs' : ' need') + ' work');
-    let text = plural(models.length, 'model', 'models') + ': ' + parts.join(', ') + '.';
+    let text = models.length ? plural(models.length, 'model', 'models') + ': ' + parts.join(', ') + '.' : '';
     if (!runs || !requests) return { tone: 'pending', word: 'Checking activity…', text };
     const running = runs.filter(r => r.state === 'running'), queued = requests.filter(r => active(r.state));
     let tone = 'good', word = 'Idle';
@@ -346,7 +349,7 @@ window.TuldokProject = (() => {
     else if (queued.some(r => r.state === 'running')) { tone = 'pending'; word = 'Building'; text += ' A build is between two of its steps.'; }   // a request runs, none of its runs does at this moment
     else if (queued.length) { tone = 'pending'; word = 'Queued'; text += ' ' + plural(queued.length, 'build request is', 'build requests are') + ' queued.'; }
     else text += ' Nothing is running.';
-    return { tone, word, text };
+    return { tone, word, text: text.trim() };
   }
 
   const day = iso => iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';

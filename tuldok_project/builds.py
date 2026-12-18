@@ -309,7 +309,27 @@ def _source_problem(settings, expected, code=None):
     return None
 
 
-def _product_problem(product, code=None):
+class FileCapture:
+    """Collect selected step files during verification, addressed by producing run and output."""
+
+    def __init__(self, selected, limit):
+        self.selected = selected
+        self.limit = limit
+        self.data = {}
+
+    def verify(self, product):
+        paths = {name: output['path'] for name, output in product['outputs'].items()
+                 if (product['reference'], name) in self.selected}
+        try:
+            files = integrity.verified_files(product['directory'], product['content_sha256'], paths.values(),
+                                             limit=self.limit)
+        except ValueError:
+            raise store.ProjectError(f'Choose a file no larger than {self.limit} bytes.', 'unsupported') from None
+        for name, path in paths.items():
+            self.data[product['run_id'], name] = files[path]
+
+
+def _product_problem(product, code=None, *, capture=None):
     """Explain missing files first, then verify the complete product."""
     root = product['directory']
     if not root or not os.path.isdir(root) or os.path.islink(root):
@@ -348,7 +368,9 @@ def _product_problem(product, code=None):
     if not product['content_sha256']:
         return 'this earlier product has no content digest. Rebuild or re-adopt it'
     try:
-        if integrity.tree_digest(root) != product['content_sha256']:
+        if capture is not None and any(ref == product['reference'] for ref, _ in capture.selected):
+            capture.verify(product)
+        elif integrity.tree_digest(root) != product['content_sha256']:
             return f'its output content changed since run {_short(product["run_id"])}'
     except (OSError, RecursionError):
         return 'its output content could not be verified. Check permissions, links and active writers'
@@ -773,8 +795,10 @@ def _input_chain(definitions, targets):
 class Inspection:
     """Facts shared by one locked project read. Never attach this object to a plan or a session."""
 
-    def __init__(self, project):
+    def __init__(self, project, *, files=None):
         self.project = project
+        self.files = files
+        self.products = {}
         self._proposal = None
         self._sources = {}
 
@@ -886,7 +910,9 @@ def status(project, *, reproduction_targets=(), recover=False, focus=(), inspect
     code_root = inspection.code_root if current else None
     changes = _changes(code_root, {product['commit'] for product in current.values()
                                    if not product['scratch'] and product['commit']}) if current else {}
-    missing = {key: reason for key, product in current.items() if (reason := _product_problem(product))}
+    missing = {key: reason for key, product in current.items()
+               if (reason := _product_problem(product, capture=inspection.files))}
+    inspection.products = current
     held = graph.states(definitions, {ref: 'built' for (ref, subject), product in current.items()
                                       if not subject and (ref, subject) not in missing
                                       and not (ref in reproduce and product['adopted'])})
@@ -1987,6 +2013,20 @@ def _row(project, run_id):
 def builder_alive(row):
     """Whether the build process recorded in a run's row is still running on this boot."""
     return bool(row['owner_pid']) and row['owner_boot'] == boot_id() and _alive(row['owner_pid'])
+
+
+def inspection_product(project, text):
+    """Resolve a finished run for inspection without touching unrelated jobs or fetching the environment."""
+    run_id = find_run(project, text)
+    state, directory, reference, scratch, commit, outputs, current, digest = project._execute(
+        '''SELECT r.state, r.directory, r.reference, r.scratch, r.commit, p.outputs, p.current, p.content_sha256
+             FROM {schema}.runs r LEFT JOIN {schema}.products p ON p.run_id = r.id
+            WHERE r.id = %s''', (run_id,)).fetchone()
+    if state not in ('succeeded', ADOPTED) or not directory:
+        raise store.ProjectError(f'Run {run_id} is {state}; only a finished run has a product to look inside.',
+                                 'not-found')
+    return dict(id=run_id, reference=reference, scratch=scratch, commit=commit, adopted=state == ADOPTED,
+                directory=os.path.join(directory, OUTPUT), outputs=outputs or {}, current=current, content_sha256=digest)
 
 
 def run_details(project, text):

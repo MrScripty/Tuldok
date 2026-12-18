@@ -197,10 +197,10 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
 
     def test_handoff_paths_stay_relative_to_the_git_root(self):
         with self.opened() as project:
-            capture = replay._capture(project, [CONTROL], [])
+            capture = replay.capture_evidence(project, [CONTROL], [])
             for prefix, argument, path in [('', '.', 'steps/'), ('lab/study', 'lab/study', 'lab/study/steps/'),
                                            ('unusual $(exit)', '"$PROJECT"', '$PROJECT/steps/')]:
-                with self.subTest(prefix=prefix), patch.object(replay, '_capture', return_value=capture), \
+                with self.subTest(prefix=prefix), patch.object(replay, 'capture_evidence', return_value=capture), \
                         patch.object(snapshot, '_repository', return_value=(str(self.root), prefix)):
                     note = replay.handoff(project, [CONTROL], [])['markdown']
                     self.assertEqual(note.count(f'tu resume {argument} HANDOFF.md'), 2)

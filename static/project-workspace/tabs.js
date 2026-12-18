@@ -743,23 +743,568 @@
   const requestState = st => S.stateEl(REQUEST_TONE[st] || 'neutral', st === 'awaiting-approval' ? 'awaiting approval' : st);
   const who = r => r && (r.label || r.kind) || 'someone';
   const covering = r => r.every ? 'everything buildable' : (r.targets || []).join(', ') || 'nothing named';
+  // A CSV read belongs to its run. Column changes stay local until the researcher asks for a comparison.
+  function outputTable(main, id, state, act) {
+    const [, run, ...rest] = id.split(':'), output = rest.join(':');
+    const ui = state.ui.outputTable?.id === id ? state.ui.outputTable : { id };
+    const change = patch => {
+      const current = state.ui.outputTable;
+      act.setUI('outputTable', { ...(current?.id === id ? current : ui), ...patch });
+    };
+    const request = { run, output, offset: ui.offset || 0 };
+    if (ui.compare) request.compare = ui.compare;
+    if (ui.outcome) request.outcome = ui.outcome;
+    if (ui.case) request.case = ui.case;
+    const back = () => button('btn sm', 'Back to run', () => act.select('run:' + run));
+    paint(main, async () => {
+      try {
+        const [page, list] = await Promise.all([P.call('output_table', request), P.read('products')]);
+        return { page, list };
+      } catch (error) { return { error }; }
+    }, (frag, { page, list, error }) => {
+      const top = h('div', 'filters');
+      top.append(back(), h('span', 'kicker', 'Exploratory · local CSV'));
+      frag.appendChild(top);
+      if (error) {
+        failure(frag, error);
+        if (ui.compare) frag.appendChild(button('btn', 'Return to preview', () => act.setUI('outputTable', { id })));
+        return;
+      }
+      const a = page.source, b = page.baseline;
+      const title = h('h2', null, a.reference + ' · ' + a.output);
+      const sources = h('div', 'filters');
+      for (const source of b ? [a, b] : [a]) {
+        const label = (source === a ? 'Selected' : 'Baseline') + ' · ' + source.reference + ' · ' + source.output
+          + ' · ' + source.run.slice(0, 8) + (source.scratch ? ' · working files' : source.adopted ? ' · adopted' : '')
+          + (source.current ? '' : ' · previous product');
+        const link = button('btn sm', label, () => act.select('run:' + source.run));
+        link.title = source.run;
+        sources.appendChild(link);
+      }
+      frag.append(title, sources, h('p', 'small csv-explain', 'Files match their recorded runs. Check current inputs and the study criteria separately.'));
+      const choices = [{ run, output, reference: a.reference }];
+      for (const product of list.products) for (const name of product.csv_outputs || []) {
+        if (product.run_id !== run || name !== output) choices.push({ run: product.run_id, output: name, reference: product.reference });
+      }
+      const selected = ui.draft || ui.compare;
+      if (selected && !choices.some(c => c.run === selected.run && c.output === selected.output)) {
+        choices.push({ ...selected, reference: 'Previous selection' });
+      }
+      const form = h('div', 'csv-form');
+      const hint = h('p', 'note csv-explain', 'Match cases by ID. Both files must share the ID and reference columns. Predictions are compared as exact text.');
+      const controls = h('div', 'csv-fields'), alerts = h('div');
+      alerts.setAttribute('role', 'status');
+      const field = (name, label, options, value, changed) => {
+        const box = h('label', null, label);
+        const input = select(label, [['', 'Choose…'], ...options], value || '', changed, 'csv-' + name);
+        box.appendChild(input); controls.appendChild(box); return input;
+      };
+      const draft = { ...selected };
+      let revision = 0;
+      const other = field('output', 'Baseline output', choices.map((c, i) => [String(i),
+        (i ? c.reference + ' · ' + c.output + ' · ' + c.run.slice(0, 8) : 'Same output')]),
+        String(choices.findIndex(c => c.run === draft.run && c.output === draft.output)), loadColumns);
+      const draw = columns => {
+        controls.replaceChildren(other.parentElement);
+        if (!columns) return;
+        const common = a.columns.filter(name => columns.includes(name));
+        const chosen = {};
+        for (const [name, label, values] of [['key', 'Case ID', common], ['truth', 'Reference', common],
+          ['prediction', 'Selected prediction', a.columns], ['baseline', 'Baseline prediction', columns]]) {
+          chosen[name] = field(name, label, values.map(v => [v, v]), draft[name], value => {
+            draft[name] = value; enable();
+          });
+        }
+        const apply = button('btn primary', 'Compare predictions', () => change({ compare: { ...draft }, draft: null, offset: 0, outcome: '', case: '' }));
+        apply.dataset.key = 'csv-compare';
+        function enable() {
+          apply.disabled = Object.values(chosen).some(s => !s.value);
+          const modified = b && Object.keys(ui.compare).some(k => draft[k] !== ui.compare[k]);
+          alerts.textContent = modified ? 'Results below still use the previous selection. Press Compare predictions to update them.' : '';
+          act.keepUI('outputTable', { ...ui, draft: b && !modified ? null : { ...draft } });
+        }
+        controls.appendChild(apply); enable();
+      };
+      async function loadColumns(value, restore = false) {
+        const token = ++revision;
+        draw(null); alerts.replaceChildren();
+        if (!value) { act.keepUI('outputTable', { ...ui, draft: null }); return; }
+        const c = choices[Number(value)];
+        draft.run = c.run; draft.output = c.output;
+        if (!restore) delete draft.baseline;
+        if (c.run === run && c.output === output) return draw(a.columns);
+        alerts.textContent = 'Checking the baseline…';
+        try {
+          const baseline = await P.call('output_table', { run: c.run, output: c.output });
+          if (revision !== token || !form.isConnected) return;
+          alerts.replaceChildren(); draw(baseline.columns);
+        } catch (error) {
+          if (revision === token && form.isConnected) { alerts.replaceChildren(); failure(alerts, error); }
+        }
+      }
+      form.append(h('h3', null, 'Compare classification predictions'), hint, controls, alerts);
+      frag.appendChild(form);
+      if (b && b.run === draft.run && b.output === draft.output) draw(b.columns);
+      else if (selected) loadColumns(other.value, true);
+      const results = h('div', 'filters csv-results'), counts = page.counts;
+      if (counts) {
+        const labels = { improved: 'Improved', regressed: 'Regressed', both_correct: 'Both correct', both_wrong: 'Both wrong', unpaired: 'Unpaired' };
+        const summary = page.summary, cols = summary.columns;
+        const header = sect('Classification errors', summary.matched + ' paired cases · ID ' + cols.key + ' · reference ' + cols.truth);
+        frag.appendChild(header);
+        if (summary.matched) {
+          const bands = h('div', 'csv-rates');
+          for (const [side, name] of [['baseline', cols.baseline], ['selected', cols.prediction]]) {
+            const errors = summary[side + '_errors'], rate = summary[side + '_rate'];
+            const row = h('div', 'csv-rate ' + side), track = h('span', 'csv-track'), bar = h('span');
+            bar.style.width = (100 * rate) + '%';
+            track.appendChild(bar); track.setAttribute('aria-hidden', 'true');
+            row.append(h('span', null, name + ' · ' + side), track, h('strong', null, (100 * rate).toFixed(2) + '%'),
+              h('span', 'small', errors + ' of ' + summary.matched));
+            bands.appendChild(row);
+          }
+          frag.appendChild(bands);
+        } else frag.appendChild(h('p', 'note', 'No shared case IDs. Check the selected columns and split before comparing error rates.'));
+        const total = Object.values(counts).reduce((x, y) => x + y, 0);
+        for (const [key, label] of Object.entries({ '': 'All', ...labels })) {
+          const tab = toggle(label + ' · ' + (key ? counts[key] : total), (ui.outcome || '') === key,
+            () => change({ outcome: key, offset: 0, case: '' }), 'csv-' + (key || 'all'));
+          tab.classList.add('csv-count'); results.appendChild(tab);
+        }
+        const find = h('form', 'csv-find'), input = h('input'), go = h('button', 'btn sm', 'Find');
+        input.type = 'search'; input.placeholder = 'Exact case ID'; input.setAttribute('aria-label', input.placeholder);
+        input.dataset.key = 'csv-case'; input.value = ui.case || '';
+        find.addEventListener('submit', e => { e.preventDefault(); change({ case: input.value, offset: 0, outcome: '' }); });
+        find.append(input, go); results.appendChild(find);
+      }
+      const info = h('span', 'small', page.total ? (page.offset + 1) + '–' + (page.offset + page.rows.length) + ' of ' + page.total : 'No matching rows');
+      info.setAttribute('role', 'status'); results.appendChild(info);
+      if (page.previous !== null) {
+        const prev = button('btn sm', 'Previous', () => change({ offset: page.previous }));
+        prev.dataset.key = 'csv-prev'; results.appendChild(prev);
+      }
+      if (page.next !== null) {
+        const next = button('btn sm', 'Next', () => change({ offset: page.next }));
+        next.dataset.key = 'csv-next'; results.appendChild(next);
+      }
+      frag.appendChild(results);
+      frag.appendChild(outputRows(page));
+      if (counts && ui.case && page.rows.length && page.rows[0].at(-1) !== 'unpaired') {
+        frag.appendChild(draftCaseNote(page, state, act));
+      } else if (counts) {
+        frag.appendChild(h('p', 'note csv-explain', 'Find one shared case by exact ID to prepare a validation note.'));
+      }
+    });
+  }
+
+  function outputRows(page) {
+    const table = h('table', 'tv csv-table');
+    table.setAttribute('aria-label', page.counts ? 'Paired predictions' : 'Output preview');
+    table.appendChild(headRow(page.columns.map(value => [value, null])));
+    const body = h('tbody');
+    for (const row of page.rows) {
+      const tr = h('tr');
+      for (const value of row) tr.appendChild(h('td', null, value === null ? '—' : value));
+      if (page.counts) {
+        tr.lastChild.textContent = row.at(-1).replace('_', ' ');
+        tr.lastChild.className = row.at(-1);
+      }
+      body.appendChild(tr);
+    }
+    table.appendChild(body); return wrapTable(table);
+  }
+
+  const decisionFields = [['reasoning', 'Decision and reasoning'], ['limitation', 'Limitation'], ['next_experiment', 'Next experiment']];
+
+  const followupFields = [['outcome', 'What happened'], ['evidence', 'Evidence and run references'],
+    ['limitation', 'Limitation'], ['next_experiment', 'Next question']];
+
+  // A redraw subscribes to the current read. Editing or selecting another note supersedes it.
+  function noteResult(result, owner, message, show, action) {
+    const read = owner.read, mine = turn(result);
+    if (action) action.disabled = !!read;
+    result.textContent = read ? message : '';
+    if (!read) return;
+    const current = () => result.isConnected && result._turn === mine && read === owner.read;
+    read.then(value => {
+      if (current()) show(value);
+    }).catch(error => {
+      if (current()) { result.replaceChildren(); failure(result, error); }
+    }).finally(() => {
+      if (action && current()) action.disabled = false;
+    });
+  }
+
+  function draftCaseNote(page, state, act) {
+    const box = h('div', 'csv-form case-note');
+    const [id] = page.rows[0], a = page.source, b = page.baseline;
+    const compare = { run: b.run, output: b.output, ...page.summary.columns };
+    const view = { run: a.run, output: a.output, compare, case: id };
+    const key = JSON.stringify(view);
+    box.append(h('h3', null, 'Handoff · case ' + id),
+      h('p', 'note csv-explain', 'Use only for validation data. Review the case ID, column names and your text for sensitive information. Raw predictions stay local.'));
+    return noteEditor(box, state, act, {
+      key, view, slot: 'caseDraft', op: 'case_note', inputs: decisionFields,
+      label: 'Preview validation note', busy: 'Checking committed validation evidence…'
+    });
+  }
+
+  function followupEditor(note, state, act) {
+    const box = h('details', 'case-followup');
+    box.append(h('summary', null, 'Record a follow-up'),
+      h('p', 'note', 'Cite the study, revision and runs. This adds your report to a copy of the note. Check the evidence separately and remove sensitive details before sharing.'));
+    const key = note.receipt;
+    return noteEditor(box, state, act, {
+      key, view: { receipt: key }, slot: 'followupDraft', op: 'case_followup', inputs: followupFields,
+      label: 'Preview follow-up', busy: 'Preparing an updated note…'
+    });
+  }
+
+  function noteEditor(box, state, act, { key, view, slot, op, inputs, label, busy }) {
+    const saved = state.ui[slot];
+    const draft = saved?.key === key ? saved : { key, fields: {} };
+    const fields = draft.fields;
+    if (box.tagName === 'DETAILS') {
+      box.open = !!draft.open;
+      box.addEventListener('toggle', () => {
+        if (box.isConnected) {
+          draft.open = box.open;
+          act.keepUI(slot, draft);
+        }
+      });
+    }
+    const result = h('div');
+    result.setAttribute('role', 'status');
+    const form = h('form');
+    const action = h('button', 'btn primary', label);
+    for (const [name, label] of inputs) {
+      const field = h('label', null, label), input = h('textarea');
+      input.dataset.key = 'decision-' + name; input.required = true; input.maxLength = 2000;
+      input.rows = 2; input.value = fields[name] || '';
+      input.addEventListener('input', () => {
+        draft.read = null; action.disabled = false; result.replaceChildren();
+        fields[name] = input.value;
+        act.keepUI(slot, draft);
+      });
+      field.appendChild(input); form.appendChild(field);
+    }
+    form.appendChild(action);
+    const display = focus => noteResult(result, draft, busy, ({ markdown, path }) => {
+      const preview = h('textarea');
+      preview.setAttribute('aria-label', 'Markdown preview');
+      preview.rows = 9; preview.readOnly = true; preview.value = markdown;
+      const save = button('btn', 'Download case note', () => {
+        const a = h('a');
+        a.href = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown' }));
+        a.download = path; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      });
+      result.replaceChildren(h('p', 'note', 'Review before adding to Git. Save as notes/' + path + ' to show this decision in Overview. Nothing has been saved.'), preview, save);
+      if (focus) {
+        preview.focus();
+        if (op === 'case_followup') preview.scrollTop = preview.scrollHeight;
+      }
+    }, action);
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      draft.read = P.call(op, { ...view, ...fields });
+      act.keepUI(slot, draft);
+      display(true);
+    });
+    display(false);
+    box.append(form, result);
+    return box;
+  }
+
+  function caseVariant(opened, note, act) {
+    const panel = h('div', 'case-variant');
+    const start = button('btn sm', 'Propose a variant', () => {
+      opened.variant = { command: [...note.command], name: '', question: '' };
+      draw(); panel.querySelector('input')?.focus();
+    });
+    function draw() {
+      const v = opened.variant;
+      if (!v) { panel.replaceChildren(start); return; }
+      const form = h('form'), review = h('div'), args = h('div', 'variant-args');
+      const preview = h('button', 'btn primary', 'Review variant');
+      const discard = button('btn ghost', 'Discard proposal', () => {
+        opened.variant = null; draw(); start.focus();
+      });
+      const key = 'keep-variant:' + note.checksum;
+      const invalidate = () => {
+        v.read = null; preview.disabled = false; review.replaceChildren();
+        A.slot(key).refusal = null;
+      };
+      function field(label, value, changed, multiline = false) {
+        const wrap = h('label', null, label), input = h(multiline ? 'textarea' : 'input');
+        input.value = value; input.dataset.key = 'variant-' + label;
+        input.addEventListener('input', () => { invalidate(); changed(input.value); });
+        wrap.appendChild(input); return wrap;
+      }
+      function argumentsList() {
+        args.replaceChildren();
+        v.command.forEach((word, i) => {
+          const row = h('div');
+          const remove = button('btn sm ghost', '×', () => {
+            invalidate(); v.command.splice(i, 1); argumentsList();
+            (args.children[Math.min(i, v.command.length - 1)]?.querySelector('input,textarea') || add).focus();
+          });
+          remove.title = 'Remove argument ' + i; remove.setAttribute('aria-label', remove.title);
+          row.append(field('Argument ' + i, word, value => { v.command[i] = value; }, /[\r\n]/.test(word)), remove);
+          args.appendChild(row);
+        });
+      }
+      const add = button('btn sm', 'Add argument', () => {
+        invalidate(); v.command.push(''); argumentsList(); args.lastChild.querySelector('input').focus();
+      });
+      argumentsList();
+      const actions = h('div', 'filters');
+      actions.append(preview, discard);
+      form.append(h('h3', null, 'Branch ' + note.page.source.reference),
+        h('p', 'note', 'Keep the control and use the same sources, inputs, runtime, settings, limits and outputs. Change the arguments for a new validation question.'),
+        field('New step ID', v.name, value => { v.name = value; }),
+        field('Question and prediction', v.question, value => { v.question = value; }, true),
+        args, add, actions);
+      function show(focus) {
+        noteResult(review, v, 'Checking the original comparison and proposed step…', proposal => {
+          const heading = h('h3', null, 'Review ' + proposal.reference);
+          heading.tabIndex = -1;
+          const parent = proposal.parent, control = proposal.control;
+          review.replaceChildren(heading,
+            h('p', null, 'From ' + parent.reference + ' · ' + parent.run.slice(0, 8)
+              + ' with control ' + control.reference + ' · ' + control.run.slice(0, 8)),
+            h('p', 'decision-text', v.question));
+          const literal = word => word === null ? '(absent)' : JSON.stringify(word);
+          for (const change of proposal.changes) {
+            review.appendChild(h('pre', 'variant-change', 'Argument ' + change.index + '   ' + literal(change.before) + ' → ' + literal(change.after)));
+          }
+          for (const warning of proposal.warnings) review.appendChild(h('p', 'note', warning.message));
+          const detail = h('details');
+          detail.append(h('summary', null, 'Exact definition and inherited inputs'), h('pre', null, proposal.text));
+          review.append(detail, h('p', 'note', A.may('edit')
+            ? 'Keep creates an unsaved step. Review pending edits and save before committing and planning. No build is requested.'
+            : 'You can review this proposal. Keeping it requires edit access.'));
+          const request = v.request;
+          form.inert = !!A.slot(key).busy;
+          review.appendChild(A.group(key, [{ id: 'keep', label: 'Keep new step', who: 'edit', cls: 'btn primary',
+            busy: 'Checking…', run: async () => {
+              form.inert = true;
+              try { return await P.call('keep_case_variant', { ...request, review: proposal.review }); }
+              finally { form.inert = false; }
+            },
+            done: result => {
+              if (opened.variant !== v) return;
+              opened.variant = null;
+              if (panel.isConnected) act.go('overview', 'edit:' + result.reference);
+            }
+          }]));
+          if (focus) heading.focus();
+        }, preview);
+      }
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        v.request = { receipt: note.receipt, reference: 'steps/' + v.name.trim(), question: v.question, command: [...v.command] };
+        v.read = P.call('draft_case_variant', v.request);
+        show(true);
+      });
+      review.setAttribute('role', 'status');
+      panel.replaceChildren(form, review);
+      show(false);
+    }
+    draw(); return panel;
+  }
+
+  function followupReport(entry, number = null) {
+    const latest = number === null;
+    const panel = h('section', 'followup-report');
+    panel.append(h('h3', null, latest ? 'Latest follow-up' : 'Earlier follow-up ' + number),
+      h('p', 'small muted', 'Author report · check the cited evidence separately'),
+      h('p', 'decision-text', entry.outcome),
+      h('strong', null, 'Limitation'), h('p', 'decision-text', entry.limitation),
+      h('strong', null, latest ? 'Next question' : 'Question at the time'), h('p', 'decision-text', entry.next_experiment));
+    const citation = h('details');
+    citation.append(h('summary', null, latest ? 'Evidence and run references' : 'Evidence for follow-up ' + number),
+      h('p', 'decision-text', entry.evidence));
+    panel.appendChild(citation);
+    return panel;
+  }
+
+  function decisionCard({ selection: s, observation: o, validation, followups = [] }) {
+    const card = h('div', 'csv-form decision-card');
+    const grid = h('div', 'decision-grid'), comparison = h('div'), prose = h('div');
+    comparison.append(h('h3', null, 'Case ' + s.case + ' · ' + o.outcome.replace('_', ' ') + ' · exploratory'),
+      h('p', 'small muted', 'Recorded errors · ' + o.paired + ' paired cases · ' + o.unpaired + ' unpaired'));
+    const scores = h('dl', 'decision-scores');
+    for (const [label, step, column, errors] of [['Control', validation.at(-1), s.baseline, o.baseline_errors],
+      ['Selected', validation[0], s.prediction, o.selected_errors]]) {
+      const name = h('dt', null, label + ' · ' + column);
+      name.appendChild(h('span', 'small muted', step));
+      scores.append(name, h('dd', 'num', errors));
+    }
+    comparison.appendChild(scores);
+    for (const [name, label] of decisionFields) {
+      const heading = name === 'next_experiment' ? (followups.length ? 'Original proposal' : 'Proposed next experiment') : label;
+      prose.append(h('strong', null, heading), h('p', 'decision-text', s[name]));
+    }
+    grid.append(comparison, prose);
+    if (followups.length) {
+      grid.classList.add('has-followup');
+      const latest = followupReport(followups.at(-1));
+      if (followups.length > 1) {
+        const earlier = h('details');
+        earlier.appendChild(h('summary', null, 'Earlier reports (' + (followups.length - 1) + ')'));
+        followups.slice(0, -1).forEach((entry, i) => earlier.appendChild(followupReport(entry, i + 1)));
+        latest.appendChild(earlier);
+      }
+      grid.appendChild(latest);
+    }
+    card.appendChild(grid);
+    return card;
+  }
+
+  // One recording per visit. Redraws share the read, never a local match or authority to build.
+  function savedDecision(state, act) {
+    const box = h('section', 'case-note saved-decision');
+    box.setAttribute('aria-label', 'Saved validation decision');
+    box.setAttribute('aria-live', 'polite');
+    const saved = state.ui.savedDecision || {};
+    if (!saved.read) {
+      saved.read = P.call('saved_case').then(value => saved.value = value, error => saved.value = { error });
+      act.keepUI('savedDecision', saved);
+    }
+    function show({ decision, path, error }) {
+      if (error) {
+        failure(box, new Error('Could not read the saved validation decision. ' + error.message));
+        return;
+      }
+      if (!decision) { box.hidden = true; return; }
+      const card = decisionCard(decision);
+      const check = button('btn sm primary', 'Check local evidence', () => {
+        startCase(act, () => P.call('saved_case', { check: decision.checksum }).then(answer => answer.decision));
+        act.go('train');
+      });
+      check.dataset.key = 'check-saved-case';
+      card.prepend(h('p', 'small muted', 'Saved decision · notes/' + path + ' · Local evidence unchecked'));
+      card.append(check, h('span', 'small muted', ' Opens Train without running a build.'));
+      box.appendChild(card);
+    }
+    if (saved.value) show(saved.value);
+    else saved.read.then(value => { if (box.isConnected && state.ui.savedDecision === saved) show(value); });
+    return box;
+  }
+
+  function startCase(act, load) {
+    const opened = { load, read: load() };
+    // The main view and drawer subscribe to this same promise, possibly after navigation.
+    opened.read.catch(() => {});
+    act.keepUI('openedCase', opened);
+    return opened;
+  }
+
+  function recheckCase(opened, act, plan = null) {
+    startCase(act, opened.load);
+    act.select(plan);
+  }
+
+  function rebuildDrawer(aside, sel, state, act) {
+    const opened = state.ui.openedCase;
+    drawer(aside, sel, () => opened?.read || Promise.resolve(null), (ins, note) => {
+      const plan = note?.rebuild;
+      if (!plan?.recover || !plan.review || sel !== 'rebuild:' + note.checksum || opened.request) {
+        ins.appendChild(h('p', 'note', 'Check the case again before reviewing a rebuild. Open the saved decision on Overview or choose a note in Train.'));
+        return;
+      }
+      ins.appendChild(h('p', 'small', 'Validation only · case ' + note.selection.case + ' · plan at the last case check'));
+      A.fillPlan(ins, plan, {
+        key: 'request:case:' + plan.review,
+        scope: { targets: plan.targets, every: plan.every, recover: plan.recover },
+        back: () => act.select(null),
+        refreshPlan: () => { startCase(act, opened.load); act.reopen(); },
+        go: (screen, id) => {
+          if (state.ui.openedCase !== opened) return;
+          if (id.startsWith('env:')) act.keepUI('runtimePlan', { env: id, plan: sel, opened });
+          if (id.startsWith('request:')) opened.request = id;
+          act.go(screen, id);
+        }
+      });
+    });
+  }
+
+  function openCaseNote(state, act) {
+    let opened = state.ui.openedCase || {};
+    const box = h('div', 'case-note'), controls = h('div', 'filters'), file = h('input'), result = h('div');
+    file.type = 'file'; file.accept = '.md,.markdown'; file.hidden = true;
+    file.setAttribute('aria-label', 'Validation note file');
+    const open = button('btn sm', 'Open case note', () => file.click());
+    controls.append(open, file, h('span', 'small', 'Check a shared validation decision against local runs.'));
+    result.setAttribute('role', 'status');
+    const display = () => noteResult(result, opened, 'Checking the note and local evidence…', note => {
+      const { selection: s, page } = note;
+      const card = decisionCard(note);
+      if (page) {
+        const a = page.source, b = page.baseline;
+        const id = 'table:' + a.run + ':' + a.output;
+        const compare = { run: b.run, output: b.output, ...page.summary.columns };
+        card.append(h('p', 'note', 'Local files matched when opened · baseline ' + b.run.slice(0, 8) + ' → selected ' + a.run.slice(0, 8)),
+          outputRows(page), button('btn sm', 'Explore comparison', () => {
+            act.keepUI('outputTable', { id, compare, case: s.case }); act.select(id);
+          }), caseVariant(opened, note, act));
+      } else {
+        card.appendChild(h('p', 'note', note.state === 'different'
+          ? 'Local files differ from the note. Review the input data and runtime before drawing conclusions.'
+          : 'No matching evidence here yet. Review the data and runtime prerequisites before rebuilding.'));
+        if (opened.request) {
+          card.appendChild(button('btn sm', 'View rebuild request', () => act.select(opened.request)));
+        } else if (note.rebuild) {
+          const review = button('btn sm primary', 'Review validation rebuild', () => act.select('rebuild:' + note.checksum));
+          review.dataset.key = 'review-validation-rebuild';
+          card.appendChild(review);
+        }
+        card.appendChild(button('btn sm ghost', 'Check case again', () => recheckCase(opened, act)));
+      }
+      card.appendChild(followupEditor(note, state, act));
+      result.replaceChildren(card);
+    });
+    async function read(selected) {
+      if (selected.size > 256 * 1024) throw new Error('Choose a Markdown case note up to 256 KiB.');
+      const receipt = new TextDecoder('utf-8', { fatal: true }).decode(await selected.arrayBuffer());
+      return { ...await P.call('open_case_note', { receipt }), receipt };
+    }
+    file.addEventListener('change', () => {
+      const selected = file.files[0];
+      if (!selected) return;
+      file.value = '';
+      opened = startCase(act, () => read(selected));
+      act.keepUI('runtimePlan', null);
+      if (state.sel.train) act.select(null);
+      display();
+    });
+    display();
+    box.append(controls, result); return box;
+  }
+
   function train(main, aside, state, act, data) {
     const sel = state.sel.train || null;
+    if (sel?.startsWith('table:')) {
+      outputTable(main, sel, state, act);
+      return closeDrawer(aside);
+    }
+    const g = graphFor(data.map), recipes = g.nodes.filter(m => !m.draft);
     paint(main, async () => {
       const [runs, requests, envs, endpoint, served] = await Promise.all([P.read('runs'), P.read('build_requests'), P.read('environments'),
-        window.LabGenerate ? P.read('endpoint').catch(error => ({ error })) : null, window.LabServing ? P.call('served').catch(error => ({ error })) : null]);
+        window.LabGenerate ? P.read('endpoint').catch(error => ({ error })) : null, recipes.length && window.LabServing ? P.call('served').catch(error => ({ error })) : null]);
       // The status strip already reads each running job on every poll.
       return { runs: runs.runs, requests: requests.requests, envs: envs.environments,
         progress: data.progressOf, endpoint, served };
     }, (frag, { runs, requests, envs, progress, endpoint, served }) => {
-      const g = graphFor(data.map), deviceOf = new Map(envs.map(e => [e.reference, e.device]));
+      const deviceOf = new Map(envs.map(e => [e.reference, e.device]));
+      frag.appendChild(openCaseNote(state, act));
       // Planned (spec-w3 section 3.2): the drafts of this page, then the models never built.
-      const E = window.LabEditor, drafts = g.nodes.filter(m => m.draft);
-      const recipes = g.nodes.filter(m => !m.draft);
+      const drafts = g.nodes.filter(m => m.draft);
       const never = recipes.filter(m => m.planned);
-      frag.appendChild(sect('Planned', String(drafts.length + never.length)));
-      if (!drafts.length && !never.length) frag.appendChild(h('p', 'empty', 'Nothing is planned. Branch from a model on the map to plan a new one.'));
-      else {
+      if (g.nodes.length) frag.appendChild(sect('Planned', String(drafts.length + never.length)));
+      if (recipes.length && !drafts.length && !never.length) frag.appendChild(h('p', 'empty', 'Nothing is planned. Branch from a model on the map to plan a new one.'));
+      if (drafts.length || never.length) {
         const ul = h('ul', 'rows planned');
         for (const m of drafts) {
           const li = h('li'), b = button('row todo'); b.dataset.key = 'open-' + m.id; b.dataset.draft = m.id;
@@ -772,14 +1317,15 @@
       }
       // Models to build again: out of date or failed.
       const todo = recipes.filter(m => !m.planned && m.needsBuild);
-      const th = sect('To build', todo.length + ' of ' + plural(recipes.length, 'model')); th.classList.add('gap'); th.appendChild(h('span', 'spacer'));
+      const th = recipes.length ? sect('To build', todo.length + ' of ' + plural(recipes.length, 'model')) : sect('Project builds');
+      th.classList.add('gap'); th.appendChild(h('span', 'spacer'));
       th.appendChild(A.group('train:every', [
         { id: 'plan', label: 'Plan all', cls: 'btn sm', who: 'request', onClick: () => act.select('plan:*') },
         { id: 'eligible', label: 'Plan eligible targets', cls: 'btn sm', who: 'request', onClick: () => act.select('plan:eligible') }
       ], { inline: true }));
-      frag.appendChild(th);
-      if (!todo.length) frag.appendChild(h('p', 'empty', 'No model is out of date or failed.'));
-      else {
+      if (recipes.length || A.may('request')) frag.appendChild(th);
+      if (recipes.length && !todo.length) frag.appendChild(h('p', 'empty', 'No model is out of date or failed.'));
+      if (todo.length) {
         const ul = h('ul', 'rows');
         for (const m of todo) ul.appendChild(todoRow(m, sel, act));
         frag.appendChild(ul);
@@ -800,11 +1346,12 @@
       // Served models (serving.js, spec-t6 section 7).
       if (served) window.LabServing.section(frag, served, sel, act);
       // Runs, newest first.
-      const bar = h('div', 'filters gap'); bar.appendChild(searchBox(state, act, 'Find a run')); bar.appendChild(kindChips(state, act, g.nodes.map(m => m.kind)));
+      const bar = h('div', 'filters gap'); bar.appendChild(searchBox(state, act, 'Find a run'));
+      if (recipes.length) bar.appendChild(kindChips(state, act, g.nodes.map(m => m.kind)));
       bar.appendChild(h('span', 'pop', plural(runs.length, 'run') + ' on this machine'));
       frag.appendChild(bar);
       const q = (state.query || '').toLowerCase();
-      const shown = runs.filter(r => { const m = g.byId.get(r.reference); return (!state.kinds || (m && state.kinds.has(m.kind))) && (!q || [r.reference, r.subject, r.id, m && Tree.nameOf(m)].some(t => t && t.toLowerCase().includes(q))); });
+      const shown = runs.filter(r => { const m = g.byId.get(r.reference); return (!recipes.length || !state.kinds || (m && state.kinds.has(m.kind))) && (!q || [r.reference, r.subject, r.id, m && Tree.nameOf(m)].some(t => t && t.toLowerCase().includes(q))); });
       frag.appendChild(sect('Runs', shown.length + ' of ' + runs.length + ' · newest first'));
       if (!runs.length) frag.appendChild(h('p', 'empty', 'Nothing has been built or adopted in this project on this machine.'));
       else {
@@ -848,7 +1395,8 @@
     if (!sel) return closeDrawer(aside);
     if (sel === 'endpoint' && window.LabGenerate) window.LabGenerate.drawer(aside, act);
     else if (sel.startsWith('run:')) runDrawer(aside, sel, act, data, state);
-    else if (sel.startsWith('request:')) requestDrawer(aside, sel, act, data);
+    else if (sel.startsWith('request:')) requestDrawer(aside, sel, act, data, state.ui.openedCase);
+    else if (sel.startsWith('rebuild:')) rebuildDrawer(aside, sel, state, act);
     else if (sel.startsWith('plan:')) A.planView(aside, sel, (screen, id) => {
       if (id?.startsWith('env:')) act.keepUI('runtimePlan', {env: id, plan: sel});
       act.go(screen, id);
@@ -857,7 +1405,10 @@
       if (one.startsWith('benchmarks/') && !one.includes(',')) act.openBenchmark(nameOfRef(one));
       else act.select(data.map.byId.has(one) ? one : null);
     });
-    else if (sel.startsWith('env:')) envDrawer(aside, sel, act, data, state.ui.runtimePlan);
+    else if (sel.startsWith('env:')) {
+      const origin = state.ui.runtimePlan;
+      envDrawer(aside, sel, act, data, origin?.opened && origin.opened !== state.ui.openedCase ? null : origin);
+    }
     else if (sel.startsWith('serve:') && window.LabServing) window.LabServing.drawer(aside, sel, act);
     else if (window.LabEditor && window.LabEditor.owns(sel, data)) window.LabEditor.drawer(aside, sel, act, data, 'train');
     else if (data.map.byId.has(sel)) S.inspectorModel(aside, sel, act, data);
@@ -880,7 +1431,6 @@
   /** A definition's value in one line: a list of words as a command line, an object as key: value pairs. */
   const brief = v => v == null ? '—' : typeof v !== 'object' ? String(v) : Array.isArray(v) ? (v.every(x => typeof x === 'string') ? v.join(' ') : v.map(brief).join(', ')) : Object.entries(v).map(([k, x]) => k + ': ' + (x && typeof x === 'object' && !Array.isArray(x) ? '{' + brief(x) + '}' : brief(x))).join(', ');
   const json = v => { if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return v; } } return brief(v); };
-  const ACTIVE = ['queued', 'running'];
   const LOG_LINES = 200;   // lines of each log kept on the page while a run is read live
   const hairOf = ev => { const hair = h('span', 'hair'); const i = h('i'); i.style.width = Math.round(100 * ev.completed / Math.max(1, ev.total)) + '%'; hair.appendChild(i); hair.setAttribute('role', 'progressbar'); hair.setAttribute('aria-valuemin', '0'); hair.setAttribute('aria-valuemax', String(ev.total)); hair.setAttribute('aria-valuenow', String(ev.completed)); return hair; };
   const eventText = ev => ev.stage + ': ' + ev.completed + ' of ' + ev.total + Object.entries(ev.metrics).map(([k, v]) => ' · ' + k + ' ' + fmt(v)).join('');
@@ -959,8 +1509,13 @@
       const hd = h('header'); hd.appendChild(h('span', 'kicker', 'run ' + r.id)); const t2 = h('h2', null, (m ? Tree.nameOf(m) : r.reference) + (r.subject ? ' · ' + r.subject : '')); t2.tabIndex = -1; hd.appendChild(t2);
       const meta = h('div', 'ins-meta'); if (m) meta.appendChild(h('span', 'chip ' + m.kind, P.kindLabel(m.kind))); meta.appendChild(runState(r.state)); if (r.scratch) meta.appendChild(h('span', 'small faint', 'from the code as it is')); hd.appendChild(meta); ins.appendChild(hd);
       if (m) { const acts = h('div', 'actions'); acts.appendChild(button('btn sm ghost', 'On the map', () => act.go('map', m.id))); acts.appendChild(button('btn sm ghost', 'Its model', () => act.select(m.id))); ins.appendChild(acts); }
+      for (const output of r.csv_outputs || []) {
+        const open = button('btn sm primary', 'Inspect CSV · ' + output, () => act.select('table:' + r.id + ':' + output));
+        open.dataset.key = 'table:' + r.id + ':' + output;
+        ins.appendChild(open);
+      }
       // Cancel run while it is queued or running; Stop what it left running when its build is gone.
-      const active = ACTIVE.includes(r.state), orphan = active && r.builder_alive === false;
+      const active = P.active(r.state), orphan = active && r.builder_alive === false;
       ins.appendChild(A.group('run:' + r.id, [
         { id: 'cancel', label: 'Cancel run', cls: 'btn', who: 'cancel', op: 'cancel_run', args: () => ({ run: r.id }), busy: 'Cancelling…', hidden: !active || orphan,
           confirm: 'Ask this run to stop. It ends cancelled and leaves no product.' },
@@ -1030,17 +1585,20 @@
       }
     });
   }
-  function requestDrawer(aside, key, act, data) {
+  function requestDrawer(aside, key, act, data, opened) {
     const id = key.slice(8);
     drawer(aside, key, () => P.read('build_request', { request: id }), (ins, r) => {
       const hd = h('header'); hd.appendChild(h('span', 'kicker', 'build request ' + r.id)); hd.appendChild(h('h2', null, 'A build of ' + covering(r)));
       const meta = h('div', 'ins-meta'); meta.appendChild(requestState(r.state)); hd.appendChild(meta); ins.appendChild(hd);
+      const waiting = r.state === 'awaiting-approval', cancellable = waiting || P.active(r.state);
+      if (opened?.request === key && !cancellable) {
+        ins.appendChild(button('btn primary', 'Return to case and check evidence', () => recheckCase(opened, act)));
+      }
       if (r.state === 'succeeded' && !r.every && r.targets.length === 1 && r.targets[0].startsWith('benchmarks/')) {
         ins.appendChild(button('btn primary', 'Inspect results', () => act.openBenchmark(nameOfRef(r.targets[0]))));
       }
       if (r.state === 'declined' && r.problem) ins.appendChild(h('p', 'reason', 'Declined: ' + r.problem));
       // Approve and Decline while it awaits approval; Cancel while it awaits approval, is queued or runs.
-      const waiting = r.state === 'awaiting-approval', cancellable = ['awaiting-approval', 'queued', 'running'].includes(r.state);
       ins.appendChild(A.group('request:' + r.id, [
         { id: 'approve', label: 'Approve', cls: 'btn primary', who: 'owner', op: 'approve_build', args: () => ({ request: r.id }), busy: 'Approving…', hidden: !waiting },
         Object.assign(A.declineItem(r.id), { cls: 'btn', hidden: !waiting }),
@@ -1272,10 +1830,11 @@
       if (origin?.env === key) {
         const back = button('btn primary', 'Review updated plan', () => {
           act.keepUI('runtimePlan', null);
-          act.select(origin.plan);
+          if (origin.opened) recheckCase(origin.opened, act, origin.plan);
+          else act.select(origin.plan);
         });
         back.dataset.key = 'review-runtime-plan';
-        ins.append(h('p', 'small', 'Return to ' + origin.plan.slice(5) + ' to check the work again before approval.'), back);
+        ins.append(h('p', 'small', 'Return to ' + (origin.opened ? 'the validation case' : origin.plan.slice(5)) + ' to check the work again before approval.'), back);
       }
       const connected = !!e.interpreter;
       ins.appendChild(A.group('envcheck:' + ref, [Object.assign(A.checkItem(ref), { cls: 'btn', hidden: !connected })]));
@@ -1298,5 +1857,5 @@
   }
 
   S.paint = paint; S.drawer = drawer;
-  Object.assign(S, { benchmarks, train, data: data_, analysis });
+  Object.assign(S, { benchmarks, train, data: data_, analysis, savedDecision });
 })();

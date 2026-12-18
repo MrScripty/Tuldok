@@ -113,6 +113,57 @@ class RequestCase(builds_base.BuildCase):
 
 class Requesting(RequestCase):
 
+    def test_request_cannot_store_a_new_commit_after_matching_the_review(self):
+        from tuldok_project import plan
+
+        served = self.service(start=False)
+        before = self.call(served, 'plan', SCORE)
+        previous = subprocess.check_output(['git', '-C', self.root, 'rev-parse', 'HEAD'], text=True).strip()
+        check = plan.require_unblocked
+
+        def change_checkout(made):
+            check(made)
+            self.write_code('hold.py', 'raise AssertionError("never approved")')
+            self.commit('Change the checkout during the request.')
+
+        with mock.patch.object(plan, 'require_unblocked', side_effect=change_checkout):
+            asked = self.call(served, 'request_build', dict(SCORE, review=before['review']), actor=AGENT)
+        self.assertEqual(asked['covers']['commit'], previous)
+        self.assertEqual(self.refused(served, 'approve_build', {'request': asked['id']}).code, 'stale')
+        self.assertEqual(self.shown(asked['id'])['state'], 'declined')
+        self.assertEqual(self.runs(), [])
+
+    def test_one_coverage_per_submission_approval_and_worker_pickup(self):
+        served = self.service(start=False)
+        selection = dict(targets=['steps/gpu-two', 'steps/gpu-one'], recover=True)
+        made = self.call(served, 'plan', selection)
+        with mock.patch.object(build_requests, 'covers', wraps=build_requests.covers) as coverage:
+            asked = self.call(served, 'request_build', dict(selection, review=made['review']), actor=AGENT)
+            counts = [coverage.call_count]
+            self.call(served, 'approve_build', {'request': asked['id']})
+            counts.append(coverage.call_count)
+            with self.opened() as project:
+                taken, _ = build_requests.take(project)
+                self.assertEqual(taken['covers'], asked['covers'])
+                build_requests.finish(project, taken['id'], problem='Stop after inspection.')
+            counts.append(coverage.call_count)
+        self.assertEqual(counts, [1, 2, 3])
+        self.assertEqual(build_requests.covers_sha256(asked['covers']), made['review'])
+
+    def test_request_snapshots_keep_existing_scope_and_scratch_format(self):
+        from tuldok_project import plan
+
+        with self.opened() as project:
+            for targets, every in [([], True), (['steps/gpu-one'], False)]:
+                for scratch in (True, False):
+                    made = plan.review(project, targets, every=every)
+                    expected = build_requests.covers(project, made, targets, every=every, scratch=scratch)
+                    token = made['review']
+                    actual = build_requests._request_coverage(project, made, targets, every=every,
+                                                              scratch=scratch, review=token)
+                    self.assertEqual(actual, expected)
+                    self.assertEqual(build_requests.covers_sha256(made.review), token)
+
     def test_competing_edits_in_worktrees_preserve_a_running_build(self):
         self.hold_numbers()
         served = self.service()

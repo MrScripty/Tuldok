@@ -381,6 +381,7 @@ window.LabScreens = (() => {
     if (editing) E.drawer(aside, sel, act, data, 'overview'); else { aside.textContent = ''; aside._for = null; }
     S.paint(main, () => Promise.all([P.read('definitions'), P.read('environments'), P.read('activity', { limit: 12 }), P.read('results_overview')].map(p => p.then(v => ({ v }), error => ({ error })))), (frag, [d, e, a, results]) => {
       const standing = data.standing;
+      frag.appendChild(S.savedDecision(state, act));
       const top = h('section', 'ov-status');
       const line = h('div', 'ov-line'); line.appendChild(stateEl(standing.tone, standing.word)); line.appendChild(h('p', 'ov-text', standing.text)); top.appendChild(line);
       const at = h('p', 'small faint', 'Read at ' + data.readAt); at.dataset.readAt = '1'; top.appendChild(at);   // set in place on every reading (app.js)
@@ -431,7 +432,11 @@ window.LabScreens = (() => {
       if (E) E.decorate(frag);
     }, () => {
       const list = P.peek('definitions')?.definitions;
-      if (list?.some(d => d.kind === 'benchmark' && !d.removed)) return studies(list, { pending: true }, state.ui, act);
+      const preview = document.createDocumentFragment();
+      preview.appendChild(S.savedDecision(state, act));
+      preview.appendChild(list?.some(d => d.kind === 'benchmark' && !d.removed)
+        ? studies(list, { pending: true }, state.ui, act) : h('p', 'note', 'Reading…'));
+      return preview;
     });
     return editing;
   }

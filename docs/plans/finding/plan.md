@@ -1,7 +1,7 @@
 # Ordinary code to a defensible finding
 
 Active · acceptance partial · [handoff repeat recorded](reports/handoff.md).
-Next focus **Inspect ordinary validation outputs**. [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
+Next focus **Review the scientific check alongside the evidence**. [Follow-ups](reports/walkthrough.md#follow-a-decision-through-a-later-result). [Validation rebuild](reports/walkthrough.md#review-a-validation-rebuild). [Saved decision](reports/walkthrough.md#read-a-decision-on-overview). [Ordinary CSVs](reports/walkthrough.md#compare-two-ordinary-csv-files). [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
 
 Measure whether Tuldok earns adoption for both starting and extending a
 study. Keep the original commands, freedom of implementation and explicit
@@ -680,3 +680,201 @@ history and the original selection. Preserve owner and inspect grants.
 Restrict edits to request detail projection, CLI output, Train drawer,
 their contracts, tests and this evidence. Reuse the existing reads.
 No new status table, automatic retry, worker change or scientific run.
+
+### Ordinary validation tables
+
+Use the two saved digit validation products, baseline.csv and
+validation.csv, from the private preview replay of a71863e. Work on
+feat/finding-script-tables from b9ff7106. No new training, approval,
+frozen evaluation, publication or change to project files. At this
+revision Train lists paths and sizes. Reading arbitrary text does
+not pair predictions. The existing benchmark required a project reader.
+
+First record the control from the original private CSVs with a separate
+reader. Require 360 unique common cases, 18 corrections, 2 regressions,
+340 equal correctness outcomes and no unmatched cases for five versus
+centroid. Check both regressions and the specific reference and predictions
+for 1279. Require agreement through agent, CLI, Python and the real
+Train drawer without asking the custom evaluator. Show run provenance,
+unmatched rows and the exploratory boundary. No change to saved results
+or history. Make selection explicit. Support arbitrary column names
+and preserve case IDs as text. Compare classification by exact equality.
+Do not guess a numeric objective or infer a scientific finding.
+
+Limit implementation to an inspection operation on named CSV files
+from completed steps, the product read and integrity boundary, public
+clients, the run drawer, tests, contracts and this evidence. Test a
+shuffled baseline, repeated keys, incomplete pairing, conflicting truth,
+malformed, missing, large and altered files, permission denial, same
+product on both sides and stale browser responses. Use existing
+stored product identity. Check cancellation and other run controls
+for regressions. Keep controls keyboard accessible in both themes and
+use a laptop viewport. Recheck the original managed runs on integration.
+
+### Supplemental check without a benchmark
+
+The replay clone includes a custom evaluator even though the table read
+uses only two ordinary outputs. Also use an isolated digit 0603d48 clone,
+which predates the evaluator and retains identical step definitions.
+Copy the two existing ordinary validation outputs from digit-native-bg
+with local owner adoption after dry run. Check their recorded SHA256
+values against the replay first. Require the same rows and counts through
+the public clients and Train, explicit adopted provenance, exactly two
+adoptions, no launched jobs or writes to Git and no comparison promoted
+to a verified result. Keep this check separate from managed reproduction.
+
+## Recover a research decision after a rebuild
+
+At 45bc00ee a CSV comparison depends on two local run IDs and the
+researcher's column mapping. Replay can check the underlying outputs
+but cannot restore that view. Test an inspect-only Markdown draft for a
+specific paired case using the existing replay receipt. Require the
+decision, limitation and next experiment to be readable before a rebuild.
+Save only explicit prose, column choices, case ID, aggregate evidence
+and replay provenance. Warn about sensitive identifiers and text before
+sharing. Never infer a validation split from a filename or promote an
+exploratory comparison to a scientific finding.
+
+Use case 1279 in the existing private managed digit validation clone.
+Expect a regression, reference 8, centroid 8, five 1, on the same 360
+paired cases with 27 versus 11 errors. Export through the desktop,
+review and commit only the note to a disposable copy. In a fresh Git
+clone, profile, database and product store, require explicit missing
+evidence, no automatic jobs, then rebuild only the reviewed validation
+pair with installed CPU and local data. Require different run IDs,
+the same case and comparison in public clients and the desktop, and
+zero subsequent jobs. Refuse mismatched inputs, ambiguous or damaged
+notes and unavailable or changed evidence without silently selecting
+another run. Check the adopted clone and scratch work stay exploratory.
+This scripted test does not measure independent preference or speed.
+
+## Direct a validation follow-up from a recovered decision
+
+At 198c4d1c a recipient can reopen a case, but a new script step
+requires manually recreating the command, links, outputs and resource
+settings. Recipe and benchmark branching do not cover a command step.
+Test a preview and explicit keep action on a matched validation note.
+Preserve the parent and control. Display both local run IDs, the new
+question, argument changes and the exact proposed definition. Never
+infer a command from a note or grant build approval through a preview.
+
+Use a fresh disposable clone of digits-case.bundle at 91ac4f7.
+Rebuild only the original validation receipt. Redirect the existing
+diagnostic argument from 1095 to 1279, then to 1409 in a separate step.
+Use exactly the installed CPU runtime, pinned archive, original program
+and 60 second declared limit. Expect each run to print the selected
+case and five training neighbors with the prior three-to-two vote.
+Both output tables must equal the original validation bytes. Check
+whether the two misses share any of the five training examples. This
+descriptive check uses known validation errors and cannot support a
+new generalization claim. Stop on any mismatch. No final evaluation.
+
+Test CLI, Python, inspect-only agent and desktop agreement. Require
+that discarding a proposal changes no definitions, requests, runs or
+Git files. Keeping must require edit permission, current matching
+evidence, the exact reviewed proposal and an unused step ID. Stage
+only the new definition. Preserve unchanged command strings, input
+links, outputs, settings and numeric tokens. Test conflicting edits,
+changed products, stale reviews and malformed commands. Check a
+declined build leaves the original comparison available. Require
+one scheduled job per new variant and zero jobs after the builds.
+Keep the note and prior definitions byte-identical. Report failures
+and reruns. This is a scripted check of the workflow.
+
+## Find the decision before checking local evidence
+
+At 7352e9c2 the desktop check in variant_check.py needs Train, a
+file picker and knowledge of the saved path to reach the case. Use
+the existing digits-diagnostics.bundle at 78e4124 in a fresh private
+profile. Open Overview at laptop and desktop sizes. Require the
+recorded reasoning, limitation, comparison, case and next experiment
+without a file picker or a local build. Case 1279 regressed despite
+27 control versus 11 selected errors across 360 paired cases. The
+author's note predates the diagnostic extension. Show it as a recorded
+decision, never as the latest experiment or a new verification.
+
+Hold the workspace summary response. The note must still appear.
+Read only notes/validation-case.md for discovery. Do not walk the
+notes directory or inspect products for that read. Do not repeat the
+read on activity ticks. Explicitly checking must re-read the note,
+reject a changed decision and use the same evidence rules as Train.
+Exercise missing, malformed, foreign, unsafe and changed notes. Verify
+that local evidence starts missing, with no automatic jobs, then
+rebuild only the validation pair using the reviewed receipt and local
+CPU prerequisites. Require agreement on the matched case through
+desktop, CLI and Python. Review and discard an argument change.
+Require intact history, zero pending builds, no changed files and no
+new approvals. Check navigation, narrow layouts and delayed replies.
+This scripted comparison does not measure human comprehension.
+
+## Review missing validation evidence in Train
+
+At 4b325001 the desktop reports missing evidence and refers the
+recipient to the CLI. Case inspection already computes a committed
+validation plan but drops it. Reuse this plan with the existing
+request and approval controls. Keep previews read-only. Never use
+an unchecked note, a different result, a draft, or a URL to supply
+execution details. A new request must still check its review token.
+
+Use a fresh private clone of digits-diagnostics.bundle at 78e4124.
+Supply a copy of the pinned local archive at the fallback path in
+local_archive.py inside the isolated home and the installed CPU
+interpreter. Start with no products or connected runtime. Check case
+1279 from Overview. Compare the plan with public replay. Require no
+second plan call to display it, exact validation and baseline targets,
+one data prerequisite, setup guidance, command arguments, time limits
+and unknown disk. No scratch, final, diagnostic or benchmark work.
+
+Exercise leaving the plan without writing, connecting the runtime
+and reviewing again, holding for approval, declining, and approving
+a separate request. Verify changed inputs refuse an old review,
+including a change after filing a request. A completed request should
+lead back to a fresh check of the same case. Require three successful
+steps, the exact local receipt match, 8 versus 1 on a true 8, zero
+further jobs and clean Git. Test ordinary and inspect-only permissions,
+alternative note selection and recovery after edits. Check keyboard
+navigation, stale responses and visible state. This scripted test
+does not measure independent effort or human preference.
+
+### One input snapshot per request decision
+
+Tracing the request found that creating, approving and taking a
+request each constructs a reviewed plan and independently reconstructs
+its coverage. Test a Git change between validating a review and storing
+the request in an isolated fixture. The stored commit must be the one
+reviewed. A changed commit must prevent approval or launch. Count
+coverage calls for submission, approval and pickup. Require one per
+decision and independent fresh checks between them. Preserve scratch
+and every-target request formats, the private import authorization
+boundary and earlier request compatibility.
+
+## Connect a saved proposal to its follow-up
+
+At a5364e19, digits-diagnostics.bundle at 78e4124 already reports two
+shared examples of digit 1 in DIAGNOSTICS.md. The opening view and
+saved-case still offer only the earlier proposal to inspect neighbors.
+Make the later result, evidence citation, limitation and next question
+visible alongside the original observation before rebuilding. Use this
+historical result unchanged. A fresh recipient should be able to find
+the next comparison against correctly classified eights.
+
+Keep one Git note, its original blocks and validation scope. Let an
+author append a reviewed account through the public script interface,
+CLI, inspect-only agent and desktop. Drafting never writes project
+files or launches work. Use shared validation and plain text. Reject
+accidental mixing, duplicate or altered entries and a stale selection.
+Old notes still work. No new discovery read, lock, product check or
+network request for a citation. Never label a follow-up as verified
+because the case matched. Test multiple entries, untrusted text, limits,
+keyboard access, narrow and laptop layouts, drafts and reload.
+
+Extend a separate local recipient branch, retaining the original bundle.
+Before any rebuild require desk, CLI and script agreement, 27 and 11
+errors over 360 cases, the original proposal, the later finding, the
+limitation and the new question. Require zero runs. Rebuild the original
+pair with the pinned archive in a fresh private profile, check case
+1279 and verify that only the two diagnostics are then missing. Run the
+two and repeat the original log audit. Require two shared examples, both
+1, unchanged original files and definitions, zero further jobs and clean
+Git. No new scientific inference, final evaluation or timing claim.
+Keep scripted completion separate from human comprehension and preference.

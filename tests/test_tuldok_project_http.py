@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agent_api  # noqa: E402
 from tuldok_project import operations  # noqa: E402
 import test_tuldok_project_builds as builds_base  # noqa: E402
+from test_tuldok_project_cli import run as cli  # noqa: E402
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 # The catalog's manifest lost five entries when the old project mode was deleted (spec-m8.md, section 10): the
@@ -145,7 +146,7 @@ class Served(builds_base.BuildCase):
         self.addCleanup(thread.join, 5)
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
-        self.root = f'http://127.0.0.1:{self.server.server_port}'
+        self.base_url = f'http://127.0.0.1:{self.server.server_port}'
 
     def http(self, path, body=None, token=None, *, contract=None, raw=False):
         token = self.agent['token'] if token is None else token
@@ -154,7 +155,7 @@ class Served(builds_base.BuildCase):
             headers['Content-Type'] = 'application/json'
         if contract is not None:
             headers[agent_api.CONTRACT_HEADER] = contract
-        request = Request(self.root + path, data=None if body is None else json.dumps(body).encode(), headers=headers)
+        request = Request(self.base_url + path, data=None if body is None else json.dumps(body).encode(), headers=headers)
         try:
             response = urlopen(request, timeout=30)
         except HTTPError as error:
@@ -219,7 +220,7 @@ class Routes(Served):
         self.assertEqual({problem['severity'] for problem in value['problems']}, {'error'})
         status, value = self.http('/api/project/summary', None, contract=agent_api.selected_header('project.summary'))
         self.assertEqual(status, 409)
-        request = Request(self.root + '/api/project/summary', data=b'{"a":1,"a":2}', headers={
+        request = Request(self.base_url + '/api/project/summary', data=b'{"a":1,"a":2}', headers={
             'Authorization': 'Bearer ' + self.agent['token'], 'Content-Type': 'application/json',
             agent_api.CONTRACT_HEADER: agent_api.selected_header('project.summary')})
         with self.assertRaises(HTTPError) as caught:
@@ -320,8 +321,78 @@ class Routes(Served):
 
 class Clients(Served):
 
+    def test_inspector_compares_step_columns_without_approval_or_a_benchmark(self):
+        self.write_code('classes.py', "from pathlib import Path\nimport sys\n"
+                        "Path(sys.argv[1]).write_text('item,answer,a,b\\n0007,X,Y,X\\n')\n")
+        self.edit('steps/gpu-one', lambda doc: doc['run'].update(
+            command=['python', 'classes.py', '{output}/cases.csv'], resources={'gpu': False},
+            outputs={'cases': {'path': 'cases.csv', 'role': 'file'}}, sources=['classes.py']))
+        built = self.build('steps/gpu-one', scratch=True)
+        self.assertTrue(built['ok'], built)
+        run = built['steps'][0]['run_id']
+        client = agent_api.AgentClient(self.base_url, self.reader['token'], self.catalog_id)
+        client.bootstrap()
+        args = dict(run=run, output='cases')
+        compare = dict(args, key='item', truth='answer', prediction='a', baseline='b')
+        reply = client.call('project.output_table', dict(args, compare=compare))
+        self.assertEqual(reply['status'], 200, reply)
+        self.assertEqual(reply['result']['rows'], [['0007', 'X', 'X', 'Y', 'regressed']])
+        draft = dict(args, compare=compare, case='0007', reasoning='A regression.', limitation='One case.',
+                     next_experiment='Inspect neighbours.')
+        refused = client.call('project.case_note', draft)
+        self.assertEqual(refused['status'], 409, refused)
+        self.assertEqual(refused['result']['code'], 'stale')
+        self.commit('Use the ordinary CSV from Git.')
+        made = cli('build', self.folder, 'steps/gpu-one', '--recover', '--yes')
+        self.assertEqual(made.returncode, 0, made.stderr)
+        current = self.products('steps/gpu-one')[0]['run_id']
+        draft['run'] = compare['run'] = current
+        note = client.call('project.case_note', draft)
+        self.assertEqual(note['status'], 200, note)
+        checked = client.call('project.open_case_note', dict(receipt=note['result']['markdown']))
+        self.assertEqual(checked['status'], 200, checked)
+        self.assertEqual(checked['result']['page']['rows'], reply['result']['rows'])
+        path = self.folder / 'notes' / note['result']['path']
+        path.parent.mkdir(exist_ok=True)
+        update = client.call('project.case_followup', dict(receipt=note['result']['markdown'],
+                             outcome='Shared examples.', evidence='See study.', limitation='Two cases.',
+                             next_experiment='Add controls.'))
+        self.assertEqual(update['status'], 200, update)
+        self.assertTrue(update['result']['markdown'].startswith(note['result']['markdown']))
+        self.assertFalse(path.exists())
+        path.write_text(note['result']['markdown'])
+        self.commit('Share the validation decision.')
+        saved = client.call('project.saved_case', {})
+        self.assertEqual(saved['status'], 200, saved)
+        self.assertEqual(saved['result']['decision']['state'], 'unchecked')
+        check = client.call('project.saved_case', dict(check=saved['result']['decision']['checksum']))
+        self.assertEqual(check['status'], 200, check)
+        self.assertEqual(check['result']['decision'], dict(**checked['result'], receipt=path.read_text()))
+        args = dict(receipt=note['result']['markdown'], reference='steps/check-a', question='Inspect a?',
+                    command=[*checked['result']['command'], 'a'])
+        preview = client.call('project.draft_case_variant', args)
+        self.assertEqual(preview['status'], 200, preview)
+        keep = dict(args, review=preview['result']['review'])
+        self.assertEqual(client.call('project.keep_case_variant', keep)['status'], 403)
+        editor = agent_api.AgentClient(self.base_url, self.agent['token'], self.catalog_id)
+        editor.bootstrap()
+        self.assertEqual(editor.call('project.keep_case_variant', keep)['status'], 200)
+        self.assertEqual(self.ok('definition', {'reference': 'steps/check-a'})['text'], preview['result']['text'])
+        self.ok('save', {})
+        self.commit('Keep the new step separate from the original.')
+        Path(self.products('steps/gpu-one')[0]['directory'], 'cases.csv').unlink()
+        missing = client.call('project.saved_case', dict(check=saved['result']['decision']['checksum']))
+        self.assertEqual(missing['status'], 200, missing)
+        plan = missing['result']['decision']['rebuild']
+        self.assertEqual(plan['targets'], ['steps/gpu-one'])
+        self.assertEqual(plan['counts']['build'], 1)
+        request = dict(targets=plan['targets'], review=plan['review'], recover=True)
+        self.assertEqual(client.call('project.request_build', request)['status'], 403)
+        self.assertEqual(self.ok('build_requests')['requests'], [])
+        self.assertEqual(len(self.runs()), 2)
+
     def test_an_agent_client_reads_and_edits(self):
-        client = agent_api.AgentClient(self.root, self.agent['token'], self.catalog_id)
+        client = agent_api.AgentClient(self.base_url, self.agent['token'], self.catalog_id)
         started = client.bootstrap()
         self.assertEqual(set(started['operations']), PROJECT_NAMES | {'context.get', 'identity.get'})
         summary = client.call('project.summary', {})
@@ -349,7 +420,7 @@ class Clients(Served):
             client.call('project.definitions', {'kind': 'nothing'})  # refused before anything is sent
 
     def test_the_owner_client(self):
-        client = agent_api.ProjectFolderOwnerClient(self.root, self.owner.token, self.catalog_id)
+        client = agent_api.ProjectFolderOwnerClient(self.base_url, self.owner.token, self.catalog_id)
         started = client.bootstrap()
         self.assertEqual(set(started['operations']), PROJECT_NAMES)
         self.assertEqual(client.call('project.summary', {})['status'], 200)
@@ -358,7 +429,7 @@ class Clients(Served):
             client.call('context.get', {})
         self.assertEqual(caught.exception.code, 'operation_unsupported')
         with self.assertRaises(agent_api.AgentAPIError) as caught:
-            agent_api.ProjectFolderOwnerClient(self.root, self.agent['token'], self.catalog_id).bootstrap()
+            agent_api.ProjectFolderOwnerClient(self.base_url, self.agent['token'], self.catalog_id).bootstrap()
         self.assertEqual(caught.exception.code, 'unauthenticated')
 
 

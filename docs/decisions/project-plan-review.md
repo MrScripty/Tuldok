@@ -116,3 +116,25 @@ anything. No new read, permission, stored flag or automatic retry.
 Older records keep their original problem text. The optional field
 leaves existing required keys intact. Revert the drawer, CLI rendering
 and detail projection together to restore the previous presentation.
+
+## One set of inputs per request decision
+
+At 4b325001, request submission, deferred approval and worker pickup
+each obtained a reviewed plan and independently reconstructed coverage.
+A fixture changed Git HEAD after the token comparison. The request
+stored the newer commit despite the earlier review. The coverage
+counter rose to 2, 4 and 6 at those three boundaries.
+
+ReviewedPlan already carries the dependencies, reused products, routing
+and steps from that inspection. Pin the commit there when resolving
+a token. Derive the request record from the same facts, retaining the
+original target scope and scratch choice. Approval and worker pickup
+each start with a fresh plan. Owner authorization still precedes binding
+private import digests. No review fact is shared across these decisions.
+The same tests now count 1, 2 and 3. The stored commit stays the one
+reviewed and the later approval refuses the change.
+
+Every-target, explicit, committed and scratch request records match
+the earlier format. No migration or catalog change is required.
+Older application revisions can read these records but reintroduce the
+race. Keep the checkout fixed while reverting and reviewing requests.

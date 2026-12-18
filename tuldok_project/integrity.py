@@ -11,7 +11,7 @@ def _identity(info):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
-def _digest(path, identity):
+def _digest(path, identity, *, capture=None, limit=0):
     # Never cache an interrupted read or a digest under another file's identity.
     digest = hashlib.sha256()
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -19,6 +19,10 @@ def _digest(path, identity):
         if _identity(os.fstat(fd)) != identity:
             raise OSError('file replaced during verification')
         while chunk := stream.read(1024 * 1024):
+            if capture is not None:
+                if len(capture) + len(chunk) > limit:
+                    raise ValueError('File exceeds the inspection limit.')
+                capture.extend(chunk)
             digest.update(chunk)
         if _identity(os.fstat(fd)) != identity:
             raise OSError('file changed during verification')
@@ -94,6 +98,18 @@ def tree_digest(root, *, snapshot=False):
     Walk it on every check, reusing only individual unchanged file digests.
     Names cannot contain NUL. File digests have fixed width.
     """
+    return _tree_digest(root, snapshot, {}, 0)
+
+
+def verified_files(root, expected, paths, *, limit):
+    """Capture selected regular files during the same walk that checks their product identity."""
+    selected = {path: None for path in paths}
+    if not expected or _tree_digest(root, False, selected, limit) != expected or None in selected.values():
+        raise OSError('Product identity changed or a declared file is missing.')
+    return selected
+
+
+def _tree_digest(root, snapshot, selected, limit):
     digest = hashlib.sha256(b'tuldok-code-v1\0' if snapshot else b'tuldok-output-v1\0')
 
     def visit(directory):
@@ -102,8 +118,10 @@ def tree_digest(root, *, snapshot=False):
             raise OSError('expected an output directory')
         for name in sorted(os.listdir(directory), key=os.fsencode):
             path = os.path.join(directory, name)
-            key = os.fsencode(os.path.relpath(path, root)) + b'\0'
-            mode = os.lstat(path).st_mode
+            relative = os.path.relpath(path, root)
+            key = os.fsencode(relative) + b'\0'
+            info = os.lstat(path)
+            mode = info.st_mode
             if snapshot:
                 digest.update(mode.to_bytes(4, 'big'))
                 if stat.S_ISLNK(mode):
@@ -112,6 +130,12 @@ def tree_digest(root, *, snapshot=False):
             if stat.S_ISDIR(mode):
                 digest.update(b'd' + key)
                 visit(path)
+            elif relative in selected:
+                if not stat.S_ISREG(mode):
+                    raise OSError('expected a regular file')
+                selected[relative] = bytearray()
+                leaf = _digest(path, _identity(info), capture=selected[relative], limit=limit)
+                digest.update(b'f' + key + leaf)
             else:
                 digest.update(b'f' + key + file_digest(path))
         if _identity(before) != _identity(os.lstat(directory)):
