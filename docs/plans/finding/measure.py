@@ -50,10 +50,27 @@ def measured(directory):
     return record
 
 
+def _ordered(marks, *events):
+    previous = 0
+    for event in events:
+        if event not in marks or not previous <= marks[event]:
+            return False
+        previous = marks[event]
+    return True
+
+
+def _author_marks(marks):
+    return (_ordered(marks, 'baseline', 'second', 'finish')
+            and _ordered(marks, 'baseline', 'diagnosis', 'recovery', 'finish'))
+
+
+def _peer_marks(marks):
+    return _ordered(marks, 'explain', 'replay', 'finish')
+
+
 def recipient_score(peer, review):
     marks = peer['marks'] if peer else {}
-    complete = (review['recipient'] and 0 <= marks.get('explain', -1) <= marks.get('replay', -1)
-                <= marks.get('finish', -1) <= RECIPIENT and 'explain' in marks and 'replay' in marks)
+    complete = review['recipient'] and _peer_marks(marks) and marks['finish'] <= RECIPIENT
     if not complete:
         return dict(replay=RECIPIENT, active=RECIPIENT, complete=False)
     return dict(replay=marks['replay'], active=activity(0, marks['finish'], review['recipient_waits']), complete=True)
@@ -63,10 +80,8 @@ def score(author, peer, review):
     a = author['marks']
     baseline = a.get('baseline', AUTHOR) if review['baseline'] else AUTHOR
     second = a.get('second', AUTHOR) if review['second'] else AUTHOR
-    success = (review['author'] and 0 <= baseline <= second <= a.get('finish', -1) <= AUTHOR
-               and 'baseline' in a and 'second' in a and review['baseline'] and review['second']
-               and baseline <= a.get('diagnosis', -1) <= a.get('recovery', -1) <= a['finish']
-               and 'diagnosis' in a)
+    success = (review['author'] and review['baseline'] and review['second']
+               and _author_marks(a) and a['finish'] <= AUTHOR)
     recipient = recipient_score(peer, review)
     active = activity(baseline, a['finish'], review['author_waits']) if success else AUTHOR
     return dict(baseline=min(baseline, AUTHOR), second=min(second, AUTHOR),
@@ -75,9 +90,23 @@ def score(author, peer, review):
 
 def phases(author, peer, review):
     """Uncapped diagnostics for completed pairs only. The registered score includes failures."""
-    if not score(author, peer, review)['complete']:
-        return None
+    return pair_record(author, peer, review)['phases']
 
+
+def pair_record(author, peer, review, *, observed=False):
+    """Keep the acceptance decision and actual work separate, even for a failed or late delivery."""
+    result = score(author, peer, review)
+    windows = None
+    if result['complete'] or (observed and peer and _author_marks(author['marks']) and _peer_marks(peer['marks'])):
+        windows = _windows(author, peer, review)
+    record = dict(author=author, recipient=peer, score=result, phases=windows if result['complete'] else None)
+    if observed:
+        record['observed'] = None if windows is None else dict(
+            phases=windows, active=sum(part['active'] for part in windows.values()))
+    return record
+
+
+def _windows(author, peer, review):
     def window(record, waits, start, end):
         lo = record['marks'][start] if start else 0
         hi = record['marks'][end]
@@ -107,7 +136,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('reviews', type=Path)
     parser.add_argument('root', type=Path)
-    parser.add_argument('--recipient-only', action='store_true', help='score the separate handoff repeat')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--observed', action='store_true', help='also show actual windows for timed pairs, including failures')
+    mode.add_argument('--recipient-only', action='store_true', help='score the separate handoff repeat')
     args = parser.parse_args()
     trials = {}
     for label, review in json.loads(args.reviews.read_text()).items():
@@ -117,7 +148,6 @@ if __name__ == '__main__':
             continue
         author = measured(args.root / label)
         peer = measured(args.root / review['peer']) if review['peer'] else None
-        trials[label] = dict(author=author, recipient=peer, score=score(author, peer, review),
-                             phases=phases(author, peer, review))
+        trials[label] = pair_record(author, peer, review, observed=args.observed)
     summary = summarize([t['score'] for t in trials.values()], recipient_only=args.recipient_only)
     print(json.dumps(dict(trials=trials, summary=summary), allow_nan=False, indent=2))

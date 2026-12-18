@@ -170,45 +170,44 @@ def _trial_variables(extra_env):
 
 
 def preview_variant(directory, parent, name, *, replace=None, drop=(), append=(), outputs=None,
-                    script=None, dsn=None) -> Variant:
+                    script=None, module=None, title=None, cases=None, dsn=None) -> Variant:
     """Check a proposal without saving a step, reading private inputs or running the command."""
     from . import variants
     with store.open_project(directory, dsn=dsn) as project:
-        proposal = variants.trial(project, parent, name, replace=replace, drop=drop,
-                                  append=append, outputs=outputs, script=script)
-        project.preview_creation(proposal['target'], proposal['text'])
-        return proposal
+        return variants.preview(project, parent, name, replace=replace, drop=drop, append=append, outputs=outputs,
+                                script=script, module=module, title=title, cases=cases)
 
 
 def save_variant(directory, parent=None, name=None, *, proposal=None, replace=None, drop=(), append=(),
-                 outputs=None, script=None, review=None, dsn=None) -> Variant:
-    """Save a new CPU step without executing it. Recheck the parent and any supplied preview."""
+                 outputs=None, script=None, module=None, title=None, cases=None, review=None, dsn=None) -> Variant:
+    """Save a new CPU step or benchmark without executing it. Recheck the parent and any supplied preview."""
     from . import variants
     with store.open_project(directory, dsn=dsn) as project:
         if proposal is None:
-            proposal = variants.trial(project, parent, name, replace=replace, drop=drop,
-                                      append=append, outputs=outputs, script=script)
+            proposal = variants.propose(project, parent, name, replace=replace, drop=drop, append=append,
+                                        outputs=outputs, script=script, module=module, title=title, cases=cases)
         else:
-            if any(value is not None for value in (parent, name, review, replace, outputs, script)) or drop or append:
+            edits = (parent, name, review, replace, outputs, script, module, title, cases)
+            if any(value is not None for value in edits) or drop or append:
                 raise Error('Supply the preview alone without names, edits or a review ID.', 'invalid')
             proposal = variants.reopen(project, proposal)
-        if review is not None and review != proposal['review']:
-            raise Error('The variant or its parent changed. Preview the proposal again.', 'stale')
-        project.create_definitions({proposal['target']: proposal['text']})
+        variants.stage(project, proposal, review)
         project.save()
     return proposal
 
 
 def vary(directory, parent=None, name=None, *, confirm: Callable[[VariantReview], bool], proposal=None,
-         replace=None, drop=(), append=(), outputs=None, script=None, review=None, extra_env=None, dsn=None,
-         on_event=None) -> TrialResult:
+         replace=None, drop=(), append=(), outputs=None, script=None, module=None, review=None,
+         extra_env=None, dsn=None, on_event=None) -> TrialResult:
     """Save a variant of a local CPU step. Optionally bind it to a preview. Ask before running."""
-    from . import documents, trials
+    from . import documents, trials, variants
+    if variants.is_benchmark(parent) or (isinstance(proposal, dict) and variants.is_benchmark(proposal.get('parent'))):
+        raise Error('Use save_variant or --save-only for a benchmark, then review its build separately.', 'invalid')
     if not callable(confirm):
         raise Error('Provide an approval callback.', 'invalid')
     variables = _trial_variables(extra_env)
     proposal = save_variant(directory, parent, name, proposal=proposal, replace=replace, drop=drop,
-                            append=append, outputs=outputs, script=script, review=review, dsn=dsn)
+                            append=append, outputs=outputs, script=script, module=module, review=review, dsn=dsn)
     definition = documents.decode(proposal['text'])
     step = dict(target=proposal['target'], definition=definition, environment=definition['run']['environment'])
     return trials.execute(directory, step, interpreter=None, variables=variables, confirm=confirm,
@@ -243,9 +242,9 @@ def capabilities():
     from . import launcher, operations
     return {'version': VERSION, 'request_states': list(operations.REQUEST_STATES),
             'experiment_keys': list(Experiment.__annotations__),
-            'read_receipt': True,
+            'read_receipt': True, 'benchmark_variants': True,
             'export_preview': {'comparisons': True, 'snapshot': True},
-            'local_trial': {'stdlib': True, 'save_variant': True, 'variant_script': True,
+            'local_trial': {'stdlib': True, 'save_variant': True, 'variant_script': True, 'variant_module': True,
                             'variant_keys': list(Variant.__annotations__),
                             'variant_review_keys': list(VariantReview.__annotations__),
                             'states': ['declined', *launcher.STATES], 'review_keys': list(TrialReview.__annotations__),
@@ -287,16 +286,22 @@ class Project:
         """Use a folder operation's bare name and arguments as returned by capabilities()."""
         return self._service.call(operation, arguments, self._actor)
 
-    def plan(self, *targets, recover=False):
-        return self.call('plan', targets=list(targets), recover=recover)
+    def plan(self, *targets, recover=False, scratch=False):
+        return self.call('plan', targets=list(targets), recover=recover, **({'scratch': True} if scratch else {}))
 
-    def evidence(self, validation, *, final=(), trials=()):
+    def evidence(self, validation, *, final=(), trials=(), count_above=()):
         return self.call('evidence', validation=list(validation), final=list(final),
-                         **({'trials': list(trials)} if trials else {}))
+                         **({'trials': list(trials)} if trials else {}),
+                         **({'count_above': list(count_above)} if count_above else {}))
 
-    def handoff(self, validation=None, *, final=(), variables=(), study=None, note=None, review=None, trials=()):
-        """Draft a handoff from explicit targets or the review of a committed CSV comparison."""
-        options = dict(study=study, note=note, review=review, trials=list(trials) if trials else None)
+    def handoff(self, validation=None, *, final=(), variables=(), study=None, note=None, review=None, trials=(), count_above=()):
+        """Draft a handoff from explicit targets or the review of a committed CSV comparison.
+
+        Benchmark handoffs count cases above declared absolute upper limits.
+        Supply count_above to choose the exact limits to record instead.
+        """
+        options = dict(study=study, note=note, review=review, trials=list(trials) if trials else None,
+                       count_above=list(count_above) if count_above else None)
         if validation is not None:
             options['validation'] = list(validation)
         return self.call('handoff', final=list(final), variables=list(variables),
@@ -317,6 +322,8 @@ class Project:
 
     def submit(self, plan, *, key):
         """Use the same key and plan after a lost reply. Always awaits owner approval on first receipt."""
+        if plan.get('scratch'):
+            raise Error('Use request_build with scratch and the working-file review. Retry keys require Git.', 'invalid')
         if 'review' not in plan:
             raise Error('Submit a fresh plan with a review ID. Historical comparisons cannot start work.', 'invalid')
         return self.call('request_build', targets=plan['targets'], recover=plan.get('recover', False),
@@ -334,7 +341,10 @@ class Project:
         return self.call('cancel_build', request=request)
 
     def table(self, run, output, *, compare=None, **selection):
-        """Preview a named CSV or paired labels. Use review=True to carry a committed selection to handoff."""
+        """Preview a CSV or pair by run ID or steps/name for the current product on either side.
+
+        Use review=True to bind the exact committed producers for handoff.
+        """
         if compare is not None:
             selection['compare'] = compare
         return self.call('output_table', run=run, output=output, **selection)
@@ -371,6 +381,12 @@ class Project:
     def open_case_note(self, markdown):
         """Return the saved decision and, only on a matching replay, the local case table."""
         return self.call('open_case_note', receipt=markdown)
+
+    def benchmark_variant(self, parent, name, *, review=None, **edits):
+        """Preview a benchmark or stage the reviewed variant as an unsaved edit."""
+        if review is None:
+            return self.call('draft_benchmark_variant', parent=parent, name=name, **edits)
+        return self.call('keep_benchmark_variant', parent=parent, name=name, review=review, **edits)
 
     def case_variant(self, markdown, reference, *, question, command, review=None):
         """Preview a variant. Pass the returned review to stage the exact proposal as a new unsaved step."""

@@ -490,7 +490,7 @@ class Built(unittest.TestCase):
 
     def build(self, *targets, scratch=False):
         with self.opened() as project:
-            made = plan.build_plan(project, list(targets))
+            made = plan.build_plan(project, list(targets), working_files=scratch)
         done = builds.execute(self.folder, made, confirm=lambda given: True, scratch=scratch)
         self.assertTrue(done['ok'], done)
         return done

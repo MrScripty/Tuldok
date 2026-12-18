@@ -148,6 +148,10 @@ STUDY_VIEW = {'oneOf': [
 _SAVED_TABLE = _arguments(['saved'], saved={'const': True}, offset=_OFFSET)
 STUDY_NOTE = _arguments(['question', *_FOLLOWUP], question=_PROSE, **_FOLLOWUP, view=STUDY_VIEW)
 _RECEIPT = {'type': 'string', 'maxLength': RECEIPT_LIMIT}
+_BENCHMARK_EDITS = dict(parent={'type': 'string', 'pattern': '^benchmarks/[a-z0-9][a-z0-9._-]{0,119}$'},
+                        name=_NAME, title=_TEXT, cases={'type': 'integer', 'minimum': 0},
+                        replace={'type': 'object', 'additionalProperties': _TEXT},
+                        drop={'type': 'array', 'items': _TEXT}, append={'type': 'array', 'items': _TEXT})
 _VARIANT = dict(receipt=_RECEIPT, reference=_REFERENCE, question=_PROSE,
                 command={'type': 'array', 'minItems': 1, 'maxItems': 64, 'items': _TEXT})
 CASE_SELECTION = _arguments(['output', 'control', *_COLUMNS, *_DECISION],
@@ -227,6 +231,9 @@ TABLE_REVIEW = _arguments(['format', 'project', 'validation', 'view', 'checksum'
                           validation=_TARGETS, view=STUDY_VIEW, checksum=_REFRESH_KEY)
 _REVIEW_OPTIONS = dict(include=_TARGETS, columns=_VIEW_COLUMNS, percent=_VIEW_COLUMNS,
                        controls={'oneOf': [_AGREEMENT, _BOUNDS]})
+_COUNT_ABOVE = {'type': 'array', 'maxItems': TARGET_LIMIT, 'uniqueItems': True,
+                'items': _arguments(['benchmark', 'subject', 'metric', 'above'], benchmark=_NAME,
+                                    subject=_NAME, metric=_NAME, above={'type': 'number'})}
 _CITATIONS = {'type': 'array', 'items': _RUN, 'maxItems': TARGET_LIMIT, 'uniqueItems': True}
 _CHECK_TRIALS = {**_arguments(run=_RUN, control=_RUN, review=TRIAL_REVIEW, cite_trials=_FLAG),
                  'oneOf': [{'required': ['run'], 'not': {'required': ['review']}},
@@ -268,14 +275,15 @@ OPERATIONS = (
     Operation('assess', 'Compare managed measurements to committed findings and evaluate per-case objectives.',
               'inspect', False, _arguments(['benchmark'], benchmark=_NAME),
               ('benchmark', 'commit', 'reproduction', 'reason', 'statistics', 'metrics', 'objectives')),
-    Operation('output_table', 'Inspect a step CSV or paired predictions and optionally request a handoff review '
-              'of committed outputs with review=true.', 'inspect', False,
+    Operation('output_table', 'Inspect a CSV or pair by run ID or steps/name for the current product on either side, '
+              'with review=true for a committed handoff.', 'inspect', False,
               {**_arguments(['run', 'output'], run=_RUN, output=_NAME, compare=_COMPARE,
                             limit=_limit(TABLE_PAGE_SIZE), review={'const': True}, **_TABLE_FILTERS, **_REVIEW_OPTIONS),
                'dependentRequired': {key: ['review'] for key in _REVIEW_OPTIONS}},
               ('exploratory', 'source', 'baseline', 'columns', 'counts', 'summary', 'rows', 'total', 'offset',
                'previous', 'next')),
-    Operation('case_note', 'Draft a Markdown decision for a paired case from current committed validation runs.',
+    Operation('case_note', 'Draft a Markdown case decision from current committed validation products by run ID '
+              'or steps/name.',
               'inspect', False, _arguments(['run', 'output', 'compare', *_DECISION],
                                            run=_RUN, output=_NAME, compare=_COMPARE, **_DECISION), ('markdown',)),
     Operation('case_followup', 'Draft a report with an optional link to a committed validation receipt under the code root.',
@@ -305,6 +313,13 @@ OPERATIONS = (
     Operation('open_case_note', 'Check a Markdown case decision against local validation evidence without building.',
               'inspect', False, _arguments(['receipt'], receipt=_RECEIPT),
               ('state', 'selection', 'observation', 'page', 'validation', 'checksum', 'command', 'rebuild', 'followups')),
+    Operation('draft_benchmark_variant', 'Preview exact evaluator argument edits on a saved benchmark without running it.',
+              'inspect', False, _arguments(['parent', 'name'], **_BENCHMARK_EDITS),
+              ('parent', 'target', 'changes', 'edits', 'text', 'review')),
+    Operation('keep_benchmark_variant', 'Stage a reviewed benchmark as a new unsaved definition without running it.',
+              'edit', True, _arguments(['parent', 'name', 'review'], **_BENCHMARK_EDITS,
+                                       review={'type': 'string', 'pattern': '^[0-9a-f]{64}$'}),
+              ('reference', 'unsaved')),
     Operation('draft_case_variant', 'Review a new command step against the matching case and control without edits.',
               'inspect', False, _arguments(_VARIANT, **_VARIANT),
               ('reference', 'parent', 'control', 'changes', 'text', 'review', 'warnings')),
@@ -332,14 +347,17 @@ OPERATIONS = (
     Operation('report', 'Read the HTML report of the project: where it stands, every chart, the results and the '
               'definitions.', 'inspect', False, _arguments(theme=_THEME), ('html',)),
     Operation('plan', 'Plan building the targets (or every buildable definition) without running anything.',
-              'inspect', False, _arguments(['targets'], targets=_TARGETS, every=_FLAG, eligible=_FLAG, recover=_FLAG), PLAN),
-    Operation('evidence', 'Record the committed inputs and exact output hashes of deterministic steps and benchmarks.',
-              'inspect', False, _arguments(['validation'], validation=_TARGETS, final=_TARGETS, trials=_CITATIONS),
+              'inspect', False, _arguments(['targets'], targets=_TARGETS, every=_FLAG, eligible=_FLAG, recover=_FLAG,
+                                            scratch=_FLAG), PLAN),
+    Operation('evidence', 'Record inputs and output hashes, optionally with count_above for benchmark cases.',
+              'inspect', False, _arguments(['validation'], validation=_TARGETS, final=_TARGETS, trials=_CITATIONS,
+                                            count_above=_COUNT_ABOVE),
               ('format', 'project', 'validation', 'final', 'validation_inputs', 'all_inputs', 'runs')),
-    Operation('handoff', 'Draft a Git handoff from validation targets or a table review with an optional '
+    Operation('handoff', 'Draft a Git handoff from validation targets or a table review with benchmark counts '
+              '(declared upper limits or count_above) and an optional '
               'study filename inside notes/ (default validation-case.md).',
               'inspect', False, {**_arguments(validation=_TARGETS, final=_TARGETS, study=STUDY_NOTE, note=_TEXT,
-                                              review=TABLE_REVIEW, trials=_CITATIONS,
+                                              review=TABLE_REVIEW, trials=_CITATIONS, count_above=_COUNT_ABOVE,
                                               variables={'type': 'array', 'items': _NAME, 'maxItems': TARGET_LIMIT}),
                                  'oneOf': [{'required': ['validation']}, {'required': ['review']}],
                                  'dependentRequired': {'note': ['study'], 'review': ['study']}},
@@ -352,14 +370,14 @@ OPERATIONS = (
               'inspect', False, _arguments(['receipt'], receipt=_RECEIPT,
                                            include_final=_FLAG, followup=_REPORT_NUMBER, from_plans=HISTORY_PLANS,
                                            table={'oneOf': [REPLAY_TABLE, _SAVED_TABLE]}),
-              ('state', 'plan', 'files', 'validation', 'final', 'coverage', 'assessments')),
+              ('state', 'plan', 'files', 'validation', 'final', 'coverage', 'assessments', 'receipt_check')),
     Operation('estimates', 'List the stored estimates of disk and time for the definitions as they now are.',
               'inspect', False, _arguments(), ('estimates',)),
     Operation('environments', 'List the environments with the interpreter recorded on this machine and their last '
               'check.', 'inspect', False, _arguments(), ('environments',)),
     Operation('environment', 'Read one environment with the interpreter recorded on this machine and its last check.',
               'inspect', False, _arguments(['reference'], reference=_REFERENCE), ENVIRONMENT),
-    Operation('runs', 'List the runs, newest first, optionally of one definition.', 'inspect', False,
+    Operation('runs', 'List runs newest first, optionally by full reference or unique name.', 'inspect', False,
               _arguments(reference=_REFERENCE, limit=_limit(500)), ('runs',)),
     Operation('run', "Read one run's record, its product and whether its build is alive, without variable values.",
               'inspect', False, _arguments(['run'], run=_RUN), RUN),
@@ -367,7 +385,7 @@ OPERATIONS = (
               "log's returned offset back as stdout_offset and stderr_offset.",
               'inspect', False, _arguments(['run'], run=_RUN, stdout_offset=_OFFSET, stderr_offset=_OFFSET),
               ('run', 'event', 'stdout', 'stderr', 'ended')),
-    Operation('products', 'List the current products, optionally of one definition.', 'inspect', False,
+    Operation('products', 'List current products, optionally by full reference or unique name.', 'inspect', False,
               _arguments(reference=_REFERENCE), ('products',)),
     Operation('build_requests', 'List the build requests, newest first, optionally in one state.', 'inspect', False,
               _arguments(state={'type': 'string', 'enum': list(REQUEST_STATES)}, limit=_limit(500)), ('requests',)),

@@ -290,6 +290,27 @@ p = pathlib.Path(sys.argv[2])
         self.assertEqual(run('check', self.folder).returncode, 0)
         self.assertEqual(self.client.resume(receipt.read_text())['state'], 'matched')
 
+    def test_rounded_scratch_settings_cannot_be_cited_even_after_replacement(self):
+        path = self.folder / (CANDIDATE + '.json')
+        saved = json.loads(path.read_text())
+        saved['run']['settings'] = {'weight': 'VALUE'}
+        saved['run']['command'].append('{settings}')
+        path.write_text(json.dumps(saved).replace('"VALUE"', '0.123456789123456789'))
+        self.commit('Bind the working trial to the original decimal.')
+        trial = self.build(CANDIDATE, scratch=True)['steps'][0]['run_id']
+        self.assertEqual(self.client.check_trials(trial)['state'], 'needs-build')
+        with self.opened() as project:
+            project._execute("""UPDATE {schema}.runs SET settings = %s WHERE id = %s""",
+                             ('{"weight": 0.12345678912345678}', trial))
+        for displaced in (False, True):
+            if displaced:
+                self.assertTrue(self.build(CANDIDATE)['ok'])
+                self.assertNotEqual(self.products(CANDIDATE)[0]['run_id'], trial)
+            with self.subTest(displaced=displaced):
+                with self.assertRaises(v1.Error) as refused:
+                    self.client.check_trials(trial, cite_trials=True)
+                self.assertEqual(refused.exception.code, 'stale')
+
     def test_existing_committed_control_is_reused_once(self):
         self.assertEqual(run('build', self.folder, CONTROL, '--recover', '--yes').returncode, 0)
         control = self.products(CONTROL)[0]['run_id']

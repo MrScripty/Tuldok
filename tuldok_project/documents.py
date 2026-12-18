@@ -100,7 +100,24 @@ def _unique_object(pairs):
     return seen
 
 
-def decode(raw):
+@dataclass(frozen=True)
+class _Number:
+    token: str
+
+
+def _copy_float(token):
+    value = _finite_float(token)
+    # JSONB also normalizes negative zero and expands positive exponents to integers.
+    if token != json.dumps(value) or (value == 0 and token.startswith('-')) or 'e+' in token:
+        return _Number(token)
+    return value
+
+
+def _copy_int(token):
+    return _Number(token) if token == '-0' else int(token)
+
+
+def decode(raw, *, preserve_numbers=False):
     """Return the JSON object in raw (bytes or str); raise DocumentError on anything 2.2 refuses."""
     if isinstance(raw, bytes):
         try:
@@ -109,12 +126,46 @@ def decode(raw):
             raise DocumentError(f'The file is not UTF-8 text (bad byte at offset {exc.start}).') from None
     try:
         value = json.loads(raw, object_pairs_hook=_unique_object,
-                           parse_constant=_refuse_constant, parse_float=_finite_float)
+                           parse_constant=_refuse_constant, parse_float=_copy_float if preserve_numbers else _finite_float,
+                           parse_int=_copy_int if preserve_numbers else int)
     except json.JSONDecodeError as exc:
         raise DocumentError(f'The file is not valid JSON: {exc.msg} at line {exc.lineno}, column {exc.colno}.') from None
     if not isinstance(value, dict):
         raise DocumentError('The file must hold one JSON object, not a list or a single value.')
     return value
+
+
+def render_copy(value, *, indent='  '):
+    """Pretty JSON for a copied definition. Only numbers from the strict parser can supply raw tokens."""
+    def render(item, prefix):
+        if isinstance(item, _Number):
+            return item.token
+        if not item or not isinstance(item, (list, dict)):
+            return json.dumps(item, ensure_ascii=False, allow_nan=False)
+        inner = prefix + indent
+        if isinstance(item, dict):
+            left, right = '{', '}'
+            parts = (json.dumps(key, ensure_ascii=False) + ': ' + render(child, inner) for key, child in item.items())
+        else:
+            left, right = '[', ']'
+            parts = (render(child, inner) for child in item)
+        return left + '\n' + ',\n'.join(inner + part for part in parts) + '\n' + prefix + right
+
+    return render(value, '') + '\n'
+
+
+def exact_settings(text):
+    """Return an override only for inline settings that cannot round-trip through ordinary JSON storage."""
+    settings = decode(text, preserve_numbers=True)['run']['settings']
+
+    def needs_tokens(item):
+        if isinstance(item, dict):
+            return any(map(needs_tokens, item.values()))
+        if isinstance(item, list):
+            return any(map(needs_tokens, item))
+        return isinstance(item, _Number)
+
+    return render_copy(settings) if needs_tokens(settings) else None
 
 
 # ------------------------------------------------------ names and references

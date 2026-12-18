@@ -29,7 +29,7 @@ def sources(project, args):
             continue
         key = spec['run']
         if key not in runs:
-            runs[key] = builds.inspection_product(project, key)
+            runs[key] = builds.table_product(project, key)
         selected.append(source(runs[key], spec['output']))
     return selected
 

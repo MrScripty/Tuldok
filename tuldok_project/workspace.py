@@ -16,9 +16,7 @@ code root as it is on disk, never through a link that leaves the code root.
 The map also says which models have unsaved edits and, for a model with no
 trained_at label, when the run of its current product finished.
 """
-import copy
 from functools import partial
-import json
 import os
 import re
 
@@ -315,7 +313,7 @@ def _settings_object(code_root, path):
         return None
     try:
         raw = folder_reader.read(fd, os.path.basename(target), SETTINGS_LIMIT)
-        return documents.decode(raw)
+        return documents.decode(raw, preserve_numbers=True)
     except (folder_reader.Unsafe, documents.DocumentError):
         return None
     finally:
@@ -341,7 +339,7 @@ def draft_branch(project, recipe, title, *, name=None, change=None, description=
     if row is None:
         raise ProjectError(f'There is no recipe {recipe} to branch from.', 'not-found', references=[recipe])
     parent_text = row[0]
-    parent = documents.decode(parent_text)   # from the text, not the jsonb column, to keep the order of its keys
+    parent = documents.decode(parent_text, preserve_numbers=True)
     taken = {taken_name for (taken_name,) in project._execute(
         "SELECT name FROM {schema}.definitions WHERE directory = 'recipes'")}
     if name is not None:
@@ -366,7 +364,7 @@ def draft_branch(project, recipe, title, *, name=None, change=None, description=
     document['derived_from'] = recipe
     inlined = None
     if isinstance(parent.get('run'), dict):
-        run = copy.deepcopy(parent['run'])
+        run = parent['run']
         path = run.get('settings_file')
         if isinstance(path, str) and 'settings' not in run:
             state = project._state()
@@ -376,7 +374,7 @@ def draft_branch(project, recipe, title, *, name=None, change=None, description=
                        for key, value in run.items()}
                 inlined = path
         document['run'] = run
-    text = json.dumps(document, indent=_indent(parent_text), ensure_ascii=False) + '\n'
+    text = documents.render_copy(document, indent=_indent(parent_text))
     problems = project.definition_problems(reference, text)
     return {'reference': reference, 'text': text, 'parent': recipe, 'inlined': inlined,
             'problems': [problem.as_dict() for problem in problems]}

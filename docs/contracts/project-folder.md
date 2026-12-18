@@ -1585,7 +1585,7 @@ Completed products are checked for reuse. A cancelled step leaves no product.
 
 | Command | Does |
 | --- | --- |
-| `plan TARGET... [--all]` | Prints the plan for the named definitions. `--all` plans every dataset, recipe, step and benchmark, together with any `TARGET` given. |
+| `plan TARGET... [--all] [--scratch]` | Prints the plan for the named definitions. `--all` plans every dataset, recipe, step and benchmark, together with any `TARGET` given. |
 | `plan --eligible` | Plans the same project scope, excluding blocked targets and consumers of blocked inputs. The notes list exclusions. |
 
 `TARGET` is a reference such as `recipes/stepper-k2`. A plan that cannot be
@@ -1698,6 +1698,14 @@ the current dependency evidence and all inputs before accepting the
 output. The result still cites the commit you approved. A changed
 source or helper blocks acceptance. Declare every dependency the
 command needs. [Scope and checks](../decisions/project-finished-commands.md).
+
+If an unrelated draft is invalid at completion, Tuldok can still
+record the running command and close its request. It checks the
+selected inputs before accepting any output. Repair the folder
+before inspecting the result or starting another command. Review a
+fresh plan, including which steps finished and which still need work.
+A build can stop after a successful step. An older run already marked
+unknown needs a reviewed rebuild.
 
 Keep the checkout fixed for other kinds of work or to let a multi-step
 build finish unattended. For parallel edits, in a second terminal from
@@ -2140,8 +2148,29 @@ behind an unchanged endpoint cannot be inferred from local files.
 
 A **scratch** run, asked for with `--scratch`, uses the code root in place,
 uncommitted changes included, and is allowed outside Git. It records the
-commit when there is one. Its product is marked as a scratch product and never
-becomes out of date because of the code.
+commit when there is one. Ordinary browsing retains the scratch label
+without scanning working code. To check the live files explicitly, use
+`plan --scratch` and pass the same environment overrides as the build.
+The assessment and recovery paths still require committed evidence.
+
+A working-file review binds each scheduled command to the selected code
+root, declared sources, discoverable entry points, referenced definitions,
+exact settings and local overrides. At launch and before accepting a
+product, the worker compares the current inputs against that review.
+The next working-file plan checks prior scratch commands against the
+same evidence. It can reuse an unchanged recorder or fit even for an
+assessed benchmark. A missing earlier record requires a rebuild. A
+missing required source needs repair before the plan can be reviewed.
+Intact outputs, recorded input runs, settings, environment requirements
+and measurement links are still required. Built-in imports and annotation
+steps retain their own checks. This does not verify undeclared inputs or
+protect against changes reversed between checks. Keep the checkout
+stable while running a command.
+
+A working-file plan cannot be used to request a committed build or
+vice versa. [Script and request details](script-v1.md#retry-with-working-files).
+Earlier scratch approvals lacking the new command evidence can go stale.
+Review them again after upgrading.
 
 ### The run directory
 
@@ -2161,9 +2190,18 @@ is 32 hexadecimal characters:
 
 A product stays where its run wrote it. A newer product of the same definition
 (and subject) becomes the current one and the earlier one is kept, no longer
-current. Tuldok deletes no run directory and no product. Removing a definition
-drops its runs, products and estimate from the database and leaves the
-directories on disk.
+current. Tuldok leaves the files on disk. Marking a saved definition
+for removal hides its runs and products from listings. Before saving,
+use `tu revert PROJECT REFERENCE` to restore the definition from its
+file and make the records visible again. Normal checks still determine
+whether the work can be reused. A known run ID can still identify a
+record while removal is pending. A pending removal is no access control.
+
+Saving the deletion removes the run and product records from the
+database. Dropping a never-saved definition or importing a deletion
+from disk also removes them. Restoring a file later cannot recreate
+those records. Estimates and local environment connections still drop
+when removal is requested. Reconnect an environment separately.
 
 ### The command and its environment
 
@@ -2215,6 +2253,14 @@ no database; it prints progress lines like any command.
 | `{inputs.<name>}` | the input's current product directory; for `{"from", "output"}`, the path of that output inside it |
 | `{subject.name}` | the subject's name |
 | `{subject}` | the subject's `argument`, with `{recipe}` replaced by the current product directory of the subject's recipe; the subject's name when it has no `argument` |
+
+Inline settings keep the JSON numbers from the definition, including
+signed zero, long decimals and large integer seeds. The command, the
+record of what it read and the check for reuse use the same settings.
+When ordinary JSON storage would change a number, dependency evidence
+also records the digest of the exact settings file. An older run that
+rounded a value needs a reviewed rebuild before reuse. Its observations
+stay in history. The command still chooses how to interpret those numbers.
 
 An input or a subject's recipe with no current product fails the run before it
 starts; the plan puts what it needs earlier, so this happens only when that
@@ -2489,8 +2535,9 @@ A current product is **out of date** when:
 A benchmark has a product per subject. It is `built` when every subject that
 would run has a current product that is not out of date, and `out-of-date`
 when one of them is out of date or only some have a product. When none has a
-product it is `not-built`, or `failed` when its latest run ended badly. A product built by a scratch run is `built`, and
-`plan` notes that it is a scratch product. A definition with a current product
+product it is `not-built`, or `failed` when its latest run ended badly. Ordinary status marks intact scratch products as `built`.
+An explicit working-file plan checks their inputs for reuse. Committed
+recovery and assessed builds exclude scratch evidence. A definition with a current product
 is `built` or `out-of-date` even when its label would make it
 `cannot-rebuild` or `needs-work`; those take precedence only when there is no
 current product. A `cancelled` run never makes a definition `failed`, and a
@@ -2543,9 +2590,9 @@ Options:
 | --- | --- | --- |
 | `--all` | `build`, `estimate` | every dataset, recipe, step and benchmark, together with any `TARGET` given |
 | `--eligible` | `build` | all eligible targets, used alone without `TARGET` or `--all` |
-| `--scratch` | `build`, `estimate` | run from the code root as it is, uncommitted changes included |
+| `--scratch` | `plan`, `build`, `estimate` | use working files, including uncommitted changes, and check exploratory inputs |
 | `--yes` | `build` | do not ask for confirmation |
-| `--env NAME=VALUE` | `build`, `estimate` | add a variable to every command's environment; may be repeated |
+| `--env NAME=VALUE` | `plan --scratch`, `build`, `estimate` | add a variable to every command’s environment or preview its effect on reuse. Repeat for multiple variables. |
 | `--follow` | `progress` | repeat until the run ends |
 | `--json` | `runs`, `run`, `progress`, `cancel`, `stop`, `products`, `estimate` | print one JSON document; `progress --follow --json` prints one JSON object per line, one per pass |
 
@@ -3107,6 +3154,10 @@ nothing and answers `reference`, `text`, `parent`, `inlined` and `problems`:
   `settings_file`, and `inlined` is the file's path. A file reached through a
   link that leaves the code root is not read. Otherwise `inlined` is null and
   `run` is carried as it is.
+- A branch preserves numeric tokens in both inline and imported JSON
+  settings. A sweep preserves them in settings outside the chosen edits.
+  The desktop form requires a browser with exact JSON number support when
+  editing numeric definitions. The text view remains available.
 - `problems` is what `set_definition` would find in `text` at `reference`,
   errors and warnings, each `{severity, path, pointer, message}`. A branch of a
   model without `run`, or whose code paths are missing, comes back with those
@@ -4136,6 +4187,11 @@ Final is omitted for an excluded final panel, undeclared when the
 receipt contains none. The top-level state still describes only the
 selection. For a final claim require a match on both panels. Selecting
 final work requires explicit opt-in even if all its products exist.
+
+A receipt may also include [case counts](script-v1.md#record-a-case-count).
+Use the recorded rule to identify each claim and require a matched
+count check before quoting it. A file match alone leaves open whether
+the claimed total is correct.
 
 Resume also returns an `assessments` array
 for explicitly selected benchmarks with assessment criteria. It omits

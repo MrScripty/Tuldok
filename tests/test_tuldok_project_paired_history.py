@@ -18,10 +18,10 @@ class PairedHistory(BuildCase):
         super().setUp()
         self.client = self.enterContext(v1.Project(self.folder))
 
-    def save(self, *targets):
+    def save(self, *targets, count_above=()):
         note = self.folder / 'notes/validation-case.md'
         note.parent.mkdir(exist_ok=True)
-        note.write_text(self.client.handoff(list(targets), study=STUDY))
+        note.write_text(self.client.handoff(list(targets), study=STUDY, count_above=count_above))
         self.key = self.client.saved_case()['study']['checksum']
 
     def pair(self, first, second):
@@ -115,7 +115,7 @@ pathlib.Path(sys.argv[2], 'times.json').write_text(os.environ.get('VALUE', 'orig
                                                   "1000. if os.getenv('MISS') else abs(number - constant)"))
         self.commit('Assess both subjects.')
         first = self.build_all()['plan_id']
-        self.save(SCORE)
+        self.save(SCORE, count_above=[dict(benchmark='score', subject='zero', metric='error', above=1)])
         files = []
         for product in self.products(SCORE):
             for output in product['outputs'].values():
@@ -128,9 +128,16 @@ pathlib.Path(sys.argv[2], 'times.json').write_text(os.environ.get('VALUE', 'orig
         pair = self.pair([first], [second])['study']['pair']
         self.assertFalse(pair['agree'])
         self.assertNotEqual(pair['first']['assessments'], pair['second']['assessments'])
+        self.assertEqual(pair['first']['count_checks'][0]['state'], 'matched')
+        self.assertEqual(pair['second']['count_checks'][0]['state'], 'unchecked')
+        text = run('saved-case', self.folder, '--check', self.key, '--from-plan', first, '--against-plan', second,
+                   '--text')
+        self.assertIn('Count matched', text.stdout)
+        self.assertIn('Count unchecked', text.stdout)
         for key, plan in [('first', first), ('second', second)]:
             single = self.client.saved_case(check=self.key, from_plans=[plan])['study']['comparison']
             self.assertEqual(pair[key]['assessments'], single['assessments'])
+            self.assertEqual(pair[key]['count_checks'], single['count_checks'])
         self.assertEqual(len(pair['first']['assessments']), 1)
         self.assertIn('observations', [f['comparison'] for f in pair['files']])
         self.assertTrue(any(row['state'] == 'shared' for row in pair['inputs']))

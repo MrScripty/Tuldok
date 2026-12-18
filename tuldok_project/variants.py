@@ -48,12 +48,16 @@ def copy_step(original, parent, name, description, command, outputs=None, *, sou
     if 'generation' in parent:
         metadata['generation'] = parent['generation']
     text = json.dumps(metadata, indent=2, ensure_ascii=False)[:-2] + ',\n  "run": ' + run + '\n}\n'
+    return _bounded_text(text, 'step')
+
+
+def _bounded_text(text, kind):
     try:
         size = len(text.encode())
     except UnicodeError:
         raise ProjectError('Use UTF-8 text in the command and question.', 'invalid') from None
     if size > folder.DEFINITION_LIMIT:
-        raise ProjectError('Shorten the proposed step to fit the project definition limit.', 'invalid')
+        raise ProjectError(f'Shorten the proposed {kind} to fit the project definition limit.', 'invalid')
     return text
 
 
@@ -74,13 +78,34 @@ def _script_sources(run, entry, script):
     if (documents.relative_path_problem(script) or not script.endswith('.py') or script.startswith('-')
             or any(char in script for char in '{}\\')):
         raise ProjectError('Supply a relative Python file such as alternative.py.', 'invalid')
-    sources = list(dict.fromkeys([*run.get('sources', []), previous]))
-    if any(script == path or script.startswith(path + '/') for path in sources):
-        raise ProjectError('Choose a separate script outside the original sources to preserve replay.', 'invalid')
-    return [script, *sources]
+    return _separate_sources(run, [previous], [script])
 
 
-def _edits(run, replace, drop, append, outputs, script=None):
+def _separate_sources(run, previous, selected):
+    sources = [*run.get('sources', []), *previous]
+    if any(selected[-1] == path or selected[-1].startswith(path + '/') for path in sources):
+        raise ProjectError('Choose an entry outside the original sources to preserve replay.', 'invalid')
+    return list(dict.fromkeys([*selected, *sources]))
+
+
+def _module_sources(project, run, entry, updated, module):
+    from . import builds, source_review
+
+    if not isinstance(module, str) or not all(part.isidentifier() for part in module.split('.')):
+        raise ProjectError('Supply a local module name such as experiment.model.', 'invalid')
+    mode, argument, _, index = entry
+    if mode == 'module':
+        updated[index] = updated[index].removesuffix(argument) + module
+    else:
+        updated[index:index + 1] = ['-m', module]
+    target = documents.python_entry(updated[1:])
+    if not target or target[:2] != ('module', module):
+        raise ProjectError('Cannot keep the interpreter options. Declare a new trial.', 'invalid')
+    previous, selected = source_review.local_entries(builds._code_root(project), run.get('env', {}), entry, target)
+    return _separate_sources(run, previous, selected)
+
+
+def _edits(project, run, replace, drop, append, outputs, script=None, module=None, *, benchmark=False):
     """Match the original argument vector once. Never substitute inside another value."""
     if not all(isinstance(words, (tuple, list)) for words in (drop, append)) or not all(
             isinstance(mapping, dict) for mapping in (replace, outputs)):
@@ -88,6 +113,8 @@ def _edits(run, replace, drop, append, outputs, script=None):
     words = [*replace, *replace.values(), *drop, *append, *outputs, *outputs.values()]
     if any(not isinstance(word, str) or '\0' in word for word in words):
         raise ProjectError('Use text arguments without NUL characters.', 'invalid')
+    if benchmark and any('{' in word or '}' in word for word in words):
+        raise ProjectError('Keep benchmark placeholders unchanged. Edit only literal arguments.', 'invalid')
     command = run['command']
     entry = documents.python_entry(command[1:])
     if not entry or not entry[1]:
@@ -99,7 +126,7 @@ def _edits(run, replace, drop, append, outputs, script=None):
         if word in edits:
             raise ProjectError('Change each argument at most once.', 'invalid')
         edits[word] = None
-    for spec in run['outputs'].values():
+    for spec in run.get('outputs', {}).values():
         if '{output}/' + spec['path'] in edits:
             raise ProjectError('Change an output path only through its output name.', 'invalid')
     for key, path in outputs.items():
@@ -118,51 +145,113 @@ def _edits(run, replace, drop, append, outputs, script=None):
     updated = command[:first] + [word for word in edited if word is not None]
     updated.extend(append)
     sources = None
-    if script is not None:
+    if module is not None:
+        if script is not None:
+            raise ProjectError('Choose either a script or a module.', 'invalid')
+        sources = _module_sources(project, run, entry, updated, module)
+    elif script is not None:
         sources = _script_sources(run, entry, script)
         updated[entry[3]] = script
     scripts.require_portable_command(updated)
     return updated, sources
 
 
-def trial(project, parent, name, *, replace, drop, append, outputs, script=None):
+def is_benchmark(parent):
+    return isinstance(parent, str) and parent.startswith('benchmarks/')
+
+
+def _benchmark_text(original, command, title, cases, diff):
+    # Carry the protocol, never the parent's recorded findings or presentation links.
+    doc = documents.decode(original['text'], preserve_numbers=True)
+    for key in ('card', 'labels', 'earlier_work', 'evidence'):
+        if key in doc:
+            del doc[key]
+            diff.append(dict(field=key, removed=True))
+    if not isinstance(title, str) or not title.strip():
+        raise ProjectError('Supply a nonempty benchmark title.', 'invalid')
+    if doc['title'] != title:
+        diff.append(dict(field='title', before=doc['title'], after=title))
+    doc['title'] = title
+    doc['run']['command'] = command
+    if cases is not None:
+        if type(cases) is not int or cases < 0:
+            raise ProjectError('Use a nonnegative integer for the case count.', 'invalid')
+        before = original['document'].get('cases', {}).get('count')
+        if cases != before:
+            diff.append(dict(field='cases.count', before=before, after=cases))
+            doc.setdefault('cases', {})['count'] = cases
+    return _bounded_text(documents.render_copy(doc), 'benchmark')
+
+
+def propose(project, parent, name, *, replace=None, drop=(), append=(), outputs=None, script=None, module=None,
+            title=None, cases=None):
     """Derive a new command from the saved definition. No product or run selection is implied."""
-    source = documents.bare_name(parent, 'steps')
+    benchmark = is_benchmark(parent)
+    directory = 'benchmarks' if benchmark else 'steps'
+    source = documents.bare_name(parent, directory)
     if not documents.is_name(source) or not documents.is_name(name):
-        raise ProjectError('Choose a saved step and a new step name.', 'invalid')
-    ref = 'steps/' + source
+        raise ProjectError('Choose a saved step or benchmarks/NAME and a new name.', 'invalid')
+    ref = directory + '/' + source
     original = project.definition_record(ref)
     if original['removed'] or original['unsaved']:
         raise ProjectError('Save or resolve pending changes to the parent first.', 'conflict')
     doc = original['document']
     run = doc.get('run', {})
-    if (not documents.is_python_command(run.get('command')) or not run.get('environment')
-            or not run.get('resources', {}).get('wall_hours') or not run.get('outputs')):
+    if benchmark:
+        if not documents.is_python_command(run.get('command')) or not run.get('environment'):
+            raise ProjectError('Choose a benchmark with a Python evaluator and an environment.', 'invalid')
+        if script is not None or module is not None or outputs:
+            raise ProjectError('Keep the evaluator and outputs fixed when varying a benchmark.', 'invalid')
+    elif title is not None or cases is not None:
+        raise ProjectError('Use title and cases only with benchmarks/NAME.', 'invalid')
+    elif (not documents.is_python_command(run.get('command')) or not run.get('environment')
+          or not run.get('resources', {}).get('wall_hours') or not run.get('outputs')):
         raise ProjectError('Choose a Python step with an environment, named outputs and a wall limit.', 'invalid')
     runtime = project.definition_record(run['environment'])
-    if runtime['document']['device'] != 'cpu':
+    if not benchmark and runtime['document']['device'] != 'cpu':
         raise ProjectError('Only local CPU steps can be tried this way.', 'invalid')
     outputs = {} if outputs is None else outputs
     edits = dict(replace={} if replace is None else replace, drop=drop, append=append, outputs=outputs)
     if script is not None:
         edits['script'] = script
-    command, sources = _edits(run, **edits)
+    if module is not None:
+        edits['module'] = module
+    command, sources = _edits(project, run, benchmark=benchmark, **edits)
     edits.update(drop=list(drop), append=list(append))
     diff = changes(run['command'], command)
-    text = copy_step(original['text'], doc, name, 'Variant of ' + ref + '.', command, outputs,
-                     sources=sources)
-    proposal = dict(parent=ref, target='steps/' + name, edits=edits, changes=diff, text=text)
+    if benchmark:
+        edits.update(title=name if title is None else title, cases=cases)
+        text = _benchmark_text(original, command, edits['title'], cases, diff)
+    else:
+        text = copy_step(original['text'], doc, name, 'Variant of ' + ref + '.', command, outputs,
+                         sources=sources)
+    proposal = dict(parent=ref, target=directory + '/' + name, edits=edits, changes=diff, text=text)
     proposal['review'] = dependencies.fingerprint([project.project_id, original['text'], runtime['text'], proposal])
     return proposal
 
 
+def preview(project, parent, name, **edits):
+    proposal = propose(project, parent, name, **edits)
+    project.preview_creation(proposal['target'], proposal['text'])
+    return proposal
+
+
+def stage(project, proposal, review):
+    if review is not None and review != proposal['review']:
+        raise ProjectError('The variant or its parent changed. Preview the proposal again.', 'stale')
+    project.create_definitions({proposal['target']: proposal['text']})
+    return {'reference': proposal['target'], 'unsaved': True}
+
+
 def reopen(project, saved):
     """Only replay validated edits. Never trust a file to supply the definition to write."""
+    benchmark = isinstance(saved, dict) and is_benchmark(saved.get('parent'))
+    optional = {'title', 'cases'} if benchmark else {'script', 'module'}
     if (not isinstance(saved, dict) or not isinstance(saved.get('edits'), dict)
-            or saved['edits'].keys() - {'script'} != {'replace', 'drop', 'append', 'outputs'}):
+            or saved['edits'].keys() - optional != {'replace', 'drop', 'append', 'outputs'}):
         raise ProjectError('Use the complete variant preview. For an older preview, repeat the edits.', 'invalid')
-    name = documents.bare_name(saved.get('target'), 'steps')
-    current = trial(project, saved.get('parent'), name, **saved['edits'])
+    name = documents.bare_name(saved.get('target'), 'benchmarks' if benchmark else 'steps')
+    current = propose(project, saved.get('parent'), name, **saved['edits'])
     if current != saved:
         raise ProjectError('The preview or its inputs changed. Preview the variant again.', 'stale')
     return current

@@ -45,6 +45,7 @@ class Experiment(unittest.TestCase):
         shown = self.cli(label)
         self.assertEqual(shown.returncode, 0, shown.stderr)
         self.assertIn('tu script', shown.stdout)
+        self.assertRegex(shown.stdout, r'tu vary PROJECT PARENT (\w+) --module \1\.model --preview')
         self.assertIn('README.md', shown.stdout)
 
     def test_bad_label_and_project_folder_never_receive_new_files(self):

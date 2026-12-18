@@ -28,6 +28,17 @@ blocks sharing. Validation-only replay never requests the final products.
 | What must be true of Git | Snapshot validates archive integrity. Replay checks the current code route, revision, tracked changes, committed manifest and exact definition hashes. Literal file lookups share a tree listing in groups of up to 64. Each blob keeps its size and object identity check. |
 | Whether evidence matches | Replay checks required subjects, run identifiers and named files and compares bytes or the original benchmark observations. A scientific conclusion still requires assessment. |
 
+A reported count used to live only in the author's analysis or prose.
+Replay could match every output while the count was wrong. For an
+explicit count, assessment now requests the union of the objective and
+receipt metrics once per selected benchmark. The existing objective
+evaluator owns the per-case limit and completeness rules. Replay owns
+the selected panel and file state and compares both recorded integers.
+The CLI, script, agent and study views present that comparison. A
+plain receipt introduces no extra observation query. The optional
+[receipt field and rollback](../contracts/script-v1.md#record-a-case-count)
+leave the project definitions and storage unchanged.
+
 Every recorded runtime is checked, even for two subjects of one benchmark.
 A runtime can reject a different module search. Successful verification
 of a clean archive supplies the same declared dependencies as a portable

@@ -170,7 +170,8 @@ class BuildCase(unittest.TestCase):
             return plan.build_plan(project, list(targets), every=every)
 
     def build(self, *targets, extra_env=None, scratch=False, answer=True):
-        made = self.plan(*targets)
+        with self.opened() as project:
+            made = plan.build_plan(project, list(targets), working_files=scratch, extra_env=extra_env)
         self.asked = []
 
         def confirm(given):
@@ -213,6 +214,88 @@ class BuildCase(unittest.TestCase):
         done = self.build('benchmarks/score')
         self.assertTrue(done['ok'], done)
         return done
+
+
+class ExactSettings(BuildCase):
+    ref = 'recipes/fit-b'
+    first, second = '0.123456789123456789', '0.123456789123456788'
+
+    def setUp(self):
+        super().setUp()
+        self.path = self.folder / (self.ref + '.json')
+        self.text = self.path.read_text().replace('"scale": 0.5', '"scale": ' + self.first +
+                                                ', "other": [-0, 1.00, 1e-70, 1e+20, "1.00", 9007199254740993]')
+        self.path.write_text(self.text)
+        self.write_code('train.py', """from pathlib import Path
+import sys
+settings = Path(sys.argv[sys.argv.index('--settings') + 1])
+Path(sys.argv[-1], 'weights.json').write_bytes(settings.read_bytes())
+""")
+        self.commit('Observe the exact settings the command received.')
+
+    def test_command_and_run_record_receive_saved_settings(self):
+        self.assertTrue(self.build(self.ref)['ok'])
+        result = self.products(self.ref)[0]
+        actual = Path(result['directory'], 'weights.json').read_text()
+        with self.opened() as project:
+            record = builds.run_details(project, result['run_id'])
+        self.assertEqual(record['settings'], actual)
+        self.assertEqual(json.loads(actual, parse_int=str, parse_float=str),
+                         json.loads(self.text, parse_int=str, parse_float=str)['run']['settings'])
+        self.assertIn('"1.00"', actual)
+        self.assertEqual(self.plan(self.ref)['counts']['build'], 0)
+
+    def test_legacy_rounded_product_is_preserved_but_not_reused(self):
+        self.assertTrue(self.build(self.ref)['ok'])
+        run = self.runs(self.ref)[0]['id']
+        with self.opened() as project:
+            recorded = builds.run_details(project, run)
+            proof, = project._execute('SELECT dependencies FROM {schema}.runs WHERE id = %s', (run,)).fetchone()
+            self.assertEqual(proof['settings_sha256'], hashlib.sha256(recorded['settings'].encode()).hexdigest())
+            project._execute("""UPDATE {schema}.runs SET settings = %s, dependencies = dependencies - 'settings_sha256'
+                                 WHERE id = %s""", (json.dumps(json.loads(recorded['settings'])), run))
+        self.assertEqual(self.plan(self.ref)['counts']['build'], 1)
+        self.assertEqual(self.products(self.ref)[0]['run_id'], run)
+        self.assertTrue(self.build(self.ref)['ok'])
+        self.assertEqual(len(self.runs(self.ref)), 2)
+        self.assertEqual(self.plan(self.ref)['counts']['build'], 0)
+
+    def test_saved_text_and_stored_document_must_agree(self):
+        self.assertTrue(self.build('datasets/numbers')['ok'])
+        made = self.plan(self.ref)
+        with self.opened() as project:
+            project._execute("""UPDATE {schema}.definitions SET document = jsonb_set(document, ARRAY['run','settings','scale'], '4')
+                                 WHERE directory = 'recipes' AND name = 'fit-b'""")
+        with self.assertRaises(ProjectError) as stale:
+            builds.execute(self.folder, made, confirm=lambda _: True)
+        self.assertEqual(stale.exception.code, 'stale')
+        self.assertFalse(self.runs(self.ref))
+
+    def test_decimal_edit_after_approval_stops_before_launch(self):
+        from tuldok_project import build_requests
+
+        self.assertTrue(self.build('datasets/numbers')['ok'])
+        made = self.plan(self.ref)
+        with self.opened() as project:
+            covered = build_requests.covers(project, made, [self.ref], every=False, scratch=False)
+        self.path.write_text(self.text.replace(self.first, self.second))
+        with self.assertRaises(ProjectError) as stale:
+            builds.execute(self.folder, made, confirm=lambda _: True, expect=covered)
+        self.assertEqual(stale.exception.code, 'stale')
+        self.assertFalse(self.runs(self.ref))
+
+    def test_distinct_decimals_invalidate_only_their_consumers(self):
+        self.assertEqual(float(self.first), float(self.second))
+        for scratch in (False, True):
+            with self.subTest(scratch=scratch):
+                self.assertTrue(self.build(self.ref, scratch=scratch)['ok'])
+                self.assertEqual(self.plan(self.ref)['counts']['build'], 0)
+                self.first, self.second = self.second, self.first
+                self.text = self.text.replace(self.second, self.first)
+                self.path.write_text(self.text)
+                self.commit('Change only the last decimal place.')
+                self.assertEqual(self.plan('datasets/numbers')['counts']['build'], 0)
+                self.assertEqual(self.plan(self.ref)['counts']['build'], 1)
 
 
 class FullBuild(BuildCase):
@@ -697,6 +780,90 @@ class Ownership(BuildCase):
         self.assertEqual(self.states()['steps/gpu-one'], 'failed')
         self.assertEqual(self.runs()[0]['state'], 'unknown')
 
+    def test_undo_removal_after_reopen_restores_the_same_checked_product(self):
+        ref = 'steps/gpu-one'
+        self.assertTrue(self.build(ref, extra_env={'BUILDABLE_HOLD_SECONDS': '0'})['ok'])
+        runs, products = self.runs(), self.products()
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(self.plan(ref)['counts']['build'], 0)
+        with self.opened() as project:
+            project.remove_definition(ref)
+        for listing in (self.runs, self.products):
+            self.assertEqual(listing(), [])
+            self.assertEqual(listing(ref), [])
+            self.assertEqual(listing('gpu-one'), [])
+        with self.opened() as project:
+            self.assertTrue(project.definition_record(ref)['removed'])
+            project.revert_definition(ref)
+        self.assertEqual(self.runs(), runs)
+        self.assertEqual(self.products(), products)
+        self.assertEqual(self.plan(ref)['counts']['build'], 0)
+        self.assertTrue(self.build(ref)['ok'])
+        self.assertEqual(self.runs(), runs)
+        output = products[0]['outputs']['times']['path']
+        Path(products[0]['directory'], output).write_text('damaged')
+        self.assertEqual(self.plan(ref)['counts']['build'], 1)
+
+    def test_conflicting_save_and_changed_source_do_not_destroy_or_reuse_history(self):
+        ref = 'steps/gpu-one'
+        self.assertTrue(self.build(ref, extra_env={'BUILDABLE_HOLD_SECONDS': '0'})['ok'])
+        original = self.runs()
+        step = self.folder / (ref + '.json')
+        content = step.read_bytes()
+        with self.opened() as project:
+            project.remove_definition(ref)
+            step.write_bytes(content + b' ')
+            with self.assertRaises(ProjectError) as refused:
+                project.save()
+            self.assertEqual(refused.exception.code, 'changed-on-disk')
+            step.write_bytes(content)
+            project.revert_definition(ref)
+        self.write_code('hold.py', 'raise AssertionError()')
+        self.commit('Change the implementation.')
+        self.assertEqual(self.runs(), original)
+        self.assertEqual(self.plan(ref)['counts']['build'], 1)
+
+    def test_interrupted_removal_rolls_back_history_with_the_definition(self):
+        ref = 'steps/gpu-one'
+        self.assertTrue(self.build(ref, extra_env={'BUILDABLE_HOLD_SECONDS': '0'})['ok'])
+        original = self.runs()
+        step = self.folder / (ref + '.json')
+        content = step.read_bytes()
+        forget = builds.forget_history
+
+        def interrupt(*args):
+            forget(*args)
+            raise RuntimeError('interrupted')
+
+        with self.opened() as project:
+            project.remove_definition(ref)
+            with mock.patch.object(builds, 'forget_history', side_effect=interrupt), self.assertRaises(RuntimeError):
+                project.save()
+            self.assertTrue(project.definition_record(ref)['removed'])
+            self.assertFalse(step.exists())
+        # Restore the exact file after the interrupted disk change, then undo.
+        step.write_bytes(content)
+        with self.opened() as project:
+            project.revert_definition(ref)
+        self.assertEqual(self.runs(), original)
+        self.assertEqual(self.plan(ref)['counts']['build'], 0)
+
+    def test_saved_deletion_forgets_history_even_if_the_same_name_is_recreated(self):
+        ref = 'steps/gpu-one'
+        self.assertTrue(self.build(ref, extra_env={'BUILDABLE_HOLD_SECONDS': '0'})['ok'])
+        step = self.folder / (ref + '.json')
+        content = step.read_bytes()
+        directory = Path(self.products(ref)[0]['directory'])
+        with self.opened() as project:
+            project.remove_definition(ref)
+            self.assertEqual(project.save()['deleted'], [ref])
+        self.assertFalse(step.exists())
+        self.assertTrue(directory.is_dir())
+        step.write_bytes(content)
+        self.assertEqual(self.runs(), [])
+        self.assertEqual(self.products(), [])
+        self.assertEqual(self.plan(ref)['counts']['build'], 1)
+
     def test_removing_a_definition_removes_its_records_not_its_files(self):
         done = self.build('recipes/fit-b', 'steps/gpu-two', extra_env={'BUILDABLE_HOLD_SECONDS': '0'})
         self.assertTrue(done['ok'], done)
@@ -720,6 +887,54 @@ class Commands(BuildCase):
         return subprocess.run([sys.executable, '-m', 'tuldok_project', *map(str, arguments)], cwd=REPOSITORY,
                               env=environment, input=stdin, capture_output=True, text=True, timeout=120)
 
+    def test_listings_share_name_resolution_and_keep_qualified_queries_direct(self):
+        from tuldok_project import v1
+
+        self.assertTrue(self.build('steps/gpu-one', extra_env={'BUILDABLE_HOLD_SECONDS': '0'})['ok'])
+        for operation, listing in [('runs', builds.runs), ('products', builds.products)]:
+            with self.subTest(operation=operation), self.opened() as project:
+                with mock.patch.object(project, '_execute', wraps=project._execute) as query:
+                    rows = listing(project, 'steps/gpu-one')
+                    self.assertEqual(query.call_count, 1)
+                    self.assertEqual(len(rows), 1)
+                    query.reset_mock()
+                    self.assertEqual(listing(project), rows)
+                    self.assertEqual(query.call_count, 1)
+                    query.reset_mock()
+                    self.assertEqual(listing(project, 'gpu-one'), rows)
+                    self.assertEqual(query.call_count, 2)
+                    self.assertEqual(listing(project, 'missing'), [])
+            cli = self.run_cli(operation, self.folder, 'gpu-one', '--json')
+            qualified = self.run_cli(operation, self.folder, 'steps/gpu-one', '--json')
+            self.assertEqual(cli.returncode, 0, cli.stderr)
+            self.assertEqual(json.loads(cli.stdout), json.loads(qualified.stdout))
+            with v1.Project(self.folder) as client:
+                self.assertEqual(client.call(operation, reference='gpu-one'),
+                                 client.call(operation, reference='steps/gpu-one'))
+
+    def test_listings_refuse_ambiguity_before_limit_and_respect_removal(self):
+        self.assertTrue(self.build('steps/gpu-one', extra_env={'BUILDABLE_HOLD_SECONDS': '0'})['ok'])
+        shutil.copy(self.folder / 'recipes/fit-a.json', self.folder / 'recipes/gpu-one.json')
+        self.commit('Reuse the name in another kind.')
+        with self.opened() as project:
+            for listing, options in [(builds.runs, {'limit': 1}), (builds.products, {})]:
+                with self.assertRaises(ProjectError) as error:
+                    listing(project, 'gpu-one', **options)
+                self.assertEqual(error.exception.code, 'ambiguous')
+                self.assertEqual(error.exception.references, ['recipes/gpu-one', 'steps/gpu-one'])
+            self.assertEqual(len(builds.runs(project, 'steps/gpu-one')), 1)
+            self.assertEqual(builds.runs(project, 'recipes/gpu-one'), [])
+        for operation in ['runs', 'products']:
+            cli = self.run_cli(operation, self.folder, 'gpu-one')
+            self.assertNotEqual(cli.returncode, 0)
+            for ref in ['recipes/gpu-one', 'steps/gpu-one']:
+                self.assertIn(ref, cli.stderr)
+        (self.folder / 'steps/gpu-one.json').unlink()
+        self.commit('Retire the step.')
+        for listing in (self.runs, self.products):
+            self.assertEqual(listing('steps/gpu-one'), [])
+            self.assertEqual(listing('gpu-one'), listing('recipes/gpu-one'))
+
     def test_build_runs_and_products(self):
         refused = self.run_cli('build', self.folder, 'benchmarks/score', stdin='n\n')
         self.assertEqual(refused.returncode, 1)
@@ -735,6 +950,8 @@ class Commands(BuildCase):
         self.assertEqual([row[1:3] for row in starts], [['datasets/numbers', 'run'], ['recipes/fit-a', 'run'],
                                                         ['benchmarks/score', 'fit-a'], ['benchmarks/score', 'zero']])
         self.assertEqual([row[-3] for row in ends], ['succeeded'] * 4)
+        self.assertNotIn('tu handoff', refused.stdout)
+        self.assertIn('tu handoff --help', done.stdout)
         self.assertEqual(lines[-1], 'Done: 4 runs succeeded, 0 already built.')
 
         again = self.run_cli('build', self.folder, 'benchmarks/score')  # nothing to do: no question asked
@@ -770,6 +987,11 @@ class Commands(BuildCase):
         listed = json.loads(self.run_cli('products', self.folder, 'benchmarks/score', '--json').stdout)
         self.assertEqual([row['subject'] for row in listed], ['fit-a', 'zero'])
         self.assertFalse(any(row['scratch'] for row in listed))
+
+    def test_scratch_benchmark_does_not_offer_committed_evidence(self):
+        done = self.run_cli('build', self.folder, 'benchmarks/score', '--scratch', '--yes')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn('tu handoff', done.stdout)
 
     def test_scratch_run_lists_working_code_even_when_there_is_a_head_commit(self):
         self.write_code('train.py', (self.code / 'train.py').read_text() + '# modified\n')

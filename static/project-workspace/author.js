@@ -15,7 +15,7 @@ window.LabAuthor = (() => {
     return JSON.parse(text, (key, value, context) => {
       if (typeof value !== 'number') return value;
       if (typeof context?.source !== 'string' || !JSON.rawJSON || !JSON.isRawJSON) {
-        throw Error('Use a current browser with exact JSON number support to preserve study controls.');
+        throw Error('Use a current browser with exact JSON number support to preserve definition settings.');
       }
       return context.source === JSON.stringify(value) ? value : JSON.rawJSON(context.source);
     });
@@ -46,8 +46,14 @@ window.LabAuthor = (() => {
   }
 
   function numeric(text, label) {
-    if (!text.trim() || !Number.isFinite(Number(text))) throw Error('Enter a number for ' + label + '.');
-    return Number(text);
+    const value = Number(text);
+    if (!text.trim() || !Number.isFinite(value)) throw Error('Enter a number for ' + label + '.');
+    // Keep the previous shorthand for decimal fractions such as .5.
+    const token = text.trim().replace(/^\+/, '').replace(/^(-?)\./, (_, sign) => sign + '0.');
+    if (JSON.stringify(value) === token) return value;
+    // Preserve typed JSON numbers exactly, including large integer counts and limits.
+    try { return JSON.rawJSON(token); }
+    catch { throw Error('Enter a JSON number for ' + label + ', for example 0.5 or 1e-6.'); }
   }
 
   function chartFields(box, field, benchmark, values) {
@@ -255,8 +261,7 @@ window.LabAuthor = (() => {
         controls.appendChild(advanced);
         controls.appendChild(A.group(key, [{ id: 'create', label: 'Keep new definition', cls: 'btn primary', who: 'edit',
           op: 'set_definition', busy: 'Checking…', args: () => {
-            const parse = type === 'benchmark' ? parseDefinition : JSON.parse;
-            const extra = raw.value.trim() ? parse(raw.value) : compose();
+            const extra = raw.value.trim() ? parseDefinition(raw.value) : compose();
             if (!extra || Array.isArray(extra) || typeof extra !== 'object' || JSON.isRawJSON?.(extra)) {
               throw Error('Enter a JSON object.');
             }
@@ -297,16 +302,6 @@ window.LabAuthor = (() => {
   const multiline = command => command.some(arg => /[\r\n]/.test(arg));
   const commandText = command => multiline(command) ? pretty(command) : command.join('\n');
 
-  function branchNumber(text, label) {
-    const value = numeric(text, label);
-    // Keep the previous shorthand for decimal fractions such as .5.
-    const token = text.trim().replace(/^\+/, '').replace(/^(-?)\./, (_, sign) => sign + '0.');
-    if (JSON.stringify(value) === token) return value;
-    // Preserve typed JSON numbers exactly, including large integer counts and limits.
-    try { return JSON.rawJSON(token); }
-    catch { throw Error('Enter a JSON number for ' + label + ', for example 0.5 or 1e-6.'); }
-  }
-
   function branchDocument(v, reference) {
     const {format, kind, summary, generation, generations} = v.source;
     const run = {...v.source.run};
@@ -321,7 +316,7 @@ window.LabAuthor = (() => {
     if (v.environment) run.environment = v.environment;
     else delete run.environment;
     const cases = {...v.source.cases};
-    if (v.count.trim()) cases.count = branchNumber(v.count, 'case count');
+    if (v.count.trim()) cases.count = numeric(v.count, 'case count');
     else delete cases.count;
     const subjects = v.subjects.map(({name, title, recipe, argument, whenBlank}) => {
       const subject = {name: name.trim(), ...(title && {title}), ...(recipe && {recipe})};
@@ -332,14 +327,14 @@ window.LabAuthor = (() => {
     const metrics = v.metrics.map(({id, title, units, better, absolute, relative, observations}) => {
       id = id.trim();
       if (absolute !== '' || relative !== '') {
-        tolerances[id] = {absolute: branchNumber(absolute, id + ' absolute tolerance'),
-          relative: branchNumber(relative, id + ' relative tolerance'), ...(observations && {observations})};
+        tolerances[id] = {absolute: numeric(absolute, id + ' absolute tolerance'),
+          relative: numeric(relative, id + ' relative tolerance'), ...(observations && {observations})};
       }
       return {id, title, better, ...(units != null && {units})};
     });
     const objectives = v.objectives.map(({title, subject, metric, baseline, direction, limit}) => ({
       title, subject: subject.trim(), metric: metric.trim(), ...(baseline && {baseline: baseline.trim()}),
-      [direction]: branchNumber(limit, title || 'target')
+      [direction]: numeric(limit, title || 'target')
     }));
     const doc = {format, kind, title: v.title.trim(), description: 'Derived from ' + reference + '.\n' + v.question.trim(),
       summary, generation, generations, run, subjects, metrics};
@@ -515,5 +510,5 @@ window.LabAuthor = (() => {
     return panel;
   }
 
-  return { create, derive, packagePins, parseDefinition, branchValues, branchDocument, addSubject, finding, guide };
+  return { create, derive, packagePins, parseDefinition, numberText, numeric, branchValues, branchDocument, addSubject, finding, guide };
 })();

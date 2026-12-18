@@ -10,6 +10,21 @@
     "final": {"$ref": "#/$defs/targets"},
     "validation_inputs": {"$ref": "#/$defs/digest"},
     "all_inputs": {"$ref": "#/$defs/digest"},
+    "counts": {
+      "type": "array", "minItems": 1, "maxItems": 50,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["benchmark", "subject", "metric", "above", "count", "cases"],
+        "properties": {
+          "benchmark": {"type": "string"},
+          "subject": {"type": "string"},
+          "metric": {"type": "string"},
+          "above": {"type": "number"},
+          "count": {"type": "integer", "minimum": 0},
+          "cases": {"type": "integer", "minimum": 1}
+        }
+      }
+    },
     "runs": {
       "type": "object",
       "additionalProperties": {

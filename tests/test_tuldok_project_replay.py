@@ -331,6 +331,52 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
             self.assertEqual(changed['producer'], 'different-run')
             self.assertEqual(changed['state'], 'different')
 
+    def test_whole_receipt_check_and_exact_read_only_next_command(self):
+        saved = self.handoff()
+        self.receipt = self.root / "Alice's study; echo bad.json"
+        self.receipt.write_text(json.dumps(saved))
+        self.commit('Keep a second receipt with punctuation.')
+        args = ['resume', str(self.folder), str(self.receipt)]
+        command = shlex.join(['tu', *args, '--include-final'])
+        summary = run(*args, '--summary', database=False).stdout
+        self.assertIn(command, summary.splitlines())
+        self.assertIn('Closed input declines', summary)
+        self.assertNotIn('input fingerprint matched', summary)
+        with v1.Project(self.folder) as client:
+            partial = client.resume(saved)
+            self.assertEqual(partial['receipt_check'], dict(all_files_matched=False,
+                                                           inputs_sha256=saved['validation_inputs']))
+            self.assertTrue(client.resume(client.evidence([CONTROL]))['receipt_check']['all_files_matched'])
+            wrong = json.loads(json.dumps(saved))
+            wrong['runs'][FINAL]['files']['times'] = '0' * 64
+            self.assertFalse(client.resume(wrong, include_final=True)['receipt_check']['all_files_matched'])
+        selected = run(*args, '--build', '--yes').stdout
+        self.assertIn('Partial replay', selected)
+        self.assertIn(command, selected.splitlines())
+        self.assertIn(saved['validation_inputs'], selected)
+        self.assertEqual([line for line in selected.splitlines() if line.startswith('tu resume ')], [command])
+        full = run(*shlex.split(command)[1:])
+        self.assertEqual(full.returncode, 0, full.stderr)
+        self.assertIn('All declared files matched', full.stdout)
+        self.assertNotIn('Partial replay', full.stdout)
+        checked = json.loads(run(*args, '--include-final', '--json').stdout)
+        self.assertEqual(checked['receipt_check'], dict(all_files_matched=True, inputs_sha256=saved['all_inputs']))
+        self.assertEqual(len(self.runs()), 2)
+
+    def test_summary_and_replay_refuse_missing_or_unselected_citations(self):
+        saved = self.handoff()
+        runs = saved['runs']
+        for bad in ({CONTROL: runs[CONTROL]}, {**runs, 'steps/extra': runs[FINAL]}):
+            with self.subTest(keys=list(bad)):
+                modified = dict(saved, runs=bad)
+                self.receipt.write_text(json.dumps(modified))
+                with self.assertRaises(v1.Error) as offline:
+                    v1.read_receipt(self.folder, self.receipt)
+                with v1.Project(self.folder) as client, self.assertRaises(v1.Error) as checked:
+                    client.resume(modified)
+                self.assertEqual(checked.exception.code, 'invalid')
+                self.assertEqual(str(offline.exception), str(checked.exception))
+
     def test_coverage_distinguishes_omitted_absent_and_different_final(self):
         receipt = self.handoff()
         with v1.Project(self.folder) as client:
@@ -364,6 +410,7 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         self.assertEqual(json.loads(peek.stdout)['coverage'], dict(validation='unchecked', final='omitted'))
         both = run(*args, '--include-final', '--json')
         self.assertEqual(json.loads(both.stdout)['coverage'], dict(validation='unchecked', final='unchecked'))
+        self.assertFalse(json.loads(both.stdout)['receipt_check']['all_files_matched'])
         preview = run(*args)
         self.assertIn('No files compared', preview.stdout)
         self.assertIn('Closed input declines', preview.stdout)
@@ -423,6 +470,62 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         with v1.Project(self.folder) as session, self.assertRaisesRegex(v1.Error, 'recovery'):
             session.evidence([CONTROL])
 
+    def test_record_and_recheck_a_count_without_published_criteria(self):
+        self.build_all()
+        target = 'benchmarks/score'
+        rule = dict(benchmark='score', subject='zero', metric='error', above=0)
+        count = dict(**rule, count=6, cases=6)
+        with v1.Project(self.folder) as client:
+            saved = client.evidence([CONTROL], final=[target], count_above=[rule])
+            self.assertEqual(saved['counts'], [count])
+            request = ('--validation', CONTROL, '--final', target, '--count-above', 'score', 'zero', 'error', '0')
+            capture = run('evidence', self.folder, *request)
+            self.assertEqual(capture.returncode, 0, capture.stderr)
+            self.assertEqual(json.loads(capture.stdout), saved)
+            self.assertEqual(run('evidence', self.folder, *request[:-1], 'inf').returncode, 1)
+            drafted = run('handoff', self.folder, *request)
+            self.assertEqual(drafted.returncode, 0, drafted.stderr)
+            note = client.handoff([CONTROL], final=[target], count_above=[rule])
+            self.assertEqual(drafted.stdout, note)
+            self.assertLess(note.index('Validation alone'), note.index('### Inspect validation'))
+            self.assertIn('| Final | `score` | `zero` | `error` | 0 | 6/6 |', note)
+            self.assertIn('tu handoff --help', run('build', self.folder, target).stdout)
+            self.assertNotIn('tu handoff --help', run('build', self.folder, CONTROL).stdout)
+            self.assertEqual(client.resume(note)['count_checks'][0]['state'], 'omitted')
+            start = note.index('<!-- tuldok-counts-v1 -->')
+            end = note.index('<!-- /tuldok-counts-v1 -->') + len('<!-- /tuldok-counts-v1 -->')
+            self.assertEqual(client.resume(note[:start] + note[end:])['state'], 'matched')
+            for damaged in (note.replace('6/6', '5/6'), note + note[start:end],
+                            note.replace('<!-- tuldok-counts-v1 -->', '')):
+                with self.assertRaisesRegex(v1.Error, 'count table'):
+                    client.resume(damaged)
+            self.receipt.write_text(note.replace('6/6', '5/6'))
+            self.assertEqual(run('resume', self.folder, self.receipt, '--summary').returncode, 1)
+            good = client.resume(note, include_final=True)
+            self.assertEqual(good['assessments'], [])
+            check = dict(recorded=count, state='matched', measured=dict(count=6, cases=6))
+            self.assertEqual(good['count_checks'], [check])
+            self.receipt.write_text(json.dumps(saved))
+            self.assertIn('6/6', run('resume', self.folder, self.receipt, '--summary').stdout)
+            for change in (dict(count=5), dict(cases=7)):
+                wrong = dict(saved, counts=[dict(count, **change)])
+                result = client.resume(wrong, include_final=True)
+                self.assertTrue(result['receipt_check']['all_files_matched'])
+                self.assertEqual(result['count_checks'][0]['state'], 'different')
+                self.receipt.write_text(json.dumps(wrong))
+                cmd = run('resume', self.folder, self.receipt, '--include-final')
+                self.assertEqual(cmd.returncode, 1, cmd.stderr)
+                self.assertIn('measured 6/6', cmd.stdout)
+            for invalid in ([rule, rule], [dict(rule, subject='unknown')], [dict(rule, metric='missing')],
+                            [dict(rule, benchmark='absent')], [dict(rule, above=True)]):
+                with self.assertRaises(v1.Error):
+                    client.evidence([target], count_above=invalid)
+            with self.assertRaises(v1.Error):
+                client.resume(dict(saved, counts=[count, dict(count, count=5)]))
+            saved['runs'][target + '#zero']['files']['results'] = '0' * 64
+            unchecked = client.resume(saved, include_final=True)['count_checks'][0]
+            self.assertEqual(unchecked, dict(recorded=count, state='unchecked', measured=None))
+
     def test_final_assessment_requires_explicit_selection(self):
         self.edit('benchmarks/score', lambda doc: doc.update(assessment={
             'tolerances': {'error': {'absolute': 0, 'relative': 0}}}))
@@ -464,6 +567,10 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
             values['values'][0]['value'] += 0.000001
             revised.write_text(json.dumps(values))
             self.assertNotEqual(replay._observations(result_rows.ValuesSource(revised.read_bytes())), row['sha256'])
+            extra = dict(receipt['runs'])
+            extra['benchmarks/score#unused'] = extra['benchmarks/score#zero']
+            with self.assertRaisesRegex(v1.Error, 'score#unused'):
+                session.resume(dict(receipt, runs=extra))
             del receipt['runs']['benchmarks/score#zero']
             with self.assertRaisesRegex(v1.Error, 'score#zero'):
                 session.resume(receipt)

@@ -621,6 +621,22 @@ class Branch(store_base.StoreCase):
                          [('error', 'recipes/again.json', '/run')])
         self.assertEqual(json.loads(self.draft('recipes/stepper-k2', 'K3')['text'])['change'], 'refinement')
 
+    def test_branch_carries_exact_numbers_from_either_settings_source(self):
+        number = '0.123456789123456789'
+        raw = '{"epochs":2,"seed":9007199254740993,"nested":[-0,1.00,1e-70,"1.00",' + number + ']}'
+        (self.code / 'configs/train-k1.json').write_text(raw)
+        inline = self.folder / 'recipes/stepper-k2.json'
+        original = inline.read_text()
+        inline.write_text(original.replace('{"epochs": 2, "learning_rate": 0.0005, "seed": 2}', raw))
+        for name in ('stepper-k1', 'stepper-k2'):
+            with self.subTest(parent=name):
+                result = self.draft('recipes/' + name, name='check')
+                self.assertEqual(result['problems'], [])
+                settings = json.loads(result['text'], parse_float=str, parse_int=str)['run']['settings']
+                self.assertEqual(settings, json.loads(raw, parse_float=str, parse_int=str))
+                self.assertIn('"1.00"', result['text'])
+                self.assertIn('9007199254740993', result['text'])
+
     def test_inline_settings_and_indentation_are_kept(self):
         found = self.draft('recipes/stepper-k2', 'K3')
         self.assertIsNone(found['inlined'])

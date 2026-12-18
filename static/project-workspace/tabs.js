@@ -1595,6 +1595,24 @@
     box.appendChild(sources);
   }
 
+  function showCounts(box, result, prefix = '') {
+    if (!result.count_checks?.length) return;
+    const group = h('section', 'file-evidence');
+    const title = prefix + 'Case counts';
+    group.setAttribute('aria-label', title);
+    group.appendChild(h('strong', null, title));
+    const labels = { matched: 'Count matches', different: 'Count differs', unchecked: 'Unchecked', omitted: 'Omitted' };
+    for (const { recorded: row, measured, state } of result.count_checks) {
+      const line = h('p', 'small');
+      line.append(h('strong', state === 'different' ? 'failure' : null, labels[state]),
+        ' · ' + row.benchmark + ' · ' + row.subject + ' · ' + row.metric + ' > ' + row.above,
+        ' · recorded ' + row.count + '/' + row.cases);
+      if (measured) line.append(' · measured ' + measured.count + '/' + measured.cases);
+      group.appendChild(line);
+    }
+    box.appendChild(group);
+  }
+
   function pairedEvidence(study) {
     const pair = study.pair, box = h('section', 'linked-report paired-evidence');
     box.setAttribute('aria-label', 'Validation build comparison');
@@ -1626,6 +1644,7 @@
     }
     if (pair.inputs.length) box.appendChild(inputHistory(pair.inputs, true));
     for (const [key, title] of sides) {
+      showCounts(box, pair[key], title + ' · ');
       for (const report of pair[key].assessments) {
         const view = pair.studies[report.benchmark];
         box.append(h('h3', null, title + ' · ' + view.title), assessmentSection(view, false, report));
@@ -1674,6 +1693,7 @@
       different: 'Local outputs differ from the receipt. Check inputs and runtime before relying on this report.',
       'needs-build': plural(plan.counts.build, 'step') + ' to build before the comparison is available.' };
     box.append(h('strong', null, messages[state]));
+    showCounts(box, note.comparison);
     const producers = new Set(files.map(file => file.producer).filter(Boolean));
     if (producers.size) {
       const detail = producers.size > 1 ? 'Cited and different runs' : producerLabels[files[0].producer];

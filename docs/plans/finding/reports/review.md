@@ -26,6 +26,27 @@ through replay and one copied a definition. Active recipient time was
 an attempt at the confirmation prompt. This repeat covers recipients
 only.
 
+In the [latest Lab repeat](handoff-discovery.md), two of three pairs
+passed. Every author reported correct counts. Neither benchmark author
+used the generated table. One recipient stopped at validation despite
+the explicit full replay command. Baseline was 140.78 seconds and
+active effort 278.86. Both targets were missed.
+
+In the [prior Lab repeat](checked-repeat.md), only one of three pairs
+passed. The second recipient caught and corrected the same reporting
+error. The third replayed only validation. Median baseline was 138.40 s.
+Active effort was 317.18 s observed and 721.99 s after failure charges.
+Only one author used the optional count receipt and it stayed local.
+A new failure lost a recorder completion to an unrelated invalid draft.
+
+The [full Lab repeat](panel-repeat.md) with benchmark variants
+reproduced all three comparisons. Two pairs passed. One author
+misreported 29 spatial misses as 28 despite a correct machine report.
+The independent recipient verified the numerical evidence and left
+the wrong number in the handoff. A [later check](case-counts.md) catches
+the discrepancy for structured counts. Median baseline was 146.41 s and
+charged active effort was 330.84 s. Both gates were missed.
+
 The [Lab repeat](finished-repeat.md) after the recorder fix also missed
 both gates. Median baseline was 133.45 s and charged active effort
 was 291.03 s. All authors reported the right counts. Two recipients
@@ -391,9 +412,61 @@ In the [offline reader repeat](named-receipt.md) both recipients
 found all 15 IDs without setup errors. The researcher can inspect the
 recorded evidence before choosing what to verify.
 
-**Next experiment.** Use an experiment module in a reviewed variant.
-Every recipient chose a module in its own directory. The tool proposed
-a script entry instead, leaving users to edit or recreate definitions.
+The [module variant check](module-variant.md) reproduced all three
+extensions with the step copier. The original validation studies
+remained current and the new files matched byte for byte.
+
+All three [fresh recipients](module-variant.md#independent-repeat)
+used the module workflow independently. Only two replayed final.
+Charged median recipient effort was 119.67 s versus 105.85 s earlier.
+
+After [showing the whole receipt check](receipt-check.md#independent-repeat),
+3/3 fresh recipients replayed the frozen comparison and added an
+extension. Median recipient effort was 94.66 s. These recipient
+exercises leave the original matched comparison unchanged.
+
+[Experiment names](receipt-check.md#looking-up-the-new-experiment)
+now return the same run and product records as full references on
+all three deliveries. [Undo](undo-removal.md) restored both original
+runs and required zero jobs on the first delivery.
+
+[One comparison command](table-steps.md) reproduced the same 360
+validation pairs in two clean profiles with distinct local run IDs.
+This was a scripted check. There is no new agent timing result.
+
+[Numeric settings](exact-settings.md) survived a branch, an unrelated
+edit, a sweep and execution. A distinct decimal with the same binary
+float invalidated the affected work even when all metrics matched.
+
+[Benchmark variants](benchmark-variants.md) recreated five declarations
+from 15 edits. Two fresh Sol Low users each discovered the command and
+recreated the missing validation panel from an existing evaluator.
+
+In the [full task](panel-repeat.md) the authors created their own
+definitions. No saved benchmark through vary was observed.
+
+The [case count check](case-counts.md) detected 28/32 versus 29/32
+in both stores when the claim was recorded explicitly. Prose alone
+remains unchecked. The original handoff result stands.
+
+The [working-file retry](working-retry.md) preserved four prerequisites
+and matched all 36 validation values. Retrying after the evaluator fix
+took 3.04 seconds. The first attempt took 73.20 seconds and failed.
+This isolated check leaves the original comparison intact.
+
+The [run completion check](run-completion.md) preserved the original
+recorder result across an unrelated invalid draft. The next launch
+remained blocked until repair. No recorder recompile was needed.
+
+The [generated Git handoff](benchmark-handoff.md) gave the correct
+29/32 in the retained example. Replaying it at the recipient's original
+revision matched every count and file.
+
+**Next experiment.** Surface the Git handoff on Overview. All three
+authors wrote HANDOFF.md. None used the dedicated validation note
+that Overview reads. Distinguish the written finding, declared panels
+and actually checked scope. Test whether a reader can identify the
+decision and what remains unchecked before rebuilding.
 
 ## Review order
 
@@ -508,6 +581,35 @@ a script entry instead, leaving users to edit or recreate definitions.
    at 2e3c641a. After 6fd4f08c review protocols 379e2889 and
    46f9c656 and the [named receipt repeat](named-receipt.md) at 278c8204. After bd90941b review the [new Digits
    comparison](digits-receipt-repeat.md) registered at 83639db8.
+   After a601c3e9 review protocol 767a0cb6 and the
+   [module variant check](module-variant.md) at a64f979c.
+   After 9e649c91 review the [recipient repeat](module-variant.md#independent-repeat)
+   registered at 277dd06f. From 361f5dbf review the scope checks
+   at e08d30a9 and 77d74c71, implementation e6353b1c and
+   [repeat](receipt-check.md) at protocol 2174c7f3 through 22fd07e7.
+   Review the lookup checks at 84cc0168 and c454a7a6, implementation
+   12d03b29 and results 9cfa1960. Follow with undo protocol b63416a6
+   and implementation 2e31d855 through report 9e17afb7. Review
+   the [portable table](table-steps.md) protocol at a116646f and
+   implementation 908728f2 through report 59ebf449. Follow with
+   the [numeric settings](exact-settings.md) protocol at ab1971f2
+   and implementation 10a7be88 through report 30a27402. Review the
+   [benchmark panel](benchmark-variants.md) protocol at 88cda7f0,
+   implementation c9b58b73 and independent exercise at 067d80a2
+   through e932b0a8. Review the [full Lab repeat](panel-repeat.md)
+   registered at 7d7fb643 through b6d943cb. Review the [case counts](case-counts.md)
+   protocols aab22538 and 1d87ed85 with implementation 7c3a8c7d
+   through 7ff94f0f. Review the [working-file retry](working-retry.md)
+   protocols ab9b1080 and 443e0ccc with implementation f9ccd47e through
+   a753e1c6. Review [the Lab repeat](checked-repeat.md) registered at
+   1f944a16. The separate preparation fix at c647ae61 followed 27ed0fc1
+   and did not change these six trials. Follow report 7a419acd with
+   [run completion](run-completion.md) protocol 0b898cea, implementation
+   7e4c8ac9 and exact repeat protocol 7af610de through 066f31b2.
+   Then review [the benchmark handoff](benchmark-handoff.md) under
+   protocol d2690696 and implementation ebca841a. Follow with the
+   [unassisted repeat](handoff-discovery.md) at 7d7aab22 and timing
+   checks b6d2b1de through 8854441a.
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
 3. Review Digits through a71863e, handoff protocol b2f14d5 and
    delivery 924d8a1, then paired replay protocol 5201a50 and

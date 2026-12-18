@@ -118,6 +118,43 @@ class Research(fixture.BuildCase):
         self.commit('Publish control measurements.')
         self.assertEqual(self.report()['reproduction'], 'matched')
 
+    def test_handoff_carries_only_distinct_absolute_upper_limits(self):
+        def limits(doc):
+            rules = doc['assessment']['objectives']
+            rules.extend([dict(rules[1], title='Another title'),
+                          dict(title='Floor', subject='zero', metric='error', at_least=0)])
+        self.edit('benchmarks/score', limits)
+        self.commit('Include repeated and lower limits.')
+        self.build_all()
+        selection = ['benchmarks/score']
+        explicit = dict(benchmark='score', subject='zero', metric='error', above=0)
+        with v1.Project(self.folder) as client:
+            self.assertNotIn('counts', client.evidence(selection))
+            with mock.patch.object(assessment, '_observations', wraps=assessment._observations) as reads:
+                note = client.handoff(selection)
+                reads.assert_called_once()
+            self.assertIn('| Validation | `score` | `fit-a` | `error` | 2 | 0/6 |', note)
+            checks = client.resume(note)['count_checks']
+            self.assertEqual([row['state'] for row in checks], ['matched'])
+            study = dict(question='Fit?', outcome='Below limit', evidence='Cases', limitation='Small',
+                         next_experiment='Repeat')
+            annotated = client.handoff(selection, study=study)
+            self.assertEqual(client.resume(annotated)['count_checks'], checks)
+            custom = client.handoff(selection, count_above=[explicit])
+            self.assertEqual([row['recorded'] for row in client.resume(custom)['count_checks']],
+                             [dict(explicit, count=6, cases=6)])
+            with mock.patch.object(assessment, '_observations', return_value={('fit-a', 'error'): {}}):
+                incomplete = client.handoff(selection)
+                self.assertIn('incomplete', incomplete)
+                self.assertNotIn('0/6', incomplete)
+                with self.assertRaisesRegex(v1.Error, 'one measured'):
+                    client.handoff(selection, count_above=[dict(explicit, subject='fit-a')])
+            with mock.patch.object(replay.operations, 'TARGET_LIMIT', 1), mock.patch.object(
+                    assessment, 'objective_counts', return_value=[explicit, dict(explicit, above=1)]):
+                oversized = client.handoff(selection)
+                self.assertIn('too many', oversized)
+                self.assertNotIn('6/6', oversized)
+
     def test_resume_reports_the_same_decision_from_one_inspection(self):
         self.edit('benchmarks/score', lambda doc: doc['assessment']['objectives'][1].update(at_most=0))
         self.edit('benchmarks/score', lambda doc: doc.update(summary={'statistics': ['mean']}))
@@ -127,11 +164,16 @@ class Research(fixture.BuildCase):
         self.assertEqual(expected['objectives'][1]['status'], 'missed')
         self.assertEqual(expected['statistics'], ['mean'])
         with v1.Project(self.folder) as client:
-            saved = client.evidence(['benchmarks/score'])
-            with mock.patch.object(assessment.builds, 'status', wraps=assessment.builds.status) as status, \
+            requests = [dict(benchmark='score', subject=s, metric='error', above=0) for s in ('fit-a', 'zero')]
+            saved = client.evidence(['benchmarks/score'], count_above=requests)
+            self.assertEqual(saved['counts'][0]['count'], expected['objectives'][1]['misses'])
+            with mock.patch.object(assessment, '_observations', wraps=assessment._observations) as observations, \
+                    mock.patch.object(assessment.builds, 'status', wraps=assessment.builds.status) as status, \
                     mock.patch.object(store.Project, '_require_benchmark', side_effect=AssertionError('Read twice')):
                 result = client.resume(saved)
                 status.assert_called_once()
+                observations.assert_called_once()
+            self.assertEqual([c['state'] for c in result['count_checks']], ['matched'] * 2)
             self.assertEqual(result['state'], 'matched')
             self.assertEqual(result['assessments'], [expected])
             handoff = client.handoff(['benchmarks/score'])
@@ -154,11 +196,24 @@ class Research(fixture.BuildCase):
             Path(result['files'][0]['path']).unlink()
             damaged = client.resume(saved)
             self.assertEqual(damaged['state'], 'needs-build')
+            self.assertEqual([c['state'] for c in damaged['count_checks']], ['unchecked'] * 2)
             self.assertEqual(damaged['assessments'], [client.call('assess', benchmark='score')])
             self.assertEqual(damaged['assessments'][0]['statistics'], [])
             for row in damaged['assessments'][0]['objectives']:
                 self.assertEqual(row['status'], 'pending')
                 self.assertIsNone(row['misses'])
+
+    def test_a_count_needs_one_finite_measurement_per_case(self):
+        self.build_all()
+        rule = dict(benchmark='score', subject='fit-a', metric='error', above=0)
+        values = [('fit-a', 'error', str(i), 'a', 0.) for i in range(6)]
+        with v1.Project(self.folder) as client:
+            for rows in (values[:-1], [*values, ('fit-a', 'error', '0', 'b', 1.)],
+                         [*values[:-1], ('fit-a', 'error', '5', 'a', None)],
+                         [*values[:-1], ('fit-a', 'error', '5', 'a', float('nan'))]):
+                with mock.patch('tuldok_project.result_rows.Measurements.observations', return_value=rows):
+                    with self.assertRaisesRegex(v1.Error, 'one measured'):
+                        client.evidence(['benchmarks/score'], count_above=[rule])
 
     def test_resume_compares_the_publication_at_the_reviewed_revision(self):
         self.publish()
@@ -228,6 +283,25 @@ class Research(fixture.BuildCase):
         self.commit('Legacy publication with a cited revision')
         self.assertEqual(self.report()['reproduction'], 'matched')
         return lines
+
+    def test_decimal_settings_bind_published_inputs_even_when_outputs_round_to_the_same_value(self):
+        path = self.folder / 'recipes/fit-a.json'
+        first, second = '2.00000000000000001', '2.00000000000000002'
+        text = path.read_text().replace('"settings_file": "settings/fit-a.json"',
+                                        '"settings": {"steps": 4, "scale": ' + first + '}')
+        path.write_text(text)
+        self.commit('Use a decimal control.')
+        self.publish()
+        original = self.summary.read_bytes()
+        path.write_text(text.replace(first, second))
+        self.commit('Change only the last decimal place.')
+        self.assertEqual(self.report()['reproduction'], 'pending')
+        self.assertEqual(len(self.build_all()['steps']), 2)
+        report = self.report()
+        self.assertEqual(report['reproduction'], 'unavailable')
+        self.assertIn('fit-a', report['reason'])
+        self.assertEqual([(m['comparisons'], m['mismatches']) for m in report['metrics']], [(12, 0)])
+        self.assertEqual(self.summary.read_bytes(), original)
 
     def test_cited_chain_distinguishes_equal_fits_and_keeps_numeric_comparisons(self):
         self.legacy_publication()

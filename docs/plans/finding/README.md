@@ -20,6 +20,18 @@
 · [Keep a completed build across an unrelated commit](reports/finished-command.md)
 · [Repeat the Lab handoff after the fix](reports/finished-repeat.md)
 · [Check replay coverage](reports/coverage.md)
+· [Check all declared files and replay the frozen finding](reports/receipt-check.md)
+· [Repeat a comparison by step](reports/table-steps.md)
+· [Keep exact numeric settings](reports/exact-settings.md)
+· [Vary a benchmark panel](reports/benchmark-variants.md)
+· [Repeat the complete Lab task](reports/panel-repeat.md)
+· [Verify reported case counts](reports/case-counts.md)
+· [Retry a failed evaluator](reports/working-retry.md)
+· [Repeat Lab with checked counts and working-file reuse](reports/checked-repeat.md)
+· [Finish a command with invalid drafts](reports/run-completion.md)
+· [Carry measured counts in Git](reports/benchmark-handoff.md)
+· [Observe unassisted Lab handoffs](reports/handoff-discovery.md)
+· [Recover the same runs after undo](reports/undo-removal.md)
 · [Freeze a variant and repeat Digits](reports/frozen-variant.md)
 · [Keep the original replay after extending a model](reports/separate-script.md)
 · [Preserve three competing Lab extensions](reports/lab-extension.md)
@@ -48,6 +60,13 @@ Record installation separately. Never reuse live profiles or stores.
 From this directory with these variables exported, create one author.
 Use a new short alphanumeric name for every author and recipient.
 For Lab change the source repository, revision and CPU together.
+Supply a trusted, complete local Git repository and a commit reachable
+there. The harness resolves the revision in the source and fetches
+only that history into a new private branch. No source remote, tags,
+other branches or working edits travel. Check the selected history for
+answers, private inputs and credentials before sharing. This transfer
+is part of setup. Earlier matched trials timed the local clone from
+a separately prepared single-revision export and excluded that export.
 Repeat with tuldok in place of standalone on each product revision.
 
 ```bash
@@ -86,9 +105,23 @@ deduction. Do not infer unattended time from command duration. Review
 missing marks and failed commands manually. Run these checks
 
 ```bash
-python3 -m unittest test_measure
+python3 -m unittest test_measure test_prepare
 python3 measure.py "$ROOT/reviews.json" "$ROOT"
 ```
+
+For an account of work on failed or late handoffs, add `--observed`
+to the paired command. This adds `observed.active` and five
+`observed.phases` to each trial with ordered marks. Missing or
+out-of-order stages leave `observed` null. The observations use
+the same clipped waits as successful pairs. The original `score`,
+completed-only `phases` and summary retain every failure charge.
+Keep the original reviews, including failed author and recipient
+decisions. Only the charged score determines the gate.
+
+The [prior Lab cohort](reports/checked-repeat.md#attempt-records)
+gave observed seconds of 283.58, 317.18 and 326.57. Charged seconds
+were 283.58, 1131.00 and 721.99. The default command reproduced its
+saved JSON byte for byte. All eleven harness tests passed.
 
 The score uses elapsed time less documented waiting. It cannot measure
 unreported overlap, actual inference time or token use. The output includes
