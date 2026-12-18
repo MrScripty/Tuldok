@@ -67,7 +67,8 @@ module.exports = async function study(phase, {
     await until(() => evaluate("document.querySelectorAll('.bench-chart').length === 2"), 'both saved charts');
     await shot('finding-before-running');
     await press('.bench-chart .hit[data-id="recipes/laplace"]');
-    await until(() => evaluate("document.querySelector('.case-inspection')?.innerText.includes('Review benchmark plan')"),'explain missing cases');
+    await until(() => evaluate(`!!document.querySelector('${byKey('cases:plan')}')`), 'offer a committed rebuild');
+    assert.match(await evaluate("document.querySelector('.case-inspection').innerText"), /No current measurement from committed code/);
     await shot('pending-cases');
   }
   const ref='environments/cpu';

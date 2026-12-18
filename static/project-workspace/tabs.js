@@ -97,7 +97,15 @@
   // ---- Benchmarks: what is read --------------------------------------------
   async function allResults(name) {
     const rows = []; let offset = 0;
-    for (;;) { const page = await P.read('results', { benchmark: name, group: '', offset, limit: 2000 }); rows.push(...page.rows); offset += page.rows.length; if (!page.rows.length || offset >= page.total) return rows; }
+    let problem = null;
+    for (;;) {
+      const page = await P.read('results', { benchmark: name, group: '', offset, limit: 2000 });
+      problem ||= page.comparison_problem;
+      const historical = new Set(page.historical_subjects);
+      rows.push(...page.rows.filter(row => !historical.has(row.subject)));
+      offset += page.rows.length;
+      if (!page.rows.length || offset >= page.total) return { rows, problem };
+    }
   }
   /** Each chart definition's benchmark and form, read once. */
   async function chartIndex() {
@@ -127,7 +135,7 @@
    * here), and its charts' data.
    */
   async function benchmarkView(name, mapShaped) {
-    const [def, rows, charts] = await Promise.all([P.read('definition', { reference: 'benchmarks/' + name }), allResults(name), chartIndex()]);
+    const [def, { rows, problem }, charts] = await Promise.all([P.read('definition', { reference: 'benchmarks/' + name }), allResults(name), chartIndex()]);
     const doc = def.document || {}, metrics = (doc.metrics || []).map(m => ({ id: m.id, title: m.title || m.id, units: m.units, better: m.better || 'none' }));
     const subjects = (doc.subjects || []).map(s => {
       const model = s.recipe && mapShaped.byId.get(s.recipe) || null;
@@ -147,7 +155,7 @@
     const mine = charts.filter(c => c.benchmark === name).sort((a, b) => ORDER.indexOf(a.form) - ORDER.indexOf(b.form) || a.title.localeCompare(b.title));
     const data = await Promise.all(mine.map(c => P.read('chart', { chart: c.reference }).then(r => ({ ...c, data: r.data }), error => ({ ...c, error }))));
     const assessment = doc.assessment ? await P.read('assess', { benchmark: name }).catch(error => ({ error })) : null;
-    return { name, title: def.title, description: doc.description || '', metrics, subjects, byName, byKey: new Map(subjects.map(s => [s.key, s])), charts: data, cases: doc.cases || null, evidence: doc.evidence || null, assessment };
+    return { name, problem, title: def.title, description: doc.description || '', metrics, subjects, byName, byKey: new Map(subjects.map(s => [s.key, s])), charts: data, cases: doc.cases || null, evidence: doc.evidence || null, assessment };
   }
   const valueOf = (s, metric, stat) => { const r = s.values[metric]; return r && r.count > 0 && r[stat] != null ? r[stat] : null; };
   const visibleSubject = (state) => s => (!state.kinds || state.kinds.has(s.kind)) && (!state.query || [s.full, s.name, s.title, s.recipe].some(t => t && t.toLowerCase().includes(state.query.toLowerCase())));
@@ -161,7 +169,9 @@
       if (!b) return { list, view: null, picked: b };
       // Parallel coordinates (parallel.js) are read with the tab; the intervals, which may take seconds to make the
       // first time (spec-t3 section 2), only when they have already arrived: else after the tab is put in place.
-      const [view, axes] = await Promise.all([benchmarkView(b.benchmark, data.map), window.LabParallel ? P.read('benchmark_axes', { benchmark: b.benchmark, statistic: stat0 }).catch(error => ({ error })) : null]);
+      const view = await benchmarkView(b.benchmark, data.map);
+      if (view.problem) return { list, view, picked: b, axes: null, iv: null };
+      const axes = window.LabParallel ? await P.read('benchmark_axes', { benchmark: b.benchmark, statistic: stat0 }).catch(error => ({ error })) : null;
       return { list, view, picked: b, axes, iv: P.peek('intervals', { benchmark: b.benchmark }) };
     }, (frag, { list, view, picked, axes, iv }, width) => {
       if (!view) { frag.appendChild(h('p', 'empty', 'This project defines no benchmark.')); return; }
@@ -185,19 +195,23 @@
       add(view.subjects.length, view.subjects.length === 1 ? 'subject' : 'subjects'); if (every) add(every, view.metrics.length === 1 ? 'with a result' : 'with every metric'); if (some) add(some, 'with some metrics'); if (none) add(none, 'with no result'); add(perCase, 'with per-case values on this machine');
       frag.appendChild(cov);
       if (view.description) frag.appendChild(h('p', 'small muted bench-note', view.description));
+      if (view.problem) frag.appendChild(h('p', 'bench-note comparison-problem', 'Historical results. ' + view.problem));
       if (view.assessment) frag.appendChild(assessmentSection(view, picked.differs_from_file));
       else if (picked.differs_from_file) frag.appendChild(h('p', 'small muted bench-note', 'The results held here differ from the results file of this benchmark.'));
-      const show = visibleSubject(state), select_ = key => act.select(key === sel ? null : key);
+      const show = visibleSubject(state);
+      const inspect = (key, metric, group, statistic) => {
+        act.keepUI('inspection', {benchmark: view.name, subject: view.byKey.get(key).name, metric, group, statistic});
+        act.select(key);
+      };
       // Charts, by their form.
       if (!view.charts.length) frag.appendChild(h('p', 'empty bench-note', 'No chart is defined for this benchmark; every value is in the table below.'));
       const pickedSubject = view.byKey.get(sel);
       if (!pickedSubject && view.subjects.length) frag.appendChild(h('p', 'small muted', 'Select a point or table row to inspect individual cases and their source runs.'));
       for (const c of view.charts) {
-        const onSelect = key => {
-          act.keepUI('inspection', {benchmark: view.name, subject: view.byKey.get(key)?.name, metric: c.data?.metric?.id});
-          select_(key);
-        };
-        frag.appendChild(chartSection(c, view, { width, sel, onSelect, show, frontierOnly: !!ui.frontierOnly, tables: !!ui.chartTables, ivs }));
+        frag.appendChild(chartSection(c, view, {
+          width, sel, inspect, group: ui.inspection?.group || '', show,
+          frontierOnly: !!ui.frontierOnly, tables: !!ui.chartTables, ivs
+        }));
       }
       if (pickedSubject && view.metrics.length) frag.appendChild(window.LabCases.section(view, pickedSubject, ui, act));
       if (ivs.rows) frag.appendChild(h('p', 'small faint bench-desc bench-iv', 'Intervals: 95 % percentile bootstrap, ' + iv.resamples.toLocaleString('en-GB') + ' resamples of each subject\'s per-case values held here (seed ' + iv.seed + '); a dashed ring on the frontier: not told apart from a neighbour on both metrics.'));
@@ -206,7 +220,7 @@
       // The compare set.
       if (cmp.length) frag.appendChild(compareSection(view, cmp, stat, act));
       // Every subject.
-      frag.appendChild(subjectTable(view, state, act, stat, sel, cmp, ivs));
+      frag.appendChild(subjectTable(view, state, act, stat, sel, cmp, ivs, inspect));
       if (view.evidence) frag.appendChild(benchmarkEvidence(view, act, view.byKey.get(sel)?.name));
       if (window.LabParallel) window.LabParallel.apply(frag, view, state);   // the ranges drawn on the axes
     });
@@ -331,6 +345,9 @@
     if (d.form === 'comparison') { sec.appendChild(comparisonTable(d, view, o)); return sec; }
     if (!series.some(s => s.points.length)) { sec.appendChild(h('p', 'empty', 'No subject has a value for this chart yet.')); return sec; }
     for (const s of series) {
+      const group = d.group ? d.group + '=' + s.group : '';
+      const selected = group === o.group ? o.sel : null;
+      const onSelect = (key, metric = d.metric.id) => o.inspect(key, metric, group, d.statistic);
       const host = h('div'); host.dataset.series = s.group;
       if (panels) sec.appendChild(h('h3', 'panel', d.group + ' = ' + s.group));
       if (!s.points.length) { sec.appendChild(h('p', 'empty', 'No subject has a value here.')); continue; }
@@ -338,19 +355,19 @@
       if (d.form === 'tradeoff') {
         const front = !d.group && o.ivs.frontiers.get(c.reference), apart = p => front ? front.pairs.filter(q => q.separated === false && q.subjects.includes(p.subject)).map(q => q.subjects.find(x => x !== p.subject)) : [];
         const pts = s.points.map(p => { const away = p.frontier ? apart(p) : []; return { ...point(p), x: p.x, y: p.value, frontier: p.frontier, nsig: away.length > 0, rows: tipRows(p, [{ v: fmt(p.x), l: d.metric_x.title + units(d.metric_x) }, { l: p.frontier ? 'on the frontier' + (away.length ? ', not told apart from ' + away.join(', ') : '') : '' }]) }; });
-        C.scatter(host, pts, { width: o.width, height: 340, xTitle: d.metric_x.title + units(d.metric_x), yTitle: d.metric.title + units(d.metric), xName: d.metric_x.title, yName: d.metric.title, xBetter: d.metric_x.better, yBetter: d.metric.better, selected: o.sel, onSelect: o.onSelect, dimOff: o.frontierOnly });
+        C.scatter(host, pts, { width: o.width, height: 340, xTitle: d.metric_x.title + units(d.metric_x), yTitle: d.metric.title + units(d.metric), xName: d.metric_x.title, yName: d.metric.title, xBetter: d.metric_x.better, yBetter: d.metric.better, selected, onSelect, dimOff: o.frontierOnly });
         host.appendChild(legend(pts, 'Line: the frontier, where no other subject is at least as good on both and better on one' + (pts.some(p => p.nsig) ? '; dashed ring: not told apart from a neighbour by the per-case values' : '')));
       } else if (d.form === 'progression') {
         const pts = s.points.map(p => ({ ...point(p), y: p.value, best: p.best_so_far, rows: tipRows(p, [{ v: fmt(p.best_so_far), l: 'best so far' }, { l: p.trained_at ? 'trained ' + P.day(p.trained_at) : 'no training date' }]) }));
-        C.progression(host, pts, { width: o.width, height: 240, yTitle: d.metric.title + units(d.metric), selected: o.sel, onSelect: o.onSelect });
+        C.progression(host, pts, { width: o.width, height: 240, yTitle: d.metric.title + units(d.metric), selected, onSelect });
         host.appendChild(legend(pts, 'Step line: the best so far, ' + better(d.metric)));
       } else {
         const ci = p => !d.group && o.ivs.of(p.subject, d.metric.id, d.statistic);
         const pts = s.points.map(p => { const e = ci(p); return { ...point(p), y: p.value, lo: e ? e[0] : null, hi: e ? e[1] : null, rows: tipRows(p, e ? [{ v: fmt(e[0]) + ' – ' + fmt(e[1]), l: '95 % interval' }] : []) }; });
-        C.ranking(host, pts, { width: o.width, yTitle: d.metric.title + units(d.metric), selected: o.sel, onSelect: o.onSelect });
+        C.ranking(host, pts, { width: o.width, yTitle: d.metric.title + units(d.metric), selected, onSelect });
         host.appendChild(legend(pts, 'Best first, ' + better(d.metric)));
       }
-      if (o.tables) sec.appendChild(pointsTable(d, s));
+      if (o.tables) sec.appendChild(pointsTable(d, s, view, selected, onSelect));
     }
     return sec;
   }
@@ -360,7 +377,7 @@
     ul.appendChild(h('li', null, line)); return ul;
   }
   /** The table view of one chart panel: every drawn value as text. */
-  function pointsTable(d, s) {
+  function pointsTable(d, s, view, selected, onSelect) {
     const cols = [['Subject'], [d.metric.title + units(d.metric), 'n']];
     if (d.form === 'tradeoff') cols.push([d.metric_x.title + units(d.metric_x), 'n'], ['Frontier']);
     if (d.form === 'progression') cols.push(['Best so far', 'n'], ['Trained']);
@@ -368,12 +385,25 @@
     const t = h('table', 'tv pts'); t.setAttribute('aria-label', d.title + (s.group ? ', ' + d.group + ' = ' + s.group : '') + ', as a table'); t.appendChild(headRow(cols));
     const tb = h('tbody');
     for (const p of s.points) {
-      const tr = h('tr'); tr.appendChild(h('td', null, p.title)); tr.appendChild(h('td', 'n', fmt(p.value)));
-      if (d.form === 'tradeoff') { tr.appendChild(h('td', 'n', fmt(p.x))); tr.appendChild(h('td', null, p.frontier ? 'yes' : '')); }
+      const key = view.byName.get(p.subject).key;
+      const tr = h('tr', 'rowbtn' + (key === selected ? ' is-sel' : ''));
+      tr.addEventListener('click', () => onSelect(key));
+      const name = h('td');
+      name.appendChild(button('linkish', p.title));
+      tr.append(name, h('td', 'n', fmt(p.value)));
+      if (d.form === 'tradeoff') { tr.appendChild(metricCell(d.metric_x, p.x, () => onSelect(key, d.metric_x.id))); tr.appendChild(h('td', null, p.frontier ? 'yes' : '')); }
       if (d.form === 'progression') { tr.appendChild(h('td', 'n', fmt(p.best_so_far))); tr.appendChild(h('td', 'small faint nowrap', p.trained_at ? P.day(p.trained_at) : '—')); }
       tr.appendChild(h('td', 'n', String(p.count))); tb.appendChild(tr);
     }
     t.appendChild(tb); return wrapTable(t);
+  }
+  function metricCell(metric, value, select) {
+    const cell = h('td', 'n');
+    if (value == null) { cell.textContent = fmt(value); return cell; }
+    const pick = button('linkish', fmt(value), event => { event.stopPropagation(); select(); });
+    pick.setAttribute('aria-label', metric.title + ' ' + fmt(value));
+    cell.appendChild(pick);
+    return cell;
   }
   /** A comparison chart: every metric per subject, the best of each column marked. */
   function comparisonTable(d, view, o) {
@@ -384,10 +414,20 @@
     const t = h('table', 'tv cmpgrid'); t.appendChild(headRow(cols)); const tb = h('tbody');
     for (const r of d.rows) {
       const s = view.byName.get(r.subject), key = s ? s.key : 'subject:' + r.subject;
-      const tr = h('tr', 'rowbtn' + (key === o.sel ? ' is-sel' : '')); tr.tabIndex = 0; tr.dataset.key = 'cmpgrid-' + key + '-' + r.group;
-      tr.addEventListener('click', () => o.onSelect(key)); tr.addEventListener('keydown', e => { if (e.key === 'Enter') o.onSelect(key); });
-      tr.appendChild(h('td', null, s ? s.full : r.title)); if (d.group) tr.appendChild(h('td', 'small faint', r.group));
-      for (const m of d.metrics) { const v = r.values[m.id], td = h('td', 'n' + (v != null && v === best[m.id] ? ' best' : ''), fmt(v)); if (v != null && v === best[m.id]) td.title = 'Best of the column, ' + better(m); tr.appendChild(td); }
+      const group = d.group ? d.group + '=' + r.group : '';
+      const choose = metric => o.inspect(key, metric, group, d.statistic);
+      const tr = h('tr', 'rowbtn' + (key === o.sel && group === o.group ? ' is-sel' : ''));
+      tr.dataset.key = 'cmpgrid-' + key + '-' + r.group;
+      tr.addEventListener('click', () => choose(d.metric.id));
+      const name = h('td');
+      name.appendChild(button('linkish', s ? s.full : r.title));
+      tr.appendChild(name);
+      if (d.group) tr.appendChild(h('td', 'small faint', r.group));
+      for (const m of d.metrics) {
+        const v = r.values[m.id], td = metricCell(m, v, () => choose(m.id));
+        if (v != null && v === best[m.id]) { td.classList.add('best'); td.title = 'Best of the column, ' + better(m); }
+        tr.appendChild(td);
+      }
       tb.appendChild(tr);
     }
     t.appendChild(tb); const w = wrapTable(t);
@@ -419,7 +459,7 @@
     return sec;
   }
   /** Every subject of the benchmark, sortable by any column; a row opens the subject, its box adds it to the compare set. */
-  function subjectTable(view, state, act, stat, sel, cmp, ivs) {
+  function subjectTable(view, state, act, stat, sel, cmp, ivs, inspect) {
     const sec = h('section', 'bench-all'), show = visibleSubject(state);
     const rows = view.subjects.filter(s => show(s) && (!state.ui.resultsOnly || view.metrics.some(m => valueOf(s, m.id, stat) != null)));
     const sort = state.ui.sort || { key: view.metrics.length ? 'm:' + view.metrics[0].id : 'full', dir: 1 };
@@ -441,15 +481,18 @@
     thead.appendChild(tr); t.appendChild(thead);
     const tb = h('tbody');
     for (const s of rows) {
-      const row = h('tr', 'rowbtn' + (s.key === sel ? ' is-sel' : '')); row.dataset.subject = s.name; row.addEventListener('click', () => act.select(s.key === sel ? null : s.key));
+      const open = () => inspect(s.key, view.metrics[0]?.id, '', stat);
+      const row = h('tr', 'rowbtn' + (s.key === sel ? ' is-sel' : ''));
+      row.dataset.subject = s.name;
+      row.addEventListener('click', open);
       const tdc = h('td'), cb = h('input'); cb.type = 'checkbox'; cb.checked = cmp.includes(s.key); cb.disabled = !cb.checked && state.cmp.length >= COMPARE_MOST; cb.dataset.key = 'cmp-' + s.key; cb.setAttribute('aria-label', 'Compare ' + s.full);
       cb.addEventListener('click', ev => { ev.stopPropagation(); act.toggleCompare(s.key); }); tdc.appendChild(cb); row.appendChild(tdc);
       row.appendChild(h('td', 'ck', s.model && s.model.short ? s.model.short : ''));
-      const nt = h('td'); const nb = button('linkish', s.model ? s.model.title : s.title, ev => { ev.stopPropagation(); act.select(s.key === sel ? null : s.key); }); nb.dataset.key = 'open-' + s.key; nt.appendChild(nb); row.appendChild(nt);
+      const nt = h('td'); const nb = button('linkish', s.model ? s.model.title : s.title, ev => { ev.stopPropagation(); open(); }); nb.dataset.key = 'open-' + s.key; nt.appendChild(nb); row.appendChild(nt);
       const kt = h('td'); kt.appendChild(s.model ? h('span', 'chip ' + s.kind, P.kindLabel(s.kind)) : h('span', 'small faint', 'not on the map')); row.appendChild(kt);
       row.appendChild(h('td', 'small faint nowrap grp', s.group));
       for (const m of view.metrics) {
-        const v = valueOf(s, m.id, stat), td = h('td', 'n', v == null ? '' : fmt(v)), e = v == null ? null : ivs.of(s.name, m.id, stat);
+        const v = valueOf(s, m.id, stat), td = metricCell(m, v, () => inspect(s.key, m.id, '', stat)), e = v == null ? null : ivs.of(s.name, m.id, stat);
         if (e) { const ci = h('span', 'ci', fmt(e[0]) + ' – ' + fmt(e[1])); ci.title = 'The 95 % interval of the ' + stat + ' from the per-case values'; td.appendChild(ci); td.dataset.low = String(e[0]); td.dataset.high = String(e[1]); }
         row.appendChild(td);
       }
@@ -849,7 +892,7 @@
       ]));
       const su = setup();
       if (['cancelled', 'failed', 'expired'].includes(r.state) && (r.every || r.targets.length)) {
-        const retry = button('btn sm', 'Review a fresh plan', () => act.select('plan:' + (r.every ? '*' : r.targets.join(','))));
+        const retry = button('btn sm', 'Review a fresh plan', () => act.select((r.covers?.recover ? 'plan:recover:' : 'plan:') + (r.every ? '*' : r.targets.join(','))));
         retry.dataset.key = 'replan:' + r.id;
         ins.append(h('p', 'small', 'Inspect any failed run below. Fix and commit changes first. A new plan rechecks prior products before reuse.'), retry);
       }

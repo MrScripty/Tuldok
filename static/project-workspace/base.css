@@ -459,6 +459,8 @@ body.shell { height: 100vh; display: grid; grid-template-rows: 48px auto auto 1f
   .tabs { order: 3; flex: 1 0 100%; margin: 0 -4px; padding-bottom: 4px; }   /* a row of their own, scrolling */
   .strip { flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
   .strip .hair { display: none; }
+  .sect:has(> .act-group) { flex-wrap: wrap; }
+  .sect > .act-group.inline > .actions { flex-wrap: wrap; }
 }
 .tabs a { padding: 6px 10px; border-radius: var(--radius); color: var(--ink-2); }
 .tabs a:hover { background: var(--surface-2); text-decoration: none; }

@@ -210,6 +210,7 @@ async function otherTabs(map) {
     }
     if (requests.length) {
       await press('#main .row.request'); await drawerOpen();
+      await until(() => evaluate(`!!document.querySelector('#aside h2') && document.getElementById('aside').innerText.includes('build request')`), 'the requested build details');
       const req = await evaluate(`({ title: document.querySelector('#aside h2').textContent, buttons: [...document.querySelectorAll('#aside button')].map(b => b.textContent) })`);
       assert.ok(!req.buttons.some(t => /approve|decline|cancel/i.test(t)), 'No control that changes the project: ' + req.buttons.join(', '));
       await shot(theme + '-train-request');

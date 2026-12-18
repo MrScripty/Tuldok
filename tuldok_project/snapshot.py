@@ -3,18 +3,20 @@
 Owns section 2 of docs/plans/definition-first-projects/spec-m6.md. prepare()
 finds the commit the code root is at, refuses a tree whose tracked files under
 the code paths differ from that commit (unless a scratch run was asked for),
-and makes <local home>/code/<commit>/ (or <commit>-<digest of the code paths>/
-when code_paths limits it) from `git archive` once: extracted into
+and caches one copy per commit, root and selection under <local home>/code/.
+Git's archive supplies the bytes. The archive is extracted into
 a temporary directory beside it, made read-only, then renamed into place, so a
 directory under that name is always a complete snapshot of exactly those paths
 and is shared by every run at that commit with those paths. The snapshot keeps the repository's layout; the
 snapshot's code root is <snapshot>/<prefix of the code root in the
 repository>. changed_since() lists what changed under the code root since a
-commit, for the out-of-date state. Git is only read, never written: every
+commit, for the out-of-date state. The source repository is only read. Every
 call is `git -C <dir>` with a fixed argument list, no shell, optional locks
 off, literal pathspecs and a time limit.
 """
+import copy
 from dataclasses import dataclass
+from functools import cached_property
 import hashlib
 import os
 import re
@@ -24,7 +26,7 @@ import subprocess
 import tarfile
 import tempfile
 
-from . import documents
+from . import documents, integrity
 
 CODE = 'code'
 GIT_SECONDS = 60
@@ -34,6 +36,9 @@ MAX_CODE_PATHS = 64
 NAMED_CHANGES = 10
 _COMMIT = re.compile(r'^(?:[0-9a-f]{40}|[0-9a-f]{64})$')
 _PARTIAL = '.partial-'
+# Re-extract earlier archives once. Their substitutions could depend on
+# wall time (unversioned) or the contents of the local object database (v2).
+_RECEIPT_VERSION = b'v3:'
 # Variables that would point Git at another repository, index or object store than the one under -C.
 _REPOSITORY_VARIABLES = (
     'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES',
@@ -77,12 +82,23 @@ class Snapshot:
     code_root: str
     directory: str | None
     prefix: str
+    checkout: str | None = None
+
+    @cached_property
+    def committed_files(self):
+        """Only module discovery needs the unfiltered tree, including paths omitted by the archive."""
+        return CommitFiles(self.checkout, self.commit, None)
+
+    def committed_kind(self, name):
+        return self.committed_files.kind(name)
 
 
 # ------------------------------------------------------------------- Git
 
 def _environment():
     environment = {key: value for key, value in os.environ.items() if key not in _REPOSITORY_VARIABLES}
+    # Every operation, including history lookups, must read the named objects.
+    environment['GIT_NO_REPLACE_OBJECTS'] = '1'
     environment['GIT_OPTIONAL_LOCKS'] = '0'
     environment['GIT_LITERAL_PATHSPECS'] = '1'
     environment['GIT_TERMINAL_PROMPT'] = '0'
@@ -90,15 +106,23 @@ def _environment():
     return environment
 
 
-def _git(directory, purpose, *arguments, stdout=None, code='git-failed', seconds=GIT_SECONDS):
+def _git(directory, purpose, *arguments, stdout=None, code='git-failed', seconds=GIT_SECONDS, isolated=False,
+         clock=None):
     """Run `git -C directory arguments...` and return its standard output (bytes, or None when stdout is a file).
 
     purpose completes the sentence "Git could not ..." in the error raised on failure.
     """
+    environment = _environment()
+    if isolated:
+        environment = {k: v for k, v in environment.items() if not k.startswith('GIT_TEST_')}
+        if clock is not None:
+            environment['GIT_TEST_DATE_NOW'] = str(clock)
+        environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1', GIT_ATTR_NOSYSTEM='1',
+                           TZ='UTC')
     command = ['git', '-C', os.fspath(directory), *arguments]
     try:
         done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=stdout or subprocess.PIPE,
-                              stderr=subprocess.PIPE, env=_environment(), timeout=seconds, check=False)
+                              stderr=subprocess.PIPE, env=environment, timeout=seconds, check=False)
     except FileNotFoundError:
         raise SnapshotError(f'Git could not {purpose}: the git program was not found on PATH.', 'git-failed') from None
     except subprocess.TimeoutExpired:
@@ -184,7 +208,7 @@ def prepare(code_root, code_paths=None, *, home, scratch=False):
     """Return the Snapshot a run at code_root sees; code_paths (relative to the code root) limits it, None is all.
 
     home is the project's local home (local.home). A clean run reuses or makes
-    <home>/code/<snapshot_name(commit, code_paths)>/. A scratch run uses code_root in place and writes nothing.
+    <home>/code/<snapshot_name(commit, code_paths, prefix)>/. A scratch run uses code_root in place and writes nothing.
     Raises SnapshotError when the code cannot be prepared.
     """
     code_root = os.path.abspath(os.fspath(code_root))
@@ -206,18 +230,65 @@ def prepare(code_root, code_paths=None, *, home, scratch=False):
         raise SnapshotError(f'The code has changes that are not committed: {listed}. '
                             f'Commit or discard them, or ask for a scratch run.', 'dirty', files=shown)
 
-    directory = os.path.join(os.fspath(home), CODE, snapshot_name(commit, paths))
-    if not os.path.isdir(directory):
-        _build(top, commit, _pathspecs(prefix, paths), directory)
+    return _materialize(top, prefix, commit, paths, home)
+
+
+def proposed(code_root, code_paths, home):
+    """The same committed archive as prepare, plus any tracked edits for a separate dirty-tree check."""
+    paths = _validated(code_paths)
+    top, prefix = _repository(code_root)
+    commit = head(code_root)
+    code = _materialize(top, prefix, commit, paths, home)
+    edits = _changed_tracked(code_root, paths or ['.'])
+    if not edits:
+        return code, None
+    tree = CommitFiles(code_root, commit, paths)
+    return code, (tree, tree.with_tracked_edits(edits))
+
+
+def verify_route(folder, declared, code_root, commit):
+    """A tracked code-root link must select the same tree for a fresh checkout."""
+    route = os.path.normpath(os.path.join(folder, declared))
+    if route == code_root:
+        return
+    top, _ = _repository(code_root)
+    if os.path.commonpath([top, route]) == top:
+        tree = CommitFiles(top, commit, None)
+        if tree.realpath(route) != code_root:
+            raise SnapshotError('The code_root link differs from the commit. Commit the link and retry.', 'dirty')
+
+
+def verify_cache(code, home):
+    receipt = os.path.join(home, 'code-integrity', os.path.basename(code.directory))
+    if not _intact(code.directory, receipt):
+        raise SnapshotError('The cached code changed. Review a fresh plan to restore the committed files.', 'invalid')
+
+
+def _materialize(top, prefix, commit, paths, home):
+    directory = os.path.join(os.fspath(home), CODE, snapshot_name(commit, paths, prefix))
+    pathspecs = _pathspecs(prefix, paths)
+    # A previous import may share an inode with a product. A read-only bit
+    # cannot establish that this tree still contains the delivered bytes.
+    receipt = os.path.join(os.fspath(home), 'code-integrity', os.path.basename(directory))
+    try:
+        if not _intact(directory, receipt):
+            _build(top, commit, pathspecs, directory, receipt)
+    except (OSError, RecursionError) as exc:
+        raise SnapshotError(f'Cannot verify the cached code for {commit[:12]}. Check local storage.',
+                            'invalid') from exc
+    _require_paths(directory, pathspecs)
     snapshot_root = os.path.join(directory, prefix) if prefix else directory
-    return Snapshot(commit, False, snapshot_root, directory, prefix)
+    return Snapshot(commit, False, snapshot_root, directory, prefix, os.path.join(top, prefix))
 
 
-def snapshot_name(commit, code_paths):
-    """<commit> for the whole code root; <commit>-<first 12 hex of SHA-256 of the sorted paths, one per line>."""
-    if code_paths is None:
+def snapshot_name(commit, code_paths, prefix=''):
+    """Keep different roots distinct even if HEAD and the relative selection agree."""
+    if not prefix and code_paths is None:
         return commit
-    digest = hashlib.sha256('\n'.join(sorted(code_paths)).encode('utf-8', 'surrogateescape')).hexdigest()
+    selection = '\n'.join(sorted(code_paths or []))
+    if prefix:
+        selection = prefix + '\0' + selection
+    digest = hashlib.sha256(os.fsencode(selection)).hexdigest()
     return f'{commit}-{digest[:DIGEST_CHARACTERS]}'
 
 
@@ -228,28 +299,107 @@ def _pathspecs(prefix, paths):
     return [f'{prefix}/{path}' if prefix else path for path in paths]
 
 
-def _build(top, commit, pathspecs, directory):
+def _require_paths(directory, paths):
+    for path in paths:
+        target = os.path.join(directory, path)
+        if not os.path.exists(target):
+            raise SnapshotError(f'The build snapshot lacks {path}. Check export-ignore in .gitattributes '
+                                'and commit the shareable file and any required link targets.', 'invalid', files=[path])
+
+
+def object_repository(top, temporary, revision):
+    """Expose objects, never the checkout's attributes, refs, index or config."""
+    objects = os.fsdecode(_git(top, 'find local objects', 'rev-parse', '--path-format=absolute',
+                               '--git-path', 'objects')).removesuffix('\n')
+    if not os.path.isabs(objects) or '\n' in objects or '\r' in objects:
+        raise SnapshotError('Cannot archive this repository object path.', 'invalid')
+    private = os.path.join(temporary, 'snapshot.git')
+    _git(top, 'prepare the snapshot', 'init', '--bare', '--template=', '--quiet', '--initial-branch=main',
+         '--object-format=' + ('sha256' if len(revision) == 64 else 'sha1'), private, isolated=True)
+    with open(os.path.join(private, 'objects', 'info', 'alternates'), 'xb') as stream:
+        stream.write(os.fsencode(objects) + b'\n')
+    return private
+
+
+def _intact(directory, receipt):
+    try:
+        with open(receipt, 'rb') as stream:
+            expected = stream.read(len(_RECEIPT_VERSION) + 65)
+        return (expected.startswith(_RECEIPT_VERSION) and os.lstat(directory).st_mode == stat.S_IFDIR | 0o555
+                and _RECEIPT_VERSION + integrity.tree_digest(directory, snapshot=True).encode('ascii') == expected)
+    except OSError:
+        return False
+
+
+def _archive_clock(private, commit):
+    """Anchor relative and human dates to the committer time, including for export-subst.
+
+    Git's date override is an internal interface. Check both sides of the
+    commit date with this Git before trusting it, even for a very recent commit.
+    """
+    def date(clock):
+        return _git(private, 'verify the archive clock', 'log', '-1', '--no-walk', '--no-show-signature',
+                    '--format=%ct%x00%cr', commit, '--', isolated=True, clock=clock).rstrip(b'\n')
+
+    stamp, _, relative = date(0).partition(b'\0')
+    if stamp.isdigit():
+        timestamp = int(stamp)
+        expected = b'in the future' if timestamp else b'0 seconds ago'
+        if relative == expected and date(timestamp + 1) == stamp + b'\x001 second ago':
+            return timestamp
+    raise SnapshotError('Git cannot fix the archive clock for reproducible date substitutions. '
+                        'Use a Git version that supports GIT_TEST_DATE_NOW and retry.', 'git-failed')
+
+
+def extract_code(top, commit, pathspecs, destination, *, required=()):
+    """Use the same Git attributes, path selection and safe extraction for builds and sharing review."""
+    with tempfile.TemporaryDirectory() as temporary, tempfile.TemporaryFile(dir=os.path.dirname(destination)) as archive:
+        private = object_repository(top, temporary, commit)
+        _git(private, f'archive commit {commit}', '-c', 'core.attributesFile=' + os.devnull,
+             # %h, %t and %p must not depend on unrelated objects sharing a prefix.
+             '-c', 'core.abbrev=no', 'archive', '--format=tar', commit, '--', *pathspecs,
+             stdout=archive, seconds=ARCHIVE_SECONDS, isolated=True, clock=_archive_clock(private, commit))
+        archive.seek(0)
+        _extract(archive, destination)
+    _require_paths(destination, pathspecs)
+    _require_paths(destination, required)
+
+
+def _build(top, commit, pathspecs, directory, receipt):
     """Make directory from `git archive commit -- pathspecs`, atomically; a concurrent build's result wins quietly."""
     parent = os.path.dirname(directory)
     os.makedirs(parent, exist_ok=True)
+    os.makedirs(os.path.dirname(receipt), exist_ok=True)
+    replace = os.path.lexists(directory)
     # Partial names start with '.', so they are never a snapshot name (<commit> or <commit>-<digest>).
     partial = tempfile.mkdtemp(prefix=f'{_PARTIAL}{os.path.basename(directory)}-', dir=parent)
     try:
-        with tempfile.TemporaryFile(dir=parent) as archive:
-            # commit is a full id from rev-parse; '--' keeps the paths from being read as options.
-            _git(top, f'archive commit {commit}', 'archive', '--format=tar', commit, '--',
-                 *pathspecs, stdout=archive, seconds=ARCHIVE_SECONDS)
-            archive.seek(0)
-            _extract(archive, partial)
+        extract_code(top, commit, pathspecs, partial)
         _make_read_only(partial)
-        try:
-            os.rename(partial, directory)
-        except OSError:
-            if not os.path.isdir(directory):
-                raise
-            # Another build put the same snapshot in place first; ours is discarded below.
-        else:
-            partial = None
+        expected = integrity.tree_digest(partial, snapshot=True).encode('ascii')
+        # Stage the complete replacement before moving a damaged or legacy
+        # cache aside. Never follow a replaced root or modify linked files.
+        with tempfile.TemporaryDirectory(dir=parent) as staging:
+            if replace and os.path.lexists(directory):
+                if stat.S_ISDIR(os.lstat(directory).st_mode):
+                    # Keep the same parent so renaming a read-only directory
+                    # does not require changing its '..' entry.
+                    old = tempfile.mkdtemp(prefix=_PARTIAL, dir=parent)
+                    os.rename(directory, old)
+                    _remove(old)
+                else:
+                    os.rename(directory, os.path.join(staging, 'old'))
+            try:
+                os.rename(partial, directory)
+            except OSError:
+                if integrity.tree_digest(directory, snapshot=True).encode('ascii') != expected:
+                    raise
+            else:
+                partial = None
+            marker = os.path.join(staging, 'receipt')
+            with open(marker, 'xb') as stream:
+                stream.write(_RECEIPT_VERSION + expected)
+            os.replace(marker, receipt)
     finally:
         if partial is not None:
             _remove(partial)
@@ -301,6 +451,122 @@ def _remove(root):
             if not os.path.islink(path):
                 os.chmod(path, 0o755)
     shutil.rmtree(root)
+
+
+class CommitFiles:
+    """Read paths like a snapshot without extracting or reading regular files.
+
+    Only symlinks need their blob contents. Resolve them component by component
+    in the committed tree, never against the author's filesystem.
+    """
+
+    def __init__(self, code_root, commit, paths):
+        self.root = os.path.realpath(code_root)
+        self.files = {}
+        self.links = {}
+        listed = _git(code_root, 'list committed inputs', 'ls-tree', '-rz', commit, '--', *(_validated(paths) or ['.']))
+        for entry in listed.split(b'\0'):
+            if not entry:
+                continue
+            header, name = entry.split(b'\t', 1)
+            mode, kind, blob = header.split()
+            if kind != b'blob':
+                continue
+            path = os.path.join(self.root, os.fsdecode(name))
+            self.files[path] = blob
+            if mode == b'120000':
+                self.links[path] = None
+        self._directories()
+
+    def _directories(self):
+        self.directories = {self.root}
+        for path in self.files:
+            parent = os.path.dirname(path)
+            while parent not in self.directories:
+                self.directories.add(parent)
+                parent = os.path.dirname(parent)
+
+    def with_tracked_edits(self, edits):
+        """Overlay only tracked edits. A dirty file gets a distinct identity without reading its bytes."""
+        top, _ = _repository(self.root)
+        view = copy.copy(self)
+        view.edits = {os.path.relpath(os.path.join(top, name), self.root) for name in edits}
+        view.files, view.links = self.files.copy(), self.links.copy()
+        for name in edits:
+            path = os.path.join(top, name)
+            if os.path.commonpath([path, self.root]) != self.root:
+                raise SnapshotError(f'Changed path {name} leaves the code root.', 'invalid')
+            view.files.pop(path, None)
+            view.links.pop(path, None)
+            parent = os.path.dirname(path)
+            if os.path.realpath(parent) != parent:
+                continue  # a directory was replaced by a link
+            try:
+                mode = os.lstat(path).st_mode
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            if stat.S_ISREG(mode) or stat.S_ISLNK(mode):
+                view.files[path] = None
+            if stat.S_ISLNK(mode):
+                view.links[path] = os.readlink(path)
+        view._directories()
+        return view
+
+    def realpath(self, path, *, missing_ok=False):
+        # Keep .. components until any preceding links have been resolved.
+        if path != self.root and not path.startswith(self.root + os.sep):
+            raise SnapshotError(f'{path} leaves the code root.', 'unsafe-archive')
+        pending = path[len(self.root):].split(os.sep)[::-1]
+        current = self.root
+        followed = 0
+        while pending:
+            name = pending.pop()
+            if current not in self.directories:
+                if missing_ok:
+                    return None
+                raise SnapshotError(f'Cannot follow {path} through {current}.', 'invalid')
+            if name in ('', '.'):
+                continue
+            if name == '..':
+                if current == self.root:
+                    raise SnapshotError(f'{path} leaves the code root.', 'unsafe-archive')
+                current = os.path.dirname(current)
+                continue
+            child = os.path.join(current, name)
+            if child not in self.links:
+                current = child
+                continue
+            followed += 1
+            if followed > 40:
+                raise SnapshotError(f'Too many links in {path}.', 'invalid')
+            if self.links[child] is None:
+                self.links[child] = os.fsdecode(_git(self.root, 'read a committed link', 'cat-file', 'blob',
+                                                      self.files[child].decode('ascii')))
+            target = self.links[child]
+            if not target or os.path.isabs(target):
+                raise SnapshotError(f'{child} needs a relative link.', 'unsafe-archive')
+            pending.extend(reversed(target.split(os.sep)))
+        return current
+
+    def kind(self, name):
+        path = self.realpath(os.path.join(self.root, name), missing_ok=True)
+        if path in self.directories:
+            return 'directory'
+        return 'file' if path in self.files else None
+
+    def isdir(self, path):
+        return path in self.directories
+
+    def islink(self, path):
+        return path in self.links
+
+    def regular(self, path):
+        if path not in self.files and path not in self.directories:
+            raise FileNotFoundError(path)
+        return path in self.files and path not in self.links
+
+    def candidates(self, root, counts):
+        return (name for name in self.files if name.startswith(root + os.sep))
 
 
 # --------------------------------------------------------- changed_since

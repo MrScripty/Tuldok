@@ -50,6 +50,13 @@ def gather(project, name, document, located):
                                     AND r.state IN ('succeeded', %s)''', (set_reference, builds.ADOPTED)).fetchone()
         found.append({'set': set_reference, 'title': definition.get('title'), 'run': row[0] if row else None,
                       'directory': os.path.join(row[1], builds.OUTPUT) if row and row[1] else None})
+    if found:
+        status = builds.status(project, focus=[item['set'] for item in found])
+        for item in found:
+            entry = status.get(item['set'], {})
+            if item['run'] and entry.get('state') != 'built':
+                reason = next(iter(entry.get('causes', [])), 'the run cannot be verified')
+                item.update(directory=None, problem=f"Rebuild {item['set']} before review because {reason}.")
     return {'name': name, 'reference': reference, 'document': document, 'located': located, 'kept': kept,
             'staged': staged, 'annotators': found, 'folder': project._state()['folder']}
 
@@ -87,7 +94,7 @@ def read_sets(gathered, wanted=None):
         item = {'set': found['set'], 'title': found['title'], 'by': None, 'run': found['run'], 'annotated': 0,
                 'skipped': 0, 'problem': None}
         if found['directory'] is None:
-            item['problem'] = 'It has no current product; build it.'
+            item['problem'] = found.get('problem') or 'It has no current product; build it.'
         else:
             try:
                 read = sets_reader.read_set(found['directory'], gathered['document'])
@@ -238,7 +245,9 @@ def compare_answer(gathered, arguments, product, index):
         filtered[name] = value
         item = {'set': name, 'value': value, 'confidence': (entry or {}).get('confidence'), 'drawn': None,
                 'problem': None}
-        load = (lambda n, s=name: loaders[s](record_id, n))
+        def load(n, s=name):
+            return loaders[s](record_id, n)
+
         try:
             if value is not None and task == 'mask':
                 item['drawn'], item['problem'] = _drawn_mask(value, load, facts.get('size'))

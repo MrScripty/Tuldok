@@ -159,6 +159,12 @@ const newestRequest = async () => (await api('build_requests', { limit: 1 })).re
   await auth.browser(send, origin);
 
   // The CPU-only workflow uses the same authenticated browser, input events and error checks.
+  if (process.argv[4] === '--cases') {
+    await require('./case_inspection.cjs')(process.argv[6], {open, press, key, byKey, settled, until, evaluate, shot, newestRequest, requestState});
+    assert.deepEqual(errors, []);
+    assert.deepEqual(failures, []);
+    return;
+  }
   if (process.argv[4] === '--inspect-study') {
     const [name, recipe, worst, step] = process.argv.slice(6);
     await open('benchmarks');

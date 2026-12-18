@@ -147,6 +147,14 @@ class CheckResultsTests(unittest.TestCase):
     def test_valid_file_has_no_problems(self):
         self.assertEqual(check_results(results_text(GOOD_ROW), BENCHMARK), [])
 
+    def test_managed_attribution_round_trip(self):
+        held = [row(producer='-'), row(subject='stepper-v2', producer='recipes/stepper')]
+        text = write_results(held)
+        self.assertEqual(read_results(text), held)
+        self.assertEqual(check_results(text, BENCHMARK), [])
+        self.assertTrue(check_results(text.replace('recipes/stepper', '../secret'), BENCHMARK))
+        self.assertTrue(check_results(text.replace('stepper-v2,rmse', 'baseline,step_time'), BENCHMARK))
+
     def test_header_only_file_is_valid(self):
         self.assertEqual(check_results(HEADER + '\n', BENCHMARK), [])
 

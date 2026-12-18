@@ -1,0 +1,95 @@
+'use strict';
+const assert = require('node:assert/strict');
+
+module.exports = async (scenario, {open, press, key, byKey, settled, until, evaluate, shot, newestRequest, requestState}) => {
+  const text = selector => evaluate(`document.querySelector(${JSON.stringify(selector)})?.innerText`);
+  async function click(selector) {
+    await press(selector);
+    await settled(selector);
+    await until(() => text('.trace-detail h4'), 'measurement');
+  }
+  await open('benchmarks');
+  if (scenario === 'recover' || scenario === 'recover-delayed') {
+    const delayed = scenario === 'recover-delayed';
+    assert.match(await text('.comparison-problem'), /Historical results.*Rebuild benchmarks\/score/);
+    assert.equal(await text('.bench-iv'), undefined);
+    if (delayed) {
+      // Hold the real response until the test has observed the pending panel.
+      await evaluate(`(() => {
+        const original = window.fetch;
+        window.fetch = async (...args) => {
+          const response = await original(...args);
+          if (response.url.endsWith('/api/project/inspect_cases')) {
+            window.fetch = original;
+            await new Promise(resolve => { window.releaseInspection = resolve; });
+          }
+          return response;
+        };
+      })()`);
+    }
+    const fit = '.bench-chart .hit[data-id="recipes/fit-a"]';
+    await press(fit);
+    if (delayed) {
+      await until(() => evaluate("typeof window.releaseInspection === 'function'"), 'held inspection');
+      assert.equal(await text('.case-inspection .note'), 'Reading…');
+      assert.equal(await text(byKey('cases:plan')), undefined);
+      await shot('reading');
+      await evaluate('window.releaseInspection()');
+    }
+    const action = byKey('cases:plan');
+    const explanation = await until(async () => await text(action) && await text('.case-inspection .note'),
+      'committed rebuild action and explanation');
+    assert.match(explanation, /Rebuild from committed sources/);
+    assert.equal(await text(action), 'Review committed rebuild');
+    await press(action);
+    await until(() => text('.plan-view .btn.primary'), 'recovery plan');
+    assert.match(await text('.plan-view'), /3 steps to build/);
+    assert.equal(await evaluate("document.querySelectorAll('.plan-view .todo').length"), 3);
+    assert.ok(!await newestRequest());
+    await shot('recover');
+    await press('.plan-view .btn.primary');
+    const request = await until(newestRequest, 'committed build');
+    await until(async () => await requestState(request.id) === 'succeeded', 'rebuilt');
+    await open('benchmarks');
+    await click(fit);
+    assert.match(await text('.trace-source summary'), /3 runs/);
+    assert.equal(await text('.comparison-problem'), undefined);
+    return;
+  }
+  if (scenario === 'regions') {
+    await click('.bench-chart .hit[data-id="recipes/fit-a"]');
+    for (const [index, region, value] of [[1, 'lower', 4], [0, 'upper', 5]]) {
+      await click(byKey('cases:row:' + index));
+      const pressed = await evaluate(`Array.from(document.querySelectorAll('.trace-list [aria-pressed=true]'),
+        button => button.dataset.key)`);
+      assert.deepEqual(pressed, ['cases:row:' + index]);
+      assert.equal(await text('.trace-detail h4'), 'case-2 · region=' + region + ' · ' + value);
+      assert.match(await text('.case-inspection'), /ambiguous.*group.*predictions.json/i);
+      assert.equal(await text('.trace-scroll'), undefined);
+      await shot(region);
+    }
+    return;
+  }
+  assert.equal(scenario, 'grid');
+  const point = grid => `[data-series="${grid}"] .hit`;
+  await click(point('G60'));
+  assert.match(await text('.trace-detail h4'), /fine.*grid=G60.*2\.45/);
+  assert.match(await text('.case-inspection'), /max 2\.45.*51 measured.*1 unavailable/);
+  assert.doesNotMatch(await text('.trace-list'), /coarse/);
+  await shot('G60');
+  await click(byKey('cases:next'));
+  assert.match(await text('.trace-list'), /51–52 of 52/);
+  assert.match(await text('.trace-detail h4'), /grid=G60/);
+  await click(byKey('cases:previous'));
+  await click(point('G15'));
+  assert.match(await text('.trace-detail h4'), /coarse.*grid=G15.*5\.88/);
+  await press(byKey('tables'));
+  await settled('chart table');
+  await evaluate(`document.querySelector('table.pts[aria-label*="G60"] button').focus()`);
+  await key(' ', 'Space', 32);
+  await settled('table row');
+  assert.match(await text('.trace-detail h4'), /fine.*grid=G60/);
+  await click(byKey('cases:all'));
+  assert.match(await text('.case-inspection'), /All groups/);
+  assert.match(await text('.trace-detail h4'), /coarse.*5\.88/);
+};

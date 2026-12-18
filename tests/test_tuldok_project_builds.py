@@ -13,6 +13,7 @@ made to fail, stall, pause or leave out an output through BUILDABLE_*
 variables passed as extra environment. No GPU is used: the two "GPU" steps
 only declare gpu: true and sleep.
 """
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -256,7 +257,8 @@ class FullBuild(BuildCase):
         self.assertEqual(fit['argv'][1:5], ['train.py', '--data',
                                             os.path.join(products['datasets/numbers', '']['directory'], 'numbers.json'),
                                             '--settings'])
-        snapshot_root = os.path.join(self.home, self.project_id, 'code', commit, 'code')
+        suffix = hashlib.sha256(b'code\0').hexdigest()[:12]
+        snapshot_root = os.path.join(self.home, self.project_id, 'code', f'{commit}-{suffix}', 'code')
         self.assertEqual(fit['argv'][5], os.path.join(snapshot_root, 'settings/fit-a.json'))
         self.assertEqual(fit['environment']['interpreter'], sys.executable)
         self.assertEqual(runs['benchmarks/score', 'fit-a']['inputs']['{recipe}']['run_id'], fit['id'])
@@ -287,6 +289,27 @@ class FullBuild(BuildCase):
         points = data_chart['series'][0]['points']
         self.assertEqual(sorted(point['subject'] for point in points), ['fit-a', 'zero'])
         self.assertEqual(data_chart['missing'], [])
+
+    def test_targeted_checks_leave_an_unrelated_dataset_unread(self):
+        self.build_all()
+        data = Path(self.products('datasets/numbers')[0]['directory'], 'numbers.json')
+        data.write_bytes(b'x' * data.stat().st_size)
+        opened = []
+        original = os.open
+
+        def record(path, *args, **kwargs):
+            if path == str(data):
+                opened.append(path)
+            return original(path, *args, **kwargs)
+
+        with mock.patch('os.open', record):
+            self.assertEqual(self.plan('steps/gpu-one')['counts']['build'], 1)
+            with self.opened() as project:
+                project.definition('steps/gpu-one')
+            self.assertEqual(opened, [])
+            self.assertEqual(self.plan('charts/score-ranking')['counts']['build'], 3)
+            self.assertEqual(opened, [str(data)])
+        self.assertEqual(self.status()['datasets/numbers']['state'], 'out-of-date')
 
     def test_a_second_build_runs_nothing(self):
         self.build_all()

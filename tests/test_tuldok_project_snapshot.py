@@ -216,6 +216,120 @@ class Prepare(Repository):
         self.assertTrue(commands, 'Git is still asked for the commit')
         self.assertFalse(any('archive' in command for command in commands), commands)
 
+    def test_historical_reads_always_use_the_actual_commit_tree_and_blob(self):
+        cited = self.head()
+        self.write('lab/train.py', 'print("replacement")\n')
+        changed = self.commit('Different implementation')
+        for suffix in ('', '^{tree}', ':lab/train.py'):
+            original, replacement = (self.git('rev-parse', rev + suffix) for rev in (cited, changed))
+            with self.subTest(suffix=suffix):
+                self.git('replace', original, replacement)
+                try:
+                    self.assertEqual(snapshot.file_at(self.repo / 'lab', cited, 'train.py', 100)[1],
+                                     b'print("train")\n')
+                    self.assertIn('lab/train.py', snapshot.changed_since(self.repo, cited))
+                finally:
+                    self.git('replace', '-d', original)
+
+    def test_archive_ignores_local_attributes_and_refs_and_honours_the_commit(self):
+        self.write('lab/train.py', 'revision=$Format:%H$ refs=$Format:%D$\n')
+        self.write('.gitattributes', 'lab/train.py export-subst\n')
+        commit = self.commit('Use archive substitutions')
+        self.write('.git/info/attributes', 'lab/train.py export-ignore\n')
+        self.git('branch', 'local')
+        self.git('update-ref', 'refs/remotes/peer/topic', commit)
+        first = self.prepare()
+        (self.repo / '.git/info/attributes').unlink()
+        self.git('tag', 'other')
+        self.assertEqual(first, self.prepare())
+        cold = snapshot.prepare(self.repo, home=self.base / 'cold')
+        for made in (first, cold):
+            self.assertEqual((Path(made.code_root) / 'lab/train.py').read_text(), f'revision={commit} refs=\n')
+
+    def test_archive_shorthand_uses_full_object_ids_and_replaces_short_receipts(self):
+        parent = self.head()
+        self.write('lab/train.py', '$Format:%h|%t|%p$\n')
+        self.write('.gitattributes', 'lab/train.py export-subst\n')
+        commit = self.commit('Substitute commit, tree and parent')
+        tree = self.git('rev-parse', 'HEAD^{tree}')
+        full = f'{commit}|{tree}|{parent}\n'
+        self.git('config', 'core.abbrev', '5')
+        first = self.prepare()
+        directory = Path(first.directory)
+        path = directory / 'lab/train.py'
+        self.assertEqual(path.read_text(), full)
+        path.chmod(0o644)
+        path.write_text(f'{commit[:7]}|{tree[:7]}|{parent[:7]}\n')
+        path.chmod(0o444)
+        receipt = self.home / 'code-integrity' / directory.name
+        receipt.write_text('v2:' + snapshot.integrity.tree_digest(directory, snapshot=True))
+        self.git('config', 'core.abbrev', '12')
+        for made in (self.prepare(), snapshot.prepare(self.repo, home=self.base / 'cold')):
+            self.assertEqual((Path(made.code_root) / 'lab/train.py').read_text(), full)
+        self.assertTrue(receipt.read_text().startswith('v3:'))
+
+    def dated_commit(self):
+        self.write('lab/train.py', '$Format:%ar|%cr|%ah|%ch|%H|%D$\n')
+        self.write('.gitattributes', 'lab/train.py export-subst\n')
+        with mock.patch.dict(os.environ, GIT_AUTHOR_DATE='2020-01-01T00:00:00Z',
+                             GIT_COMMITTER_DATE='2020-01-01T00:00:00Z'):
+            return self.commit('Substitute dates as of the commit')
+
+    def test_archive_dates_are_fixed_and_old_clock_receipts_are_replaced(self):
+        commit = self.dated_commit()
+        with mock.patch.dict(os.environ, GIT_TEST_DATE_NOW='1700000000'):
+            first = self.prepare()
+        directory = Path(first.directory)
+        receipt = self.home / 'code-integrity' / directory.name
+        # Simulate a valid pre-upgrade receipt for an archive extracted at a different time.
+        file = directory / 'lab/train.py'
+        file.chmod(0o644)
+        file.write_text('4 years ago\n')
+        file.chmod(0o444)
+        receipt.write_text(snapshot.integrity.tree_digest(directory, snapshot=True))
+        with mock.patch.dict(os.environ, GIT_TEST_DATE_NOW='1800000000'):
+            repaired = self.prepare()
+            cold = snapshot.prepare(self.repo, home=self.base / 'cold')
+        for made in (repaired, cold):
+            self.assertEqual((Path(made.code_root) / 'lab/train.py').read_text(),
+                             '0 seconds ago|' * 4 + commit + '|\n')
+        self.assertEqual(repaired, self.prepare())
+
+    def test_git_without_clock_control_cannot_certify_an_archive(self):
+        self.dated_commit()
+        real_run = subprocess.run
+
+        def without_control(*args, **kwargs):
+            kwargs['env'].pop('GIT_TEST_DATE_NOW', None)
+            return real_run(*args, **kwargs)
+
+        with mock.patch.object(snapshot.subprocess, 'run', side_effect=without_control):
+            with self.assertRaisesRegex(SnapshotError, 'archive clock'):
+                self.prepare()
+
+    def test_repair_checks_modes_links_bytes_and_membership(self):
+        root = Path(self.prepare().code_root) / 'lab'
+        root.chmod(0o755)
+        (root / 'link.py').unlink()
+        (root / 'link.py').symlink_to('run.sh')
+        (root / 'run.sh').chmod(0o444)
+        (root / 'train.py').chmod(0o644)
+        (root / 'train.py').write_text('print("wrong")\n')
+        (root / 'train.py').chmod(0o444)
+        (root / 'extra.py').touch()
+        self.prepare()
+        self.assertTrue(os.access(root / 'run.sh', os.X_OK))
+        self.assertFalse((root / 'extra.py').exists())
+        self.assertEqual((root / 'link.py').read_text(), 'print("train")\n')
+
+    def test_distinct_roots_at_one_commit_never_share_partial_archives(self):
+        first = self.prepare(self.repo / 'lab')
+        second = self.prepare(self.repo / 'other')
+        whole = self.prepare()
+        self.assertEqual(len({first.directory, second.directory, whole.directory}), 3)
+        self.assertTrue((Path(second.code_root) / 'notes.txt').is_file())
+        self.assertTrue((Path(whole.code_root) / 'configs/k1.json').is_file())
+
     def test_different_code_paths_at_one_commit_make_different_snapshots(self):
         commit = self.head()
         narrow = self.prepare(code_paths=['configs'])

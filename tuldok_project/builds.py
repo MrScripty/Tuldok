@@ -14,7 +14,7 @@ launcher.run (so other commands can open it), and opened again to check the
 outputs, import a benchmark's results and record the product. A run left
 queued or running by a builder that is gone becomes unknown whenever builds
 are looked at; nothing is ever restarted. Files are never deleted here,
-except an estimate's throwaway directory. A run in state adopted ran
+except temporary estimate and retry inputs. A run in state adopted ran
 nothing: adoption.py recorded files made elsewhere as its product, and
 status checks its local availability. An assessed rebuild needs managed
 inputs. A later build replaces it like any other. A dataset whose run
@@ -57,7 +57,7 @@ import uuid
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
-from . import annotations, documents, environments, graph, integrity, launcher, local, result_rows, snapshot, store
+from . import annotations, dependencies, documents, environments, graph, integrity, launcher, local, result_rows, snapshot, store
 from . import folder as folder_reader
 from . import steps as steps_module
 
@@ -116,6 +116,9 @@ TABLES = (
     'ALTER TABLE {schema}.runs ADD COLUMN IF NOT EXISTS annotations jsonb',
     # A generate's run keeps the Pumas endpoint it asked: {address, version} (spec-d5.md section 3).
     'ALTER TABLE {schema}.runs ADD COLUMN IF NOT EXISTS endpoint jsonb',
+    'ALTER TABLE {schema}.runs ADD COLUMN IF NOT EXISTS dependencies jsonb',
+    'ALTER TABLE {schema}.runs ADD COLUMN IF NOT EXISTS partial_sha256 text',
+    'ALTER TABLE {schema}.runs ADD COLUMN IF NOT EXISTS measurements_sha256 text',
     '''CREATE TABLE IF NOT EXISTS {schema}.products (
            run_id text PRIMARY KEY,
            reference text NOT NULL, subject text NOT NULL DEFAULT '',
@@ -130,6 +133,7 @@ TABLES = (
     '''CREATE TABLE IF NOT EXISTS {schema}.estimates (
            reference text PRIMARY KEY, definition_sha256 text NOT NULL,
            "values" jsonb NOT NULL, measured_at timestamptz NOT NULL)''',
+    'ALTER TABLE {schema}.estimates ADD COLUMN IF NOT EXISTS dependencies jsonb',
 )
 
 _RUN_COLUMNS = ('id', 'reference', 'subject', 'plan_id', 'state', 'scratch', 'commit', 'inputs', 'environment',
@@ -283,6 +287,8 @@ def _same_execution(text, recorded, subject):
     def execution(raw):
         value = documents.decode(raw)
         value.pop('title', None)
+        value.pop('serve', None)
+        _run_block(value).pop('estimate', None)
         if value.get('kind') == 'benchmark':
             for field in ('assessment', 'description', 'card', 'evidence'):
                 value.pop(field, None)
@@ -293,19 +299,27 @@ def _same_execution(text, recorded, subject):
     return execution(recorded) == execution(text)
 
 
-def _external_source_problem(settings, expected):
+def _source_problem(settings, expected, code=None):
     # Only revisit the settings of a previously approved import. A newly
     # edited path has no authority to trigger filesystem reads during planning.
+    if not settings:
+        return 'import freshness is unknown. Review the plan and rebuild the dataset'
+    settings = json.loads(settings)
+    external = os.path.isabs(settings['source'])
+    if not external and (code is None or code.scratch):
+        return None  # status checks the proposed snapshot separately
+    source = 'external source' if external else 'snapshot source'
     try:
-        current = steps_module.external_import_digest(json.loads(settings))
+        current = (steps_module.external_import_digest(settings) if external else
+                   steps_module.snapshot_import_digest(settings, code.code_root))
     except (OSError, steps_module.StepError):
-        return 'its external source cannot be verified. Check access and retry'
+        return f'its {source} cannot be verified. Check access and retry'
     if current != expected:
-        return 'its external source changed. Review the selected files and repeat the import'
+        return f'its {source} changed. Review the selected files and repeat the import'
     return None
 
 
-def _product_problem(product):
+def _product_problem(product, code=None):
     """Explain missing files first, then verify the complete product."""
     root = product['directory']
     if not root or not os.path.isdir(root) or os.path.islink(root):
@@ -334,8 +348,11 @@ def _product_problem(product):
             return f'its output {output["path"]} is missing or inaccessible'
         if size != output['bytes']:
             return f'its output {output["path"]} changed size since run {_short(product["run_id"])}'
+    if not product['scratch'] and not product['adopted'] and (not product['source_sha256'] or not product['commit']):
+        if _run_block(documents.decode(product['definition'])).get('step') == 'import':
+            return 'import freshness is unknown. This earlier import lacks input evidence. Review the plan and rebuild'
     if product['source_sha256']:
-        problem = _external_source_problem(product['settings'], product['source_sha256'])
+        problem = _source_problem(product['settings'], product['source_sha256'], code)
         if problem:
             return problem
     if not product['content_sha256']:
@@ -348,19 +365,21 @@ def _product_problem(product):
     return None
 
 
-def _own_causes(document, text, product, current, changes, code_root, definitions):
+def _own_causes(document, text, product, current, changes, code_root, definitions, proposal):
     """The out-of-date causes of one current product that do not depend on other definitions' states."""
     causes = []
     if not _same_execution(text, product['definition'], product.get('subject_document')):
         causes.append(f'its definition changed since run {_short(product["run_id"])}')
     environment = _run_block(document).get('environment')
     runtime = product['environment'] or {}
-    if environment and runtime.get('reference') == environment:
+    if environment:
         required = definitions.get(environment)
-        if not required or not environments.compare(required, runtime.get('found') or {})[0]:
+        if (runtime.get('reference') != environment or not required
+                or not environments.compare(required, runtime.get('found') or {})[0]):
             causes.append(f'its recorded runtime no longer satisfies {environment}')
     settings_file = _run_block(document).get('settings_file')
-    if isinstance(settings_file, str) and settings_text(document, code_root) != product['settings']:
+    if (product['scratch'] and isinstance(settings_file, str)
+            and settings_text(document, code_root) != product['settings']):
         causes.append(f'its settings file {settings_file} changed since run {_short(product["run_id"])}')
     recorded = product['inputs'] or {}
     for key, reference in _uses(document, product.get('subject_document')).items():
@@ -369,23 +388,41 @@ def _own_causes(document, text, product, current, changes, code_root, definition
             causes.append(f'{_input_words(key, reference)} has no current product')
         elif (recorded.get(key) or {}).get('run_id') != now['run_id']:
             causes.append(f'{_input_words(key, reference)} was rebuilt since (now run {_short(now["run_id"])})')
-    if not product['scratch'] and product['commit']:
-        changed = changes[product['commit']]
-        if isinstance(changed, str):
-            causes.append(f'code freshness is unknown because Git could not compare {product["commit"][:12]} '
-                          f'({changed}). Check the checkout and retry')
-        else:
-            sources = [source for source in _run_block(document).get('sources', []) if isinstance(source, str)]
-            lock = (definitions.get(environment, {}).get('install') or {}).get('requirements')
-            if lock:
-                sources.append(lock)
-            hits = sorted(path for path in changed if any(_under(path, source) for source in sources))
+    source = import_source(document)
+    if not product['scratch'] and ('settings' in _run_block(document) or settings_file) and product['settings'] is None:
+        causes.append('its settings evidence is missing. Review the plan and rebuild')
+    if product['scratch'] or causes:
+        return causes
+    commit = product['commit']
+    if not commit or not product['dependencies']:
+        return ['dependency freshness is unknown. Earlier run lacks evidence. Review the plan and rebuild']
+    changed = changes[commit]
+    if isinstance(changed, str):
+        return [f'code freshness is unknown because Git could not compare {commit[:12]} '
+                f'({changed}). Check the checkout and retry']
+    try:
+        code, edits = proposal()
+        now, dirty = dependencies.capture(document, definitions, code, edits=edits)
+        problem = dependencies.difference(product['dependencies'], now, dirty)
+        if isinstance(problem, list):
+            if settings_file in problem:
+                causes.append(f'its settings file {settings_file} changed since run {_short(product["run_id"])}')
+            else:
+                causes.append(f'its code changed since commit {commit[:12]}: {_named(problem)}')
+        elif problem:
+            causes.append(problem)
+        if source:
+            settings = document['run']['settings']
+            hits = steps_module.dirty_import_paths(settings, *edits) if edits else []
+            if steps_module.snapshot_import_digest(settings, code.code_root) != product['source_sha256']:
+                hits = sorted(path for path in changed if _under(path, source)) or [source]
             if hits:
-                causes.append(f'its code changed since commit {product["commit"][:12]}: {_named(hits)}')
-            source = import_source(document)
-            hits = sorted(path for path in changed if source is not None and _under(path, source))
-            if hits:
-                causes.append(f'its source {source} changed since commit {product["commit"][:12]}: {_named(hits)}')
+                causes.append(f'its source {source} changed since commit {commit[:12]}: {_named(hits)}')
+    except (OSError, snapshot.SnapshotError, steps_module.StepError, local.SettingsError) as exc:
+        what = f'source {source}' if source else 'code'
+        causes.append(f'freshness of {what} is unknown. Check the Git inputs and retry. {exc}')
+    if set(product.get('annotations') or {}) != set(step_tasks(document)):
+        causes.append('annotation evidence is missing. Review the tasks and rebuild')
     return causes
 
 
@@ -475,6 +512,9 @@ class _LineFiles:
     def causes(self, product):
         found = []
         for reference, item in sorted((product.get('annotations') or {}).items()):
+            if not isinstance(item, dict) or not item.get('file') or (item.get('blob') and not item.get('sha256')):
+                found.append(f'annotation evidence for {reference} is missing. Review the task and rebuild')
+                continue
             now = self.now(item, product['scratch'])
             if now is self._UNKNOWN:
                 found.append(f'annotation freshness is unknown for {reference} ({item["file"]}). Check access and retry')
@@ -486,24 +526,32 @@ class _LineFiles:
         return found
 
 
-def _reproduction_inputs(definitions, targets):
-    """Select the chains of assessed targets, leaving independent exploratory work alone."""
+def _reproduction_inputs(definitions, targets, recover):
+    """Select the chains of assessed targets or explicit recovery requests, leaving independent exploratory work alone."""
     requested = [definitions.get(ref, {}).get('benchmark', ref) for ref in targets]
-    pending = [ref for ref in requested if 'assessment' in definitions.get(ref, {})]
-    seen = set()
+    pending = [ref for ref in requested if recover or 'assessment' in definitions.get(ref, {})]
+    return _input_chain(definitions, pending)
+
+
+def _input_chain(definitions, targets):
+    """Follow build inputs, benchmark recipes and the targets of charts and annotation tasks."""
+    seen, pending = set(), list(targets)
     while pending:
         reference = pending.pop()
         if reference in seen:
             continue
         seen.add(reference)
-        document = definitions.get(reference, {})
-        pending.extend(_uses(document).values())
-        pending.extend(s['recipe'] for s in _subjects(document) if 'recipe' in s)
+        for use in graph.uses(definitions.get(reference)):
+            if use.role.startswith(('input:', 'subject:')) or use.role in ('benchmark', 'dataset'):
+                pending.append(use.target)
     return seen
 
 
-def status(project, *, reproduction_targets=()):
+def status(project, *, reproduction_targets=(), recover=False, focus=()):
     """{reference: {state, causes, scratch, adopted, subjects}} for every dataset, recipe, step and benchmark with runs or products.
+
+    With targets, verify just their input chains. Use focus for ordinary
+    status and reproduction_targets for a plan or a comparison.
 
     state is running, built, out-of-date or failed (section 5); a definition
     absent from the result has none of them. causes are sentences saying why
@@ -512,7 +560,7 @@ def status(project, *, reproduction_targets=()):
     intact current product was adopted (adoption.py) is built and adopted.
     A subject whose recipe has a
     current product would run even when the recipe's label holds it. In
-    assessed target chains a scratch or adopted input cannot prove a rebuild.
+    assessed and recovery target chains a scratch or adopted input cannot prove a rebuild.
     """
     connection, schema = project._connection, project.schema
     if connection.execute(_q(schema, 'SELECT NOT EXISTS (SELECT 1 FROM {schema}.runs)')).fetchone()[0]:
@@ -522,20 +570,24 @@ def status(project, *, reproduction_targets=()):
                                              WHERE NOT removed''')).fetchall()
     texts = {reference: text for reference, text, _ in rows}
     definitions = {reference: document for reference, _, document in rows}
-    reproduce = _reproduction_inputs(definitions, reproduction_targets)
+    targets = [*focus, *reproduction_targets]
+    scope = _input_chain(definitions, targets) if targets else definitions
+    reproduce = _reproduction_inputs(definitions, reproduction_targets, recover)
     current = {}
     for (run_id, reference, subject, outputs, scratch, commit, definition, settings, inputs, state,
-         read, directory, environment, size, digest, source_digest) in connection.execute(_q(
+         read, directory, environment, size, digest, source_digest, evidence, measurements) in connection.execute(_q(
             schema, '''SELECT p.run_id, p.reference, p.subject, p.outputs, r.scratch, r.commit, r.definition,
                               r.settings, r.inputs, r.state, r.annotations, p.directory, r.environment,
                               CASE WHEN r.state = 'adopted' THEN r.bytes ELSE p.directory_bytes END,
-                              p.content_sha256, p.source_sha256
-                       FROM {schema}.products p JOIN {schema}.runs r ON r.id = p.run_id WHERE p.current''')):
+                              p.content_sha256, p.source_sha256, r.dependencies, r.measurements_sha256
+                       FROM {schema}.products p JOIN {schema}.runs r ON r.id = p.run_id WHERE p.current
+                         AND p.reference = ANY(%s)'''), (list(scope),)):
         current[reference, subject] = {'run_id': run_id, 'outputs': outputs, 'scratch': scratch, 'commit': commit,
                                        'definition': definition, 'settings': settings, 'inputs': inputs,
                                        'adopted': state == ADOPTED, 'annotations': read,
                                        'directory': directory, 'environment': environment, 'bytes': size,
-                                       'content_sha256': digest, 'source_sha256': source_digest}
+                                       'content_sha256': digest, 'source_sha256': source_digest, 'dependencies': evidence,
+                                       'measurements': measurements}
     latest = {reference: (run_id, state, problem) for reference, run_id, state, problem in connection.execute(_q(
         schema, '''SELECT DISTINCT ON (reference) reference, id, state, problem FROM {schema}.runs
                    ORDER BY reference, queued_at DESC, id''')).fetchall()}
@@ -552,8 +604,18 @@ def status(project, *, reproduction_targets=()):
 
     found = {}
     out_of_date = set()
-    measured = {row[0] for row in project._execute(
-        'SELECT DISTINCT run_id FROM {schema}.result_summaries WHERE run_id IS NOT NULL')}
+
+    proposed = None
+
+    def proposal():
+        nonlocal proposed
+        if proposed is None:
+            paths = project._state()['project'].get('code_paths')
+            code, edits = snapshot.proposed(code_root, paths, local.home(project.project_id))
+            state = project._state()
+            snapshot.verify_route(state['folder'], state['code_root'], code_root, code.commit)
+            proposed = code, edits
+        return proposed
 
     def judge(reference, document, subject=None):
         key = reference, subject['name'] if subject else ''
@@ -570,13 +632,16 @@ def status(project, *, reproduction_targets=()):
             return {'state': state, 'causes': causes, 'run_id': product['run_id'],
                     'scratch': product['scratch'], 'adopted': product['adopted']}
         product = {**product, 'subject_document': subject}
-        causes = _own_causes(document, texts[reference], product, current, changes, code_root, definitions)
+        causes = _own_causes(document, texts[reference], product, current, changes, code_root, definitions, proposal)
         if reference in reproduce and product['scratch']:
             causes.append('it was built from scratch code')
         if reference in reproduce and not product['outputs'] and product['bytes'] is None:
             causes.append('the output directory size was not recorded by this earlier build')
-        if 'assessment' in document and product['run_id'] not in measured:
-            causes.append('its local measurements are not linked to this run')
+        if subject and ('assessment' in document or product['measurements'] or (recover and reference in reproduce)):
+            benchmark = documents.parse_reference(reference)[1]
+            if (not product['measurements'] or product['measurements'] !=
+                    result_rows.measurement_digest(project, benchmark, subject['name'])):
+                causes.append('its local measurements changed or are not linked to this run. Rebuild this subject')
         if product['annotations']:
             causes += line_files.causes(product)
         for key, used in _uses(document, subject).items():
@@ -586,7 +651,7 @@ def status(project, *, reproduction_targets=()):
                 'scratch': product['scratch'], 'adopted': False}
 
     for reference in graph.order(definitions):
-        if reference not in definitions or _kind(reference) not in BUILT_KINDS:
+        if reference not in scope or _kind(reference) not in BUILT_KINDS:
             continue
         document = definitions[reference]
         if _kind(reference) == 'benchmark':
@@ -607,7 +672,7 @@ def status(project, *, reproduction_targets=()):
                 entry.update(state='out-of-date', causes=causes)
         else:
             judged = judge(reference, document)
-            entry = {'subjects': None, 'scratch': bool(judged and judged['scratch']),
+            entry = {'subjects': None, 'run_id': judged and judged['run_id'], 'scratch': bool(judged and judged['scratch']),
                      'adopted': bool(judged and judged['adopted']),
                      'state': judged and judged['state'], 'causes': judged['causes'] if judged else []}
         if entry['state'] is None and reference in latest and latest[reference][1] in ENDED_BADLY:
@@ -624,9 +689,9 @@ def status(project, *, reproduction_targets=()):
     return found
 
 
-def local_states(project):
+def local_states(project, focus=()):
     """{reference: state} of the build states, for graph.states(local=...)."""
-    return {reference: entry['state'] for reference, entry in status(project).items()}
+    return {reference: entry['state'] for reference, entry in status(project, focus=focus).items()}
 
 
 # ------------------------------------------------------------------ listings
@@ -767,18 +832,20 @@ def _size(path, *, strict=False):
     return total
 
 
-def _current_product(project, reference, subject='', *, require_files=False):
+def _current_product(project, reference, subject='', *, code=None):
     row = project._execute("SELECT p.run_id, p.directory, p.outputs, CASE WHEN r.state = 'adopted' THEN r.bytes "
-                           'ELSE p.directory_bytes END, p.content_sha256, p.source_sha256, r.settings '
+                           'ELSE p.directory_bytes END, p.content_sha256, p.source_sha256, r.settings, '
+                           'r.definition, r.scratch, r.commit, r.state '
                            'FROM {schema}.products p '
                            'JOIN {schema}.runs r ON r.id = p.run_id '
                            'WHERE p.reference = %s AND p.subject = %s AND p.current', (reference, subject)).fetchone()
     if row is None:
         return None
     product = {'run_id': row[0], 'directory': row[1], 'outputs': row[2]}
-    if require_files:
+    if code is not None:
         problem = _product_problem(dict(product, bytes=row[3], content_sha256=row[4],
-                                        source_sha256=row[5], settings=row[6]))
+                                        source_sha256=row[5], settings=row[6], definition=row[7],
+                                        scratch=row[8], commit=row[9], adopted=row[10] == ADOPTED), code)
         if problem:
             raise StepProblem(f'Cannot use {reference} because {problem}. Check the plan and rebuild it.')
     return product
@@ -794,12 +861,94 @@ class _Build:
         self.scratch = scratch
         self.dsn = dsn
         self.on_event = on_event or (lambda kind, item: None)
-        self.expect = expect     # a build request's covers, or None
+        self.expect = expect if expect is not None else getattr(plan, 'review', None)
         self.code = None
         self.environments = {}   # reference -> shown environment after a passing check in this build
         self.plan_id = uuid.uuid4().hex
         self.boot = boot_id()
         self.done = []
+
+    def check_selection(self, project):
+        from . import build_requests
+        if self.expect is None:
+            raise store.ProjectError('Approval evidence is missing. Review a fresh plan.', 'stale')
+        if self.expect.get('selection') != build_requests.selection(project):
+            raise store.ProjectError('The code root or selection changed. Review a fresh plan.', 'stale')
+        if not self.scratch and self.code and self.expect.get('commit') and self.code.commit != self.expect['commit']:
+            raise store.ProjectError('The approved commit changed. Review a fresh plan.', 'stale')
+
+    def bind_direct(self, project):
+        # Keep the plan reusable. A queued worker already has the owner's
+        # original digests and must never replace them with a later reading.
+        from . import build_requests
+        self.check_selection(project)
+        self.expect = build_requests.bind_external(project, dict(self.expect))
+
+    def _verify_inputs(self, project, prepared, *, estimate=False):
+        """Recheck selected code and the transitive inputs at launch and acceptance."""
+        reference = prepared['reference']
+        self.check_selection(project)
+        definitions = project._documents(removed=False)
+        document = definitions.get(reference)
+        if document is None or dependencies.fingerprint(document) != dependencies.fingerprint(
+                documents.decode(prepared['definition'])):
+            raise StepProblem(f'{reference} changed. Review a fresh plan and rebuild.')
+        if prepared['environment']:
+            runtime = prepared['environment']
+            current = environments.show(project, runtime['reference'])
+            if any(current.get(field) != runtime[field] for field in ('interpreter', 'found')) or not current['ok']:
+                raise StepProblem(f'The environment for {reference} changed. Check it and rebuild.')
+        if 'resume' in prepared:
+            path, expected = prepared['resume']
+            try:
+                valid = integrity.tree_digest(path) == expected
+            except (OSError, RecursionError):
+                valid = False
+            if not valid:
+                raise StepProblem(f'The partial result for {reference} changed. Retry without the damaged data.')
+        if prepared['inline_settings']:
+            path = os.path.join(prepared['directory'], SETTINGS_FILE)
+            with open(path, 'rb') as handle:
+                if handle.read() != prepared['settings'].encode('utf-8'):
+                    raise StepProblem(f'The settings used for {reference} changed. Review and rebuild.')
+        for path, data in prepared['files'].items():
+            with open(path, 'rb') as handle:
+                if handle.read() != data:
+                    raise StepProblem(f'The inputs staged for {reference} changed. Review and rebuild.')
+        if not self.scratch:
+            root = _code_root(project)
+            state = project._state()
+            snapshot.verify_route(state['folder'], state['code_root'], root, self.code.commit)
+            snapshot.verify_cache(self.code, local.home(project.project_id))
+            if snapshot.head(root) != self.code.commit:
+                raise StepProblem(f'The commit of {reference} changed. Review a fresh plan and rebuild.')
+            paths = project._state()['project'].get('code_paths')
+            dirty = snapshot._changed_tracked(root, paths or ['.'])
+            if dirty:
+                raise StepProblem(f'Uncommitted changes to {_named(dirty)}. Review the plan and rebuild.')
+            now, _ = dependencies.capture(document, definitions, self.code, estimate=estimate)
+            problem = dependencies.difference(prepared['dependencies'], now, set())
+            if problem:
+                raise StepProblem(f'{reference} dependencies changed: {problem}. Review a fresh plan.')
+            if now['machine'] != self.expect.get('routing', {}).get(reference):
+                raise StepProblem(f'The endpoint settings for {reference} changed. Review a fresh plan.')
+        approved_source = self.expect.get('external', {}).get(reference)
+        if approved_source and prepared.get('source_sha256') != approved_source:
+            raise StepProblem(f'The external source of {reference} changed. Review a fresh plan.')
+        if prepared.get('source_sha256'):
+            problem = _source_problem(prepared['settings'], prepared['source_sha256'], self.code)
+            if problem:
+                raise StepProblem(problem)
+        inputs = {item['reference']: item['run_id'] for item in prepared['inputs'].values()}
+        if inputs:
+            states = status(project, focus=list(inputs))
+            for ref, run_id in inputs.items():
+                product = _current_product(project, ref)
+                approved = self.expect.get('products', {}).get(ref, run_id)
+                entry = states.get(ref, {})
+                if not product or product['run_id'] != run_id or approved != run_id or entry.get('state') != 'built':
+                    reason = next(iter(entry.get('causes', [])), 'the input changed')
+                    raise StepProblem(f'Cannot use {ref} because {reason}. Check the plan and rebuild it.')
 
     # ------------------------------------------------------------ environment
 
@@ -839,7 +988,7 @@ class _Build:
             raise store.ProjectError(f'There is no definition {reference}.', 'not-found', references=[reference])
         text, document = row
         run = _run_block(document)
-        if self.expect is not None and not estimate:
+        if self.expect is not None:
             self._check_expected(project, reference, text, run, subject)
         run_id = uuid.uuid4().hex
         run_directory = os.path.join(local.home(project.project_id), ESTIMATES if estimate else RUNS, run_id)
@@ -860,13 +1009,13 @@ class _Build:
         prepared = {'id': run_id, 'reference': reference, 'subject': subject['name'] if subject else '',
                     'definition': text, 'settings': None, 'environment': environment_record,
                     'directory': run_directory, 'argv': list(command), 'env': {},
-                    'problem': None, 'skipped': False, 'annotations': None, 'endpoint': None, 'files': {}}
+                    'problem': None, 'inputs': recorded, 'skipped': False, 'annotations': None, 'endpoint': None, 'files': {}}
         try:
             if not command:
                 raise StepProblem(f'{reference} has no run.estimate.command.' if estimate else
                                   f'{reference} has no run.command, so it cannot be built.')
             for input_name, (used, output_name) in _declared_inputs(document).items():
-                product = _current_product(project, used, require_files=True)
+                product = _current_product(project, used, code=self.code)
                 if product is None:
                     missing[f'inputs.{input_name}'] = f'its input {input_name} ({used}) has no current product'
                     if estimate:
@@ -886,7 +1035,7 @@ class _Build:
                 argument = subject.get('argument')
                 recipe_values = {}
                 if isinstance(subject.get('recipe'), str):
-                    product = _current_product(project, subject['recipe'], require_files=True)
+                    product = _current_product(project, subject['recipe'], code=self.code)
                     if product is None:
                         raise StepProblem(f'The recipe {subject["recipe"]} of subject {subject["name"]} has no '
                                           'current product; build it first.')
@@ -907,6 +1056,9 @@ class _Build:
                 if prepared['settings'] is None:
                     raise StepProblem(f'Its settings file {run["settings_file"]} cannot be read in the code '
                                       f'at commit {self.code.commit[:12] or "(none)"}.')
+            if not self.scratch:
+                prepared['dependencies'], _ = dependencies.capture(
+                    document, project._documents(removed=False), self.code, estimate=estimate)
             if step is not None:
                 argv = self._step_argv(project, reference, run, step, values, prepared)
             else:
@@ -941,10 +1093,9 @@ class _Build:
             if estimate:
                 prepared['limits'] = dict(ESTIMATE_LIMITS)
             prepared['gpu'] = gpu
-        except StepProblem as exc:
+        except (StepProblem, snapshot.SnapshotError, local.SettingsError) as exc:
             prepared['problem'] = str(exc)
             prepared['skipped'] = isinstance(exc, MissingInput)
-        prepared['inputs'] = recorded
         prepared['outputs'] = run.get('outputs') if isinstance(run.get('outputs'), dict) else {}
         prepared['kind'] = _kind(reference)
         prepared['inline_settings'] = 'settings' in run
@@ -973,11 +1124,16 @@ class _Build:
         argv = [sys.executable, '-m', STEPS_MODULE, step, values['settings'], values['output']]
         if step == 'import':
             settings = run['settings']
-            if os.path.isabs(settings['source']):
-                try:
-                    prepared['source_sha256'] = steps_module.external_import_digest(settings)
-                except (OSError, steps_module.StepError) as exc:
-                    raise StepProblem('Cannot verify the external source. Check access and retry.') from exc
+            try:
+                if os.path.isabs(settings['source']):
+                    approved = self.expect.get('external', {}).get(reference)
+                    if not approved:
+                        raise StepProblem(f'The external source of {reference} lacks approval. Review a fresh plan.')
+                    prepared['source_sha256'] = approved
+                elif not self.scratch:
+                    prepared['source_sha256'] = steps_module.snapshot_import_digest(settings, self.code.code_root)
+            except (OSError, steps_module.StepError) as exc:
+                raise StepProblem(f'Cannot verify the import source. Check access and retry. {exc}') from exc
             return argv + ['--code', self.code.code_root]
         if step == 'generate':
             return argv + self._generate_argv(project, run, values, prepared)
@@ -1059,11 +1215,7 @@ class _Build:
             machine = local.embedder_settings()
         except local.SettingsError as exc:
             raise StepProblem(str(exc)) from None
-        last = project._execute('SELECT state, directory FROM {schema}.runs WHERE reference = %s '
-                                'ORDER BY queued_at DESC LIMIT 1', (reference,)).fetchone()
-        resume = None
-        if last is not None and last[0] == 'failed' and last[1] and os.path.isdir(os.path.join(last[1], OUTPUT)):
-            resume = os.path.join(last[1], OUTPUT)
+        resume = self._resume(project, prepared)
         facts = {'source': {'dataset': used, 'run': source['run_id'] if source else None},
                  'name': documents.parse_reference(used)[1][:64], 'model': machine['model'],
                  'profile': machine['profile'], 'prefix': machine['prefix'], 'resume': resume}
@@ -1117,12 +1269,34 @@ class _Build:
                                   'sets one, then build again.')
             prepared['endpoint'] = {'address': address, 'version': None}
             argv += ['--endpoint', address]
-        earlier = project._execute("SELECT directory FROM {schema}.runs WHERE reference = %s AND definition = %s "
-                                   "AND state <> 'succeeded' AND state <> 'running' AND state <> 'queued' "
-                                   'ORDER BY queued_at DESC LIMIT 1', (reference, prepared['definition'])).fetchone()
-        if earlier is not None and os.path.isfile(os.path.join(earlier[0], OUTPUT, steps_module.ANNOTATED)):
-            argv += ['--resume', os.path.join(earlier[0], OUTPUT)]
+        resume = self._resume(project, prepared)
+        if resume and os.path.isfile(os.path.join(resume, steps_module.ANNOTATED)):
+            argv += ['--resume', resume]
         return argv
+
+    def _resume(self, project, prepared):
+        if self.scratch:
+            return None
+        last = project._execute('''SELECT state, directory, definition, dependencies, inputs, partial_sha256
+                                   FROM {schema}.runs WHERE reference = %s ORDER BY queued_at DESC LIMIT 1''',
+                                (prepared['reference'],)).fetchone()
+        if last and last[0] == 'failed' and last[5] and last[2:5] == (
+                prepared['definition'], prepared['dependencies'], prepared['inputs']):
+            output = os.path.join(last[1], OUTPUT)
+            # No live path into another run is handed to a worker. A change
+            # while copying invalidates the staged tree, including sidecars.
+            staged = os.path.join(prepared['directory'], 'resume')
+            try:
+                if integrity.tree_digest(output) != last[5]:
+                    return None
+                shutil.copytree(output, staged, symlinks=True)
+                if integrity.tree_digest(staged) == last[5]:
+                    prepared['resume'] = staged, last[5]
+                    return staged
+            except (OSError, RecursionError):
+                pass
+            shutil.rmtree(staged, ignore_errors=True)
+        return None
 
     def _line_file(self, project, file):
         """(Git blob id or None, bytes or None) of a line file, relative to the project folder, as this build reads it.
@@ -1160,7 +1334,7 @@ class _Build:
         environment and, for a benchmark subject, the subject's recipe.
         """
         others = [used for used in (run.get('environment'), (subject or {}).get('recipe')) if isinstance(used, str)]
-        others += step_tasks({'run': run})
+        others.extend(dependencies.references(documents.decode(text)))
         texts = dict(project._execute(f'SELECT {store._REFERENCE_SQL}, text FROM {{schema}}.definitions '
                                       f'WHERE NOT removed AND {store._REFERENCE_SQL} = ANY(%s)', (others,)).fetchall())
         texts[reference] = text
@@ -1174,17 +1348,18 @@ class _Build:
     def _insert(self, project, prepared, state):
         project._execute('''INSERT INTO {schema}.runs (id, reference, subject, plan_id, state, scratch, commit,
                                 definition, settings, inputs, environment, argv, env, directory, owner_pid,
-                                owner_boot, queued_at, started_at, finished_at, problem, annotations, endpoint)
+                                owner_boot, queued_at, started_at, finished_at, problem, annotations, endpoint, dependencies)
                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now(),
                                     CASE WHEN %s = 'running' THEN now() END,
-                                    CASE WHEN %s = 'running' THEN NULL ELSE now() END, %s, %s, %s)''',
+                                    CASE WHEN %s = 'running' THEN NULL ELSE now() END, %s, %s, %s, %s)''',
                          (prepared['id'], prepared['reference'], prepared['subject'], self.plan_id, state,
                           self.code.scratch, self.code.commit, prepared['definition'], prepared['settings'],
                           Jsonb(prepared['inputs']), Jsonb(prepared['environment']) if prepared['environment'] else None,
                           Jsonb(prepared['argv']), Jsonb(prepared['env']), prepared['directory'], os.getpid(),
                           self.boot, state, state, prepared['problem'],
                           Jsonb(prepared['annotations']) if prepared['annotations'] is not None else None,
-                          Jsonb(prepared['endpoint']) if prepared['endpoint'] is not None else None))
+                          Jsonb(prepared['endpoint']) if prepared['endpoint'] is not None else None,
+                          Jsonb(prepared['dependencies']) if prepared.get('dependencies') else None))
 
     # ------------------------------------------------------------------- run
 
@@ -1210,6 +1385,8 @@ class _Build:
         self.on_event('start', item)
         try:
             with _gpu_lock(prepared['gpu']):
+                with opened(self.folder, self.dsn) as project:
+                    self._verify_inputs(project, prepared)
                 outcome = launcher.run(prepared['argv'], cwd=self.code.code_root, env=prepared['env'],
                                        run_id=prepared['id'], directory=prepared['directory'],
                                        limits=prepared['limits'])
@@ -1224,8 +1401,12 @@ class _Build:
             raise
         else:
             started_problem = None
-        with opened(self.folder, self.dsn) as project:
-            state, problem = self._finish(project, prepared, outcome, started_problem)
+        try:
+            with opened(self.folder, self.dsn) as project:
+                state, problem = self._finish(project, prepared, outcome, started_problem)
+        finally:
+            if 'resume' in prepared:
+                shutil.rmtree(prepared['resume'][0], ignore_errors=True)
         item.update(state=state, problem=problem, seconds=outcome.seconds)
         return item
 
@@ -1238,10 +1419,19 @@ class _Build:
             own = _outcome_problem(outcome, prepared)
             problem = ' '.join(part for part in (outcome.problem, own) if part) or None
         source_digest = prepared.get('source_sha256')
-        if state == 'succeeded' and source_digest:
-            problem = _external_source_problem(prepared['settings'], source_digest)
-            if problem:
-                state = 'failed'
+        partial = None
+        if (state == 'failed' and not self.scratch
+                and documents.decode(prepared['definition'])['run'].get('step') in ('annotate', 'embed')):
+            try:
+                self._verify_inputs(project, prepared)
+                partial = integrity.tree_digest(output)
+            except (StepProblem, snapshot.SnapshotError, local.SettingsError, store.ProjectError, OSError, RecursionError):
+                pass  # Never offer an unverifiable partial result to a later command.
+        if state == 'succeeded':
+            try:
+                self._verify_inputs(project, prepared)
+            except (StepProblem, snapshot.SnapshotError, local.SettingsError, store.ProjectError, OSError) as exc:
+                state, problem = 'failed', str(exc)
         if state == 'succeeded':
             try:
                 digest = integrity.tree_digest(output)
@@ -1269,6 +1459,10 @@ class _Build:
                                      'WHERE benchmark = %s AND subject = %s',
                                      (prepared['id'], documents.parse_reference(prepared['reference'])[1],
                                       prepared['subject']))
+                    benchmark = documents.parse_reference(prepared['reference'])[1]
+                    measurements = result_rows.measurement_digest(project, benchmark, prepared['subject'])
+                    project._execute('UPDATE {schema}.runs SET measurements_sha256 = %s WHERE id = %s',
+                                     (measurements, prepared['id']))
                 project._execute('UPDATE {schema}.products SET current = false '
                                  'WHERE reference = %s AND subject = %s AND current',
                                  (prepared['reference'], prepared['subject']))
@@ -1278,8 +1472,8 @@ class _Build:
                                  (prepared['id'], prepared['reference'], prepared['subject'], output, Jsonb(outputs),
                                   None if outputs else _size(output), digest, source_digest))
             project._execute('''UPDATE {schema}.runs SET state = %s, finished_at = now(), exit_status = %s,
-                                    seconds = %s, bytes = %s, strays = %s, problem = %s WHERE id = %s''',
-                             (state, outcome.exit_status, outcome.seconds, outcome.bytes, outcome.strays, problem,
+                                    seconds = %s, bytes = %s, strays = %s, problem = %s, partial_sha256 = %s WHERE id = %s''',
+                             (state, outcome.exit_status, outcome.seconds, outcome.bytes, outcome.strays, problem, partial,
                               prepared['id']))
             if prepared.get('endpoint') is not None:
                 project._execute('UPDATE {schema}.runs SET endpoint = %s WHERE id = %s',
@@ -1369,6 +1563,8 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
     state, problem, seconds}], skipped: [references already built]}.
     """
     folder = os.fspath(project_folder)
+    if plan.get('recover') and scratch:
+        raise store.ProjectError('Recovery requires a committed build.', 'invalid')
     if plan['blocked_targets']:
         raise store.ProjectError('These targets cannot be built: ' + ', '.join(plan['blocked_targets'])
                                  + '. See plan for why.', 'blocked', references=plan['blocked_targets'])
@@ -1378,6 +1574,18 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
         raise store.ProjectError('Another build is running ' + ', '.join(running) + '; wait for it to end.',
                                  'running', references=running)
     build = _Build(folder, plan, extra_env=extra_env, scratch=scratch, dsn=dsn, on_event=on_event, expect=expect)
+    if plan.get('sweep'):
+        from . import sweeps
+        if build.expect is not None and not build.expect.get('commit') and not scratch:
+            with opened(folder, dsn) as project:
+                build.expect['commit'] = snapshot.head(_code_root(project))
+        if not confirm(plan):
+            return {'plan_id': build.plan_id, 'confirmed': False, 'ok': False, 'steps': [], 'skipped': []}
+        if expect is None:
+            with opened(folder, dsn) as project:
+                build.bind_direct(project)
+        return sweeps.execute(folder, plan, extra_env=extra_env, scratch=scratch, dsn=dsn,
+                              on_event=on_event, expect=build.expect, stop=stop)
     if to_build:
         with opened(folder, dsn) as project:
             state = project._state()
@@ -1388,7 +1596,7 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
             build.code = snapshot.prepare(code_root, code_paths, home=home, scratch=scratch)
         except snapshot.SnapshotError as exc:
             raise _snapshot_error(exc) from None
-        approved = (expect or {}).get('commit')
+        approved = (build.expect or {}).get('commit') if not scratch else None
         if approved is not None and build.code.commit != approved:
             raise store.ProjectError(f'The code is at commit {build.code.commit[:12] or "(none)"}, not at '
                                      f'{approved[:12]} as approved; ask for the build again.', 'stale')
@@ -1397,6 +1605,15 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
         return result
     result['confirmed'] = True
     with opened(folder, dsn) as project:
+        if not to_build:
+            from . import plan as planning
+            current = planning.build_plan(project, plan['targets'], recover=plan.get('recover', False))
+            if current['counts']['build'] or current['blocked_targets']:
+                raise store.ProjectError('Dependencies changed. Review a fresh plan before building.', 'stale')
+        if expect is None:
+            build.bind_direct(project)
+        else:
+            build.check_selection(project)
         project._execute('INSERT INTO {schema}.plans (id, created_at, targets, steps, scratch) '
                          'VALUES (%s, now(), %s, %s, %s)',
                          (build.plan_id, Jsonb(plan['targets']), Jsonb(plan['steps']), scratch))
@@ -1414,8 +1631,12 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
         if step['kind'] == 'benchmark':
             with opened(folder, dsn) as project:
                 document = project.definition(reference)['document']
-                entry = status(project, reproduction_targets=[reference]).get(reference) or {}
+                entry = status(project, reproduction_targets=[reference],
+                               recover=plan.get('recover', False)).get(reference) or {}
             built = {name for name, item in (entry.get('subjects') or {}).items() if item['state'] == 'built'}
+            unapproved = {s['name'] for s in _subjects(document)} - built - set(step['subjects']['run'])
+            if unapproved & set(entry.get('subjects', {})):
+                raise store.ProjectError(f'{reference} needs additional subjects. Review a fresh plan.', 'stale')
             subjects = [subject for subject in _subjects(document)
                         if subject['name'] in step['subjects']['run'] and subject['name'] not in built]
         else:
@@ -1629,19 +1850,40 @@ def _sha256_text(text):
     return hashlib.sha256(text.encode('utf-8')).hexdigest()
 
 
-def stored_estimates(project):
-    """{reference: {disk_bytes, wall_seconds, items, measured_at}} for the definitions' current text.
-
-    measured_at is ISO 8601 text in UTC.
-    An estimate measured for another text of the definition is left out.
-    """
-    rows = project._execute('''SELECT e.reference, e."values", e.measured_at
+def stored_estimates(project, *, built=None, targets=None):
+    """Only report estimates with matching definition, input products and estimator code."""
+    rows = project._execute('''SELECT e.reference, e."values", e.measured_at, e.dependencies
                                FROM {schema}.estimates e JOIN {schema}.definitions d
                                  ON d.directory || '/' || d.name = e.reference AND NOT d.removed
-                               WHERE e.definition_sha256 = encode(sha256(convert_to(d.text, 'UTF8')), 'hex')''')
-    return {reference: {**{field: values.get(field) for field in ESTIMATE_FIELDS},
-                        'measured_at': measured_at.astimezone(datetime.timezone.utc).isoformat(timespec='seconds')}
-            for reference, values, measured_at in rows.fetchall()}
+                               WHERE e.definition_sha256 = encode(sha256(convert_to(d.text, 'UTF8')), 'hex')
+                                 AND e.dependencies IS NOT NULL''').fetchall()
+    if not rows:
+        return {}
+    definitions = project._documents(removed=False)
+    scope = _input_chain(definitions, targets) if targets is not None else definitions
+    proposed, found = None, {}
+    for ref, values, measured_at, evidence in rows:
+        if ref not in scope or not isinstance(evidence, dict) or not isinstance(evidence.get('inputs'), dict):
+            continue
+        inputs = evidence['inputs']
+        if inputs and built is None:
+            built = status(project)
+        if any((built.get(key) or {}).get('state') != 'built' or built[key].get('run_id') != run
+               for key, run in inputs.items()):
+            continue
+        try:
+            if proposed is None:
+                paths = project._state()['project'].get('code_paths')
+                proposed = snapshot.proposed(_code_root(project), paths, local.home(project.project_id))
+            code, edits = proposed
+            now, dirty = dependencies.capture(definitions[ref], definitions, code, edits=edits, estimate=True)
+            if dependencies.difference(evidence.get('sources'), now, dirty):
+                continue
+        except (snapshot.SnapshotError, local.SettingsError, OSError):
+            continue
+        found[ref] = {**{field: values.get(field) for field in ESTIMATE_FIELDS},
+                      'measured_at': measured_at.astimezone(datetime.timezone.utc).isoformat(timespec='seconds')}
+    return found
 
 
 def _first_line(directory, name):
@@ -1759,6 +2001,8 @@ def _estimate_one(build, reference, item):
             with open(os.path.join(directory, SETTINGS_FILE), 'w', encoding='utf-8') as handle:
                 handle.write(prepared['settings'])
         try:
+            with opened(build.folder, build.dsn) as project:
+                build._verify_inputs(project, prepared, estimate=True)
             outcome = launcher.run(prepared['argv'], cwd=build.code.code_root, env=prepared['env'],
                                    run_id=prepared['id'], directory=directory, limits=prepared['limits'])
         except Exception as exc:  # launcher.run raises only before the command has started
@@ -1766,15 +2010,25 @@ def _estimate_one(build, reference, item):
             return
         item['seconds'] = outcome.seconds
         values, reason = _estimate_values(outcome, directory)
+        if values is None:
+            item.update(result='failed', reason=reason)
+            return
+        with opened(build.folder, build.dsn) as project:
+            try:
+                build._verify_inputs(project, prepared, estimate=True)
+            except (StepProblem, snapshot.SnapshotError, local.SettingsError, store.ProjectError, OSError) as exc:
+                item.update(result='failed', reason=str(exc))
+                return
+            if not build.scratch:
+                inputs = {item['reference']: item['run_id'] for item in prepared['inputs'].values()}
+                evidence = {'inputs': inputs, 'sources': prepared['dependencies']}
+                project._execute('''INSERT INTO {schema}.estimates
+                                    (reference, definition_sha256, "values", measured_at, dependencies)
+                                    VALUES (%s, %s, %s, now(), %s)
+                                    ON CONFLICT (reference) DO UPDATE SET definition_sha256 = EXCLUDED.definition_sha256,
+                                        "values" = EXCLUDED."values", measured_at = EXCLUDED.measured_at,
+                                        dependencies = EXCLUDED.dependencies''',
+                                 (reference, _sha256_text(prepared['definition']), Jsonb(values), Jsonb(evidence)))
     finally:
         snapshot._remove(directory)
-    if values is None:
-        item.update(result='failed', reason=reason)
-        return
-    with opened(build.folder, build.dsn) as project:
-        project._execute('''INSERT INTO {schema}.estimates (reference, definition_sha256, "values", measured_at)
-                            VALUES (%s, %s, %s, now())
-                            ON CONFLICT (reference) DO UPDATE SET definition_sha256 = EXCLUDED.definition_sha256,
-                                "values" = EXCLUDED."values", measured_at = EXCLUDED.measured_at''',
-                         (reference, _sha256_text(prepared['definition']), Jsonb(values)))
     item.update(result='measured', values=values)

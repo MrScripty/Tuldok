@@ -9,7 +9,6 @@ minimal fixture). Every result is passed through json.dumps(allow_nan=False).
 The builds run the fixture's stand-in scripts; no GPU is used.
 """
 import json
-import os
 from pathlib import Path
 import sys
 import unittest
@@ -22,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from metadata import connection_info  # noqa: E402
-from tuldok_project import operations, store  # noqa: E402
+from tuldok_project import operations  # noqa: E402
 from tuldok_project.service import Service  # noqa: E402
 from tuldok_project.store import ProjectError  # noqa: E402
 import test_tuldok_project_builds as builds_base  # noqa: E402
@@ -300,6 +299,98 @@ class Reads(ServiceCase):
                 self.assertTrue(set(operation.result) <= set(result), set(operation.result) - set(result))
         self.assertEqual(self.activity(), [])  # reads are not recorded
 
+    def test_reassigning_a_subject_does_not_relabel_its_previous_observations(self):
+        self.build_all()
+        args = {'chart': 'charts/score-ranking', 'svg': True}
+        self.assertIn('recipes/fit-a', str(self.call('chart', args)['data']))
+        original = self.call('results', {'benchmark': 'score'})['rows']
+        self.edit('benchmarks/score', lambda doc: doc['subjects'][0].update(
+            recipe='recipes/fit-b', title='Replacement recipe B'))
+        self.commit('Reassign fit-a to another recipe')
+        self.assertFalse(self.runs('recipes/fit-b'))
+        chart = self.call('chart', args)
+        self.assertNotIn('recipes/fit-b', str(chart))
+        self.assertNotIn('Replacement recipe B', self.call('report')['html'])
+        self.assertIn('Rebuild benchmarks/score', self.call('report')['html'])
+        self.assertEqual([p['subject'] for p in chart['data']['series'][0]['points']], ['zero'])
+        self.assertEqual(self.call('recipe_results', {'recipe': 'fit-b'})['rows'], [])
+        model = next(m for m in self.call('map')['models'] if m['reference'] == 'recipes/fit-b')
+        self.assertEqual(model['benchmarks'], 0)
+        self.assertIsNone(model['value'])
+        history = self.call('results', {'benchmark': 'score'})
+        self.assertEqual(history['rows'], original)
+        self.assertEqual(history['historical_subjects'], ['fit-a'])
+        self.assertFalse((self.folder / 'results/score.csv').exists())
+        self.assertEqual(len(self.build_all()['steps']), 2)
+        self.assertEqual(self.call('results', {'benchmark': 'score'})['historical_subjects'], [])
+        self.assertIn('Replacement recipe B', self.call('report')['html'])
+        self.assertTrue(self.call('recipe_results', {'recipe': 'fit-b'})['rows'])
+
+    def test_legacy_scores_survive_without_becoming_a_new_recipes_measurements(self):
+        from tuldok_project import charts, comparing, store, workspace
+        self.build_all()
+        self.call('save')
+        self.service.close()
+        path = self.folder / 'results/score.csv'
+        old = ''.join(line.rsplit(',', 1)[0] + '\n' for line in path.read_text().splitlines())
+        path.write_text(old)
+        self.commit('Share results in the original format')
+        store.drop_project(self.project_id)
+        self.edit('benchmarks/score', lambda doc: doc['subjects'][0].update(
+            recipe='recipes/fit-b', title='Replacement recipe B'))
+        self.commit('Change recipe without measuring')
+        self.assertEqual(path.read_text(), old)
+        store.drop_project(self.project_id)
+        with self.opened() as project:
+            history = project.result_summaries('score', subject='fit-a')
+            self.assertEqual([(s.row.count, s.row.producer) for s in history], [(6, ''), (6, '')])
+            self.assertFalse(workspace.recipe_results(project, 'recipes/fit-b')['rows'])
+            model = next(m for m in workspace.project_map(project)['models'] if m['reference'] == 'recipes/fit-b')
+            self.assertEqual((model['benchmarks'], model['value']), (0, None))
+            data = charts.chart_data(project, 'score-ranking')
+            point = next(p for p in data['series'][0]['points'] if p['subject'] == 'fit-a')
+            self.assertEqual((point['title'], point['recipe'], point['count']), ('fit-a', None, 6))
+            self.assertIn('fit-a', data['unbound'])
+            for page in (charts.render_report(project), charts.render_svg(data)):
+                self.assertNotIn('Replacement recipe B', page)
+            for operation, args in [(comparing.gather_compare, ['recipes/fit-a', 'recipes/fit-b']),
+                                    (comparing.gather_axes, 'score'), (comparing.gather_intervals, 'score')]:
+                with self.assertRaisesRegex(ProjectError, 'producer evidence'):
+                    operation(project, args)
+
+    def test_saved_results_retain_their_recipe_in_an_empty_recipient_store(self):
+        self.build_all()
+        self.call('save')
+        self.commit('Share measured scores')
+        self.edit('benchmarks/score', lambda doc: doc['subjects'][0].update(
+            recipe='recipes/fit-b', title='Replacement recipe B'))
+        self.commit('Reassign the subject without a new measurement')
+        self.service.close()
+        from tuldok_project import charts, store, workspace
+        store.drop_project(self.project_id)
+        with self.opened() as project:
+            self.assertNotIn('Replacement recipe B', charts.render_report(project))
+            self.assertFalse(workspace.recipe_results(project, 'recipes/fit-b')['rows'])
+            history = project.result_summaries('score', subject='fit-a')
+            self.assertEqual({item.row.producer for item in history}, {'recipes/fit-a'})
+            self.assertIn('zero', str(charts.chart_data(project, 'score-ranking')['series']))
+            self.assertEqual(project.save()['results_written'], [])
+
+    def test_historical_results_explain_why_statistical_comparisons_are_blocked(self):
+        self.build_all()
+        args = {'benchmark': 'score'}
+        original = self.call('results', args)
+        self.assertIsNone(original['comparison_problem'])
+        self.write_code('score.py', (self.code / 'score.py').read_text() + '# changed\n')
+        self.commit('Change scoring')
+        history = self.call('results', args)
+        self.assertEqual(original['rows'], history['rows'])
+        self.assertIn('Rebuild benchmarks/score', history['comparison_problem'])
+        for name in ('intervals', 'benchmark_axes'):
+            self.assertEqual(self.refused(name, args).code, 'stale')
+        self.build_all()
+        self.assertIsNone(self.call('results', args)['comparison_problem'])
+
     def test_shapes(self):
         self.build_all()
         results = self.call('results', {'benchmark': 'score', 'limit': 3, 'offset': 1})
@@ -351,6 +442,16 @@ class Reads(ServiceCase):
 
 
 class Changes(ServiceCase):
+
+    def test_changed_script_invalidates_the_displayed_plan(self):
+        args = {'targets': ['datasets/numbers']}
+        made = self.call('plan', args)
+        self.write_code('make_data.py', 'raise Exception()')
+        self.commit('Change a reviewed script')
+        self.assertEqual(self.refused('request_build', dict(args, review=made['review'])).code, 'stale')
+        self.assertEqual(self.runs(), [])
+        updated = self.call('plan', args)
+        self.assertEqual(self.call('request_build', dict(args, review=updated['review']))['state'], 'queued')
 
     def test_request_for_eligible_targets_records_the_exact_reviewed_set(self):
         args = {'targets': [], 'eligible': True}

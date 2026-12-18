@@ -15,7 +15,6 @@ no NumPy, nothing downloaded.
 import base64
 import http.client
 import json
-import math
 import os
 from pathlib import Path
 import struct
@@ -33,7 +32,7 @@ from urllib.request import Request, urlopen
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from tuldok_project import check, documents, launcher, local, serve_adapter, serve_protocol, serving  # noqa: E402
+from tuldok_project import check, dependencies, documents, launcher, local, serve_adapter, serve_protocol, serving  # noqa: E402
 from tuldok_project.serve_protocol import ServeError  # noqa: E402
 import test_tuldok_project_builds as builds_base  # noqa: E402
 import test_tuldok_project_http as http_base  # noqa: E402
@@ -111,7 +110,8 @@ class Declaration(unittest.TestCase):
         document['serve'].update(backend='local', function='answer', environment='environments/other',
                                  idle_minutes=5, start_seconds=10, request_seconds=0.5, gpu=False)
         self.assertEqual(self.problems(document, ['environments/other']), [])
-        self.assertIn(('/serve/module_file', 'serve.py'), list(check._code_paths(document)))
+        self.assertIn(dependencies.DeclaredPath('/serve/module_file', 'serve.py', serving=True),
+                      list(dependencies.declared_paths(document)))
 
     def test_what_is_refused(self):
         def changed(**serve):
@@ -568,6 +568,31 @@ class EndToEnd(http_base.Served):
                 if item['operation'].startswith('serve')]
         self.assertIn(('serve_start', 'recipes/fit-a', 'done'), done)
         self.assertIn(('serve_stop', session['id'], 'done'), done)
+
+    def commit_change(self, script, text):
+        self.write_code(script, text)
+        subprocess.run([*builds_base.GIT, '-C', str(Path(self.temporary) / 'buildable'),
+                        'commit', '-am', 'Change a dependency.', '-q'], check=True)
+
+    def test_module_changes_expire_the_session_without_retraining(self):
+        session = self.ok('serve_start', {'model': 'fit-a'}, self.owner.token)
+        self.assertEqual(self.ready(session['id'])['state'], 'ready')
+        self.assertEqual(self.predict({'inputs': {'x': [1]}}, self.reader['token'])[0], 200)
+        self.commit_change('serve.py', SERVE_PY + '# revised module\n')
+        self.assertEqual(self.plan('recipes/fit-a')['counts']['build'], 0)
+        status, refused = self.predict({'inputs': {'x': [1]}}, self.reader['token'])
+        self.assertEqual((status, refused['code']), (409, 'not-ready'))
+        self.assertIn('restart', str(refused))
+        self.commit_change('train.py', 'raise Exception()\n')
+        self.assertFalse(self.ok('served')['servable'][0]['built'])
+        self.assertEqual(self.call('serve_start', {'model': 'fit-a'}, self.owner.token)[1]['code'], 'not-built')
+
+    def test_changed_module_needs_fresh_approval(self):
+        session = self.ok('serve_start', {'model': 'fit-a'})
+        self.commit_change('serve.py', SERVE_PY + '# revised module\n')
+        status, refused = self.call('serve_approve', {'session': session['id']}, self.owner.token)
+        self.assertEqual((status, refused['code']), (409, 'not-ready'))
+        self.assertIsNone(self.host.service.serving._sessions[session['id']].pid)
 
     def test_an_agent_asks_and_the_owner_approves(self):
         session = self.ok('serve_start', {'model': 'recipes/fit-a'})

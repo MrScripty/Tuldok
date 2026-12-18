@@ -381,16 +381,17 @@ class Project:
         rows = self._execute(f'SELECT {_REFERENCE_SQL}, document FROM {{schema}}.definitions{where}').fetchall()
         return dict(rows)
 
-    def _local_states(self):
+    def _local_states(self, focus=()):
         """{reference: state} recorded on this machine, for graph.states(local=...).
 
         The environments' check results, and the build states of datasets,
         recipes, steps and benchmarks (builds.local_states).
         """
-        return {**environments.recorded_states(self._connection, self.schema), **builds.local_states(self)}
+        return {**environments.recorded_states(self._connection, self.schema),
+                **builds.local_states(self, focus=focus)}
 
-    def _states(self, *, removed=True):
-        return graph.states(self._documents(removed=removed), self._local_states())
+    def _states(self, *, removed=True, focus=()):
+        return graph.states(self._documents(removed=removed), self._local_states(focus))
 
     def _merged_definitions(self):
         """{reference: folder.Definition} for every row not removed, decoded from the exact text."""
@@ -701,7 +702,7 @@ class Project:
         used_by = self._execute('SELECT from_ref, role FROM {schema}.edges WHERE to_ref = %s ORDER BY from_ref, role',
                                 (reference,)).fetchall()
         found = {'reference': reference, 'kind': kind, 'title': title, 'text': text, 'document': document,
-                 'state': self._states()[reference], 'unsaved': unsaved, 'removed': removed,
+                 'state': self._states(focus=[reference])[reference], 'unsaved': unsaved, 'removed': removed,
                  'uses': [{'reference': target, 'role': role} for target, role in uses],
                  'used_by': [{'reference': source, 'role': role} for source, role in used_by]}
         if kind in ('dataset', 'step', 'recipe', 'benchmark') and not removed:   # spec-generations.md section 3
@@ -993,6 +994,7 @@ class Project:
                 raise ProjectError('Choose a benchmark with an assessment to publish.', 'invalid')
             report = assess(self, publish_results)
             if (report['reproduction'] == 'pending' or
+                    (report['reproduction'] == 'undeclared' and report['reason']) or
                     any(row['status'] in ('pending', 'incomplete') for row in report['objectives'])):
                 raise ProjectError('Build all subjects with complete measurements before publishing.', 'stale')
         rows = self._execute(f'SELECT {_REFERENCE_SQL}, text, file_sha256, removed FROM {{schema}}.definitions '
@@ -1004,26 +1006,41 @@ class Project:
             if current != file_sha256 and current != done:
                 changed.append(reference)
         results_plan = []   # (benchmark, text to write or None to delete, whether the file must change)
-        for name, (text, recorded) in result_rows.file_texts(self._connection, self.schema).items():
+        edited = {ref.split('/', 1)[1] for ref, *_ in rows if ref.startswith('benchmarks/')}
+        summaries = result_rows.file_texts(self._connection, self.schema)
+        for name in sorted(edited | summaries.keys()):
+            text, recorded = summaries.get(name, (None, None))
             current = _path_sha(root, folder_reader.RESULTS, f'{name}.csv', folder_reader.RESULTS_LIMIT)
             target = None if text is None else result_rows.sha256_text(text)
-            if name in protected and name != publish_results and current == recorded:
-                # Saving a note or a criterion must never replace a published finding.
-                if current is not None and any(ref == f'benchmarks/{name}' for ref, *_ in rows):
-                    raw = _read_path(root, folder_reader.RESULTS, f'{name}.csv', folder_reader.RESULTS_LIMIT)
-                    if any(s == 'error' for s, _, _ in results.check_results(raw, protected[name])):
-                        raise ProjectError(f'The existing results for {name} no longer fit. Publish matching '
-                                           'results or keep the original benchmark and branch it.', 'invalid')
-                continue
-            if name == publish_results and (text is None or len(text.encode()) > folder_reader.RESULTS_LIMIT):
-                raise ProjectError('A published summary must fit the project results file limit.', 'invalid')
-            if current == target:
-                if recorded != target:
-                    results_plan.append((name, text, False))
-            elif current != recorded:
+            if current not in (target, recorded):
                 changed.append(_results_path(name))
-            else:
-                results_plan.append((name, text, True))
+                continue
+
+            # Select the final CSV before validating it. An unchanged digest says
+            # nothing about compatibility with an edited benchmark.
+            keep = name in protected and name != publish_results
+            if not keep and name != publish_results and text is not None and target != current:
+                keep = bool(result_rows.observation_problems(
+                    self, [name], committed=True, require_producer=False))
+            if keep and current == recorded:
+                if name not in edited or current is None:
+                    continue
+                text = _read_path(root, folder_reader.RESULTS, f'{name}.csv', folder_reader.RESULTS_LIMIT)
+                target = current
+            if name == publish_results and text is None:
+                raise ProjectError('A published summary must fit the project results file limit.', 'invalid')
+            if text is not None and (target != recorded or name in edited or name == publish_results):
+                if len(text if isinstance(text, bytes) else text.encode()) > folder_reader.RESULTS_LIMIT:
+                    raise ProjectError('A saved summary must fit the project results file limit.', 'invalid')
+                document = self.definition(f'benchmarks/{name}')['document']
+                error = next((message for level, _, message in results.check_results(text, document)
+                              if level == 'error'), None)
+                if error:
+                    kind = 'existing' if target == current else 'new'
+                    raise ProjectError(f'The {kind} results for {name} no longer fit. {error} '
+                                       'Rebuild, publish matching results or branch the benchmark.', 'invalid')
+            if recorded != target:
+                results_plan.append((name, text, current != target))
         lines_plan = self._lines_to_save(root, changed)
         if changed:
             raise ProjectError('These files changed on disk since they were imported: ' + ', '.join(changed)

@@ -37,7 +37,6 @@ the actor "command line", and write an activity row each. An approved
 request is run by the app serving the folder, not here.
 """
 import argparse
-import dataclasses
 import json
 import os
 import sys
@@ -480,7 +479,7 @@ def _results(project, arguments):
     stored = project.result_summaries(arguments.benchmark, subject=arguments.subject, metric=arguments.metric,
                                       group=arguments.group)
     if arguments.json:
-        _json([{**dataclasses.asdict(item.row), 'origin': item.origin} for item in stored])
+        _json([item.as_dict() for item in stored])
         return 0
     if not stored:
         print(f'benchmarks/{arguments.benchmark} has no summary rows that match.')
@@ -1166,7 +1165,8 @@ def _build(arguments, dsn):
     if done['ok']:
         print(f'Done: {_plural(ran, "run")} succeeded, {len(done["skipped"])} already built.')
         return 0
-    print(f'Stopped: {done["steps"][-1]["reference"]} did not succeed; later steps were not run.')
+    stopped = done['steps'][-1]['reference'] if done['steps'] else made['targets'][0]
+    print(f'Stopped: {stopped} did not succeed; later steps were not run.')
     return 1
 
 

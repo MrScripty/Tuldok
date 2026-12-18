@@ -102,7 +102,7 @@ STATUS = ('unsaved', 'removed', 'added', 'changed', 'missing', 'irregular', 'res
 DEFINITION = ('reference', 'kind', 'title', 'text', 'document', 'state', 'unsaved', 'removed', 'uses', 'used_by')
 PLAN = ('targets', 'every', 'buildable', 'blocked_targets', 'counts', 'gpu_steps', 'disk_gb', 'disk_unknown',
         'wall_hours', 'wall_unknown', 'estimated_disk_gb', 'estimated_disk_steps', 'estimated_wall_hours',
-        'estimated_wall_steps', 'notes', 'steps')
+        'estimated_wall_steps', 'notes', 'steps', 'review')
 ENVIRONMENT = ('reference', 'title', 'state', 'python', 'device', 'packages', 'installable', 'origin', 'interpreter',
                'recorded_at', 'checked_at', 'ok', 'found', 'problems')
 RUN = ('id', 'reference', 'subject', 'plan_id', 'state', 'scratch', 'commit', 'inputs', 'environment', 'argv',
@@ -171,12 +171,14 @@ OPERATIONS = (
               ('benchmark', 'commit', 'reproduction', 'reason', 'metrics', 'objectives')),
     Operation('inspect_cases', 'Trace a ranked page of current measurements to inputs and one prediction series.',
               'inspect', False, _arguments(['benchmark', 'subject', 'metric'], benchmark=_NAME,
-                                           subject=_TEXT, metric=_TEXT, offset=_OFFSET, case=_TEXT),
-              ('rows', 'total', 'offset', 'rules', 'lineage', 'truncated', 'selected', 'trace', 'reason')),
+                                           subject=_TEXT, metric=_TEXT, group=_TEXT, offset=_OFFSET,
+                                           case=_TEXT, case_group=_TEXT),
+              ('group', 'summary', 'rows', 'total', 'offset', 'rules', 'lineage', 'truncated',
+               'selected', 'selected_group', 'trace', 'reason')),
     Operation('results', "Read one page of a benchmark's summary rows, optionally for one subject, metric or group.",
               'inspect', False,
               _arguments(['benchmark'], benchmark=_NAME, subject=_TEXT, metric=_TEXT, group=_TEXT, offset=_OFFSET,
-                         limit=_limit(2000)), ('rows', 'total')),
+                         limit=_limit(2000)), ('rows', 'total', 'comparison_problem', 'historical_subjects')),
     Operation('values', "Read one page of a benchmark subject's per-case values.", 'inspect', False,
               _arguments(['benchmark', 'subject'], benchmark=_NAME, subject=_TEXT, metric=_TEXT, offset=_OFFSET,
                          limit=_limit(1000)), ('rows', 'total')),
@@ -185,7 +187,7 @@ OPERATIONS = (
     Operation('report', 'Read the HTML report of the project: where it stands, every chart, the results and the '
               'definitions.', 'inspect', False, _arguments(theme=_THEME), ('html',)),
     Operation('plan', 'Plan building the targets (or every buildable definition) without running anything.',
-              'inspect', False, _arguments(['targets'], targets=_TARGETS, every=_FLAG, eligible=_FLAG), PLAN),
+              'inspect', False, _arguments(['targets'], targets=_TARGETS, every=_FLAG, eligible=_FLAG, recover=_FLAG), PLAN),
     Operation('estimates', 'List the stored estimates of disk and time for the definitions as they now are.',
               'inspect', False, _arguments(), ('estimates',)),
     Operation('environments', 'List the environments with the interpreter recorded on this machine and their last '
@@ -460,7 +462,8 @@ OPERATIONS = (
     Operation('request_build', "Ask for a build of the targets: the owner's request is queued, an agent's waits for "
               "the owner's approval (read build_request for its state), and a queued request not started by "
               'its expires_at expires.', 'request', True,
-              _arguments(['targets'], targets=_TARGETS, every=_FLAG, eligible=_FLAG, scratch=_FLAG), REQUEST),
+              _arguments(['targets'], targets=_TARGETS, every=_FLAG, eligible=_FLAG, scratch=_FLAG, recover=_FLAG,
+                         review={'type': 'string', 'pattern': '^[0-9a-f]{64}$'}), REQUEST),
     Operation('approve_build', 'Approve a build request awaiting approval, if what it covers is unchanged.', 'owner',
               True, _arguments(['request'], request=_REQUEST), REQUEST),
     Operation('decline_build', 'Decline a build request awaiting approval, with a reason.', 'owner', True,

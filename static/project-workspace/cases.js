@@ -1,6 +1,5 @@
 'use strict';
-// A selected plot or table subject identifies one series. Show all groups together,
-// with the optional trace and the recorded dependency graph for the selected case.
+// Keep the chart's summary group separate from a measurement's full set of group keys.
 window.LabCases = (() => {
   const { h, fmtSci: fmt } = window.LabCharts, P = window.TuldokProject;
   const text = value => typeof value === 'number' ? fmt(value) : value;
@@ -55,9 +54,12 @@ window.LabCases = (() => {
     const panel = h('section', 'case-inspection'), head = h('div', 'filters');
     const choice = ui.inspection?.benchmark === view.name && ui.inspection.subject === subject.name ? ui.inspection : {};
     const metric = view.metrics.find(m => m.id === choice.metric) || view.metrics[0];
-    const args = {benchmark: view.name, subject: subject.name, metric: metric.id, offset: choice.offset || 0};
-    if (choice.case != null) args.case = choice.case;
-    const change = (offset, id, name = metric.id) => act.setUI('inspection', {...args, offset, case:id, metric:name});
+    const args = {benchmark: view.name, subject: subject.name, metric: metric.id,
+      group: choice.group || '', offset: choice.offset || 0};
+    const statistic = choice.statistic || 'median';
+    const change = (offset, row, name = metric.id, group = args.group) =>
+      act.setUI('inspection', {...args, statistic, offset, case:row?.case, case_group:row?.group, metric:name, group});
+    if (choice.case != null) Object.assign(args, {case:choice.case, case_group:choice.case_group});
     const select = h('select');
     select.dataset.key = 'cases:metric'; select.setAttribute('aria-label', 'Case metric');
     for (const m of view.metrics) {
@@ -66,37 +68,46 @@ window.LabCases = (() => {
     select.value = metric.id;
     select.addEventListener('change', () => change(0, null, select.value));
     head.append(h('h3', null, 'Inspect cases · ' + subject.title), select);
+    head.appendChild(h('strong', null, args.group || 'All groups'));
+    if (args.group) head.appendChild(action('Show all groups', 'all', () => change(0, null, metric.id, '')));
     const pending = h('p', 'note', 'Reading…');
     panel.append(head, pending);
     P.call('inspect_cases', args).then(data => {
       pending.remove();
       if (data.reason) panel.appendChild(h('p', 'note', data.reason));
       if (!data.rows.length) {
-        const plan = action('Review benchmark plan', 'plan', () => act.go('train', 'plan:benchmarks/' + view.name));
+        const plan = action('Review committed rebuild', 'plan', () => act.go('train', 'plan:recover:benchmarks/' + view.name));
         panel.appendChild(plan);
         if (args.offset) panel.appendChild(action('First page', 'first', () => change(0)));
         return;
       }
-      const summary = subject.values[metric.id];
-      if (summary) panel.appendChild(h('p', 'small', 'All groups · ' +
-        ['min','p10','median','p90','max'].map(k => k + ' ' + fmt(summary[k])).join(' · ')));
+      const summary = data.summary;
+      const stats = [...new Set([statistic, 'min', 'p10', 'median', 'p90', 'max'])];
+      panel.appendChild(h('p', 'small', statistic + ' ' + fmt(summary[statistic]) +
+        (metric.units ? ' ' + metric.units : '') + ' · ' + summary.count + ' measured · ' +
+        summary.unavailable + ' unavailable · ' + stats.slice(1).map(k => k + ' ' + fmt(summary[k])).join(' · ')));
       const grid = h('div', 'trace-grid'), list = h('div', 'trace-list'), body = h('div', 'trace-detail');
       const label = metric.better === 'higher' ? 'Lowest first' : 'Highest first';
       const end = data.offset + data.rows.length;
       list.appendChild(h('p', 'small', label + ' · ' + (1 + data.offset) + '–' + end + ' of ' + data.total));
       if (data.offset) list.appendChild(action('Previous', 'previous', () => change(Math.max(0, data.offset - 50))));
       if (end < data.total) list.appendChild(action('Next', 'next', () => change(end)));
+      const matches = row => row.case === data.selected && row.group === data.selected_group;
       for (const [i, row] of data.rows.entries()) {
-        const b = action(row.case, 'row:' + i, () => change(data.offset, row.case));
-        b.setAttribute('aria-pressed', String(row.case === data.selected));
-        b.appendChild(h('span', 'mono', fmt(row.value)));
+        const label = [row.case, row.group].filter(Boolean).join(' · ');
+        const b = action(label, 'row:' + i, () => change(data.offset, row));
+        b.setAttribute('aria-pressed', String(matches(row)));
+        b.appendChild(h('span', 'mono', row.value == null ? 'Unavailable' : fmt(row.value)));
         b.title = [row.group, row.reason || row.value].filter(v => v != null).join(' · ');
         list.appendChild(b);
       }
-      const selected = data.rows.find(r => r.case === data.selected);
-      body.appendChild(h('h4', null, [data.selected, selected.group, selected.reason].filter(Boolean).join(' · ')));
-      criteria(body, data);
-      trace(body, data, metric);
+      const selected = data.rows.find(matches);
+      if (selected) {
+        const detail = [selected.case, selected.group, selected.reason || fmt(selected.value)];
+        body.appendChild(h('h4', null, detail.filter(Boolean).join(' · ')));
+        criteria(body, data);
+        trace(body, data, metric);
+      }
       provenance(body, data, act);
       grid.append(list, body);
       panel.appendChild(grid);

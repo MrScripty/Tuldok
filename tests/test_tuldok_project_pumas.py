@@ -529,6 +529,13 @@ class Generated(Project):
         self.set_endpoint()
         self.fake['respond'] = lambda body: text_result('made: ' + body['input']['text'])
 
+    def test_endpoint_is_a_generation_input(self):
+        ref = 'datasets/lines'
+        self.build(ref)
+        self.assertEqual(self.call('plan', {'targets': [ref]})['counts']['build'], 0)
+        local.set_pumas_endpoint('http://127.0.0.1:1')
+        self.assertEqual(self.call('plan', {'targets': [ref]})['counts']['build'], 1)
+
     def test_a_text_dataset_with_its_records_hashes_and_origin(self):
         done = self.build('datasets/lines')
         [item] = done['steps']

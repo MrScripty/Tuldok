@@ -20,7 +20,7 @@ import math
 import os
 import re
 
-from . import annotations, documents, folder as folder_reader, generations, graph, results, steps
+from . import annotations, dependencies, documents, folder as folder_reader, generations, graph, results, steps
 from .documents import Problem
 
 _SEVERITY_ORDER = {'error': 0, 'warning': 1}
@@ -567,40 +567,13 @@ def _code_root(project, root, add):
     return resolved
 
 
-def _code_paths(document):
-    """Yield (pointer, value) for every path relative to the code root in a document."""
-    def sources(holder, *prefix):
-        if isinstance(holder.get('sources'), list):
-            for index, value in enumerate(holder['sources']):
-                yield documents.pointer(*prefix, 'sources', index), value
-
-    run = document.get('run')
-    if isinstance(run, dict):
-        if 'settings_file' in run:
-            yield '/run/settings_file', run['settings_file']
-        yield from sources(run, 'run')
-        settings = run.get('settings')
-        source = settings.get('source') if run.get('step') == 'import' and isinstance(settings, dict) else None
-        if isinstance(source, str) and source and not source.startswith('/'):
-            yield '/run/settings/source', source   # relative to the code root, read from the commit
-    serve = document.get('serve')
-    if isinstance(serve, dict) and 'module_file' in serve:
-        yield '/serve/module_file', serve['module_file']   # the entry point a served model runs (spec-t6.md)
-    if 'config_file' in document:
-        yield '/config_file', document['config_file']
-    yield from sources(document)
-    install = document.get('install')
-    if isinstance(install, dict) and 'requirements' in install:
-        yield '/install/requirements', install['requirements']
-
-
 def check_code_paths(definition, code_root, add):
     """Report code-root paths in one definition that are malformed, escape the code root or do not exist (None skips lookups)."""
     document, path = definition.document, definition.path
     missing = 'warning' if 'earlier_work' in document else 'error'
-    for pointer, value in _code_paths(document):
-        if isinstance(value, str):
-            _check_code_path(value, code_root, path, pointer, missing, add)
+    for declared in dependencies.declared_paths(document):
+        if isinstance(declared.name, str):
+            _check_code_path(declared.name, code_root, path, declared.pointer, missing, add)
 
 
 def check_project_code_paths(project, code_root, add):

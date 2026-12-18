@@ -1,7 +1,7 @@
 """Comparing chosen models: what differs between recipes, intervals from per-case values, parallel coordinates.
 
-Owns sections 1 to 4 of docs/plans/training-and-curation/spec-t3.md. Nothing
-here opens a file or runs anything of a project: the inputs are the
+Owns sections 1 to 4 of docs/plans/training-and-curation/spec-t3.md. Managed observations
+must pass the producer's freshness checks. The statistical inputs are the
 definitions, the summary rows and the per-case values a project holds. Each
 operation is two halves: gather_* reads what it needs from an open Project
 (under the service's lock), and the function of the same name without the
@@ -19,7 +19,7 @@ import random
 import re
 import threading
 
-from . import charts, documents, results
+from . import charts, documents, result_rows, results
 from .store import ProjectError
 
 RESAMPLES = 2000
@@ -218,6 +218,18 @@ def _bare(text):
     return text[len('benchmarks/'):] if isinstance(text, str) and text.startswith('benchmarks/') else text
 
 
+def comparison_problem(project, benchmark, subjects=None):
+    """Preserve historical tables, but don't combine stale managed values with today's recipes."""
+    problems = result_rows.observation_problems(project, [benchmark], committed=True)
+    return next((problem for (_, name), problem in problems.items() if subjects is None or name in subjects), None)
+
+
+def _check_observations(project, benchmark, subjects=None):
+    problem = comparison_problem(project, benchmark, subjects)
+    if problem:
+        raise ProjectError(problem, 'stale', references=['benchmarks/' + benchmark])
+
+
 def _held_values(project, benchmark, subjects=None):
     """{(subject, metric): {(case, group): value}} of the numbers held for a benchmark."""
     query = ('SELECT subject, metric, case_id, grp, value FROM {schema}.result_values '
@@ -275,6 +287,7 @@ def _metrics(document):
 def gather_intervals(project, benchmark):
     """What intervals() needs: the held values of a benchmark and its tradeoff charts."""
     name = _bare(benchmark)
+    _check_observations(project, name)
     _benchmark_document(project, name)
     return {'benchmark': name, 'held': _held_values(project, name), 'charts': _tradeoff_charts(project, name)}
 
@@ -297,6 +310,7 @@ def gather_compare(project, recipes):
                 made[item['recipe']] = item
         if not made:
             continue
+        _check_observations(project, name, {subject['name'] for subject in made.values()})
         benchmarks.append({'benchmark': name, 'title': (document or {}).get('title', name),
                            'metrics': _metrics(document),
                            'made': made, 'summaries': _summaries(project, name),
@@ -308,6 +322,7 @@ def gather_compare(project, recipes):
 def gather_axes(project, benchmark):
     """What benchmark_axes() needs: the benchmark, its summary rows and its subjects' recipes."""
     name = _bare(benchmark)
+    _check_observations(project, name)
     document = _benchmark_document(project, name)
     subjects = [item for item in document.get('subjects', []) if isinstance(item, dict) and 'name' in item]
     return {'benchmark': name, 'metrics': _metrics(document), 'subjects': subjects,

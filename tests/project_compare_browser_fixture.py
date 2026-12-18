@@ -152,7 +152,7 @@ def main():
             rows.append({'case': f'case-{k:02d}', 'metric': 'ms', 'value': ms + 0.05 * noise2[k]})
         values[name] = rows
         write(os.path.join(out, 'values', name + '.json'), {
-            'format': 'tuldok_results_v1', 'benchmark': 'cmp-bench', 'subject': name,
+            'format': 'tuldok_results_v1', 'benchmark': 'cmp-bench', 'subject': name, 'producer': 'recipes/' + name,
             'commit': '0123456789abcdef0123456789abcdef01234567', 'produced': '2026-11-19', 'values': rows})
     cells = indexes(SHAPE)
     r0 = [reference(i) for i in cells]

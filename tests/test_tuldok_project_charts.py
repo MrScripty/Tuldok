@@ -291,6 +291,8 @@ class ChartData(StoreCase):
 class Report(StoreCase):
 
     def test_one_self_contained_page_with_every_chart(self):
+        path = self.folder / 'results/rollout.csv'
+        path.write_text(''.join(line.rsplit(',', 1)[0] + '\n' for line in path.read_text().splitlines()))
         project = self.open()
         light = charts.render_report(project)
         dark = charts.render_report(project, theme='dark')
@@ -315,6 +317,7 @@ class Report(StoreCase):
             sections = [element.text for element in root.iter('h2')]
             self.assertEqual(sections, ['Charts ', 'Results ', 'Definitions '])
             self.assertIn('13 definitions', page)
+            self.assertIn('Historical measurements lack producer evidence', page)
         self.assertIn('color-scheme: dark', dark)
         self.assertIn('#171c22', dark)
         # Where the project stands comes first, then the charts, then the results and the definitions.

@@ -24,7 +24,7 @@ import psycopg
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
-from . import builds, snapshot, store
+from . import builds, dependencies, snapshot, steps as project_steps, store
 
 STATES = ('awaiting-approval', 'queued', 'running', 'succeeded', 'failed', 'cancelled', 'declined', 'expired')
 PENDING = ('awaiting-approval', 'queued')
@@ -85,7 +85,7 @@ def _head(project, scratch):
         return None
 
 
-def covers(project, made, targets, *, every, scratch):
+def covers(project, made, targets, *, every, scratch, planning=False):
     """What a build of made (plan.build_plan's result for targets) covers now (section 4).
 
     steps are the plan's build steps in order, each with the benchmark
@@ -94,24 +94,61 @@ def covers(project, made, targets, *, every, scratch):
     steps, whatever its action, and of the tasks a freeze among them reads
     (whose line files the commit covers, as it covers code).
     """
-    status = builds.status(project, reproduction_targets=[step['reference'] for step in made['steps']])
     steps = []
     for step in made['steps']:
         if step['action'] != 'build':
             continue
         subjects = []
         if step['kind'] == 'benchmark':
-            held = (status.get(step['reference']) or {}).get('subjects') or {}
-            subjects = [name for name in step['subjects']['run'] if (held.get(name) or {}).get('state') != 'built']
+            subjects = list(step['subjects']['run'])
         steps.append({'reference': step['reference'], 'subjects': subjects})
     references = sorted({step['reference'] for step in made['steps']}
                         | {task for step in made['steps'] for task in step.get('annotations') or ()}
                         | {step['recipe'] for step in made['steps'] if step['kind'] == 'sweep'})   # spec-t7.md
+    documents = project._documents(removed=False)
+    references = sorted(set(references) | {other for ref in references
+                                           for other in dependencies.references(documents.get(ref, {}))})
+    routing = {ref: route for ref in references if (route := dependencies.machine(documents.get(ref, {})))}
+    reused = [step['reference'] for step in made['steps'] if step['action'] == 'built']
+    products = {ref: run for ref, run in project._execute(
+        "SELECT reference, run_id FROM {schema}.products WHERE current AND subject = '' AND reference = ANY(%s)",
+        (reused,))}
     texts = dict(project._execute(f'SELECT {store._REFERENCE_SQL}, text FROM {{schema}}.definitions '
                                   f'WHERE NOT removed AND {store._REFERENCE_SQL} = ANY(%s)', (references,)).fetchall())
     return {'targets': list(targets), 'every': bool(every), 'scratch': bool(scratch),
-            'commit': _head(project, scratch), 'steps': steps,
+            **({'recover': True} if made.get('recover') else {}),
+            'commit': None if planning and not products else _head(project, scratch),
+            'steps': steps, 'products': products,
+            'selection': selection(project), 'routing': routing,
             'definitions': {reference: _sha256(texts[reference]) for reference in references if reference in texts}}
+
+
+def selection(project):
+    state = project._state()
+    return dependencies.fingerprint([builds._code_root(project), state['code_root'],
+                                     sorted(state['project'].get('code_paths', []))])
+
+
+def bind_external(project, covered):
+    """Only an owner's decision authorizes a first read of a private import."""
+    external = {}
+    imports = project._execute(f'''SELECT {store._REFERENCE_SQL}, text, document->'run'
+        FROM {{schema}}.definitions WHERE NOT removed AND document->'run'->>'step' = 'import'
+        AND {store._REFERENCE_SQL} = ANY(%s)''', ([step['reference'] for step in covered['steps']],))
+    for ref, text, run in imports:
+        if os.path.isabs(run['settings']['source']):
+            # A changed definition must not redirect the first authorized read.
+            if _sha256(text) != covered['definitions'].get(ref):
+                raise store.ProjectError(f'{ref} changed. Review a fresh plan before importing.',
+                                         'stale', references=[ref])
+            try:
+                external[ref] = project_steps.external_import_digest(run['settings'])
+            except (OSError, project_steps.StepError) as exc:
+                raise store.ProjectError(f'Cannot verify the external source of {ref}. Check access and retry.',
+                                         'invalid', references=[ref]) from exc
+    if external:
+        covered['external'] = external
+    return covered
 
 
 def _changed(before, now):
@@ -125,6 +162,11 @@ def _changed(before, now):
     if references:
         more = len(references) - CHANGES_NAMED
         words.append(', '.join(references[:CHANGES_NAMED]) + (f' and {more} more' if more > 0 else ''))
+    if before.get('selection') != now.get('selection'):
+        words.append('the code root or code selection')
+    for key in ('external', 'products', 'routing'):
+        if before.get(key) != now.get(key):
+            words.append(f'{key} inputs for ' + ', '.join(sorted(set(before.get(key, {})) | set(now.get(key, {})))[:5]))
     if not words:
         words.append('the steps to build')
     return ' and '.join(words)
@@ -135,10 +177,14 @@ def _current(project, row):
     from . import plan as planning
 
     try:
-        made = planning.build_plan(project, row['targets'], every=row['every'])
+        made = planning.build_plan(project, row['targets'], every=row['every'],
+                                   recover=row['covers'].get('recover', False))
     except store.ProjectError as exc:
         return None, None, str(exc)
-    return covers(project, made, row['targets'], every=row['every'], scratch=row['scratch']), made, None
+    now = covers(project, made, row['targets'], every=row['every'], scratch=row['scratch'])
+    if 'external' in row['covers'] and now['definitions'] == row['covers']['definitions']:
+        bind_external(project, now)
+    return now, made, None
 
 
 def _stale_problem(row, now, why, verb):
@@ -215,7 +261,15 @@ def show(project, request_id):
 
 # -------------------------------------------------------------- requests
 
-def request(project, targets, *, every, scratch, actor, eligible=False):
+def review_id(project, made):
+    """Match the exact plan displayed by a client, excluding advisory free space."""
+    reviewed = made.review
+    if not reviewed.get('commit'):
+        reviewed = {**reviewed, 'commit': _head(project, False)}
+    return covers_sha256(reviewed)
+
+
+def request(project, targets, *, every, scratch, actor, eligible=False, recover=False, review=None):
     """Ask for a build of targets; return the request (with covers).
 
     Refused (ProjectError): not-found for a target that is not a definition,
@@ -226,7 +280,12 @@ def request(project, targets, *, every, scratch, actor, eligible=False):
     """
     from . import plan as planning
 
-    made = planning.build_plan(project, list(targets), every=every, eligible=eligible)
+    if recover and scratch:
+        raise store.ProjectError('Recovery requires a committed build.', 'invalid')
+    made = planning.build_plan(project, list(targets), every=every, eligible=eligible, recover=recover)
+    if review is not None and review != review_id(project, made):
+        raise store.ProjectError('The dependencies of ' + ', '.join(made['targets'][:5]) +
+                                 ' changed after planning. Review a fresh plan before requesting a build.', 'stale')
     if eligible:
         # Approval and later rechecks cover this exact list, even when another
         # target becomes runnable before the worker gets to the request.
@@ -243,6 +302,8 @@ def request(project, targets, *, every, scratch, actor, eligible=False):
                                  f'{PENDING_LIMIT} may. Wait for them, or cancel some.', 'too-many')
     covered = covers(project, made, targets, every=every, scratch=scratch)
     owner = actor.get('kind') == 'owner'
+    if owner:
+        bind_external(project, covered)
     request_id = uuid.uuid4().hex
     project._execute('''INSERT INTO {schema}.build_requests (id, state, targets, every, scratch, covers, covers_sha256,
                             requested_at, requested_by, decided_at, decided_by)
@@ -277,8 +338,10 @@ def approve(project, request_id, *, actor):
                          (Jsonb(_who(actor)), problem, row['id']))
         raise store.ProjectError(problem + ' Ask for the build again to see what it covers now.', 'stale',
                                  references=[row['id']])
-    project._execute('''UPDATE {schema}.build_requests SET state = 'queued', decided_at = now(), decided_by = %s
-                        WHERE id = %s''', (Jsonb(_who(actor)), row['id']))
+    bind_external(project, now)
+    project._execute('''UPDATE {schema}.build_requests SET state = 'queued', decided_at = now(), decided_by = %s,
+                        covers = %s, covers_sha256 = %s WHERE id = %s''',
+                     (Jsonb(_who(actor)), Jsonb(now), covers_sha256(now), row['id']))
     return _shown(_row(project, row['id']))
 
 
@@ -350,8 +413,8 @@ def take(project):
     Each is passed over and the next one looked at.
     """
     while True:
-        found = project._execute(f'''SELECT id, now() - decided_at > make_interval(secs => %s)
-                                     FROM {{schema}}.build_requests WHERE state = 'queued'
+        found = project._execute('''SELECT id, now() - decided_at > make_interval(secs => %s)
+                                     FROM {schema}.build_requests WHERE state = 'queued'
                                      ORDER BY decided_at, requested_at, id LIMIT 1''', (EXPIRY_SECONDS,)).fetchone()
         if found is None:
             return None

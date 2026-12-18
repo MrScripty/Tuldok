@@ -55,7 +55,6 @@ one with builds.execute with the project closed. It does not take the
 service's call lock. close() asks a running build to stop and waits up to
 CLOSE_SECONDS for the thread.
 """
-import dataclasses
 import datetime
 import fcntl
 import json
@@ -69,8 +68,8 @@ import jsonschema
 import psycopg
 
 from . import (activity, annotation_records, annotation_review, annotation_rows, annotations, benchmark_evidence,
-               build_requests, builds, charts, check, comparing, documents, embeddings, environments, inside, inside_fields, inside_graph,
-               inside_weights, launcher, local, operations, plan, pumas, serve_protocol, serving, snapshot, store,
+               build_requests, builds, charts, check, comparing, dependencies, documents, embeddings, environments, inside, inside_fields, inside_graph,
+               inside_weights, launcher, local, operations, plan, pumas, result_rows, serve_protocol, serving, snapshot, store,
                sweeps, training, workspace)
 from .documents import Problem
 
@@ -519,16 +518,19 @@ class Service:
         with self._open() as project:
             return case_inspection.inspect(project, _bare(arguments['benchmark'], 'benchmarks'),
                                            arguments['subject'], arguments['metric'],
-                                           offset=arguments.get('offset', 0), case=arguments.get('case'))
+                                           group=arguments.get('group', ''), offset=arguments.get('offset', 0),
+                                           case=arguments.get('case'), case_group=arguments.get('case_group'))
 
     def _results(self, arguments, actor):
         offset, limit = arguments.get('offset', 0), arguments.get('limit', 500)
         with self._open() as project:
-            stored = project.result_summaries(_bare(arguments['benchmark'], 'benchmarks'),
-                                              subject=arguments.get('subject'), metric=arguments.get('metric'),
+            name = _bare(arguments['benchmark'], 'benchmarks')
+            stored = project.result_summaries(name, subject=arguments.get('subject'), metric=arguments.get('metric'),
                                               group=arguments.get('group'))
-        return {'rows': [{**dataclasses.asdict(item.row), 'origin': item.origin}
-                         for item in stored[offset:offset + limit]],
+            problem = comparing.comparison_problem(project, name)
+            historical = result_rows.observation_problems(project, [name]) if problem else {}
+        return {'comparison_problem': problem, 'historical_subjects': sorted(s for _, s in historical),
+                'rows': [item.as_dict() for item in stored[offset:offset + limit]],
                 'total': len(stored)}
 
     def _values(self, arguments, actor):
@@ -583,7 +585,8 @@ class Service:
     def _plan(self, arguments, actor):
         with self._open() as project:
             made = plan.build_plan(project, arguments['targets'], every=arguments.get('every', False),
-                                   eligible=arguments.get('eligible', False))
+                                   eligible=arguments.get('eligible', False), recover=arguments.get('recover', False))
+            made['review'] = build_requests.review_id(project, made)
             # Capacity changes during review. Keep it advisory and outside the approved build identity.
             if made['counts']['build']:
                 free = local.free_bytes(local.home(project.project_id))
@@ -719,6 +722,7 @@ class Service:
                     inputs = run.get('inputs') if isinstance(run, dict) else None
                     if isinstance(inputs, dict) and reference in inputs.values() and f'datasets/{name}' != reference:
                         holders.append(f'datasets/{name}')
+                current = builds.status(project, focus=holders)
                 found = [(holder, product) for holder in holders for product in builds.products(project, holder)
                          if product['run_id']]
                 recorded = {row[0]: row[1] or {} for row in project._execute(
@@ -752,7 +756,8 @@ class Service:
                         if not used:
                             entry['problem'] = (f'The run {product["run_id"][:12]} that holds it recorded no input '
                                                 f'{reference}, so its records cannot be found.')
-                    entry['current'] = entry['records_run'] in own
+                    entry['current'] = (entry['records_run'] in own and
+                                        current.get(holder, {}).get('state') == 'built')
                 elif holder != reference:
                     continue
                 sets.append(entry)
@@ -1195,8 +1200,9 @@ class Service:
     def _request_build(self, arguments, actor):
         with self._open() as project:
             return build_requests.request(project, arguments['targets'], every=arguments.get('every', False),
-                                          eligible=arguments.get('eligible', False),
-                                          scratch=arguments.get('scratch', False), actor=actor)
+                                          eligible=arguments.get('eligible', False), recover=arguments.get('recover', False),
+                                          scratch=arguments.get('scratch', False), actor=actor,
+                                          review=arguments.get('review'))
 
     def _approve_build(self, arguments, actor):
         with self._open() as project:
@@ -1238,43 +1244,72 @@ class Service:
                                      references=[reference])
         return reference, found['title'], document, serve
 
-    def _launch_of(self, model, scratch):
-        """Everything a served process of model needs (serving.Launch); ProjectError when it cannot start."""
-        with self._lock:
-            with self._open() as project:
-                reference, _title, document, serve = self._served_recipe(project, model)
-                product = builds._current_product(project, reference)
-                if product is None:
-                    raise store.ProjectError(f'{reference} has no current product to serve; build it first.',
-                                             'not-built', references=[reference])
-                run = document.get('run') if isinstance(document.get('run'), dict) else {}
-                environment = serve.get('environment') or run.get('environment')
-                try:
-                    shown = environments.check(project, environment)
-                except store.ProjectError as exc:
-                    if exc.code != 'not-set-up':
-                        raise
-                    raise store.ProjectError(f'{environment} is not set up on this machine; set it up or connect '
-                                             'an interpreter, then serve again.', 'not-ready',
-                                             references=[environment]) from None
-                if not shown['ok']:
-                    raise store.ProjectError(f'{environment} is not ready: its check found '
-                                             + '; '.join(shown['problems']), 'not-ready', references=[environment])
-                state = project._state()
-                code_paths = (store._read_project_file(state['folder']) or {}).get('code_paths')
-                code_root = builds._code_root(project)
-                home = local.home(project.project_id, create=True)
+    def _serving_inputs(self, project, reference, scratch):
+        """Bind the trained run separately from its prediction module and serving environment."""
+        documents_by_reference = project._documents(removed=False)
+        document = documents_by_reference.get(reference, {})
+        serve = document.get('serve')
+        if not serve:
+            raise store.ProjectError(f'{reference} has no serving declaration.', 'not-servable')
+        status = builds.status(project, focus=[reference]).get(reference, {})
+        if status.get('state') != 'built' or (status['scratch'] and not scratch):
+            reason = next(iter(status.get('causes', [])), 'a current product is required')
+            raise store.ProjectError(f'Cannot serve {reference} because {reason}. Review the plan and rebuild.',
+                                     'not-built', references=[reference])
+        product = builds._current_product(project, reference)
+        environment = serve.get('environment') or document.get('run', {}).get('environment')
+        shown = environments.show(project, environment)
+        state = project._state()
+        paths = state['project'].get('code_paths')
+        root = builds._code_root(project)
+        home = local.home(project.project_id, create=True)
         try:
-            code = snapshot.prepare(code_root, code_paths, home=home, scratch=scratch)
+            if scratch:
+                code = snapshot.prepare(root, paths, home=home, scratch=True)
+                edits = None
+            else:
+                code, edits = snapshot.proposed(root, paths, home)
+                snapshot.verify_route(state['folder'], state['code_root'], root, code.commit)
+            proof, dirty = dependencies.capture(document, documents_by_reference, code, serving=True, edits=edits)
         except snapshot.SnapshotError as exc:
             raise builds._snapshot_error(exc) from None
-        if not os.path.isfile(os.path.join(code.code_root, serve['module_file'])):
-            raise store.ProjectError(f'The module file {serve["module_file"]} is not in the code'
-                                     + ('' if scratch else f' at commit {code.commit[:12]}') + '.', 'invalid')
+        if dirty:
+            raise store.ProjectError(f'{reference} serving files changed. Commit {builds._named(sorted(dirty))} '
+                                     'and restart the model.', 'stale')
+        review = dependencies.fingerprint([product['run_id'], serve, proof, shown['interpreter']])
         return serving.Launch(model=reference, serve=dict(serve), product=product['directory'],
                               product_run=product['run_id'], environment=environment,
                               interpreter=shown['interpreter'], code_root=code.code_root, commit=code.commit,
-                              scratch=scratch)
+                              scratch=scratch, dependencies=review)
+
+    def _launch_of(self, model, scratch):
+        with self._lock, self._open() as project:
+            reference, _, document, serve = self._served_recipe(project, model)
+            environment = serve.get('environment') or document.get('run', {}).get('environment')
+            try:
+                shown = environments.check(project, environment)
+            except store.ProjectError as exc:
+                if exc.code != 'not-set-up':
+                    raise
+                raise store.ProjectError(f'{environment} is not set up on this machine. Connect an interpreter '
+                                         'and serve again.', 'not-ready', references=[environment]) from None
+            if not shown['ok']:
+                raise store.ProjectError(f'{environment} is not ready: '
+                                         + '; '.join(shown['problems']), 'not-ready', references=[environment])
+            return self._serving_inputs(project, reference, scratch)
+
+    def _verify_launch(self, launch):
+        """Recheck after queueing and before returning an answer. Never run a probe on a reader's request."""
+        try:
+            with self._lock, self._open() as project:
+                now = self._serving_inputs(project, launch.model, launch.scratch)
+                if (now.dependencies == launch.dependencies and environments.show(project, launch.environment)['ok']
+                        and now.product == launch.product):
+                    return
+        except (store.ProjectError, local.SettingsError, OSError):
+            pass
+        raise serving.ServeError(f'{launch.model} dependencies changed or cannot be verified. '
+                                 'Review the plan, rebuild affected products and restart serving.', 'not-ready')
 
     def _served(self, arguments, actor):
         limits = local.serve_settings()
@@ -1296,7 +1331,8 @@ class Service:
                     if not isinstance(serve, dict):
                         continue
                     run = document.get('run') if isinstance(document.get('run'), dict) else {}
-                    product = builds._current_product(project, row['reference'])
+                    product = (builds._current_product(project, row['reference'])
+                               if row['state'] == 'built' else None)
                     found = latest.get(row['reference'])
                     servable.append({'model': row['reference'], 'title': row['title'],
                                      'module_file': serve.get('module_file'),
@@ -1326,9 +1362,7 @@ class Service:
             with self._lock:
                 with self._open() as project:
                     reference, title, _document, serve = self._served_recipe(project, arguments['model'])
-                    if builds._current_product(project, reference) is None:
-                        raise store.ProjectError(f'{reference} has no current product to serve; build it first.',
-                                                 'not-built', references=[reference])
+                    review = self._serving_inputs(project, reference, scratch).dependencies
             launch = None
         else:
             launch = self._launch_of(arguments['model'], scratch)
@@ -1340,7 +1374,8 @@ class Service:
             session = self.serving.open_session(reference, title, actor=actor, scratch=scratch,
                                                 backend=serve.get('backend', serving.BACKEND),
                                                 idle_minutes=serve.get('idle_minutes', limits['idle_minutes']),
-                                                most=limits['most'], awaiting=awaiting)
+                                                most=limits['most'], awaiting=awaiting,
+                                                review=review if awaiting else None)
             return session if launch is None else self.serving.launch(session['id'], launch)
         except serving.ServeError as error:
             raise self._serve_error(error) from None
@@ -1349,7 +1384,8 @@ class Service:
         try:
             model, scratch = self.serving.awaiting(arguments['session'])
             launch = self._launch_of(model, scratch)
-            self.serving.approve(arguments['session'], actor, local.serve_settings()['most'])
+            self.serving.approve(arguments['session'], actor, local.serve_settings()['most'],
+                                 review=launch.dependencies)
             return self.serving.launch(arguments['session'], launch)
         except serving.ServeError as error:
             raise self._serve_error(error) from None
@@ -1366,7 +1402,7 @@ class Service:
         reference = 'recipes/' + _bare(arguments['model'], 'recipes')
         try:
             inputs = serve_protocol.check_request({'inputs': arguments['inputs']})
-            return self.serving.predict(reference, inputs, received, size)
+            return self.serving.predict(reference, inputs, received, size, verify=self._verify_launch)
         except serving.ServeError as error:
             raise self._serve_error(error) from None
 
@@ -1376,7 +1412,7 @@ class Service:
             raise serving.ServeError('This credential may not call a served model.', 'forbidden')
         inputs = serve_protocol.check_request(body)
         reference = 'recipes/' + _bare(model, 'recipes')
-        return _plain(self.serving.predict(reference, inputs, received, size))
+        return _plain(self.serving.predict(reference, inputs, received, size, verify=self._verify_launch))
 
     def _serve_values(self, arguments, actor):
         try:

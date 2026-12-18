@@ -2,9 +2,31 @@
 from collections import defaultdict
 import math
 
-from . import builds, folder, results, snapshot
+from . import builds, documents, folder, results, snapshot
 
 EXAMPLES = 10  # Keep the response bounded even for thousands of failed cases.
+
+
+def _cited_producers(root, name, commit):
+    """Legacy CSVs can identify a producer through the benchmark at the cited revision."""
+    if not commit:
+        return {}
+    try:
+        found = snapshot.file_at(root, commit, f'benchmarks/{name}.json', folder.DEFINITION_LIMIT)
+        if not found:
+            return {}
+        original = documents.decode(found[1])
+    except (snapshot.SnapshotError, documents.DocumentError):
+        return {}
+    subjects = original.get('subjects')
+    if original.get('kind') != 'benchmark' or not isinstance(subjects, list):
+        return {}
+    producers = {}
+    for item in subjects:
+        if not isinstance(item, dict) or not documents.is_name(item.get('name')) or item['name'] in producers:
+            return {}
+        producers[item['name']] = item.get('recipe', '-')
+    return producers
 
 
 def _published(root, name, document):
@@ -21,6 +43,17 @@ def _published(root, name, document):
         if any(level == 'error' for level, _, _ in results.check_results(raw, document)):
             return revision, None, 'The committed summary does not fit this benchmark.'
         rows = results.read_results(raw.decode('utf-8'))
+        cited = {}
+        for row in rows:
+            producer = row.producer
+            if not producer:
+                if row.commit not in cited:
+                    cited[row.commit] = _cited_producers(root, name, row.commit)
+                producer = cited[row.commit].get(row.subject)
+                if not producer:
+                    return revision, None, 'The committed summary lacks producer evidence. Check the cited revision.'
+            if results.producer_changed(document, row.subject, producer):
+                return revision, None, 'The committed summary belongs to a different recipe. Check the benchmark subjects.'
     except (ValueError, OverflowError):
         return revision, None, 'The committed summary is invalid.'
     if any(not math.isfinite(value) for row in rows for stat in results.STATISTICS

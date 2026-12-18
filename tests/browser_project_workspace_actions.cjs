@@ -298,6 +298,16 @@ with open(os.path.join(out, 'weights.json'), 'w') as handle:
   const plan = await evaluate(`({ lead: document.querySelector('#aside .plan-lead').textContent, steps: [...document.querySelectorAll('#aside .steps > li')].map(li => li.querySelector('.title').textContent), totals: [...document.querySelectorAll('#aside .plan-view h3 + p, #aside .plan-view h3 ~ p.small')].map(p => p.textContent), scratch: !!document.querySelector('#aside input[type="checkbox"]'), request: document.querySelector('#aside .act-group button').textContent })`);
   assert.ok(plan.steps.some(t => /Build · Held fit/.test(t)), JSON.stringify(plan)); assert.ok(plan.scratch); assert.equal(plan.request, 'Request build');
   await shots('plan-view');
+  const stalePlan = allow(/\/api\/project\/request_build$/, 409);
+  fs.appendFileSync(path.join(code, 'hold_run.py'), '# updated after review\n');
+  execFileSync('git', [...git, 'commit', '-q', '-am', 'Change the reviewed script']);
+  await press(byKey('request:plan:recipes/hold:request'));
+  await until(() => evaluate(`document.querySelector('#aside .refusal')?.innerText.includes('Review a fresh plan')`), 'stale plan refused');
+  close(stalePlan);
+  assert.equal((await api('runs', { reference: 'recipes/hold' })).runs.length, 0);
+  check('Changing the reviewed script stopped the old plan in the browser before launch');
+  await press(byKey('request:plan:recipes/hold:refresh'));
+  await until(() => evaluate(`!!document.querySelector('#aside .plan-view') && !document.querySelector('#aside .refusal')`), 'a fresh plan');
   await press(byKey('request:plan:recipes/hold:request'));
   await until(() => evaluate(`location.hash.startsWith('#train/request%3A')`), 'the request opened');
   const holdId = decodeURIComponent(await evaluate(`location.hash`)).slice('#train/request:'.length);
@@ -713,6 +723,9 @@ with open(os.path.join(out, 'weights.json'), 'w') as handle:
 
   // ---- A session that may only inspect: no control is drawn ---------------------------------------------
   await send('Page.navigate', { url: 'about:blank' });
+  await until(() => evaluate(`location.href === 'about:blank' && document.readyState === 'complete'`), 'leaving the owner session');
+  // Chromium may discard the previous document without delivering loadingFailed for its last poll.
+  inflight.clear();
   await send('Network.clearBrowserCookies');
   const result = await send('Network.setCookie', { name: 'tuldok_session', value: inspector, url: origin + '/', httpOnly: true, sameSite: 'Strict', path: '/' });
   assert.notEqual(result.success, false);

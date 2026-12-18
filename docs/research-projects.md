@@ -95,6 +95,31 @@ find undeclared dependencies, prove that third-party data is obtainable or
 review history for secrets. A snapshot omits the old commits. Inspect Git
 history for private data, credentials and old generated files before sharing.
 
+The declared `code_root` must reach a directory in the committed tree.
+If it uses a relative symbolic link, commit the link and its shareable
+destination or point the manifest directly at the tracked directory.
+An ignored local link disappears when the recipient clones the bundle.
+Sharing review also prepares a temporary Git archive with the build's
+code selection. If a selected path or required source is missing, check
+`export-ignore` in committed `.gitattributes` files and include any link
+targets in the selection. Keep private files outside the repository.
+
+Both export modes check the declared source paths of each runnable
+definition, including earlier work marked `yes` or `after-inputs`. This
+applies even if you omit `code_paths`. For a script reached through a
+directory link, include the link and its destination. Check `.gitignore`
+if a required file exists only on your machine. A relative import also
+needs its source in the build archive. Earlier work marked `no` or
+`needs-work` can still be shared with its documented limitations.
+Review any historical dependency warnings with the recipient.
+
+Both exports require every `code_paths` entry in `tuldok.json` to be a
+committed regular file or a directory containing one, even if no definition
+mentions it. Commit only shareable code. Remove local-only paths from the
+manifest and commit that edit. For private datasets use an absolute import
+source and document access and setup separately. Keep sensitive path names
+out of shared definitions. A recipient must supply the external files.
+
 A recipient can use `git clone /path/to/study.bundle study` in a fresh
 installation and open `study/project/tuldok.json`. Keep generated products,
 settings, login codes, interpreters and PostgreSQL private. To stop, close
