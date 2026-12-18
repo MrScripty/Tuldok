@@ -279,13 +279,16 @@ class SupervisorCase(unittest.TestCase):
             return session, made
         return self.supervisor.launch(session['id'], made)
 
-    def wait(self, session_id, *states, seconds=20):
+    def wait(self, session_id, *states, seconds=20, output=None):
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             found = self.supervisor.get(session_id)
-            if found['state'] in states:
+            # The process reports state and writes diagnostic output on separate pipes.
+            if found['state'] in states and (output is None or output in found['output_tail']):
                 return found
             time.sleep(0.05)
+        if output is not None:
+            self.assertIn(output, found['output_tail'])
         self.fail(f'session {session_id} stayed {found["state"]}')
 
     def predict(self, inputs, model='recipes/fit-a'):
@@ -318,7 +321,7 @@ class Supervisor(SupervisorCase):
         self.assertEqual(refused.exception.code, 'predict-failed')
         self.assertIn('ValueError: asked to fail', str(refused.exception))
         self.assertEqual(self.supervisor.get(session['id'])['state'], 'ready')
-        self.assertIn('a stray print from predict', self.supervisor.get(session['id'])['output_tail'])
+        self.wait(session['id'], 'ready', output='a stray print from predict')
         lines = self.supervisor.requests(session['id'])
         self.assertEqual([(line['n'], line['ok'], line['status']) for line in lines],
                          [(1, True, 200), (2, True, 200), (3, False, 422)])
@@ -334,9 +337,8 @@ class Supervisor(SupervisorCase):
         self.assertEqual((on_disk['state'], on_disk['requests'], on_disk['failed_requests']), ('stopped', 3, 1))
 
     def test_a_load_that_fails_or_hangs(self):
-        failed = self.wait(self.launch({'fail': True})['id'], 'failed')
+        failed = self.wait(self.launch({'fail': True})['id'], 'failed', output='Traceback')
         self.assertIn('RuntimeError: the weights are broken on purpose', failed['problem'])
-        self.assertIn('Traceback', failed['output_tail'])
         hung = self.wait(self.launch({'constant': 1, 'hang': True}, start_seconds=1)['id'], 'failed')
         self.assertIn('did not load within 1 seconds', hung['problem'])
         time.sleep(0.3)
