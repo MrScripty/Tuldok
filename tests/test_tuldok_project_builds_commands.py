@@ -19,6 +19,7 @@ import sys
 import time
 import unittest
 import uuid
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -366,7 +367,10 @@ class Estimates(CommandCase):
 
         self.assertTrue(self.build('datasets/numbers')['ok'])
         runs_before = len(self.runs())
-        done = builds.estimate(self.folder, ['recipes/fit-a'])
+        with patch.object(builds.launcher, 'run', wraps=builds.launcher.run) as launch:
+            done = builds.estimate(self.folder, ['recipes/fit-a'])
+        launch.assert_called_once()
+        self.assertEqual(launch.call_args.kwargs['limits'], dict(wall_seconds=300, disk_bytes=100_000_000))
         self.assertEqual(len(done['steps']), 1)
         item = done['steps'][0]
         self.assertEqual((item['result'], item['values']), ('measured', {'disk_bytes': 4800, 'wall_seconds': 2.0,
@@ -374,6 +378,8 @@ class Estimates(CommandCase):
         self.assertEqual(len(self.runs()), runs_before)  # an estimate is not a run
         self.assertEqual(os.listdir(self.home / self.project_id / builds.ESTIMATES), [])  # thrown away
         made = self.plan('recipes/fit-a')
+        self.assertNotIn('limits', self.step(made, 'datasets/numbers'))
+        self.assertEqual(self.step(made, 'recipes/fit-a')['limits'], dict(wall_seconds=86400, disk_bytes=50_000_000_000))
         shown = self.step(made, 'recipes/fit-a')['estimate']
         self.assertEqual({key: shown[key] for key in builds.ESTIMATE_FIELDS},
                          {'disk_bytes': 4800, 'wall_seconds': 2.0, 'items': 6})
@@ -387,7 +393,8 @@ class Estimates(CommandCase):
         self.assertIn('4  build   -    ?               ?            benchmarks/score', lines)
         self.assertIn('Disk: no step declares it.', lines)
         self.assertIn('Estimated: disk ~4.8 KB (1 of 2 steps); time ~2 s (1 of 2 steps).', lines)
-        self.assertEqual(lines[-3], 'Declared figures are as the definitions declare them; figures marked est. are')
+        self.assertEqual(lines[-3], 'Totals use declared figures only.')
+        self.assertEqual(lines[-1], 'Figures marked est. come from earlier estimate commands.')
         listed = json.loads(self.cli('plan', self.folder, 'recipes/fit-a', '--json').stdout)
         self.assertEqual(self.step(listed, 'recipes/fit-a')['estimate']['items'], 6)
 
@@ -396,7 +403,7 @@ class Estimates(CommandCase):
         self.assertIsNone(self.step(made, 'recipes/fit-a')['estimate'])  # measured for another text
         self.assertEqual(made['estimated_disk_steps'], 0)
         self.assertEqual(self.cli('plan', self.folder, 'recipes/fit-a').stdout.splitlines()[-1],
-                         'Figures are as the definitions declare them; no command was run.')
+                         'Totals use declared figures only.')
 
     def test_a_command_that_prints_no_json_object(self):
         self.assertTrue(self.build('datasets/numbers')['ok'])

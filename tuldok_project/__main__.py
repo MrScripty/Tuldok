@@ -42,7 +42,7 @@ import sys
 import time
 
 from . import documents, folder as folder_reader, results as results_format
-from .operations import CHANGES
+from .operations import CHANGES, STUDY_NOTE, TABLE_PAGE_SIZE
 from .check import check_folder
 
 DATABASE_VARIABLE = 'TULDOK_DATABASE_URL'
@@ -213,6 +213,7 @@ def _parser():
     reporting.add_argument('--theme', choices=THEMES, default='light', help='colours of the page (default light)')
     planning = add('plan', [reading], 'list what has to be built, in order, to have these definitions; runs nothing')
     planning.add_argument('targets', nargs='*', metavar='TARGET', help='references, for example recipes/pilot-dense-k1')
+    planning.add_argument('--save-review', metavar='FILE', help='save the selection privately for build --review')
     planning.add_argument('--all', action='store_true', help='plan every dataset, recipe, step and benchmark')
     planning.add_argument('--eligible', action='store_true', help='plan all targets except blocked chains')
     add('environments', [reading], 'list the environments: which interpreter fulfils each here and its last check')
@@ -229,6 +230,7 @@ def _parser():
     disconnecting.add_argument('environment', help='for example lab-cpu or environments/lab-cpu')
     building = add('build', [opening], 'print the plan for these definitions, ask, then build them')
     building.add_argument('targets', nargs='*', metavar='TARGET', help='references, for example recipes/pilot-dense-k1')
+    building.add_argument('--review', metavar='FILE', help='recheck the selection from plan --save-review')
     building.add_argument('--all', action='store_true', help='build every dataset, recipe, step and benchmark')
     building.add_argument('--eligible', action='store_true', help='build all targets except blocked chains')
     for command in (planning, building):
@@ -240,11 +242,19 @@ def _parser():
     building.add_argument('--env', action='append', default=[], metavar='NAME=VALUE',
                           help="add a variable to every command's environment; may be repeated")
     evidence = add('evidence', [opening], 'print a portable JSON receipt for committed deterministic script outputs')
-    handoff = add('handoff', [opening], 'print a Markdown replay section for HANDOFF.md, including evidence')
+    handoff = add('handoff', [opening], 'print Markdown for HANDOFF.md or a validation study note')
     handoff.add_argument('--variable', action='append', default=[], metavar='NAME',
                          help='name a local build variable for the recipient to supply, never a value')
+    handoff.add_argument('--view', metavar='FILE', help='save a CSV view with the study, as JSON or - for stdin')
+    for field in STUDY_NOTE['required']:
+        handoff.add_argument('--' + field.replace('_', '-'),
+                             help='study text (supply all five fields and omit --final)')
     for capture in (evidence, handoff):
-        capture.add_argument('--validation', action='append', required=True, metavar='TARGET',
+        targets = capture
+        if capture is handoff:
+            targets = handoff.add_mutually_exclusive_group(required=True)
+            targets.add_argument('--review', metavar='FILE', help='use the targets and view from table --save-review')
+        targets.add_argument('--validation', action='append', required=capture is evidence, metavar='TARGET',
                              help='repeat for each validation step or benchmark')
         capture.add_argument('--final', action='append', default=[], metavar='TARGET',
                              help='repeat for frozen final steps or benchmarks')
@@ -261,6 +271,8 @@ def _parser():
     connect_help = 'connect an unbound runtime to a trusted local Python before review'
     building.add_argument('--connect', metavar='ENVIRONMENT=INTERPRETER', help=connect_help)
     resume.add_argument('--followup', type=int, metavar='N', help='check only report N in a linked validation case note')
+    resume.add_argument('--view', action='store_true',
+                        help='show the study’s saved CSV view on a match, optionally with --offset')
     resume.add_argument('--table', nargs=2, metavar=('STEP', 'OUTPUT'),
                         help='preview a named CSV on a match, e.g. --table steps/overlap counts or --table overlap counts')
     resume.add_argument('--include-final', action='store_true', help='also check the frozen final comparison')
@@ -294,6 +306,12 @@ def _parser():
                             help="add a variable to every command's environment; may be repeated")
     add('requests', [reading], 'list the build requests asked through the app, newest first')
     table = add('table', [database], 'inspect an exploratory CSV from a completed step as JSON')
+    table.add_argument('--limit', type=int, help=f'return 1–{TABLE_PAGE_SIZE} rows while checking the entire CSV')
+    table.add_argument('--save-review', metavar='FILE', help='check committed outputs and save the selection for handoff')
+    table.add_argument('--include', action='append', metavar='TARGET', help='also bind this validation target to the review')
+    table.add_argument('--column', action='append', dest='columns', help='repeat for ordered review columns without --compare')
+    table.add_argument('--percent', action='append', help='display a selected fraction column as a percentage')
+    table.add_argument('--controls', metavar='FILE', help='review controls as JSON or - for stdin')
     draft = add('case-note', [database], 'print a Markdown decision for one paired validation case')
     followup = add('case-followup', [database], 'print a case note with a later reported result for review')
     followup.add_argument('receipt', help='existing Markdown case note')
@@ -305,10 +323,16 @@ def _parser():
     link.add_argument('receipt', help='existing Markdown case note')
     link.add_argument('followup', type=int, help='report number starting at 1')
     link.add_argument('path', help='committed JSON or Markdown receipt relative to the code root')
-    saved = add('saved-case', [database], 'show the recorded validation decision in notes/validation-case.md as JSON')
-    saved.add_argument('--summary', action='store_true', help='list unchecked outcomes and preview commands as text')
+    saved = add('saved-case', [database], 'read a saved note as JSON without a database unless checking')
+    for command in (handoff, saved):
+        command.add_argument('--note', metavar='NAME.md',
+                             help='study filename inside notes/ (default validation-case.md)')
+    mode = saved.add_mutually_exclusive_group()
+    mode.add_argument('--summary', action='store_true', help='list unchecked outcomes and preview commands as text')
+    mode.add_argument('--check', metavar='CHECKSUM', help='check this recorded decision against local evidence')
     saved.add_argument('--followup', type=int, metavar='N', help='with --check inspect only the linked report N')
-    saved.add_argument('--check', metavar='CHECKSUM', help='check this recorded decision against local evidence')
+    saved.add_argument('--view', action='store_true', help='with --check show the saved CSV view on a match')
+    saved.add_argument('--offset', type=int, help='with --check and --view skip this many filtered rows')
     opening_note = add('open-case-note', [database], 'read a Markdown decision and check its local evidence as JSON')
     opening_note.add_argument('receipt', help='Markdown file from case-note')
     variant = add('case-variant', [database], 'preview a variant from a validation note or keep a reviewed draft')
@@ -332,7 +356,9 @@ def _parser():
         view.add_argument('--offset', type=int, help='first row in the filtered selection, starting at zero')
     request = add('request', [database], 'read one build request and its runs')
     request.add_argument('request', help='request id, or an unambiguous prefix for an immediate read')
-    request.add_argument('--wait', type=int, metavar='SECONDS', help='wait 1 to 120 seconds for a full request id')
+    inspection = request.add_mutually_exclusive_group()
+    inspection.add_argument('--preview', action='store_true', help='check a pending plan without approving it')
+    inspection.add_argument('--wait', type=int, metavar='SECONDS', help='wait 1 to 120 seconds for a full request id')
     request.add_argument('--json', action='store_true', help='print the full result as JSON')
     approving = add('approve', [opening], 'show what a build request covers, ask, then approve it')
     approving.add_argument('request', help='a request id, or at least its first six characters')
@@ -847,6 +873,21 @@ def _wrapped(text, indent, width=78):
                          break_long_words=False, break_on_hyphens=False) or [indent]
 
 
+def _launch_details(step):
+    limits = step['limits']
+    resources = step.get('trial_resources', step['resources'])
+    seconds = limits['wall_seconds']
+    wall = int(seconds) if isinstance(seconds, float) and seconds.is_integer() else seconds
+    suffix = 'per trial' if step['kind'] == 'sweep' else 'per run'
+    yield f'Launcher limits {suffix} (sampled)'
+    yield f'  {wall} seconds' + (' (default)' if resources['wall_hours'] is None else '')
+    yield f'  {limits["disk_bytes"]:,} bytes' + (' (default)' if resources['disk_gb'] is None else '')
+    if resources['cpu_threads'] is not None:
+        yield 'Requested ' + _plural(resources['cpu_threads'], 'CPU thread')
+    if resources['memory_gb'] is not None:
+        yield f'Requested {resources["memory_gb"]} GB memory'
+
+
 def _step_details(step):
     """The short lines under a step: what it uses, where it runs, its subjects, what blocks it."""
     details = []
@@ -854,9 +895,11 @@ def _step_details(step):
         output = f' ({given["output"]})' if given['output'] else ''
         details.append(f'{name}: {given["reference"]}{output}')
     for key, pin in step.get('local_inputs', {}).items():
-        details.append(f'Local input --env {key}=PATH matching {pin}')
+        details.append(f'Local input --env {key}=PATH · definition expects {pin}')
     if step['environment']:
         details.append(f'in {step["environment"]}')
+    if 'limits' in step:
+        details.extend(_launch_details(step))
     if step['kind'] == 'environment' and step['state'] == 'failing':
         details.append('its last check failed; see environments')
     subjects = step.get('subjects')
@@ -912,6 +955,9 @@ def _opening(plan):
                f'{counts["blocked"]} blocked' + (f', {counts["ready"]} ready' if counts['ready'] else '')
                + (f', {counts["built"]} built' if counts.get('built') else ''))
     every = ' (every dataset, recipe, step and benchmark)' if plan['every'] else ''
+    if plan['buildable'] and not counts['build'] and not counts['set-up']:
+        scope = targets[0] if len(targets) == 1 else f'these {len(targets)} targets'
+        return f'{numbers}. No build needed for {scope}{every}.'
     blocked = len(plan['blocked_targets'])
     if len(targets) == 1 and not every:
         return f'{numbers}: {targets[0]} ' + ('can be built.' if plan['buildable'] else 'cannot be built.')
@@ -936,17 +982,16 @@ def _totals(plan):
              'Disk: ' + declared(plan['disk_gb'], plan['disk_unknown'], ' GB'),
              'Time: ' + declared(plan['wall_hours'], plan['wall_unknown'], ' h')]
     disk_steps, wall_steps = plan.get('estimated_disk_steps', 0), plan.get('estimated_wall_steps', 0)
-    if not (disk_steps or wall_steps):
-        return lines + ['Figures are as the definitions declare them; no command was run.']
+    lines.append('Totals use declared figures only.')
     parts = []
     if disk_steps:
         parts.append(f'disk ~{_size(round(plan["estimated_disk_gb"] * 1000 ** 3))} ({disk_steps} of {build} steps)')
     if wall_steps:
         parts.append(f'time ~{_duration(plan["estimated_wall_hours"] * 3600)} ({wall_steps} of {build} steps)')
-    return lines + ['Estimated: ' + '; '.join(parts) + '.',
-                    *_wrapped('Declared figures are as the definitions declare them; figures marked est. are what '
-                              'their estimate commands printed when estimate last ran them. No command was run '
-                              'now.', '')]
+    if parts:
+        lines.append('Estimated: ' + '; '.join(parts) + '.')
+        lines.append('Figures marked est. come from earlier estimate commands.')
+    return lines
 
 
 def _plan_lines(plan):
@@ -976,16 +1021,32 @@ def _plan_lines(plan):
     return lines
 
 
+def _plan_options(arguments):
+    return dict(targets=arguments.targets, every=arguments.all, eligible=arguments.eligible, recover=arguments.recover)
+
+
 def _plan(project, arguments):
     from . import plan
 
-    made = plan.review(project, arguments.targets, every=arguments.all, eligible=arguments.eligible,
-                       recover=arguments.recover)
+    made = plan.review(project, **_plan_options(arguments))
+    if arguments.save_review is not None:
+        from . import operations
+        if not made['targets']:
+            raise UsageError('There are no selected targets to save.')
+        if not folder_reader.allows_attachment(arguments.folder, arguments.save_review, private=True):
+            raise UsageError('Keep the private review outside the project and Git.')
+        choice = dict(format=operations.BUILD_REVIEW_FORMAT, project=project.project_id, targets=made['targets'],
+                      every=made['every'], recover=made.get('recover', False), review=made['review'])
+        _write_comparison(arguments.save_review, choice, label='build review')
     if arguments.json:
         _json(made)
     else:
         for line in _plan_lines(made):
             print(line.rstrip())
+        if arguments.save_review is not None:
+            import shlex
+            print('To recheck and confirm this selection locally, run')
+            print(shlex.join(['tu', 'build', arguments.folder, '--review', arguments.save_review]))
     return 0
 
 
@@ -1284,7 +1345,20 @@ def _evidence(project, arguments):
 
 def _handoff(project, arguments):
     from . import replay
-    print(replay.handoff(project, arguments.validation, arguments.final, arguments.variable)['markdown'], end='')
+    fields = {key: getattr(arguments, key) for key in STUDY_NOTE['required'] if getattr(arguments, key) is not None}
+    if arguments.view is not None:
+        fields['view'] = _read_object(arguments.view, 'study view')
+    review = None
+    if arguments.review is not None:
+        import jsonschema
+        from . import operations
+
+        review = _read_object(arguments.review, 'table review')
+        if not jsonschema.Draft202012Validator(operations.TABLE_REVIEW).is_valid(review):
+            raise UsageError('Use the private JSON from table --save-review.')
+    result = replay.handoff(project, arguments.validation, arguments.final, arguments.variable,
+                            study=fields or None, note=arguments.note, review=review)
+    print(result['markdown'], end='')
     return 0
 
 
@@ -1358,6 +1432,10 @@ def _table_options(arguments, identity):
 
 def _replay_table(arguments):
     options = _table_options(arguments, 'target')
+    if arguments.view:
+        if arguments.table or options.keys() - {'offset'} or options.get('offset', 0) < 0:
+            raise UsageError('Use --view alone or with a nonnegative --offset. Omit manual table options.')
+        return dict(saved=True, **options)
     if not arguments.table:
         if options:
             raise UsageError('Choose --table STEP OUTPUT before comparing or filtering a replay.')
@@ -1369,6 +1447,34 @@ def _replay_table(arguments):
     if not jsonschema.Draft202012Validator(operations.REPLAY_TABLE).is_valid(table):
         raise UsageError('Check table names and offset. Use --compare for case or outcome filters.')
     return table
+
+
+def _print_comparison(result):
+    print('File comparison', result['state'])
+    if result['state'] == 'needs-build':
+        print('No files compared. Review the plan before building.')
+        return
+    print('Check the scientific claim separately.')
+    if any(item['comparison'] == 'observations' for item in result['files']):
+        print('Observations compare normalized JSON excluding commit and produced at the top level.')
+    sources = {'receipt': 'Receipt', 'working-files': 'Working files', 'git': 'Original Git'}
+    for item in result['files']:
+        original = item['original']
+        method = 'Observations' if item['comparison'] == 'observations' else 'File bytes'
+        print(item['state'], item['target'], item['subject'] or '-', item['name'], '·', method)
+        producer = sources[original['source']] + ' run ' + original['run']
+        if original['commit']:
+            producer += ' at ' + original['commit']
+        print('  ' + producer)
+        if original['path']:
+            print('   ', original['path'])
+        print('  Local Git run', item['run'], 'at', item['commit'])
+        print('   ', item['path'])
+        if item['state'] == 'matched':
+            print('  Same SHA-256', item['sha256'])
+        else:
+            print('  Expected SHA-256', item['expected'])
+            print('  Local SHA-256', item['sha256'])
 
 
 def _comparison(arguments, dsn):
@@ -1417,7 +1523,9 @@ def _comparison(arguments, dsn):
             for note in result['notes']:
                 print(note)
             for original in result['trials']:
-                print(original['target'], 'original run', original['run'], 'extra variables', json.dumps(original['variables']))
+                role = 'Control' if original['run'] == result['review'].get('control') else 'Selected'
+                print(role, original['target'], 'original run', original['run'],
+                      'extra variables', json.dumps(original['variables']))
         print('Including frozen final steps.' if not trials and arguments.include_final else 'Validation only.')
         for line in _plan_lines(made):
             print(line.rstrip())
@@ -1430,20 +1538,35 @@ def _comparison(arguments, dsn):
             if not done['ok']:
                 return 1
             result = inspect(selected=dict(review=result['review']) if trials else None)
-        print('File comparison', result['state'])
-        for item in result['files']:
-            print(item['state'], item['target'], item['subject'] or '-', item['name'], 'run', item['run'], item['path'])
+        _print_comparison(result)
         for report in result['assessments']:
             _print_assessment(report)
         if page := result.get('table'):
             source = page['source']
-            print('Exploratory CSV', source['reference'], source['output'], 'run', source['run'])
+            print('Matched CSV', source['reference'], source['output'], 'run', source['run'])
+            print('The file bytes match. Your choice of columns and interpretation remain exploratory.')
             if control := page['baseline']:
                 print('Control CSV', control['reference'], control['output'], 'run', control['run'])
-                print('Outcomes', json.dumps(page['counts']))
-            print(json.dumps(page['columns']))
-            for row in page['rows']:
-                print(json.dumps(row))
+                summary = page['summary']
+                print('Columns', json.dumps(summary['columns']))
+                print('All paired rows', summary['matched'], '· Control errors', summary['baseline_errors'],
+                      '· Selected errors', summary['selected_errors'])
+                print('Outcomes before filtering', json.dumps(page['counts']))
+            if 'study' in result:
+                view = result['study']['view']
+                if page.get('controls'):
+                    print('Controls before filtering · author criteria')
+                    for item in page['controls']:
+                        print(' ', item['description'])
+                if 'outcome' in view:
+                    print('Showing', view['outcome'], '·', page['total'], 'rows')
+                display = page.get('display', page)
+                # CSV text can contain terminal control sequences and embedded newlines.
+                _columns([[json.dumps(cell) for cell in row] for row in [display['columns'], *display['rows']]])
+            else:
+                print(json.dumps(page['columns']))
+                for row in page['rows']:
+                    print(json.dumps(row))
             if page['next'] is not None:
                 print('Repeat with --offset', page['next'], 'for more rows.')
     if trials and arguments.receipt is not None:
@@ -1453,18 +1576,41 @@ def _comparison(arguments, dsn):
     return int(result['state'] == 'different' or (arguments.build and result['state'] != 'matched'))
 
 
+def _build_selection(arguments):
+    if arguments.review is None:
+        if not arguments.targets and not arguments.all and not arguments.eligible:
+            raise UsageError('Name at least one definition to build, or pass --all, --eligible or --review FILE.')
+        return None
+    if arguments.targets or arguments.all or arguments.eligible or arguments.recover or arguments.scratch:
+        raise UsageError('Use --review alone to select a committed build.')
+    import jsonschema
+    from . import operations
+
+    choice = _read_object(arguments.review, 'build review')
+    if not jsonschema.Draft202012Validator(operations.BUILD_REVIEW).is_valid(choice):
+        raise UsageError('Use the private JSON from plan --save-review.')
+    return choice
+
+
 def _build(arguments, dsn):
     from . import builds, plan, store
 
-    if not arguments.targets and not arguments.all and not arguments.eligible:
-        raise UsageError('Name at least one definition to build, or pass --all or --eligible.')
+    choice = _build_selection(arguments)
     extra_env = _extra_env(arguments.env)
     project = store.open_project(arguments.folder, rebind=arguments.rebind, on_conflict=arguments.on_conflict,
                                  dsn=dsn)
     try:
+        if choice is None:
+            selection = _plan_options(arguments)
+        else:
+            if choice['project'] != project.project_id:
+                raise UsageError('This build review belongs to another project.')
+            selection = dict(targets=choice['targets'], every=choice['every'], recover=choice['recover'],
+                             expected=choice['review'])
         current = _local_runtime(project, arguments.connect)
-        made = plan.review(project, arguments.targets, every=arguments.all, eligible=arguments.eligible,
-                           recover=arguments.recover, working_files=arguments.scratch, runtime=current)
+        made = plan.review(project, **selection, working_files=arguments.scratch, runtime=current)
+        if choice is not None and choice['targets'] != made['targets']:
+            raise UsageError('The resolved targets differ. Save a fresh plan before building.')
     finally:
         project.close()
     for line in _plan_lines(made):
@@ -1493,16 +1639,59 @@ def _request_targets(row):
     return ' '.join(row['targets']) + (' (all)' if row['every'] else '') if row['targets'] or row['every'] else '-'
 
 
+def _read_decision(arguments):
+    from . import v1
+
+    if arguments.view or arguments.followup is not None or arguments.offset is not None:
+        print('Use --check CHECKSUM with --view [--offset N] or --followup.', file=sys.stderr)
+        return 2
+    try:
+        record = v1.read_decision(arguments.folder, note=arguments.note)
+    except v1.Error as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    if arguments.summary:
+        _decision_summary(arguments.folder, record)
+    else:
+        _json(record)
+    return 0
+
+
 def _decision_summary(folder, record):
     """Render the unchecked note alone. Only the reader can choose a comparison to inspect."""
     import shlex
 
+    def print_check(decision):
+        command = ['tu', 'saved-case', folder, '--note', record['path'], '--check', decision['checksum']]
+        if decision.get('view'):
+            command.append('--view')
+        print('Check this decision as JSON, or use a preview below.')
+        print(shlex.join(command))
+
+    preview = ['tu', 'resume', folder, os.path.join(folder, 'notes', record['path'])]
+    if study := record.get('study'):
+        print('Validation study · author interpretation unchecked')
+        for key in STUDY_NOTE['required']:
+            print(key.replace('_', ' ').capitalize(), json.dumps(study[key]))
+        for line in study.get('input_advice', ()):
+            print(line)
+        if view := study.get('view'):
+            print('Exploratory CSV view on a match ·', json.dumps(view))
+            preview.append('--view')
+        else:
+            print('File comparison only. This study has no saved CSV view.')
+        print_check(study)
+        print('Preview validation only ·', ', '.join(study['validation']))
+        print(shlex.join(preview))
+        return
     note = record['decision']
     if note is None:
-        print('No saved validation decision. Look for a receipt or handoff in the project instructions.')
+        print('No saved validation decision. Check the delivery commit for replay instructions such as REPLAY.md.')
+        print('Replace RECEIPT with the file for your question to preview validation only.')
+        print(shlex.join(['tu', 'resume', folder, 'RECEIPT']))
         return
-    preview = ['tu', 'resume', folder, os.path.join(folder, 'notes', record['path'])]
-    print('Recorded by the author · unchecked. Preview a validation plan with one of the commands below.')
+    print('Recorded by the author · unchecked.')
+    print_check(note)
     for number, entry in reversed(list(enumerate(note['followups'], 1))):
         link = entry.get('comparison')
         print('Report', number, '·', link['path'] if link else 'no linked comparison')
@@ -1520,13 +1709,8 @@ def _table(arguments, dsn):
     keeping = arguments.command == 'case-variant' and arguments.keep is not None
     with v1.Project(arguments.folder, dsn=dsn, edit=keeping) as client:
         if arguments.command == 'saved-case':
-            if arguments.summary and (arguments.check is not None or arguments.followup is not None):
-                raise UsageError('Use --summary alone for discovery. Omit it to check a decision or report.')
-            record = client.saved_case(check=arguments.check, followup=arguments.followup)
-            if arguments.summary:
-                _decision_summary(arguments.folder, record)
-            else:
-                _json(record)
+            _json(client.saved_case(note=arguments.note, check=arguments.check, followup=arguments.followup,
+                                    view=arguments.view, offset=arguments.offset))
             return 0
         if arguments.command in ('open-case-note', 'case-variant', 'case-followup', 'case-link'):
             try:
@@ -1554,8 +1738,28 @@ def _table(arguments, dsn):
             print(client.case_note(arguments.run, arguments.output, **options, reasoning=arguments.reasoning,
                                    limitation=arguments.limitation, next_experiment=arguments.next_experiment), end='')
         else:
-            _json(client.table(arguments.run, arguments.output, **options))
+            for key in ('columns', 'percent', 'include', 'limit'):
+                if getattr(arguments, key) is not None:
+                    options[key] = getattr(arguments, key)
+            if arguments.controls is not None:
+                options['controls'] = _read_object(arguments.controls, 'study controls')
+            if arguments.save_review is not None:
+                options['review'] = True
+            elif any(key in options for key in ('columns', 'percent', 'include', 'controls')):
+                raise UsageError('Use --save-review FILE with study columns, controls or extra targets.')
+            page = client.table(arguments.run, arguments.output, **options)
+            if arguments.save_review is not None:
+                _write_comparison(arguments.save_review, page['review'], label='table review')
+            _json(page)
     return 0
+
+
+def _print_request_preview(shown):
+    if shown.get('preview_problem'):
+        print(shown['preview_problem'])
+    elif shown.get('preview'):
+        for line in _plan_lines(shown['preview']):
+            print(line.rstrip())
 
 
 def _request(arguments, dsn):
@@ -1563,13 +1767,14 @@ def _request(arguments, dsn):
 
     with v1.Project(arguments.folder, dsn=dsn) as client:
         if arguments.wait is None:
-            shown = client.status(arguments.request)
+            shown = client.status(arguments.request, preview=arguments.preview)
         else:
             shown = client.wait(arguments.request, seconds=arguments.wait)
     if arguments.json:
         _json(shown)
         return 0
     print(shown['id'], shown['state'], _request_targets(shown))
+    _print_request_preview(shown)
     if shown.get('ended') is False:
         print('Still pending. Check the same request again.')
     if shown['cancel_requested']:
@@ -1646,11 +1851,12 @@ def _decided(arguments, dsn, operation, decide, *, record_done=True):
 def _approve(arguments, dsn):
     from . import build_requests
 
-    shown = _decided(arguments, dsn, 'approve_build', lambda project: build_requests.show(project, arguments.request),
-                     record_done=False)
+    shown = _decided(arguments, dsn, 'approve_build', lambda project: build_requests.show(
+        project, arguments.request, preview=not arguments.yes), record_done=False)
     for line in _covers_lines(shown):
         print(line)
     if shown['state'] == 'awaiting-approval' and not arguments.yes:
+        _print_request_preview(shown)
         print()
         sys.stdout.write('Approve this? [y/N] ')
         sys.stdout.flush()
@@ -2055,7 +2261,6 @@ def _trial(arguments, options):
         print(f'Using {review["interpreter"]} with Python {review["python"]}', json.dumps(review['packages']))
         print('Sources', json.dumps(review['sources']), 'Local variable names', json.dumps(review['variables']))
         print('Named outputs', json.dumps(review['outputs']))
-        print(f'Launcher limits {review["seconds"]} seconds and {review["disk_gb"]} GB.')
         print(scripts.SOURCE_ADVICE)
         for line in _plan_lines(review['plan']):
             print(line.rstrip())
@@ -2210,6 +2415,8 @@ def _database_command(arguments):
 
 def main(argv=None):
     arguments = _parser().parse_args(argv)  # exits with status 2 on a usage error
+    if arguments.command == 'saved-case' and arguments.check is None:
+        return _read_decision(arguments)
     if arguments.command == 'sources':
         from . import v1
         try:

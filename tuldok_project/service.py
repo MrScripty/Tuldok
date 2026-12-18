@@ -639,8 +639,9 @@ class Service:
     def _handoff(self, arguments, actor):
         from . import replay
         with self._open() as project:
-            return replay.handoff(project, arguments['validation'], arguments.get('final', []),
-                                  arguments.get('variables', []))
+            return replay.handoff(project, arguments.get('validation'), arguments.get('final', []),
+                                  arguments.get('variables', []), study=arguments.get('study'),
+                                  note=arguments.get('note'), review=arguments.get('review'))
 
     def _case_note(self, arguments, actor):
         from . import case_notes
@@ -661,20 +662,15 @@ class Service:
 
     def _saved_case(self, arguments, actor):
         from . import case_notes
-        path = case_notes.SAVED_PATH
         expected = arguments.get('check')
-        # Discovery is a single file read. Only verification needs the project lock.
         if expected is None:
-            found = workspace.read_note(self.folder, path, optional=True)
-            if found is None:
-                return dict(path=path, decision=None)
-            note, _ = case_notes.recorded(self.project_id, found['text'])
-            return dict(path=path, decision=dict(**note, state='unchecked'))
+            return case_notes.discover(self.folder, self.project_id, note=arguments.get('note'))
         with self._lock:
-            text = workspace.read_note(self.folder, path)['text']
+            found = case_notes.read_saved(self.folder, arguments.get('note'), required=True)
             with self._open() as project:
-                note, _ = case_notes.inspect_note(project, text, expected=expected, followup=arguments.get('followup'))
-        return dict(path=path, decision=dict(**note, receipt=text))
+                return case_notes.saved_record(self.project_id, **found, project=project, expected=expected,
+                                               followup=arguments.get('followup'), view=arguments.get('view', False),
+                                               offset=arguments.get('offset', 0))
 
     def _open_case_note(self, arguments, actor):
         from . import case_notes
@@ -753,7 +749,7 @@ class Service:
         with self._open() as project:
             if project.project_id != self.project_id:
                 raise store.ProjectError('The project changed. Reopen it before reading this request.', 'conflict')
-            return build_requests.show(project, arguments['request'])
+            return build_requests.show(project, arguments['request'], preview=arguments.get('preview', False))
 
     def _wait_build(self, arguments, actor):
         build_requests.wait(self.dsn, self.schema, arguments['request'], arguments['seconds'])
@@ -797,6 +793,9 @@ class Service:
 
     def _output_table(self, arguments, actor):
         with self._lock, self._open() as project:
+            if arguments.get('review'):
+                from . import case_notes
+                return case_notes.review_table(project, arguments)
             sources = output_tables.sources(project, arguments)
         return output_tables.inspect(sources, arguments)
 

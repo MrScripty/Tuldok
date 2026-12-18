@@ -1,5 +1,6 @@
 """Public local Python interface for trusted research scripts. See docs/agent-quickstart.md."""
 import json
+import os
 from pathlib import Path
 from typing import Callable, TypedDict
 
@@ -15,6 +16,19 @@ def initialize(directory, name, *, code_root='..'):
         return folder.create(directory, name, code_root)
     except (ValueError, OSError) as exc:
         raise Error(str(exc), 'invalid') from exc
+
+
+def read_decision(directory, *, note=None):
+    """Read the saved case or study directly from a checkout. Use Project.saved_case(check=...) to verify."""
+    from . import case_notes
+    root = os.path.realpath(directory)
+    try:
+        manifest = store._read_project_file(root)
+    except (RecursionError, ValueError):
+        manifest = None
+    if manifest is None:
+        raise Error('Choose a project with a valid tuldok.json manifest.', 'invalid')
+    return case_notes.discover(root, manifest['id'], note=note)
 
 
 class SourceReview(TypedDict):
@@ -62,8 +76,8 @@ class TrialReview(TypedDict):
     python: str
     packages: dict[str, str]
     outputs: dict[str, dict[str, str]]
-    seconds: int
-    disk_gb: int
+    seconds: float
+    disk_gb: float
     scratch: bool
 
 
@@ -212,9 +226,13 @@ class Project:
     def evidence(self, validation, *, final=()):
         return self.call('evidence', validation=list(validation), final=list(final))
 
-    def handoff(self, validation, *, final=(), variables=()):
-        return self.call('handoff', validation=list(validation), final=list(final),
-                         variables=list(variables))['markdown']
+    def handoff(self, validation=None, *, final=(), variables=(), study=None, note=None, review=None):
+        """Draft a handoff from explicit targets or the review of a committed CSV comparison."""
+        options = dict(study=study, note=note, review=review)
+        if validation is not None:
+            options['validation'] = list(validation)
+        return self.call('handoff', final=list(final), variables=list(variables),
+                         **{k: v for k, v in options.items() if v is not None})['markdown']
 
     def check_trials(self, run=None, *, control=None, review=None):
         """Use original IDs or unique steps/NAME references, or reconnect with a previous local review."""
@@ -222,7 +240,7 @@ class Project:
         return self.call('check_trials', **{key: value for key, value in choices.items() if value is not None})
 
     def resume(self, receipt, *, include_final=False, followup=None, table=None):
-        """Inspect a receipt or linked followup. Use table with a target, output and optional compare by target."""
+        """Inspect a receipt or followup. Use table={'saved': True} for the author's validation view."""
         text = receipt if isinstance(receipt, str) else json.dumps(receipt)
         options = {key: value for key, value in (('followup', followup), ('table', table)) if value is not None}
         return self.call('resume', receipt=text, include_final=include_final, **options)
@@ -232,8 +250,9 @@ class Project:
         return self.call('request_build', targets=plan['targets'], recover=plan.get('recover', False),
                          review=plan['review'], client_key=key)
 
-    def status(self, request):
-        return self.call('build_request', request=request)
+    def status(self, request, *, preview=False):
+        """Optionally recheck a pending request without deciding it. Inspect preview_problem first."""
+        return self.call('build_request', request=request, **({'preview': preview} if preview is not False else {}))
 
     def wait(self, request, *, seconds=20):
         """Wait up to 1–120 seconds for a full request ID. Check ended before treating it as final."""
@@ -243,7 +262,7 @@ class Project:
         return self.call('cancel_build', request=request)
 
     def table(self, run, output, *, compare=None, **selection):
-        """Preview a named CSV or pair exact classification labels using explicit column names."""
+        """Preview a named CSV or paired labels. Use review=True to carry a committed selection to handoff."""
         if compare is not None:
             selection['compare'] = compare
         return self.call('output_table', run=run, output=output, **selection)
@@ -265,9 +284,10 @@ class Project:
         """Draft a link from a numbered report to a committed validation receipt under the code root."""
         return self.call('case_link', receipt=markdown, followup=followup, path=path)
 
-    def saved_case(self, *, check=None, followup=None):
-        """Discover a case, or pass its checksum to check the original pair or one numbered follow-up."""
-        return self.call('saved_case', **{k: v for k, v in (('check', check), ('followup', followup)) if v is not None})
+    def saved_case(self, *, note=None, check=None, followup=None, view=None, offset=None):
+        """Discover a study or case. Pass its checksum to check validation or one linked case follow-up."""
+        options = dict(note=note, check=check, followup=followup, view=view, offset=offset)
+        return self.call('saved_case', **{k: v for k, v in options.items() if v is not None})
 
     def open_case_note(self, markdown):
         """Return the saved decision and, only on a matching replay, the local case table."""

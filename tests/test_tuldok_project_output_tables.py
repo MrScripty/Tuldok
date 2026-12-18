@@ -52,6 +52,8 @@ class OutputTables(unittest.TestCase):
             self.assertEqual(result['rows'][0], ['01', 'A', 'A', 'B', 'regressed'])
             self.assertEqual(result['rows'][-1], ['5', 'X', 'X', None, 'unpaired'])
             self.assertTrue(result['source']['scratch'])
+            with self.assertRaisesRegex(v1.Error, 'current validation runs'):
+                client.table(self.current['run'], 'cases', compare=compare, review=True)
             self.assertEqual(result['baseline']['run'], control['run'])
             for key, trial in (('source', self.current), ('baseline', control)):
                 expected = hashlib.sha256(Path(trial['outputs']['cases']).read_bytes()).hexdigest()
@@ -66,6 +68,27 @@ class OutputTables(unittest.TestCase):
                      'cases', 'id', 'label', 'new', 'old', '--outcome', 'regressed')
         self.assertEqual(answer.returncode, 0, answer.stderr)
         self.assertEqual(json.loads(answer.stdout), detail)
+
+    def test_one_example_preserves_headers_and_full_comparison(self):
+        key = self.current['run']
+        with v1.Project(self.folder) as client:
+            full = client.table(key, 'cases')
+            one = client.table(key, 'cases', limit=1)
+            self.assertEqual(one, dict(full, rows=full['rows'][:1], next=1))
+            self.assertEqual(json.loads(run('table', self.folder, key, 'cases', '--limit', '1').stdout), one)
+            pair = client.table(key, 'cases', compare=self.args)
+            for start in (0, 2, 4):
+                with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
+                    part = client.table(key, 'cases', compare=self.args, limit=2, offset=start)
+                    reads.assert_called_once()
+                self.assertEqual(part, dict(pair, rows=pair['rows'][start:start+2], offset=start,
+                                            previous=start-2 if start else None, next=start+2 if start < 4 else None))
+            for bad in (0, -1, 21, True):
+                with self.assertRaises(v1.Error):
+                    client.table(key, 'cases', limit=bad)
+            malformed = self.trial('badrow', 'item,label\nA,X\nB\n')
+            with self.assertRaises(v1.Error):
+                client.table(malformed['run'], 'cases', limit=1)
 
     def test_preview_page_same_run_reuse_permission_and_damage(self):
         with v1.Project(self.folder) as client:

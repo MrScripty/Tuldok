@@ -60,15 +60,13 @@ from psycopg.types.json import Jsonb
 
 from . import annotations, check, dependencies, documents, environments, graph, integrity, launcher, local, local_inputs, result_rows, snapshot, store
 from . import folder as folder_reader
+from . import run_limits
 from . import steps as steps_module
 
 BUILT_KINDS = ('dataset', 'recipe', 'step', 'benchmark')
 ACTIVE = ('queued', 'running')
 ENDED_BADLY = ('failed', 'timed-out', 'over-disk', 'unknown')
 ADOPTED = 'adopted'         # the state of a run that adopted files made elsewhere (adoption.py)
-DEFAULT_WALL_HOURS = 24
-DEFAULT_DISK_GB = 50
-GB = 1000 ** 3
 RUNS = 'runs'
 OUTPUT = 'output'
 SETTINGS_FILE = 'settings.json'
@@ -1414,11 +1412,7 @@ class _Build:
                 # Tuldok's own code first; the snapshot's code (the working directory) never importable.
                 env.update(PYTHONSAFEPATH='1', PYTHONPATH=TULDOK_ROOT)
             prepared['env'] = env
-            wall_hours = resources.get('wall_hours') or DEFAULT_WALL_HOURS
-            disk_gb = resources.get('disk_gb') or DEFAULT_DISK_GB
-            prepared['limits'] = {'wall_seconds': float(wall_hours) * 3600, 'disk_bytes': int(float(disk_gb) * GB)}
-            if estimate:
-                prepared['limits'] = dict(ESTIMATE_LIMITS)
+            prepared['limits'] = dict(ESTIMATE_LIMITS) if estimate else run_limits.for_run(resources)
             prepared['gpu'] = gpu
         except (StepProblem, snapshot.SnapshotError, local.SettingsError) as exc:
             prepared['problem'] = str(exc)
@@ -1854,7 +1848,7 @@ def _outcome_problem(outcome, prepared):
     if outcome.state == 'timed-out':
         return f'It ran past its wall-time limit of {prepared["limits"]["wall_seconds"] / 3600:.3g} h and was stopped.'
     if outcome.state == 'over-disk':
-        return f'Its run directory grew past its disk limit of {prepared["limits"]["disk_bytes"] / GB:.3g} GB.'
+        return f'Its run directory grew past its disk limit of {prepared["limits"]["disk_bytes"] / run_limits.GB:.3g} GB.'
     if outcome.state == 'cancelled':
         return 'It was cancelled.'
     return 'A process of the run could not be stopped, so how it ended is not known.'

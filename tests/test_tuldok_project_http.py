@@ -381,11 +381,57 @@ class Clients(Served):
         draft['run'] = compare['run'] = current
         checked_trial = client.call('project.check_trials', dict(review=selection))['result']
         self.assertEqual(checked_trial['state'], 'matched')
+        self.assertEqual(checked_trial['files'][0]['original']['run'], run)
+        study = dict(question='Why?', outcome='A miss', evidence='Previous report', limitation='One case',
+                     next_experiment='Repeat')
+        draft_note = client.call('project.handoff', dict(validation=['steps/gpu-one'], study=study))
+        self.assertEqual(draft_note['status'], 200, draft_note)
+        reviewed = client.call('project.output_table', dict(run=current, output='cases', compare=compare,
+                                                             outcome='regressed', review=True, limit=1))
+        self.assertEqual(reviewed['status'], 200, reviewed)
+        page = reviewed['result']
+        table_review = page.pop('review')
+        self.assertEqual(table_review['validation'], ['steps/gpu-one'])
+        carried = client.call('project.handoff', dict(study=study, review=table_review))
+        self.assertEqual(carried['status'], 200, carried)
+        request = dict(receipt=carried['result']['markdown'], table={'saved': True})
+        self.assertEqual(client.call('project.resume', request)['result']['table'], page)
+        changed = client.call('project.handoff', dict(study=study, review=dict(table_review, checksum='0' * 64)))
+        self.assertEqual(changed['result']['code'], 'stale')
+        path = self.folder / 'notes/validation-case.md'
+        path.parent.mkdir(exist_ok=True)
+        choice = dict(target='gpu-one', output='cases', columns=['item', 'answer'])
+        second = path.with_name('correction.md')
+        with_view = client.call('project.handoff', dict(validation=['steps/gpu-one'], note=second.name,
+                                                        study=dict(study, view=choice)))
+        self.assertEqual(with_view['status'], 200, with_view)
+        receipt = with_view['result']['markdown']
+        viewed = client.call('project.resume', dict(receipt=receipt, table={'saved': True}))
+        self.assertEqual(viewed['result']['table']['display']['rows'], [['0007', 'X']])
+        self.assertIn(' --note correction.md --summary', receipt)
+        self.assertFalse(second.exists())
+        second.write_text(receipt)
+        path.write_text(draft_note['result']['markdown'])
+        named = client.call('project.saved_case', dict(note=second.name))['result']
+        self.assertEqual(named['path'], second.name)
+        request = dict(note=second.name, check=named['study']['checksum'], view=True)
+        view = client.call('project.saved_case', request)['result']['study']
+        self.assertEqual(view['comparison']['table'], viewed['result']['table'])
+        self.assertEqual(client.call('project.saved_case', dict(check=request['check']))['result']['code'], 'stale')
+        second.unlink()
+        self.assertEqual(client.call('project.saved_case', request)['result']['code'], 'not-found')
+        found = client.call('project.saved_case', {})['result']['study']
+        self.assertEqual(found['question'], study['question'])
+        verified = client.call('project.saved_case', dict(check=found['checksum']))['result']['study']
+        self.assertEqual(verified['comparison']['state'], 'matched')
+        path.unlink()
         self.assertEqual(checked_trial['receipt']['runs']['steps/gpu-one']['run'], current)
         selected = dict(receipt=json.dumps(checked_trial['receipt']), table=dict(target='steps/gpu-one', output='cases'))
         inspected = client.call('project.resume', selected)
         self.assertEqual(inspected['status'], 200, inspected)
         self.assertEqual(inspected['result']['table']['source']['run'], current)
+        self.assertEqual(inspected['result']['files'][0]['original']['run'], current)
+        self.assertIsNone(inspected['result']['files'][0]['original']['path'])
         self.assertEqual(inspected['result']['table']['rows'], [['0007', 'X', 'Y', 'X']])
         selected['table']['target'] = 'gpu-one'
         self.assertEqual(client.call('project.resume', selected)['result']['table'], inspected['result']['table'])

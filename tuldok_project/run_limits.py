@@ -1,0 +1,11 @@
+"""Per-launch stopping thresholds from a validated build definition."""
+DEFAULT_WALL_HOURS = 24
+DEFAULT_DISK_GB = 50
+GB = 1000 ** 3
+
+
+def for_run(resources):
+    """Return a fresh launcher payload. Estimates have their own fixed budget."""
+    wall = resources.get('wall_hours') or DEFAULT_WALL_HOURS
+    disk = resources.get('disk_gb') or DEFAULT_DISK_GB
+    return {'wall_seconds': float(wall) * 3600, 'disk_bytes': int(float(disk) * GB)}

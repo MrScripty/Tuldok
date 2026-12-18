@@ -177,18 +177,20 @@ def _changed(before, now):
     return ' and '.join(words)
 
 
-def _current(project, row):
-    """(covers now, plan now, None) for a stored request, or (None, None, why it cannot be planned now)."""
+def _current(project, row, verb):
+    """Return matching coverage and plan, or a problem for the caller's decision."""
     from . import plan as planning
 
     try:
         made = planning.build_plan(project, row['targets'], every=row['every'],
                                    recover=row['covers'].get('recover', False))
     except store.ProjectError as exc:
-        return None, None, str(exc)
+        return None, None, _stale_problem(row, None, str(exc), verb)
     now = _request_coverage(project, made, row['targets'], every=row['every'], scratch=row['scratch'])
     if 'external' in row['covers'] and now['definitions'] == row['covers']['definitions']:
         bind_external(project, now)
+    if covers_sha256(now) != row['covers_sha256']:
+        return None, None, _stale_problem(row, now, None, verb)
     return now, made, None
 
 
@@ -278,9 +280,19 @@ def _recovery(state, runs):
     return {'message': message, 'run': run['id'] if run else None}
 
 
-def show(project, request_id):
+def show(project, request_id, *, preview=False):
     """One request with its covers, and runs: the runs of its build (its plan), oldest first."""
-    shown = _shown(_row(project, find(project, request_id)))
+    row = _row(project, find(project, request_id))
+    shown = _shown(row)
+    if preview:
+        from . import plan
+        shown['preview'] = None
+        if row['state'] != 'awaiting-approval':
+            shown['preview_problem'] = f'This request is {row["state"]}. Only pending approvals have a preview.'
+        else:
+            _now, made, shown['preview_problem'] = _current(project, row, 'not previewed')
+            if made is not None:
+                shown['preview'] = dict(plan.add_advice(project, made, working_files=row['scratch']))
     builds.reap_orphans(project._connection, project.schema)
     rows = [] if shown['plan_id'] is None else project._execute(
         'SELECT ' + ', '.join(builds._RUN_COLUMNS) + ' FROM {schema}.runs WHERE plan_id = %s ORDER BY queued_at, id',
@@ -298,18 +310,20 @@ def _pin_commit(project, made):
         made.review['commit'] = _head(project, False)
 
 
-def review_id(project, made):
+def review_id(project, made, *, expected=None):
     """Match the exact plan displayed by a client, excluding advisory free space."""
     _pin_commit(project, made)
-    return covers_sha256(made.review)
+    current = covers_sha256(made.review)
+    if expected is not None and current != expected:
+        raise store.ProjectError('The dependencies of ' + ', '.join(made['targets'][:5]) +
+                                 ' changed after planning. Review a fresh plan before requesting a build.', 'stale')
+    return current
 
 
 def _request_coverage(project, made, targets, *, every, scratch, review=None):
     """Bind this decision's fresh plan once. Never reread HEAD after comparing the token."""
     if review is not None:
-        if review != review_id(project, made):
-            raise store.ProjectError('The dependencies of ' + ', '.join(made['targets'][:5]) +
-                                     ' changed after planning. Review a fresh plan before requesting a build.', 'stale')
+        review_id(project, made, expected=review)
     elif not scratch:
         _pin_commit(project, made)
     # Requests retain the original scope (including "every") and scratch
@@ -425,9 +439,8 @@ def approve(project, request_id, *, actor):
     problem naming what changed).
     """
     row = _awaiting(project, request_id)
-    now, _made, why = _current(project, row)
-    if now is None or covers_sha256(now) != row['covers_sha256']:
-        problem = _stale_problem(row, now, why, 'declined')
+    now, _made, problem = _current(project, row, 'declined')
+    if problem:
         _complete(project, row['id'], 'declined', problem, decision=actor)
         raise store.ProjectError(problem + ' Ask for the build again to see what it covers now.', 'stale',
                                  references=[row['id']])
@@ -515,12 +528,12 @@ def take(project):
                       'ask for the build again.')
             continue
         try:
-            now, made, why = _current(project, row)
+            _now, made, problem = _current(project, row, 'not run')
         except Exception as exc:  # not a refusal: this request fails and the worker goes on
             _complete(project, request_id, 'failed', f'{type(exc).__name__}: {exc}')
             continue
-        if now is None or covers_sha256(now) != row['covers_sha256']:
-            _complete(project, request_id, 'failed', _stale_problem(row, now, why, 'not run'))
+        if problem:
+            _complete(project, request_id, 'failed', problem)
             continue
         project._execute('''UPDATE {schema}.build_requests SET state = 'running', started_at = now(),
                                 owner_pid = %s, owner_boot = %s WHERE id = %s''',

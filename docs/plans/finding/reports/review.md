@@ -180,13 +180,110 @@ The [Lab storage probe](variants.md#storage-after-a-zero-job-plan)
 cut retained source from four trees to two after three plan checks.
 An evicted revision can need another extraction.
 
-**Next experiment.** Show exactly what matched between the trial
-and the committed result. Authors still locate paths and compare
-files manually after a match. Use the existing verified file
-identities to present both sides, the methods that produced them
-and what remains unverified. Check whether an unfamiliar reader
-can distinguish reproducibility from scientific success. Keep
-the timing gates open until matched trials establish a benefit.
+**File evidence.** [Two new authors and two readers](evidence.md)
+used Sol Low. Both projects reproduced every validation file and
+both readers explained a concrete limitation. Neither author
+reported independently rechecking output bytes. The CLI and
+desktop use the run pair from the existing comparison. The
+additional detail makes the CLI output longer.
+
+**Validation history.** [Two fresh Sol Low readers](study-handoff.md)
+found the right note in the full repositories. Both reproduced the
+selected files and identified a limitation. The Lab reader recognized
+the earlier rejection. The saved decision is now readable without
+attaching the checkout. Verification still checks the binding and
+the local evidence. The Digits note shows the lost cases during replay.
+
+**Counterexamples.** [Two further Sol Low readers](counterexamples.md)
+found both lost digits and the exact oblique exception when asked to
+challenge the result. Lab reused the existing validation fit. All
+three comparisons repeated with zero jobs. The CLI now separates
+that statement from agreement with the receipt.
+
+**Saved views.** [Two fresh Sol Low readers](evidence-view.md)
+found both digit losses and the oblique exception without supplying
+columns or converting units. Both still consulted raw data for
+controls. Lab recovered from two failed commands. Both readers
+finished later than the previous pair. The results are exploratory.
+
+## Command and limit review
+
+The Digits reader checked thread settings outside the plan. A copied
+step exposed another problem. The approval callback said 11 seconds
+and 50 GB. The actual launcher received 11.25 seconds and 0.125 GB.
+[One conversion](../../../decisions/project-plan-review.md#show-the-same-limits-at-review-and-launch)
+now supplies both. [Review the Digits plan](walkthrough.md#check-the-limits-before-a-rebuild)
+to see the 60-second threshold, default run-directory allowance and
+requested CPU thread.
+
+Four of five initial tests failed on missing or incorrect limits.
+The first desktop assertion found only the rounded minute. After the
+change 134 tests passed, including cancellation, timeout, sweeps and
+separate estimates. Six passed again after clarifying the CLI totals.
+Two further tests initially failed on missing request preview support.
+
+A [pending request](walkthrough.md#inspect-another-persons-request)
+can now show the same commands and limits. Ordinary status performed
+zero plan coverage checks. Each explicit preview performed one.
+A changed definition withheld the plan without deciding the request.
+Approval still declined it. The new suite passed 135 tests including
+registry and service checks, plus a scratch review and ten JavaScript
+checks. The suites overlap. The first screenshot cropped a step, so
+the repeat used a taller capture. Both also checked 480-pixel width.
+
+At 0f0eafdd twelve focused checks and both desktop exercises passed.
+Each of the three pending desktop exercises saved and declined one
+private request without running anything. All 5,808 stored comparisons
+agreed at their existing tolerances. The bundle observer initially
+looked for files under the wrong suffix, then assumed three Lab runs.
+Only the two needed for the correction were present. The original
+study requested just the missing bank baseline. Run a72f7f55 matched
+standalone, preserving validation b340c24c and correction 0bd6966a.
+The two Lab plans and Digits plan then repeated with zero jobs.
+No fresh reader or productivity comparison has tested these new
+approval changes. Human preference remains open.
+
+**Local data.** [Both fresh readers](local-requirements.md) identified
+the missing data and the responsible check before seeing the paths.
+The exporter now flags each requirement once. In separate damage
+checks Lab refused before launch and Digits failed in its data script.
+Both recovered with the original inputs. All three comparisons
+repeated with zero jobs.
+
+**Control review.** [Two fresh readers](controls.md) verified agreement
+and numerical bounds in saved views without a separate CSV audit.
+Both identified failed synthetic controls outside the displayed rows
+despite matching files. The new versions also expose the first
+exception values and let the desktop follow the full comparison.
+
+**Authoring controls.** [Three Sol Low authors and three recipients](control-authors.md)
+handed off and reproduced the selected controls. The first Lab
+author repaired three commands that pointed to the original study.
+A fresh author preserved the generated commands after the filename
+fix. Both Lab readers identified the single short oblique regression
+that defeats the prediction. The Digits reader found both lost cases.
+The worked examples matched the scientific tasks closely.
+
+**Inspection to handoff.** [Three Sol Low pairs](table-review.md)
+carried the exact CSV selections through Git. All authors used
+the same mapping and controls without re-entering them. All readers
+reproduced and challenged the claims. Smaller local previews now
+retain full comparison totals. The displayed decision can be
+checked without copying a digest out of a Markdown block.
+
+**Plan to build.** [Two new Sol Low pairs](build-selection.md)
+completed both transfers and reproduced the decisions. Both authors
+chose targets once. The local build and workspace now share the
+stale-plan check. Each still requires authorization.
+
+**Data identity.** [Both Sol Low readers](input-sources.md) found
+which check owned the input identity before rebuilding. Both authors
+avoided copying a digest. The validation command now also excludes
+final-only environment and input declarations.
+
+**Next experiment.** Shorten the first-run guide. At f6b0dd1b the
+quickstart has grown to 618 lines. Test the first result, comparison
+and handoff with one small runnable example and a separate reference.
 
 ## Review order
 
@@ -250,13 +347,55 @@ the timing gates open until matched trials establish a benefit.
    direct preview protocol 4511b726 and approval 0acdd630.
    Follow the retention probe aeb41abd and storage protocol
    8a8b138a through the [cache change](../../../decisions/project-preview-storage.md)
-   at 6928c19f.
+   at 6928c19f. After 3c050b3f review the evidence protocol
+   bcc7eb6f, shared comparison 7de71ee5, desktop protocol aa26ab63,
+   [desktop change](walkthrough.md#check-working-files-against-git)
+   95b3f679 and replay guidance 5810dcf6 through e5d4361c.
+   After bc1de26b read the study protocol 8f5d5287, decision reader
+   83ea743f, Overview 6419b327 and local discovery checks c88fb0cb
+   before 31c64c79. See the [study decision](../../../decisions/project-study-handoff.md).
+   Review the rejection protocol 4a7d6bcf and challenge exercise
+   17cedea9, then the wording check 34e394dd and CLI c6b45050.
+   After ec823f25 review the view protocol 0c25ffe7, shared replay
+   7e18d2ca and desktop 91072c18. After 5f27fac7 review the limits
+   protocol b1e15adb and conversion 16d74ea1, then the pending
+   request protocol 2a85c5ad and preview 0f0eafdd.
+   After 99a606da review the input protocol 4c09037b and implementation
+   4cb8c7cf, then the transcript protocol 8a9e7ab2 and fix cc91fbf2.
+   After f1aed034 review protocol 80d3f6ce, copier test 5c0f3439 and
+   controls c47e2987. Then review 4dda1699 and b8073b07 for first
+   exceptions, followed by 27f3c779 and 3426bf05 for paging.
+   Review author protocol 0b38dac4 and repeat gate b92164a1 before
+   the selected note repair ec4d6c1e and agent contract fixes 42f8972f
+   and 53f5a2d2. Follow 04cd1797 with selection protocol 87995695
+   and the output discovery example. After 93929b98 review transfer
+   protocol 923846dc and implementation 420c07ba, one-row protocol
+   41897b68 and fb0319bc, then summary protocol be55b728 and 32da6c71.
+   After d4eac650 review the selection protocol 70cf4c0a and baa9bdf4.
+   After 5318f577 review input protocol aa7f119a and f6b0dd1b.
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
-3. Review digit rc/finding at a71863e and Lab through d323f3db9.
-   Lab rc/finding at 77664fe39 preserves the independent validation
+3. Review Digits through a71863e, handoff protocol b2f14d5 and
+   delivery 924d8a1, then paired replay protocol 5201a50 and
+   9586b7c. Review ac3c412 before the saved view at ba0daf5.
+   Follow with the input protocol 0195bac and note 7825a38,
+   then control protocol 2a70c3a and selection 166ca6b.
+   In Lab review d323f3db9 through 77664fe39,
+   then protocol dbc6860aa, bank replay ed90a76ca and delivery
+   at 07219e969 for the original handoff. Review protocol 857396db5
+   and correction step dc7da34c2 before the separate receipt at
+   9113cc151. Review 15622c01b before the saved view at da1df59f5.
+   Follow with the input protocol 0a6e1f80a and notes 6b5256de4,
+   then control protocol db271be and selection ca66d9375.
+   The [current exports](controls.md#exports-and-compatibility)
+   are digits-controls14.bundle and lab-controls14.bundle.
+   The [input exports](local-requirements.md#exports-and-regressions)
+   are digits-inputs13.bundle and lab-inputs13.bundle. The
+   [earlier views](evidence-view.md#exports-and-regressions)
+   are digits-view11.bundle and lab-view11.bundle.
+   Lab 77664fe39 preserves the independent validation
    result from dec15c979 and 8732e71f in lab-followup.bundle at
    snapshot 60b4caffa. [Replay checks](pairs.md#recovering-the-lab-decision).
-   The local bundles are digits-view.bundle with history and
+   The earlier bundles are digits-view.bundle with history and
    lab-replay.bundle at snapshot 2ef6603ae. Both verified and cloned
    with identical trees. The digit view adds e2d1137 and its summary
    on top of the 0603d48 replay receipt. Keep the original exports and timing results.

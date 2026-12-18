@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from test_tuldok_project_builds import BuildCase
 from test_tuldok_project_cli import run
-from tuldok_project import builds, case_notes, integrity, snapshot, store, v1
+from tuldok_project import builds, case_notes, integrity, snapshot, store, v1, workspace
 
 SELECTED, CONTROL = 'steps/gpu-two', 'steps/gpu-one'
 PROSE = dict(reasoning='Review this miss.\n```\n<script>no</script>', limitation='One split.',
@@ -31,6 +31,390 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
                             truth='label', prediction='new', baseline='old')
         self.args = dict(run=self.run_id, output='times', compare=self.compare, case='01', **PROSE)
 
+    study = dict(question='Better?', outcome='One loss.', evidence='Review the control.',
+                 limitation='Two cases.', next_experiment='Check a new sample.')
+    view = dict(target='gpu-two', output='times', outcome='regressed',
+                compare=dict(target='gpu-one', output='times', key='id', truth='label',
+                             prediction='new', baseline='old'))
+
+    def test_transfer_paired_review_without_retyping_or_reading_products_twice(self):
+        controls = dict(agreement=['old'])
+        options = dict(compare=self.compare, outcome='regressed', controls=controls, review=True)
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
+            page = self.client.table(self.run_id, 'times', **options)
+            self.assertEqual(reads.call_count, 2)
+        review = page.pop('review')
+        self.assertEqual(review['validation'], [SELECTED, CONTROL])
+        self.assertEqual(review['view']['outcome'], 'regressed')
+        self.assertEqual(review['view']['controls'], controls)
+        for secret in ['hidden', 'private', str(self.root), 'rows', 'directory']:
+            self.assertNotIn(secret, json.dumps(review))
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
+            text = self.client.handoff(study=self.study, review=review)
+            self.assertEqual(reads.call_count, 2)
+        manual = self.client.handoff([SELECTED, CONTROL], study=dict(self.study, view=review['view']))
+        self.assertEqual(text, manual)
+        self.assertEqual(self.client.resume(text, table={'saved': True})['table'], page)
+        path = self.temporary / 'choice.json'
+        cmd = ['table', self.folder, self.run_id, 'times', '--compare', self.compare['run'], 'times',
+               'id', 'label', 'new', 'old', '--outcome', 'regressed', '--controls', '-', '--save-review', path]
+        result = run(*cmd, stdin=json.dumps(controls))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), dict(page, review=review))
+        self.assertEqual(json.loads(path.read_text()), review)
+        self.assertEqual(path.stat().st_mode & 0o077, 0)
+        self.assertNotEqual(run(*cmd, stdin=json.dumps(controls)).returncode, 0)
+        self.assertEqual(json.loads(path.read_text()), review)
+        failed = self.temporary / 'absent' / 'choice.json'
+        self.assertNotEqual(run(*cmd[:-1], failed, stdin=json.dumps(controls)).returncode, 0)
+        self.assertFalse(failed.exists())
+        draft = ['handoff', self.folder, '--review', path]
+        for key, value in self.study.items():
+            draft.extend(['--' + key.replace('_', '-'), value])
+        self.assertEqual(run(*draft).stdout, text)
+        self.assertNotEqual(run(*draft, '--view', path).returncode, 0)
+        self.assertNotEqual(run(*draft, '--final', CONTROL).returncode, 0)
+
+    def test_transfer_refuses_a_different_choice_or_replacement_producer(self):
+        review = self.client.table(self.run_id, 'times', compare=self.compare, review=True)['review']
+        for changed in [dict(review, project='0'*32), dict(review, checksum='0'*64),
+                        dict(review, view=dict(review['view'], outcome='improved'))]:
+            with self.assertRaises(v1.Error):
+                self.client.handoff(study=self.study, review=changed)
+        with self.assertRaises(v1.Error):
+            self.client.handoff([CONTROL], study=self.study, review=review)
+        with self.assertRaises(v1.Error):
+            self.client.handoff(study=dict(self.study, view=self.view), review=review)
+        for option in [dict(case='01'), dict(offset=1), dict(columns=['id']), dict(controls={'agreement': []})]:
+            with self.assertRaises(v1.Error):
+                self.client.table(self.run_id, 'times', compare=self.compare, review=True, **option)
+        file = Path(self.products(SELECTED)[0]['directory'], 'cases.csv')
+        original = file.read_bytes()
+        file.write_bytes(b'damaged')
+        with self.assertRaises(v1.Error):
+            self.client.handoff(study=self.study, review=review)
+        self.assertTrue(self.build(SELECTED)['ok'])
+        now = self.products(SELECTED)[0]
+        self.assertEqual(Path(now['directory'], 'cases.csv').read_bytes(), original)
+        self.assertNotEqual(now['run_id'], self.run_id)
+        with self.assertRaisesRegex(v1.Error, 'changed'):
+            self.client.handoff(study=self.study, review=review)
+        new = self.client.table(now['run_id'], 'times', compare=self.compare, review=True)['review']
+        self.write_code('hold.py', (self.code / 'hold.py').read_text() + '\n# changed source\n')
+        self.commit('Change the producing source.')
+        with self.assertRaises(v1.Error):
+            self.client.handoff(study=self.study, review=new)
+
+    def test_separate_study_targets_its_own_summary_preview_and_build(self):
+        path = self.folder / 'notes/correction.md'
+        path.parent.mkdir(exist_ok=True)
+        main = path.with_name('validation-case.md')
+        main.write_text(self.client.handoff([CONTROL], study=self.study))
+        before = v1.read_decision(self.folder)
+        args = ['handoff', self.folder, '--validation', SELECTED, '--validation', CONTROL,
+                '--note', path.name, '--view', '-']
+        for key, value in self.study.items():
+            args.extend(['--' + key.replace('_', '-'), value])
+        text = self.client.handoff([SELECTED, CONTROL], study=dict(self.study, view=self.view), note=path.name)
+        self.assertEqual(run(*args, stdin=json.dumps(self.view)).stdout, text)
+        self.assertNotIn(main.name, text)
+        self.assertIn(f' --note {path.name} --summary', text)
+        commands = [shlex.split(line) for line in text.splitlines() if line.startswith('tu resume ')]
+        self.assertEqual(len(commands), 2)
+        for command in commands:
+            self.assertEqual(command[3:5], [command[2] + '/notes/' + path.name, '--view'])
+        self.assertIn('--build', commands[1])
+        path.write_text(text)
+        self.commit('Keep both questions.')
+        with patch.object(integrity, 'verified_files', side_effect=AssertionError):
+            record = v1.read_decision(self.folder, note=path.name)
+            self.assertEqual(record['path'], path.name)
+            self.assertEqual(self.client.saved_case(note=path.name), record)
+            self.assertEqual(v1.read_decision(self.folder), before)
+        cli = ['saved-case', self.folder, '--note', path.name]
+        preview = run(*cli, '--summary', database=False)
+        self.assertEqual(shlex.split(preview.stdout.splitlines()[-1]),
+                         ['tu', 'resume', str(self.folder), str(path), '--view'])
+        checksum = record['study']['checksum']
+        checked = self.client.saved_case(note=path.name, check=checksum, view=True)
+        self.assertEqual(checked['path'], path.name)
+        self.assertEqual(checked['study']['comparison']['state'], 'matched')
+        check, = [shlex.split(line) for line in preview.stdout.splitlines() if line.startswith('tu saved-case ')]
+        self.assertEqual(check, ['tu', 'saved-case', str(self.folder), '--note', path.name, '--check', checksum, '--view'])
+        self.assertEqual(json.loads(run(*check[1:]).stdout), checked)
+        path.write_text(main.read_text())
+        stale = run(*check[1:])
+        self.assertNotEqual(stale.returncode, 0)
+        self.assertIn('changed', stale.stderr)
+        path.write_text(text)
+        with self.assertRaisesRegex(v1.Error, 'changed'):
+            self.client.saved_case(note=path.name, check=before['study']['checksum'])
+
+    def test_explicit_study_name_never_falls_back_or_enters_shell_syntax(self):
+        path = self.folder / 'notes/validation-case.md'
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(self.client.handoff([CONTROL], study=self.study))
+        path.with_name('link.md').symlink_to(path)
+        for name in ['missing.md', 'link.md']:
+            with self.subTest(name=name), self.assertRaises(v1.Error):
+                v1.read_decision(self.folder, note=name)
+            self.assertNotEqual(run('saved-case', self.folder, '--note', name, database=False).returncode, 0)
+        for name in ['../other.md', '/tmp/a.md', '$(id).md', 'a.md\n', '-a.md', 'no-suffix', 'a'*118+'.md']:
+            with self.subTest(name=name), self.assertRaises(v1.Error):
+                self.client.handoff([CONTROL], study=self.study, note=name)
+            with self.assertRaises(v1.Error):
+                v1.read_decision(self.folder, note=name)
+        with self.assertRaises(v1.Error):
+            self.client.handoff([CONTROL], note='ignored.md')
+
+    def test_study_view_reuses_the_receipt_verification(self):
+        study = dict(self.study, view=self.view)
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
+            text = self.client.handoff([SELECTED, CONTROL], study=study, variables=['DATA'])
+            self.assertEqual(reads.call_count, 2)
+        self.assertNotIn('hidden', text)
+        self.assertNotIn('"private"', text)
+        path = self.folder / 'notes/validation-case.md'
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text)
+        self.commit('Record the columns and filter without copying any examples.')
+        found = v1.read_decision(self.folder)['study']
+        self.assertEqual(found['view'], self.view)
+        self.assertEqual(found['prerequisites'], {'DATA': 'author'})
+        self.assertNotIn('table', self.client.resume(text))
+        manual = self.client.resume(text, table=self.view)
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
+            replayed = self.client.resume(text, table={'saved': True})
+            self.assertEqual(reads.call_count, 2)
+        self.assertEqual(replayed['table'], manual['table'])
+        self.assertEqual(replayed['study'], found)
+        self.assertEqual(replayed['plan']['prerequisites'], manual['plan']['prerequisites'])
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
+            checked = self.client.saved_case(check=found['checksum'], view=True)['study']
+            self.assertEqual(reads.call_count, 2)
+        self.assertEqual(checked['comparison']['table'], manual['table'])
+        preview = run('saved-case', self.folder, '--summary', database=False)
+        self.assertIn('regressed', preview.stdout)
+        self.assertNotIn('File comparison only', preview.stdout)
+        self.assertIn(f"--check {found['checksum']} --view", preview.stdout)
+        command = shlex.split(preview.stdout.splitlines()[-1])
+        self.assertEqual(command, ['tu', 'resume', str(self.folder), str(path), '--view'])
+        self.assertEqual(json.loads(run(*command[1:], '--json').stdout)['table'], manual['table'])
+        self.assertEqual(json.loads(run(*command[1:], '--offset', '1', '--json').stdout)['table']['rows'], [])
+        self.assertEqual(run(*command[1:], '--compare', *['x']*6).returncode, 2)
+        self.assertEqual(run(*command[1:], '--table', 'gpu-one', 'times').returncode, 2)
+        self.assertIn('Showing regressed', run(*command[1:]).stdout)
+        args = ['saved-case', self.folder, '--view']
+        self.assertEqual(run(*args, database=False).returncode, 2)
+        checked_cli = run(*args, '--check', found['checksum'])
+        self.assertEqual(json.loads(checked_cli.stdout)['study']['comparison']['table'], manual['table'])
+        with self.assertRaises(v1.Error):
+            self.client.resume(text, include_final=True, table={'saved': True})
+        Path(self.products(CONTROL)[0]['directory'], 'cases.csv').unlink()
+        pending = self.client.resume(text, table={'saved': True})
+        self.assertEqual(pending['state'], 'needs-build')
+        self.assertIsNone(pending['table'])
+
+    def test_agreement_before_filtering_reuses_paired_rows(self):
+        self.write_code('hold.py', """import pathlib, sys
+rows = '1,B,A,B,Y\\n01,A,A,B,X\\n4,A,A,A,Y\\n' if 'one' in sys.argv[1] else '01,A,A,B,X\\n1,B,A,B,B\\n'
+pathlib.Path(sys.argv[2], 'cases.csv').write_text('id,label,old,new,vote\\n' + rows)
+""")
+        self.edit(CONTROL, lambda doc: doc['run'].update(command=['python', 'hold.py', 'one', '{output}']))
+        self.commit('Disagree outside the visible losses.')
+        self.assertTrue(self.build(SELECTED, CONTROL)['ok'])
+        view = dict(self.view, controls=dict(agreement=['old', 'vote']))
+        args = [SELECTED, CONTROL]
+        text = self.client.handoff(args, study=dict(self.study, view=view), variables=['DATA'])
+        path = self.folder / 'notes/validation-case.md'
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text)
+        found = v1.read_decision(self.folder)['study']
+        self.assertEqual(found['view'], view)
+        self.assertNotIn('controls', found)
+        self.assertNotIn('first_exception', text)
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
+            result = self.client.resume(text, table={'saved': True})
+            self.assertEqual(reads.call_count, 2)
+        self.assertEqual(result['state'], 'matched')
+        table = result['table']
+        self.assertEqual(table['counts']['unpaired'], 1)
+        self.assertEqual(table['rows'], [['01', 'A', 'A', 'B', 'regressed']])
+        old, vote = table['controls']
+        self.assertEqual((old['checked'], old['exceptions'], old['first_exception']), (2, 0, None))
+        self.assertEqual((vote['checked'], vote['exceptions'], vote['first_exception']), (2, 1, '1'))
+        self.assertEqual((vote['selected_correct'], vote['baseline_correct']), (1, 0))
+        self.assertNotIn('observed', old)
+        self.assertEqual(vote['observed'], {'selected': 'B', 'baseline': 'Y'})
+        self.assertIn('selected "B", baseline "Y"', vote['description'])
+        self.assertEqual(self.client.saved_case(check=found['checksum'], view=True)['study']['comparison']['table'], table)
+        self.assertIn(vote['description'], run('resume', self.folder, path, '--view').stdout)
+        self.assertNotIn('table', self.client.resume(text))
+        malformed = text.split('```tuldok-controls-v1')[0] + '```tuldok-controls-v1\nnull\n```' + text.split(
+            '```tuldok-controls-v1')[1].split('```', 1)[1]
+        for bad in [text.replace('"vote"', '"old"'), malformed, text + '\n```tuldok-controls-v1\n{}\n```\n']:
+            with self.assertRaises(v1.Error):
+                self.client.resume(bad, table={'saved': True})
+        for bad in [['label'], ['id'], ['missing'], ['vote', 'vote']]:
+            with self.assertRaises(v1.Error):
+                self.client.handoff(args, study=dict(self.study, view=dict(view, controls=dict(agreement=bad))))
+
+    def test_bounds_are_exact_and_cover_every_page(self):
+        self.write_code('hold.py', """import pathlib, sys
+rows = ''.join(f'{i},1e-10,3,1\\n' for i in range(20))
+pathlib.Path(sys.argv[2], 'cases.csv').write_text('id,rel,abs,norm\\n' + rows +
+    '20,2e-10,1e-12,.0001\\n21,1.00000000000000001e-10,2e-12,.00009\\n')
+""")
+        self.commit('Include one fallback and two exceptions beyond page one.')
+        self.assertTrue(self.build(SELECTED)['ok'])
+        error = dict(column='rel', maximum='1e-10', fallback=dict(column='abs', maximum='1e-12'))
+        norm = dict(column='norm', minimum='1e-4')
+        view = dict(target=SELECTED, output='times', columns=['id', 'rel'], percent=['rel'],
+                    controls=dict(key='id', limits=[error, norm]))
+        text = self.client.handoff([SELECTED], study=dict(self.study, view=view))
+        producer = self.products(SELECTED)[0]['run_id']
+        path = self.temporary / 'numeric.json'
+        output = run('table', self.folder, producer, 'times', '--column', 'id', '--column', 'rel',
+                     '--percent', 'rel', '--controls', '-', '--save-review', path, stdin=json.dumps(view['controls']))
+        self.assertEqual(output.returncode, 0, output.stderr)
+        reviewed = json.loads(output.stdout)
+        selection = reviewed.pop('review')
+        self.assertEqual(json.loads(path.read_text()), selection)
+        self.assertEqual(selection['view'], view)
+        small = self.client.table(producer, 'times', review=True, limit=1, columns=view['columns'],
+                                  percent=view['percent'], controls=view['controls'])
+        self.assertEqual(small['review'], selection)
+        self.assertEqual(small['next'], 1)
+        self.assertEqual(small['display']['rows'], reviewed['display']['rows'][:1])
+        self.assertEqual(small['controls'], reviewed['controls'])
+        with self.assertRaises(v1.Error) as missing:
+            self.client.table(producer, 'times', columns=['id'], review=True, include=[CONTROL])
+        self.assertEqual(missing.exception.code, 'not-ready')
+        self.assertTrue(self.build(CONTROL)['ok'])
+        expanded = self.client.table(producer, 'times', columns=['id'], review=True, include=[CONTROL])['review']
+        self.assertEqual(expanded['validation'], [CONTROL, SELECTED])
+        markdown = self.client.handoff(study=self.study, review=expanded)
+        self.assertEqual(set(self.client.resume(markdown, table={'saved': True})['runs']), {SELECTED, CONTROL})
+        self.assertEqual(self.client.handoff(study=self.study, review=selection), text)
+        first = self.client.resume(text, table={'saved': True})['table']
+        self.assertEqual(first, reviewed)
+        last = self.client.resume(text, table={'saved': True, 'offset': 20})['table']
+        self.assertEqual(len(first['rows']), 20)
+        self.assertEqual(first['controls'], last['controls'])
+        path = self.folder / 'notes/validation-case.md'
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text)
+        self.commit('Keep the paged study.')
+        checksum = v1.read_decision(self.folder)['study']['checksum']
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
+            checked = self.client.saved_case(check=checksum, view=True, offset=20)
+            self.assertEqual(reads.call_count, 1)
+        self.assertEqual(checked['study']['comparison']['table'], last)
+        args = ['saved-case', self.folder, '--check', checksum, '--offset', '20']
+        self.assertEqual(json.loads(run(*args, '--view').stdout), checked)
+        self.assertNotEqual(run(*args).returncode, 0)
+        self.assertEqual(run('saved-case', self.folder, '--offset', '20', database=False).returncode, 2)
+        for options in [dict(offset=0), dict(view=False, offset=20), dict(view=True, offset=-1)]:
+            with self.assertRaises(v1.Error):
+                self.client.saved_case(check=checksum, **options)
+        path.write_text(self.client.handoff([SELECTED], study=self.study))
+        with self.assertRaisesRegex(v1.Error, 'changed'):
+            self.client.saved_case(check=checksum, view=True, offset=20)
+        path.write_text(text)
+        limit, scale = first['controls']
+        self.assertEqual((limit['checked'], limit['exceptions'], limit['fallback_used']), (22, 1, 1))
+        self.assertEqual((limit['first_exception'], limit['extreme']), ('21', '2e-10'))
+        self.assertEqual(limit['first_fallback'], '20')
+        self.assertEqual(limit['observed'], dict(value='1.00000000000000001e-10', fallback='2e-12'))
+        self.assertIn('fallback "2e-12"', limit['description'])
+        self.assertEqual(scale['observed'], dict(value='.00009'))
+        self.assertNotIn('1.00000000000000001e-10', text)
+        self.assertEqual((scale['first_exception'], scale['extreme']), ('21', '.00009'))
+        for bad in [dict(error, maximum='NaN'), dict(error, maximum='1_0'), dict(error, minimum='0'),
+                    dict(error, fallback=dict(column='abs', maximum='inf')), dict(norm, column='id')]:
+            with self.assertRaises(v1.Error):
+                invalid = dict(view, controls=dict(key='id', limits=[bad]))
+                self.client.handoff([SELECTED], study=dict(self.study, view=invalid))
+        Path(self.products(SELECTED)[0]['directory'], 'cases.csv').unlink()
+        missing = self.client.saved_case(check=checksum, view=True, offset=20)['study']['comparison']
+        self.assertEqual(missing['state'], 'needs-build')
+        self.assertIsNone(missing['table'])
+
+    def test_control_limits_refuse_unusable_rows_even_if_the_alternative_is_not_needed(self):
+        self.write_code('hold.py', """import pathlib, sys
+rows = ''.join(f'{i},0,0\\n' for i in range(20))
+last = '0,0,0\\n' if sys.argv[1] == 'duplicate' else '20,0,NaN\\n'
+pathlib.Path(sys.argv[2], 'cases.csv').write_text('id,error,alternative\\n' + rows + last)
+""")
+        self.edit(CONTROL, lambda doc: doc['run'].update(command=['python', 'hold.py', 'duplicate', '{output}']))
+        self.commit('Keep the invalid rows beyond the first page.')
+        self.assertTrue(self.build(SELECTED, CONTROL)['ok'])
+        rule = dict(column='error', maximum='1', fallback=dict(column='alternative', maximum='1'))
+        for ref, message in [(SELECTED, 'finite decimal'), (CONTROL, 'unique case')]:
+            view = dict(target=ref, output='times', columns=['id'], controls=dict(key='id', limits=[rule]))
+            with self.assertRaisesRegex(v1.Error, message):
+                self.client.handoff([ref], study=dict(self.study, view=view))
+
+    def test_numeric_view_keeps_raw_rows_and_displays_percentages(self):
+        self.write_code('hold.py', """import pathlib, sys
+pathlib.Path(sys.argv[2], 'cases.csv').write_text(
+    'id,raw,fraction\\n01,secret,.000260469\\n02,hidden,.002624875\\n')
+""")
+        self.commit('Measure two relative errors.')
+        self.assertTrue(self.build(SELECTED)['ok'])
+        view = dict(target=SELECTED, output='times', columns=['id', 'fraction'], percent=['fraction'])
+        cmd = ['handoff', self.folder, '--validation', SELECTED, '--view', '-']
+        for name, value in self.study.items():
+            cmd.extend(['--' + name.replace('_', '-'), value])
+        draft = run(*cmd, stdin=json.dumps(view))
+        self.assertEqual(draft.returncode, 0, draft.stderr)
+        self.assertEqual(draft.stdout, self.client.handoff([SELECTED], study=dict(self.study, view=view)))
+        path = self.temporary / 'study.md'
+        path.write_text(draft.stdout)
+        table = self.client.resume(draft.stdout, table={'saved': True})['table']
+        self.assertEqual(table['rows'][0], ['01', 'secret', '.000260469'])
+        self.assertEqual(table['display'], dict(columns=['id', 'fraction'], rows=[['01', '0.0260%'], ['02', '0.2625%']]))
+        shown = run('resume', self.folder, path, '--view')
+        self.assertIn('0.2625%', shown.stdout)
+        self.assertNotIn('hidden', shown.stdout)
+        self.assertNotIn('secret', shown.stdout)
+        for bad in [dict(percent=['raw']), dict(columns=['id', 'id']), dict(columns=['missing'], percent=[]),
+                    dict(columns=['raw'], percent=['raw']), dict(columns=['id'], percent=['id'], offset=1)]:
+            with self.assertRaises(v1.Error):
+                self.client.handoff([SELECTED], study=dict(self.study, view={**view, **bad}))
+
+    def test_view_checks_fraction_cells_beyond_the_preview(self):
+        self.write_code('hold.py', """import pathlib, sys
+pathlib.Path(sys.argv[2], 'cases.csv').write_text('value\\n' + '.5\\n' * 20 + 'NaN\\n')
+""")
+        self.commit('Include a nonfinite value on the next page.')
+        self.assertTrue(self.build(SELECTED)['ok'])
+        view = dict(target=SELECTED, output='times', columns=['value'], percent=['value'])
+        with self.assertRaisesRegex(v1.Error, 'finite fraction'):
+            self.client.handoff([SELECTED], study=dict(self.study, view=view))
+
+    def test_view_refusals_preserve_the_original_receipt(self):
+        args = [SELECTED, CONTROL]
+        original = self.client.handoff(args, study=self.study)
+        text = self.client.handoff(args, study=dict(self.study, view=self.view))
+        self.assertEqual(text.split('```tuldok-replay-v1')[1], original.split('```tuldok-replay-v1')[1])
+        for bad in [text.replace('regressed', 'improved'), text + '\n```tuldok-view-v1\n{}\n```\n',
+                    text.replace('```tuldok-study-v1', '```wrong'), original]:
+            with self.assertRaises(v1.Error):
+                self.client.resume(bad, table={'saved': True})
+        for bad in [dict(target='other'), dict(output='missing'), dict(columns=['id']),
+                    dict(compare=dict(self.view['compare'], truth='missing'))]:
+            with self.assertRaises(v1.Error):
+                self.client.handoff(args, study=dict(self.study, view={**self.view, **bad}))
+        path = self.folder / 'notes/validation-case.md'
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text)
+        checksum = self.client.saved_case()['study']['checksum']
+        path.write_text(original)
+        with self.assertRaisesRegex(v1.Error, 'changed'):
+            self.client.saved_case(check=checksum, view=True)
+        self.assertEqual(len(self.runs()), 2)
+
     def test_resume_pairs_the_named_outputs_in_the_same_verification(self):
         receipt = self.client.evidence([SELECTED, CONTROL])
         pair = dict(target='gpu-one', output='times', key='id', truth='label', prediction='new', baseline='old')
@@ -48,7 +432,14 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
         cli = run(*args, '--json')
         self.assertEqual(cli.returncode, 0, cli.stderr)
         self.assertEqual(json.loads(cli.stdout)['table'], direct)
-        self.assertIn('both_correct', run(*args).stdout)
+        shown = run(*args).stdout
+        self.assertIn('both_correct', shown)
+        self.assertIn('Matched CSV', shown)
+        self.assertIn('exploratory', shown)
+        self.assertIn('All paired rows 2', shown)
+        self.assertIn('Control errors 1', shown)
+        self.assertIn('Selected errors 1', shown)
+        self.assertIn(json.dumps(direct['summary']['columns']), shown)
         path.write_text(json.dumps(self.client.evidence([SELECTED], final=[CONTROL])))
         refused = run(*args, '--build', '--yes')
         self.assertEqual(refused.returncode, 1)
@@ -140,7 +531,13 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
         args = ['saved-case', folder, '--summary']
         for help_args in (['--help'], ['resume', '--help']):
             self.assertIn('saved-case PROJECT --summary', ' '.join(run(*help_args).stdout.split()))
-        self.assertIn('No saved validation decision', run(*args).stdout)
+        empty = run(*args).stdout
+        self.assertIn('No saved validation decision', empty)
+        self.assertIn('delivery commit', empty)
+        self.assertIn('REPLAY.md', empty)
+        self.assertEqual(shlex.split(empty.splitlines()[-1]), ['tu', 'resume', str(folder), 'RECEIPT'])
+        self.assertNotIn('--build', empty)
+        self.assertNotIn('--check', empty)
         base = self.client.case_note(**self.args)
         path = self.folder / 'notes/validation-case.md'
         path.parent.mkdir(exist_ok=True)
@@ -149,6 +546,10 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
         self.assertEqual(plain.returncode, 0, plain.stderr)
         self.assertIn('Original case', plain.stdout)
         self.assertNotIn('--followup', plain.stdout)
+        verify, = [shlex.split(line) for line in plain.stdout.splitlines() if line.startswith('tu saved-case ')]
+        self.assertEqual(verify[2], str(folder))
+        self.assertNotIn('--view', verify)
+        self.assertEqual(verify[-1], v1.read_decision(folder)['decision']['checksum'])
         self.assertNotIn('\n<script>', plain.stdout)
         report = dict(outcome='Earlier', evidence='See file', limitation='One split.', next_experiment='Test')
         self.write_code('first.json', json.dumps(self.client.evidence([CONTROL])))
@@ -177,6 +578,41 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
         self.assertEqual(run(*args, '--check', '0' * 64).returncode, 2)
         self.assertEqual(run(*args, '--followup', '2').returncode, 2)
         self.assertEqual(len(self.runs()), 2)
+
+    def test_local_decision_reads_only_manifest_and_note(self):
+        args = ['saved-case', self.folder]
+        absent = run(*args, database=False)
+        self.assertEqual(absent.returncode, 0, absent.stderr)
+        self.assertEqual(json.loads(absent.stdout), self.client.saved_case())
+        path = self.folder / 'notes/validation-case.md'
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(self.client.case_note(**self.args))
+        with patch.object(store, 'open_project', side_effect=AssertionError), \
+                patch.object(store.psycopg, 'connect', side_effect=AssertionError), \
+                patch.object(store, '_disk_listing', side_effect=AssertionError), \
+                patch.object(store, '_read_project_file', wraps=store._read_project_file) as manifests, \
+                patch.object(workspace, 'read_note', wraps=workspace.read_note) as notes:
+            record = v1.read_decision(self.folder)
+            manifests.assert_called_once()
+            notes.assert_called_once()
+            self.assertEqual(record, self.client.saved_case())
+            manifests.assert_called_once()
+        self.assertEqual(json.loads(run(*args, database=False).stdout), record)
+        check = ['--check', record['decision']['checksum']]
+        self.assertIn('No database', run(*args, *check, database=False).stderr)
+        self.assertIn('--check', run(*args, '--followup', '1', database=False).stderr)
+        manifest = self.folder / 'tuldok.json'
+        doc = json.loads(manifest.read_text())
+        manifest.write_text(json.dumps({'id': doc['id']}))
+        with self.assertRaisesRegex(v1.Error, 'tuldok.json'):
+            v1.read_decision(self.folder)
+        manifest.unlink()
+        other = self.root / 'other.json'
+        other.write_text(json.dumps(doc))
+        manifest.symlink_to(other)
+        refused = run(*args, database=False)
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn('tuldok.json', refused.stderr)
 
     def test_saved_decision_needs_no_opening_then_checks_the_exact_note_once(self):
         text = self.client.case_note(**self.args)
@@ -415,22 +851,28 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
             self.client.case_followup(base + 'x' * (262140 - len(base.encode())), **args)
 
     def test_saved_decision_distinguishes_absence_from_invalid_and_unsafe_notes(self):
-        text = self.client.case_note(**self.args)
+        text = self.client.case_note(**dict(self.args, limitation='Mention ```tuldok-study-v1 in prose.'))
         path = self.folder / 'notes/validation-case.md'
         self.assertIsNone(self.client.saved_case()['decision'])
         path.parent.mkdir(exist_ok=True)
+        path.write_text(text)
+        self.assertEqual(self.client.saved_case()['decision']['state'], 'unchecked')
         foreign = text.replace(self.client._service.project_id, 'f' * 32)
         with patch.object(builds, 'opened', side_effect=AssertionError):
             for raw in [foreign.encode(), (text + text).encode(), b'\xff', b'{}', b'x' * 270000]:
                 path.write_bytes(raw)
                 with self.assertRaises(v1.Error):
                     self.client.saved_case()
+                with self.assertRaises(v1.Error):
+                    v1.read_decision(self.folder)
             path.unlink()
             other = self.root / 'other.md'
             other.write_text(text)
             path.symlink_to(other)
             with self.assertRaisesRegex(v1.Error, 'symbolic link'):
                 self.client.saved_case()
+            with self.assertRaisesRegex(v1.Error, 'symbolic link'):
+                v1.read_decision(self.folder)
             with self.assertRaises(store.ProjectError) as exc:
                 self.client._service.call('saved_case', {}, dict(kind='agent', scopes=[]))
             self.assertEqual(exc.exception.code, 'forbidden')
@@ -504,10 +946,14 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text(
             self.client.case_note(**self.args)
 
     def test_new_valid_local_file_does_not_restore_a_different_comparison(self):
+        study = self.client.handoff([SELECTED, CONTROL], study=dict(self.study, view=self.view))
         text = self.client.case_note(**self.args)
         file = Path(self.products(CONTROL)[0]['directory'], 'cases.csv')
         file.unlink()
         self.assertTrue(self.build(CONTROL, extra_env={'MORE': '2,other,other,other'})['ok'])
+        checked = self.client.resume(study, table={'saved': True})
+        self.assertEqual(checked['state'], 'different')
+        self.assertIsNone(checked['table'])
         result = self.client.open_case_note(text)
         self.assertEqual(result['state'], 'different')
         self.assertIsNone(result['rebuild'])

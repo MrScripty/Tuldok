@@ -1,13 +1,13 @@
 """Exploratory views of named CSV outputs, independent of assessed benchmark observations."""
 import csv
+from decimal import Decimal, InvalidOperation
 import io
 
-from . import builds, integrity, operations
+from . import builds, integrity, operations, table_controls
 from .store import ProjectError
 
 BYTES = 2 * 1024 * 1024
 ROWS = 20_000
-PAGE = 20
 COLUMNS = 64
 CELL = 1024
 
@@ -40,13 +40,13 @@ def source(run, name):
     return run, name, run['outputs'][name]['path']
 
 
-def captured(inspection, selections, args):
+def captured(inspection, selections, args, *, validate_all=False):
     """Read the named step outputs collected by this comparison, without reopening any files."""
     selected = []
     for ref, name in selections:
         product = inspection.products[ref, '']
         selected.append(source(dict(product, id=product['run_id'], current=True), name))
-    return inspect(selected, args, captured=inspection.files)
+    return inspect(selected, args, captured=inspection.files, validate_all=validate_all)
 
 
 def _parse(raw):
@@ -104,29 +104,33 @@ def _read(selected, captured):
     return result
 
 
-def _index(table, spec, role):
+def _keyed(table, key_name, names):
     meta, rows = table
-    names = (spec['key'], spec['truth'], spec[role])
-    if len(set(names)) != 3 or not set(names).issubset(meta['columns']):
-        raise ProjectError(f"Select distinct case, reference and {role} columns in {meta['reference']}.", 'invalid')
-    key, truth, prediction = (meta['columns'].index(name) for name in names)
+    columns = meta['columns']
+    if key_name in names or not {key_name, *names}.issubset(columns):
+        raise ProjectError(f"Check the case ID and selected columns in {meta['reference']}.", 'invalid')
+    key = columns.index(key_name)
+    indices = [columns.index(name) for name in names]
     indexed = {}
     for line, row in enumerate(rows, 2):
-        if not all(row[i].strip() for i in (key, truth, prediction)):
-            raise ProjectError(f"Missing case, reference or prediction at record {line} in {meta['reference']}.",
+        if not row[key].strip() or not all(row[i].strip() for i in indices):
+            raise ProjectError(f"Missing case, reference, prediction or control at record {line} in {meta['reference']}.",
                                'invalid')
         if row[key] in indexed:
             raise ProjectError(f"Choose a unique case ID. Record {line} repeats one in {meta['reference']}.", 'invalid')
-        indexed[row[key]] = row[truth], row[prediction]
+        indexed[row[key]] = tuple(row[i] for i in indices)
     return indexed
 
 
-def _pairs(tables, spec):
-    current = _index(tables[0], spec, 'prediction')
-    control = _index(tables[1], spec, 'baseline')
+def _pairs(tables, spec, checks):
+    names = [item['column'] for item in checks]
+    if spec['truth'] in [*names, spec['prediction'], spec['baseline']]:
+        raise ProjectError('Choose prediction and control columns distinct from the reference label.', 'invalid')
+    current = _keyed(tables[0], spec['key'], [spec['truth'], spec['prediction'], *names])
+    control = _keyed(tables[1], spec['key'], [spec['truth'], spec['baseline'], *names])
     for key in dict.fromkeys([*current, *control]):
-        truth, prediction = current.get(key, (None, None))
-        reference, baseline = control.get(key, (None, None))
+        truth, prediction, *left = current.get(key, (None, None))
+        reference, baseline, *right = control.get(key, (None, None))
         if truth is None or reference is None:
             outcome = 'unpaired'
         elif truth != reference:
@@ -136,6 +140,8 @@ def _pairs(tables, spec):
             outcome = 'both_correct' if baseline == truth else 'improved'
         else:
             outcome = 'regressed' if baseline == truth else 'both_wrong'
+        if checks and outcome != 'unpaired':
+            table_controls.observe_pair(checks, key, truth, left, right)
         yield [key, truth or reference, baseline, prediction, outcome]
 
 
@@ -149,25 +155,67 @@ def _summary(counts, spec):
                 selected_rate=selected / matched if matched else None)
 
 
-def inspect(selected, args, *, captured=None):
+def _percentage(value, name):
+    try:
+        number = Decimal(value)
+    except InvalidOperation:
+        number = None
+    if number is None or not number.is_finite() or abs(number.adjusted()) > 308:
+        raise ProjectError(f'Choose a finite fraction column for percentages. Check {name!r}.', 'invalid')
+    if number and number.adjusted() < -6:
+        return f'{number.scaleb(2):.4e}%'
+    return f'{number:.4%}'
+
+
+def _display(page, args, validate_rows):
+    selection, percent = args['columns'], args.get('percent', [])
+    columns = page['columns']
+    if not set(selection).issubset(columns):
+        raise ProjectError('Choose existing CSV columns for the saved view.', 'invalid')
+    indices = [(columns.index(name), name, name in percent) for name in selection]
+    # At handoff reject bad percentages on later pages without retaining formatted rows.
+    for i, name, convert in indices:
+        if convert:
+            for row in validate_rows:
+                _percentage(row[i], name)
+    return dict(columns=selection, rows=[
+        [_percentage(row[i], name) if convert else row[i] for i, name, convert in indices] for row in page['rows']])
+
+
+def inspect(selected, args, *, captured=None, validate_all=False):
     if 'compare' not in args and ('outcome' in args or 'case' in args):
         raise ProjectError('Select both prediction columns before filtering cases.', 'invalid')
     tables = _read(selected, captured)
     source, rows = tables[0]
     baseline, columns, counts, summary = None, source['columns'], None, None
+    controls = args.get('controls')
     if 'compare' in args:
         baseline = tables[1][0]
         counts = dict.fromkeys(operations.TABLE_OUTCOMES, 0)
         columns = ['case', 'reference', 'baseline', 'prediction', 'outcome']
         rows = []
         outcome, case = args.get('outcome'), args.get('case')
-        for row in _pairs(tables, args['compare']):
+        checks = table_controls.agreement(controls['agreement'] if controls else ())
+        for row in _pairs(tables, args['compare'], checks):
             counts[row[-1]] += 1
             if (outcome is None or row[-1] == outcome) and (case is None or row[0] == case):
                 rows.append(row)
         summary = _summary(counts, args['compare'])
     offset = int(args.get('offset', 0))
-    end = offset + PAGE
-    return dict(exploratory=True, source=source, baseline=baseline, columns=columns, counts=counts,
+    limit = int(args.get('limit', operations.TABLE_PAGE_SIZE))
+    end = offset + limit
+    page = dict(exploratory=True, source=source, baseline=baseline, columns=columns, counts=counts,
                 summary=summary, rows=rows[offset:end], total=len(rows), offset=offset,
-                previous=max(0, offset - PAGE) if offset else None, next=end if end < len(rows) else None)
+                previous=max(0, offset - limit) if offset else None, next=end if end < len(rows) else None)
+    if controls:
+        if 'compare' in args:
+            page['controls'] = table_controls.paired(checks)
+        else:
+            limits = controls['limits']
+            fields = list(dict.fromkeys(part['column'] for rule in limits
+                                        for part in (rule, rule.get('fallback')) if part))
+            index = _keyed(tables[0], controls['key'], fields)
+            page['controls'] = table_controls.numeric(index, fields, limits)
+    if 'columns' in args:
+        page['display'] = _display(page, args, rows[end:] if validate_all else ())
+    return page

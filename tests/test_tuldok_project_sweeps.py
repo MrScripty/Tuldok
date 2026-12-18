@@ -455,6 +455,17 @@ class SweepCase(unittest.TestCase):
 
 class Planning(SweepCase):
 
+    def test_per_trial_limits_are_independent_of_sweep_budget(self):
+        base = recipe(dict(self.SETTINGS))
+        base['run']['resources'] = dict(wall_hours=0.125, cpu_threads=2)
+        self.keep('recipes/base', base)
+        self.keep('sweeps/s', sweep(budget={'trials': 3, 'minutes': 12}))
+        with builds.opened(self.folder) as project:
+            step = plan.build_plan(project, ['sweeps/s'])['steps'][-1]
+        self.assertEqual(step['resources']['wall_hours'], 0.2)
+        self.assertEqual(step['trial_resources']['cpu_threads'], 2)
+        self.assertEqual(step['limits'], dict(wall_seconds=450, disk_bytes=50_000_000_000))
+
     def test_a_sweep_is_planned_alone_and_covers_its_recipe(self):
         self.keep('sweeps/s', sweep())
         with builds.opened(self.folder) as project:

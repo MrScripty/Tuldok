@@ -35,7 +35,7 @@ import uuid
 
 from psycopg.types.json import Jsonb
 
-from . import builds, comparing, documents, launcher, local, snapshot, store, training
+from . import builds, comparing, documents, launcher, local, run_limits, snapshot, store, training
 from .store import ProjectError
 
 DIRECTORY = 'sweeps'
@@ -540,6 +540,10 @@ def plan(project, targets, *, every=False):
                   'blocked_by_more': max(0, len(blocked_by) - planning.CAUSE_LIMIT),
                   'reasons': reasons, 'scratch': False, 'adopted': False,
                   'recipe': recipe_reference, 'trials': budget['trials']})
+    if action == 'build':
+        # The sweep budget governs the whole search. Each launch uses the recipe.
+        steps[-1]['trial_resources'] = planning._resources(recipe)
+        steps[-1]['limits'] = run_limits.for_run(steps[-1]['trial_resources'])
     blocked = [step['reference'] for step in steps if step['action'] == 'blocked']
     disk_gb, disk_unknown = planning._total(steps, 'disk_gb')
     wall_hours, wall_unknown = planning._total(steps, 'wall_hours')

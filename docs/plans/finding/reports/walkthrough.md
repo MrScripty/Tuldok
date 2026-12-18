@@ -1362,6 +1362,14 @@ committed run IDs and compares the score files too.
 
 ![Original and Git runs with four matching named outputs](screens/trial-match.png)
 
+Open **File evidence** with Enter. This later reproduction has
+different run IDs. Each file has a pair of producers and one
+shared digest. A mismatch shows both hashes. For a linked study
+use **Sources and runs**. A benchmark can compare normalized
+observations and still miss its scientific objective.
+
+![The original and committed producers and SHA-256 for each validation file](screens/file-evidence.png)
+
 Choose **Inspect committed predictions** to revisit the same row
 and columns. **Preview validation note** is now available. The file
 match does not explain the error or establish data identity. Review
@@ -1400,3 +1408,139 @@ tu resume project review.json --table steps/overlap counts
 Use the run ID printed with the selected file to inspect additional
 pages. The first page and the comparison come from one inspection.
 See the [reader observations](readers.md) for the original difficulty.
+
+## Review a study without a classification case
+
+Open the integrated Lab project at 07219e969. The question appears
+above the 75 studies. The author reports what changed, what failed
+and what the supplied-bank comparison leaves out. Review the cited
+spatial study separately. Its n38 oblique result is the reason to
+avoid adopting that correction based on the axial gains alone.
+
+![Lab question, prior decision, scope and next proposal](screens/study-overview.png)
+
+Choose **Check validation study** with Enter. This opens Train and
+checks just the supplied-bank comparison. Expand **Sources and runs**
+to identify the two producers for each local file. On a clean profile
+review the validation targets and local prerequisites before allowing
+a build. The [researcher guide](../../../researcher-quickstart.md#check-a-validation-study)
+explains how to return from an individual CSV in Digits.
+
+The screenshot uses the same saved note in the producer checkout
+before the final documentation commit. Reproduce the browser check
+with the installed desktop environment and disposable profiles from
+the [trial exercise](trial-comparison.md). Use study-check in place
+of trial-check and pass the project's tuldok.json and a fresh output
+directory. This mode reads the local run list before and after and
+does not approve work. A matched run and a fresh unbuilt project
+exercise different controls.
+
+## Challenge the saved evidence view
+
+Open Digits on Overview and choose **Check validation study and show
+rows**. Confirm that 360 cases were paired before reading the two
+filtered losses. In both cases the old prediction was right. How
+might a vote change affect the 18 improvements? Review the split
+before inferring anything about unseen writers.
+
+![Both lost digits and the full error counts](screens/digit-view.png)
+
+In Lab, keep the original equal-duration study on Overview. From
+Train choose **Open study view** and select the separate
+projects/surrogate-lab/notes/correction.md. Review the plan if work
+is missing. Use the note’s local build instructions with the supplied
+training bank. On a match compare the two short axial cases and the
+corresponding oblique cases at 64 steps. Both grid 38 oblique values
+meet 1%. The registered rule forbade any increase.
+
+![Twelve validation cases in the same units as the original table](screens/correction-view.png)
+
+Expand **Raw CSV values** to see the unrounded fractions and
+control on that page. Neither the disclosure nor the saved table
+needs another product read. The selected columns are exploratory.
+Use **Inspect CSV** for a separate inspection of the full output.
+
+The study-check mode above also exercises these examples. In a
+disposable clone with a saved view or a separate correction.md it
+compares browser and Python rows, checks the narrow layout, exercises
+the file chooser or Overview action and records the displayed panel.
+The screenshots come from private trial clones of the proposed notes.
+
+## Check the limits before a rebuild
+
+On an empty Digits profile choose **Review validation rebuild**.
+Each of the three commands has a 60-second wall limit, a default
+50 GB allowance for its run directory and a request for one CPU
+thread. The launcher checks elapsed time and disk periodically.
+The allowance is per command. It predicts neither disk use nor
+the time to finish. Review the script for input checks such as
+the archive digest that are outside the project declaration.
+
+![One Digits step before submitting work](screens/run-limits.png)
+
+## Inspect another person’s request
+
+Open a pending request in Train. Choose **Review commands and limits**
+and check the commands against the intended input, time and disk
+allowance. Read the code revision and who asked for the work in the
+same drawer. **Hide review** closes the details. Opening again runs
+a fresh check. Approval always rechecks. If something changed, review
+the reason and decline or request an updated plan.
+
+![A deferred Digits build with its two commands](screens/pending-limits.png)
+
+To exercise this in the isolated desktop harness, use pending-check
+in place of study-check on an empty Digits profile. This mode saves
+one request for approval, inspects it and declines that request.
+It compares the browser with Python and checks the 480-pixel layout.
+Use a new output directory. No commands in the proposal run.
+
+## Find local data before running a command
+
+In Overview, read **For a fresh build** beside the outcome. Digits
+needs the original archive. Its own script verifies the bytes. Check
+the cited registration and script before choosing your copy.
+
+![The Digits archive is checked inside the project](screens/digits-input.png)
+
+Lab needs a training directory with a specified digest. Preview
+the validation rebuild for the exact identifier. Supply the path
+only to the local build. The two commands use the same bank.
+
+![The Lab study names a directory Tuldok checks](screens/lab-input.png)
+
+Export preview lists the bank once and names both steps. The recipient
+still needs the bank and an installed interpreter. An unchanged local
+comparison can reuse verified products without access to the bank.
+
+## Check controls behind the visible rows
+
+From Overview, check the Digits comparison. Two lost cases are
+visible. The controls above them cover all 360 paired images. Check
+the unpaired count before relying on agreement. A successful file
+comparison alone would tell you nothing about this agreement.
+
+![Controls on all images above the two regression rows](screens/digits-controls.png)
+
+In Lab, use Train → Open study view and select notes/correction.md.
+Compare the full precision control extrema against the registered
+limits. Check the last oblique row against the no-increase rule.
+All controls held, yet the correction failed its prediction.
+
+![Lab control bounds and the 12 time and correction pairs](screens/lab-controls.png)
+
+Try the [practice exercise](../control-reader.md). This synthetic
+comparison has matching files and one visible loss. The control
+disagreement is on a different row. Check the first exception ID
+before deciding which case to investigate.
+
+![A synthetic control disagreement outside the loss filter](screens/exception-controls.png)
+
+In the numeric practice study, use **Next rows**. Focus moves to
+the new range. Case sample-22 exceeds the relative limit and the
+absolute fallback. The earlier case sample-08 met the fallback.
+Use **Inspect CSV** to browse all columns, then **Back to study**.
+The page is retained. **Check study again** verifies that page
+against current evidence. Use **Previous rows** to return.
+
+![Keyboard focus on rows 21 to 23 in the numeric exercise](screens/page-two.png)

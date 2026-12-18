@@ -3,7 +3,7 @@ import hashlib
 import os
 import tempfile
 
-from . import check, dependencies, documents, folder, results, snapshot
+from . import check, dependencies, documents, folder, local_inputs, results, snapshot
 
 
 def initialize(directory):
@@ -106,11 +106,15 @@ def sharing_review(directory, *, current_only=False):
     # inside the actual archive, where both the links and their targets must exist.
     sources = {}
     runnable = []
+    inputs = (dict(reference=d.reference, local_inputs=d.document.get('run', {}).get('local_inputs', {}))
+              for d in report.definitions.values())
+    for (key, digest), users in local_inputs.bindings(inputs).items():
+        refs = ', '.join(step['reference'] for step in users)
+        kind = 'directory' if digest.startswith('tree:') else 'file'
+        warnings.append(f'Supply local input {key} separately for {refs}. Tuldok checks the {kind} digest.')
     for definition in report.definitions.values():
         doc = definition.document
         run = doc.get('run', {})
-        for key in run.get('local_inputs', {}):
-            warnings.append(f'{definition.reference} needs local input {key}. Supply the pinned data separately.')
         if run.get('step') == 'import' and os.path.isabs(run['settings']['source']):
             warnings.append(f'{definition.reference} needs external data. Document acquisition and permissions.')
         if doc.get('earlier_work', {}).get('rebuild') in ('no', 'needs-work'):

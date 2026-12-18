@@ -138,3 +138,56 @@ Every-target, explicit, committed and scratch request records match
 the earlier format. No migration or catalog change is required.
 Older application revisions can read these records but reintroduce the
 race. Keep the checkout fixed while reverting and reviewing requests.
+
+## Show the same limits at review and launch
+
+A copied CPU step kept a 0.125 GB disk allowance and 11.25 seconds.
+The local review promised 50 GB and 11 seconds. It read the default
+disk constant and rounded wall time independently of the launcher.
+
+The plan and worker both convert validated resources with
+`run_limits.for_run`. A sweep uses its recipe for this calculation.
+The worker reads the approved definition, so changing a displayed
+plan cannot raise a threshold. The local trial callback derives its
+fields from the one build step. The CLI, agent and desktop read the
+same plan. Totals still omit unknown declarations. Estimate commands
+retain their own smaller fixed budget. No new database or file reads.
+
+Older readers can ignore the additional fields. Reverting this
+change leaves existing data and approval scope intact. Check custom
+allowances in the definition manually on older clients. Keep the
+same application version for review and launch because the definition
+digest covers declared values and defaults live in application code.
+
+## Recheck a pending plan only on demand
+
+A request records coverage, not a second definition store. Previously
+approval and worker pickup each compared that coverage to a new plan,
+while a reviewer saw only references. The same comparison now lives in
+`build_requests._current`. A preview gets the matching plan or an
+explanation. Approval can decline a stale request. Pickup can fail a
+stale job. The check runs once for each explicit decision. Reading
+status, listing requests and waiting never ask for a preview.
+
+The preview has no new submission token. Before approval it does
+not bind a private import. A match concerns what the request covers,
+so scratch source still requires review. The desktop uses the existing
+step renderer without request or runtime controls. Ordinary status
+calls keep their existing shape. Roll back clients and operation schema
+together. No stored record or catalog change is needed.
+
+## Carry a local selection across commands
+
+Previously a separate CLI preview left operators to reconstruct targets
+and recovery options. The next direct build accepted whatever selection
+they typed. Now a private [build selection](../contracts/script-v1.md#reuse-a-build-selection)
+carries the resolved references and digest to a later local decision.
+Both CLI and workspace use `build_requests.review_id` to pin the revision
+and compare the digest on the current plan. Both use that same plan
+for their next step. No second planning pass is needed to match the file.
+The CLI never loads a command from it. Launch still checks the snapshot,
+inputs and producers after review. A saved selection has no effect on
+ordinary reads, request ownership, catalog decisions or database layout.
+
+Roll back by discarding private files and using the original interactive
+build with explicit targets. Older clients reject the new options.
