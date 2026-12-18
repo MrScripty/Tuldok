@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import test_tuldok_project_builds as fixture
-from tuldok_project import assessment, check, comparing, results, snapshot, store
+from tuldok_project import assessment, check, comparing, replay, results, snapshot, store, v1
 from tuldok_project.__main__ import main
 
 
@@ -44,6 +44,42 @@ class Criteria(unittest.TestCase):
             report = assessment._compare('error', {'absolute': 0, 'relative': 0}, ['zero'], 1, ['mean'], old, new)
             self.assertEqual(report['mismatches'], 1)
 
+    def test_single_statistic_exposes_both_values_without_changing_difference_examples(self):
+        def compare(before, after, fields=('mean',)):
+            def rows(values):
+                return [results.SummaryRow('pair', 'votes', '', 1, 0, v, v, v, v, v, v, '', '') for v in values]
+            return assessment._compare('votes', {'absolute': .25, 'relative': 0}, ['pair'], 1,
+                                       fields, rows(before), rows(after))
+
+        metric = compare([0], [.25])
+        self.assertEqual(metric['statistic'], dict(subject='pair', group='', field='mean', published=0, local=.25))
+        self.assertEqual(metric['examples'], [])
+        with redirect_stdout(io.StringIO()) as output:
+            from tuldok_project.__main__ import _print_assessment
+            _print_assessment(dict(benchmark='score', reproduction='matched', commit='abc', reason=None,
+                                   metrics=[metric], statistics=['mean'], objectives=[]))
+        self.assertIn('published 0  local 0.25', output.getvalue())
+        self.assertNotIn('statistic', compare([0], []))
+        self.assertNotIn('statistic', compare([0], [0], ('mean', 'max')))
+        different = compare([0], [1])
+        self.assertNotIn('statistic', different)
+        self.assertEqual(different['examples'][0]['local'], 1)
+
+    def test_single_case_shows_the_actual_measurement_even_when_the_objective_is_met(self):
+        rule = policy()['objectives'][0]
+        observations = {('fit-a', 'error'): {'x': ('', 0)}, ('zero', 'error'): {'x': ('', 5)}}
+        row = assessment._objective(rule, 1, observations)
+        self.assertEqual((row['status'], row['examples']), ('met', [dict(case='x', value=0, target=5)]))
+        with redirect_stdout(io.StringIO()) as output:
+            from tuldok_project.__main__ import _print_assessment
+            _print_assessment(dict(benchmark='score', reproduction='matched', commit='abc', reason=None,
+                                   metrics=[], objectives=[row]))
+        self.assertIn('x  measured 0  limit 5', output.getvalue())
+        self.assertEqual(assessment._objective(rule, 2, observations)['examples'], [])
+        for data in observations.values():
+            data['y'] = ('', 2)
+        self.assertEqual(assessment._objective(rule, 2, observations)['examples'], [])
+
     def test_paired_cases_match_by_identity_and_unavailable_is_never_a_pass(self):
         rule = policy()['objectives'][0]
         measured = {('fit-a', 'error'): {'x': ('', 1), 'y': ('', 4)},
@@ -73,6 +109,100 @@ class Research(fixture.BuildCase):
             project.save(publish_results='score')
         self.commit('Publish control measurements.')
         self.assertEqual(self.report()['reproduction'], 'matched')
+
+    def test_resume_reports_the_same_decision_from_one_inspection(self):
+        self.edit('benchmarks/score', lambda doc: doc['assessment']['objectives'][1].update(at_most=0))
+        self.edit('benchmarks/score', lambda doc: doc.update(summary={'statistics': ['mean']}))
+        self.commit('Compare the mean and require an exact fit.')
+        self.publish()
+        expected = self.report()
+        self.assertEqual(expected['objectives'][1]['status'], 'missed')
+        self.assertEqual(expected['statistics'], ['mean'])
+        with v1.Project(self.folder) as client:
+            saved = client.evidence(['benchmarks/score'])
+            with mock.patch.object(assessment.builds, 'status', wraps=assessment.builds.status) as status, \
+                    mock.patch.object(store.Project, '_require_benchmark', side_effect=AssertionError('Read twice')):
+                result = client.resume(saved)
+                status.assert_called_once()
+            self.assertEqual(result['state'], 'matched')
+            self.assertEqual(result['assessments'], [expected])
+            handoff = client.handoff(['benchmarks/score'])
+            self.assertIn('reported assessments', handoff)
+            self.assertEqual(client.resume(handoff)['assessments'], [expected])
+            path = self.temporary / 'receipt.json'
+            path.write_text(json.dumps(saved))
+            with redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(main(['resume', str(self.folder), str(path), '--json']), 0)
+            self.assertEqual(json.loads(output.getvalue())['assessments'], [expected])
+            with redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(main(['resume', str(self.folder), str(path)]), 0)
+            self.assertIn('reproduction matched', output.getvalue())
+            self.assertIn('missed', output.getvalue())
+            saved['runs']['benchmarks/score#zero']['files']['results'] = '0' * 64
+            different = client.resume(saved)
+            self.assertEqual(different['state'], 'different')
+            self.assertEqual(different['assessments'], [expected])
+            Path(result['files'][0]['path']).unlink()
+            damaged = client.resume(saved)
+            self.assertEqual(damaged['state'], 'needs-build')
+            self.assertEqual(damaged['assessments'], [client.call('assess', benchmark='score')])
+            self.assertEqual(damaged['assessments'][0]['statistics'], [])
+            self.assertTrue(all(row['status'] == 'pending' for row in damaged['assessments'][0]['objectives']))
+
+    def test_resume_compares_the_publication_at_the_reviewed_revision(self):
+        self.publish()
+        published = self.report()
+        checked_files = replay._files
+
+        def withdraw_after_review(*args):
+            files = checked_files(*args)
+            self.summary.unlink()
+            self.commit('Withdraw the published summary.')
+            return files
+
+        with v1.Project(self.folder) as client:
+            saved = client.evidence(['benchmarks/score'])
+            with mock.patch.object(replay, '_files', side_effect=withdraw_after_review):
+                self.assertEqual(client.resume(saved)['assessments'], [published])
+            current = client.resume(saved)
+            self.assertEqual(current['state'], 'matched')
+            report, = current['assessments']
+            self.assertEqual(report['reproduction'], 'unavailable')
+            self.assertNotEqual(report['commit'], published['commit'])
+            self.assertEqual(report['objectives'], published['objectives'])
+
+    def test_register_after_replay_preserves_protected_results(self):
+        self.publish()
+        original = self.summary.read_bytes()
+        self.write_code('score.py', (self.code / 'score.py').read_text() + '# rerun\n')
+        self.commit('Rebuild the evaluator.')
+        self.build_all()
+        command = ['python', 'score.py', '{output}']
+        with self.opened() as project:
+            self.assertEqual(project.status()['results_unsaved'], ['score'])
+        added = v1.script(self.folder, 'next', command, outputs={'trace': 'cases.csv'}, environment='test-python')
+        self.assertEqual(added['saved']['written'], ['steps/next'])
+        self.assertEqual(added['saved']['results_written'], [])
+        self.assertEqual(self.summary.read_bytes(), original)
+        with v1.Project(self.folder, edit=True) as client:
+            draft = client.call('draft_script', name='another', command=command, outputs={'trace': 'cases.csv'},
+                                environment='test-python')
+            self.assertEqual(client.call('status')['results_unsaved'], ['score'])
+            client.call('revert_definition', reference=draft['target'])
+
+    def test_register_refuses_unpublished_ordinary_results(self):
+        command = ['python', 'score.py', '{output}']
+        self.edit('benchmarks/score', lambda doc: doc.pop('assessment'))
+        original = self.summary.read_bytes() if self.summary.exists() else None
+        self.commit('Ordinary summaries would be written on save.')
+        self.build_all()
+        with self.opened() as project:
+            self.assertEqual(project.status()['results_unsaved'], ['score'])
+        with self.assertRaises(v1.Error) as pending:
+            v1.script(self.folder, 'later', command, outputs={'trace': 'cases.csv'}, environment='test-python')
+        self.assertEqual(pending.exception.code, 'conflict')
+        self.assertFalse((self.folder / 'steps/later.json').exists())
+        self.assertEqual(self.summary.read_bytes() if self.summary.exists() else None, original)
 
     def legacy_publication(self):
         self.publish()

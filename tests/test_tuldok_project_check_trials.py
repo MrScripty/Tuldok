@@ -1,0 +1,161 @@
+"""Keep exploratory evidence local and compare every declared file with committed validation."""
+import json
+from pathlib import Path
+from unittest.mock import patch
+
+from test_tuldok_project_builds import BuildCase
+from test_tuldok_project_cli import run
+from tuldok_project import builds, integrity, v1
+
+CONTROL = 'steps/gpu-one'
+CANDIDATE = 'steps/gpu-two'
+
+
+class Trials(BuildCase):
+    def setUp(self):
+        super().setUp()
+        self.write_code('hold.py', """import os, pathlib, sys
+p = pathlib.Path(sys.argv[2])
+(p / 'times.json').write_text('observed')
+(p / 'score.txt').write_text(os.environ.get('SCORE', 'exact'))
+""")
+        for ref in (CONTROL, CANDIDATE):
+            self.edit(ref, lambda doc: doc['run']['outputs'].update(score=dict(path='score.txt', role='file')))
+        self.commit('Select deterministic validation commands.')
+        made = self.build(CONTROL, CANDIDATE, scratch=True, extra_env={'PRIVATE_DATA': 'private/archive'})
+        self.assertTrue(made['ok'], made)
+        self.trials = {r['reference']: r['run_id'] for r in made['steps']}
+        self.candidate = self.trials[CANDIDATE]
+        self.control = self.trials[CONTROL]
+        self.client = self.enterContext(v1.Project(self.folder))
+
+    def check(self):
+        return self.client.check_trials(self.candidate, control=self.control)
+
+    def assert_same_review(self, first, second):
+        # Disk space is live advice. Everything else, including review identity, must match.
+        def stable(result):
+            plan = result['plan']
+            notes = [n for n in plan['notes'] if not n.startswith('Product disk has ')]
+            return dict(result, plan=dict(plan, notes=notes))
+
+        self.assertEqual(stable(first), stable(second))
+
+    def test_single_inspection_decline_approval_and_exact_receipt(self):
+        args = ['check-trials', self.folder, self.candidate[:8], '--control', self.control]
+        with patch.object(builds, 'Inspection', wraps=builds.Inspection) as opened, \
+                patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
+            pending = self.check()
+            self.assertEqual((opened.call_count, reads.call_count), (1, 2))
+        self.assertEqual(pending['state'], 'needs-build')
+        self.assertEqual(pending['plan']['counts']['build'], 2)
+        self.assertEqual(pending['validation'], [CANDIDATE, CONTROL])
+        self.assertTrue(pending['plan']['recover'])
+        self.assertIsNone(pending['receipt'])
+        self.assertEqual(pending['trials'][0]['variables'], ['PRIVATE_DATA'])
+        self.assertNotIn('private/archive', json.dumps(pending))
+        self.assert_same_review(json.loads(run(*args, '--json').stdout), pending)
+        self.assertEqual(run(*args, '--yes').returncode, 2)
+        self.assertEqual(run(*args, '--build', stdin='n\n').returncode, 1)
+        self.assertEqual(len(self.runs()), 2)
+        self.assert_same_review(self.check(), pending)
+        made = run(*args, '--build', stdin='y\n')
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertIn('File comparison matched', made.stdout)
+        with patch.object(builds, 'Inspection', wraps=builds.Inspection) as opened, \
+                patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads:
+            checked = self.check()
+            self.assertEqual((opened.call_count, reads.call_count), (1, 4))
+        self.assertEqual(checked['state'], 'matched')
+        self.assertEqual(checked['plan']['counts']['build'], 0)
+        self.assertEqual(len(checked['files']), 4)
+        self.assertEqual({r['state'] for r in checked['files']}, {'matched'})
+        self.assertEqual(checked['receipt'], self.client.evidence([CANDIDATE, CONTROL]))
+        self.assertEqual(self.client.resume(checked['receipt'])['state'], 'matched')
+        self.assertNotIn(str(self.root), json.dumps(checked['receipt']))
+        self.assertNotIn(self.candidate, json.dumps(checked['receipt']))
+        self.assert_same_review(json.loads(run(*args, '--json').stdout), checked)
+        self.assertEqual(run(*args, '--build', stdin='').returncode, 0)
+        self.assertEqual(len(self.runs()), 4)
+
+    def test_existing_committed_control_is_reused_once(self):
+        self.assertEqual(run('build', self.folder, CONTROL, '--recover', '--yes').returncode, 0)
+        control = self.products(CONTROL)[0]['run_id']
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as reads, \
+                patch.object(builds, '_same_execution', wraps=builds._same_execution) as definitions:
+            checked = self.client.check_trials(self.candidate, control=control)
+            self.assertEqual((reads.call_count, definitions.call_count), (2, 2))
+        self.assertFalse(checked['trials'][1]['scratch'])
+        self.assertEqual(checked['plan']['counts']['build'], 1)
+        self.assertEqual(run('check-trials', self.folder, self.candidate, '--control', control,
+                             '--build', '--yes').returncode, 0)
+        checked = self.client.check_trials(self.candidate, control=control)
+        self.assertEqual(checked['receipt']['runs'][CONTROL]['run'], control)
+        self.assertEqual(len(self.runs()), 4)
+
+    def test_review_needs_request_permission_and_the_same_inputs(self):
+        plan = self.check()['plan']
+        with self.assertRaises(v1.Error) as refused:
+            self.client.submit(plan, key='f' * 32)
+        self.assertEqual(refused.exception.code, 'forbidden')
+        self.write_code('hold.py', 'raise AssertionError("source changed")')
+        self.commit('Edit after the trial review.')
+        with v1.Project(self.folder, request=True) as agent, self.assertRaises(v1.Error) as stale:
+            agent.submit(plan, key='d' * 32)
+        self.assertEqual(stale.exception.code, 'stale')
+        self.assertEqual(len(self.runs()), 2)
+
+    def test_changed_score_does_not_yield_a_receipt_or_repeat_the_build(self):
+        args = ['check-trials', self.folder, self.candidate]
+        self.assertIn('control', ' '.join(self.client.check_trials(self.candidate)['notes']))
+        changed = run(*args, '--build', '--yes', '--env', 'SCORE=other')
+        self.assertEqual(changed.returncode, 1, changed.stderr)
+        result = run(*args, '--json')
+        self.assertEqual(result.returncode, 1)
+        checked = json.loads(result.stdout)
+        self.assertEqual(checked['state'], 'different')
+        self.assertIsNone(checked['receipt'])
+        self.assertEqual([r['name'] for r in checked['files'] if r['expected'] != r['sha256']], ['score'])
+        self.assertEqual([r['name'] for r in checked['files'] if r['state'] == 'different'], ['score'])
+        self.assertEqual(run(*args, '--build', '--yes').returncode, 1)
+        self.assertEqual(len(self.runs()), 3)
+
+    def test_reject_missing_control_changed_definition_and_non_trial(self):
+        with self.assertRaises(v1.Error):
+            self.client.check_trials(self.candidate, control='00000000')
+        with self.assertRaises(v1.Error):
+            self.client.check_trials(self.candidate, control=self.candidate[:8])
+        self.edit(CANDIDATE, lambda doc: doc['run']['command'].append('--different'))
+        with self.assertRaisesRegex(v1.Error, 'commit'):
+            self.check()
+        self.commit('Change the invocation.')
+        with self.assertRaisesRegex(v1.Error, 'changed'):
+            self.check()
+        self.assertEqual(len(self.runs()), 2)
+        self.assertEqual(run('build', self.folder, CONTROL, '--recover', '--yes').returncode, 0)
+        with self.assertRaisesRegex(v1.Error, 'working'):
+            self.client.check_trials(self.products(CONTROL)[0]['run_id'])
+
+    def test_reject_damaged_original_before_and_after_displacement(self):
+        original = Path(self.products(CANDIDATE)[0]['directory'], 'score.txt')
+        original.write_text('other')
+        with self.assertRaisesRegex(v1.Error, 'original'):
+            self.check()
+        original.write_text('exact')
+        self.assertEqual(run('build', self.folder, CANDIDATE, '--recover', '--yes').returncode, 0)
+        original.unlink()
+        original.symlink_to(Path(self.products(CANDIDATE)[0]['directory'], 'score.txt'))
+        with self.assertRaisesRegex(v1.Error, 'original'):
+            self.check()
+
+    def test_failed_committed_build_retries_the_same_trial_after_fix(self):
+        self.write_code('hold.py', 'raise SystemExit(1)\n')
+        self.commit('Break the new source.')
+        args = ['check-trials', self.folder, self.candidate, '--build', '--yes']
+        self.assertEqual(run(*args).returncode, 1)
+        self.assertEqual(self.client.check_trials(self.candidate)['state'], 'needs-build')
+        self.git('restore', '--source', 'HEAD~1', 'code/hold.py')
+        self.commit('Restore the working source.')
+        self.assertEqual(run(*args).returncode, 0)
+        self.assertEqual(self.client.check_trials(self.candidate)['state'], 'matched')
+        self.assertEqual(len(self.runs()), 4)

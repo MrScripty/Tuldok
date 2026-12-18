@@ -7,6 +7,12 @@ editor. Keep the final data reserved. A delegated agent should use
 [workspace requests](#ask-a-running-workspace). The commands below
 are for a local owner or an explicitly authorized local operator.
 
+**Reviewing a shared project?** Start with `tu saved-case project --summary`.
+Read the reported outcomes and limitations. Choose the preview command
+for the question you want to check. It shows the actual targets and
+work required. Verify the data split before approving a build. With
+no saved decision, look for the project's handoff instructions.
+
 ## Get a validation result
 
 Suppose fit.py reads a checked local file from DATA and writes cases.csv
@@ -50,8 +56,17 @@ Only committed inputs can support a [handoff](#hand-off-a-deterministic-comparis
 Verify the case IDs, controls and metrics again before final scoring.
 
 ```bash
-tu build project steps/baseline steps/variant --recover --env DATA="$DATA"
+tu check-trials project VARIANT_ID --control BASELINE_ID --build --env DATA="$DATA"
 ```
+
+Use the **original trial IDs**. Omit --build and --env for a preview.
+Check that the commands and their inputs use validation data only.
+The rebuild asks first and compares every named file, including scores.
+If any differ, inspect the files and keep both runs. A match gives
+the new Git run IDs. Use --json on a fresh preview to get the portable
+[receipt](contracts/script-v1.md#check-a-local-trial) in `receipt`.
+Keep the rest of that response local. Matching files alone cannot
+establish the data source or the scientific conclusion.
 
 For one paired validation case, use the current committed run IDs and
 the same columns as the table. Review the case ID and author text for
@@ -73,10 +88,22 @@ decision says `needs-build`, review its `rebuild` plan. You can submit
 that exact plan with request access and a saved retry key. Check again
 after runtime setup or a stale review.
 
-Before repeating a proposal, read the last entry of `decision.followups`
-when present. Verify the cited study separately. Use
+Before repeating a proposal, read `decision.followups` in order.
+For a report with `comparison`, check its evidence by number, starting
+at 1. For example, `tu resume project project/notes/validation-case.md
+--followup 1` checks just the first linked report if report 1 has a link.
+Read the file state and each objective separately. If the receipt
+explicitly includes a counts CSV, inspect the numbers behind a percentage
+with `tu resume project review.json --table steps/overlap counts`.
+Only matching evidence shows rows. Use the local run ID printed with
+the file for more pages. Keep the output private. To add a
+[reviewed link](contracts/script-v1.md#check-a-linked-report), use
+`tu case-link project NOTE.md 1 audit-replay.json`. Use
 [`tu case-followup`](contracts/script-v1.md#record-a-follow-up) to draft
 an updated note with the result, evidence, limitation and next question.
+Include `--comparison pair-replay.json` when drafting a new report to
+link the committed validation receipt in one step. Inspect the resulting
+Markdown before saving. A preview never runs the comparison.
 
 The [case note](contracts/script-v1.md#validation-case-notes) works with
 `tu resume project NOTE.md`. A matching recipient sees the same case with
@@ -160,6 +187,12 @@ identify data for reuse. Check a fixed digest in code before consuming
 local input or use a managed data step. To consume a named product use
 `--input data=steps/prepare:archive` and pass `'{inputs.data}'`.
 The Python equivalent is `inputs={"data": ("steps/prepare", "archive")}`.
+
+To score the outputs with your own evaluator, pass `study=` and
+`outputs={"results": "values.json"}` to the same helper. Set the question
+with `title=`. A workspace editor can stage the same declaration with
+`project.draft_script`. See [the Python example and CLI equivalent](contracts/script-v1.md#register-an-evaluator).
+Review and commit the criteria before inspecting new measurements.
 
 ## Review and run locally as owner
 
@@ -344,6 +377,10 @@ with v1.Project("project") as project:
     print(check["validation"], check["plan"]["steps"], check["state"])
     for item in check["files"]:
         print(item["target"], item["subject"], item["name"], item["path"])
+    for report in check["assessments"]:
+        print(report["benchmark"], report["reproduction"], report["statistics"])
+        for objective in report["objectives"]:
+            print(objective["rule"]["title"], objective["status"], objective["examples"])
 ```
 
 A delegated agent uses project.evidence with validation and optional
@@ -351,8 +388,12 @@ final arrays, or project.resume with the JSON receipt **text** and
 optional include_final. Both require inspect. Python project.evidence
 returns a dict and project.resume accepts that dict. For needs-build,
 review the returned plan and follow the request workflow above.
-Matched means the recorded outputs agree. Check the scientific criteria
-and limitations separately. For different, inspect the expected and
+Matched means the recorded outputs agree. Read each selected benchmark's
+assessment too. A statistic can reproduce exactly and still miss its
+target. Use `tu assess project NAME --require-objectives` when both
+reproduction and declared objectives must pass. Ordinary steps return
+no assessments. On older servers use `assess` separately for each
+selected study with criteria. For different, inspect the expected and
 actual hashes and check the evaluator and local data. Preserve the
 original run. Use the validation list and plan commands to create a
 new named step with the same inputs and a different source file.

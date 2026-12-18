@@ -321,6 +321,27 @@ class Routes(Served):
 
 class Clients(Served):
 
+    def test_study_draft_is_an_edit_and_cannot_execute_or_publish(self):
+        reader = agent_api.AgentClient(self.base_url, self.reader['token'], self.catalog_id)
+        editor = agent_api.AgentClient(self.base_url, self.agent['token'], self.catalog_id)
+        reader.bootstrap()
+        editor.bootstrap()
+        args = dict(name='audit', command=['python', 'score.py', '{output}'], environment='test-python',
+                    outputs={'results': 'values.json'}, study=dict(subjects=[dict(name='first')],
+                    metrics=[dict(id='share', title='Share', better='none')]))
+        self.assertEqual(reader.call('project.draft_script', args)['status'], 403)
+        with self.assertRaises(agent_api.AgentAPIError):
+            editor.call('project.draft_script', dict(args, publish_results='audit'))
+        self.assertEqual(self.call('draft_script', dict(args, publish_results='audit'))[0], 400)
+        drafted = editor.call('project.draft_script', args)
+        self.assertEqual(drafted['status'], 200, drafted)
+        self.assertEqual(drafted['result']['target'], 'benchmarks/audit')
+        self.assertEqual(self.ok('status', {})['unsaved'], ['benchmarks/audit'])
+        self.assertFalse((self.folder / 'benchmarks/audit.json').exists())
+        self.assertEqual(editor.call('project.save', dict(publish_results='audit'))['status'], 403)
+        self.assertEqual(self.ok('runs', {})['runs'], [])
+        self.assertEqual(self.ok('build_requests', {})['requests'], [])
+
     def test_inspector_compares_step_columns_without_approval_or_a_benchmark(self):
         self.write_code('classes.py', "from pathlib import Path\nimport sys\n"
                         "Path(sys.argv[1]).write_text('item,answer,a,b\\n0007,X,Y,X\\n')\n")
@@ -343,10 +364,27 @@ class Clients(Served):
         self.assertEqual(refused['status'], 409, refused)
         self.assertEqual(refused['result']['code'], 'stale')
         self.commit('Use the ordinary CSV from Git.')
+        review = client.call('project.check_trials', dict(run=run))
+        self.assertEqual(review['status'], 200, review)
+        self.assertEqual(review['result']['state'], 'needs-build')
+        self.assertEqual(len(self.runs()), 1)
         made = cli('build', self.folder, 'steps/gpu-one', '--recover', '--yes')
         self.assertEqual(made.returncode, 0, made.stderr)
         current = self.products('steps/gpu-one')[0]['run_id']
         draft['run'] = compare['run'] = current
+        checked_trial = client.call('project.check_trials', dict(run=run))['result']
+        self.assertEqual(checked_trial['state'], 'matched')
+        self.assertEqual(checked_trial['receipt']['runs']['steps/gpu-one']['run'], current)
+        selected = dict(receipt=json.dumps(checked_trial['receipt']), table=dict(target='steps/gpu-one', output='cases'))
+        inspected = client.call('project.resume', selected)
+        self.assertEqual(inspected['status'], 200, inspected)
+        self.assertEqual(inspected['result']['table']['source']['run'], current)
+        self.assertEqual(inspected['result']['table']['rows'], [['0007', 'X', 'Y', 'X']])
+        selected['table']['target'] = 'gpu-one'
+        self.assertEqual(client.call('project.resume', selected)['result']['table'], inspected['result']['table'])
+        selected['table']['target'] = 'gpu-two'
+        self.assertEqual(client.call('project.resume', selected)['result']['code'], 'invalid')
+        self.assertEqual(len(self.runs()), 2)
         note = client.call('project.case_note', draft)
         self.assertEqual(note['status'], 200, note)
         checked = client.call('project.open_case_note', dict(receipt=note['result']['markdown']))
@@ -360,6 +398,20 @@ class Clients(Served):
         self.assertEqual(update['status'], 200, update)
         self.assertTrue(update['result']['markdown'].startswith(note['result']['markdown']))
         self.assertFalse(path.exists())
+        self.write_code('report.json', json.dumps(self.ok('evidence', {'validation': ['steps/gpu-one']})))
+        self.commit('Commit the comparison separately.')
+        draft_link = client.call('project.case_link', dict(receipt=update['result']['markdown'],
+                                 followup=1, path='report.json'))
+        self.assertEqual(draft_link['status'], 200, draft_link)
+        combined = client.call('project.case_followup', dict(receipt=note['result']['markdown'],
+                               outcome='Shared examples.', evidence='See study.', limitation='Two cases.',
+                               next_experiment='Add controls.', comparison='report.json'))
+        self.assertEqual(combined['result'], draft_link['result'])
+        self.assertFalse(path.exists())
+        linked = client.call('project.resume', dict(receipt=draft_link['result']['markdown'], followup=1))
+        self.assertEqual(linked['status'], 200, linked)
+        self.assertEqual(linked['result']['state'], 'matched')
+        self.assertEqual(linked['result']['citation']['runs'], draft_link['result']['runs'])
         path.write_text(note['result']['markdown'])
         self.commit('Share the validation decision.')
         saved = client.call('project.saved_case', {})

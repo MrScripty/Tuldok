@@ -1,0 +1,106 @@
+"""Declare CPU commands once for local saves and delegated project edits."""
+import json
+from pathlib import Path
+import sys
+
+from . import dependencies, documents, folder, operations, snapshot
+from .store import ProjectError
+
+
+def declare(name, command, *, outputs, sources=(), inputs=None, environment='cpu', seconds=None,
+            title=None, study=None):
+    """Construct a portable definition without opening a workspace or executing code."""
+    if not documents.is_name(name) or not documents.is_name(environment):
+        raise ProjectError('Use a short lowercase script and environment name.', 'invalid')
+    if (not isinstance(command, (list, tuple)) or not command or command[0] != 'python'
+            or not all(isinstance(word, str) for word in command)):
+        raise ProjectError('Supply an argument array beginning with python.', 'invalid')
+    if any(word.partition('=')[-1].startswith('/') or word.startswith('/') for word in command):
+        raise ProjectError('Keep absolute paths local. Use named inputs or a checked local data adapter.', 'invalid')
+    try:
+        paths = list(sources)
+    except TypeError as exc:
+        raise ProjectError('Supply sources as a sequence of paths.', 'invalid') from exc
+    if (not isinstance(outputs, dict) or not outputs or isinstance(sources, (str, bytes, dict))
+            or not all(isinstance(path, str) for path in paths)):
+        raise ProjectError('Declare named outputs and supply sources as a sequence of paths.', 'invalid')
+    if seconds is not None and (type(seconds) is not int or seconds < 1):
+        raise ProjectError('Use a positive integer for the wall limit in seconds.', 'invalid')
+    if inputs is not None and not isinstance(inputs, dict):
+        raise ProjectError('Map input names to pairs of references and outputs.', 'invalid')
+    links = {}
+    for key, pair in (inputs or {}).items():
+        if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+            raise ProjectError('Each input needs a reference and an output name.', 'invalid')
+        links[key] = {'from': pair[0], 'output': pair[1]}
+    kind = 'step'
+    if study is not None:
+        if not isinstance(study, dict) or study.keys() - operations.STUDY_FIELDS.keys():
+            raise ProjectError('Use only these study fields: ' + ', '.join(operations.STUDY_FIELDS), 'invalid')
+        if not study.get('subjects') or 'results' not in outputs:
+            raise ProjectError('Declare at least one study subject and an output named results.', 'invalid')
+        kind = 'benchmark'
+    resources = {'cpu_threads': 1}
+    if seconds is not None:
+        try:
+            resources['wall_hours'] = seconds / 3600
+        except OverflowError as exc:
+            raise ProjectError('The wall limit is too large.', 'invalid') from exc
+    run = {'command': list(command), 'environment': 'environments/' + environment, 'resources': resources,
+           'env': {'OPENBLAS_NUM_THREADS': '1', 'OMP_NUM_THREADS': '1', 'MKL_NUM_THREADS': '1'},
+           'outputs': {key: {'path': path, 'role': 'results' if study is not None and key == 'results' else 'file'}
+                       for key, path in outputs.items()}}
+    if paths:
+        run['sources'] = paths
+    if links:
+        run['inputs'] = links
+    definition = {'format': documents.DEFINITION_FORMAT, 'kind': kind, 'title': title or name,
+                  'run': run, **(study or {})}
+    return documents.DIRECTORIES[kind] + '/' + name, definition
+
+
+def _environment(project, runtime, packages, python):
+    try:
+        existing = project.definition_record(runtime)['document']
+    except ProjectError as exc:
+        if exc.code != 'not-found':
+            raise
+        if not packages:
+            raise ProjectError(f'Declare packages for {runtime} or select an existing environment.', 'invalid') from exc
+        return {runtime: {'format': documents.DEFINITION_FORMAT, 'kind': 'environment', 'title': runtime.split('/')[1],
+                          'python': python or f'{sys.version_info.major}.{sys.version_info.minor}',
+                          'device': 'cpu', 'packages': packages}}
+    if (existing['device'] != 'cpu' or (packages is not None and packages != existing['packages'])
+            or (python is not None and python != existing['python'])):
+        raise ProjectError(f'{runtime} differs. Select another environment or review its definition.', 'conflict')
+    return {}
+
+
+def _text(doc):
+    try:
+        text = json.dumps(doc, indent=2, allow_nan=False) + '\n'
+    except (ValueError, TypeError, RecursionError) as exc:
+        raise ProjectError('Supply ordinary JSON fields and finite measurements.', 'invalid') from exc
+    if len(text) > folder.DEFINITION_LIMIT:  # dumps uses ASCII escapes
+        raise ProjectError('The generated definition exceeds the project file limit.', 'invalid')
+    return text
+
+
+def stage(project, target, definition, *, packages=None, python=None):
+    """Use the ordinary create-only transaction and checker. Saving remains the caller's decision."""
+    run = definition['run']
+    runtime = run['environment']
+    additions = _environment(project, runtime, packages, python)
+    state = project._state()
+    code = Path(state['folder']) / state['code_root']
+    try:
+        paths = list(dict.fromkeys([*dependencies.command_files(run['command'], str(code)), *run.get('sources', [])]))
+    except snapshot.SnapshotError as exc:
+        raise ProjectError(str(exc), exc.code) from exc
+    if paths:
+        run['sources'] = paths
+    additions[target] = definition
+    project.create_definitions({ref: _text(doc) for ref, doc in additions.items()})
+    return {'target': target, 'environment': runtime, 'definition': definition,
+            'notes': ['Review imports, data checks and package pins. Only literal entry points are inferred.',
+                      'Connect the local interpreter, commit sources and definitions, then plan before building.']}

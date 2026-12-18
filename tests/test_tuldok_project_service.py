@@ -48,7 +48,8 @@ class Table(unittest.TestCase):
 
     def test_every_operation_is_declared_once(self):
         names = [operation.name for operation in operations.OPERATIONS]
-        self.assertEqual(len(names), 107)
+        self.assertEqual(len(names), 110)
+        self.assertEqual(operations.by_name('check_trials').who, 'inspect')
         self.assertEqual(operations.by_name('inspect_cases').who, 'inspect')
         self.assertEqual(operations.by_name('assess').who, 'inspect')
         self.assertEqual(operations.by_name('benchmark_evidence').who, 'inspect')
@@ -79,7 +80,7 @@ class Table(unittest.TestCase):
 
     def test_mutations_and_owner_rows(self):
         mutations = {operation.name for operation in operations.OPERATIONS if operation.mutation}
-        self.assertEqual(mutations, {'keep_case_variant', 'set_definition', 'remove_definition', 'revert_definition', 'save', 'resolve_conflict',
+        self.assertEqual(mutations, {'keep_case_variant', 'draft_script', 'set_definition', 'remove_definition', 'revert_definition', 'save', 'resolve_conflict',
                                      'import_values', 'check_environment', 'connect_environment',
                                      'disconnect_environment', 'request_build', 'approve_build', 'decline_build',
                                      'cancel_build', 'cancel_run', 'stop_run', 'set_annotation', 'revert_annotations',
@@ -211,6 +212,8 @@ class Reads(ServiceCase):
                                                                   truth='true', prediction='new', baseline='old')),
             'case_followup': dict(receipt='missing', outcome='Observed', evidence='Runs', limitation='One',
                                   next_experiment='Test'),
+            'check_trials': dict(run=run_id),
+            'case_link': dict(receipt='missing', followup=1, path='report.json'),
             'saved_case': {}, 'open_case_note': {'receipt': 'missing'},
             'draft_case_variant': dict(receipt='missing', reference='steps/x', question='Why?', command=['python']),
             'build_request': {'request': 'abcdef12'},
@@ -277,7 +280,7 @@ class Reads(ServiceCase):
                     # answers path null) and logged nothing; test_tuldok_project_model_graph, _training
                     self.assertEqual(self.refused(operation.name, arguments[operation.name]).code, 'not-found')
                     continue
-                if operation.name in ('open_case_note', 'draft_case_variant', 'case_followup'):
+                if operation.name in ('open_case_note', 'draft_case_variant', 'case_followup', 'case_link', 'check_trials'):
                     self.assertEqual(self.refused(operation.name, arguments[operation.name]).code, 'invalid')
                     continue
                 if operation.name in ('field_compare', 'benchmark_evidence', 'output_table', 'case_note'):  # no retained fields in this fixture

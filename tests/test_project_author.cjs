@@ -88,6 +88,9 @@ test('a file difference alone cannot decide agreement or a scientific target', (
   assert.doesNotMatch(studyEvidence(counts, false), /match|registered/);
   const checked = status => studyEvidence(counts, true, {reproduction:status});
   assert.match(checked('matched'), /Registered statistics match.*file/i);
+  assert.match(studyEvidence(counts, true, {reproduction:'matched',
+    objectives:[{status:'missed'}, {status:'met'}, {status:'incomplete'}, {status:'incomplete'}]}),
+    /statistics match · 1 objective missed · 2 objectives incomplete/);
   assert.match(checked('different'), /statistics differ/);
   assert.match(checked('unavailable'), /Comparison unavailable/);
   assert.doesNotMatch(checked('pending'), /match|passed/);

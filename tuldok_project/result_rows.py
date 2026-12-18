@@ -20,9 +20,8 @@ from psycopg.types.json import Jsonb
 
 from . import documents, results
 from .documents import Problem
+from .measurements_v1 import FORMAT, VALUES_LIMIT
 
-FORMAT = 'tuldok_results_v1'
-VALUES_LIMIT = 64 * 1024 * 1024
 ORIGINS = ('file', 'values')
 
 TABLES = (

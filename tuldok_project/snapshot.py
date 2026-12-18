@@ -615,20 +615,21 @@ def changed_since(code_root, commit):
 
 # ------------------------------------------------------------- file_at
 
-def file_at(directory, commit, path, limit):
+def file_at(directory, commit, path, limit, *, regular_only=False):
     """(blob id, bytes) of path, relative to directory, in commit of directory's repository; None when it has no such file.
 
     The blob id alone is returned with None for the bytes when limit is None
-    (to compare without reading). Raises SnapshotError: not-in-git,
+    (to compare without reading). With regular_only, a symlink counts as absent.
+    Raises SnapshotError: not-in-git,
     git-failed, and too-large when the file is over limit bytes.
     """
-    return next(files_at(directory, commit, {path: limit}))
+    return next(files_at(directory, commit, {path: limit}, regular_only=regular_only))
 
 
-def files_at(directory, commit, limits):
+def files_at(directory, commit, limits, *, regular_only=False):
     """Yield file_at answers in request order. List bounded groups and read one verified blob at a time."""
     directory = os.path.abspath(os.fspath(directory))
-    for entry in _file_entries(directory, commit, limits):
+    for entry in _file_entries(directory, commit, limits, regular_only=regular_only):
         if entry is None:
             yield None
         else:
@@ -662,7 +663,7 @@ def _read_blob(directory, blob, size):
     return data
 
 
-def _file_entries(directory, commit, limits):
+def _file_entries(directory, commit, limits, *, regular_only=False):
     if not isinstance(commit, str) or not _COMMIT.match(commit):
         raise SnapshotError(f'{commit!r} is not a full commit id.', 'invalid')
     _repository(directory)
@@ -678,7 +679,7 @@ def _file_entries(directory, commit, limits):
                 entries[name.decode('utf-8', 'surrogateescape')] = head.split()
         for path in group:
             words = entries.get(path, ())
-            if len(words) != 4 or words[1] != b'blob':
+            if len(words) != 4 or words[1] != b'blob' or (regular_only and words[0] not in (b'100644', b'100755')):
                 yield None
                 continue
             limit = limits[path]

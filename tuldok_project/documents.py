@@ -144,6 +144,11 @@ def execution_digest(document, subject=None):
     return hashlib.sha256(data).hexdigest()
 
 
+def bare_name(value, directory):
+    """Remove one matching directory prefix. Leave other values for the caller's validation."""
+    return value.removeprefix(directory + '/') if isinstance(value, str) else value
+
+
 def parse_reference(value):
     """Return (directory, name) for a reference string such as 'datasets/x', or None."""
     if not isinstance(value, str):

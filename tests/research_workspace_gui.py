@@ -2,6 +2,7 @@
 
 See docs/researcher-quickstart.md. Measure and feedback save a new benchmark.
 The export mode writes new bundles of the entire trusted repository.
+The pair-approve mode declines, then approves a validation build on the digits-pair example.
 """
 import argparse
 from contextlib import contextmanager
@@ -103,7 +104,7 @@ class Desktop:
         assert 'Git verified' in self.picker.status.get()
 
     @contextmanager
-    def browser(self, width, height):
+    def browser(self, width, height, *, studies=True):
         urls = []
         with patch('webbrowser.open', side_effect=lambda url: urls.append(url) or True):
             self.press('browser')
@@ -118,7 +119,8 @@ class Desktop:
             page.locator('#session-token').fill(self.picker.entry.get())
             page.locator('#session-submit').click()
             page.wait_for_selector('#needs-btn:enabled')
-            page.get_by_label('Find a study').wait_for()
+            if studies:
+                page.get_by_label('Find a study').wait_for()
             try:
                 yield Journey(page, self.out)
                 assert not errors, errors
@@ -614,7 +616,8 @@ def assert_same_controls(original, copy):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=('export', 'replay', 'measure', 'feedback', 'background'))
+    pair_modes = ('pair-draft', 'pair-preview', 'pair-approve', 'pair-matched', 'reader-review')
+    parser.add_argument('mode', choices=('export', 'replay', 'measure', 'feedback', 'background', 'trial-check', *pair_modes))
     parser.add_argument('manifest', type=Path)
     parser.add_argument('out', type=Path)
     parser.add_argument('targets', nargs='*')
@@ -624,12 +627,27 @@ def main():
         parser.error('Use debug assertions, TULDOK_TEST_DESKTOP=1 and a disposable TULDOK_DATABASE_URL.')
     if args.mode == 'replay' and (not args.targets or not set(args.targets) <= CHECKS.keys()):
         parser.error('Specify one or more registered study IDs.')
+    if args.mode in pair_modes:
+        if args.targets or args.cancel_first:
+            parser.error('The pair exercise selects one fixed report and takes no extra targets or cancellation flag.')
+        if args.mode == 'pair-approve' and not os.getenv('CPU'):
+            parser.error('Supply CPU for the trusted digits-pair validation jobs.')
     args.out.mkdir(parents=True, exist_ok=False)
     desktop = Desktop(args.manifest.resolve(strict=True), args.out.resolve())
     try:
         if args.mode == 'export':
             for mode in ('snapshot', 'export'):
                 desktop.export(mode)
+        elif args.mode == 'trial-check':
+            from docs.plans.finding import trial_check
+            with desktop.browser(1366, 768, studies=False) as app:
+                trial_check.browser_check(app.page, args.manifest.resolve().parent, desktop.out)
+            print('Verified', args.mode)
+        elif args.mode in pair_modes:
+            from docs.plans.finding import link_check
+            with desktop.browser(1366, 768) as app:
+                link_check.check(app.page, args.manifest.resolve().parent, desktop.out, os.getenv('CPU'), phase=args.mode)
+            print('Verified', args.mode)
         elif args.mode == 'background':
             with desktop.browser(1366, 768) as app:
                 app.background()

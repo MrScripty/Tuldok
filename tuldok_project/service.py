@@ -200,17 +200,12 @@ def _argument_problems(operation, arguments):
             for error in sorted(validator.iter_errors(arguments), key=lambda error: list(error.absolute_path))]
 
 
-def _bare(text, directory):
-    """The name of a bare name or a <directory>/<name> reference (left for the reader to refuse when it is neither)."""
-    return text[len(directory) + 1:] if text.startswith(directory + '/') else text
-
-
 def _target(arguments):
     if isinstance(arguments, dict):
         for key in _TARGET_ARGUMENTS:
             if isinstance(arguments.get(key), str):
                 if key == 'task':  # a task is named by its reference, given as a bare name or not
-                    return annotation_rows.reference(_bare(arguments[key], annotation_rows.DIRECTORY))
+                    return annotation_rows.reference(documents.bare_name(arguments[key], annotation_rows.DIRECTORY))
                 return arguments[key]
     return ''
 
@@ -464,6 +459,8 @@ class Service:
                 raise
             if operation.mutation:
                 target = result.get('id', '') if name == 'request_build' else _target(arguments)
+                if name == 'draft_script':
+                    target = result['target']
                 self._record_activity(actor, name, target, 'done', _detail(name, result))
             return result
 
@@ -555,12 +552,12 @@ class Service:
     def _assess(self, arguments, actor):
         from .assessment import assess
         with self._open() as project:
-            return assess(project, _bare(arguments['benchmark'], 'benchmarks'))
+            return assess(project, documents.bare_name(arguments['benchmark'], 'benchmarks'))
 
     def _inspect_cases(self, arguments, actor):
         from . import case_inspection
         with self._open() as project:
-            return case_inspection.inspect(project, _bare(arguments['benchmark'], 'benchmarks'),
+            return case_inspection.inspect(project, documents.bare_name(arguments['benchmark'], 'benchmarks'),
                                            arguments['subject'], arguments['metric'],
                                            group=arguments.get('group', ''), offset=arguments.get('offset', 0),
                                            case=arguments.get('case'), case_group=arguments.get('case_group'),
@@ -569,7 +566,7 @@ class Service:
     def _results(self, arguments, actor):
         offset, limit = arguments.get('offset', 0), arguments.get('limit', 500)
         with self._open() as project:
-            name = _bare(arguments['benchmark'], 'benchmarks')
+            name = documents.bare_name(arguments['benchmark'], 'benchmarks')
             document, stored = project.benchmark_results(
                 name, subject=arguments.get('subject'), metric=arguments.get('metric'), group=arguments.get('group'))
             problem = comparing.comparison_problem(project, name)
@@ -582,7 +579,7 @@ class Service:
 
     def _values(self, arguments, actor):
         with self._open() as project:
-            held = project.result_values(_bare(arguments['benchmark'], 'benchmarks'), arguments['subject'],
+            held = project.result_values(documents.bare_name(arguments['benchmark'], 'benchmarks'), arguments['subject'],
                                          metric=arguments.get('metric'), offset=arguments.get('offset', 0),
                                          limit=arguments.get('limit', 200))
         return {'rows': held['values'], 'total': held['total']}
@@ -610,7 +607,7 @@ class Service:
         return comparing.model_compare(gathered, arguments.get('statistic', 'median'))
 
     def _benchmark_evidence(self, arguments, actor):
-        name = _bare(arguments.pop('benchmark'), 'benchmarks')
+        name = documents.bare_name(arguments.pop('benchmark'), 'benchmarks')
         use_product = arguments.pop('local', False)
         with self._lock, self._open() as project:
             definition = comparing._benchmark_document(project, name)
@@ -652,7 +649,15 @@ class Service:
 
     def _case_followup(self, arguments, actor):
         from . import case_notes
+        if 'comparison' in arguments:
+            with self._lock, self._open() as project:
+                return case_notes.followup(self.project_id, project=project, **arguments)
         return case_notes.followup(self.project_id, **arguments)
+
+    def _case_link(self, arguments, actor):
+        from . import case_notes
+        with self._open() as project:
+            return case_notes.link(project, **arguments)
 
     def _saved_case(self, arguments, actor):
         from . import case_notes
@@ -668,7 +673,7 @@ class Service:
         with self._lock:
             text = workspace.read_note(self.folder, path)['text']
             with self._open() as project:
-                note, _ = case_notes.inspect_note(project, text, expected=expected)
+                note, _ = case_notes.inspect_note(project, text, expected=expected, followup=arguments.get('followup'))
         return dict(path=path, decision=dict(**note, receipt=text))
 
     def _open_case_note(self, arguments, actor):
@@ -685,6 +690,11 @@ class Service:
         from . import case_variants
         with self._open() as project:
             return case_variants.keep(project, **arguments)
+
+    def _check_trials(self, arguments, actor):
+        from . import replay
+        with self._open() as project:
+            return replay.check_trials(project, **arguments)
 
     def _resume(self, arguments, actor):
         from . import replay
@@ -772,13 +782,13 @@ class Service:
             return sweeps.show(project, arguments['sweep'], arguments.get('run'))
 
     def _recipe_results(self, arguments, actor):
-        recipe = 'recipes/' + _bare(arguments['recipe'], 'recipes')
+        recipe = 'recipes/' + documents.bare_name(arguments['recipe'], 'recipes')
         with self._open() as project:
             return workspace.recipe_results(project, recipe, arguments.get('group'),
                                             include_titles=arguments.get('include_titles', False))
 
     def _draft_branch(self, arguments, actor):
-        recipe = 'recipes/' + _bare(arguments['recipe'], 'recipes')
+        recipe = 'recipes/' + documents.bare_name(arguments['recipe'], 'recipes')
         with self._open() as project:
             return workspace.draft_branch(project, recipe, arguments['title'], name=arguments.get('name'),
                                           change=arguments.get('change'), description=arguments.get('description'))
@@ -1253,6 +1263,14 @@ class Service:
 
     # ------------------------------------------------------------- changes
 
+    def _draft_script(self, arguments, actor):
+        from . import scripts
+        packages = arguments.pop('packages', None)
+        python = arguments.pop('python', None)
+        target, definition = scripts.declare(**arguments)
+        with self._open() as project:
+            return scripts.stage(project, target, definition, packages=packages, python=python)
+
     def _set_definition(self, arguments, actor):
         with self._open() as project:
             project.set_definition(arguments['reference'], arguments['text'],
@@ -1271,7 +1289,7 @@ class Service:
     def _save(self, arguments, actor):
         if 'publish_results' in arguments and actor.get('kind') != 'owner':
             raise store.ProjectError('Ask the owner to review and publish the benchmark summary.', 'forbidden')
-        name = _bare(arguments['publish_results'], 'benchmarks') if 'publish_results' in arguments else None
+        name = documents.bare_name(arguments['publish_results'], 'benchmarks') if 'publish_results' in arguments else None
         with self._open() as project:
             return project.save(publish_results=name)
 
@@ -1333,7 +1351,7 @@ class Service:
 
     def _served_recipe(self, project, model):
         """(reference, title, document, serve) of a recipe that declares serve; ProjectError otherwise."""
-        reference = 'recipes/' + _bare(model, 'recipes')
+        reference = 'recipes/' + documents.bare_name(model, 'recipes')
         found = project.definition_record(reference)
         if found['kind'] != 'recipe' or found['removed']:
             raise store.ProjectError(f'There is no recipe {reference}.', 'not-found', references=[reference])
@@ -1499,7 +1517,7 @@ class Service:
     def _serve_predict(self, arguments, actor, received=None, size=None):
         """Pass inputs to a served model; received and size are the HTTP route's (time read, bytes)."""
         received = time.perf_counter() if received is None else received
-        reference = 'recipes/' + _bare(arguments['model'], 'recipes')
+        reference = 'recipes/' + documents.bare_name(arguments['model'], 'recipes')
         try:
             inputs = serve_protocol.check_request({'inputs': arguments['inputs']})
             return self.serving.predict(reference, inputs, received, size, verify=self._verify_launch)
@@ -1511,7 +1529,7 @@ class Service:
         if not _allowed('inspect', actor):
             raise serving.ServeError('This credential may not call a served model.', 'forbidden')
         inputs = serve_protocol.check_request(body)
-        reference = 'recipes/' + _bare(model, 'recipes')
+        reference = 'recipes/' + documents.bare_name(model, 'recipes')
         return _plain(self.serving.predict(reference, inputs, received, size, verify=self._verify_launch))
 
     def _serve_values(self, arguments, actor):
@@ -1519,7 +1537,7 @@ class Service:
             session = self.serving.get(arguments['session'])
         except serving.ServeError as error:
             raise self._serve_error(error) from None
-        benchmark = _bare(arguments['benchmark'], 'benchmarks')
+        benchmark = documents.bare_name(arguments['benchmark'], 'benchmarks')
         with self._lock:
             with self._open() as project:
                 document = project.definition_record('benchmarks/' + benchmark)['document'] or {}
@@ -1555,9 +1573,10 @@ class Service:
         last = max(line.get('at', 0) for line in lines)
         produced = datetime.datetime.fromtimestamp(last, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
         commit = session.get('commit') or ''
-        text = json.dumps({'format': 'tuldok_results_v1', 'benchmark': benchmark, 'subject': subject['name'],
-                           'commit': commit if len(commit) == 40 else '', 'produced': produced,
-                           'values': values}, indent=1) + '\n'
+        from . import measurements_v1
+        observed = measurements_v1.document(benchmark, subject['name'], values, produced=produced,
+                                             commit=commit if len(commit) == 40 else '')
+        text = json.dumps(observed, indent=1) + '\n'
         path = os.path.join(self.serving.directory(create=True), session['id'],
                             f'values-{benchmark}-{subject["name"]}.json')
         os.makedirs(os.path.dirname(path), exist_ok=True)

@@ -14,16 +14,15 @@ what has to be built for some definitions (plan.py) and runs nothing. A benchmar
 or chart may be named bare (`rollout`) or as a reference (`benchmarks/rollout`).
 `environments`, `connect`, `check-environment`, `set-up` and `disconnect`
 work with the interpreters that fulfil environments on this machine
-(environments.py); an environment may be named bare too. Only
-`check-environment`, `connect`, `set-up` and `build` run anything, and `set-up
---dry-run` runs nothing. `build` makes the plan, closes the project, asks
+(environments.py). An environment may be named bare too. `resume`
+and `check-trials` inspect by default and require `--build` to run work.
+`build` makes the plan, closes the project, asks
 for confirmation and runs the plan with builds.execute, which opens the
 project only between commands; `runs` and `products` list what was built.
 `run`, `progress`, `cancel` and `stop` work on one run, named by its id or a
 prefix of it, while a build runs in another process: they open the project
 only for a moment (waiting while a build has it open) and read the run's logs
-with it closed. `estimate` runs the build steps' estimate commands, the one
-command besides `build` that runs project code; `plan` shows what it stored.
+with it closed. `estimate` runs the build steps' estimate commands; `plan` shows what it stored.
 `branch` prints a new recipe branched from one (workspace.draft_branch) and,
 with --keep, stores it as an unsaved edit; `revert` puts a definition's file
 back in place of its unsaved edit or removal.
@@ -61,8 +60,10 @@ class UsageError(Exception):
 # ------------------------------------------------------------- arguments
 
 def _parser():
+    discover = 'Find linked comparisons with tu saved-case PROJECT --summary.'
     parser = argparse.ArgumentParser(prog='python -m tuldok_project',
-                                     description='Work with a Tuldok project folder.')
+                                     description='Work with a Tuldok project folder.\n' + discover,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest='command', required=True)
     check = commands.add_parser('check', help='check a project folder against the format')
     check.add_argument('folder', help='the project folder (the one holding tuldok.json)')
@@ -99,7 +100,9 @@ def _parser():
     ordinary.add_argument('argv', nargs='+', help='after -- give python, script and arguments')
 
     script = commands.add_parser('script', parents=[ordinary],
-                                 help='save an ordinary CPU Python command as a new step. See docs/agent-quickstart.md')
+                                 help='save a CPU Python command as a new step or benchmark. See docs/agent-quickstart.md')
+    script.add_argument('--title', help='display name or research question')
+    script.add_argument('--study', metavar='FILE', help='benchmark fields as JSON, or - for stdin. Declare --output results=PATH')
     script.add_argument('--package', action='append', default=[], metavar='NAME=VERSION')
     script.add_argument('--python', help='Python version for a new environment, defaults to this major.minor')
     trial = commands.add_parser('trial', parents=[ordinary],
@@ -220,16 +223,25 @@ def _parser():
         capture.add_argument('--final', action='append', default=[], metavar='TARGET',
                              help='repeat for frozen final steps or benchmarks')
     resume = add('resume', [database], 'check a receipt and show the validation plan, without running by default')
-    resume.add_argument('--json', action='store_true', help='print inspection as one JSON document')
+    resume.description += '.\n' + discover
+    resume.formatter_class = argparse.RawDescriptionHelpFormatter
+    trials = add('check-trials', [database], 'compare trial files with a committed validation rebuild')
+    trials.add_argument('run', help='working-file validation step run ID')
+    trials.add_argument('--control', metavar='RUN', help='original run ID for a distinct control step')
     resume.add_argument('receipt', help='JSON file from evidence or Markdown containing one handoff block')
     connect_help = 'connect an unbound runtime to a trusted local Python before review'
     building.add_argument('--connect', metavar='ENVIRONMENT=INTERPRETER', help=connect_help)
-    resume.add_argument('--connect', metavar='ENVIRONMENT=INTERPRETER', help=connect_help + ' (requires --build)')
+    resume.add_argument('--followup', type=int, metavar='N', help='check only report N in a linked validation case note')
+    resume.add_argument('--table', nargs=2, metavar=('STEP', 'OUTPUT'),
+                        help='preview a named CSV on a match, e.g. --table steps/overlap counts or --table overlap counts')
     resume.add_argument('--include-final', action='store_true', help='also check the frozen final comparison')
-    resume.add_argument('--build', action='store_true', help='ask before running missing work and checking files')
-    resume.add_argument('--yes', action='store_true', help='confirm reviewed work without prompting (requires --build)')
-    resume.add_argument('--env', action='append', default=[], metavar='NAME=VALUE',
-                        help='local build variable (requires --build)')
+    for comparison in (resume, trials):
+        comparison.add_argument('--json', action='store_true', help='print inspection as one JSON document')
+        comparison.add_argument('--connect', metavar='ENVIRONMENT=INTERPRETER', help=connect_help + ' (requires --build)')
+        comparison.add_argument('--build', action='store_true', help='ask before running missing work and checking files')
+        comparison.add_argument('--yes', action='store_true', help='confirm reviewed work without prompting (requires --build)')
+        comparison.add_argument('--env', action='append', default=[], metavar='NAME=VALUE',
+                                help='local build variable (requires --build)')
     listing_runs = add('runs', [reading], 'list the runs, newest first')
     listing_runs.add_argument('reference', nargs='?', help='only the runs of this definition')
     listing_products = add('products', [reading], 'list the current products')
@@ -258,7 +270,15 @@ def _parser():
     followup.add_argument('receipt', help='existing Markdown case note')
     for field in ('outcome', 'evidence', 'limitation', 'next-experiment'):
         followup.add_argument('--' + field, required=True, help='author text, checked separately from the original case')
+    followup.add_argument('--comparison', metavar='PATH',
+                          help='link the new report to a committed validation receipt relative to the code root')
+    link = add('case-link', [database], 'print a note with a numbered report linked to a committed validation receipt')
+    link.add_argument('receipt', help='existing Markdown case note')
+    link.add_argument('followup', type=int, help='report number starting at 1')
+    link.add_argument('path', help='committed JSON or Markdown receipt relative to the code root')
     saved = add('saved-case', [database], 'show the recorded validation decision in notes/validation-case.md as JSON')
+    saved.add_argument('--summary', action='store_true', help='list unchecked outcomes and preview commands as text')
+    saved.add_argument('--followup', type=int, metavar='N', help='with --check inspect only the linked report N')
     saved.add_argument('--check', metavar='CHECKSUM', help='check this recorded decision against local evidence')
     opening_note = add('open-case-note', [database], 'read a Markdown decision and check its local evidence as JSON')
     opening_note.add_argument('receipt', help='Markdown file from case-note')
@@ -511,10 +531,27 @@ def _number(value):
 
 def _bare(text, directory):
     """The name in a bare name or a <directory>/<name> reference; a usage error for anything else."""
-    name = text[len(directory) + 1:] if text.startswith(directory + '/') else text
+    name = documents.bare_name(text, directory)
     if not documents.is_name(name):
         raise UsageError(f'{text!r} is not a name or a reference such as {directory}/<name>.')
     return name
+
+
+def _print_assessment(report):
+    print(f"{report['benchmark']}  reproduction {report['reproduction']}  {report['commit'] or ''}".rstrip())
+    if report['reason']:
+        print(report['reason'])
+    for row in report['metrics']:
+        print(f"{row['metric']}  {_plural(row['comparisons'], 'statistic')}, "
+              f"{_plural(row['mismatches'], 'difference')}  {', '.join(report['statistics'])}")
+        for sample in ([row['statistic']] if 'statistic' in row else row['examples']):
+            print(f"  {sample['subject']} {sample['group']} {sample['field']}  "
+                  f"published {sample['published']}  local {sample['local']}")
+    for row in report['objectives']:
+        passed = '-' if row['passed'] is None else row['passed']
+        print(f"{row['status']}  {passed}/{row['cases']}  {row['rule']['title']}")
+        for sample in row['examples']:
+            print(f"  {sample['case']}  measured {sample['value']}  limit {sample['target']}")
 
 
 def _assess(project, arguments):
@@ -523,19 +560,7 @@ def _assess(project, arguments):
     if arguments.json:
         _json(report)
     else:
-        print(f"{report['benchmark']}  reproduction {report['reproduction']}  {report['commit'] or ''}".rstrip())
-        if report['reason']:
-            print(report['reason'])
-        for row in report['metrics']:
-            print(f"{row['metric']}  {row['comparisons']} statistics, {row['mismatches']} differences")
-            for sample in row['examples']:
-                print(f"  {sample['subject']} {sample['group']} {sample['field']}  "
-                      f"published {sample['published']}  local {sample['local']}")
-        for row in report['objectives']:
-            passed = '-' if row['passed'] is None else row['passed']
-            print(f"{row['status']}  {passed}/{row['cases']}  {row['rule']['title']}")
-            for sample in row['examples']:
-                print(f"  {sample['case']}  measured {sample['value']}  limit {sample['target']}")
+        _print_assessment(report)
     met = report['objectives'] and all(r['status'] == 'met' for r in report['objectives'])
     if report['reproduction'] == 'undeclared':
         return 0 if met else 1
@@ -1251,29 +1276,43 @@ def _read_receipt(path):
         raise UsageError(f'Cannot read the receipt. {exc.strerror}') from None
 
 
-def _resume(arguments, dsn):
+def _comparison(arguments, dsn):
     from . import builds, replay
 
+    trials = arguments.command == 'check-trials'
     if arguments.json and arguments.build:
         raise UsageError('Use --json for inspection or --build for an interactive replay.')
     if not arguments.build and (arguments.env or arguments.yes or arguments.connect is not None):
+        if trials:
+            raise UsageError('Preview with tu check-trials PROJECT RUN [--control RUN]. '
+                             'Use --yes, --env and --connect only with --build.')
         raise UsageError('For a preview use tu resume PROJECT RECEIPT with optional --include-final or --json. '
                          'Use --yes, --env and --connect only with --build.')
     extra_env = _extra_env(arguments.env)
-    receipt = _read_receipt(arguments.receipt)
+    receipt = None if trials else _read_receipt(arguments.receipt)
 
     def inspect(binding=None):
         with builds.opened(arguments.folder, dsn, wait=OPEN_WAIT_SECONDS) as project:
-            saved = replay.read_receipt(project.project_id, receipt)
-            runtime = _local_runtime(project, binding)
-            return replay.check(project, saved, arguments.include_final, runtime=runtime)
+            if trials:
+                return replay.check_trials(project, arguments.run, arguments.control,
+                                           connect=lambda: _local_runtime(project, binding))
+            table = dict(target=arguments.table[0], output=arguments.table[1]) if arguments.table else None
+            return replay.resume(project, receipt, arguments.include_final, followup=arguments.followup, table=table,
+                                 connect=lambda: _local_runtime(project, binding))
 
     result = inspect(arguments.connect)
     if arguments.json:
         _json(result)
     else:
         made = result['plan']
-        print('Including frozen final steps.' if arguments.include_final else 'Validation only.')
+        if 'citation' in result:
+            print('Follow-up', arguments.followup, '·', result['citation']['path'], '· author interpretation unchecked')
+        if trials:
+            for note in result['notes']:
+                print(note)
+            for original in result['trials']:
+                print(original['target'], 'original run', original['run'], 'extra variables', json.dumps(original['variables']))
+        print('Including frozen final steps.' if not trials and arguments.include_final else 'Validation only.')
         for line in _plan_lines(made):
             print(line.rstrip())
         if arguments.build and result['state'] == 'needs-build':
@@ -1284,8 +1323,17 @@ def _resume(arguments, dsn):
             result = inspect()
         print('File comparison', result['state'])
         for item in result['files']:
-            label = 'matched' if item['expected'] == item['sha256'] else 'different'
-            print(label, item['target'], item['subject'] or '-', item['name'], item['path'])
+            print(item['state'], item['target'], item['subject'] or '-', item['name'], 'run', item['run'], item['path'])
+        for report in result['assessments']:
+            _print_assessment(report)
+        if page := result.get('table'):
+            source = page['source']
+            print('Exploratory CSV', source['reference'], source['output'], 'run', source['run'])
+            print(json.dumps(page['columns']))
+            for row in page['rows']:
+                print(json.dumps(row))
+            if page['next'] is not None:
+                print('More rows available with tu table on this run and output. Next offset', page['next'])
     return int(result['state'] == 'different' or (arguments.build and result['state'] != 'matched'))
 
 
@@ -1329,23 +1377,52 @@ def _request_targets(row):
     return ' '.join(row['targets']) + (' (all)' if row['every'] else '') if row['targets'] or row['every'] else '-'
 
 
+def _decision_summary(folder, record):
+    """Render the unchecked note alone. Only the reader can choose a comparison to inspect."""
+    import shlex
+
+    note = record['decision']
+    if note is None:
+        print('No saved validation decision. Look for a receipt or handoff in the project instructions.')
+        return
+    preview = ['tu', 'resume', folder, os.path.join(folder, 'notes', record['path'])]
+    print('Recorded by the author · unchecked. Preview a validation plan with one of the commands below.')
+    for number, entry in reversed(list(enumerate(note['followups'], 1))):
+        link = entry.get('comparison')
+        print('Report', number, '·', link['path'] if link else 'no linked comparison')
+        print('  Outcome', json.dumps(entry['outcome']))
+        print('  Limitation', json.dumps(entry['limitation']))
+        if link:
+            print(shlex.join([*preview, '--followup', str(number)]))
+    print('Original case ·', json.dumps(note['selection']['reasoning']))
+    print(shlex.join(preview))
+
+
 def _table(arguments, dsn):
     from . import v1
 
     keeping = arguments.command == 'case-variant' and arguments.keep is not None
     with v1.Project(arguments.folder, dsn=dsn, edit=keeping) as client:
         if arguments.command == 'saved-case':
-            _json(client.saved_case(check=arguments.check))
+            if arguments.summary and (arguments.check is not None or arguments.followup is not None):
+                raise UsageError('Use --summary alone for discovery. Omit it to check a decision or report.')
+            record = client.saved_case(check=arguments.check, followup=arguments.followup)
+            if arguments.summary:
+                _decision_summary(arguments.folder, record)
+            else:
+                _json(record)
             return 0
-        if arguments.command in ('open-case-note', 'case-variant', 'case-followup'):
+        if arguments.command in ('open-case-note', 'case-variant', 'case-followup', 'case-link'):
             try:
                 text = _read_receipt(arguments.receipt).decode('utf-8')
             except UnicodeError:
                 raise UsageError('Choose a UTF-8 Markdown case note.') from None
-            if arguments.command == 'case-followup':
+            if arguments.command == 'case-link':
+                print(client.case_link(text, arguments.followup, arguments.path)['markdown'], end='')
+            elif arguments.command == 'case-followup':
                 print(client.case_followup(text, outcome=arguments.outcome, evidence=arguments.evidence,
-                                           limitation=arguments.limitation, next_experiment=arguments.next_experiment),
-                      end='')
+                                           limitation=arguments.limitation, next_experiment=arguments.next_experiment,
+                                           comparison=arguments.comparison), end='')
             elif arguments.command == 'case-variant':
                 try:
                     command = json.loads(arguments.argv)
@@ -1890,6 +1967,23 @@ def _trial(arguments, options):
     return 1
 
 
+def _study(path):
+    if path is None:
+        return None
+    limit = folder_reader.DEFINITION_LIMIT
+    try:
+        if path == '-':
+            raw = sys.stdin.buffer.read(limit + 1)
+        else:
+            with open(path, 'rb') as source:
+                raw = source.read(limit + 1)
+        if len(raw) > limit:
+            raise UsageError('The study exceeds the project definition size limit.')
+        return documents.decode(raw)
+    except (OSError, ValueError, RecursionError) as exc:
+        raise UsageError(f'Cannot read the study. {exc}') from None
+
+
 def _script(arguments, dsn):
     from . import v1
 
@@ -1908,7 +2002,8 @@ def _script(arguments, dsn):
     if arguments.command == 'trial':
         return _trial(arguments, options)
     _json(v1.script(arguments.folder, arguments.name, arguments.argv, python=arguments.python,
-                    packages=pairs(arguments.package) or None, seconds=arguments.seconds, **options))
+                    packages=pairs(arguments.package) or None, seconds=arguments.seconds,
+                    title=arguments.title, study=_study(arguments.study), **options))
     return 0
 
 
@@ -1923,8 +2018,8 @@ def _database_command(arguments):
         print(f'No database is set: pass --database-url or set {DATABASE_VARIABLE}.', file=sys.stderr)
         return 2
     try:
-        if arguments.command == 'resume':
-            return _resume(arguments, dsn)
+        if arguments.command in ('resume', 'check-trials'):
+            return _comparison(arguments, dsn)
         if arguments.command in ('script', 'trial'):
             return _script(arguments, dsn)
         if arguments.command == 'forget':
@@ -1937,7 +2032,7 @@ def _database_command(arguments):
             return _stop(arguments, dsn)
         if arguments.command == 'estimate':
             return _estimate(arguments, dsn)
-        if arguments.command in ('table', 'case-note', 'saved-case', 'open-case-note', 'case-variant', 'case-followup'):
+        if arguments.command in ('table', 'case-note', 'saved-case', 'open-case-note', 'case-variant', 'case-followup', 'case-link'):
             return _table(arguments, dsn)
         if arguments.command == 'request':
             return _request(arguments, dsn)

@@ -758,8 +758,9 @@ class Project:
         """Unsaved and removed definitions, and files added, changed or missing on disk since the last import or save.
 
         results_unsaved names the benchmarks whose summaries in the database
-        are not the results file as last imported or saved (save would write
-        or remove it); results_changed names the results files added, changed
+        differ from the file as last imported or saved. This includes
+        assessed summaries protected from an ordinary save.
+        results_changed names the results files added, changed
         or removed on disk since then.
         annotations_unsaved is [{task, records}]: per task (its reference), how
         many records have an unsaved change; annotations_changed names the line
@@ -827,10 +828,19 @@ class Project:
         with self._connection.transaction():
             return self._text_problems(reference, text, state)[1]
 
+    def _protected_results(self):
+        """Only explicit publication may replace an assessed benchmark's summary."""
+        return {name for name, in self._execute(
+            "SELECT name FROM {schema}.definitions WHERE directory = 'benchmarks' "
+            "AND NOT removed AND document ? 'assessment'")}
+
     def create_definitions(self, additions):
         """Stage related new definitions together, leaving unrelated edits for their author."""
         with self._connection.transaction():
-            if any(self.status().values()):
+            pending = self.status()
+            summaries = pending.pop('results_unsaved')
+            # A local comparison with a publication is visible but cannot be saved by adding a script.
+            if any(pending.values()) or (summaries and set(summaries) - self._protected_results()):
                 raise ProjectError('Review pending changes before adding scripts. See status.', 'conflict')
             for reference, text in additions.items():
                 self.set_definition(reference, text, create_only=True)
@@ -1029,9 +1039,7 @@ class Project:
         annotations_deleted name those files.
         """
         root = self._state()['folder']
-        protected = dict(self._execute(
-            "SELECT name, document FROM {schema}.definitions WHERE directory = 'benchmarks' "
-            "AND NOT removed AND document ? 'assessment'"))
+        protected = self._protected_results()
         if publish_results is not None:
             from .assessment import assess
             if publish_results not in protected:

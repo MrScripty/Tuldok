@@ -162,6 +162,9 @@ def sharing_review(directory, *, current_only=False):
         if '' in commits:
             uncited.append(file.path)
         cited.update(commits - {''})
+    from . import case_notes
+    if folder.NOTES + '/' + case_notes.SAVED_PATH in read.notes:
+        cited.update(case_notes.review_links(report.project['id'], directory, root, revision, warnings))
     if uncited:
         warnings.append(f'{len(uncited)} summaries include rows without a source revision, including {uncited[0]}.')
     if cited:

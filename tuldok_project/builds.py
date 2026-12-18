@@ -74,6 +74,9 @@ OUTPUT = 'output'
 SETTINGS_FILE = 'settings.json'
 GPU_LOCK = 'gpu.lock'
 BOOT_ID = '/proc/sys/kernel/random/boot_id'
+PYTHON_DEFAULTS = {'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONUNBUFFERED': '1'}
+GPU_VARIABLE = 'CUDA_VISIBLE_DEVICES'
+COMMIT_VARIABLE = 'TULDOK_SNAPSHOT_COMMIT'
 PASSED_VARIABLES = ('PATH', 'HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'TZ')
 RECIPE_INPUT = '{recipe}'   # the inputs key of a benchmark subject's recipe; never a valid input name
 OPEN_WAIT_SECONDS = 60      # how long execute waits for a project another command has open
@@ -309,26 +312,6 @@ def _source_problem(settings, expected, code=None):
     return None
 
 
-class FileCapture:
-    """Collect selected step files during verification, addressed by producing run and output."""
-
-    def __init__(self, selected, limit):
-        self.selected = selected
-        self.limit = limit
-        self.data = {}
-
-    def verify(self, product):
-        paths = {name: output['path'] for name, output in product['outputs'].items()
-                 if (product['reference'], name) in self.selected}
-        try:
-            files = integrity.verified_files(product['directory'], product['content_sha256'], paths.values(),
-                                             limit=self.limit)
-        except ValueError:
-            raise store.ProjectError(f'Choose a file no larger than {self.limit} bytes.', 'unsupported') from None
-        for name, path in paths.items():
-            self.data[product['run_id'], name] = files[path]
-
-
 def _product_problem(product, code=None, *, capture=None):
     """Explain missing files first, then verify the complete product."""
     root = product['directory']
@@ -368,7 +351,7 @@ def _product_problem(product, code=None, *, capture=None):
     if not product['content_sha256']:
         return 'this earlier product has no content digest. Rebuild or re-adopt it'
     try:
-        if capture is not None and any(ref == product['reference'] for ref, _ in capture.selected):
+        if capture is not None and product['reference'] in capture.targets:
             capture.verify(product)
         elif integrity.tree_digest(root) != product['content_sha256']:
             return f'its output content changed since run {_short(product["run_id"])}'
@@ -380,9 +363,9 @@ def _product_problem(product, code=None, *, capture=None):
 def _own_causes(reference, product, current, changes, inspection):
     """The out-of-date causes of one current product that do not depend on other definitions' states."""
     definitions, code_root = inspection.definitions, inspection.code_root
-    document, text = definitions[reference], inspection.texts[reference]
+    document = definitions[reference]
     causes = []
-    if not _same_execution(text, product['definition'], product.get('subject_document')):
+    if not inspection.same_execution(reference, product['run_id'], product['definition'], product.get('subject_document')):
         causes.append(f'its definition changed since run {_short(product["run_id"])}')
     environment = _run_block(document).get('environment')
     runtime = product['environment'] or {}
@@ -799,8 +782,15 @@ class Inspection:
         self.project = project
         self.files = files
         self.products = {}
+        self.reproduction = {}
         self._proposal = None
         self._sources = {}
+        self._execution = {}
+
+    def same_execution(self, ref, run, recorded, subject=None):
+        if run not in self._execution:
+            self._execution[run] = _same_execution(self.texts[ref], recorded, subject)
+        return self._execution[run]
 
     @cached_property
     def rows(self):
@@ -999,6 +989,8 @@ def status(project, *, reproduction_targets=(), recover=False, focus=(), inspect
             out_of_date.add(reference)
         if entry['state'] is not None:
             found[reference] = entry
+    if reproduction_targets:
+        inspection.reproduction = found
     return found
 
 
@@ -1390,19 +1382,19 @@ class _Build:
             resources = run.get('resources') if isinstance(run.get('resources'), dict) else {}
             gpu = resources.get('gpu') is True
             env = {key: os.environ[key] for key in PASSED_VARIABLES if key in os.environ}
-            env.update(PYTHONDONTWRITEBYTECODE='1', PYTHONUNBUFFERED='1')
+            env.update(PYTHON_DEFAULTS)
             if not gpu:
-                env['CUDA_VISIBLE_DEVICES'] = ''
-            elif 'CUDA_VISIBLE_DEVICES' in os.environ:
-                env['CUDA_VISIBLE_DEVICES'] = os.environ['CUDA_VISIBLE_DEVICES']
+                env[GPU_VARIABLE] = ''
+            elif GPU_VARIABLE in os.environ:
+                env[GPU_VARIABLE] = os.environ[GPU_VARIABLE]
             for key, value in (run.get('env') or {}).items():
                 env[key] = _fill(value, values, missing, f'The value of env {key}')
             env.update(self.extra_env)
             # git archive carries no .git. Only the snapshot owner can supply this identity.
             if self.code.scratch:
-                env.pop('TULDOK_SNAPSHOT_COMMIT', None)
+                env.pop(COMMIT_VARIABLE, None)
             else:
-                env['TULDOK_SNAPSHOT_COMMIT'] = self.code.commit
+                env[COMMIT_VARIABLE] = self.code.commit
             if step == 'annotate':
                 # The annotator gets its own search options back after the isolated step starts.
                 for key in ('PYTHONPATH', 'PYTHONSAFEPATH'):
@@ -2027,6 +2019,19 @@ def inspection_product(project, text):
                                  'not-found')
     return dict(id=run_id, reference=reference, scratch=scratch, commit=commit, adopted=state == ADOPTED,
                 directory=os.path.join(directory, OUTPUT), outputs=outputs or {}, current=current, content_sha256=digest)
+
+
+def trial_inputs(inspection, product):
+    """Compare the launch declaration and return only extra variable names for local review."""
+    ref = product['reference']
+    recorded, names = inspection.project._execute(
+        """SELECT definition, ARRAY(SELECT jsonb_object_keys(env))
+             FROM {schema}.runs WHERE id = %s""", (product['id'],)).fetchone()
+    if not inspection.same_execution(ref, product['id'], recorded):
+        raise store.ProjectError(f'The execution definition of {ref} changed since the selected run. '
+                                 'Restore it or review the new method as a separate trial.', 'stale')
+    declared = inspection.definitions[ref]['run'].get('env') or {}
+    return sorted(set(names).difference(PASSED_VARIABLES, declared, PYTHON_DEFAULTS, (GPU_VARIABLE, COMMIT_VARIABLE)))
 
 
 def run_details(project, text):

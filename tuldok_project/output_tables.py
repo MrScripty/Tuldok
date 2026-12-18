@@ -40,6 +40,15 @@ def source(run, name):
     return run, name, run['outputs'][name]['path']
 
 
+def captured(inspection, selections, args):
+    """Read the named step outputs collected by this comparison, without reopening any files."""
+    selected = []
+    for ref, name in selections:
+        product = inspection.products[ref, '']
+        selected.append(source(dict(product, id=product['run_id'], current=True), name))
+    return inspect(selected, args, captured=inspection.files.data)
+
+
 def _parse(raw):
     try:
         reader = csv.reader(io.StringIO(raw.decode('utf-8-sig'), newline=''), strict=True)

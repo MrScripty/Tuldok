@@ -214,10 +214,6 @@ def _benchmark_document(project, name):
     return document
 
 
-def _bare(text):
-    return text[len('benchmarks/'):] if isinstance(text, str) and text.startswith('benchmarks/') else text
-
-
 def comparison_problem(project, benchmark, subjects=None):
     """Preserve historical tables, but don't combine stale managed values with today's recipes."""
     problems = result_rows.observation_problems(project, [benchmark], committed=True)
@@ -284,7 +280,7 @@ def _metrics(document):
 
 def gather_intervals(project, benchmark):
     """What intervals() needs: the held values of a benchmark and its tradeoff charts."""
-    name = _bare(benchmark)
+    name = documents.bare_name(benchmark, 'benchmarks')
     _check_observations(project, name)
     _benchmark_document(project, name)
     return {'benchmark': name, 'held': _held_values(project, name), 'charts': _tradeoff_charts(project, name)}
@@ -319,7 +315,7 @@ def gather_compare(project, recipes):
 
 def gather_axes(project, benchmark):
     """What benchmark_axes() needs: the benchmark, its summary rows and its subjects' recipes."""
-    name = _bare(benchmark)
+    name = documents.bare_name(benchmark, 'benchmarks')
     _check_observations(project, name)
     document = _benchmark_document(project, name)
     subjects = [item for item in document.get('subjects', []) if isinstance(item, dict) and 'name' in item]

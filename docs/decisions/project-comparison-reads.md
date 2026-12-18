@@ -228,3 +228,184 @@ Older applications ignore supplementary blocks and can replay the
 original case. Keep the updated Markdown when rolling back. A new draft
 from an older application may omit later reports. Inspect the Git diff
 before replacing an existing note.
+
+## Bind the receipt to the verified product
+
+A receipt used to ask for output hashes after build status had verified
+the whole product. Replacing a file between these reads let the receipt
+cite the replacement. Capturing a CSV for case inspection only covered
+that CSV. Other files, including benchmark measurements, could still be
+opened twice.
+
+Replay now selects the requested outputs before the existing product
+walk. Integrity returns the requested leaf hashes only after the whole
+tree matches. Replay keeps ordinary hashes and requested CSVs. For each
+benchmark subject, it normalizes the verified results bytes within the
+same walk's decision and discards the raw data. The original size bounds
+apply. No path is reopened to make a receipt. A later decision checks
+the tree afresh. The returned path can change after verification, so
+consumers still need to check it before use.
+
+No receipt or stored hash format changed. Older clients can read these
+receipts. Reverting the change restores the race. Keep products fixed
+during inspection on those revisions.
+
+## Show what a match establishes
+
+File comparison previously ended at the receipt digest. A recipient
+needed a separate assessment and another dependency inspection to
+learn whether the study passed. One replay now returns three answers.
+
+| Question | Authority |
+| --- | --- |
+| Do the selected outputs agree with the receipt? | Replay checks file digests or normalized benchmark observations. |
+| Do the registered statistics agree with Git? | Assessment compares local measurements with the published CSV at the reviewed revision. |
+| Did the prediction hold? | Assessment applies the project's per-case rules to the local observations. |
+
+Build status retains the inspected entries on its short-lived inspection.
+The ordinary assessor and replay use the same report function. Replay
+supplies the selected definitions and commit already checked under the
+project lock. There is no second product walk or benchmark lookup.
+The separate assess operation starts a new inspection. An explicit
+benchmark selection with criteria is required to include a report in
+replay. This adds summary and observation reads for those targets.
+No commands are taken from notes or citations. Review, permission and
+catalog ownership stay unchanged.
+
+Overview uses an already loaded report and never infers a miss from
+file differences. The benchmark table and drawer share one display
+selection. A sole declared statistic is the default until a user selects
+one. Assessment names its own fixed fields. The project still owns the
+evaluator and metric definitions.
+
+The response adds assessments to resume and statistics to assess.
+Reverting the presentation and service together restores separate
+checks. Definitions, receipts, summaries and local stores need no
+migration. Keep the verified output capture fix on rollback.
+
+## Select one report from a case history
+
+A case match checks the original validation tables. Historical prose
+can refer to later studies with different inputs and conclusions.
+Inferring a receipt from prose is ambiguous. For example, an author
+cited the initial counts and a later study independently audited
+the prediction. Preserve the prose and let the author choose the
+comparison explicitly.
+
+A new optional Markdown block ties a committed receipt path and
+SHA-256 to an existing numbered report and its checksum. Git still
+owns the receipt. The note carries no second definition, result or
+command. Each report accepts one link. The decision checksum includes
+all links so a changed selection invalidates the prior Overview.
+Discovery still reads one note without a product inspection.
+
+The case reader validates the link and selects the receipt at a
+specific Git revision. Replay checks the receipt against the project
+and returns the same inspection to supply the studies and labels for
+display. Reject a different reviewed revision. A local result checks
+only that receipt. A match cannot verify the author's interpretation.
+The UI shares the existing assessment view, request controls and
+recovery plan. The drawer identity includes the report number.
+The desktop export preview reads each distinct linked receipt once
+at the export revision and adds producing commits to its usual
+history check. Broken links produce warnings. No product checks are
+needed to inventory the export.
+
+All operations use existing inspection authority. Runtime connections,
+requests, approvals and publication retain their own boundaries.
+The catalog supplies identity and permissions. It holds no copy of
+the case history. The project owns the analysis and receipts.
+
+No migration is required. Older readers ignore the optional blocks
+and still check the original pair. Use the individual receipt on an
+older client. Keep the full note when reverting software. Git review
+establishes authorship and detects omitted blocks. Checksums alone
+cannot do that. See the [public contract](../contracts/script-v1.md#check-a-linked-report).
+
+## Keep the measurement with the comparison
+
+The two original digit diagnostics emitted identical prediction files
+and different neighborhoods in local logs. Verifying those files
+could never establish the shared votes. The project now measures
+the overlap as three aggregate values under the ordinary assessment
+contract. Tuldok has no knowledge of digits or neighbor selection.
+
+When a receipt is ready at authoring time the follow-up operation
+derives the new number and checksum from the parsed history. It
+uses the same link writer as an existing report. The author no longer
+has to save an intermediate note, parse it again and choose a number.
+Prose alone stays independent of the project lock. Only an explicit
+comparison path needs a project and a Git read. Neither draft inspects
+products. A rejected link yields no partial note.
+
+A matching single statistic used to return only a count. The desktop
+and CLI would have needed another lookup to show the two values that
+had just been compared. Assessment now retains that pair when there
+is exactly one comparable statistic for the metric and no differences.
+These values can differ within tolerance. They convey no provenance
+guarantee on their own. Keep the assessment state and coverage visible.
+The existing difference samples and comparison rules are unchanged.
+
+Both additions are optional. The note format and publication remain
+unchanged. Earlier clients can use the two original drafting operations
+and read the published summary. Rollback needs no data conversion.
+
+## Comparing exploratory work with Git
+
+Three digit authors each recovered output paths and compared bytes
+themselves. That left each author responsible for choosing the same
+files as the handoff, checking original integrity and noticing a
+changed invocation. A partial file match could look persuasive.
+
+The project now accepts two sources for the expected hashes. A
+recipient supplies a portable receipt. An author explicitly selects
+local runs. The project resolves the original steps, checks their
+execution declarations and verifies the original products. A single
+locked inspection retains the execution decision per producing run
+and the file digests. It reads a displaced trial once and reuses a
+current product already checked by status. The facts expire on return.
+Ordinary CSV browsing never requests this comparison.
+
+Both paths use the same recovery review, file comparison and scientific
+assessment. Each file verdict is computed there once. The CLI and
+desktop display those verdicts and the overall result uses all of
+them after checking coverage. Only matching committed outputs can produce the same
+receipt as evidence capture. The original working files stay exploratory.
+The desktop, CLI and agent operation consume that result. Only the
+owner build path or normal request queue can run the reviewed work.
+Approval checks freshness again. A variable name can hint at an outside
+input. It cannot establish its value or the identity of the data.
+
+Catalog storage and evaluation are unchanged. No migration or second
+status store is needed. On rollback use build with recovery and the
+public products and evidence operations. Existing v1 receipts remain
+readable. Retain the trial files locally for future comparisons.
+
+## A named table in a matched comparison
+
+Two readers needed the numerator and denominator behind a percentage.
+One inferred the run ID from a product path. That convention belongs
+to storage. The file row already carries the authoritative run ID.
+The CLI now prints it and the desktop uses it to open the selected CSV.
+
+Replay accepts an explicit step and output. The receipt limits the
+selection. The existing file capture verifies and retains only the
+requested CSV alongside the comparison digests. Case notes and replay
+share the same function for reading the captured bytes and applying
+table limits. A late replacement cannot change the rows attached to
+a completed inspection. Withhold the preview unless all selected
+files match. No percentage or label logic lives in the reader.
+
+A separate desktop click uses the ordinary table operation and checks
+that run again. Only asking to compare predictions loads candidate
+baselines. Back restores the earlier report. A new evidence check is
+explicit. The receipt format, storage, approval, catalog and export
+rules are unchanged. On rollback omit table and use the run field
+from the matched JSON file row.
+
+A fresh reader tried a bare step name. Replay now accepts that spelling
+or the full reference. The document module owns removal of one matching
+prefix for the CLI, service, interval and axes readers and replay.
+Each caller retains its own error reporting. Replay constructs the
+canonical step reference and checks membership in the requested scope.
+A wrong directory or second prefix cannot select an extra target.

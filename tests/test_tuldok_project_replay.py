@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from test_tuldok_project_builds import BuildCase
 from test_tuldok_project_cli import run
-from tuldok_project import builds, dependencies, replay, snapshot, store, v1
+from tuldok_project import builds, dependencies, integrity, replay, snapshot, store, v1
 
 CONTROL = 'steps/gpu-one'
 FINAL = 'steps/gpu-two'
@@ -50,6 +50,34 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
             with self.assertRaisesRegex(v1.Error, 'not committed'):
                 session.resume(receipt)
         self.assertEqual(len(self.runs()), 2)
+
+    def test_receipt_uses_the_verified_bytes_even_if_a_file_changes_after_status(self):
+        path = Path(self.products(CONTROL)[0]['directory'], 'times.json')
+        before = hashlib.sha256(path.read_bytes()).hexdigest()
+        status = builds.status
+
+        def replace_after_check(*args, **kwargs):
+            checked = status(*args, **kwargs)
+            path.write_text('case 9999')
+            return checked
+
+        with v1.Project(self.folder) as client:
+            with patch.object(builds, 'status', side_effect=replace_after_check):
+                saved = client.evidence([CONTROL])
+            self.assertEqual(saved['runs'][CONTROL]['files']['times'], before)
+            damaged = client.resume(saved)
+            self.assertEqual(damaged['state'], 'needs-build')
+            self.assertEqual(damaged['plan']['counts']['build'], 1)
+            self.assertEqual(damaged['files'], [])
+
+    def test_replay_does_not_lookup_the_same_output_digest_twice(self):
+        path = Path(self.products(CONTROL)[0]['directory'], 'times.json')
+        with v1.Project(self.folder) as client, patch.object(integrity, 'file_digest', wraps=integrity.file_digest) as read:
+            saved = client.evidence([CONTROL])
+            self.assertEqual(sum(Path(c.args[0]) == path for c in read.call_args_list), 1)
+            read.reset_mock()
+            self.assertEqual(client.resume(saved)['state'], 'matched')
+            self.assertEqual(sum(Path(c.args[0]) == path for c in read.call_args_list), 1)
 
     def test_checkout_changes_while_checks_are_running(self):
         original = builds.status
@@ -137,6 +165,17 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         with v1.Project(self.folder) as session, self.assertRaisesRegex(v1.Error, 'recovery'):
             session.evidence([CONTROL])
 
+    def test_final_assessment_requires_explicit_selection(self):
+        self.edit('benchmarks/score', lambda doc: doc.update(assessment={
+            'tolerances': {'error': {'absolute': 0, 'relative': 0}}}))
+        self.commit('A statistical check for final results only.')
+        self.build_all()
+        with v1.Project(self.folder) as session:
+            saved = session.evidence([CONTROL], final=['benchmarks/score'])
+            self.assertEqual(session.resume(saved)['assessments'], [])
+            self.assertEqual(session.resume(saved, include_final=True)['assessments'],
+                             [session.call('assess', benchmark='score')])
+
     def test_all_benchmark_subjects_including_control_are_required(self):
         self.build_all()
         with v1.Project(self.folder) as session:
@@ -144,6 +183,7 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
             self.assertEqual(set(receipt['runs']), {'benchmarks/score#fit-a', 'benchmarks/score#zero'})
             result = session.resume(receipt)
             self.assertEqual(result['state'], 'matched')
+            self.assertEqual(result['assessments'], [])
             self.assertEqual({row['subject'] for row in result['files']}, {'fit-a', 'zero'})
             row = result['files'][0]
             self.assertEqual(row['comparison'], 'observations')
@@ -151,13 +191,32 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
             values.update(commit='a' * 40, produced='2020-01-01')
             revised = self.temporary / 'revised.json'
             revised.write_text(json.dumps(values, indent=4))
-            self.assertEqual(replay._observations(revised), row['sha256'])
+            self.assertEqual(replay._observations(revised.read_bytes()), row['sha256'])
             values['values'][0]['value'] += 0.000001
             revised.write_text(json.dumps(values))
-            self.assertNotEqual(replay._observations(revised), row['sha256'])
+            self.assertNotEqual(replay._observations(revised.read_bytes()), row['sha256'])
             del receipt['runs']['benchmarks/score#zero']
             with self.assertRaisesRegex(v1.Error, 'score#zero'):
                 session.resume(receipt)
+
+    def test_benchmark_receipt_cannot_substitute_later_measurements(self):
+        self.build_all()
+        ref = 'benchmarks/score'
+        with v1.Project(self.folder) as session:
+            saved = session.evidence([ref])
+            path = Path(session.resume(saved)['files'][0]['path'])
+            values = json.loads(path.read_bytes())
+            values['values'][0]['value'] += 1
+            status = builds.status
+
+            def change_after_check(*args, **kwargs):
+                checked = status(*args, **kwargs)
+                path.write_text(json.dumps(values))
+                return checked
+
+            with patch.object(builds, 'status', side_effect=change_after_check):
+                self.assertEqual(session.evidence([ref]), saved)
+            self.assertEqual(session.resume(saved)['state'], 'needs-build')
 
     def test_validation_cannot_consume_a_final_step(self):
         self.edit(CONTROL, lambda doc: doc['run'].update(inputs={'leak': {'from': FINAL, 'output': 'times'}}))
@@ -180,6 +239,7 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         for ref in (CONTROL, FINAL, 'environments/test-python'):
             self.assertIn(f'`project/{ref}.json`', result.stdout)
         self.assertIn('before staging', result.stdout)
+        self.assertIn('missed objective', result.stdout)
         self.assertNotIn('--yes', result.stdout)
         doc = '# No improvement\n\nRevisit controls.\n\n' + result.stdout
         path = self.root / 'HANDOFF.md'

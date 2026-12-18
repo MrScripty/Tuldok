@@ -98,10 +98,27 @@ def _arguments(required=(), **properties):
     return {'type': 'object', 'properties': properties, 'required': list(required), 'additionalProperties': False}
 
 
+# The project definition checker owns nested benchmark semantics.
+STUDY_FIELDS = dict(subjects={'type': 'array', 'items': {'type': 'object'}, 'minItems': 1},
+                    metrics={'type': 'array', 'items': {'type': 'object'}},
+                    cases={'type': 'object'}, summary={'type': 'object'}, description=_TEXT,
+                    assessment={'type': 'object'})
+_SCRIPT = _arguments(['name', 'command', 'outputs'], name=_NAME,
+                     command={'type': 'array', 'items': _TEXT, 'minItems': 1},
+                     outputs={'type': 'object', 'additionalProperties': _TEXT},
+                     inputs={'type': 'object', 'additionalProperties': {
+                         'type': 'array', 'items': _TEXT, 'minItems': 2, 'maxItems': 2}},
+                     sources={'type': 'array', 'items': _TEXT}, environment=_NAME,
+                     python=_NAME, packages={'type': 'object', 'additionalProperties': _TEXT},
+                     seconds={'type': 'integer', 'minimum': 1}, title=_TEXT,
+                     study=_arguments(['subjects', 'metrics'], **STUDY_FIELDS))
+
 _COLUMNS = dict(key=_NAME, truth=_NAME, prediction=_NAME, baseline=_NAME)
 _COMPARE = _arguments(['run', 'output', *_COLUMNS], run=_RUN, output=_NAME, **_COLUMNS)
 _PROSE = {'type': 'string', 'minLength': 1, 'maxLength': 2000, 'pattern': r'\S'}
 _DECISION = dict(case=_ARRAY, reasoning=_PROSE, limitation=_PROSE, next_experiment=_PROSE)
+_REPORT_NUMBER = {'type': 'integer', 'minimum': 1}
+_COMPARISON_PATH = {'type': 'string', 'minLength': 1, 'maxLength': 512}
 _FOLLOWUP = dict(outcome=_PROSE, evidence=_PROSE, limitation=_PROSE, next_experiment=_PROSE)
 CASE_FOLLOWUP = _arguments(_FOLLOWUP, **_FOLLOWUP)
 _RECEIPT = {'type': 'string', 'maxLength': RECEIPT_LIMIT}
@@ -206,7 +223,7 @@ OPERATIONS = (
               'from the results file.', 'inspect', False, _arguments(), ('benchmarks',)),
     Operation('assess', 'Compare managed measurements to committed findings and evaluate per-case objectives.',
               'inspect', False, _arguments(['benchmark'], benchmark=_NAME),
-              ('benchmark', 'commit', 'reproduction', 'reason', 'metrics', 'objectives')),
+              ('benchmark', 'commit', 'reproduction', 'reason', 'statistics', 'metrics', 'objectives')),
     Operation('output_table', 'Preview a named step CSV or compare classification predictions by case ID '
               'as an exploratory read.', 'inspect', False,
               _arguments(['run', 'output'], run=_RUN, output=_NAME, offset=_OFFSET, case=_TEXT,
@@ -217,10 +234,16 @@ OPERATIONS = (
     Operation('case_note', 'Draft a Markdown decision for a paired case from current committed validation runs.',
               'inspect', False, _arguments(['run', 'output', 'compare', *_DECISION],
                                            run=_RUN, output=_NAME, compare=_COMPARE, **_DECISION), ('markdown',)),
-    Operation('case_followup', 'Draft a Markdown follow-up to a validation decision without checking cited evidence.',
-              'inspect', False, _arguments(['receipt', *_FOLLOWUP], receipt=_RECEIPT, **_FOLLOWUP), ('markdown', 'path')),
-    Operation('saved_case', 'Read the saved validation decision and optionally check its checksum against local evidence.',
-              'inspect', False, _arguments(check={'type': 'string', 'pattern': '^[0-9a-f]{64}$'}),
+    Operation('case_followup', 'Draft a report with an optional link to a committed validation receipt under the code root.',
+              'inspect', False, _arguments(['receipt', *_FOLLOWUP], receipt=_RECEIPT, comparison=_COMPARISON_PATH,
+                                           **_FOLLOWUP), ('markdown', 'path')),
+    Operation('case_link', 'Draft a link from a numbered report to a committed validation receipt in the code root.',
+              'inspect', False, _arguments(['receipt', 'followup', 'path'], receipt=_RECEIPT,
+                                           followup=_REPORT_NUMBER, path=_COMPARISON_PATH),
+              ('markdown', 'path', 'validation', 'runs')),
+    Operation('saved_case', 'Read the saved decision or use its checksum to check the original pair or one linked follow-up.',
+              'inspect', False, {**_arguments(check={'type': 'string', 'pattern': '^[0-9a-f]{64}$'}, followup=_REPORT_NUMBER),
+                                 'dependentRequired': {'followup': ['check']}},
               ('path', 'decision')),
     Operation('open_case_note', 'Check a Markdown case decision against local validation evidence without building.',
               'inspect', False, _arguments(['receipt'], receipt=_RECEIPT),
@@ -260,9 +283,14 @@ OPERATIONS = (
               'inspect', False, _arguments(['validation'], validation=_TARGETS, final=_TARGETS,
                                            variables={'type': 'array', 'items': _NAME, 'maxItems': TARGET_LIMIT}),
               ('markdown',)),
-    Operation('resume', 'Check a receipt or handoff and plan validation, optionally including frozen final steps.',
+    Operation('check_trials', 'Compare a working-file run and optional control with committed validation outputs.',
+              'inspect', False, _arguments(['run'], run=_RUN, control=_RUN),
+              ('state', 'plan', 'validation', 'final', 'trials', 'notes', 'files', 'assessments', 'receipt')),
+    Operation('resume', 'Check a receipt or linked follow-up and return its plan, outputs and declared assessments.',
               'inspect', False, _arguments(['receipt'], receipt=_RECEIPT,
-                                           include_final=_FLAG), ('state', 'plan', 'files', 'validation', 'final')),
+                                           include_final=_FLAG, followup=_REPORT_NUMBER,
+                                           table=_arguments(['target', 'output'], target=_REFERENCE, output=_NAME)),
+              ('state', 'plan', 'files', 'validation', 'final', 'assessments')),
     Operation('estimates', 'List the stored estimates of disk and time for the definitions as they now are.',
               'inspect', False, _arguments(), ('estimates',)),
     Operation('environments', 'List the environments with the interpreter recorded on this machine and their last '
@@ -502,6 +530,8 @@ OPERATIONS = (
                          keep={'type': 'string', 'enum': ['one', 'both', 'none']}, sets={**_SETS, 'minItems': 1},
                          note={'type': 'string', 'maxLength': 4000}),
               ('task', 'record', 'state', 'unsaved')),
+    Operation('draft_script', 'Stage a new CPU script as an unsaved step or benchmark with a study and results output.',
+              'edit', True, _SCRIPT, ('target', 'environment', 'definition', 'notes')),
     Operation('set_definition', "Check a definition's text and keep it as an unsaved edit.", 'edit', True,
               _arguments(['reference', 'text'], reference=_REFERENCE, text=_TEXT, create_only={'type': 'boolean'}),
               DEFINITION),

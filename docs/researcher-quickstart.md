@@ -26,6 +26,10 @@ and dependencies before you proceed.
    Read the metric count and tolerances. The summary file can differ because
    of timing, metadata or other values outside the statistical comparison.
    A numerical match can coexist with missed scientific targets.
+   Read the statistic named beside the Git revision and check the measured
+   value against the limit. Changing Statistic changes the table and subject
+   drawer. The registered comparison stays fixed. After you return to
+   Overview, the current assessment also flags missed or incomplete objectives.
 3. **Try a change.** Choose Branch study. Give it a new ID and a prediction.
    Review inherited inputs, case count, runtime, argument lines and sources.
    If a subject argument is blank, check **When the argument is blank**.
@@ -112,6 +116,22 @@ and Git history unchanged. Keep the [digit walkthrough](plans/finding/reports/wa
 handy for a worked example. Use a declared evaluator for numerical
 tolerances, objectives, uncertainty and publication.
 
+## Check a trial against Git
+
+For working-file predictions, **Check comparison against Git**
+keeps the current case and columns. Commit the reviewed scripts and
+definitions first. Choose a validation run and, when available, a
+separate control. Read the input names and review the proposed jobs
+before requesting a rebuild. If the worker lacks a local input, use
+the [owner command](agent-quickstart.md#get-a-validation-result)
+and choose **Check trials again**.
+
+Review each file, including scores. A match means the files agree
+byte for byte. Check the split and metrics yourself. Use **Inspect
+committed predictions** to see the same example on the Git runs,
+or **Back to trial predictions** to return to the originals. Only
+a current committed comparison can support a validation note.
+
 ## Keep a decision with the comparison
 
 Find one paired case in **Train**. Under the row, write the decision
@@ -147,10 +167,18 @@ Open **Evidence and run references** and check that study before acting
 on **Next question**. Checking the original case only verifies the
 paired predictions. Earlier reports remain available in the same card.
 
+A single follow-up can cover multiple studies. Compare the measured
+values with each objective even if the files match. When a matched
+report includes a step CSV, choose **Inspect CSV** to read the rows
+from that exact run. **Back to follow-up** returns to the report.
+[Review a percentage and its counts](plans/finding/reports/walkthrough.md#check-the-counts-behind-a-percentage).
+
 On Train open **Record a follow-up** under the case. Describe what
 happened, cite the revision, evidence and run IDs, and explain what
-remains uncertain and what to investigate next. **Preview follow-up**
-shows the updated note. **Download case note** saves a copy. Review the
+remains uncertain and what to investigate next. If the result has a
+committed validation receipt, enter its path from the code root.
+**Preview follow-up** shows the updated note and any linked targets.
+**Download case note** saves a copy. Review the
 diff against the current Git note before replacing it. Commit the update
 and revisit Overview. [Worked example](plans/finding/reports/walkthrough.md#follow-a-decision-through-a-later-result).
 
@@ -200,6 +228,35 @@ xvfb-run -a python tests/research_workspace_gui.py replay \
 # In the same reproduced digit profile, hold individual responses in Chromium.
 xvfb-run -a python tests/research_workspace_gui.py background \
   "$DIGIT_PEER/project/tuldok.json" "$BACKGROUND_LOG"
+```
+
+For the [diagnostic review](plans/finding/reports/walkthrough.md#verify-a-diagnostic-without-its-logs),
+use a separate clean clone of digits-pair.bundle and a new private
+profile. Review the trusted project and both validation commands
+first. The approval exercise deliberately declines one request,
+then approves the archive and evaluator. The repeat expects those
+two jobs alone. Set PAIR to the clone and LOG to an output parent.
+
+```sh
+install -D -m 600 "$DATA" "$HOME/.local/share/digits.csv.gz"
+xvfb-run -a python tests/research_workspace_gui.py pair-preview \
+  "$PAIR/project/tuldok.json" "$LOG/preview"
+xvfb-run -a python tests/research_workspace_gui.py pair-approve \
+  "$PAIR/project/tuldok.json" "$LOG/approval"
+xvfb-run -a python tests/research_workspace_gui.py pair-matched \
+  "$PAIR/project/tuldok.json" "$LOG/repeat"
+```
+
+To repeat the author preview, use a separate disposable clone at
+671906f and a new private profile. Set AUTHOR to that clone and
+DRAFT_LOG to a new directory outside it. The expected draft comes
+from the reviewed note in the later revision of the bundle.
+
+```sh
+mkdir -m 700 "$DRAFT_LOG"
+git -C "$AUTHOR" show 6c7f931:project/notes/validation-case.md > "$DRAFT_LOG/combined.md"
+xvfb-run -a python tests/research_workspace_gui.py pair-draft \
+  "$AUTHOR/project/tuldok.json" "$DRAFT_LOG/preview"
 ```
 
 Export writes both a history bundle and snapshot.bundle. The Lab snapshot

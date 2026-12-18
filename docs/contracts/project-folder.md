@@ -2350,7 +2350,10 @@ An objective requires a title, subject, metric and exactly one inclusive
 `at_most` or `at_least` bound. With `baseline`, multiply the bound by that
 other subject's value on the same case and group. Missing, ambiguous or unavailable
 pairs make the objective incomplete. All cases must pass to meet it. The report
-includes up to ten examples per metric or objective.
+includes up to ten examples per metric or objective. A complete
+single-case objective shows its measurement and target whether it
+passed or missed. For multiple cases only missed or unavailable
+examples are returned.
 
 Only current managed builds with measured rows linked to their producing runs
 can attest reproduction. Rebuild after a manual import, an older installation
@@ -4090,6 +4093,22 @@ comparison or review the variant as new work. Built-in operations and
 annotations require separate review. Use plan and assess for work
 outside this contract. The receipt cannot approve or publish anything.
 
+Resume checks the receipt first. It also returns an `assessments` array
+for explicitly selected benchmarks with assessment criteria. It omits
+dependencies and unselected final targets. Each report uses the reviewed
+Git revision. Read `statistics` for the summary fields compared, `metrics`
+for differences and `objectives` for scientific decisions. The array is
+empty for ordinary steps. A matching file state and a matching publication
+can coexist with a missed prediction. A changed receipt digest alone
+does not change the local comparison against Git.
+
+The CLI prints these reports after the file state. Inspection exits 1
+on a file mismatch and can preview missing jobs successfully. With
+`--build` it requires a match after rebuilding. Scientific misses leave
+these statuses intact. Use `assess --require-objectives` for a separate
+scientific gate. Older clients can replay the same receipt and run
+`assess` separately.
+
 For a single-file handoff use the inspect-only `project.handoff`
 operation with the evidence selection and optional `variables` list
 of external variable names. It returns a `markdown` string. The CLI
@@ -4101,7 +4120,9 @@ A separate preview is optional. Each build reviews current inputs.
 A project path outside the simple name syntax
 uses an explicit PROJECT variable. The generator does not inspect
 external values or infer cache requirements. Describe prerequisites,
-input identities and scientific decisions yourself.
+input identities and scientific decisions yourself. The instructions
+explain how to interpret a miss. Assessment outcomes are computed
+locally when reading the handoff.
 
 Pass the UTF-8 document as the receipt to resume. It must contain a
 single line of three backticks immediately followed by tuldok-replay-v1,
