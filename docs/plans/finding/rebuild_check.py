@@ -36,8 +36,9 @@ def check(page, folder, shots, cpu, *, phase='approve'):
 
         def choose(file):
             with page.expect_file_chooser() as chooser:
-                press('Open case note')
+                press('Open report')
             chooser.value.set_files(file)
+            page.get_by_role('button', name='Check validation', exact=True).press('Enter')
 
         damaged = {'name': 'damaged.md', 'mimeType': 'text/markdown', 'buffer': b'{}'}
         failure = page.locator('.case-note .failure')

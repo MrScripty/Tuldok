@@ -22,7 +22,7 @@ def check(page, folder, shots):
     assert result['files'][0]['run'] == earlier['runs'][0]['run']
     endpoint = '**/api/project/saved_case'
     page.get_by_role('link', name='Train', exact=True).press('Enter')
-    page.get_by_role('button', name='Open study view', exact=True).wait_for()
+    page.get_by_role('button', name='Open report', exact=True).wait_for()
     seen = []
     page.on('request', lambda r: seen.append(r.post_data_json) if r.url.endswith('/saved_case') else None)
     page.set_viewport_size(dict(width=1280, height=720))
@@ -151,6 +151,14 @@ def check_predictions(page, folder, shots, *, empty):
                 panel.get_by_role('button', name='Verify selected builds').press('Enter')
             expected = client.saved_case(check=key, from_plans=[plan['plan_id']], view=True)
             assert reply.value.json() == expected
+            inputs = expected['study']['comparison']['shared_inputs']
+            assert inputs['state'] == 'shared'
+            shared, = inputs['shared']
+            assert shared['reference'] == 'steps/data'
+            toggle_inputs = panel.get_by_text('Inspect 1 shared input run', exact=True)
+            toggle_inputs.press('Enter')
+            assert shared['run'] in panel.locator('.shared-runs').inner_text()
+            toggle_inputs.press('Space')
             rows = panel.get_by_role('region', name='Saved CSV view')
             rows.get_by_text('18 improved · 2 regressed', exact=False).wait_for()
             assert 'Controls before filtering' in rows.inner_text()

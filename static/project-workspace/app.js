@@ -26,7 +26,11 @@
     const hash = location.hash.replace(/^#/, ''), cut = hash.indexOf('/');
     const screen = cut < 0 ? hash : hash.slice(0, cut), id = cut < 0 ? '' : decodeURIComponent(hash.slice(cut + 1));
     state.screen = TABS.some(t => t[0] === screen) ? screen : 'map';
-    if (state.screen !== 'overview' || id === 'report') delete state.ui.savedDecision;
+    if (state.screen !== 'overview' || id === 'report') {
+      const saved = state.ui.savedDecision;
+      if (saved?.handoffCard) saved.away = true;
+      else delete state.ui.savedDecision;
+    }
     if (id) state.sel[state.screen] = id; else delete state.sel[state.screen];
   }
   function go(screen, id) {
@@ -322,7 +326,18 @@
     window.addEventListener('hashchange', () => { parse(); render(); });
     window.addEventListener('focus', () => { if (data.summary || failed) reread('focus'); });
     // Who may use a control comes from the session: draw the controls again when it changes.
-    window.addEventListener('tuldok-session', () => { if (failed) reread('focus'); else { $('aside')._for = null; if (data.map) act.redraw(); else { strip(); render(); } } });
+    window.addEventListener('tuldok-session', () => {
+      delete state.ui.savedDecision;
+      delete state.ui.openedCase;
+      delete state.ui.previousReport;
+      delete state.ui.outputTable;
+      if (failed) reread('focus');
+      else {
+        $('aside')._for = null;
+        if (data.map) act.redraw();
+        else { strip(); render(); }
+      }
+    });
     { const q = new URLSearchParams(location.search); state.benchmark = q.get('benchmark') || null; state.cmp = (q.get('cmp') || '').split(',').filter(Boolean).slice(0, COMPARE_MOST); for (const k of ADDRESSED) if (q.get(k)) state.ui[k] = q.get(k); }
     // The tab bar, once (spec-w4 R5): render() sets which link is current.
     for (const [id, label] of TABS) { const a = document.createElement('a'); a.href = '#' + id; a.textContent = label; a.dataset.tab = id; $('tabs').appendChild(a); }

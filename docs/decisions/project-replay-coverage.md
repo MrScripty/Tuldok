@@ -99,17 +99,72 @@ markers makes the text ordinary unchecked prose, as in older notes.
 For clients without count support use plain JSON evidence. No catalog
 or execution change is required.
 
+## Evaluate each limit once
+
+Previously `reviewed` read the union of measurements but walked the
+same cases again for each receipt count and each titled objective.
+`_Objectives` now owns the observations and decisions for one benchmark
+in one inspection. Handoff needs only the number of misses. Replay can
+ask the same object for the assessment. Only the display title is
+excluded from rule identity. Reports attach their own titles, examples
+and exact run selections. Incomplete decisions never acquire selections.
+
+No cache survives the benchmark, including between two historical
+plans in the same request. A fresh review must see edits, damage or
+different producers. The catalog and publication checks retain their
+own authority. Restoring separate calculation needs no migration,
+receipt update or change to the public responses.
+
+## Show the limiting case of a passing control
+
+A count of zero misses does not verify a written maximum. The same
+objective loop tracks the limiting value for a fixed bound. It
+returns that case only for a complete pass across multiple cases.
+A tie uses the first case ID in lexical order, independent of row
+order. A paired target varies by case. The measured value alone
+cannot establish which paired case came closest to failing.
+
+The new optional field leaves the existing example list intact.
+Assessment binds the exact case, group and producer through the same
+selection builder as for misses. The CLI and both desktop views
+present that field. Only opening a case requests more detail. Older
+callers may ignore the field and newer readers accept its absence.
+Reverting needs no storage, definition or receipt change.
+
+## Keep an open example through a display change
+
+Loading chart intervals can redraw Benchmarks while a case read is
+in flight. The old render discarded the response container. The same
+assessment can now recover its expanded objective lists and reuse
+the panel receiving the case response. Weak keys use the objective
+and selection objects from that assessment. A new assessment gets
+new objects, even when it cites the same run. No result is reused
+by name or run ID across assessments. Reverting affects only the
+browser's open state.
+
 ## Inspect the report on Overview
 
 The owner's [opening view](../plans/finding/reports/overview-replay.md)
 uses the same resume operation as the other readers. A local file
 picker handles separate receipts without interpreting project-supplied
 links or enabling server-side path access. The operator chooses scope.
-A new selection clears the previous check. No background comparison
+The embedded text and the chosen file each use the same check controls,
+request and result renderer. A new file clears only the file result.
+Both keep their own pending state and source label. No background comparison
 runs during a redraw. The result carries its own selected targets,
 panel coverage, file comparisons, measured counts and examples.
 Benchmarks and Overview render the same objective rows. Expanding the
 list of misses or file identities uses that response without further queries.
+Overview and Train use one size limit and UTF-8 decoder in
+`noteSource`. Each selection owns a lazy promise for the chosen text.
+The optional local preview and explicit checks share those bytes.
+Changing the selection replaces its controls and preview together.
+A late read can only update the detached preview. The owner can
+reselect the same path after edits. Every check still asks the
+service to verify current local products. The Markdown display shares
+the Git report renderer, keeps links inactive and falls back to plain
+text for large notes. JSON is always shown as plain text.
+
 Remove the controls to return to the read-only report. The receipt,
 project and service contract are unchanged.
 
@@ -165,3 +220,141 @@ Clients that require coverage must check for the field. Old versions
 can replay the same receipt with explicit final selection. Reverting
 the readers and comparison together restores the former display.
 Lab's decision command refuses to conclude on a missing coverage field.
+
+## Return to the handoff after navigation
+
+Each visit to Overview still reads the committed decision. Previously
+leaving the view discarded the chosen local file and expanded checks.
+Retain the owner's handoff card in memory during navigation. Restore
+it after the same handoff text and revision return for the owner.
+The original timestamps travel with the results. A session replacement,
+an unreadable or changed source or a different decision drops the card.
+No receipt or verification state enters browser storage or the URL.
+An explicit check always calls resume. Reverting this change loses
+the in-memory selection when the reader switches tabs.
+
+## Read a receipt with an optional saved view
+
+Train used to require a saved CSV view. Overview only checked
+files, even when the author had selected rows. A benchmark receipt
+therefore failed from Train and worked from Overview. Both now use
+the same validation request, local text reader and receipt controls.
+Train initially checked validation on selection. Two readers
+then had to repeat that work for full checks. Both screens now
+keep the file local until the reader chooses a scope. A single
+selection owns its preview and comparison controls. A late response
+cannot replace a newer selection. A session change drops the open
+report. The first checked study passes its existing response to
+the paging and rebuild controls without another inspection.
+
+The existing resume reader chooses the view from the validated study
+blocks. Reuse its one parse, one inspection, checked products and
+original filters. A missing optional view permits an ordinary
+comparison. Never retry refusals or infer the final scope. Study
+reports still offer their existing paging and review controls in
+Train. Paired case notes still verify the individual observation
+before enabling follow-ups.
+
+No catalog change, new permission, storage or document migration.
+Clients with the old contract can keep the explicit view and plain
+checks. Deploy matching desktop assets and service together. Revert
+the assets before removing the optional value from resume.
+
+## Open a report without guessing the document type
+
+Two readers tried benchmark reports in the paired case picker.
+Train sent them immediately to the case-only operation and both
+readers had to choose the files again. One picker now owns the
+local preview and explicit checks. Train and Overview request the
+same report inspection through resume. Both use the returned
+decision and the same action for a linked follow-up.
+
+The project reader recognizes the replay and decision blocks in
+one pass. Delivery review uses the same decoder without opening
+products. The case inspector compares the exact pair, verifies the
+recorded observation on a match and supplies the existing rebuild
+plan when missing. Explicit case reads and report reads share that
+inspector. Study views use the existing optional view path. A bad
+block ends the request before inspection. Historical selection,
+builds and manual tables retain their own explicit operations.
+No change to the catalog, database, approval boundary or file formats.
+
+Old instructions may name either former picker. Use **Open report**
+for both, then choose the scope. Existing strict clients continue
+to work. Update the service before the desktop. Roll back the
+desktop first, then remove the opt-in report flag if needed.
+
+## Return to a checked receipt
+
+Train keeps the previous completed inline receipt panel alongside
+the active selection. The panel owns its original file, scope,
+rendered evidence and check time. Returning moves the existing
+panel back into view. The name is a label only. Every selection
+starts unchecked even when its name matches. Explicit verification
+clears the previous timestamp on that panel before making a new
+request. Only a completed comparison sets the time again.
+
+Retention is limited to one previous comparison in the signed-in
+page. An unfinished check or refusal never replaces it. The
+session change handler discards both selections. Case actions
+and study rebuilds use their existing checked decision and approval
+path. No browser storage, URL, catalog, plan or service changes.
+Revert the desktop changes to return to single-selection behavior.
+
+## Choose prediction files from the checked comparison
+
+A plain receipt named the producing runs but had no route to their
+predictions. Studies and follow-ups opened the right CSV, then
+requested the current project product list to populate baseline
+choices. That list can include newer experiments and final outputs.
+
+The project comparison already supplies the matched state, validation
+targets, local producers and named CSV outputs. Train and Overview
+use one selector over those fields. On a match it carries only those
+validation run IDs and output names to the existing CSV reader,
+along with the return destination. The same selection supplies the
+baseline choices and survives filtering. The service verifies the
+requested producer when reading a table. Returning restores the
+previously checked report. No new report check is implied.
+
+Opening a file from a run remains exploratory and uses the product
+list. Session changes drop table state. No catalog migration, new
+endpoint or change to permissions, checksums or evidence formats.
+Reverting the desktop restores the former choices and removes CSV
+inspection from ordinary receipts. The explicit CLI selection remains
+available.
+
+## Reuse column names within a comparison
+
+The prediction form previously asked for another preview to learn
+a control's columns even if the reader had opened that file. The
+validation choices now belong to one checked comparison object.
+Redrawing that result preserves the choices. A new check creates
+a different object, even at the same scope. Closing the session
+drops the views that keep these objects alive.
+
+Saved tables and requested previews supply column names only for
+a matching run, output and file SHA-256. Unknown columns still need
+a preview. This shortcut supplies the form only. Pairing, filtering
+and paging still request the actual rows and check both producers.
+Direct run exploration keeps its own product choices. Revert this
+desktop change to request the extra preview again. There is no
+stored data or service contract to migrate.
+
+## Select both prediction roles on the checked report
+
+Opening one CSV implicitly made that file the selected side. The
+reader had to know this before choosing a file. The report now
+offers both roles together when several validation CSVs are
+available. Both choices begin empty. Neither output order nor a
+name establishes the intended scientific control. The reader may
+choose one file twice when it contains two prediction columns.
+
+The selection belongs to the same comparison as the column names.
+Opening either a single file or a pair sends the same eligible
+choices to the existing inspector. The pair initializes its baseline
+draft with the chosen run and output. The inspector owns column
+matching, requests and filters. The service continues to verify
+both producers and compute the paired outcomes. No evidence is
+written or approved by choosing roles. Removing the pair controls
+restores single-file navigation without migration.

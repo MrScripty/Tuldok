@@ -22,7 +22,7 @@ _DESCRIPTION = """## Validation decision
 
 Exploratory classification by exact text. Review the reasoning, limitation
 and next experiment below. The observation is the author's recorded result.
-Use Train → Open case note to check it against local evidence. If evidence
+Use Train → Open report, then Check validation. If evidence
 is missing, review the project prerequisites and preview with
 `tu resume PROJECT NOTE.md` before considering a validation build.
 """
@@ -394,15 +394,21 @@ def require_validation_receipt(saved):
         raise ProjectError('Choose a validation-only receipt for a follow-up.', 'invalid')
 
 
+def read_report(project_id, raw):
+    """Decode the receipt and any attached decision before touching local products."""
+    saved, blocks = replay.read_handoff(project_id, raw, report=True)
+    study = blocks.get(STUDY_FENCE) or {}
+    case = None
+    if not study and any(blocks.values()):
+        case, _, _ = _read_case(saved, blocks)
+    return saved, study, case
+
+
 def delivery(project_id, raw):
     """Validate the same note blocks and links as a local reader, with no project opening."""
-    extra = (_FENCE, _FOLLOWUP, _LINK) if any(marker.encode() in raw for marker in (_FENCE, _FOLLOWUP, _LINK)) else ()
-    saved, blocks = replay.read_handoff(project_id, raw, *extra)
-    links = {}
-    if extra:
-        note, _, _ = _read_case(saved, blocks)
-        links = {n: row['comparison'] for n, row in enumerate(note['followups'], 1) if 'comparison' in row}
-    study = blocks.get(STUDY_FENCE, {})
+    saved, study, case = read_report(project_id, raw)
+    reports = case['followups'] if case else ()
+    links = {n: row['comparison'] for n, row in enumerate(reports, 1) if 'comparison' in row}
     return saved, links, study.get('prerequisites', {})
 
 
@@ -457,9 +463,14 @@ def inspect_note(project, text, *, expected=None, followup=None):
 def _inspect_case(project, note, saved, followup):
     if followup is not None:
         return dict(**note, state='unchecked', comparison=check_link(project, note, followup)), None
+    result, inspection = inspect_case_report(project, note, saved)
+    return result['decision'], inspection
+
+
+def inspect_case_report(project, note, saved):
     selection, refs = note['selection'], saved['validation']
     result, inspection = replay.inspect_comparison(project, saved, False, table=_table(refs, selection))
-    page = result['table']
+    page = result.pop('table')
     command = None
     if page is not None:
         if _observation(page) != note['observation']:
@@ -467,4 +478,5 @@ def _inspect_case(project, note, saved, followup):
         command = inspection.definitions[refs[0]]['run']['command']
     # Replay already reviewed the exact validation pair under this lock.
     rebuild = result['plan'] if result['state'] == 'needs-build' else None
-    return dict(**note, state=result['state'], page=page, command=command, rebuild=rebuild), inspection
+    result['decision'] = dict(**note, state=result['state'], page=page, command=command, rebuild=rebuild)
+    return result, inspection

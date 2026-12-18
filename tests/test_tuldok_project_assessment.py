@@ -80,6 +80,33 @@ class Criteria(unittest.TestCase):
             data['y'] = ('', 2)
         self.assertEqual(assessment._objective(rule, 2, observations)['examples'], [])
 
+    def test_limiting_case_uses_fixed_bound_direction_and_breaks_ties_by_case(self):
+        for bound, limit, kind, expected in [('at_most', -1, 'maximum', 'a'), ('at_least', -9, 'minimum', 'b')]:
+            rule = dict(title='Control', subject='s', metric='m', **{bound: limit})
+            cases = [('z', ('', -1)), ('d', ('', -9)), ('a', ('', -1)), ('b', ('', -9))]
+            for order in (cases, reversed(cases)):
+                row = assessment._objective(rule, 4, {('s', 'm'): dict(order)})
+                self.assertEqual(row['examples'], [])
+                self.assertEqual(row['limiting_case'], dict(kind=kind, case=expected, value=limit, target=limit))
+                with redirect_stdout(io.StringIO()) as output:
+                    from tuldok_project.__main__ import _print_assessment
+                    _print_assessment(dict(benchmark='b', reproduction='matched', commit='abc', reason=None,
+                                           metrics=[], statistics=[], objectives=[row]))
+                self.assertIn(f'  {kind}  {expected}  measured {limit}  limit {limit}', output.getvalue())
+
+    def test_no_limiting_case_for_ambiguous_missing_failed_single_or_paired_measurements(self):
+        rule = policy()['objectives'][1]
+        rows = mock.Mock()
+        rows.observations.return_value = [('fit-a', 'error', 'x', 'one', 1),
+                                           ('fit-a', 'error', 'x', 'two', 2),
+                                           ('fit-a', 'error', 'y', 'one', 1)]
+        self.assertNotIn('limiting_case', assessment._Objectives(rows, 'b', [rule], 2).report(rule, {}))
+        for data, count in [([0], 1), ([0], 2), ([1, None], 2), ([0, 3], 2), ([float('inf'), 0], 2)]:
+            values = {('fit-a', 'error'): {str(i): ('', v) for i, v in enumerate(data)}}
+            self.assertNotIn('limiting_case', assessment._objective(rule, count, values))
+        values = {(s, 'error'): {'x': ('', 0), 'y': ('', 4)} for s in ('fit-a', 'zero')}
+        self.assertNotIn('limiting_case', assessment._objective(policy()['objectives'][0], 2, values))
+
     def test_misses_cover_every_case_even_when_examples_are_truncated(self):
         rule = policy()['objectives'][1]
         data = {('fit-a', 'error'): {str(i): ('', i) for i in range(16)}}
@@ -87,6 +114,24 @@ class Criteria(unittest.TestCase):
         self.assertEqual((row['passed'], row['misses'], len(row['examples'])), (3, 13, 10))
         self.assertIsNone(assessment._objective(rule, 17, data)['misses'])
         self.assertEqual(assessment._objective(dict(rule, at_most=15), 16, data)['misses'], 0)
+
+    def test_case_decisions_are_local_to_one_benchmark_and_one_bound(self):
+        rows = mock.Mock()
+        rows.observations.return_value = [('fit-a', 'error', 'x', 'g', 4), ('zero', 'error', 'x', 'g', 3)]
+        subjects = {'fit-a': {'run_id': 'r1'}, 'zero': {'run_id': 'r2'}}
+        upper = dict(subject='fit-a', metric='error', at_most=2)
+        rules = [upper, dict(upper, baseline='zero'), dict(upper, at_most=5),
+                 dict(subject='fit-a', metric='error', at_least=2)]
+        with mock.patch.object(assessment, '_objective', wraps=assessment._objective) as evaluate:
+            for name in ('one', 'two'):
+                scores = assessment._Objectives(rows, name, rules, 1)
+                self.assertEqual([scores.misses(rule) for rule in rules], [1, 0, 0, 0])
+                first = scores.report(dict(upper, title='First'), subjects)
+                second = scores.report(dict(upper, title='Second'), subjects)
+                self.assertIsNot(first['examples'][0], second['examples'][0])
+                self.assertEqual(second['examples'][0]['selection']['benchmark'], name)
+                self.assertEqual(second['rule']['title'], 'Second')
+            self.assertEqual(evaluate.call_count, 8)
 
     def test_paired_cases_match_by_identity_and_unavailable_is_never_a_pass(self):
         rule = policy()['objectives'][0]
@@ -186,6 +231,22 @@ with open(os.path.join(arguments.out, 'predictions.json'), 'w') as handle:
             client.inspect_case(query)
         self.assertEqual(caught.exception.code, 'stale')
 
+    def test_passing_case_from_replay_opens_only_the_selected_producer(self):
+        self.build_all()
+        with v1.Project(self.folder) as client:
+            note = client.handoff(['benchmarks/score'])
+            result = client.resume(note)
+            objective = result['assessments'][0]['objectives'][1]
+            self.assertEqual(objective, client.call('assess', benchmark='score')['objectives'][1])
+            sample = objective['limiting_case']
+            query = sample['selection']
+            self.assertEqual(query['case'], sample['case'])
+            self.assertEqual(query['run'], next(f['run'] for f in result['files'] if f['subject'] == 'fit-a'))
+            self.assertEqual(client.inspect_case(query)['rows'][0]['value'], sample['value'])
+            with self.assertRaises(v1.Error) as stale:
+                client.inspect_case(dict(query, run='0' * 32))
+            self.assertEqual(stale.exception.code, 'stale')
+
     def test_handoff_carries_only_distinct_absolute_upper_limits(self):
         def limits(doc):
             rules = doc['assessment']['objectives']
@@ -202,7 +263,15 @@ with open(os.path.join(arguments.out, 'predictions.json'), 'w') as handle:
                 note = client.handoff(selection)
                 reads.assert_called_once()
             self.assertIn('| Validation | `score` | `fit-a` | `error` | 2 | 0/6 |', note)
-            checks = client.resume(note)['count_checks']
+            with mock.patch.object(assessment, '_objective', wraps=assessment._objective) as evaluate:
+                response = client.resume(note)
+                self.assertEqual(evaluate.call_count, 3)  # One relative, one ceiling, one floor.
+                self.assertEqual(client.resume(note), response)
+                self.assertEqual(evaluate.call_count, 6)
+            objectives = response['assessments'][0]['objectives']
+            self.assertEqual([o['rule']['title'] for o in objectives],
+                             ['Beat zero', 'Bound absolute error', 'Another title', 'Floor'])
+            checks = response['count_checks']
             self.assertEqual([row['state'] for row in checks], ['matched'])
             study = dict(question='Fit?', outcome='Below limit', evidence='Cases', limitation='Small',
                          next_experiment='Repeat')
@@ -238,7 +307,9 @@ with open(os.path.join(arguments.out, 'predictions.json'), 'w') as handle:
             with mock.patch.object(assessment, '_observations', wraps=assessment._observations) as observations, \
                     mock.patch.object(assessment.builds, 'status', wraps=assessment.builds.status) as status, \
                     mock.patch.object(store.Project, '_require_benchmark', side_effect=AssertionError('Read twice')):
-                result = client.resume(saved)
+                with mock.patch.object(assessment, '_objective', wraps=assessment._objective) as evaluate:
+                    result = client.resume(saved)
+                    self.assertEqual(evaluate.call_count, 3)  # Two declared rules and a custom count.
                 status.assert_called_once()
                 observations.assert_called_once()
             self.assertEqual([c['state'] for c in result['count_checks']], ['matched'] * 2)
@@ -618,7 +689,8 @@ with open(os.path.join(arguments.out, 'predictions.json'), 'w') as handle:
                 self.assertEqual(report['reproduction'], 'pending')
                 self.assertIn('freshness is unknown', report['reason'])
                 self.assertEqual(self.plan('benchmarks/score')['counts']['build'], 3)
-                self.assertTrue(all(row['status'] == 'pending' for row in report['objectives']))
+                self.assertTrue(all(row['status'] == 'pending' and 'limiting_case' not in row
+                                    for row in report['objectives']))
         self.assertEqual(self.report()['reproduction'], 'matched')
 
     def test_display_titles_schedule_no_jobs_but_settings_still_do(self):

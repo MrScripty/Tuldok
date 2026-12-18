@@ -43,7 +43,7 @@ window.LabCases = (() => {
     const title = side === 'baseline' ? 'Baseline source' : 'Code, settings and inputs';
     const box = h('details', 'trace-source');
     box.dataset.side = side;
-    box.appendChild(h('summary', null, title + ' · ' + data.lineage.length + ' runs'));
+    box.appendChild(h('summary', null, title + ' · ' + window.LabScreens.parts.plural(data.lineage.length, 'run')));
     for (const run of data.lineage) {
       const source = route ? action(run.reference, side + ':run:' + run.run, () => route(run.run, side))
         : h('strong', 'mono', run.reference + ' · ' + run.run);
@@ -54,14 +54,21 @@ window.LabCases = (() => {
     if (data.truncated) box.appendChild(h('p', 'note', 'Showing the first 64 runs. Follow the input IDs for earlier steps.'));
     body.appendChild(box);
   }
+  // Redraws reuse the exact assessment selection. A new report has new objects,
+  // even when the case ID and the producer happen to be unchanged.
+  const inspected = new WeakMap();
   function checkedCase(cases, label, selection, key) {
     const line = h('p', 'mono');
     cases.appendChild(line);
     if (!selection) { line.textContent = label; return; }
-    const body = h('div', 'checked-case');
-    body.hidden = true;
-    body.setAttribute('aria-live', 'polite');
+    let body = inspected.get(selection);
+    if (!body) {
+      body = h('div', 'checked-case');
+      body.hidden = true;
+      body.setAttribute('aria-live', 'polite');
+    }
     const button = action(label, key, async () => {
+      inspected.set(selection, body);
       body.hidden = !body.hidden;
       button.setAttribute('aria-expanded', String(!body.hidden));
       // One captured result per example in this report. Closing keeps the checked evidence in place.
@@ -84,7 +91,7 @@ window.LabCases = (() => {
         body.replaceChildren(h('p', 'failure', error.message));
       }
     });
-    button.setAttribute('aria-expanded', 'false');
+    button.setAttribute('aria-expanded', String(!body.hidden));
     line.appendChild(button);
     cases.appendChild(body);
   }

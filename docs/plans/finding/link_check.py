@@ -91,6 +91,28 @@ def check(page, folder, shots, cpu, *, phase='matched'):
         calls = []
         page.on('request', lambda r: calls.append(r.url.split('/')[-1]) if '/api/project/' in r.url else None)
 
+        if phase == 'report':
+            before = project.call('runs')
+            # Simulate discovery without a default local note. All checks use real files and services.
+            page.route('**/api/project/saved_case', lambda route: route.fulfill(json={
+                'decision': None, 'handoff': {'commit': '1' * 40, 'text': '# Separate decision'}}))
+            page.get_by_role('link', name='Train', exact=True).press('Enter')
+            page.get_by_role('button', name='Open report', exact=True).wait_for()
+            page.get_by_role('link', name='Overview', exact=True).press('Enter')
+            card = page.get_by_role('region', name='Git handoff')
+            card.get_by_label('Separate receipt file').set_input_files(note)
+            report = act('resume', 'Check validation', card)
+            assert report['decision'] == project.open_case_note(text)
+            check = act('resume', 'Check follow-up 3', card)
+            assert check == project.resume(text, followup=3)
+            press('Back to case history', panel)
+            card.get_by_role('button', name='Check follow-up 3', exact=True).wait_for()
+            assert calls.count('resume') == 2 and 'open_case_note' not in calls
+            assert not set(calls).intersection(('request_build', 'approve_build', 'save'))
+            assert project.call('runs') == before
+            clean()
+            return
+
         def choose(number):
             if number < latest:
                 page.get_by_text(f'Earlier reports ({latest - 1})', exact=True).press('Enter')
@@ -205,8 +227,9 @@ def check(page, folder, shots, cpu, *, phase='matched'):
                 page.wait_for_timeout(50)
             assert len(held) == 1
             with page.expect_file_chooser() as chooser:
-                press('Open case note')
+                press('Open report')
             chooser.value.set_files(note)
+            page.get_by_role('button', name='Check validation', exact=True).press('Enter')
             page.get_by_role('button', name='Review validation rebuild').wait_for()
             route, reply = held[0]
             assert reply.ok
@@ -251,7 +274,7 @@ def check(page, folder, shots, cpu, *, phase='matched'):
             screenshot('reader-counts')
             press('Compare classification predictions')
             page.get_by_label('Baseline output', exact=True).wait_for()
-            assert calls.count('products') == 1
+            assert 'products' not in calls
             press('Back to follow-up')
             panel.get_by_text('0/1 · missed', exact=True).wait_for()
             assert calls.count('saved_case') == 1 and calls.count('output_table') == 1

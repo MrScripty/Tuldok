@@ -5,6 +5,11 @@ useful when approvals, preserving variants, comparing individual cases
 and independently checking a shared result matter. It has not earned
 the default on the registered timing criteria.
 
+The [full Digits assignment](digits-full.md) completed 3/3 pairs.
+Every recipient reproduced both validation steps and final, then
+added a validation experiment without changing the original work.
+Two tried to describe a step using a benchmark-only option.
+
 The [fresh Digits repeat](digits-receipt-repeat.md) finished 3/3 pairs.
 All six trial links traveled and all three recipients kept the original
 receipt current. Median baseline was 45.30 s and active effort was
@@ -524,10 +529,44 @@ Both fresh contributors used the [benchmark name](benchmark-name.md)
 from the definition and merged their work unchanged. Their new
 descriptions of the science can now be reviewed with the methods.
 
-**Next experiment.** Check whether an owner can reach both the original
-study and its separate quarter-step receipt on Overview. The file
-chooser currently appears only when the handoff lacks a receipt.
-Keep the original check available and never run work on opening.
+Two [independent readers](limiting-case.md) verified both reported
+control maxima from the displayed evidence. Both also distinguished
+the four validation waves from the separate frozen result. The
+claim of shared fits still came from the written note.
+
+Two [new readers](shared-fits.md) traced both models to the same
+training bank. One used the checked comparison. The other inspected
+all six subjects separately and twice tried a benchmark receipt
+in a saved CSV view. Returning from Benchmarks now preserves the
+selected receipt and the time of the last check on the same handoff.
+
+Four [Train readers](train-evidence.md) checked both receipts and
+correctly rejected independent training. Deferring verification until
+the reader chose a scope reduced resume requests from seven to four
+across two sessions per version. Both readers on the revised version
+first chose the case note picker. That added three refused submissions.
+No speed or preference advantage follows from these sessions.
+
+Both [readers with one picker](train-evidence.md#independent-checks-with-one-picker)
+verified the two reports without a format refusal. Each requested a
+third check of the original after seeing the extension.
+
+The [scripted return](train-evidence.md#return-to-a-comparison-at-a19a7c48)
+kept both expanded results and their original check times. Switching
+between them required no new inspection.
+
+The [plain Digits receipt](receipt-predictions.md) now leads to
+the two verified validation producers. The desktop reproduced the
+CLI comparison and both lost cases without listing products or
+rechecking the receipt on return.
+
+Both [independent readers](receipt-predictions.md#independent-validation-readers)
+found the correct local runs and both losses. One checked the same
+receipt in two tabs. The other opened the baseline first and the
+browser requested its columns a second time.
+
+**Next experiment.** Reuse columns already displayed for the same
+checked producer, keeping verification on every actual comparison.
 
 ## Review order
 
@@ -692,6 +731,21 @@ Keep the original check available and never run work on opening.
    under ca528971 and checks b91b1e97, 326542b1 and 00f7c80e.
    Review [benchmark names](benchmark-name.md) at bc7568bb under
    43a6fbee and daeea5c1, then descriptions at 282cabfe under 841abc5c.
+   Review [both receipts](linked-receipts.md) at fdd004c4 under e311a74d.
+   Review [independent readings and selected text](selected-report.md)
+   under fdf3d3c5 and 35e3a55f at d7c32c53, then dad04eb5 and 734a4d13.
+   Review [shared objective evaluation](objective-pass.md) under
+   5c1a0fc8 at 74611740.
+   Review [passing controls and case redraws](limiting-case.md) under
+   02fecb59, d880b97b and e1f47da0 at 334de165.
+   Review [shared inputs and return navigation](shared-fits.md) at
+   0b119070 under 13d65a5e and e683229d, then cd152bba under b5698e86.
+   Review [Train evidence checks](train-evidence.md) at 7f9f57f8 under
+   694494bb and dc098126, then 3e6194e2 under 46f3619e. Review the
+   single report picker at c28b01f2 under 5136806f and return to
+   the previous check at a19a7c48 under e8016adf. Review [prediction
+   files](receipt-predictions.md) at 7e5f83bc under dfa6052a and
+   the independent reader protocol at cd2db0a2.
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
 3. Review Digits through a71863e, handoff protocol b2f14d5 and
    delivery 924d8a1, then paired replay protocol 5201a50 and

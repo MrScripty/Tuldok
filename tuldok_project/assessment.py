@@ -120,6 +120,7 @@ def _objective(rule, cases, values):
     bound = rule['at_most' if upper else 'at_least']
     complete = len(measured) == cases and (baseline is None or measured.keys() == baseline.keys())
     passed = 0
+    limiting = limiting_case = None
     examples = []
     for case, (group, value) in measured.items():
         other_group, other = baseline.get(case, (None, None)) if baseline is not None else (group, 1)
@@ -130,14 +131,23 @@ def _objective(rule, cases, values):
             target = None
         elif (value <= target if upper else value >= target):
             passed += 1
+            # A fixed bound has one limiting value. A paired target varies by case.
+            if complete and baseline is None and cases > 1 and not examples:
+                if (limiting is None or (value > limiting if upper else value < limiting)
+                        or (value == limiting and case < limiting_case)):
+                    limiting, limiting_case = value, case
             # For a single panel the actual measurement is the evidence for either outcome.
             if cases != 1 or not complete:
                 continue
         if len(examples) < EXAMPLES:
             examples.append(dict(case=case, value=value, target=target))
     status = 'incomplete' if not complete else 'met' if passed == cases else 'missed'
-    return dict(rule=rule, status=status, passed=passed, cases=cases,
-                misses=cases - passed if complete else None, examples=examples)
+    result = dict(rule=rule, status=status, passed=passed, cases=cases,
+                  misses=cases - passed if complete else None, examples=examples)
+    if status == 'met' and limiting is not None:
+        result['limiting_case'] = dict(kind='maximum' if upper else 'minimum', case=limiting_case,
+                                       value=limiting, target=bound)
+    return result
 
 
 def _observations(rows, name, rules):
@@ -149,6 +159,45 @@ def _observations(rows, name, rules):
             # A repeated case with two groups has no unique paired measurement.
             measured[case] = (group, value if case not in measured else None)
     return values
+
+
+class _Objectives:
+    """One benchmark in one inspection. Counts and titled rules use the same case decisions."""
+
+    def __init__(self, rows, name, rules, cases):
+        self._name = name
+        self._values = _observations(rows, name, rules)
+        self._cases = cases
+        self._scores = {}
+
+    def _score(self, rule):
+        # Only the title is presentation. Keep every other rule field in the identity.
+        key = frozenset((k, v) for k, v in rule.items() if k != 'title')
+        if key not in self._scores:
+            self._scores[key] = _objective(rule, self._cases, self._values)
+        return self._scores[key]
+
+    def misses(self, rule):
+        return self._score(rule)['misses']
+
+    def report(self, rule, subjects):
+        score = self._score(rule)
+        row = dict(score, rule=rule, examples=[dict(e) for e in score['examples']])
+        samples = row['examples']
+        if 'limiting_case' in score:
+            row['limiting_case'] = dict(score['limiting_case'])
+            samples = [row['limiting_case']]
+        if not samples or row['status'] == 'incomplete':
+            return row
+        # Bind the displayed examples to this inspection without mutating the shared decision.
+        subject, metric = rule['subject'], rule['metric']
+        source = dict(benchmark=self._name, subject=subject, metric=metric, run=subjects[subject]['run_id'])
+        if baseline := rule.get('baseline'):
+            source.update(baseline=baseline, baseline_run=subjects[baseline]['run_id'])
+        for example in samples:
+            case = example['case']
+            example['selection'] = dict(source, case=case, case_group=self._values[subject, metric][case][0])
+        return row
 
 
 def assess(project, name):
@@ -187,16 +236,16 @@ def reviewed(inspection, plan, counts=(), *, policies=True, allow_incomplete=Fal
         name = ref.split('/')[1]
         document = inspection.definitions[ref]
         policy = document.get('assessment') if policies else None
-        values = None
+        objectives = None
         if selected := by_target.get(ref):
             subjects, metrics, _, _ = results._benchmark_names(document)
             cases = document.get('cases', {}).get('count')
             if not cases or any(r['subject'] not in subjects or r['metric'] not in metrics for _, r in selected):
                 raise ProjectError(f'Check the subject, metric and declared case count for {ref}.', 'invalid')
             rules = [rule for _, rule in selected] + (policy or {}).get('objectives', [])
-            values = _observations(inspection.measurements, name, rules)
+            objectives = _Objectives(inspection.measurements, name, rules, cases)
             for index, rule in selected:
-                count = _objective(rule, cases, values)['misses']
+                count = objectives.misses(rule)
                 if count is None:
                     if allow_incomplete:
                         continue
@@ -204,11 +253,11 @@ def reviewed(inspection, plan, counts=(), *, policies=True, allow_incomplete=Fal
                                        'invalid')
                 measured[index] = dict(count=count, cases=cases)
         if policy:
-            reports.append(_report(inspection, name, document, plan.review['commit'], values=values))
+            reports.append(_report(inspection, name, document, plan.review['commit'], objectives=objectives))
     return reports, measured
 
 
-def _report(inspection, name, document, revision=None, *, values=None):
+def _report(inspection, name, document, revision=None, *, objectives=None):
     policy = document.get('assessment', {})
     tolerances = policy.get('tolerances', {})
     rules = policy.get('objectives', [])
@@ -227,21 +276,9 @@ def _report(inspection, name, document, revision=None, *, values=None):
         report['objectives'] = [dict(rule=r, status='pending', passed=None, cases=count, misses=None, examples=[]) for r in rules]
         return report
     rows = inspection.measurements
-    if values is None:
-        values = _observations(rows, name, rules)
-    report['objectives'] = [_objective(r, count, values) for r in rules]
-    # The current or historical inspection already owns both run identities and the full groups.
-    for row in report['objectives']:
-        if row['status'] == 'incomplete':
-            continue
-        rule = row['rule']
-        subject, metric = rule['subject'], rule['metric']
-        source = dict(benchmark=name, subject=subject, metric=metric, run=entry['subjects'][subject]['run_id'])
-        if baseline := rule.get('baseline'):
-            source.update(baseline=baseline, baseline_run=entry['subjects'][baseline]['run_id'])
-        for example in row['examples']:
-            case = example['case']
-            example['selection'] = dict(source, case=case, case_group=values[subject, metric][case][0])
+    if objectives is None:
+        objectives = _Objectives(rows, name, rules, count)
+    report['objectives'] = [objectives.report(rule, entry['subjects']) for rule in rules]
     if not tolerances:
         return report
     # Even the first publication needs an unambiguous observation for each case.

@@ -476,7 +476,7 @@ def block(fence, value):
     return '\n'.join([fence, json.dumps(value, indent=2, sort_keys=True), '```', ''])
 
 
-def _blocks(text, fences):
+def _blocks(text, fences, *, report=False):
     """Scan once for the block types requested by this reader. Leave other prose alone."""
     blocks = {name: [] for name in fences}
     lines = iter(text.splitlines())
@@ -503,6 +503,8 @@ def _blocks(text, fences):
             else:
                 raise ValueError
             blocks[line].append(documents.decode('\n'.join(content)))
+        elif report and line.strip().startswith('```tuldok-'):
+            raise ValueError
     return blocks, table
 
 
@@ -522,7 +524,7 @@ def validate_citations(saved):
         raise ProjectError('Missing target citations.', 'invalid')
 
 
-def read_handoff(project_id, receipt, *extra):
+def read_handoff(project_id, receipt, *extra, report=False):
     from . import case_notes
     try:
         if isinstance(receipt, bytes):
@@ -532,9 +534,9 @@ def read_handoff(project_id, receipt, *extra):
         if not extra and receipt.lstrip().startswith('{'):
             saved, blocks, table = documents.decode(receipt), {}, None
         else:
-            has_decision = any(marker in receipt for marker in case_notes.STUDY_FENCES)
+            has_decision = report or any(marker in receipt for marker in case_notes.STUDY_FENCES)
             fences = case_notes.DECISION_FENCES if has_decision else extra
-            blocks, table = _blocks(receipt, (FENCE, *fences))
+            blocks, table = _blocks(receipt, (FENCE, *fences), report=report)
             saved, = blocks.pop(FENCE)
         if not documents.validator('replay').is_valid(saved):
             raise ValueError
@@ -558,13 +560,16 @@ def read_receipt(project_id, receipt):
 
 
 def resume(project, receipt, include_final=False, *, followup=None, connect=None, table=None, from_plans=None,
-           observations=False):
+           observations=False, report=False):
+    if report and (followup is not None or table is not None or connect is not None
+                   or from_plans is not None or observations):
+        raise ProjectError('Check a report with optional final results only.', 'invalid')
     if observations and (followup is not None or table is not None or connect is not None):
         raise ProjectError('Inspect observations without a follow-up, table or runtime connection.', 'invalid')
     if from_plans is not None and connect:
         raise ProjectError('Inspect historical files without connecting a runtime.', 'invalid')
     return inspect_selected(project, from_plans, lambda plans: _resume(
-        project, receipt, include_final, followup, connect, table, plans, observations))
+        project, receipt, include_final, followup, connect, table, plans, observations, report))
 
 
 def inspect_selected(project, from_plans, inspect):
@@ -593,22 +598,33 @@ def _history_read(project, *selections):
                            'Check the profile or use ordinary resume.', 'blocked') from None
 
 
-def _resume(project, receipt, include_final, followup, connect, table, from_plans, observations):
+def _resume(project, receipt, include_final, followup, connect, table, from_plans, observations, report):
     from . import case_notes
-    use_view = table and table.get('saved')
-    if use_view and (include_final or followup is not None):
+    if table and table.get('saved') and (include_final or followup is not None):
         raise ProjectError('Use the saved view with its original validation study only.', 'invalid')
     if followup is not None:
         if include_final:
             raise ProjectError('A case follow-up covers validation only.', 'invalid')
         note, _ = case_notes.recorded(project.project_id, receipt)
         return case_notes.check_link(project, note, followup, connect=connect, table=table, from_plans=from_plans)
-    saved, blocks = read_handoff(project.project_id, receipt)
-    study = blocks.get(case_notes.STUDY_FENCE, {})
-    if use_view:
-        result = case_notes.inspect_study(project, saved, study, view=True, offset=table.get('offset', 0),
-                                          connect=connect, from_plans=from_plans)
-        return dict(**result, study=study)
+    if report:
+        saved, study, case = case_notes.read_report(project.project_id, receipt)
+        if case:
+            return case_notes.inspect_case_report(project, case, saved)[0]
+        if not include_final:
+            table = {'saved': 'if-present'}
+    else:
+        saved, blocks = read_handoff(project.project_id, receipt)
+        study = blocks.get(case_notes.STUDY_FENCE, {})
+    if table and (use_view := table.get('saved')):
+        offset = table.get('offset', 0)
+        # Only a missing selection is optional. An invalid saved view is never retried as plain evidence.
+        required = use_view is True or offset > 0
+        if required or study:
+            result = case_notes.inspect_study(project, saved, study, view=required or 'view' in study,
+                                              offset=offset, connect=connect, from_plans=from_plans)
+            return dict(**result, study=study)
+        table = None
     return inspect_comparison(project, saved, include_final, runtime=connect() if connect else None, table=table,
                               prerequisites=study.get('prerequisites'), from_plans=from_plans,
                               observations=observations)[0]
@@ -643,9 +659,7 @@ def inspect_comparison(project, saved, include_final, *, runtime=None, table=Non
                       from_plans=from_plans)
     result = _check_receipt(checked, saved, include_final, prerequisites)
     inspection = checked.inspection
-    different = {item['run']: item for item in result['files'] if item['producer'] == 'different-run'}
-    if different:
-        result['input_history'] = run_lineage.Lineage(inspection).compare(different.values())
+    result.update(run_lineage.receipt_inputs(inspection, result['files']))
     if table is not None:
         if result['state'] == 'matched':
             result['table'] = output_tables.captured(inspection, capture.selected, table)

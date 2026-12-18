@@ -25,7 +25,8 @@ def check(page, folder, shots):
     assert calls.count('resume') == 0
     if embedded:
         receipt = root / 'HANDOFF.md'
-        assert not chooser.count()
+        assert chooser.count() == 1
+        output = card.get_by_role('region', name='HANDOFF.md check')
         assert validation.bounding_box()['y'] < card.locator('table').first.bounding_box()['y']
     else:
         assert chooser.count() == 1 and not full.is_visible()

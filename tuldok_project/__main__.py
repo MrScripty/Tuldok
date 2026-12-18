@@ -322,8 +322,13 @@ def _parser():
     connect_help = 'connect an unbound runtime to a trusted local Python before review'
     building.add_argument('--connect', metavar='ENVIRONMENT=INTERPRETER', help=connect_help)
     resume.add_argument('--followup', type=int, metavar='N', help='check only report N in a linked validation case note')
-    resume.add_argument('--view', action='store_true',
-                        help='show the study’s saved CSV view on a match, optionally with --offset')
+    view = resume.add_mutually_exclusive_group()
+    view.add_argument('--report', action='store_true',
+                      help='inspect a paired decision, saved study or receipt, optionally with --include-final')
+    view.add_argument('--view', action='store_true',
+                      help='require the study’s saved CSV view on a match, optionally with --offset')
+    view.add_argument('--view-if-present', dest='view', action='store_const', const='if-present',
+                      help='check validation and show a saved CSV view if available')
     resume.add_argument('--table', nargs=2, metavar=('STEP', 'OUTPUT'),
                         help='preview a named CSV on a match, e.g. --table steps/overlap counts or --table overlap counts')
     resume.add_argument('--from-plan', action='append', metavar='ID',
@@ -671,8 +676,9 @@ def _print_assessment(report, *, with_receipt=False):
         if row['misses']:
             score += ' · ' + _plural(row['misses'], 'case') + ' outside the limit'
         print(f"{row['status']}  {score}  {row['rule']['title']}")
-        for sample in row['examples']:
-            print(f"  {sample['case']}  measured {sample['value']}  limit {sample['target']}")
+        for sample in ([row['limiting_case']] if 'limiting_case' in row else row['examples']):
+            kind = sample['kind'] + '  ' if 'kind' in sample else ''
+            print(f"  {kind}{sample['case']}  measured {sample['value']}  limit {sample['target']}")
 
 
 def _assess(project, arguments):
@@ -1533,7 +1539,7 @@ def _replay_table(arguments):
     if arguments.view:
         if arguments.table or options.keys() - {'offset'} or options.get('offset', 0) < 0:
             raise UsageError('Use --view alone or with a nonnegative --offset. Omit manual table options.')
-        return dict(saved=True, **options)
+        return dict(saved=arguments.view, **options)
     if not arguments.table:
         if options:
             raise UsageError('Choose --table STEP OUTPUT before comparing or filtering a replay.')
@@ -1603,6 +1609,17 @@ def _print_comparison(result, arguments, *, trials=False):
     print('Check the scientific claim separately.')
     if not trials:
         print('A file match alone cannot establish independent reproduction.')
+    if inputs := result.get('shared_inputs'):
+        print('Inputs across selected runs ·', inputs['description'])
+        files = {f['run']: f for f in result['files']}
+        for item in inputs['shared']:
+            print(' ', item['reference'], '· run', item['run'])
+            for use in item['consumers']:
+                f = files[use['run']]
+                print('   ', f['target'], f['subject'] or '-', '· run', f['run'], '· input depth', use['depth'])
+        for run in inputs['without_inputs']:
+            f = files[run]
+            print('  No recorded input runs ·', f['target'], f['subject'] or '-', '· run', run)
     for row in result.get('input_history', ()):
         print('Input history', row['target'], row['subject'] or '-', '· local', row['run'], '· cited', row['cited_run'])
         print(' ', row['description'])
@@ -1640,6 +1657,8 @@ def _comparison(arguments, dsn):
     trials = arguments.command == 'check-trials'
     selection = _trial_selection(arguments) if trials else None
     table = None if trials else _replay_table(arguments)
+    if not trials and arguments.report and arguments.build:
+        raise UsageError('Use --report for inspection only. Review the receipt separately before building.')
     if not trials and arguments.observations and not arguments.json:
         raise UsageError('Use --observations with --json for inspection only.')
     if not trials and arguments.from_plan and arguments.build:
@@ -1668,7 +1687,7 @@ def _comparison(arguments, dsn):
                 return replay.check_trials(project, **selected, cite_trials=arguments.cite_trials,
                                            connect=lambda: _local_runtime(project, binding))
             return replay.resume(project, receipt, arguments.include_final, followup=arguments.followup, table=table,
-                                 from_plans=arguments.from_plan, observations=arguments.observations,
+                                 from_plans=arguments.from_plan, observations=arguments.observations, report=arguments.report,
                                  connect=(lambda: _local_runtime(project, binding)) if binding is not None else None)
 
     result = inspect(arguments.connect, selected=selection)
@@ -1715,7 +1734,7 @@ def _comparison(arguments, dsn):
                 print('For CSV comparisons, tu table accepts steps/name on either side for the current product.')
         for report in result['assessments']:
             _print_assessment(report, with_receipt=True)
-        if page := result.get('table'):
+        if page := result.get('table') or result.get('decision', {}).get('page'):
             source = page['source']
             print('Matched CSV', source['reference'], source['output'], 'run', source['run'])
             print('The file bytes match. Your choice of columns and interpretation remain exploratory.')
@@ -2650,7 +2669,7 @@ def _script(arguments, dsn):
 def _receipt_only(arguments):
     return not (arguments.build or arguments.yes or arguments.connect is not None or arguments.env
                 or arguments.followup is not None or arguments.from_plan or arguments.table or arguments.view
-                or arguments.observations
+                or arguments.observations or arguments.report
                 or _table_options(arguments, 'target'))
 
 

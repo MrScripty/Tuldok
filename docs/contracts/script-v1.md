@@ -32,7 +32,8 @@ remain importable. See [environment compatibility](project-folder.md#environment
 | Project.evidence(validation, final=(), trials=(), count_above=()) | Portable receipt dict for committed products. See [case counts](#record-a-case-count). |
 | Project.handoff(validation=None, final=(), variables=(), study=None, note=None, review=None, trials=(), count_above=()) | Markdown string with one [portable comparison](project-folder.md#portable-comparison). Supply validation references or a [table review](#reuse-an-inspected-table). No file is written. |
 | Project.check_trials(run=None, control=None, review=None, cite_trials=False) | Inspect a working-file validation step and optional separate control. Returns the same comparison fields as resume plus trials, notes, private review and portable receipt. [Details](#check-a-local-trial). |
-| Project.resume(receipt, include_final=False, followup=None, table=None, from_plans=None, observations=False) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final, coverage, files and assessments. Each file has target, subject, name, run, commit, [original](project-folder.md#portable-comparison), comparison, path, sha256, expected, state (matched or different) and csv (named step CSV). Older versions may omit original, commit, state and csv. Keep local paths private. For [matched rows](#use-matched-benchmark-rows), request `observations=True`. |
+| Project.resume(receipt, include_final=False, followup=None, table=None, from_plans=None, observations=False, report=False) | Takes the evidence dict, JSON text or full Markdown string. Returns state, plan, validation, final, coverage, files and assessments. Each file has target, subject, name, run, commit, [original](project-folder.md#portable-comparison), comparison, path, sha256, expected, state (matched or different) and csv (named step CSV). Older versions may omit original, commit, state and csv. Keep local paths private. For [matched rows](#use-matched-benchmark-rows), request `observations=True`. |
+| resume.report | Set true to [check a report](#check-a-report) in one inspection. Accepts only receipt and optional include_final alongside it. |
 | resume.from_plans | Optional list of local plan IDs. [Historical inspection](../agent-workflows.md#inspect-an-earlier-local-build) echoes the selection. Its plan omits review and cannot be submitted. |
 | resume.receipt_check | `all_files_matched` is true only if every declared panel was selected and all its recorded outputs matched. `inputs_sha256` is the selected committed input fingerprint that matched the receipt, including on a pending plan. Optional `matched_observation_rows` counts entries in the selected benchmark result files when the selected files all match. It includes unavailable entries and repeated cases across subjects and metrics. Older versions may omit this object. |
 | resume.count_checks[] | Present for receipts with [case counts](#record-a-case-count). Check each state separately from file agreement. |
@@ -43,6 +44,12 @@ remain importable. See [environment compatibility](project-folder.md#environment
 | assess.metrics[] | metric, absolute and relative limits, optional observations, comparisons, mismatches and up to ten difference examples with subject, group, field, published and local values. For a single comparison with no differences, optional `statistic` contains those five fields. Within tolerance the two values can differ. Always check `reproduction` for provenance. |
 | assess.objectives[] | rule, status (pending, incomplete, missed or met), passed count or null, cases, misses (null for incomplete or pending, absent in older versions) and up to ten examples with case, value and target. A complete one-case objective includes its measured value for either outcome. Check availability before interpreting a value. |
 | compare | rows for the requested page, total, summary, selected case and trace when available. Inspect reason when no trace exists |
+
+For a passing multi-case objective with a fixed target, look for
+`row.get("limiting_case")`. It contains the `maximum` for an upper
+limit or the `minimum` for a lower limit in its `kind` field. Use its
+`selection` exactly as for a missed example. Older versions omit this
+field. A relative target varies by case and has no single fixed limit.
 
 ## Open a measured example
 
@@ -568,6 +575,31 @@ and `files[].run` on the comparison. Its `runs` map still holds the
 original receipt. Older responses can omit the new fields. A different
 run alone cannot establish independent reproduction.
 
+To compare producers **within the same selection**, read the optional
+`shared_inputs` object. It appears on receipt checks with at least two
+distinct checked local producers, including saved studies. Each
+`shared` entry gives an upstream `reference`, its exact local `run`
+and a list of `consumers`. Match each consumer's `run` to `files[].run`
+for the target and subject. Its `depth` is the shortest number of input
+edges to that upstream run. A direct input has depth one.
+`without_inputs` lists producer IDs with no recorded input runs.
+`state` and `description` use the meanings below across all selected
+producers. Any incomplete history clears both lists. A producer absent
+from both lists can have inputs that no other selected producer uses.
+
+For example, after `answer = project.resume(receipt)` use
+
+```python
+inputs = answer.get("shared_inputs")
+if inputs:
+    print(inputs["state"], inputs["description"])
+    by_run = {item["run"]: item for item in answer["files"]}
+    for source in inputs["shared"]:
+        for use in source["consumers"]:
+            file = by_run[use["run"]]
+            print(source["reference"], source["run"], file["target"], file["subject"], use["depth"])
+```
+
 When any checked file has a different producer, read the optional
 `input_history` list on the comparison. Each distinct local producer
 has one row with `target`, `subject`, local `run`, `cited_run`, `state`,
@@ -704,7 +736,39 @@ displays 0.012 as 1.2000%. Percentages use four decimal places and
 scientific notation for tiny nonzero values. The conversion affects
 only presentation. Inspect raw values for decisions near a threshold.
 
-Use `tu resume PROJECT NOTE --view` to preview, and keep `--view`
+### Check a report
+
+Use `tu resume PROJECT FILE --report --json`, Python
+`project.resume(text, report=True)` or the agent operation
+`project.resume` with `report: true`. The file may be a JSON receipt,
+a Markdown handoff, a study or a paired case note. This read-only
+check uses the current local products. Leave out build options,
+history, observations, explicit tables and numbered follow-ups.
+Include final only when authorized. The full check verifies the
+declared panels together. The saved study view is validation only.
+
+For a paired case, `decision` contains the same outcome, observation,
+page, command, rebuild plan and follow-ups as `open_case_note`.
+Check `decision.state` before using the page. A disagreement with
+the recorded observation on matched files is a conflict. Follow-up
+citations require separate checks. For a validation study expect
+`study` and any saved table as below. Ordinary receipts return the
+usual comparison. Invalid or unsupported Tuldok blocks are errors.
+Check the original document and restore the reviewed version.
+
+When you receive a validation study or an ordinary receipt and
+want any saved rows, use `tu resume PROJECT NOTE --view-if-present`
+or `project.resume(text, table={"saved": "if-present"})`. The
+`project.resume` agent operation accepts the same table object.
+A study returns `study` with the author's question and decision.
+A saved view also returns `table` on a match, null when files differ
+or work is needed. Without a saved view the table key is absent.
+A damaged selection is an error. A positive offset requires a view.
+Omit the option for explicit final checks, observations or follow-ups.
+The default resume check continues to omit CSV cells.
+
+When the saved view is required, use
+`tu resume PROJECT NOTE --view` to preview, and keep `--view`
 when building. To page, add `--offset 20` or set offset beside saved
 in the table request. Omit the view to check just the files. Manual
 `--table` exploration remains separate. A saved view cannot select

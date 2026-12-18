@@ -13,12 +13,25 @@ and dependencies before you proceed.
    enter it in Session. Look for a saved decision on Overview. If
    the author supplied a Git handoff instead, use **Read full handoff**
    to see the comparison and its limits. For a separate JSON or Markdown
-   receipt, use **Check local files** and select it. A check sends the file to
-   the workspace. Compare its targets with the report. Use **Check
-   validation** for development or **Check validation and final** to
+   receipt, use **Check local files**. If HANDOFF.md already has a receipt,
+   use **Check another receipt** to select the additional file.
+   **Read selected file** opens a local copy. Look for limitations
+   and proposed experiments. Choose the file again after edits.
+   Selecting a check sends that same copy to the workspace. Each
+   result shows its filename. Compare its targets with the report.
+   You can visit Benchmarks and return to Overview. With the same
+   session and Git handoff, **Last file check** shows the earlier
+   comparison. Check again for current results. Select the file again
+   to pick up edits to the file itself.
+   Use **Check validation** for development or **Check validation and final** to
    inspect a frozen comparison. Neither starts a build. Look for
-   **Final matched** before claiming a final file match. Expand the
-   misses and producing runs to challenge the result. In either Overview
+   **Final matched** before claiming a final file match. If the results
+   share input runs, expand that list. A direct input can be the fitted
+   model. Look further upstream for training data. Reusing the same fit
+   means two evaluations tell you nothing about variation across fits.
+   Expand misses and producing runs to challenge the result. When every case
+   passes a fixed limit, use **Maximum** for a ceiling or **Minimum**
+   for a floor to inspect the case closest to the limit. In Overview
    or Benchmarks, press Enter on a measured example to check the exact
    local run and see its saved prediction beside the reference. Expand
    **Code, settings and inputs** for the source revision. For a relative
@@ -105,8 +118,9 @@ and dependencies before you proceed.
    A missing baseline prediction leaves the paired scores visible.
    Open Code, settings and inputs. Follow a run and use Back to
    case to return to its source list. Baseline source works the same way.
-   Without a saved trace, record predictions in project
-   code and rebuild. A repeat plan should show zero steps to build.
+   Measurements remain available without a saved trace. If you need
+   predictions, record them in a new experiment and review its build.
+   An unchanged repeat plan should show zero steps to build.
 6. **Publish and share.** Write summary for Git after a committed build
    and confirm. Use Edit study → Document findings, keep the original
    prediction and add observations, counterexamples, scope and next action.
@@ -199,8 +213,35 @@ When a view is saved, **Check validation study and show rows**
 shows the author’s selection on a match. Check which errors are
 filtered out. Percentages can be rounded. Expand **Raw CSV values**
 for the unrounded measurements on the same page. For a separate
-Markdown study with a saved view, use **Train → Open study view**.
-For a matching table use **Inspect CSV**, then **Back to study**.
+study, case note or receipt in Markdown or JSON, choose
+**Train → Open report**. **Read selected file** shows
+the local copy without sending it to the workspace. Choose **Check
+validation** to check files and see any saved CSV rows on a match.
+For an authorized check of a frozen finding, choose **Check validation
+and final** directly. It includes validation in the same check.
+A case note opens the recorded prediction, its control and any
+follow-ups. Each linked follow-up needs its own check.
+For a matching study use **Inspect CSV**, then **Back to study**.
+A receipt without a saved view can still lead to individual cases.
+Under **Compare validation predictions**, choose the changed model’s
+output and the baseline output. Choose the same file twice if it has
+both predictions. Select **Choose columns**. The changed model is
+called **Selected** in the table. Pick the case ID, shared reference
+label and both prediction columns. Select **Compare predictions**,
+then **Regressed** to inspect cases that only the baseline got right.
+For a single CSV, first use **Inspect CSV** and **Compare
+classification predictions**. **Back to
+receipt** restores the checked report. Only validation files from
+that comparison are offered as controls. Use **Runs** to explore
+other products separately.
+
+When comparing two receipts in Train, **Previous check** returns
+to the earlier result with its original time and expanded details.
+Use it again to switch back. The time refers to the last check.
+Choose a check again to verify current products. To read changes
+to the report itself, reopen the file. Returning works within this
+session for receipts shown inline. Case and study views have
+their own navigation.
 
 Read **Controls before filtering** when present. Check the denominator
 and any unmatched cases. If an exception is shown, compare its case ID
@@ -243,7 +284,8 @@ replacing it. Commit the note with the project.
 A recipient can read the recorded comparison on **Overview** before
 rebuilding. **Check local evidence** opens the case in **Train**. It
 checks the same decision against local products without starting a
-build. For a different file use **Train → Open case note**.
+build. For a different file use **Train → Open report**, choose the
+note and select **Check validation**.
 
 If evidence is missing, choose **Review validation rebuild**. Check the
 selected step, control, inputs, commands and limits. Supply the local

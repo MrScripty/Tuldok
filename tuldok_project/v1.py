@@ -305,12 +305,15 @@ class Project:
         choices = dict(run=run, control=control, review=review, cite_trials=cite_trials or None)
         return self.call('check_trials', **{key: value for key, value in choices.items() if value is not None})
 
-    def resume(self, receipt, *, include_final=False, followup=None, table=None, from_plans=None, observations=False):
-        """Inspect current or historical evidence. Request observations to get matched benchmark rows."""
+    def resume(self, receipt, *, include_final=False, followup=None, table=None, from_plans=None, observations=False,
+               report=False):
+        """Use report=True to check a receipt, study or paired decision, optionally including final results."""
         text = receipt if isinstance(receipt, str) else json.dumps(receipt)
         options = {key: value for key, value in (('followup', followup), ('table', table)) if value is not None}
         if from_plans is not None:
             options['from_plans'] = list(from_plans)
+        if report is not False:
+            options['report'] = report
         if observations is not False:
             options['observations'] = observations
         return self.call('resume', receipt=text, include_final=include_final, **options)
