@@ -1,7 +1,7 @@
 # Ordinary code to a defensible finding
 
-Active · acceptance partial · [full repeat recorded](reports/first-validation.md).
-Next focus **Handoff preparation**. [Issues](issues.md) · [trial rules](brief.md).
+Active · acceptance partial · [handoff repeat recorded](reports/handoff.md).
+Next focus **Inspect ordinary validation outputs**. [Interrupted work](reports/walkthrough.md#review-interrupted-work). [Request collection](reports/prerequisite.md). [Recipient audit](reports/recipient-launch.md). [Workspace refresh](reports/workspace-refresh.md). [Result file costs](reports/result-status.md). [Issues](issues.md) · [trial rules](brief.md).
 
 Measure whether Tuldok earns adoption for both starting and extending a
 study. Keep the original commands, freedom of implementation and explicit
@@ -319,3 +319,364 @@ Retain both Git tips. Combine their additions on a disposable review
 branch and check both new products and the unchanged original inputs.
 Refuse a conflicting overwrite. This directed compatibility exercise
 is outside the timed sample. Never replace a failed timed participant.
+
+## Background checks
+
+The benchmark screen waits for charts, statistical assessment and settings
+before showing a table. Analysis also requests charts and assessment without
+using either. Share the initial definition and comparable summaries, then
+load the visible study sections independently. Use the saved title and
+description during initial loading where available. Keep historical rows
+separate. Reserve reproduction claims and summary writing for a returned
+assessment. Retain all scientific, access and execution checks.
+
+Hold real browser responses individually. Verify useful content and focus
+while waiting, late success, refusal, navigation away and Analysis without
+unused calls. Check the existing desktop replay on a private digit clone.
+These UI changes are outside the timed comparison at df1fa92b.
+
+## Shared study read
+
+On 8eeb4cdc the six cold study reads on each reproduced project
+reopen the project six times. Definition computes status for an unused
+field. On the display path obtain its document from the same locked
+read as the first results page. Preserve the default API response,
+authorization, stale rows, independent assessments and the general
+definition operation. Avoid sharing any verification across requests.
+Scope includes store, operations, service, workspace tab, service tests,
+browser checks and project documentation. Test the number of status
+calls, equivalence, invalidation and denial. Compare traces on digits
+and Lab and rerun both browser themes. No changes to data or authority.
+
+## Workspace opening
+
+Summary, Map and Definitions ask for the same full build status
+on a cold Overview. Share that one observation under the open project
+lock, preserving distinct graph projections for removed rows. Extend
+project.summary for an optional workspace response, keeping single
+reads and refresh behavior. Only request definitions on screens that
+use them. No persisted cache. Keep approval, recovery, publication
+and execution outside this display path. Cover service equivalence,
+status counts, changed source, authorization and real Chromium startup.
+Scope covers project store, workspace, service, operation description,
+adapter, opening controller, tests and evidence.
+
+## Display read architecture
+
+Extend the opening design to the HTML report and tradeoff chart
+collection. The previous report asked for project status twice and
+called observation_problems 81 times on Lab. Give the locked projection
+one owner. Batch chart checks by declared benchmark and policy. Keep
+display state private, fail closed on missing coverage, and never carry
+evidence to a later operation. Test duplicate work, fresh reads, legacy
+history, cross-policy isolation and byte identity on both projects.
+Include charts, comparing, display read code, regression tests and ADR.
+
+Audit metadata-only accesses in trial, script adoption, managed benchmark
+builds, save, serving and CLI report output. Read the stored definition
+record once when no state was requested. Keep each explicit approval,
+build, save and freshness decision in place. Guard against pulling
+metadata from expensive views by mistake. Verify targeted tests, stale
+and missing inputs, and retain original public definition behavior.
+
+
+## Handoff evidence and review
+
+Report all pairs at df1fa92b, preserving the earlier samples and
+registered scores. Include reviewed waits, the independent validation
+merge and the digit guide cue. Remove the cue from the current guide.
+Check the scoring harness, links and both private result sets. Document
+e09289e7 separately from the timing sample. The timing gates remain open.
+
+## Replay cost audit
+
+At 19a5bcfb measure existing validation and full comparison previews
+and receipt generation on the reproduced, isolated digit and Lab profiles.
+Use three fresh processes per measurement in the same order. Report
+elapsed ranges and medians. Trace repeated project reads, product
+verification, dependency capture, Git and snapshot work separately.
+Retain the original mode, targets, run IDs, commands, evidence and file
+digests. Never use another approval or decision as proof of freshness.
+Compare the complete answers before and after. These are diagnostics
+of repeated work on installed systems, outside the agent timing sample.
+Run real refusal, damaged output, dirty input, missing and stale approval,
+recovery and zero-job tests. Scope includes replay, the shared project
+planner, Git and dependency readers where measured, local tests, public
+contract documentation, and the repeatable harness. Keep behavior
+unchanged across CLI, Python and served inspections.
+
+### Alternating diagnostic
+
+Keep the initial three-process comparison. Four elapsed medians rose
+even with fewer calls. To check sensitivity to measurement order, run
+six additional adjacent pairs per operation and study. Use 19a5bcfb
+and the same candidate as the initial audit. Alternate which checkout
+runs first, starting with the old one. Include every result. Compare
+all output hashes. Report ranges, medians, paired wins and the process
+tree CPU time (Postgres runs separately). Do not pool these samples
+with the first run or use them for agent or GUI timing claims.
+
+## Workspace refresh
+
+The opening read already combines summary, map and optional Overview
+definitions. Regaining focus and completing an action still request
+summary and map separately. Exercise an actual focus event on the
+reproduced digit project before and after. Require one combined read,
+the same answers, preserved focus and no partial replacement if one
+watched read fails. Keep timers responsive to external changes, require
+fresh verification after actions and preserve the opening and background
+refusal tests. Scope covers the browser adapter, workspace refresh,
+browser tests, the display decision and local measurement notes.
+
+
+## Inspection results
+
+Integrated 39d88837 followed by 64dd4e47 into local rc/finding.
+[Replay checks and timings](reports/replay-cost.md) and the
+[focus refresh](reports/walkthrough.md#focus-and-control-refresh) passed
+the correctness gates. The first timing block was mixed. The alternating
+diagnostic favored shared inspection. Agent targets remain missed and
+human preference remains open. No change to the scientific protocols.
+
+## Activity polling
+
+At 82b2db92 an unchanged two-second build tick asks for five project
+reads, including a full check of products and reconstruction of results
+files. A run drawer asks for progress separately from the strip. Trace
+the real timer and run drawer before and after on a disposable fixture.
+For both existing studies, count service reads, product verification,
+measurement digests and summary serialization for the unchanged activity
+path. Keep stable full inspections at the idle interval (15 seconds),
+on focus, after controls and on changed activity. Include an external
+product edit, a state change, an interrupted or failed run and a refused
+refresh. Activity alone must never advance the displayed project check
+time. Preserve the current approval and execution checks.
+
+Require zero product verification and zero file reconstruction on an
+unchanged activity tick between inspections. Require one progress read
+for an unchanged open running drawer, strip and list together. Exercise
+the existing in-place browser scenarios and synthetic time boundaries.
+This is a command and UI diagnostic. It cannot establish agent timings.
+Scope covers the workspace adapter, shell, live drawer, browser and
+service tests, local study diagnostics, decision and measurement notes.
+
+### Conditional projection on a due inspection
+
+The first progress trace met the count target but exposed a map
+regression. A fresh running state can arrive before a first successful
+product. Keep that model visibly unbuilt. A summary change caused by
+outside damage would also send map and definition requests after the
+full check. Extend the display reader and optional summary argument
+to compare a previous display fingerprint under the same lock. The
+fingerprint can only omit unchanged display projections. Recheck status
+on every due inspection. Exercise permission refusal, changed and
+restored products, stale client hints, first training and reruns. Include
+the project operation schema, service, display and workspace readers,
+their tests and public documentation in this slice.
+
+### Model history
+
+A live run and a recorded product answer different questions. Derive
+the first-build marker from the inspected product record and declared
+earlier work. Share that answer across the map, Train and editor. A
+failed, cancelled or running first attempt has no successful product.
+A rerun and damage must retain the old product history. Keep adopted
+and declared training separate from locally produced results. Use the
+existing build status query for product facts. Check consistency in
+the service, CLI and browser. The first external edit test observed
+the state change and found an extra definitions request for benchmark
+titles. Include those titles in the existing recipe results read on
+request. Extend the slice to the builds reader, recipe results, model
+drawer and editor, public project contract and relevant regressions.
+
+### Result file status
+
+Use c79cce7f as the control. Measure status and results overview on
+both installed disposable studies with the same Python runtime. Count
+CSV renders, check answer identity, report cold reads separately and
+compare medians and ranges for five repeated pairs per study. Exclude
+service construction. Keep profiling and counters out of timed reads.
+Record failures. These diagnostics cannot establish agent productivity.
+
+If full CSV reconstruction contributes materially, consolidate comparison
+in result_rows for status and overview. Require zero CSV renders for
+unchanged repeated service reads and render at most the affected
+benchmark after an edit. Compare against actual save output for changed
+and restored summaries, added and removed results, producer changes,
+external edits of equal size and interrupted saves. A second opener must
+be able to change results between requests. Keep exact file checks,
+permissions, protected publication and the save conflict path intact.
+Measure any cold or small project overhead. Keep the change only if
+repeated Lab status and overview both improve and every answer matches.
+
+Scope covers result_rows, project store and service, their tests,
+a local measurement driver, the display decision and review notes.
+No changes to portable files, approval rules or historical campaigns.
+
+### Producer lookups within the results query
+
+The first digest prototype still executed 18,799 scans of results_files
+for 19,096 summary rows on Lab. Include the workspace recipe results
+reader in scope so it uses the same selected columns and producer
+resolution as export, status and overview. Replace the per-row subqueries
+with joins on unique keys. Preserve absent-run and file provenance,
+row ordering and filtering. Recheck the actual SQL plan, workspace
+and managed publication tests and repeat the registered comparisons.
+
+### One project opening per workspace refresh
+
+Compare with e9779397 in the same private digit and Lab stores. Trace
+the browser's run and request poll, due quiet inspection and forced
+Overview refresh through the service. Exclude one-time service setup,
+live progress and optional panels. Measure five calls per case after
+priming, median and range. Verify response equality against the
+individual operations and record counts separately from elapsed time.
+
+Require one opening for each refresh including changed activity, no
+product verification on a quiet short tick, and one full status
+inspection when due, forced or changed. Keep the opening summary
+independent of the later activity read. Exercise real focus, typing,
+progress, a second session, same-size damage, missing views, permission
+refusal and retry. Hold the background read and verify study discovery
+and keyboard access before it finishes. Keep the public individual reads
+and all action checks. Preserve a separate disk read by save status
+so a change after attach can still be detected.
+
+Scope includes the service, operation contract, run listing, workspace
+adapter and shell, Overview and related tests, browser observation helpers,
+diagnostics, project guide, design decision and finding reports. No
+schema migration, new authority or worker change. Agent timing and human
+preference require separate trials.
+
+### Repeated evidence inside a forced refresh
+
+The first combined trial removed extra opens but its Lab forced median
+rose. A profiled forced read spent 1.07 seconds in observation checks,
+including a second source proposal. The saved producer query applies
+DISTINCT to the full benchmark document alongside each subject. Include
+result_rows, display, project_map, the build inspection and related
+tests in this slice. Reuse the active definitions and source proposal
+under the same lock, without reusing a check between decisions. Preserve
+the historical input rules and saved versus managed provenance. Count
+proposals per refresh, verify the same answers and selective refusals,
+and report the first trial and repeat separately.
+
+### Changed map information with equal save status
+
+Check a replacement CSV with a new plotted median but the same file
+size, row count and clean status after import. Also change a map group
+label outside Tuldok. Require a new map on the next inspection without
+another scan or render. Include the result digest memo and project map
+settings in scope. Neither can authorize an action. Exercise a missing
+or mismatched hint, reversion and a subsequent quiet inspection.
+
+### Changes between workspace reads
+
+Check that edits to a saved measurement’s evaluator hide and restore
+its map value on a conditional inspection, including without a local
+run. Count proposals and preserve refusal rules. Also test an import
+between the opening and background sources. Only a single inspection
+can establish that a view and its source key belong together.
+
+### Activity before the background read returns
+
+The held-response screenshot shows Idle while the run and request
+lists are still unknown. Exercise missing, empty and active lists.
+Require a pending label until the background read returns, with the
+question searchable and no extra request. Limit this correction to the
+existing activity projection, desktop check, adapter tests and evidence.
+
+### The first command after an explanation
+
+Review the six retained recipient observations under df1fa92b against
+the call times, reviewed waits and marks. Record preview flag refusals,
+staged note refusals and path errors even if outside the timed wrapper.
+Keep the original timing decisions. Only count a wrapper failure when
+the output or observation identifies its cause. Measure the interval
+to the first actual local build where known. Separate help and inspection
+when the record permits. Do not treat a gap as wasted time.
+
+Use c042d8fd as the control. Generate handoffs in the two disposable
+reproduced studies and compare the actual first command with a recipient
+who wants to inspect before building. Require a copyable inspection with
+no local values, runtime binding, execution or authorization. Require
+Git-root paths for the two study layouts, clean checkout guidance before
+a repeat, a separate conditional build with the necessary variables,
+and an unchanged receipt. A final panel stays explicitly opt-in.
+Preserve the original dry-run refusal for build-only options.
+
+Use one fresh isolated clone of each study for the new instructions.
+Check the generated arguments against a manually reviewed allowlist
+before passing them to the CLI. Never execute arbitrary note contents.
+Compare the preview with public Python, verify the selected jobs and
+zero new runs or bindings. Run only the reviewed validation commands
+with the installed offline tools. Require exact matches, zero jobs on
+repeat and fresh refusal on a staged change. Do not retry the frozen
+panel or launch old campaigns. Recheck service, CLI, Python, malformed
+receipts and declined work. Record setup and command cost separately.
+This is a diagnostic. Fresh matched agents are required to change the
+productivity finding.
+
+Scope covers replay, CLI feedback and help, comparison tests, public
+instructions, trial diagnostics and evidence. Leave the schema,
+permission model, worker, scientific code and committed-input rules
+unchanged.
+
+The staged change on both fresh clones suggested a scratch run, which
+cannot verify a receipt. Check that the replay boundary gives CLI and
+Python callers the same usable recovery instruction while preserving
+the dirty code and paths. Keep the generic scratch advice for ordinary
+builds. Verify another staged refusal and recovery on both studies.
+
+### Work during an approved prerequisite
+
+Compare local background execution, the current workspace worker at
+bbeda4fa and the candidate on one fresh private clone each of digit
+a71863e and the Lab snapshot 2ef6603ae. Use installed tools, CPU and
+the offline launcher in prepare.sh. Install the same digit archive in
+each private home under .local/share for the declared input fallback.
+Use one numerical thread and two Cargo jobs. No frozen scoring. Run
+the ordinary validation scripts against the prerequisite products.
+Compare exact archive bytes, both digit prediction tables and the Lab
+validation report to the earlier replay. Preserve failures and reruns.
+No duplicate scientific builds, altered approvals or worker changes.
+
+Use the local archive step for digits and the locked native recorder
+for Lab. Start the ordinary command in the background. For both managed
+routes start the existing service worker, submit the reviewed selection
+as a local agent with an explicit key, reconnect from another client,
+approve through the owner CLI, and check the same key after completion.
+Run validation-related tests in a separate worktree during the command.
+Record setup, wall and child CPU, time spent on test work, overlap with
+the actual command, approval overhead, progress checks, request IDs and
+run counts. Use a two-second polling interval on the current version.
+Measure project openings during collection separately from submission,
+execution or later validation. Require a single detailed result read
+on the candidate unless the wait expires. A short job may finish before
+the tests start. Use a bounded wait, query authoritative state on wake
+or timeout and never resubmit just because a wait ended. One diagnostic
+per route and study cannot establish agent productivity.
+
+Scope the change to build request lifecycle, inspection operation,
+Python and CLI surfaces, related tests, agent instructions, design and
+this audit. Preserve actor checks, expiry and refusal rules, including
+stale approval, cancellation, terminal failure and orphan recovery.
+Exercise a missed response, a second client during the wait, an unknown
+request, a timeout and repeated collection. Existing workers, projects
+and clients must remain usable. Do not store a second job status.
+
+### Explain interrupted work
+
+Keep the request details, run evidence and owner decisions together.
+A failed request can have no run when the reviewed inputs changed.
+A stopped individual run can also end a request as failed. Reproduce
+both in the existing private browser fixture. Compare with an actual
+command failure, cancellation before launch, approval expiry, decline
+and success in the service tests. Require agreement between the request
+drawer, local CLI and agent on which run to inspect, if any. Opening a
+fresh plan must cause no new request or execution. Keep the previous
+history and the original selection. Preserve owner and inspect grants.
+
+Restrict edits to request detail projection, CLI output, Train drawer,
+their contracts, tests and this evidence. Reuse the existing reads.
+No new status table, automatic retry, worker change or scientific run.

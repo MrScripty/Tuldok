@@ -43,6 +43,7 @@ gives plan.py the ones whose definition is unchanged.
 from contextlib import contextmanager
 import datetime
 import fcntl
+from functools import cached_property
 import hashlib
 import json
 import math
@@ -354,8 +355,10 @@ def _product_problem(product, code=None):
     return None
 
 
-def _own_causes(document, text, product, current, changes, code_root, definitions, proposal):
+def _own_causes(reference, product, current, changes, inspection):
     """The out-of-date causes of one current product that do not depend on other definitions' states."""
+    definitions, code_root = inspection.definitions, inspection.code_root
+    document, text = definitions[reference], inspection.texts[reference]
     causes = []
     if not _same_execution(text, product['definition'], product.get('subject_document')):
         causes.append(f'its definition changed since run {_short(product["run_id"])}')
@@ -388,11 +391,11 @@ def _own_causes(document, text, product, current, changes, code_root, definition
         return [f'code freshness is unknown because Git could not compare {commit[:12]} '
                 f'({changed}). Check the checkout and retry']
     try:
-        code, edits = proposal()
+        code, edits = inspection.proposal()
         env = product.get('env') or {}
         if _run_block(document).get('step') == 'annotate':
             env = {key: env.get('TULDOK_ANNOTATE_' + key) for key in ('PYTHONPATH', 'PYTHONSAFEPATH')}
-        now, dirty = dependencies.capture(document, definitions, code, edits=edits, runtime_env=env)
+        now, dirty = inspection.capture(reference, code, edits=edits, runtime_env=env)
         problem = dependencies.difference(product['dependencies'], now, dirty)
         if isinstance(problem, list):
             if settings_file in problem:
@@ -675,18 +678,15 @@ def citation_problem(project, commit, expected):
     return None
 
 
-def changed_measurements(project, expected):
-    """Recheck saved measurements against the proposed build without requiring local products."""
-    definitions = project._documents(removed=False)
-    state = project._state()
-    root = _code_root(project)
-    lines = _LineFiles(state['folder'], root)
+def changed_measurements(project, expected, *, inspection=None):
+    """Recheck saved measurements against this read's proposed source, without requiring local products."""
+    inspection = inspection or Inspection(project)
     try:
-        code, edits = snapshot.proposed(root, state['project'].get('code_paths'), local.home(project.project_id))
-        snapshot.verify_route(state['folder'], state['code_root'], root, code.commit)
+        code, edits = inspection.proposal()
     except _UNKNOWN_INPUTS:
         return set(expected)
-    return _changed_inputs(definitions.get, code, lines, expected, edits=edits)
+    lines = _LineFiles(inspection.state['folder'], inspection.code_root)
+    return _changed_inputs(inspection.definitions.get, code, lines, expected, edits=edits)
 
 
 def _changed_inputs(definition, code, lines, expected, *, edits=None, historical=False):
@@ -770,7 +770,70 @@ def _input_chain(definitions, targets):
     return seen
 
 
-def status(project, *, reproduction_targets=(), recover=False, focus=()):
+class Inspection:
+    """Facts shared by one locked project read. Never attach this object to a plan or a session."""
+
+    def __init__(self, project):
+        self.project = project
+        self._proposal = None
+        self._sources = {}
+
+    @cached_property
+    def rows(self):
+        return self.project._execute(f'SELECT {store._REFERENCE_SQL}, text, document FROM {{schema}}.definitions '
+                                     'WHERE NOT removed').fetchall()
+
+    @cached_property
+    def definitions(self):
+        return {ref: document for ref, _, document in self.rows}
+
+    @cached_property
+    def texts(self):
+        return {ref: text for ref, text, _ in self.rows}
+
+    @cached_property
+    def state(self):
+        return self.project._state()
+
+    @cached_property
+    def code_root(self):
+        return _code_root(self.project)
+
+    def proposal(self):
+        if self._proposal is None:
+            paths = self.state['project'].get('code_paths')
+            code, edits = snapshot.proposed(self.code_root, paths, local.home(self.project.project_id))
+            snapshot.verify_route(self.state['folder'], self.state['code_root'], self.code_root, code.commit)
+            self._proposal = code, edits
+        return self._proposal
+
+    def capture(self, reference, code, *, edits=None, runtime_env=None):
+        """Check every recorded runtime. A successful check also supplies the declared command's sources."""
+        if edits is None and runtime_env is None and reference in self._sources:
+            archive, evidence = self._sources[reference]
+            if archive is code:
+                return evidence, set()
+        evidence, dirty = dependencies.capture(self.definitions[reference], self.definitions, code,
+                                               edits=edits, runtime_env=runtime_env)
+        if edits is None and not dirty:
+            self._sources[reference] = code, evidence
+        return evidence, dirty
+
+    def committed(self):
+        """Replay requires a clean checkout even when status tolerated unrelated edits."""
+        paths = self.state['project'].get('code_paths')
+        if self._proposal is None or self._proposal[1] is not None:
+            code = snapshot.prepare(self.code_root, paths, home=local.home(self.project.project_id))
+        else:
+            code, _ = self._proposal
+            if self.code_root != _code_root(self.project) or snapshot.head(self.code_root) != code.commit:
+                raise snapshot.SnapshotError('Source changed during review. Review the project again.', 'stale')
+            snapshot.require_clean(self.code_root, code.prefix, paths)
+        snapshot.verify_route(self.state['folder'], self.state['code_root'], self.code_root, code.commit)
+        return code
+
+
+def status(project, *, reproduction_targets=(), recover=False, focus=(), inspection=None):
     """{reference: {state, causes, scratch, adopted, subjects}} for every dataset, recipe, step and benchmark with runs or products.
 
     With targets, verify just their input chains. Use focus for ordinary
@@ -789,10 +852,8 @@ def status(project, *, reproduction_targets=(), recover=False, focus=()):
     if connection.execute(_q(schema, 'SELECT NOT EXISTS (SELECT 1 FROM {schema}.runs)')).fetchone()[0]:
         return {}
     reap_orphans(connection, schema)
-    rows = connection.execute(_q(schema, f'''SELECT {store._REFERENCE_SQL}, text, document FROM {{schema}}.definitions
-                                             WHERE NOT removed''')).fetchall()
-    texts = {reference: text for reference, text, _ in rows}
-    definitions = {reference: document for reference, _, document in rows}
+    inspection = inspection or Inspection(project)
+    definitions = inspection.definitions
     targets = [*focus, *reproduction_targets]
     scope = _input_chain(definitions, targets) if targets else definitions
     reproduce = _reproduction_inputs(definitions, reproduction_targets, recover)
@@ -800,12 +861,12 @@ def status(project, *, reproduction_targets=(), recover=False, focus=()):
     recorded = {}
     for (run_id, reference, subject, outputs, scratch, commit, definition, settings, inputs, state,
          read, directory, environment, size, digest, source_digest, evidence, measurements, identity,
-         env) in connection.execute(_q(
+         env, finished_at) in connection.execute(_q(
             schema, '''SELECT p.run_id, p.reference, p.subject, p.outputs, r.scratch, r.commit, r.definition,
                               r.settings, r.inputs, r.state, r.annotations, p.directory, r.environment,
                               CASE WHEN r.state = 'adopted' THEN r.bytes ELSE p.directory_bytes END,
                               p.content_sha256, p.source_sha256, r.dependencies, r.measurements_sha256,
-                              r.measurement_identity, r.env
+                              r.measurement_identity, r.env, r.finished_at
                        FROM {schema}.products p JOIN {schema}.runs r ON r.id = p.run_id WHERE p.current
                          AND p.reference = ANY(%s)'''), (list(scope),)):
         if state == 'succeeded' and not scratch:
@@ -816,35 +877,23 @@ def status(project, *, reproduction_targets=(), recover=False, focus=()):
                                        'adopted': state == ADOPTED, 'annotations': read,
                                        'directory': directory, 'environment': environment, 'bytes': size,
                                        'content_sha256': digest, 'source_sha256': source_digest, 'dependencies': evidence,
-                                       'measurements': measurements, 'env': env}
+                                       'measurements': measurements, 'env': env, 'finished_at': finished_at}
     latest = {reference: (run_id, state, problem) for reference, run_id, state, problem in connection.execute(_q(
         schema, '''SELECT DISTINCT ON (reference) reference, id, state, problem FROM {schema}.runs
                    ORDER BY reference, queued_at DESC, id''')).fetchall()}
     active = {reference for (reference,) in connection.execute(_q(
         schema, 'SELECT DISTINCT reference FROM {schema}.runs WHERE state = ANY(%s)'), (list(ACTIVE),))}
-    code_root = _code_root(project) if current else None
+    code_root = inspection.code_root if current else None
     changes = _changes(code_root, {product['commit'] for product in current.values()
                                    if not product['scratch'] and product['commit']}) if current else {}
     missing = {key: reason for key, product in current.items() if (reason := _product_problem(product))}
     held = graph.states(definitions, {ref: 'built' for (ref, subject), product in current.items()
                                       if not subject and (ref, subject) not in missing
                                       and not (ref in reproduce and product['adopted'])})
-    line_files = _LineFiles(project._state()['folder'], code_root) if current else None
+    line_files = _LineFiles(inspection.state['folder'], code_root) if current else None
 
     found = {}
     out_of_date = set()
-
-    proposed = None
-
-    def proposal():
-        nonlocal proposed
-        if proposed is None:
-            paths = project._state()['project'].get('code_paths')
-            code, edits = snapshot.proposed(code_root, paths, local.home(project.project_id))
-            state = project._state()
-            snapshot.verify_route(state['folder'], state['code_root'], code_root, code.commit)
-            proposed = code, edits
-        return proposed
 
     def judge(reference, document, subject=None):
         key = reference, subject['name'] if subject else ''
@@ -861,7 +910,7 @@ def status(project, *, reproduction_targets=(), recover=False, focus=()):
             return {'state': state, 'causes': causes, 'run_id': product['run_id'],
                     'scratch': product['scratch'], 'adopted': product['adopted']}
         product = {**product, 'subject_document': subject}
-        causes = _own_causes(document, texts[reference], product, current, changes, code_root, definitions, proposal)
+        causes = _own_causes(reference, product, current, changes, inspection)
         if reference in reproduce and product['scratch']:
             causes.append('it was built from scratch code')
         if reference in reproduce and not product['outputs'] and product['bytes'] is None:
@@ -908,6 +957,11 @@ def status(project, *, reproduction_targets=(), recover=False, focus=()):
             entry = {'subjects': None, 'run_id': judged and judged['run_id'], 'scratch': bool(judged and judged['scratch']),
                      'adopted': bool(judged and judged['adopted']),
                      'state': judged and judged['state'], 'causes': judged['causes'] if judged else []}
+            # Activity can change below without erasing a previously published product.
+            if judged and _kind(reference) == 'recipe':
+                finished = current[reference, '']['finished_at']
+                if finished is not None and not judged['adopted']:
+                    entry['product_finished_at'] = finished.astimezone(datetime.timezone.utc).isoformat()
         if entry['state'] is None and reference in latest and latest[reference][1] in ENDED_BADLY:
             run_id, state, problem = latest[reference]
             entry.update(state='failed', causes=[f'its last run {_short(run_id)} ended {state}'
@@ -922,14 +976,15 @@ def status(project, *, reproduction_targets=(), recover=False, focus=()):
     return found
 
 
-def local_states(project, focus=()):
-    """{reference: state} of the build states, for graph.states(local=...)."""
-    return {reference: entry['state'] for reference, entry in status(project, focus=focus).items()}
+def local_states(project, focus=(), *, checked=None):
+    """Project the build state into graph labels, optionally from this same locked read."""
+    entries = status(project, focus=focus) if checked is None else checked
+    return {reference: entry['state'] for reference, entry in entries.items()}
 
 
 # ------------------------------------------------------------------ listings
 
-def runs(project, reference=None):
+def runs(project, reference=None, *, limit=None):
     """The runs, newest first, as dicts (after marking orphaned ones unknown)."""
     reap_orphans(project._connection, project.schema)
     query = 'SELECT ' + ', '.join(_RUN_COLUMNS) + ' FROM {schema}.runs'
@@ -938,6 +993,9 @@ def runs(project, reference=None):
         query += ' WHERE reference = %s'
         parameters = (reference,)
     query += ' ORDER BY queued_at DESC, id'
+    if limit is not None:
+        query += ' LIMIT %s'
+        parameters += (limit,)
     return [dict(zip(_RUN_COLUMNS, row)) for row in project._execute(query, parameters).fetchall()]
 
 
@@ -1870,7 +1928,7 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
             continue
         if step['kind'] == 'benchmark':
             with opened(folder, dsn) as project:
-                document = project.definition(reference)['document']
+                document = project.definition_record(reference)['document']
                 entry = status(project, reproduction_targets=[reference],
                                recover=plan.get('recover', False)).get(reference) or {}
             built = {name for name, item in (entry.get('subjects') or {}).items() if item['state'] == 'built'}
@@ -2090,7 +2148,7 @@ def _sha256_text(text):
     return hashlib.sha256(text.encode('utf-8')).hexdigest()
 
 
-def stored_estimates(project, *, built=None, targets=None):
+def stored_estimates(project, *, built=None, targets=None, inspection=None):
     """Only report estimates with matching definition, input products and estimator code."""
     rows = project._execute('''SELECT e.reference, e."values", e.measured_at, e.dependencies
                                FROM {schema}.estimates e JOIN {schema}.definitions d
@@ -2099,23 +2157,21 @@ def stored_estimates(project, *, built=None, targets=None):
                                  AND e.dependencies IS NOT NULL''').fetchall()
     if not rows:
         return {}
-    definitions = project._documents(removed=False)
+    inspection = inspection or Inspection(project)
+    definitions = inspection.definitions
     scope = _input_chain(definitions, targets) if targets is not None else definitions
-    proposed, found = None, {}
+    found = {}
     for ref, values, measured_at, evidence in rows:
         if ref not in scope or not isinstance(evidence, dict) or not isinstance(evidence.get('inputs'), dict):
             continue
         inputs = evidence['inputs']
         if inputs and built is None:
-            built = status(project)
+            built = status(project, inspection=inspection)
         if any((built.get(key) or {}).get('state') != 'built' or built[key].get('run_id') != run
                for key, run in inputs.items()):
             continue
         try:
-            if proposed is None:
-                paths = project._state()['project'].get('code_paths')
-                proposed = snapshot.proposed(_code_root(project), paths, local.home(project.project_id))
-            code, edits = proposed
+            code, edits = inspection.proposal()
             now, dirty = dependencies.capture(definitions[ref], definitions, code, edits=edits, estimate=True)
             if dependencies.difference(evidence.get('sources'), now, dirty):
                 continue

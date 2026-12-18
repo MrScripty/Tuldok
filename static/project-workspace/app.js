@@ -1,14 +1,9 @@
 'use strict';
 // The shell of the project workspace (the mockup's b-map.html script): tabs,
 // routing by hash (#<tab>/<selected>), the status strip and Needs you, the
-// drawer, and when the project is read. The first screen reads summary and
-// map; the strip's other sources are read right after; a tab reads what it
-// needs when it is first shown. The page reads again in one way (reread(),
-// spec-w4.md): on its timer (every two seconds while a build is queued or
-// running, every fifteen otherwise), when the window regains focus and after
-// a control's answer (actions.js), asking again for what it watches (summary,
-// status, build requests, environments, runs, and the map except on the
-// timer unless a run or request ended or status changed). When no answer
+// drawer and the one path for rereading (spec-w4). Active work updates
+// every two seconds. Only changed activity, a due inspection, focus or
+// a control requires a new project check. When no answer
 // differs nothing is drawn again; only the progress of a running run (the
 // strip's and its row's in Train's list) and the minute of "Read at" are set
 // in place. When one does, what is not watched is forgotten and the strip,
@@ -20,12 +15,11 @@
 (() => {
   const P = window.TuldokProject, S = window.LabScreens, A = window.LabActions;
   const TABS = [['map', 'Map'], ['data', 'Data'], ['annotate', 'Annotate'], ['train', 'Train'], ['sweeps', 'Sweeps'], ['benchmarks', 'Benchmarks'], ['compare', 'Compare'], ['analysis', 'Analysis'], ['overview', 'Overview']];
-  const POLL_MS = 2000, IDLE_MS = 15000;   // how often the page asks again while something builds, and while nothing does
-  const ACTIVE_RUN = ['queued', 'running'], ACTIVE_REQUEST = ['queued', 'running'];
+  const POLL_MS = 2000, IDLE_MS = P.INSPECTION_MS;
   const $ = id => document.getElementById(id);
   const state = { screen: 'map', sel: {}, kinds: null, generations: null, query: '', zoom: 1, track: false, ui: {}, benchmark: null, cmp: [] };
   const data = { summary: null, map: null, standing: null, needs: null, status: null, readAt: '', polling: false };
-  let failed = null, conflict = null, pollTimer = null, pollFast = false, states = null, opener = null;
+  let failed = null, conflict = null, pollTimer = null, inspectedAt = null, opener = null;
   const clock = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
   function parse() {
@@ -187,10 +181,9 @@
   function fail(error) { failed = error.message; conflict = error.code === 'conflict' ? error : null; }
 
   // ---- Reading ------------------------------------------------------------------
-  const WATCH = P.WATCHED.filter(n => n !== 'map');   // asked again on every reading; the map too on some (step())
   async function first() {
     try {
-      data.summary = await P.read('summary');
+      data.summary = await P.opening(state.screen);
       $('projname').textContent = data.summary.name;
       if (window.LabEditor) window.LabEditor.load(data.summary.project_id);   // the drafts of this project, kept for this tab
       data.map = await P.map();
@@ -200,7 +193,7 @@
     if (failed) return;
     const read = await sources();
     if (read.error && read.error.code === 'conflict') { fail(read.error); strip(); render(); return; }
-    ended(read); await stand(read);
+    await stand(read, true);
     strip();
     if (state.screen === 'overview') render();   // it shows where the project stands and Needs you
   }
@@ -209,20 +202,8 @@
     try { const [status, requests, environments, runs] = await Promise.all([P.read('status'), P.read('build_requests'), P.read('environments'), P.read('runs')]); return { status, requests: requests.requests, environments: environments.environments, runs: runs.runs }; }
     catch (error) { return { error }; }
   }
-  /** Whether a run or a build request that was active is no more (or a run came and went) since the last reading. */
-  function ended(read) {
-    if (read.error) return false;
-    const now = new Map(read.runs.map(r => ['run:' + r.id, r.state]).concat(read.requests.map(r => ['request:' + r.id, r.state])));
-    let gone = false;
-    if (states) for (const [key, st] of now) {
-      const was = states.get(key);
-      if (key.startsWith('run:') ? (was === undefined || ACTIVE_RUN.includes(was)) && !ACTIVE_RUN.includes(st) : ACTIVE_REQUEST.includes(was) && !ACTIVE_REQUEST.includes(st)) gone = true;
-    }
-    states = now;
-    return gone;
-  }
   /** Where the project stands, Needs you and the running run's progress, from the sources; asks again later (in two seconds while something builds). */
-  async function stand(read) {
+  async function stand(read, inspected) {
     try {
       if (read.error) throw read.error;
       data.status = read.status;
@@ -230,17 +211,20 @@
       data.needs = P.needs({ summary: data.summary, status: read.status, requests: read.requests, environments: read.environments, runs: read.runs, shaped: data.map });
       // The latest progress of each running run: the first is the strip's, all are set into Train's rows (tabs.js's S.progress).
       const running = read.runs.filter(r => r.state === 'running');
-      data.progressOf = new Map(await Promise.all(running.map(r => P.call('progress', { run: r.id })
-        .then(p => [r.id, S.parts.progressReading(p)], () => [r.id, S.parts.progressReading(null)]))));
+      data.progressOf = await S.runProgress(running.map(r => r.id));
       data.progress = running.length ? data.progressOf.get(running[0].id) : null;
-      data.readAt = clock();
-      later(read.runs.some(r => ACTIVE_RUN.includes(r.state)) || read.requests.some(r => ACTIVE_REQUEST.includes(r.state)));
+      if (inspected) {
+        inspectedAt = Date.now();
+        data.readAt = clock();
+      }
+      later(read.runs.some(r => P.active(r.state)) || read.requests.some(r => P.active(r.state)));
     } catch (error) {
       unread(error);
     }
   }
   /** A reading that failed (not a conflict): what is on screen stays, the strip says the project was not read and why, and it is asked again later. */
   function unread(error) {
+    inspectedAt = null;
     data.progress = null; data.progressOf = new Map();
     data.standing = { tone: 'serious', word: 'Not read', text: P.standing(data.map, null, null).text + ' The last reading failed: ' + error.message.replace(/\.$/, '') + '.' };
     later(false);
@@ -253,8 +237,11 @@
   }
   /** Asks again later: in two seconds while something builds, otherwise in fifteen, so a request an agent makes or an edit made elsewhere shows without the window losing and regaining focus. */
   function later(busy) {
-    if (pollTimer && busy && !pollFast) { clearTimeout(pollTimer); pollTimer = null; }
-    if (!pollTimer) { pollFast = busy; pollTimer = setTimeout(() => { pollTimer = null; reread('timer'); }, busy ? POLL_MS : IDLE_MS); }
+    clearTimeout(pollTimer);
+    const age = inspectedAt === null ? 0 : Date.now() - inspectedAt;
+    const remaining = age >= 0 && age < IDLE_MS ? IDLE_MS - age : IDLE_MS;
+    const delay = busy ? Math.min(POLL_MS, remaining) : remaining;
+    pollTimer = setTimeout(() => { pollTimer = null; reread('timer'); }, delay);
   }
   /**
    * The one way of reading again (spec-w4 R1 to R3), for a cause: 'timer',
@@ -271,32 +258,29 @@
     return waiting.done;
   }
   /**
-   * One reading: asks again for what the page watches (the map too, except
-   * on the timer unless a run or request ended or status changed). Nothing
+   * A timer checks activity first. Focus and control refresh every view. Nothing
    * changed: only the strip's parts that differ (the progress, the minute of
    * "Read at") and the same two in the main area are touched. A reading that
    * failed touches nothing but the strip, which says so. Something changed: what is not watched is
    * forgotten, and the strip, the tab and the open drawer are drawn again in
    * place (a drawer holding the editor or the branch form only after a
-   * control). The open run reads on (tabs.js's S.tick).
+   * control). The strip and open run share S.runProgress.
    */
   async function step(cause, info) {
     if (failed) { if (cause === 'timer') return; P.forgetAll(); await first(); return settleFocus(info); }
     const control = cause === 'control';
-    let changed;
+    let changed, inspected, keep;
     try {
-      changed = await P.again(cause === 'timer' ? WATCH : P.WATCHED);
+      const age = cause === 'timer' && !owed && inspectedAt !== null ? Date.now() - inspectedAt : undefined;
+      ({ changed, inspected, keep } = await P.poll(state.screen, age));
       if (changed.includes('map')) data.map = await P.map();
+      if (changed.includes('summary')) data.summary = await P.read('summary');
     } catch (error) { return notRead(error, control); }
-    if (changed.includes('summary')) try { data.summary = await P.read('summary'); } catch (error) { /* the strip says what failed */ }
     const read = await sources();
     if (read.error && read.error.code === 'conflict') return notRead(read.error, control);
-    if (cause === 'timer' && (ended(read) || changed.includes('status'))) {
-      try { if ((await P.again(['map'])).length) { changed = changed.concat(['map']); data.map = await P.map(); } } catch (error) { return notRead(error, control); }
-    } else if (cause !== 'timer') ended(read);
-    await stand(read);
+    await stand(read, inspected);
     const anything = control || owed || changed.length > 0; owed = false;
-    if (anything) P.forgetBut(P.WATCHED);
+    if (anything) P.forgetBut(keep);
     strip();
     if (anything) { $('aside')._again = control ? 'control' : 'data'; render(); } else current();
     if (S.tick) await S.tick();
@@ -337,7 +321,7 @@
     { const q = new URLSearchParams(location.search); state.benchmark = q.get('benchmark') || null; state.cmp = (q.get('cmp') || '').split(',').filter(Boolean).slice(0, COMPARE_MOST); for (const k of ADDRESSED) if (q.get(k)) state.ui[k] = q.get(k); }
     // The tab bar, once (spec-w4 R5): render() sets which link is current.
     for (const [id, label] of TABS) { const a = document.createElement('a'); a.href = '#' + id; a.textContent = label; a.dataset.tab = id; $('tabs').appendChild(a); }
-    parse(); strip(); render(); first();
+    parse(); strip(); render(); reading = first().finally(() => { reading = null; });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true }); else start();
 })();

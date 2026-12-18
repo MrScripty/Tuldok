@@ -151,8 +151,10 @@ async function otherTabs(map) {
       check('Benchmarks opens on ' + shown);
     }
     await choose('#main select[data-key="benchmark"]', bench);
+    const expectedCharts = Object.values(chartBench).filter(c => c.benchmark === bench).length;
+    await until(() => evaluate(`document.querySelectorAll('#main .bench-chart').length === ${expectedCharts}`), 'all study charts');
     const drawn = await evaluate(`({ charts: document.querySelectorAll('#main .bench-chart').length, svgs: document.querySelectorAll('#main .bench-chart svg').length, rows: document.querySelectorAll('#main .bench-all tbody tr').length, coverage: document.querySelector('#main .coverage').innerText, heads: [...document.querySelectorAll('#main .bench-chart .sect')].map(e => e.innerText.replace(/\\n/g, ' ')) })`);
-    assert.equal(drawn.charts, Object.values(chartBench).filter(c => c.benchmark === bench).length, 'One section per chart of ' + bench);
+    assert.equal(drawn.charts, expectedCharts, 'One section per chart of ' + bench);
     assert.ok(drawn.rows > 0, 'The all-subjects table has rows');
     await inspect(theme + ' benchmarks ' + bench); await shot(theme + '-benchmarks-picked');
     for (let i = 1; i < Math.min(drawn.charts, 4); i++) { await scrollTo(`#main .bench-chart:nth-of-type(${i + 1})`); await shot(theme + '-benchmarks-chart-' + (i + 1)); }

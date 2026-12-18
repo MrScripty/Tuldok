@@ -28,7 +28,9 @@ module imports only the standard library.
 from dataclasses import dataclass
 
 WHO = ('inspect', 'edit', 'cancel', 'request', 'owner')
-REQUEST_STATES = ('awaiting-approval', 'queued', 'running', 'succeeded', 'failed', 'cancelled', 'declined', 'expired')
+REQUEST_PENDING = ('awaiting-approval', 'queued')
+REQUEST_ENDED = ('succeeded', 'failed', 'cancelled', 'declined', 'expired')
+REQUEST_STATES = (*REQUEST_PENDING, 'running', *REQUEST_ENDED)
 KINDS = ('dataset', 'model', 'recipe', 'benchmark', 'step', 'environment', 'chart', 'annotation', 'sweep')
 CHANGES = ('training-policy', 'architecture', 'refinement', 'component')   # a recipe's kind of change
 RECORD_KINDS = ('text', 'image', 'audio', 'pointcloud', 'mesh', 'array', 'file')   # the kinds of a product's record
@@ -152,9 +154,30 @@ def _embedding_arguments(required=(), **properties):
     return _arguments(['run', 'name', *required], run=_RUN, name=_SET_NAME, records_run=_RUN, **properties)
 
 
+_WORKSPACE = {'type': 'string', 'enum': ['map', 'overview']}
+_REFRESH_KEY = {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}
+_REFRESH = {
+    **_arguments(['mode'], mode={'enum': ['sources', 'inspect', 'activity']}, workspace=_WORKSPACE,
+                 known_activity=_REFRESH_KEY, known_sources=_REFRESH_KEY, known_view=_REFRESH_KEY),
+    'oneOf': [
+        {'properties': {'mode': {'const': 'sources'}}, 'maxProperties': 1},
+        {'properties': {'mode': {'const': 'activity'}}, 'required': ['workspace', 'known_activity'], 'maxProperties': 3},
+        {'properties': {'mode': {'const': 'inspect'}}, 'required': ['workspace'],
+         'not': {'required': ['known_activity']},
+         'dependentRequired': {'known_view': ['known_sources'], 'known_sources': ['known_view']}},
+    ],
+}
+
+
 OPERATIONS = (
     Operation('summary', "Read the project's name, folder, counts of definitions by kind and state, and whether "
-              'its build worker runs.', 'inspect', False, _arguments(), SUMMARY),
+              'its build worker runs, optionally including workspace views unless known_view matches the new view_key.',
+              'inspect', False, {**_arguments(workspace=_WORKSPACE,
+                                              known_view={'type': 'string', 'pattern': '^(?:[a-f0-9]{64})?$'}),
+                                 'dependentRequired': {'known_view': ['workspace']}}, SUMMARY),
+    Operation('workspace_refresh', 'Read workspace sources together, inspecting the project on demand or on changed '
+              'activity, with reads keyed by operation name.', 'inspect', False, _REFRESH,
+              ('inspected', 'activity_key', 'reads')),
     Operation('status', 'List the unsaved and removed definitions and the files changed on disk since the last '
               'import or save.', 'inspect', False, _arguments(), STATUS),
     Operation('check', 'Check the project folder on disk and list its errors and warnings, even when it does not '
@@ -176,10 +199,12 @@ OPERATIONS = (
                                            case=_TEXT, case_group=_TEXT, baseline=_TEXT),
               ('group', 'summary', 'rows', 'total', 'offset', 'rules', 'lineage', 'truncated',
                'selected', 'selected_group', 'trace', 'reason')),
-    Operation('results', "Read one page of a benchmark's summary rows, optionally for one subject, metric or group.",
+    Operation('results', "Read a page of summary rows filtered by subject, metric or group, with the benchmark "
+              "document when include_document is set.",
               'inspect', False,
               _arguments(['benchmark'], benchmark=_NAME, subject=_TEXT, metric=_TEXT, group=_TEXT, offset=_OFFSET,
-                         limit=_limit(2000)), ('rows', 'total', 'comparison_problem', 'historical_subjects')),
+                         limit=_limit(2000), include_document=_FLAG),
+              ('rows', 'total', 'comparison_problem', 'historical_subjects')),
     Operation('values', "Read one page of a benchmark subject's per-case values.", 'inspect', False,
               _arguments(['benchmark', 'subject'], benchmark=_NAME, subject=_TEXT, metric=_TEXT, offset=_OFFSET,
                          limit=_limit(1000)), ('rows', 'total')),
@@ -219,6 +244,10 @@ OPERATIONS = (
               _arguments(state={'type': 'string', 'enum': list(REQUEST_STATES)}, limit=_limit(500)), ('requests',)),
     Operation('build_request', 'Read one build request with what it covers and the runs of its build.', 'inspect',
               False, _arguments(['request'], request=_REQUEST), REQUEST + ('runs',)),
+    Operation('wait_build', 'Wait for a build request by full ID and return current details, runs and whether '
+              'it ended, even on timeout.', 'inspect', False,
+              _arguments(['request', 'seconds'], request={'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32},
+                         seconds={'type': 'integer', 'minimum': 1, 'maximum': 120}), REQUEST + ('runs', 'ended')),
     Operation('activity', 'List the changes asked of this project through the interface, newest first, and how '
               'each ended.', 'inspect', False, _arguments(offset=_OFFSET, limit=_limit(500)), ('items', 'total')),
     Operation('map', 'Read the map of the project: its groups, every recipe as a model with its group, kind of '
@@ -228,7 +257,8 @@ OPERATIONS = (
               'inspect', False, _arguments(['path'], path={'type': 'string', 'minLength': 1, 'maxLength': 1024}),
               ('path', 'text')),
     Operation('recipe_results', "Read the summary rows of every benchmark subject made from one recipe, ungrouped "
-              'or for one group.', 'inspect', False, _arguments(['recipe'], recipe=_REFERENCE, group=_TEXT),
+              'or for one group, optionally with benchmark titles.', 'inspect', False,
+              _arguments(['recipe'], recipe=_REFERENCE, group=_TEXT, include_titles=_FLAG),
               ('rows', 'benchmarks')),
     Operation('draft_branch', 'Write the text of a new recipe branched from one of the project\'s, with its name '
               'and what keeping it would find wrong; nothing is stored.', 'inspect', False,

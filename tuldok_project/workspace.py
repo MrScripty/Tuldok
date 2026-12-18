@@ -17,15 +17,15 @@ The map also says which models have unsaved edits and, for a model with no
 trained_at label, when the run of its current product finished.
 """
 import copy
-import datetime
+from functools import partial
 import json
 import os
 import re
 
 from psycopg import sql
 
-from . import builds, charts, documents, environments, folder as folder_reader, generations, graph, result_rows, results
-from .store import ProjectError, _REFERENCE_SQL
+from . import charts, display, documents, folder as folder_reader, graph, result_rows, results
+from .store import ProjectError
 
 NOTE_LIMIT = 1024 * 1024
 DESCRIPTION_LIMIT = 300   # characters of a recipe's description on the map (spec-w2.md section 2)
@@ -103,41 +103,42 @@ def _track(project, chart_reference, definitions, withheld):
     return track, values
 
 
-def _product_finish_times(project):
-    """{reference: when the run that made its current product finished, as ISO 8601 text in UTC}, one query.
+def _model_history(document, product):
+    """Whether this model has prior work is independent of an active or unsuccessful attempt."""
+    trained = _text(_labels(document).get('trained_at'))
+    if product.get('adopted'):
+        history = 'adopted'
+    elif product.get('run_id'):
+        history = 'built'
+    elif trained or document.get('earlier_work'):
+        history = 'declared'
+    else:
+        history = 'none'
+    return {'build_history': history, 'adopted': history == 'adopted',
+            'trained_at': trained or product.get('product_finished_at')}
 
-    A product that was adopted, or whose run has no finish time, is left out.
-    """
-    found = {}
-    for reference, finished_at, state in project._execute(
-            "SELECT p.reference, r.finished_at, r.state FROM {schema}.products p "
-            "JOIN {schema}.runs r ON r.id = p.run_id WHERE p.current AND p.subject = ''"):
-        if finished_at is not None and state != builds.ADOPTED:
-            found[reference] = finished_at.astimezone(datetime.timezone.utc).isoformat()
-    return found
+
+def opening(project, screen, *, known_view=None):
+    """Check the workspace once, omitting unchanged projections only on a conditional refresh."""
+    return display.read(project, summary=True, definitions=screen == 'overview', prepare_map=_prepare_map,
+                        known_view=known_view)
 
 
 def project_map(project):
-    """The map of an open project (spec-w1.md section 2): groups, models, edges, comparisons and the track.
+    return display.read(project, prepare_map=_prepare_map)['map']
 
-    Each model also says whether it is unsaved, and its trained_at falls back
-    to its current product's finish time (spec-w3.md section 2).
-    """
-    rows = project._execute(f'SELECT {_REFERENCE_SQL}, kind, title, document, unsaved FROM {{schema}}.definitions '
-                            'WHERE NOT removed').fetchall()
-    definitions = {reference: {'kind': kind, 'title': title, 'document': document, 'unsaved': unsaved}
-                   for reference, kind, title, document, unsaved in rows}
-    documents_by_reference = {reference: item['document'] for reference, item in definitions.items()}
-    state = project._state()
-    tuldok = state['project'] or {}
-    status = builds.status(project)
-    local = {**environments.recorded_states(project._connection, project.schema),
-             **{reference: entry['state'] for reference, entry in status.items()}}
-    states = graph.states(documents_by_reference, local)
+
+def _prepare_map(view):
+    """Check the evidence even when a caller may already have the map."""
+    inspection = view.inspection
+    project = inspection.project
+    definitions = {ref: {'kind': kind, 'title': title, 'document': inspection.definitions[ref], 'unsaved': unsaved}
+                   for ref, kind, title, unsaved, removed in view.rows if not removed}
+    tuldok = inspection.state['project'] or {}
 
     map_block = tuldok.get('map') if isinstance(tuldok.get('map'), dict) else {}
     names = [ref.split('/', 1)[1] for ref, item in definitions.items() if item['kind'] == 'benchmark']
-    withheld = result_rows.observation_problems(project, names, states=status)
+    withheld = result_rows.observation_problems(project, names, states=view.status, inspection=inspection)
     track, values = _track(project, map_block.get('chart'), definitions, withheld)
 
     subjects = {}  # (benchmark name, subject) -> recipe
@@ -151,9 +152,14 @@ def project_map(project):
         if recipe is not None and (benchmark, subject) not in withheld:
             with_rows.setdefault(recipe, set()).add(benchmark)
 
-    finished = _product_finish_times(project)
-    labelled = generations.labelled(documents_by_reference)
+    counts = {ref: len(names) for ref, names in with_rows.items()}
+    facts = [sorted(withheld), track, values, counts]
+    return facts, partial(_project_map, view, definitions, tuldok, track, values, counts)
 
+
+def _project_map(view, definitions, tuldok, track, values, benchmark_counts):
+    """Project the checked data without another read."""
+    labelled = view.generations
     recipes = sorted(reference for reference, item in definitions.items() if item['kind'] == 'recipe')
     models = []
     for reference in recipes:
@@ -164,11 +170,10 @@ def project_map(project):
             'description': _description(document), 'short': _text(_labels(document).get('short')),
             'group': _text(document.get('group')), 'change': _text(document.get('change')),
             'derived_from': _text(document.get('derived_from')),
-            'trained_at': _text(_labels(document).get('trained_at')) or finished.get(reference),
-            'state': states[reference], 'unsaved': definitions[reference]['unsaved'],
-            'adopted': bool((status.get(reference) or {}).get('adopted')),
+            **_model_history(document, view.status.get(reference, {})),
+            'state': view.active[reference], 'unsaved': definitions[reference]['unsaved'],
             'card': _text(document.get('card')), 'value': value, 'count': count,
-            'benchmarks': len(with_rows.get(reference, ())),
+            'benchmarks': benchmark_counts.get(reference, 0),
         })
         if labelled.get(reference) is not None:   # only where there is one (spec-generations.md section 3)
             models[-1]['generation'] = labelled[reference]
@@ -242,7 +247,7 @@ def read_note(folder, path):
     return {'path': path, 'text': text}
 
 
-def recipe_results(project, recipe, group=None):
+def recipe_results(project, recipe, group=None, *, include_titles=False):
     """{rows, benchmarks}: the summary rows of every benchmark subject made from recipe (spec-w1.md section 2).
 
     group None means the ungrouped rows only; a key, the rows grouped by that
@@ -254,10 +259,13 @@ def recipe_results(project, recipe, group=None):
                              'AND NOT removed', (parsed[1],)).fetchone() if parsed and parsed[0] == 'recipes' else None
     if found is None:
         raise ProjectError(f'There is no recipe {recipe}.', 'not-found', references=[recipe])
-    pairs = []
-    for name, document in project._execute("SELECT name, document FROM {schema}.definitions "
+    pairs, titles = [], {}
+    for name, title, document in project._execute("SELECT name, title, document FROM {schema}.definitions "
                                            "WHERE directory = 'benchmarks' AND NOT removed ORDER BY name"):
-        pairs += [(name, subject) for subject, used in sorted(_subject_recipes(document).items()) if used == recipe]
+        for subject, used in sorted(_subject_recipes(document).items()):
+            if used == recipe:
+                pairs.append((name, subject))
+                titles[name] = title
     withheld = result_rows.observation_problems(project, [name for name, _ in pairs])
     where, parameters = ['(benchmark, subject) IN (SELECT * FROM unnest(%s::text[], %s::text[]))'], \
         [[benchmark for benchmark, _ in pairs], [subject for _, subject in pairs]]
@@ -266,7 +274,7 @@ def recipe_results(project, recipe, group=None):
     else:
         where.append("left(grp, length(%s) + 1) = %s || '=' AND strpos(grp, ';') = 0")
         parameters += [group, group]
-    query = (result_rows._SELECT_SUMMARY.replace('SELECT ', 'SELECT benchmark, ', 1) + ' WHERE ' + ' AND '.join(where)
+    query = (result_rows._SELECT_SUMMARY + ' WHERE ' + ' AND '.join(where)
              + ' ORDER BY benchmark COLLATE "C", subject COLLATE "C", metric COLLATE "C", grp COLLATE "C"')
     rows = []
     for record in project._execute(query, parameters):
@@ -274,7 +282,7 @@ def recipe_results(project, recipe, group=None):
         if (record[0], stored.row.subject) in withheld:
             continue
         rows.append({'benchmark': record[0], **stored.as_dict()})
-    return {'rows': rows, 'benchmarks': sorted({benchmark for benchmark, _ in pairs})}
+    return {'rows': rows, 'benchmarks': sorted(titles), **({'titles': titles} if include_titles else {})}
 
 
 # ------------------------------------------------------------ branching

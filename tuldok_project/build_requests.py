@@ -24,10 +24,10 @@ import psycopg
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
-from . import builds, dependencies, snapshot, steps as project_steps, store
+from . import builds, dependencies, operations, snapshot, steps as project_steps, store
 
-STATES = ('awaiting-approval', 'queued', 'running', 'succeeded', 'failed', 'cancelled', 'declined', 'expired')
-PENDING = ('awaiting-approval', 'queued')
+STATES = operations.REQUEST_STATES
+PENDING = operations.REQUEST_PENDING
 PENDING_LIMIT = 20          # at most this many requests may await approval or be queued
 EXPIRY_SECONDS = 3600       # a queued request not started within this long after its approval expires
 PREFIX_MINIMUM = 6          # a request may be named by at least this many of its first characters
@@ -85,7 +85,16 @@ def _head(project, scratch):
         return None
 
 
-def covers(project, made, targets, *, every, scratch, planning=False):
+def covered_references(made, documents):
+    """Every definition bound by a plan, including non-product dependencies."""
+    references = sorted({step['reference'] for step in made['steps']}
+                        | {task for step in made['steps'] for task in step.get('annotations') or ()}
+                        | {step['recipe'] for step in made['steps'] if step['kind'] == 'sweep'})   # spec-t7.md
+    return sorted(set(references) | {other for ref in references
+                                    for other in dependencies.references(documents.get(ref, {}))})
+
+
+def covers(project, made, targets, *, every, scratch, planning=False, inspection=None):
     """What a build of made (plan.build_plan's result for targets) covers now (section 4).
 
     steps are the plan's build steps in order, each with the benchmark
@@ -102,19 +111,15 @@ def covers(project, made, targets, *, every, scratch, planning=False):
         if step['kind'] == 'benchmark':
             subjects = list(step['subjects']['run'])
         steps.append({'reference': step['reference'], 'subjects': subjects})
-    references = sorted({step['reference'] for step in made['steps']}
-                        | {task for step in made['steps'] for task in step.get('annotations') or ()}
-                        | {step['recipe'] for step in made['steps'] if step['kind'] == 'sweep'})   # spec-t7.md
-    documents = project._documents(removed=False)
-    references = sorted(set(references) | {other for ref in references
-                                           for other in dependencies.references(documents.get(ref, {}))})
+    inspection = inspection or builds.Inspection(project)
+    documents = inspection.definitions
+    references = covered_references(made, documents)
     routing = {ref: route for ref in references if (route := dependencies.machine(documents.get(ref, {})))}
     reused = [step['reference'] for step in made['steps'] if step['action'] == 'built']
     products = {ref: run for ref, run in project._execute(
         "SELECT reference, run_id FROM {schema}.products WHERE current AND subject = '' AND reference = ANY(%s)",
         (reused,))}
-    texts = dict(project._execute(f'SELECT {store._REFERENCE_SQL}, text FROM {{schema}}.definitions '
-                                  f'WHERE NOT removed AND {store._REFERENCE_SQL} = ANY(%s)', (references,)).fetchall())
+    texts = inspection.texts
     return {'targets': list(targets), 'every': bool(every), 'scratch': bool(scratch),
             **({'recover': True} if made.get('recover') else {}),
             'commit': None if planning and not products else _head(project, scratch),
@@ -189,8 +194,8 @@ def _current(project, row):
 
 def _stale_problem(row, now, why, verb):
     if now is None:
-        return f'It can no longer be planned as asked, so it was {verb}: {why}'
-    return f'What it covers changed since it was asked for, so it was {verb}: {_changed(row["covers"], now)}.'
+        return f'The request was {verb} because the original plan is no longer available. {why}'
+    return f'The request was {verb} because {_changed(row["covers"], now)} changed after review.'
 
 
 # --------------------------------------------------------------- reading
@@ -248,6 +253,31 @@ def listing(project, *, state=None, limit=100):
             for row in project._execute(query, (*parameters, limit)).fetchall()]
 
 
+def _interrupted_step(steps):
+    return next((step for step in reversed(steps) if step['state'] not in ('succeeded', builds.ADOPTED)), None)
+
+
+def _recovery(state, runs):
+    """Suggest a review using only runs recorded against this request's plan."""
+    if state not in ('failed', 'cancelled', 'expired'):
+        return None
+    run = _interrupted_step(runs)
+    if state == 'expired':
+        message = 'Approval expired before work started. Check that the worker is running.'
+    elif run and run['state'] == 'cancelled':
+        message = 'Work stopped. Review the log and check which completed products can be reused.'
+    elif run:
+        message = f"Check the log for {run['reference']} ({run['state']}) before reviewing a new plan."
+    elif state == 'cancelled':
+        message = ('Work was cancelled. Review which completed products can be reused.' if runs else
+                   'The request was cancelled. No run was recorded.')
+    elif runs:
+        message = 'The recorded steps completed. Check the request problem before reviewing a new plan.'
+    else:
+        message = 'No run was recorded. Review the current inputs before trying again.'
+    return {'message': message, 'run': run['id'] if run else None}
+
+
 def show(project, request_id):
     """One request with its covers, and runs: the runs of its build (its plan), oldest first."""
     shown = _shown(_row(project, find(project, request_id)))
@@ -256,6 +286,7 @@ def show(project, request_id):
         'SELECT ' + ', '.join(builds._RUN_COLUMNS) + ' FROM {schema}.runs WHERE plan_id = %s ORDER BY queued_at, id',
         (shown['plan_id'],)).fetchall()
     shown['runs'] = [dict(zip(builds._RUN_COLUMNS, row)) for row in rows]
+    shown['recovery'] = _recovery(shown['state'], shown['runs'])
     return shown
 
 
@@ -346,6 +377,29 @@ def _awaiting(project, text):
     return row
 
 
+def ended(state):
+    return state in operations.REQUEST_ENDED
+
+
+def _channel(schema, request_id):
+    return 'tu_request_' + _sha256(f'{schema}.{request_id}')[:48]
+
+
+def _complete(project, request_id, state, problem, *, decision=None, plan_id=None, steps=None):
+    """End a request once under the project lock. Wake listeners on the same commit."""
+    if not ended(state):
+        raise ValueError(state)
+    actor = Jsonb(_who(decision)) if decision is not None else None
+    result = Jsonb(list(steps)) if steps is not None else None
+    project._execute('''UPDATE {schema}.build_requests SET state = %s, finished_at = now(), problem = %s,
+                            decided_at = CASE WHEN %s THEN now() ELSE decided_at END,
+                            decided_by = coalesce(%s, decided_by), plan_id = coalesce(%s, plan_id),
+                            result = coalesce(%s, result)
+                        WHERE id = %s AND finished_at IS NULL RETURNING pg_notify(%s, '')''',
+                     (state, problem, decision is not None, actor, plan_id, result, request_id,
+                      _channel(project.schema, request_id)))
+
+
 def approve(project, request_id, *, actor):
     """Queue a request awaiting approval, when what it covers is unchanged; return it.
 
@@ -357,9 +411,7 @@ def approve(project, request_id, *, actor):
     now, _made, why = _current(project, row)
     if now is None or covers_sha256(now) != row['covers_sha256']:
         problem = _stale_problem(row, now, why, 'declined')
-        project._execute('''UPDATE {schema}.build_requests SET state = 'declined', decided_at = now(),
-                                decided_by = %s, finished_at = now(), problem = %s WHERE id = %s''',
-                         (Jsonb(_who(actor)), problem, row['id']))
+        _complete(project, row['id'], 'declined', problem, decision=actor)
         raise store.ProjectError(problem + ' Ask for the build again to see what it covers now.', 'stale',
                                  references=[row['id']])
     bind_external(project, now)
@@ -372,9 +424,7 @@ def approve(project, request_id, *, actor):
 def decline(project, request_id, *, actor, reason=''):
     """Decline a request awaiting approval (not-awaiting otherwise); the reason becomes its problem."""
     row = _awaiting(project, request_id)
-    project._execute('''UPDATE {schema}.build_requests SET state = 'declined', decided_at = now(), decided_by = %s,
-                            finished_at = now(), problem = %s WHERE id = %s''',
-                     (Jsonb(_who(actor)), reason or None, row['id']))
+    _complete(project, row['id'], 'declined', reason or None, decision=actor)
     return _shown(_row(project, row['id']))
 
 
@@ -388,8 +438,7 @@ def cancel(project, request_id, *, actor):
     """
     row = _row(project, find(project, request_id))
     if row['state'] in PENDING:
-        project._execute('''UPDATE {schema}.build_requests SET state = 'cancelled', finished_at = now(), problem = %s
-                            WHERE id = %s''', (f'Cancelled by {actor.get("label") or actor.get("kind")}.', row['id']))
+        _complete(project, row['id'], 'cancelled', f'Cancelled by {actor.get("label") or actor.get("kind")}.')
     elif row['state'] == 'running':
         project._execute('UPDATE {schema}.build_requests SET cancel_requested = true WHERE id = %s', (row['id'],))
         if row['plan_id'] is not None:
@@ -423,8 +472,7 @@ def reap_orphans(project, *, worker_pid=None):
     gone = [request_id for request_id, pid, owner_boot in rows
             if owner_boot != boot or pid is None or pid == worker_pid or not builds._alive(pid)]
     for request_id in gone:
-        project._execute('''UPDATE {schema}.build_requests SET state = 'failed', finished_at = now(), problem = %s
-                            WHERE id = %s AND state = 'running' ''', (ORPHAN_PROBLEM, request_id))
+        _complete(project, request_id, 'failed', ORPHAN_PROBLEM)
     return gone
 
 
@@ -445,20 +493,17 @@ def take(project):
         request_id, expired = found
         row = _row(project, request_id)
         if expired:
-            project._execute('''UPDATE {schema}.build_requests SET state = 'expired', finished_at = now(), problem = %s
-                                WHERE id = %s''',
-                             (f'It was approved more than {EXPIRY_SECONDS / 3600:g} h ago and had not started; '
-                              'ask for the build again.', request_id))
+            _complete(project, request_id, 'expired',
+                      f'It was approved more than {EXPIRY_SECONDS / 3600:g} h ago and had not started; '
+                      'ask for the build again.')
             continue
         try:
             now, made, why = _current(project, row)
         except Exception as exc:  # not a refusal: this request fails and the worker goes on
-            project._execute('''UPDATE {schema}.build_requests SET state = 'failed', finished_at = now(), problem = %s
-                                WHERE id = %s''', (f'{type(exc).__name__}: {exc}', request_id))
+            _complete(project, request_id, 'failed', f'{type(exc).__name__}: {exc}')
             continue
         if now is None or covers_sha256(now) != row['covers_sha256']:
-            project._execute('''UPDATE {schema}.build_requests SET state = 'failed', finished_at = now(), problem = %s
-                                WHERE id = %s''', (_stale_problem(row, now, why, 'not run'), request_id))
+            _complete(project, request_id, 'failed', _stale_problem(row, now, why, 'not run'))
             continue
         project._execute('''UPDATE {schema}.build_requests SET state = 'running', started_at = now(),
                                 owner_pid = %s, owner_boot = %s WHERE id = %s''',
@@ -468,6 +513,23 @@ def take(project):
 
 def _connect(dsn):
     return psycopg.connect(store.connection_info(dsn), autocommit=True)
+
+
+def _receive(connection, seconds):
+    next(connection.notifies(timeout=seconds, stop_after=1), None)
+
+
+def wait(dsn, schema, request_id, seconds):
+    """Subscribe before checking so completion cannot fall between the check and subscription.
+
+    A notification only shortens the wait. The caller always reads the actual result afterwards.
+    """
+    with _connect(dsn) as connection:
+        connection.execute(sql.SQL('LISTEN {}').format(sql.Identifier(_channel(schema, request_id))))
+        row = connection.execute(_q(schema, 'SELECT state FROM {schema}.build_requests WHERE id = %s'),
+                                 (request_id,)).fetchone()
+        if row and not ended(row[0]):
+            _receive(connection, seconds)
 
 
 def started(dsn, schema, request_id, run_id):
@@ -525,11 +587,14 @@ def finish(project, request_id, *, done=None, problem=None, plan_id=None, steps=
     else:
         state = 'failed'
         if done is not None:
-            bad = [item for item in done['steps'] if item['state'] != 'succeeded']
-            problem = (f'{bad[-1]["reference"]}' + (f' {bad[-1]["subject"]}' if bad[-1]['subject'] else '')
-                       + f' ended {bad[-1]["state"]}: {bad[-1]["problem"]}') if bad else \
-                'The build stopped before it was done.'
-    project._execute('''UPDATE {schema}.build_requests SET state = %s, finished_at = now(), problem = %s,
-                            plan_id = coalesce(%s, plan_id), result = %s WHERE id = %s''',
-                     (state, problem, plan_id, Jsonb(list(steps or [])), request_id))
+            step = _interrupted_step(steps)
+            if step is None:
+                problem = 'The build stopped before it was done.'
+            else:
+                name = step['reference'] + (f" {step['subject']}" if step['subject'] else '')
+                if step['state'] == 'cancelled':
+                    problem = f'The build could not finish because {name} was cancelled.'
+                else:
+                    problem = f"{name} ended {step['state']}. {step['problem'] or ''}".rstrip()
+    _complete(project, request_id, state, problem, plan_id=plan_id, steps=steps or [])
     return _shown(_row(project, request_id))

@@ -10,12 +10,17 @@ and dependencies before you proceed.
 
 1. **Open and understand.** In the desktop picker choose Open project,
    select tuldok.json and open the workspace. Use Get sign-in code and
-   enter it in Session. In Overview, search for a question or ID. Tab
+   enter it in Session. In Overview, search for a question or ID.
+   You can type while **Reading summary…** is visible. Tab
    to a match and press Enter. Read the description, case count and
    evidence status. For a blank project use New project in an empty Git
    destination, then New definition to import data or define a runtime.
 2. **Check the evidence.** On Benchmarks, read the shared finding first.
-   Pending means local verification is still needed. Historical measurements
+   When opened from Overview, the saved description appears while local
+   measurements load. You can use the table and charts during **Checking
+   local evidence**. Wait for the assessment before reporting a match.
+   **Reproduction pending** means local verification is still needed.
+   Historical measurements
    can explain an older chart when its producer cannot be verified. Check
    the cited revision and use Review study plan to get local measurements.
    Read the metric count and tolerances. The summary file can differ because
@@ -48,10 +53,18 @@ and dependencies before you proceed.
    that path into Connect runtime. Check the package versions and choose
    Review updated plan. Leave scratch off. Request build queues work now. Save for approval
    lets an owner approve or decline later in Train. Inspect a running job
-   for progress and logs. Output sizes show activity. Only a reported
+   for progress and logs. The strip and the open run update from the
+   same progress reading. **Read at** gives the last project inspection
+   time. Progress can advance between inspections. A first training run
+   keeps its hollow map marker until it produces a model. A rerun keeps
+   the previous model history. Check the current state before reuse.
+   Output sizes show activity. Only a reported
    fraction supports a completion bar. Compilers often write routine
-   messages to Standard error. Cancel from the request. After failure, inspect
-   the failed step, fix the cause and review a fresh plan.
+   messages to Standard error. Cancel from the request to stop the build.
+   If a request fails, open it in Train. **Inspect run** takes you to
+   the interrupted step when one exists. If the revision changed before
+   launch, compare the two commits. **Review a fresh plan** shows what
+   can be reused and what needs approval. It starts no work.
 5. **Compare.** Inspect results. Select a point or row. Small tradeoff plots
    also let you Tab to a subject by name and press Enter. The drawer shows
    medians for this study. Use On the map for model details. Select a case
@@ -106,6 +119,9 @@ xvfb-run -a python tests/research_workspace_gui.py replay \
 install -D -m 600 "$DATA" "$HOME/.local/share/digits.csv.gz"
 xvfb-run -a python tests/research_workspace_gui.py replay \
   "$DIGIT_PEER/project/tuldok.json" "$DIGIT_LOG" validation-errors
+# In the same reproduced digit profile, hold individual responses in Chromium.
+xvfb-run -a python tests/research_workspace_gui.py background \
+  "$DIGIT_PEER/project/tuldok.json" "$BACKGROUND_LOG"
 ```
 
 Export writes both a history bundle and snapshot.bundle. The Lab snapshot

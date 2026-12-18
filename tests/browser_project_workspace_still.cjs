@@ -97,14 +97,15 @@ async function credential(label, scopes) {
 // ---- The page's readings, from the browser's network -----------------------------
 // Each call of an operation the page makes, by name, with when it was sent and when it finished.
 const calls = new Map(), finished = [];
+const { projectCall, answered } = require('./workspace_reads.cjs');
 function network(event) {
   const p = event.params;
-  if (event.method === 'Network.requestWillBeSent' && /\/api\/project\/[a-z_]+$/.test(p.request.url)) calls.set(p.requestId, { name: p.request.url.split('/').pop(), sent: Date.now() });
+  if (event.method === 'Network.requestWillBeSent' && /\/api\/project\/[a-z_]+$/.test(p.request.url)) calls.set(p.requestId, projectCall(p.request));
   if ((event.method === 'Network.loadingFinished' || event.method === 'Network.loadingFailed') && calls.has(p.requestId)) { finished.push(Object.assign(calls.get(p.requestId), { done: Date.now() })); calls.delete(p.requestId); }
 }
 /** Waits for a reading begun after since: each of names asked for and answered, then nothing asked for 700 ms, then the page settled. */
 async function reading(since, names, label, tries = 300) {
-  await until(() => names.every(name => finished.some(f => f.name === name && f.sent >= since)), 'a reading: ' + label, tries);
+  await until(() => answered(finished, since, names), 'a reading: ' + label, tries);
   await until(() => !calls.size && Date.now() - Math.max(0, ...finished.map(f => f.done)) > 700, 'the reading done: ' + label, 300);
   await settled(label);
 }
@@ -246,6 +247,8 @@ with open(os.path.join(out, 'weights.json'), 'w') as handle:
     await start();
     if (cause === 'focus') { await evaluate(`window.dispatchEvent(new Event('focus')); true`); await reading(since, WATCHED.concat(['map']), label + ' on focus'); }
     else await reading(since, WATCHED, label + ' on the timer', Math.round((IDLE_MS + 15000) / 100));
+    const refreshes = finished.filter(f => f.sent >= since && (f.name === 'workspace_refresh' || WATCHED.includes(f.name)));
+    assert.deepEqual(refreshes.map(f => [f.name, f.mode]), [['workspace_refresh', 'inspect']], label);
     const r = await stopWatch();
     assert.deepEqual(touched(r, ALL), [], label + ', ' + cause + ': nothing is touched');
     assert.equal(r.flash, 0, label + ', ' + cause + ': "Reading…" is never shown');
@@ -306,6 +309,25 @@ with open(os.path.join(out, 'weights.json'), 'w') as handle:
     // ---- 3. A build runs ------------------------------------------------------------------------------
     const run = await until(async () => (await api('build_request', { request: second.id })).runs.find(x => x.state === 'running'), 'the steady run running', 600);
     await hash('train/' + enc('run:' + run.id));
+    // Wait for complete ticks after the drawer's own initial tail request.
+    const ticks = [];
+    for (let tick = 0; tick < 3; tick++) {
+      const since = Date.now();
+      await reading(since, ['runs', 'build_requests', 'progress'], 'open run tick');
+      const callsOnTick = finished.filter(call => call.sent >= since);
+      assert.equal(callsOnTick.filter(call => call.name === 'workspace_refresh').length, 1);
+      assert.ok(!callsOnTick.some(call => WATCHED.includes(call.name)));
+      ticks.push(callsOnTick.map(call => call.mode || call.name));
+    }
+    console.log('Run drawer ticks', JSON.stringify(ticks));
+    assert.ok(ticks.filter(names => names.includes('activity')).length >= 2,
+      'Unchanged progress must not trigger project inspection');
+    assert.ok(ticks.every(names => names.filter(name => name === 'progress').length === 1),
+      'Drawer, strip and list must share the same progress response');
+    assert.ok(await evaluate(`(() => {
+      const row = document.querySelector('#main .planned [data-key="open-recipes/steady"]');
+      return row && row.textContent.includes('running') && !row.parentNode.classList.contains('with-act');
+    })()`), 'Train retains the first build in Planned while running, without a second plan button');
     const stripWidths = new Set(), drawerLines = new Set();
     for (let i = 0; i < 40 && (stripWidths.size < 3 || drawerLines.size < 3); i++) {
       const v = await evaluate(`(() => { const s = document.querySelector('#strip .hair i'), p = document.querySelector('#aside .progress-line'); return [s ? s.style.width : null, p ? p.textContent : null]; })()`);
@@ -355,6 +377,28 @@ with open(os.path.join(out, 'weights.json'), 'w') as handle:
     assert.equal(r4.flash, 0, '"Reading…" is never shown while the run ends');
     assert.equal((await api('run', { run: run.id })).state, 'succeeded');
     check('3. While the steady build ran, the strip\'s hairline read ' + [...stripWidths].join(', ') + ' and the run\'s drawer read on (' + drawerLines.size + ' progress lines, ' + logLines + ' log lines); its row in Train\'s list read on in place (' + rowLines.size + ' lines, no node added or removed); on the Map tab the main area gained no node over ' + samples + ' samples until the run ended (attributes changed: ' + (last ? last.main.attrs : 0) + '); then the model was drawn built, the map and the list kept their scroll ' + JSON.stringify(after) + ' (the strip ' + stripRunning + ' px high while it ran, ' + stripEnded + ' px after), and "Reading…" was never shown');
+
+    // Damage only this fixture's disposable product. No request, source
+    // edit, focus event or reload tells the browser that its view is stale.
+    const product = (await api('run', { run: run.id })).product;
+    const weights = fs.realpathSync(path.join(product.directory, product.outputs.weights.path));
+    assert.ok(weights.startsWith(fs.realpathSync(home) + path.sep));
+    const bytes = fs.readFileSync(weights);
+    const damage = Buffer.from(bytes);
+    damage[0] ^= 1;
+    const sinceDamage = Date.now();
+    fs.writeFileSync(weights, damage);
+    try {
+      await until(async () => (await drawerState()).startsWith('out of date'), 'damage detected on timer', 300);
+      assert.equal(await planned(), false, 'A damaged product still has a prior build');
+      const reads = finished.filter(call => call.sent >= sinceDamage);
+      assert.equal(reads.filter(call => call.mode === 'inspect').length, 1);
+      assert.ok(!reads.some(call => call.name === 'map' || call.name === 'definitions'));
+    } finally {
+      fs.writeFileSync(weights, bytes);
+    }
+    await until(async () => (await drawerState()).startsWith('built'), 'restoration detected on timer', 300);
+    check('A same-size external product edit invalidated the built model on one inspection and restoring it recovered the view.');
 
     // ---- 4. The editor is left alone ------------------------------------------------------------------
     await hash('map/' + enc('edit:recipes/fit-a'));

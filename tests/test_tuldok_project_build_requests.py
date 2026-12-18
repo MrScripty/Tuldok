@@ -11,10 +11,12 @@ the definition's run.env so the worker's build sees it; every test touches
 the release file and stops what any run of the project left behind. The
 commands are the fixture's stand-in scripts; no GPU is used.
 """
+import ast
 import fcntl
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
@@ -155,6 +157,7 @@ class Requesting(RequestCase):
         done = self.wait_for(asked['id'])
         self.assertEqual(done['state'], 'succeeded', done['problem'])
         self.assertIsNone(done['problem'])
+        self.assertIsNone(done['recovery'])
         self.assertEqual([(run['reference'], run['subject'], run['state']) for run in done['runs']],
                          [('datasets/numbers', '', 'succeeded'), ('recipes/fit-a', '', 'succeeded'),
                           ('benchmarks/score', 'fit-a', 'succeeded'), ('benchmarks/score', 'zero', 'succeeded')])
@@ -300,6 +303,8 @@ class Worker(RequestCase):
         done = self.wait_for(asked['id'])
         self.assertEqual(done['state'], 'failed')
         self.assertIn('datasets/numbers', done['problem'])
+        self.assertIsNone(done['recovery']['run'])
+        self.assertIn('No run', done['recovery']['message'])
         self.assertEqual(self.runs(), [])
 
     def test_a_changed_code_selection_cancels_the_queue_before_launch(self):
@@ -326,6 +331,8 @@ class Worker(RequestCase):
         done = self.wait_for(late['id'])
         self.assertEqual(done['state'], 'expired')
         self.assertIn('ask for the build again', done['problem'])
+        self.assertIsNone(done['recovery']['run'])
+        self.assertIn('worker', done['recovery']['message'])
         self.assertEqual(self.runs(), [])
 
     def test_cancelling_in_each_state(self):
@@ -334,6 +341,9 @@ class Worker(RequestCase):
         queued = self.call(served, 'request_build', SCORE)
         for asked in (waiting, queued):
             cancelled = self.call(served, 'cancel_build', {'request': asked['id']}, actor=AGENT)
+            detail = self.shown(asked['id'])
+            self.assertIsNone(detail['recovery']['run'])
+            self.assertIn('cancelled', detail['recovery']['message'])
             self.assertEqual((cancelled['state'], cancelled['problem']), ('cancelled', 'Cancelled by An agent.'))
         self.assertEqual(self.refused(served, 'cancel_build', {'request': waiting['id']}).code, 'not-cancellable')
 
@@ -347,6 +357,8 @@ class Worker(RequestCase):
         done = self.wait_for(running['id'])
         self.assertEqual(done['state'], 'cancelled', done['problem'])
         self.assertEqual([(run['reference'], run['state']) for run in done['runs']], [('datasets/numbers', 'cancelled')])
+        self.assertEqual(done['recovery']['run'], done['runs'][0]['id'])
+        self.assertIn('stopped', done['recovery']['message'])
         self.assertEqual(launcher.strays(done['runs'][0]['id']), [])
         self.assertEqual(self.refused(served, 'cancel_build', {'request': running['id']}).code, 'not-cancellable')
         rows = [(row['operation'], row['outcome']) for row in self.activity()]
@@ -512,6 +524,37 @@ class Commands(RequestCase):
         environment = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
         return subprocess.run([sys.executable, '-m', 'tuldok_project', *map(str, arguments)], cwd=REPOSITORY,
                               env=environment, input=stdin, capture_output=True, text=True, timeout=120)
+
+    def test_failed_command_points_to_the_same_run_after_a_successful_input(self):
+        self.edit('recipes/fit-a', lambda doc: doc['run'].setdefault('env', {}).update(BUILDABLE_FAIL='train'))
+        service = self.service()
+        request = self.call(service, 'request_build', SCORE)['id']
+        detail = self.call(service, 'wait_build', {'request': request, 'seconds': 30}, AGENT)
+        self.assertEqual(detail['state'], 'failed', detail)
+        built, failed = detail['runs']
+        self.assertEqual((built['state'], failed['state']), ('succeeded', 'failed'))
+        self.assertEqual(detail['recovery']['run'], failed['id'])
+        self.assertIn(failed['reference'], detail['recovery']['message'])
+        answer = self.run_cli('request', self.folder, request)
+        self.assertEqual(answer.returncode, 0, answer.stderr)
+        self.assertIn(detail['recovery']['message'], answer.stdout)
+        self.assertIn(failed['id'], answer.stdout)
+        self.assertEqual(self.call(service, 'build_request', {'request': request}, AGENT)['runs'], detail['runs'])
+
+    def test_cli_and_python_collect_the_same_decline(self):
+        from tuldok_project import v1
+        service = self.service(start=False)
+        request = self.call(service, 'request_build', SCORE, AGENT)['id']
+        self.call(service, 'decline_build', {'request': request, 'reason': 'Review data.'})
+        with v1.Project(self.folder) as client:
+            expected = client.wait(request)
+        result = self.run_cli('request', self.folder, request, '--wait', '5', '--json')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIsNone(expected['recovery'])
+        self.assertEqual(json.loads(result.stdout), expected)
+        immediate = self.run_cli('request', self.folder, request)
+        self.assertIn('declined', immediate.stdout)
+        self.assertIn('Review data.', immediate.stdout)
 
     def test_blocked_step_refuses_direct_and_requested_work(self):
         target = 'steps/gpu-one'
@@ -683,3 +726,84 @@ class Reconnect(RequestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class RequestOwnership(unittest.TestCase):
+    def test_only_complete_records_a_request_finish(self):
+        # Inventory literal SQL across the engine. The live tests cover the transitions themselves.
+        writers = []
+        update = re.compile(r'UPDATE\s+\S*build_requests\s+SET\s+.*?finished_at\s*=', re.I | re.S)
+        for path in (REPOSITORY / 'tuldok_project').rglob('*.py'):
+            source = path.read_text()
+            if 'build_requests' not in source:
+                continue
+            for node in ast.walk(ast.parse(source)):
+                if isinstance(node, ast.FunctionDef):
+                    for item in ast.walk(node):
+                        if isinstance(item, ast.Constant) and isinstance(item.value, str) and update.search(item.value):
+                            writers.append((path.name, node.name))
+        self.assertEqual(writers, [('build_requests.py', '_complete')])
+
+
+class Waiting(RequestCase):
+    def test_listener_does_not_block_decisions_and_returns_the_same_result(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+
+        service = self.service(start=False)
+        request = self.call(service, 'request_build', SCORE, AGENT)['id']
+        args = {'request': request}
+        listening = Event()
+        receive = build_requests._receive
+
+        def observed(*args):
+            listening.set()
+            return receive(*args)
+
+        with ThreadPoolExecutor(1) as pool, mock.patch.object(build_requests, '_receive', observed):
+            result = pool.submit(self.call, service, 'wait_build', dict(args, seconds=10), AGENT)
+            self.assertTrue(listening.wait(4))
+            self.call(service, 'decline_build', dict(args, reason='Change the control.'))
+            answer = result.result(timeout=4)
+        self.assertTrue(answer.pop('ended'))
+        self.assertEqual(answer, self.call(service, 'build_request', args, AGENT))
+        self.assertEqual(answer['problem'], 'Change the control.')
+
+    def test_timeout_does_one_detail_read_and_never_queues_or_retries(self):
+        service = self.service(start=False)
+        request = self.call(service, 'request_build', SCORE, AGENT)['id']
+        args = {'request': request, 'seconds': 1}
+        with mock.patch.object(service, '_open', wraps=service._open) as opened:
+            start = time.monotonic()
+            answer = self.call(service, 'wait_build', args, AGENT)
+            self.assertGreaterEqual(time.monotonic()-start, 0.9)
+            self.assertEqual(opened.call_count, 1)
+        self.assertEqual((answer['ended'], answer['state'], answer['runs']), (False, 'awaiting-approval', []))
+        self.call(service, 'cancel_build', {'request': request}, AGENT)
+        with mock.patch.object(build_requests, '_receive', side_effect=AssertionError):
+            for _ in range(2):
+                answer = self.call(service, 'wait_build', args, AGENT)
+                self.assertEqual((answer['ended'], answer['state']), (True, 'cancelled'))
+        self.assertEqual(len(self.call(service, 'build_requests', {})['requests']), 1)
+        self.assertEqual(self.runs(), [])
+
+    def test_only_inspectors_with_full_ids_and_bounded_waits_reach_the_listener(self):
+        service = self.service(start=False)
+        args = {'request': 'a' * 32, 'seconds': 5}
+        with mock.patch.object(build_requests, '_connect', side_effect=AssertionError):
+            denied = self.refused(service, 'wait_build', args, dict(AGENT, scopes=[]))
+            self.assertEqual(denied.code, 'forbidden')
+            for extra in [{'seconds': 0}, {'seconds': 121}, {'request': 'aaaaaa'}]:
+                self.assertEqual(self.refused(service, 'wait_build', {**args, **extra}, AGENT).code, 'invalid')
+        with mock.patch.object(build_requests, '_receive', side_effect=AssertionError):
+            self.assertEqual(self.refused(service, 'wait_build', args, AGENT).code, 'not-found')
+
+    def test_wakeup_cannot_supply_an_outcome_or_cross_projects(self):
+        service = self.service(start=False)
+        request = self.call(service, 'request_build', SCORE, AGENT)['id']
+        args = {'request': request, 'seconds': 10}
+        with mock.patch.object(build_requests, '_receive', return_value=None):
+            shown = self.call(service, 'wait_build', args, AGENT)
+            self.assertEqual((shown['state'], shown['ended']), ('awaiting-approval', False))
+            with mock.patch.object(service, 'project_id', 'f' * 32):
+                self.assertEqual(self.refused(service, 'wait_build', args, AGENT).code, 'conflict')

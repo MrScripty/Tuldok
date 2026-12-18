@@ -79,10 +79,11 @@ async function credential(label, scopes) {
 }
 
 // ---- The page's readings, from the browser's network ------------------------------------------------------------
+const { projectCall, answered } = require('./workspace_reads.cjs');
 const calls = new Map(), finished = [];
 function network(event) {
   const p = event.params;
-  if (event.method === 'Network.requestWillBeSent' && /\/api\/project\/[a-z_]+$/.test(p.request.url)) calls.set(p.requestId, { name: p.request.url.split('/').pop(), sent: Date.now() });
+  if (event.method === 'Network.requestWillBeSent' && /\/api\/project\/[a-z_]+$/.test(p.request.url)) calls.set(p.requestId, projectCall(p.request, true));
   if ((event.method === 'Network.loadingFinished' || event.method === 'Network.loadingFailed') && calls.has(p.requestId)) { finished.push(Object.assign(calls.get(p.requestId), { done: Date.now() })); calls.delete(p.requestId); }
 }
 async function settled(label) {
@@ -91,7 +92,7 @@ async function settled(label) {
   await until(async () => !calls.size, 'settled again: ' + label);
 }
 async function reading(since, names, label) {
-  await until(() => names.every(name => finished.some(f => f.name === name && f.sent >= since)), 'a reading: ' + label);
+  await until(() => answered(finished, since, names), 'a reading: ' + label);
   await until(() => !calls.size && Date.now() - Math.max(0, ...finished.map(f => f.done)) > 700, 'the reading done: ' + label);
   await settled(label);
 }

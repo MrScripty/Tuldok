@@ -153,7 +153,7 @@ SERVING_CALLS = ('served', 'serve_session', 'serve_start', 'serve_approve', 'ser
                  'serve_values')
 OUTSIDE_LOCK = ANNOTATION_READS + COMPARING_READS + SERVING_CALLS + (
     'keep_annotation', 'endpoint', 'set_endpoint', 'find_endpoints', 'suggestion_models', 'suggest_annotation',
-    'embeddings', 'set_embedder')
+    'embeddings', 'set_embedder', 'wait_build')
 POLL_SECONDS = 1.0          # how often the worker looks for a queued request
 CLOSE_SECONDS = 30.0        # how long close() waits for the worker
 WORKER_LOCK = 'build-requests.lock'
@@ -252,6 +252,7 @@ class Service:
         self.folder = os.path.realpath(os.fspath(folder))
         self.dsn = dsn
         self._lock = threading.Lock()
+        self._result_digests = result_rows.FileDigests()
         self._worker = 'stopped'
         self._thread = None
         self._stopping = threading.Event()
@@ -474,18 +475,61 @@ class Service:
     def _open(self, **options):
         return builds.opened(self.folder, self.dsn, **options)
 
-    def _summary_of(self, project):
-        return {**project.summary(), 'worker': self._worker}
+    def _summary_of(self, project, screen=None, known_view=None):
+        shown = workspace.opening(project, screen, known_view=known_view) if screen else project.summary()
+        return {**shown, 'worker': self._worker}
+
+    def _status_of(self, project):
+        return project.status(result_digests=self._result_digests)
+
+    @staticmethod
+    def _runs_of(project, reference=None, limit=100):
+        return {'runs': builds.runs(project, reference, limit=limit)}
+
+    @staticmethod
+    def _requests_of(project, **options):
+        return {'requests': build_requests.listing(project, **options)}
+
+    @staticmethod
+    def _environments_of(project):
+        return {'environments': environments.listing(project)}
 
     # ----------------------------------------------------------------- reads
 
     def _summary(self, arguments, actor):
         with self._open() as project:
-            return self._summary_of(project)
+            return self._summary_of(project, arguments.get('workspace'), arguments.get('known_view'))
 
     def _status(self, arguments, actor):
         with self._open() as project:
-            return project.status()
+            return self._status_of(project)
+
+    def _workspace_refresh(self, arguments, actor):
+        """One opening for a complete refresh, or just the activity required between inspections."""
+        mode = arguments['mode']
+        with self._open() as project:
+            reads = {'runs': self._runs_of(project), 'build_requests': self._requests_of(project)}
+            activity_key = dependencies.fingerprint(_plain(reads))
+            if mode == 'activity' and activity_key == arguments['known_activity']:
+                return dict(inspected=False, activity_key=activity_key, reads={})
+
+            reads['status'] = self._status_of(project)
+            reads['environments'] = self._environments_of(project)
+            # A reimported CSV can change a plotted value while remaining clean.
+            # The status read above already computed its exact serialization.
+            sources_key = dependencies.fingerprint(_plain([
+                activity_key, reads['status'], reads['environments'], self._result_digests.rendered()]))
+            if mode != 'sources':
+                # Activity, edits or environment changes always request complete
+                # views. Even a matching hint requires a fresh product inspection.
+                known = arguments['known_view'] if arguments.get('known_sources') == sources_key else ''
+                summary = self._summary_of(project, arguments['workspace'], known)
+                if 'map' in summary:
+                    reads['map'] = summary.pop('map')
+                if 'definitions' in summary:
+                    reads['definitions'] = {'definitions': summary.pop('definitions')}
+                reads['summary'] = summary
+            return dict(inspected=mode != 'sources', activity_key=activity_key, sources_key=sources_key, reads=reads)
 
     def _check(self, arguments, actor):
         report = check.check_folder(self.folder)
@@ -506,7 +550,7 @@ class Service:
 
     def _results_overview(self, arguments, actor):
         with self._open() as project:
-            return {'benchmarks': project.results_overview()}
+            return {'benchmarks': project.results_overview(result_digests=self._result_digests)}
 
     def _assess(self, arguments, actor):
         from .assessment import assess
@@ -526,13 +570,15 @@ class Service:
         offset, limit = arguments.get('offset', 0), arguments.get('limit', 500)
         with self._open() as project:
             name = _bare(arguments['benchmark'], 'benchmarks')
-            stored = project.result_summaries(name, subject=arguments.get('subject'), metric=arguments.get('metric'),
-                                              group=arguments.get('group'))
+            document, stored = project.benchmark_results(
+                name, subject=arguments.get('subject'), metric=arguments.get('metric'), group=arguments.get('group'))
             problem = comparing.comparison_problem(project, name)
             historical = result_rows.observation_problems(project, [name]) if problem else {}
-        return {'comparison_problem': problem, 'historical_subjects': sorted(s for _, s in historical),
-                'rows': [item.as_dict() for item in stored[offset:offset + limit]],
-                'total': len(stored)}
+        page = {'comparison_problem': problem, 'historical_subjects': sorted(s for _, s in historical),
+                'rows': [item.as_dict() for item in stored[offset:offset + limit]], 'total': len(stored)}
+        if arguments.get('include_document'):
+            page['document'] = document
+        return page
 
     def _values(self, arguments, actor):
         with self._open() as project:
@@ -610,7 +656,7 @@ class Service:
 
     def _environments(self, arguments, actor):
         with self._open() as project:
-            return {'environments': environments.listing(project)}
+            return self._environments_of(project)
 
     def _environment(self, arguments, actor):
         with self._open() as project:
@@ -618,8 +664,7 @@ class Service:
 
     def _runs(self, arguments, actor):
         with self._open() as project:
-            found = builds.runs(project, arguments.get('reference'))
-        return {'runs': found[:arguments.get('limit', 100)]}
+            return self._runs_of(project, **arguments)
 
     def _run(self, arguments, actor):
         with self._open() as project:
@@ -647,12 +692,19 @@ class Service:
 
     def _build_requests(self, arguments, actor):
         with self._open() as project:
-            return {'requests': build_requests.listing(project, state=arguments.get('state'),
-                                                       limit=arguments.get('limit', 100))}
+            return self._requests_of(project, **arguments)
 
     def _build_request(self, arguments, actor):
         with self._open() as project:
+            if project.project_id != self.project_id:
+                raise store.ProjectError('The project changed. Reopen it before reading this request.', 'conflict')
             return build_requests.show(project, arguments['request'])
+
+    def _wait_build(self, arguments, actor):
+        build_requests.wait(self.dsn, self.schema, arguments['request'], arguments['seconds'])
+        with self._lock:
+            shown = self._build_request(arguments, actor)
+        return {**shown, 'ended': build_requests.ended(shown['state'])}
 
     def _activity(self, arguments, actor):
         with self._open() as project:
@@ -677,7 +729,8 @@ class Service:
     def _recipe_results(self, arguments, actor):
         recipe = 'recipes/' + _bare(arguments['recipe'], 'recipes')
         with self._open() as project:
-            return workspace.recipe_results(project, recipe, arguments.get('group'))
+            return workspace.recipe_results(project, recipe, arguments.get('group'),
+                                            include_titles=arguments.get('include_titles', False))
 
     def _draft_branch(self, arguments, actor):
         recipe = 'recipes/' + _bare(arguments['recipe'], 'recipes')
@@ -1242,7 +1295,7 @@ class Service:
     def _served_recipe(self, project, model):
         """(reference, title, document, serve) of a recipe that declares serve; ProjectError otherwise."""
         reference = 'recipes/' + _bare(model, 'recipes')
-        found = project.definition(reference)
+        found = project.definition_record(reference)
         if found['kind'] != 'recipe' or found['removed']:
             raise store.ProjectError(f'There is no recipe {reference}.', 'not-found', references=[reference])
         document = found['document'] or {}
@@ -1377,7 +1430,7 @@ class Service:
             reference, serve = launch.model, launch.serve
             with self._lock:
                 with self._open() as project:
-                    title = project.definition(reference)['title']
+                    title = project.definition_record(reference)['title']
         try:
             session = self.serving.open_session(reference, title, actor=actor, scratch=scratch,
                                                 backend=serve.get('backend', serving.BACKEND),
@@ -1430,7 +1483,7 @@ class Service:
         benchmark = _bare(arguments['benchmark'], 'benchmarks')
         with self._lock:
             with self._open() as project:
-                document = project.definition('benchmarks/' + benchmark)['document'] or {}
+                document = project.definition_record('benchmarks/' + benchmark)['document'] or {}
         subject = next((item for item in document.get('subjects') or []
                         if isinstance(item, dict) and item.get('name') == arguments['subject']), None)
         if subject is None:

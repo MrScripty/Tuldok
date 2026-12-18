@@ -379,6 +379,11 @@ with open(os.path.join(out, 'weights.json'), 'w') as handle:
   await inspect('fit-b cancelled');
   check('Planned recipes/fit-b from its row on Train, requested and cancelled it with two presses');
 
+  // Queue behind the held run, then change the revision before this request can start.
+  const changed = await api('request_build', { targets: ['recipes/fit-b'] });
+  assert.equal(changed.state, 'queued');
+  execFileSync('git', [...git, 'commit', '--allow-empty', '-qm', 'Advance the reviewed revision']);
+
   // ---- Cancel the running run ------------------------------------------------------------------
   await hash('train/run:' + holdRun.id);
   await press(byKey('run:' + holdRun.id + ':cancel'));
@@ -387,8 +392,36 @@ with open(os.path.join(out, 'weights.json'), 'w') as handle:
   await until(async () => (await drawerState()) === 'cancelled', 'the hold run cancelled in its drawer', 300); await settled('run cancelled');
   assert.equal((await api('run', { run: holdRun.id })).state, 'cancelled');
   await until(async () => !['queued', 'running'].includes((await api('build_request', { request: holdId })).state), 'the hold request ended');
+  await until(() => evaluate(`!!document.querySelector('#main .planned [data-key="open-recipes/hold"]')`),
+    'the cancelled first build still in Planned');
   await inspect('run cancelled');
   check('Cancelled the running run ' + holdRun.id.slice(0, 8) + ' ("' + runWords + '"); its drawer turned to cancelled on its own');
+
+  const prelaunch = await api('wait_build', { request: changed.id, seconds: 15 });
+  assert.equal(prelaunch.state, 'failed');
+  assert.deepEqual(prelaunch.runs, []);
+  await hash('train/request:' + changed.id);
+  await until(async () => (await drawerState()) === 'failed', 'prelaunch refusal');
+  assert.doesNotMatch(await drawerText(), /Inspect the failed run/);
+  assert.equal(prelaunch.recovery.run, null);
+  assert.ok((await drawerText()).includes(prelaunch.recovery.message));
+  assert.equal(await evaluate(`document.querySelectorAll('#aside [data-key^="inspect:"]').length`), 0);
+  await shots('changed-before-start');
+  const requestsBefore = (await api('build_requests')).requests.map(item => item.id);
+  await press(byKey('replan:' + changed.id));
+  await until(() => evaluate(`location.hash === '#train/plan%3Arecipes%2Ffit-b' && !!document.querySelector('#aside .plan-view')`), 'review the original selection');
+  assert.deepEqual((await api('build_requests')).requests.map(item => item.id), requestsBefore);
+  assert.deepEqual((await api('build_request', { request: changed.id })).runs, []);
+  const stopped = await api('build_request', { request: holdId });
+  assert.equal(stopped.state, 'failed');
+  assert.equal(stopped.runs.at(-1).state, 'cancelled');
+  assert.equal(stopped.recovery.run, holdRun.id);
+  await hash('train/request:' + holdId);
+  await until(async () => (await drawerText()).includes(stopped.recovery.message), 'stopped run advice');
+  await shots('stopped-step');
+  await press(byKey('inspect:' + holdId));
+  await until(() => evaluate(`location.hash === '#train/run%3A${holdRun.id}'`), 'open the actual stopped run');
+  check('An invalidated approval has no run link. Reviewing leaves history intact. A stopped step opens its own run.');
 
   // ---- Environments: connect one (a refusal first), check one again ---------------------------
   await hash('train/env:environments/lab-cpu');

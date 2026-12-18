@@ -41,3 +41,78 @@ one caller's review for the other, exercise decline and selective recovery,
 compare blocked and invalid refusals, and commit competing changes in two
 worktrees during a held build. The test uses a small local command.
 Elapsed benefit requires independent repeat trials.
+
+## Request completion and inspection
+
+Eight terminal writes in the request engine each set state and finish
+time. Adding an observer to just the worker would miss a decline, stale
+review, prelaunch failure, cancellation, expiry or lost worker. A caller
+polling for the end repeatedly imported the folder and loaded request
+details. The agent, CLI and Python client now share one wait operation.
+
+* The operation table groups the existing states once. The engine owns
+  terminal classification and the sole write in build_requests._complete.
+  Each decision still belongs to the code checking its own preconditions.
+  The terminal write wakes listeners in the same PostgreSQL commit.
+* The listener registers before checking the indexed request ID. It
+  holds one autocommit connection, without a service or project lock,
+  until completion or the requested limit. A wake carries no data.
+  The ordinary request read under lock determines the answer, including
+  any concurrent changes. Reject a different project identity.
+* Keep displaying the last confirmed answer during a wait. A progress
+  view has a different need and can still read logs. A timeout leaves
+  the same request available. The worker owns recovery and cancellation.
+  Do not start another build from a wait.
+
+Older workers can finish without a notification. The timeout still
+returns a current read. Clients without wait use ordinary status.
+Reverting the operation, clients and completion writer together leaves
+existing rows intact. The catalog has no project worker to change.
+Use bounded waits sparingly on shared servers because each occupies a
+connection. See the [diagnostic](../plans/finding/reports/prerequisite.md).
+
+### Finding the next duplicated decision
+
+Search for the question in both directions. Start at the UI label or
+tool field, then list every writer of the evidence. For example, from
+the repository root run
+
+```sh
+rg -n 'build_history|not-built|never.built' static/project-workspace tuldok_project
+rg -n -U 'UPDATE [^ ]*build_requests[^;]{0,180}finished_at' tuldok_project
+rg -n 'build_request|cancel_requested' static/project-workspace tuldok_project
+```
+
+Rank problems by their consequences. Start with a false claim, a lost
+decision or a duplicate action. Use a pair that the shortcut treats alike.
+A cancellation request and completed cancellation can both have
+cancel_requested set. A first run and a rerun can both be running.
+Test the difference through two callers. Change only the owner of that
+decision, route callers through it, delete their old conditions and test
+the refusal or invalidation. Keep presentation choices in the views.
+
+The RequestOwnership test flags another literal SQL completion writer.
+Waiting exercises a real concurrent decision, a wake without a result,
+a timeout, permissions and repeated reads. A source search cannot prove
+semantic equivalence or find every dynamically built statement. Use the
+[display examples](project-display-reads.md#finding-and-removing-competing-rules)
+for regression pairs and checks of how much work each action triggers.
+
+## Explain an interruption from recorded evidence
+
+Train inferred a failed run from the request state. An approved request
+can fail before launch. A cancelled step can leave its enclosing request
+failed. A request can also stop between successful steps. Preserve the
+request outcome and each run's own state.
+
+The request engine selects the last interrupted step when reporting
+a failed build and when explaining the saved runs. Request details
+derive recovery guidance from the existing ordered runs of that plan.
+The drawer, Python, agent and CLI consume this result. A run ID is
+provided only for an actual interrupted step. The plan view still owns
+rechecking what can be reused. A reader can inspect it without queueing
+anything. No new read, permission, stored flag or automatic retry.
+
+Older records keep their original problem text. The optional field
+leaves existing required keys intact. Revert the drawer, CLI rendering
+and detail projection together to restore the previous presentation.

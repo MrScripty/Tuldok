@@ -44,9 +44,13 @@
    * of main and of every scrolled element in it, and the focused control (by
    * data-key) with its caret.
    */
-  function paint(main, load, build) {
+  function paint(main, load, build, preview) {
     const view = main._view, mine = main._paint = (main._paint || 0) + 1;
-    if (main._painted !== view) { main.textContent = ''; main.appendChild(h('p', 'note', 'Reading…')); }
+    if (main._painted !== view) {
+      const initial = preview?.();
+      main.replaceChildren(initial || h('p', 'note', 'Reading…'));
+      if (initial) main._painted = view;   // retain an interactive preview while later reads are pending
+    }
     main.setAttribute('aria-busy', 'true');
     const done = () => { if (main._paint === mine) main.removeAttribute('aria-busy'); };
     load().then(value => {
@@ -98,14 +102,15 @@
   async function allResults(name) {
     const rows = []; let offset = 0;
     const history = [];
-    let problem = null;
+    let problem = null, doc;
     for (;;) {
-      const page = await P.read('results', { benchmark: name, group: '', offset, limit: 2000 });
+      const page = await P.read('results', { benchmark: name, group: '', offset, limit: 2000, include_document: offset === 0 });
+      if (!offset) doc = page.document;
       problem ||= page.comparison_problem;
       const historical = new Set(page.historical_subjects);
       for (const row of page.rows) (historical.has(row.subject) ? history : rows).push(row);
       offset += page.rows.length;
-      if (!page.rows.length || offset >= page.total) return { rows, history, problem };
+      if (!page.rows.length || offset >= page.total) return { rows, history, problem, doc };
     }
   }
   /** Each chart definition's benchmark and form, read once. */
@@ -133,11 +138,11 @@
    * One benchmark as the tab shows it: its metrics, its subjects (each with
    * the model of its recipe from the map, its values per metric for every
    * statistic, and whether its summaries come from per-case values held
-   * here), and its charts' data.
+   * here), and the charts it defines. The Analysis tab needs no plots or assessment.
    */
   async function benchmarkView(name, mapShaped) {
-    const [def, { rows, history, problem }, charts] = await Promise.all([P.read('definition', { reference: 'benchmarks/' + name }), allResults(name), chartIndex()]);
-    const doc = def.document || {}, metrics = (doc.metrics || []).map(m => ({ id: m.id, title: m.title || m.id, units: m.units, better: m.better || 'none' }));
+    const [{ rows, history, problem, doc }, charts] = await Promise.all([allResults(name), chartIndex()]);
+    const metrics = (doc.metrics || []).map(m => ({ id: m.id, title: m.title || m.id, units: m.units, better: m.better || 'none' }));
     const subjects = (doc.subjects || []).map(s => {
       const model = s.recipe && mapShaped.byId.get(s.recipe) || null;
       return { name: s.name, title: s.title || s.name, argument: s.argument, recipe: s.recipe || null, model, key: model ? model.id : 'subject:' + s.name,
@@ -154,9 +159,7 @@
     for (const r of rows) { const s = byName.get(r.subject); if (!s) continue; s.values[r.metric] = r; s.count = Math.max(s.count || 0, r.count); if (r.origin === 'values') s.perCase = true; }
     const ORDER = ['tradeoff', 'progression', 'ranking', 'comparison'];   // the mockup leads with accuracy against time
     const mine = charts.filter(c => c.benchmark === name).sort((a, b) => ORDER.indexOf(a.form) - ORDER.indexOf(b.form) || a.title.localeCompare(b.title));
-    const data = await Promise.all(mine.map(c => P.read('chart', { chart: c.reference }).then(r => ({ ...c, data: r.data }), error => ({ ...c, error }))));
-    const assessment = doc.assessment ? await P.read('assess', { benchmark: name }).catch(error => ({ error })) : null;
-    return { name, problem, history, runnable: !!doc.run?.command, title: def.title, description: doc.description || '', metrics, subjects, byName, byKey: new Map(subjects.map(s => [s.key, s])), charts: data, cases: doc.cases || null, evidence: doc.evidence || null, assessment };
+    return { name, problem, history, runnable: !!doc.run?.command, title: doc.title || name, description: doc.description || '', metrics, subjects, byName, byKey: new Map(subjects.map(s => [s.key, s])), charts: mine, cases: doc.cases || null, evidence: doc.evidence || null, assessed: !!doc.assessment };
   }
   const valueOf = (s, metric, stat) => { const r = s.values[metric]; return r && r.count > 0 && r[stat] != null ? r[stat] : null; };
   const visibleSubject = (state) => s => (!state.kinds || state.kinds.has(s.kind)) && (!state.query || [s.full, s.name, s.title, s.recipe].some(t => t && t.toLowerCase().includes(state.query.toLowerCase())));
@@ -168,17 +171,38 @@
     const reading = (async () => {
       const list = await benchmarkList(), b = pickBenchmark(list, state.benchmark);
       if (!b) return { list, view: null, picked: b };
-      // Parallel coordinates (parallel.js) are read with the tab; the intervals, which may take seconds to make the
-      // first time (spec-t3 section 2), only when they have already arrived: else after the tab is put in place.
       const view = await benchmarkView(b.benchmark, data.map);
-      if (view.problem) return { list, view, picked: b, axes: null, iv: null };
-      const axes = window.LabParallel ? await P.read('benchmark_axes', { benchmark: b.benchmark, statistic: stat0 }).catch(error => ({ error })) : null;
-      return { list, view, picked: b, axes, iv: P.peek('intervals', { benchmark: b.benchmark }) };
+      return { list, view, picked: b };
     })();
-    paint(main, () => reading, (frag, { list, view, picked, axes, iv }, width) => {
+    if (main._benchmark !== state.benchmark) main._painted = null;
+    main._benchmark = state.benchmark;
+    paint(main, () => reading, (frag, { list, view, picked }, width) => {
       if (!view) { frag.appendChild(h('p', 'empty', 'This project defines no benchmark.')); return; }
       const stat = stat0, cmp = state.cmp.filter(k => view.byKey.has(k));
-      if (iv === undefined) P.read('intervals', { benchmark: view.name }).then(() => { if (state.screen === 'benchmarks' && main._view === 'benchmarks/') act.setUI('ivFor', view.name); }, () => { /* no intervals: the tab stays as it is */ });
+      const generation = main._paint, benchmark = view.name;
+      const current = () => main._paint === generation && main._view === 'benchmarks/';
+      // Share in-flight reads across redraws. Only replace this section in the
+      // current render, leaving the table, selection and keyboard focus intact.
+      const panels = [];
+      function section(operation, args, message, render) {
+        const ready = P.peek(operation, args);
+        if (ready !== undefined) return render(ready);
+        const pending = h('div', 'note', message);
+        pending.setAttribute('role', 'status');
+        const reading = P.read(operation, args);
+        panels.push(reading);
+        reading.then(value => {
+          if (!current() || !pending.isConnected || P.peek(operation, args) !== value) return;
+          pending.replaceWith(render(value));
+          if (operation !== 'assess') window.LabParallel?.apply(main, view, state);
+        }).catch(error => {
+          if (!current() || !pending.isConnected) return;
+          pending.textContent = message.replace('…', '') + ' failed. ';
+          failure(pending, error);
+        });
+        return pending;
+      }
+      const iv = view.problem ? null : P.peek('intervals', { benchmark });
       const ivs = intervalIndex(iv);
       const bar = h('div', 'filters');
       bar.appendChild(select('Benchmark', list.map(b => [b.benchmark, b.title + ' · ' + plural(b.subjects_with_results, 'subject') + ' with results']), view.name, v => act.setBenchmark(v), 'benchmark'));
@@ -231,7 +255,8 @@
         frag.appendChild(archive);
       }
       if (view.problem) frag.appendChild(h('p', 'bench-note comparison-problem', 'Historical results. ' + view.problem));
-      if (view.assessment) frag.appendChild(assessmentSection(view, picked.differs_from_file));
+      if (view.assessed) frag.appendChild(section('assess', { benchmark }, 'Checking local evidence…',
+        report => assessmentSection(view, picked.differs_from_file, report)));
       else if (picked.differs_from_file) frag.appendChild(h('p', 'small muted bench-note', 'The results held here differ from the results file of this benchmark.'));
       const show = visibleSubject(state);
       const inspect = (key, metric, group, statistic) => {
@@ -244,30 +269,47 @@
       const pickedSubject = view.byKey.get(sel);
       if (!pickedSubject && view.subjects.length) frag.appendChild(h('p', 'small muted', 'Select a point or table row to inspect individual cases and their source runs.'));
       for (const c of view.charts) {
-        frag.appendChild(chartSection(c, view, {
-          width, sel, inspect, group: ui.inspection?.group || '', show,
-          frontierOnly: !!ui.frontierOnly, tables: !!ui.chartTables, ivs
-        }));
+        frag.appendChild(section('chart', { chart: c.reference }, 'Loading ' + c.title + '…',
+          result => chartSection({ ...c, data: result.data }, view, {
+            width, sel, inspect, group: ui.inspection?.group || '', show,
+            frontierOnly: !!ui.frontierOnly, tables: !!ui.chartTables, ivs
+          })));
       }
       if (pickedSubject && view.metrics.length) frag.appendChild(window.LabCases.section(view, pickedSubject, ui, act));
       if (ivs.rows) frag.appendChild(h('p', 'small faint bench-desc bench-iv', 'Intervals: 95 % percentile bootstrap, ' + iv.resamples.toLocaleString('en-GB') + ' resamples of each subject\'s per-case values held here (seed ' + iv.seed + '); a dashed ring on the frontier: not told apart from a neighbour on both metrics.'));
       // Parallel coordinates over the metrics and the recipe settings that vary (parallel.js, spec-t3 section 5.2).
-      if (axes && window.LabParallel && view.subjects.length >= 2) frag.appendChild(axes.error ? (() => { const d = h('section', 'pc'); d.appendChild(sect('Settings and metrics')); failure(d, axes.error); return d; })() : window.LabParallel.section(axes, view, state, act, width));
+      if (!view.problem && window.LabParallel && view.subjects.length >= 2) {
+        frag.appendChild(section('benchmark_axes', { benchmark, statistic: stat }, 'Loading settings and metrics…',
+          axes => window.LabParallel.section(axes, view, state, act, width)));
+      }
       // The compare set.
       if (cmp.length) frag.appendChild(compareSection(view, cmp, stat, act));
       // Every subject.
       frag.appendChild(subjectTable(view, state, act, stat, sel, cmp, ivs, inspect));
       if (view.evidence) frag.appendChild(benchmarkEvidence(view, act, view.byKey.get(sel)?.name));
-      if (window.LabParallel) window.LabParallel.apply(frag, view, state);   // the ranges drawn on the axes
+      if (window.LabParallel) window.LabParallel.apply(frag, view, state);
+      // Bootstrap resampling shares the project reader. Queue it last and
+      // avoid redrawing a refused assessment or starting it after navigation.
+      if (iv === undefined && perCase) Promise.all(panels).then(async () => {
+        if (!current()) return;
+        await P.read('intervals', { benchmark });
+        if (current()) act.setUI('ivFor', benchmark);
+      }).catch(() => { /* the table remains usable without intervals */ });
+    }, () => {
+      const saved = P.peek('definitions')?.definitions.find(d => d.reference === 'benchmarks/' + state.benchmark && !d.removed);
+      if (!saved) return null;
+      const preview = h('section', 'study-preview');
+      preview.append(h('h2', null, saved.title), h('p', 'note', 'Saved study · Loading local measurements…'));
+      if (saved.description) preview.appendChild(h('p', 'study-description', saved.description));
+      return preview;
     });
     if (!sel) return closeDrawer(aside);
     benchmarkDrawer(aside, sel, state, act, reading);
     return true;
   }
-  function assessmentSection(view, changed) {
-    const report = view.assessment, box = h('section', 'assessment');
+  function assessmentSection(view, changed, report) {
+    const box = h('section', 'assessment');
     box.setAttribute('aria-label', 'Research assessment');
-    if (report.error) { failure(box, report.error); return box; }
     const labels = { matched: 'Local measurements match the published statistics', different: 'Results differ from the publication',
       pending: 'Reproduction pending', unavailable: 'Comparison unavailable', undeclared: 'Research objectives' };
     const heading = h('h3', null, labels[report.reproduction]);
@@ -380,7 +422,6 @@
   /** One chart: its heading and population in words, the drawing by form (a panel per group value), and its table when asked. */
   function chartSection(c, view, o) {
     const sec = h('section', 'bench-chart'); sec.dataset.chart = c.reference;
-    if (c.error) { sec.appendChild(sect(c.title)); failure(sec, c.error); return sec; }
     const d = c.data, series = d.series || [];
     const plotted = d.form === 'comparison' ? new Set(d.rows.map(r => r.subject)).size : new Set(series.flatMap(s => s.points.map(p => p.subject))).size;
     const words = [plotted + ' of ' + plural(d.subject_count, 'subject') + ' drawn', d.statistic + ' over each subject\'s cases'];
@@ -696,7 +737,6 @@
   }
 
   // ---- Train --------------------------------------------------------------------
-  const TO_BUILD = ['not-built', 'out-of-date', 'failed'];
   const RUN_TONE = { succeeded: 'good', adopted: 'good', running: 'pending', queued: 'pending', failed: 'serious', 'timed-out': 'serious', 'over-disk': 'serious', unknown: 'warn', cancelled: 'neutral' };
   const REQUEST_TONE = { 'awaiting-approval': 'pending', queued: 'pending', running: 'pending', succeeded: 'good', failed: 'serious', cancelled: 'neutral', declined: 'neutral', expired: 'neutral' };
   const runState = st => S.stateEl(RUN_TONE[st] || 'neutral', st === 'timed-out' ? 'ran out of time' : st === 'over-disk' ? 'over its disk budget' : st);
@@ -706,17 +746,17 @@
   function train(main, aside, state, act, data) {
     const sel = state.sel.train || null;
     paint(main, async () => {
-      const [recipes, runs, requests, envs, endpoint, served] = await Promise.all([P.read('definitions'), P.read('runs'), P.read('build_requests'), P.read('environments'),
+      const [runs, requests, envs, endpoint, served] = await Promise.all([P.read('runs'), P.read('build_requests'), P.read('environments'),
         window.LabGenerate ? P.read('endpoint').catch(error => ({ error })) : null, window.LabServing ? P.call('served').catch(error => ({ error })) : null]);
       // The status strip already reads each running job on every poll.
-      return { recipes: recipes.definitions.filter(d => d.kind === 'recipe'), runs: runs.runs, requests: requests.requests, envs: envs.environments,
+      return { runs: runs.runs, requests: requests.requests, envs: envs.environments,
         progress: data.progressOf, endpoint, served };
-    }, (frag, { recipes, runs, requests, envs, progress, endpoint, served }) => {
+    }, (frag, { runs, requests, envs, progress, endpoint, served }) => {
       const g = graphFor(data.map), deviceOf = new Map(envs.map(e => [e.reference, e.device]));
       // Planned (spec-w3 section 3.2): the drafts of this page, then the models never built.
       const E = window.LabEditor, drafts = g.nodes.filter(m => m.draft);
-      const never = recipes.filter(d => !d.removed && d.state === 'not-built' && (!g.byId.has(d.reference) || g.byId.get(d.reference).planned));
-      const neverRefs = new Set(never.map(d => d.reference));
+      const recipes = g.nodes.filter(m => !m.draft);
+      const never = recipes.filter(m => m.planned);
       frag.appendChild(sect('Planned', String(drafts.length + never.length)));
       if (!drafts.length && !never.length) frag.appendChild(h('p', 'empty', 'Nothing is planned. Branch from a model on the map to plan a new one.'));
       else {
@@ -727,11 +767,11 @@
           b.appendChild(h('span', 'chip ' + m.kind + ' draft', 'draft'));
           b.addEventListener('click', () => act.go('map', m.id)); li.appendChild(b); ul.appendChild(li);
         }
-        for (const d of never) ul.appendChild(todoRow(d, g, sel, act));
+        for (const m of never) ul.appendChild(todoRow(m, sel, act));
         frag.appendChild(ul);
       }
       // Models to build again: out of date or failed.
-      const todo = recipes.filter(d => !d.removed && TO_BUILD.includes(d.state) && !neverRefs.has(d.reference));
+      const todo = recipes.filter(m => !m.planned && m.needsBuild);
       const th = sect('To build', todo.length + ' of ' + plural(recipes.length, 'model')); th.classList.add('gap'); th.appendChild(h('span', 'spacer'));
       th.appendChild(A.group('train:every', [
         { id: 'plan', label: 'Plan all', cls: 'btn sm', who: 'request', onClick: () => act.select('plan:*') },
@@ -741,7 +781,7 @@
       if (!todo.length) frag.appendChild(h('p', 'empty', 'No model is out of date or failed.'));
       else {
         const ul = h('ul', 'rows');
-        for (const d of todo) ul.appendChild(todoRow(d, g, sel, act));
+        for (const m of todo) ul.appendChild(todoRow(m, sel, act));
         frag.appendChild(ul);
       }
       // Build requests.
@@ -825,12 +865,13 @@
     return true;
   }
   /** A row of a model to build, opening its drawer, with Plan build. */
-  function todoRow(d, g, sel, act) {
-    const m = g.byId.get(d.reference), li = h('li'), b = button('row todo'); b.setAttribute('aria-pressed', String(d.reference === sel)); b.dataset.key = 'open-' + d.reference;
-    b.appendChild(modelState(d.state)); const t = h('span'); const title = h('span', 'title', m ? Tree.nameOf(m) : d.title); if (m) title.appendChild(Tree.mark(m)); t.appendChild(title); t.appendChild(h('span', 'sub', m ? m.groupTitle + (m.description ? ' · ' + m.description : '') : d.reference)); b.appendChild(t);
-    b.appendChild(m ? h('span', 'chip ' + m.kind, P.kindLabel(m.kind)) : h('span'));
-    b.addEventListener('click', () => act.select(d.reference === sel ? null : d.reference)); li.appendChild(b);
-    const plan = A.group('todo:' + d.reference, [{ id: 'plan', label: 'Plan build', cls: 'btn sm', who: 'request', onClick: () => act.select('plan:' + d.reference) }], { inline: true });
+  function todoRow(m, sel, act) {
+    const li = h('li'), b = button('row todo'); b.setAttribute('aria-pressed', String(m.id === sel)); b.dataset.key = 'open-' + m.id;
+    b.appendChild(modelState(m.state)); const t = h('span'); const title = h('span', 'title', Tree.nameOf(m)); title.appendChild(Tree.mark(m)); t.appendChild(title); t.appendChild(h('span', 'sub', m.groupTitle + (m.description ? ' · ' + m.description : ''))); b.appendChild(t);
+    b.appendChild(h('span', 'chip ' + m.kind, P.kindLabel(m.kind)));
+    b.addEventListener('click', () => act.select(m.id === sel ? null : m.id)); li.appendChild(b);
+    if (!m.needsBuild) return li;
+    const plan = A.group('todo:' + m.id, [{ id: 'plan', label: 'Plan build', cls: 'btn sm', who: 'request', onClick: () => act.select('plan:' + m.id) }], { inline: true });
     if (!plan.hidden) { li.classList.add('with-act'); li.appendChild(plan); }
     if (window.LabEditor) window.LabEditor.decorate(li);
     return li;
@@ -878,23 +919,27 @@
     }
   };
   let live = null;   // the open run read live: {key, run, offsets, update(progress), ended()}
-  /**
-   * One step of the live run (app.js calls it on every reading, every two
-   * seconds while a build runs): its progress and its logs from the offsets,
-   * updated in place (spec-w4 R7). When it has ended, the project is read
-   * again and its drawer is drawn again in place.
-   */
-  S.tick = async () => {
-    if (window.LabTraining) await window.LabTraining.tick();   // the open run's Training block, in place (training.js)
+  // The drawer needs incremental logs. Its response also supplies the
+  // strip and Train row. Discard a late response for a replaced drawer.
+  S.runProgress = async running => {
     const aside = document.getElementById('aside');
-    if (!live || aside._for !== live.key) { live = null; return; }
+    if (live && aside._for !== live.key) live = null;
     const mine = live;
-    try {
-      const pr = await P.call('progress', { run: mine.run, stdout_offset: mine.offsets.stdout, stderr_offset: mine.offsets.stderr });
-      if (live !== mine || aside._for !== mine.key) return;
-      mine.update(pr);
-      if (pr.ended) { live = null; mine.ended(); }   // not awaited: the reading it starts waits for the one calling this
-    } catch (error) { /* the next tick asks again; the strip says what fails */ }
+    const ids = new Set(running);
+    if (mine) ids.add(mine.run);
+    return new Map(await Promise.all([...ids].map(async run => {
+      const drawer = mine?.run === run;
+      const offsets = drawer ? { stdout_offset: mine.offsets.stdout, stderr_offset: mine.offsets.stderr } : {};
+      const pr = await P.call('progress', { run, ...offsets }).catch(() => null);
+      if (pr && drawer && live === mine && aside._for === mine.key) {
+        mine.update(pr);
+        if (pr.ended) { live = null; mine.ended(); }
+      }
+      return [run, S.parts.progressReading(pr)];
+    })));
+  };
+  S.tick = async () => {
+    if (window.LabTraining) await window.LabTraining.tick();
   };
   /** A run's name in the Training block: its model's short name (or its definition) and the start of its id. */
   const runLabel = (runs, data) => id => { const r = runs.find(x => x.id === id), m = r && graphFor(data.map).byId.get(r.reference); return (m ? Tree.refName(m) : r ? nameOfRef(r.reference) : 'run') + (r && r.subject ? ' · ' + r.subject : '') + ' · ' + id.slice(0, 8); };
@@ -1003,15 +1048,21 @@
           confirm: r.state === 'running' ? 'Cancel this build: its running step is asked to stop and nothing after it runs.' : 'Cancel this build request; nothing of it runs.' }
       ]));
       const su = setup();
-      if (['cancelled', 'failed', 'expired'].includes(r.state) && (r.every || r.targets.length)) {
-        const retry = button('btn sm', 'Review a fresh plan', () => act.select((r.covers?.recover ? 'plan:recover:' : 'plan:') + (r.every ? '*' : r.targets.join(','))));
-        retry.dataset.key = 'replan:' + r.id;
-        const advice = {
-          failed: 'Inspect the failed run below. Commit any fixes before you try again.',
-          cancelled: 'Work stopped. Review which completed products can be reused before you restart.',
-          expired: 'The worker did not start in time. Check that it is running before requesting work again.'
-        };
-        ins.append(h('p', 'small', advice[r.state]), retry);
+      if (r.recovery) {
+        if (r.problem) ins.appendChild(h('p', 'reason', r.problem));
+        ins.appendChild(h('p', 'small', r.recovery.message));
+        const actions = h('div', 'act-group');
+        if (r.recovery.run) {
+          const inspect = button('btn sm', 'Inspect run', () => act.select('run:' + r.recovery.run));
+          inspect.dataset.key = 'inspect:' + r.id;
+          actions.appendChild(inspect);
+        }
+        if (r.every || r.targets.length) {
+          const retry = button('btn sm', 'Review a fresh plan', () => act.select((r.covers?.recover ? 'plan:recover:' : 'plan:') + (r.every ? '*' : r.targets.join(','))));
+          retry.dataset.key = 'replan:' + r.id;
+          actions.appendChild(retry);
+        }
+        ins.appendChild(actions);
       }
       su.put('Asked by', who(r.requested_by) + ' · ' + time(r.requested_at));
       su.put('Targets', r.every ? 'everything buildable' + ((r.targets || []).length ? ', and ' + r.targets.join(', ') : '') : (r.targets || []).join(', ') || '—', 'mono');
@@ -1020,7 +1071,7 @@
       if (r.expires_at) su.put('Expires', time(r.expires_at));
       su.put('Code', r.scratch ? 'as it is on disk, uncommitted changes included; the product is marked scratch' : (r.covers && r.covers.commit ? 'commit ' + r.covers.commit : 'committed'), 'mono');
       if (r.covers && r.covers.definitions) su.put('Definitions', plural(Object.keys(r.covers.definitions).length, 'definition') + ' at request time');
-      if (r.problem) su.put(r.state === 'declined' ? 'Reason' : 'Problem', r.problem);
+      if (r.problem && !r.recovery && r.state !== 'declined') su.put('Problem', r.problem);
       if (Array.isArray(r.result) && r.result.length) {
         const passed = r.result.filter(step => step.state === 'succeeded').length;
         su.put('Execution', passed + ' of ' + plural(r.result.length, 'run') + ' succeeded');
@@ -1041,7 +1092,7 @@
       const rl = h('ul', 'rows');
       for (const run of r.runs || []) { const li = h('li'), b = button('row'); b.style.gridTemplateColumns = 'minmax(0, 1fr) auto'; const t = h('span'); t.appendChild(h('span', 'title', run.reference + (run.subject ? ' · ' + run.subject : ''))); t.appendChild(h('span', 'sub', [time(run.finished_at || run.started_at || run.queued_at), seconds(run.seconds)].filter(Boolean).join(' · '))); b.appendChild(t); b.appendChild(runState(run.state)); b.addEventListener('click', () => act.select('run:' + run.id)); li.appendChild(b); rl.appendChild(li); }
       ins.appendChild(block('Its runs', rl.childElementCount ? rl : h('p', 'note',
-        waiting ? 'The owner must approve this request before work can start.' : 'No runs started.')));
+        waiting ? 'The owner must approve this request before work can start.' : 'No recorded runs.')));
       if (r.result && r.result.length) {
         const details = h('details');
         details.append(h('summary', null, 'Run IDs and local paths'), h('pre', 'mono', JSON.stringify(r.result, null, 2)));

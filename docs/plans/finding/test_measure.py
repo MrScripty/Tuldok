@@ -1,6 +1,9 @@
+from pathlib import Path
+import tempfile
 import unittest
 
 from measure import activity, phases, recipient_score, score, summarize
+from recipient_launch import locate
 
 
 class TrialTest(unittest.TestCase):
@@ -55,3 +58,18 @@ class TrialTest(unittest.TestCase):
         self.assertEqual(sum(p['active'] for p in parts.values()),
                          score(self.author, self.peer, self.review)['active'])
         self.assertIsNone(phases(self.author, None, self.review))
+
+    def test_reviewed_launch_excludes_help_and_clips_waits(self):
+        with tempfile.TemporaryDirectory() as root:
+            peer = Path(root) / 'pl1h'
+            peer.mkdir()
+            (peer / 'setup').write_text('10\n12\n')
+            (peer / 'marks').write_text('start 100\nexplain 105\nbaseline 125\nreplay 135\n')
+            (peer / 'calls').write_text('102 build\n106 build\n110 build\n130 resume\n')
+            (peer / 'compute').write_text('baseline 12 8 1 600 0\n')
+            review = dict(recipient_waits=[[8, 13], [22, 26]])
+            self.assertEqual(locate(peer, review), dict(before_launch=3, through_baseline=9,
+                                                       after_baseline=9, command_wall=12))
+            (peer / 'compute').write_text('baseline 21 8 1 600 0\n')
+            with self.assertRaisesRegex(ValueError, 'reviewed launch'):
+                locate(peer, review)

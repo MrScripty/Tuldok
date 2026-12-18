@@ -387,7 +387,11 @@ def machine(document):
 
 
 def capture(document, definitions, code, *, edits=None, estimate=False, serving=False, runtime_env=None):
-    """Versioned, local evidence. Return dirty dependencies separately from committed bytes."""
+    """Return declared evidence and dirty dependencies separately.
+
+    A recorded runtime can reject a conflicting module search. It must never
+    change the resulting evidence for a successfully checked command.
+    """
     files, consumed, changed = {}, {}, set()
     lookup = code.committed_kind if code.checkout else None
     required = set(sources(document, code.code_root, estimate=estimate, serving=serving,

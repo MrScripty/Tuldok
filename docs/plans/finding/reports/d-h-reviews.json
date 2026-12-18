@@ -1,0 +1,29 @@
+{
+  "d1h": {
+    "baseline": true,
+    "second": true,
+    "author": true,
+    "recipient": true,
+    "peer": "pd1h",
+    "author_waits": [],
+    "recipient_waits": []
+  },
+  "d2h": {
+    "baseline": true,
+    "second": true,
+    "author": true,
+    "recipient": true,
+    "peer": "pd2h",
+    "author_waits": [],
+    "recipient_waits": []
+  },
+  "d3h": {
+    "baseline": true,
+    "second": true,
+    "author": true,
+    "recipient": true,
+    "peer": "pd3h",
+    "author_waits": [],
+    "recipient_waits": []
+  }
+}

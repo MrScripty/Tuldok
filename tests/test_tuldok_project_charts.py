@@ -182,6 +182,21 @@ class ChartData(StoreCase):
     def points(self, data, series=0):
         return [(item['subject'], item['value']) for item in data['series'][series]['points']]
 
+    def test_chart_collection_keeps_order_refusals_and_policy(self):
+        from tuldok_project import result_rows
+
+        names = ['speed-accuracy', 'missing', 'rollout-ranking']
+        for committed in (False, True):
+            with mock.patch.object(result_rows, 'observation_problems',
+                                   wraps=result_rows.observation_problems) as check:
+                batch = charts.chart_collection(self.project, names, committed=committed)
+                check.assert_called_once()
+                self.assertIs(check.call_args.kwargs['committed'], committed)
+            self.assertEqual(batch[1][1].code, 'not-found')
+            for index in (0, 2):
+                expected = charts.chart_data(self.project, names[index], committed=committed)
+                self.assertEqual(batch[index], (expected, None))
+
     def test_ranking_by_group_best_first_with_missing(self):
         data = charts.chart_data(self.project, 'charts/rollout-ranking')
         self.assertEqual((data['form'], data['benchmark'], data['statistic'], data['group']),
@@ -289,6 +304,20 @@ class ChartData(StoreCase):
 
 @unittest.skipUnless(DATABASE, 'TULDOK_DATABASE_URL is not set; database tests need a disposable cluster.')
 class Report(StoreCase):
+
+    def test_four_charts_share_one_check_per_report_and_check_again_on_reopen(self):
+        from tuldok_project import builds, result_rows
+
+        project = self.open()
+        with mock.patch.object(builds, 'status', wraps=builds.status) as status, \
+                mock.patch.object(result_rows, 'observation_problems',
+                                  wraps=result_rows.observation_problems) as problems:
+            for attempt in (1, 2):
+                self.assertEqual(charts.render_report(project).count('<figure>'), 4)
+                self.assertEqual(status.call_count, attempt)
+                self.assertEqual(problems.call_count, attempt)
+                self.assertEqual(set(problems.call_args.args[1]), {'rollout'})
+                self.assertTrue(problems.call_args.kwargs['committed'])
 
     def test_one_self_contained_page_with_every_chart(self):
         path = self.folder / 'results/rollout.csv'

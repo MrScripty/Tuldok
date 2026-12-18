@@ -50,7 +50,7 @@ from psycopg.types.json import Jsonb
 
 from metadata import connection_info
 
-from . import (activity, annotation_rows, annotations, build_requests, builds, check, documents, environments,
+from . import (activity, annotation_rows, annotations, build_requests, builds, check, display, documents, environments,
                folder as folder_reader, generations, graph, result_rows, results)
 from .documents import Problem
 
@@ -381,14 +381,14 @@ class Project:
         rows = self._execute(f'SELECT {_REFERENCE_SQL}, document FROM {{schema}}.definitions{where}').fetchall()
         return dict(rows)
 
-    def _local_states(self, focus=()):
+    def _local_states(self, focus=(), *, checked=None):
         """{reference: state} recorded on this machine, for graph.states(local=...).
 
         The environments' check results, and the build states of datasets,
         recipes, steps and benchmarks (builds.local_states).
         """
         return {**environments.recorded_states(self._connection, self.schema),
-                **builds.local_states(self, focus=focus)}
+                **builds.local_states(self, focus=focus, checked=checked)}
 
     def _states(self, *, removed=True, focus=()):
         return graph.states(self._documents(removed=removed), self._local_states(focus))
@@ -426,7 +426,7 @@ class Project:
             for reference, file_sha256, unsaved, removed in self._execute(
                     f'SELECT {_REFERENCE_SQL}, file_sha256, unsaved, removed FROM {{schema}}.definitions'):
                 rows[reference] = (file_sha256, unsaved or removed)
-            recorded_results = dict(self._execute('SELECT benchmark, file_sha256 FROM {schema}.results_files'))
+            recorded_results = result_rows.recorded_files(self._connection, self.schema)
             recorded_lines = annotation_rows.recorded_files(self._connection, self.schema)
         listing = _list_definitions(root)
         results_on_disk, results_irregular = _list_results(root)
@@ -668,26 +668,37 @@ class Project:
     # ------------------------------------------------------------ reading
 
     def summary(self):
+        return display.read(self, summary=True)
+
+    def _summary(self, active, state):
         """Project id, name, folder, code root, and counts per kind and per state (removed rows not counted)."""
-        state = self._state()
         rows = self._execute('SELECT kind, count(*) FROM {schema}.definitions WHERE NOT removed GROUP BY kind').fetchall()
         states = {}
-        for value in self._states(removed=False).values():
+        for value in active.values():
             states[value] = states.get(value, 0) + 1
         return {'project_id': state['project_id'], 'name': state['name'], 'folder': state['folder'],
                 'code_root': state['code_root'], 'kinds': dict(sorted(rows)), 'states': dict(sorted(states.items()))}
 
+    def definition_count(self, kind):
+        """Count the same definition rows as definitions(kind), without checking products."""
+        return self._execute('SELECT count(*) FROM {schema}.definitions WHERE kind = %s', (kind,)).fetchone()[0]
+
     def definitions(self, kind=None):
+        return display.read(self, definitions=True, kind=kind)['definitions']
+
+    def _definition_index(self):
+        return sorted(self._execute(f'SELECT {_REFERENCE_SQL}, kind, title, unsaved, removed '
+                                    'FROM {schema}.definitions').fetchall())
+
+    def _definitions(self, kind, view):
         """One row per definition, sorted by reference: reference, kind, title, state, unsaved, removed, and
         generation for a dataset, step, recipe or benchmark that has one (spec-generations.md)."""
-        states = self._states()
-        query = f'SELECT {_REFERENCE_SQL}, kind, title, unsaved, removed FROM {{schema}}.definitions'
-        rows = (self._execute(query + ' WHERE kind = %s', (kind,)) if kind is not None else self._execute(query)).fetchall()
-        documents_by_ref = self._documents(removed=False)
-        labelled = generations.labelled(documents_by_ref)
+        states = view.all_states
+        documents_by_ref = view.inspection.definitions
+        labelled = view.generations
         found = [{'reference': reference, 'kind': row_kind, 'title': title, 'state': states[reference],
                   'unsaved': unsaved, 'removed': removed}
-                 for reference, row_kind, title, unsaved, removed in sorted(rows)]
+                 for reference, row_kind, title, unsaved, removed in view.rows if kind is None or row_kind == kind]
         for row in found:
             # Index authored questions and chart destinations in this same project read.
             # Neither a definition nor a chart establishes that a result reproduced.
@@ -702,24 +713,29 @@ class Project:
                 row['generation'] = labelled[row['reference']]
         return found
 
-    def definition(self, reference):
-        """The text, document and state of one definition, what it uses and what uses it (with roles), and its
-        data generation when it has one (spec-generations.md)."""
+    def definition_record(self, reference):
+        """Stored metadata only. Freshness, edges and generation belong to definition()."""
         directory, name = _split(reference)
         row = self._execute('SELECT kind, title, text, document, unsaved, removed FROM {schema}.definitions '
                             'WHERE directory = %s AND name = %s', (directory, name)).fetchone()
         if row is None:
             raise ProjectError(f'There is no definition {reference}.', 'not-found', references=[reference])
         kind, title, text, document, unsaved, removed = row
+        return {'reference': reference, 'kind': kind, 'title': title, 'text': text, 'document': document,
+                'unsaved': unsaved, 'removed': removed}
+
+    def definition(self, reference):
+        """The text, document and state of one definition, what it uses and what uses it (with roles), and its
+        data generation when it has one (spec-generations.md)."""
+        found = self.definition_record(reference)
         uses = self._execute('SELECT to_ref, role FROM {schema}.edges WHERE from_ref = %s ORDER BY to_ref, role',
                              (reference,)).fetchall()
         used_by = self._execute('SELECT from_ref, role FROM {schema}.edges WHERE to_ref = %s ORDER BY from_ref, role',
                                 (reference,)).fetchall()
-        found = {'reference': reference, 'kind': kind, 'title': title, 'text': text, 'document': document,
-                 'state': self._states(focus=[reference])[reference], 'unsaved': unsaved, 'removed': removed,
-                 'uses': [{'reference': target, 'role': role} for target, role in uses],
-                 'used_by': [{'reference': source, 'role': role} for source, role in used_by]}
-        if kind in ('dataset', 'step', 'recipe', 'benchmark') and not removed:   # spec-generations.md section 3
+        found['state'] = self._states(focus=[reference])[reference]
+        found['uses'] = [{'reference': target, 'role': role} for target, role in uses]
+        found['used_by'] = [{'reference': source, 'role': role} for source, role in used_by]
+        if found['kind'] in ('dataset', 'step', 'recipe', 'benchmark') and not found['removed']:
             generation = generations.labelled(self._documents(removed=False)).get(reference)
             if generation is not None:
                 found['generation'] = generation
@@ -738,7 +754,7 @@ class Project:
         """The references not removed, each after everything it uses (graph.order)."""
         return graph.order(self._documents(removed=False))
 
-    def status(self):
+    def status(self, *, result_digests=None):
         """Unsaved and removed definitions, and files added, changed or missing on disk since the last import or save.
 
         results_unsaved names the benchmarks whose summaries in the database
@@ -754,9 +770,8 @@ class Project:
         rows = self._execute(f'SELECT {_REFERENCE_SQL}, file_sha256, unsaved, removed FROM {{schema}}.definitions').fetchall()
         listing = _list_definitions(state['folder'])
         recorded = {reference: sha for reference, sha, _, _ in rows if sha is not None}
-        texts = result_rows.file_texts(self._connection, self.schema)
+        results_recorded, unsaved_results = result_rows.file_status(self._connection, self.schema, result_digests)
         results_on_disk, results_irregular = _list_results(state['folder'])
-        results_recorded = {name: recorded_sha for name, (_, recorded_sha) in texts.items() if recorded_sha is not None}
         results_changed = sorted(
             _results_path(name) for name in set(results_on_disk) | set(results_recorded)
             if (_sha(results_on_disk[name]) if name in results_on_disk else None) != results_recorded.get(name))
@@ -767,8 +782,7 @@ class Project:
                                   if reference in recorded and recorded[reference] != sha),
                 'missing': sorted(set(recorded) - set(listing.files)),
                 'irregular': list(listing.irregular) + list(results_irregular),
-                'results_unsaved': [name for name, (text, recorded_sha) in texts.items()
-                                    if result_rows.differs(text, recorded_sha)],
+                'results_unsaved': sorted(unsaved_results),
                 'results_changed': results_changed,
                 'annotations_unsaved': [{'task': annotation_rows.reference(name), 'records': count}
                                         for name, count in annotation_rows.unsaved_counts(self._connection,
@@ -1054,7 +1068,7 @@ class Project:
             if text is not None and (target != recorded or name in edited or name == publish_results):
                 if len(text if isinstance(text, bytes) else text.encode()) > folder_reader.RESULTS_LIMIT:
                     raise ProjectError('A saved summary must fit the project results file limit.', 'invalid')
-                document = self.definition(f'benchmarks/{name}')['document']
+                document = self.definition_record(f'benchmarks/{name}')['document']
                 error = next((message for level, _, message in results.check_results(text, document)
                               if level == 'error'), None)
                 if error:
@@ -1235,17 +1249,21 @@ class Project:
 
     def result_summaries(self, benchmark, subject=None, metric=None, group=None):
         """The summary rows of a benchmark as result_rows.StoredSummary (a results.SummaryRow and its origin)."""
-        self._require_benchmark(benchmark)
-        return result_rows.summaries(self._connection, self.schema, benchmark, subject, metric, group)
+        return self.benchmark_results(benchmark, subject, metric, group)[1]
+
+    def benchmark_results(self, benchmark, subject=None, metric=None, group=None):
+        """Read the document and its rows together, without computing a separate definition state."""
+        document = self._require_benchmark(benchmark)
+        return document, result_rows.summaries(self._connection, self.schema, benchmark, subject, metric, group)
 
     def result_values(self, benchmark, subject, metric=None, offset=0, limit=200):
         """{'total', 'values'}: one page of a subject's per-case values; total 0 when this machine holds none."""
         self._require_benchmark(benchmark, subject)
         return result_rows.values(self._connection, self.schema, benchmark, subject, metric, offset, limit)
 
-    def results_overview(self):
+    def results_overview(self, *, result_digests=None):
         """Per benchmark: subjects with results, subjects with values, rows, and whether it differs from its file."""
-        return result_rows.overview(self._connection, self.schema)
+        return result_rows.overview(self._connection, self.schema, result_digests)
 
     def close(self):
         """Release the project's lock, then close the connection.

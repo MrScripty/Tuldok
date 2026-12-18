@@ -359,11 +359,11 @@ def make_plan(definitions, targets, *, every=False, eligible=False, local=None, 
 class ReviewedPlan(dict):
     """The public plan plus private approval facts for direct in-process execution."""
 
-    def __init__(self, project, made):
+    def __init__(self, inspection, made):
         from . import build_requests
         super().__init__(made)
-        self.review = build_requests.covers(project, made, made['targets'], every=made['every'], scratch=False,
-                                           planning=True)
+        self.review = build_requests.covers(inspection.project, made, made['targets'], every=made['every'],
+                                            scratch=False, planning=True, inspection=inspection)
 
 
 def build_plan(project, targets, *, every=False, eligible=False, recover=False):
@@ -373,10 +373,17 @@ def build_plan(project, targets, *, every=False, eligible=False, recover=False):
     definition of the project. Holds no state; runs nothing and opens no file
     unless something was built (then Git is asked what changed, section 5).
     """
+    made, _, _ = _plans(project, targets, every=every, eligible=eligible, recover=recover)
+    return made
+
+
+def _plans(project, targets, *, every=False, eligible=False, recover=False, validation=()):
+    """Inspect once. A recovery receipt may need a second graph over a subset of the same targets."""
     from . import builds, environments
     if eligible and (every or targets):
         raise ProjectError('Choose eligible targets alone.', 'invalid')
-    definitions = project._documents(removed=False)
+    inspection = builds.Inspection(project)
+    definitions = inspection.definitions
     for reference in targets:
         if documents.parse_reference(reference) is None:
             raise ProjectError(f'{reference!r} is not a reference such as datasets/<name>.', 'not-found',
@@ -387,19 +394,24 @@ def build_plan(project, targets, *, every=False, eligible=False, recover=False):
         raise ProjectError('Choose explicit step or benchmark targets for committed recovery.', 'invalid')
     if any(reference.startswith('sweeps/') for reference in targets):   # a sweep is planned alone (spec-t7.md)
         from . import sweeps
-        return ReviewedPlan(project, sweeps.plan(project, list(targets), every=every))
+        return ReviewedPlan(inspection, sweeps.plan(project, list(targets), every=every)), None, inspection
     requested = every_target(definitions) if every or eligible else targets
-    built = builds.status(project, reproduction_targets=requested, recover=recover)
+    built = builds.status(project, reproduction_targets=requested, recover=recover, inspection=inspection)
     local = {**environments.recorded_states(project._connection, project.schema),
              **{reference: entry['state'] for reference, entry in built.items()}}
-    made = make_plan(definitions, targets, every=every, eligible=eligible, local=local, built=built,
-                     estimates=builds.stored_estimates(project, built=built, targets=requested),
-                     endpoint=lambda: machine.pumas_endpoint() is not None)
+    estimates = builds.stored_estimates(project, built=built, targets=requested, inspection=inspection)
+
+    def project_targets(selected):
+        return make_plan(definitions, selected, every=every, eligible=eligible, local=local, built=built,
+                         estimates=estimates, endpoint=lambda: machine.pumas_endpoint() is not None)
+
+    made = project_targets(targets)
+    subset = project_targets(validation) if validation and validation != targets else made
     if recover:
         made['recover'] = True
         made['notes'].append('Rebuild from committed code, including scratch and adopted dependencies. '
                              'Previous runs stay in the history. Blocked subjects need their original sources.')
-    return ReviewedPlan(project, made)
+    return ReviewedPlan(inspection, made), subset, inspection
 
 
 def require_build_mode(*, recover, scratch):
@@ -416,8 +428,20 @@ def require_unblocked(made):
 
 def review(project, targets, *, every=False, eligible=False, recover=False, working_files=False, runtime=None):
     """Prepare the same decision for local and served callers. Advisory notes never authorize work."""
-    from . import build_requests
     made = build_plan(project, targets, every=every, eligible=eligible, recover=recover)
+    return _finish_review(project, made, working_files, runtime)
+
+
+def review_comparison(project, validation, final, *, runtime=None):
+    """Only the selected union gets a review. The subset supplies no execution authority."""
+    made, subset, inspection = _plans(project, validation + final, recover=True, validation=validation)
+    require_unblocked(subset)
+    require_unblocked(made)
+    return _finish_review(project, made, False, runtime), subset, inspection
+
+
+def _finish_review(project, made, working_files, runtime):
+    from . import build_requests
     made['review'] = build_requests.review_id(project, made)
     if runtime:
         # This explicit local binding belongs only to the direct executor.

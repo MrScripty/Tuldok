@@ -6,7 +6,7 @@
 // and lines, the sentence of where the project stands, and what needs the
 // person. It reads on its own; an operation that changes the project is
 // called only by a control the person pressed (actions.js). Reading again
-// (again()) compares each answer's text with the kept one, so the page can
+// (poll()) compares each answer's text with the kept one, so the page can
 // leave alone what did not change; what is not watched is forgotten when
 // something changed (forgetBut()). A refusal is thrown as an Error carrying
 // the server's code, problems, references and files.
@@ -66,9 +66,67 @@ window.TuldokProject = (() => {
   // again can tell an answer that changed from one that did not.
   const kept = new Map();   // key -> { answer: promise, text: the answer as JSON once it came }
   const keyOf = (name, args) => name + ' ' + JSON.stringify(args);
+  // Each projection lives under the same key as its individual operation.
+  const SOURCES = ['runs', 'build_requests', 'status', 'environments'];
+  const WATCHED = ['summary', 'map', ...SOURCES];
+  const active = state => state === 'queued' || state === 'running';
+  const INSPECTION_MS = 15000;
+  const workspace = screen => screen === 'overview' ? 'overview' : 'map';
+  let latest, loading;
+
+  // The server owns history. Never infer publication from a live state or date.
+  const history = new Map([
+    ['none', { planned: true, published: false, adopted: false }],
+    ['built', { planned: false, published: true, adopted: false }],
+    ['adopted', { planned: false, published: false, adopted: true }],
+    ['declared', { planned: false, published: false, adopted: false }]
+  ]);
+  const trainingLabel = m => m.trainedAt ? 'trained ' + day(m.trainedAt) : m.planned ? 'never built' : 'no training date';
+
+  // Validate and serialize the whole answer before changing any kept value.
+  function publish(values, names) {
+    const entries = names.map(name => {
+      const value = values[name];
+      if (!value || typeof value !== 'object') throw Error('Incomplete workspace response: ' + name);
+      if (name === 'map' && !value.models?.every(m => history.has(m.build_history))) {
+        throw Error('Incomplete model build history.');
+      }
+      return { name, value, key: keyOf(name, {}), text: JSON.stringify(value) };
+    });
+    const changed = [];
+    for (const { name, key, value, text } of entries) {
+      if (kept.get(key)?.text === text) continue;
+      kept.set(key, { answer: Promise.resolve(value), text, value });
+      changed.push(name);
+    }
+    return changed;
+  }
+  function views(screen) {
+    return screen === 'overview' ? ['summary', 'map', 'definitions'] : ['summary', 'map'];
+  }
+  async function opening(screen) {
+    const { map, definitions, ...summary } = await call('summary', { workspace: workspace(screen), known_view: '' });
+    publish({ summary, map, definitions: definitions && { definitions } }, views(screen));
+    latest = null;
+    return read('summary');
+  }
+
+  // First paint can use the opening answer. Every consumer of an unfiltered
+  // source joins the same background read, including an already open tab.
+  function loadSources() {
+    if (!loading) {
+      const mine = call('workspace_refresh', { mode: 'sources' }).then(result => {
+        if (loading === mine) accept(result, SOURCES);
+        return result.reads;
+      }).finally(() => { if (loading === mine) loading = null; });
+      loading = mine;
+    }
+    return loading;
+  }
   function read(name, args = {}) {
     const key = keyOf(name, args);
     if (!kept.has(key)) {
+      if (SOURCES.includes(name) && !Object.keys(args).length) return loadSources().then(reads => reads[name]);
       const entry = { text: null };
       const release = () => { if (kept.get(key) === entry) kept.delete(key); };
       entry.answer = call(name, args).then(value => {
@@ -81,36 +139,50 @@ window.TuldokProject = (() => {
     }
     return kept.get(key).answer;
   }
-  /**
-   * Asks again for the kept answer of each named operation (no arguments),
-   * asking for the first time when none is kept, and resolves to the names
-   * whose answer differs from the kept one; for those the kept answer is
-   * replaced, and an equal answer leaves the kept object as it is. When any
-   * of them is refused or does not arrive, the error is thrown and nothing
-   * kept is replaced: a reading that failed changes nothing.
-   */
-  async function again(names) {
-    const got = await Promise.all(names.map(async name => {
-      const key = keyOf(name, {}), had = kept.get(key);
-      const before = had ? await had.answer.then(() => had.text, () => null) : null;
-      const value = await call(name, {});
-      return { name, key, had, before, value, text: JSON.stringify(value) };
-    }));
-    const changed = [];
-    for (const g of got) {
-      if (g.before !== null && g.text === g.before && kept.get(g.key) === g.had) continue;
-      kept.set(g.key, { answer: Promise.resolve(g.value), text: g.text }); changed.push(g.name);
-    }
+  function accept(result, names) {
+    if (!result.activity_key || !result.sources_key) throw Error('Missing workspace keys.');
+    const changed = publish(result.reads, names);
+    // A CSV replacement outside the plotted metric can change a detail
+    // panel even if the watched projections have identical display text.
+    if (!changed.length && latest && latest.sources !== result.sources_key) changed.push('sources');
+    // Only a single inspection can bind a view to its sources. The
+    // background read may already reflect an edit after first paint.
+    latest = { activity: result.activity_key, sources: result.sources_key,
+      view: result.inspected ? result.reads.summary.view_key : null };
     return changed;
+  }
+  // A missing elapsed time requests an unconditional focus or control refresh.
+  async function poll(screen, elapsed) {
+    if (loading) await loading;
+    const args = { mode: 'inspect', workspace: workspace(screen) };
+    const ready = SOURCES.every(name => peek(name) !== undefined);
+    if (ready && latest && elapsed >= 0 && elapsed < INSPECTION_MS) {
+      args.mode = 'activity';
+      args.known_activity = latest.activity;
+    } else if (ready && latest?.view && elapsed !== undefined && views(screen).every(name => peek(name) !== undefined)) {
+      args.known_sources = latest.sources;
+      args.known_view = latest.view;
+    }
+    const result = await call('workspace_refresh', args);
+    if (!result.inspected) {
+      if (args.mode !== 'activity' || result.activity_key !== args.known_activity) throw Error('Missing inspection.');
+      return { changed: [], inspected: false, keep: WATCHED };
+    }
+    const unchanged = args.known_view && result.sources_key === args.known_sources &&
+      result.reads.summary?.view_key === args.known_view && !result.reads.map;
+    const names = [...(unchanged ? ['summary'] : views(screen)), ...SOURCES];
+    return { changed: accept(result, names), inspected: true, keep: names.includes('definitions') ? names : WATCHED };
   }
   /** The kept answer of a read when it has arrived, else undefined; asks nothing (the Benchmarks tab's intervals, spec-t3 section 5.2). */
   function peek(name, args = {}) { const entry = kept.get(keyOf(name, args)); return entry && entry.text !== null ? (entry.value !== undefined ? entry.value : JSON.parse(entry.text)) : undefined; }
   function forget(names) { for (const key of [...kept.keys()]) if (names.includes(key.split(' ')[0])) kept.delete(key); }
-  /** Forgets every kept answer whose operation is not named. */
-  function forgetBut(names) { for (const key of [...kept.keys()]) if (!names.includes(key.split(' ')[0])) kept.delete(key); }
-  function forgetAll() { kept.clear(); }
-  // What the page watches: asked again on every reading ('map' on some, app.js), kept across a change.
-  const WATCHED = ['summary', 'status', 'build_requests', 'environments', 'runs', 'map'];
+  // Refresh covers exactly the default arguments. A model's runs, for
+  // example, can include older records outside the global list.
+  function forgetBut(names) {
+    const refreshed = new Set(names.map(name => keyOf(name, {})));
+    for (const key of kept.keys()) if (!refreshed.has(key)) kept.delete(key);
+  }
+  function forgetAll() { kept.clear(); loading = latest = null; }
 
   // ---- Looking inside a product (spec-d1.md, inside.js) -----------------------------
   // The five reads of a finished run's product. Their answers are kept like any other until a reading
@@ -182,11 +254,12 @@ window.TuldokProject = (() => {
     const models = raw.models.map(m => ({
       id: m.reference, title: m.title, short: m.short, description: m.description || '',
       group: groups.has(m.group) ? m.group : null, kind: kinds.has(m.change) ? m.change : UNSET,
-      parent: m.derived_from || null, trainedAt: m.trained_at, state: m.state, adopted: m.adopted, card: m.card,
+      parent: m.derived_from || null, trainedAt: m.trained_at, state: m.state, card: m.card,
       value: m.value, count: m.count, benchmarks: m.benchmarks, unsaved: !!m.unsaved,
       generation: m.generation || null,   // its data generation, when it has one (spec-generations.md)
       // Never built: drawn hollow and dashed (spec-w3 section 3.2).
-      planned: m.state === 'not-built' && !m.adopted && !m.trained_at
+      ...history.get(m.build_history),
+      needsBuild: ['not-built', 'out-of-date', 'failed'].includes(m.state)
     }));
     // A draft (editor.js) is a model of the page only, after its parent's models.
     for (const d of drafts) models.push({
@@ -262,16 +335,17 @@ window.TuldokProject = (() => {
    */
   function standing(shaped, runs, requests) {
     const models = shaped.models.filter(m => !m.draft), count = s => models.filter(m => s.includes(m.state)).length;
-    const built = count(['built']), toBuild = count(['not-built', 'out-of-date', 'failed']), cannot = count(['cannot-rebuild']), work = count(['needs-work']);
+    const built = count(['built']), toBuild = models.filter(m => m.needsBuild).length, cannot = count(['cannot-rebuild']), work = count(['needs-work']);
     const parts = [(built ? built : 'none') + ' built', toBuild + ' to build', cannot + ' cannot be rebuilt'];
     if (work) parts.push(work + (work === 1 ? ' needs' : ' need') + ' work');
     let text = plural(models.length, 'model', 'models') + ': ' + parts.join(', ') + '.';
-    const running = (runs || []).filter(r => r.state === 'running'), queued = (requests || []).filter(r => r.state === 'queued' || r.state === 'running');
+    if (!runs || !requests) return { tone: 'pending', word: 'Checking activity…', text };
+    const running = runs.filter(r => r.state === 'running'), queued = requests.filter(r => active(r.state));
     let tone = 'good', word = 'Idle';
     if (running.length) { tone = 'pending'; word = 'Building'; text += ' Running ' + running.map(r => titleOf(shaped, r.reference) + (r.subject ? ' (' + r.subject + ')' : '')).join(', ') + '.'; }
     else if (queued.some(r => r.state === 'running')) { tone = 'pending'; word = 'Building'; text += ' A build is between two of its steps.'; }   // a request runs, none of its runs does at this moment
     else if (queued.length) { tone = 'pending'; word = 'Queued'; text += ' ' + plural(queued.length, 'build request is', 'build requests are') + ' queued.'; }
-    else if (runs && requests) text += ' Nothing is running.';
+    else text += ' Nothing is running.';
     return { tone, word, text };
   }
 
@@ -307,5 +381,5 @@ window.TuldokProject = (() => {
     return out;
   }
 
-  return { KINDS, UNSET, WATCHED, kindLabel, stateWord, call, read, peek, again, forget, forgetBut, forgetAll, map, setDrafts, trackName, better, units, standing, needs, titleOf, day, product, annotations, annotationsUnsaved };
+  return { KINDS, UNSET, WATCHED, poll, INSPECTION_MS, active, kindLabel, stateWord, call, opening, read, peek, forget, forgetBut, forgetAll, map, setDrafts, trackName, better, units, standing, needs, titleOf, day, trainingLabel, product, annotations, annotationsUnsaved };
 })();

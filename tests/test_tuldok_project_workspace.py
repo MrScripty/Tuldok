@@ -53,14 +53,15 @@ FIXTURE_MAP = {
          'description': 'A stepper trained before this format; only its weights and measurements remain.',
          'short': 'F42', 'group': 'steppers',
          'change': 'architecture', 'derived_from': None, 'trained_at': '2026-03-14', 'state': 'cannot-rebuild',
+         'build_history': 'declared',
          'unsaved': False, 'adopted': False, 'card': 'notes/fits/early-fit.md', 'value': 0.625, 'count': 4, 'benchmarks': 1},
         {'reference': 'recipes/stepper-k1', 'title': 'Stepper on wave scenes', 'description': None, 'short': 'K1',
          'group': 'steppers',
          'change': 'training-policy', 'derived_from': 'recipes/early-fit', 'trained_at': None, 'state': 'not-built',
-         'unsaved': False, 'adopted': False, 'card': None, 'value': 0.875, 'count': 8, 'benchmarks': 1},
+         'build_history': 'none', 'unsaved': False, 'adopted': False, 'card': None, 'value': 0.875, 'count': 8, 'benchmarks': 1},
         {'reference': 'recipes/stepper-k2', 'title': 'Stepper fine-tuned from k1', 'description': None, 'short': 'K2',
          'group': 'fine-tuned', 'change': 'refinement', 'derived_from': 'recipes/stepper-k1', 'trained_at': None,
-         'state': 'not-built', 'unsaved': False, 'adopted': False, 'card': None, 'value': 0.5, 'count': 8, 'benchmarks': 1},
+         'state': 'not-built', 'build_history': 'none', 'unsaved': False, 'adopted': False, 'card': None, 'value': 0.5, 'count': 8, 'benchmarks': 1},
     ],
     'edges': [
         {'from': 'recipes/stepper-k1', 'to': 'recipes/early-fit', 'kind': 'derived'},
@@ -484,6 +485,10 @@ class Map(store_base.StoreCase):
         project = self.open()
         found = workspace.recipe_results(project, 'recipes/stepper-k1')
         self.assertEqual(found['benchmarks'], ['rollout'])
+        self.assertNotIn('titles', found)
+        title = project.definition_record('benchmarks/rollout')['title']
+        self.assertEqual(workspace.recipe_results(project, 'recipes/stepper-k1', include_titles=True),
+                         dict(found, titles={'rollout': title}))
         self.assertEqual([(row['benchmark'], row['subject'], row['metric'], row['group']) for row in found['rows']],
                          [('rollout', 'stepper-k1', 'rmse', ''), ('rollout', 'stepper-k1', 'seconds', '')])
         self.assertEqual(found['rows'][0], {
@@ -543,6 +548,9 @@ class MapAdditions(store_base.StoreCase):
         self.assertEqual((models['recipes/stepper-k2']['trained_at'], models['recipes/stepper-k2']['adopted']),
                          (None, True))
         self.assertEqual(models['recipes/early-fit']['trained_at'], '2026-03-14')
+        self.assertEqual(models['recipes/stepper-k2']['build_history'], 'adopted')
+        self.assertEqual(models['recipes/stepper-k1']['build_history'], 'built')
+        self.assertEqual(models['recipes/early-fit']['build_history'], 'built')
         self.assertEqual([model['reference'] for model in found['models']],
                          ['recipes/stepper-k1', 'recipes/early-fit', 'recipes/stepper-k2'])
 
@@ -886,6 +894,31 @@ class BuildsAsBefore(builds_base.BuildCase):
     def covered(self, made):
         with self.opened() as project:
             return build_requests.covers(project, made, [], every=True, scratch=False)['steps']
+
+    def test_first_failure_success_damage_and_recovery_keep_the_right_history(self):
+        ref = 'recipes/fit-a'
+
+        def inspect_model():
+            with self.opened() as project:
+                model = next(m for m in workspace.project_map(project)['models'] if m['reference'] == ref)
+                return model['state'], model['build_history'], model['trained_at']
+
+        self.assertEqual(inspect_model(), ('not-built', 'none', None))
+        self.assertFalse(self.build(ref, extra_env={'BUILDABLE_FAIL': 'train'})['ok'])
+        self.assertEqual(inspect_model(), ('failed', 'none', None))
+        self.assertTrue(self.build(ref)['ok'])
+        state, history, date = inspect_model()
+        self.assertEqual((state, history), ('built', 'built'))
+        self.assertIsNotNone(date)
+        path = Path(self.products(ref)[0]['directory'], 'weights.json')
+        original = path.read_bytes()
+        path.write_bytes(b'!' * len(original))
+        self.assertEqual(inspect_model(), ('out-of-date', 'built', date))
+        self.assertFalse(self.build(ref, extra_env={'BUILDABLE_FAIL': 'train'})['ok'])
+        self.assertEqual(inspect_model(), ('out-of-date', 'built', date))
+        path.write_bytes(original)
+        self.assertEqual(inspect_model(), ('built', 'built', date))
+        self.assertEqual(len(self.runs(ref)), 3)
 
     def test_plan_covers_order_and_build_are_unchanged(self):
         before = self.plan(every=True)

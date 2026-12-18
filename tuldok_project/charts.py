@@ -12,7 +12,7 @@ import html
 import math
 import re
 
-from . import documents, result_rows
+from . import display, documents, result_rows
 from .store import ProjectError
 
 DEFAULT_STATISTIC = 'median'
@@ -112,6 +112,42 @@ def chart_data(project, reference, *, committed=False):
     reference is charts/<name> (a bare name is accepted too). Raises
     ProjectError (not-found) when the chart or its benchmark does not exist.
     """
+    (data, error), = chart_collection(project, [reference], committed=committed)
+    if error:
+        raise error
+    return data
+
+
+def chart_collection(project, references, *, committed=False):
+    """Return (data, error) pairs in request order. Validate the union once, before drawing.
+
+    Determine coverage from resolved definitions, never from a caller's list
+    of benchmark names. Preserve a refusal for each invalid chart.
+    """
+    resolved = []
+    for reference in references:
+        try:
+            resolved.append(_resolve_chart(project, reference))
+        except ProjectError as error:
+            resolved.append(error)
+    names = sorted({item[2] for item in resolved if not isinstance(item, ProjectError)})
+    problems = result_rows.observation_problems(
+        project, names, committed=committed, require_producer=False) if names else {}
+    answers = []
+    for item in resolved:
+        if isinstance(item, ProjectError):
+            answers.append((None, item))
+            continue
+        try:
+            data = _chart_data(project, *item, problems)
+        except ProjectError as error:
+            answers.append((None, error))
+        else:
+            answers.append((data, None))
+    return answers
+
+
+def _resolve_chart(project, reference):
     chart_ref = chart_reference(reference)
     if chart_ref is None:
         raise ProjectError(f'{reference!r} is not a chart name or a reference such as charts/<name>.', 'not-found',
@@ -124,6 +160,10 @@ def chart_data(project, reference, *, committed=False):
     if benchmark is None:
         raise ProjectError(f'{chart_ref} names no existing benchmark.', 'not-found', references=[chart_ref])
     benchmark_name = parsed[1]
+    return chart_ref, chart, benchmark_name, benchmark
+
+
+def _chart_data(project, chart_ref, chart, benchmark_name, benchmark, problems):
     form = chart['form']
     statistic = chart.get('statistic', DEFAULT_STATISTIC)
     group_key = chart.get('group') or ''
@@ -135,8 +175,6 @@ def chart_data(project, reference, *, committed=False):
     subjects = {name: {'subject': name, 'title': declared[name].get('title') or name,
                        'recipe': declared[name].get('recipe')} for name in names}
 
-    problems = result_rows.observation_problems(project, [benchmark_name], committed=committed,
-                                               require_producer=False)
     withheld = {name: problems[benchmark_name, name] for name in names if (benchmark_name, name) in problems}
 
     # {(subject, metric, group value): (statistic, row)} for the usable rows of this chart's group.
@@ -883,8 +921,8 @@ def render_report(project, *, theme='light'):
     if theme not in THEMES:
         raise ValueError(f'theme is one of {", ".join(THEMES)}')
     colours = _TOKENS[theme]
-    summary = project.summary()
-    rows = [row for row in project.definitions() if not row['removed']]
+    summary = display.read(project, summary=True, definitions=True)
+    rows = [row for row in summary['definitions'] if not row['removed']]
     overview = project.results_overview()
     out = [f'<!DOCTYPE html>\n<html lang="en" data-theme="{theme}">\n<head>\n<meta charset="utf-8"/>\n'
            f'<meta name="viewport" content="width=device-width, initial-scale=1"/>\n'
@@ -923,11 +961,10 @@ def render_report(project, *, theme='light'):
     out.append(f'<h2>Charts <span class="sum">{len(charts)}</span></h2>\n')
     if not charts:
         out.append('<p class="note">The project has no chart definitions.</p>\n')
-    for row in charts:
+    collected = chart_collection(project, [row['reference'] for row in charts], committed=True)
+    for row, (data, exc) in zip(charts, collected, strict=True):
         out.append(f'<h3>{_esc(row["title"])}</h3>\n')
-        try:
-            data = chart_data(project, row['reference'], committed=True)
-        except ProjectError as exc:
+        if exc:
             out.append(f'<p class="note refused">{_esc(row["reference"])}: {_esc(exc)}</p>\n')
             continue
         out.append(f'<p class="note"><span class="mono">{_esc(row["reference"])}</span> · {_esc(describe(data))}</p>\n')
