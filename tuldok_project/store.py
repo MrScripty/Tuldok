@@ -1238,8 +1238,9 @@ class Project:
                                references=[f'benchmarks/{benchmark}'])
         return document
 
-    def _check_values(self, text, *, path):
-        definitions = self._documents(removed=False)
+    def _check_values(self, text, *, path, definitions=None):
+        if definitions is None:
+            definitions = self._documents(removed=False)
         found, problems = result_rows.check_values(
             text, lambda name: definitions.get(documents.reference('benchmarks', name)), path=path)
         if found is not None:

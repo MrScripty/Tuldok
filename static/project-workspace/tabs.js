@@ -1274,6 +1274,125 @@
     return card;
   }
 
+  const producerLabels = {
+    'cited-run': 'Cited run',
+    'different-run': 'Different run',
+    'commit-conflict': 'Run ID matches but commit differs',
+    'no-citation': 'No citation for this target and subject'
+  };
+
+  function studyHistory(study, saved) {
+    const panel = h('details', 'study-history'), toggle = h('summary', null, 'Browse local builds');
+    const listing = h('div'), result = h('div');
+    toggle.dataset.key = 'study-history';
+    result.setAttribute('role', 'status');
+    result.tabIndex = -1;
+    const check = study.checksum;
+    function list() {
+      saved.history = { read: P.call('saved_case', { check, history: true }), selected: new Set() };
+      display();
+    }
+    function display() {
+      const history = saved.history, selected = history.selected;
+      turn(result);
+      result.replaceChildren();
+      noteResult(listing, history, 'Reading build dates and revisions…', ({ history: plans, validation }) => {
+        listing.replaceChildren();
+        if (!plans.length) {
+          listing.appendChild(h('p', 'note', 'No successful committed builds here for this study. Check the current study to review a validation build.'));
+          return;
+        }
+        const against = history.against;
+        const verify = button('btn sm primary', against ? 'Compare selections' : 'Verify selected builds', () => verifyPage());
+        verify.dataset.key = 'history-verify';
+        function update() {
+          verify.disabled = !selected.size || !!(against && !against.size);
+        }
+        update();
+        function choices(side, selection) {
+          const choices = h('fieldset');
+          const title = side ? side + ' selection' : 'Select one build per target and subject';
+          choices.appendChild(h('legend', 'small', title + ' · ' + validation.join(', ')));
+          for (const plan of plans) {
+            const label = h('label'), input = h('input'), text = h('span');
+            input.type = 'checkbox';
+            input.dataset.key = 'history-' + side + plan.plan_id;
+            input.checked = selection.has(plan.plan_id);
+            input.addEventListener('change', () => {
+              if (input.checked) selection.add(plan.plan_id);
+              else selection.delete(plan.plan_id);
+              update();
+              delete history.readCheck;
+              turn(result);
+              result.replaceChildren();
+            });
+            const heading = h('strong', null, time(plan.finished_at));
+            const ids = h('span', 'mono', 'Git ' + plan.commit.slice(0, 10) + ' · plan ' + plan.plan_id.slice(0, 8));
+            ids.title = 'Git ' + plan.commit + ' · plan ' + plan.plan_id;
+            text.append(heading, ids);
+            for (const run of plan.runs) {
+              const state = run.current == null ? 'product missing' : run.current ? 'current' : 'earlier';
+              const line = h('span', 'small', [run.reference, run.subject, state].filter(Boolean).join(' · '));
+              if (run.producer) {
+                const label = h('strong', null, producerLabels[run.producer]);
+                line.append(' · ', label, ' · ', h('span', 'mono', run.run.slice(0, 8)));
+              }
+              text.appendChild(line);
+            }
+            label.append(input, text);
+            choices.appendChild(label);
+          }
+          return choices;
+        }
+        const mode = button('btn sm ghost', against ? 'Return to one selection' : 'Compare two selections', () => {
+          history.against = against ? null : new Set();
+          delete history.readCheck;
+          history.focusMode = true;
+          display();
+        });
+        mode.dataset.key = 'history-mode';
+        const group = h('div', 'history-selections');
+        group.appendChild(choices(against ? 'First' : '', selected));
+        if (against) group.appendChild(choices('Second', against));
+        const hint = against ? 'Choose one build per target and subject on each side. Check one selection to inspect saved rows.'
+          : 'Build records only. Verification checks the selected files against this study without running a build.';
+        listing.append(h('p', 'small muted', hint), group, verify, mode);
+        if (history.focusMode) {
+          delete history.focusMode;
+          (group.querySelector('fieldset:last-child input') || mode).focus();
+        }
+        function verifyPage(offset) {
+          const args = { check, from_plans: [...selected] };
+          if (against) args.against_plans = [...against];
+          else if (study.view) Object.assign(args, { view: true, offset });
+          history.readCheck = P.call('saved_case', args);
+          showCheck(true);
+        }
+        function showCheck(focus) {
+          const owner = { read: history.readCheck };
+          noteResult(result, owner, 'Checking selected evidence…', answer => {
+            result.replaceChildren(answer.study.pair ? pairedEvidence(answer.study) : comparisonEvidence(answer.study, verifyPage));
+            if (focus) (result.querySelector('.saved-rows [role="status"]') || result).focus();
+          }, verify);
+        }
+        if (history.readCheck) showCheck(false);
+      });
+    }
+    panel.appendChild(toggle);
+    for (const [target, cited] of Object.entries(study.cited_runs || {})) {
+      panel.appendChild(h('p', 'small muted', 'Study cites ' + target + ' · run ' + cited.run + ' · Git ' + cited.commit.slice(0, 10)));
+    }
+    panel.append(listing, result, button('btn sm ghost', 'Refresh build list', list));
+    panel.open = !!saved.browsing;
+    if (saved.history) display();
+    panel.addEventListener('toggle', () => {
+      if (!panel.isConnected) return;
+      saved.browsing = panel.open;
+      if (panel.open && !saved.history) list();
+    });
+    return panel;
+  }
+
   // One recording per visit. Redraws share the read, never a local match or authority to build.
   function savedDecision(state, act) {
     const box = h('section', 'case-note saved-decision');
@@ -1299,7 +1418,9 @@
         act.go('train');
       }
       if (study) {
-        box.appendChild(studyCard(study, path, () => inspect()));
+        const card = studyCard(study, path, () => inspect());
+        card.appendChild(studyHistory(study, saved));
+        box.appendChild(card);
         return;
       }
       const card = decisionCard(decision, inspect);
@@ -1393,7 +1514,8 @@
         ? 'Normalized observations · excludes top-level commit and produced'
         : 'File bytes';
       const target = [file.target, file.subject, file.name].filter(Boolean).join(' · ');
-      group.append(h('strong', null, target), h('p', 'small', method + ' · ' + file.state));
+      group.append(h('strong', null, target),
+        h('p', 'small', [method, file.state, producerLabels[file.producer]].filter(Boolean).join(' · ')));
       const producer = (label, item) => h('p', 'mono', label + ' run ' + item.run + (item.commit ? ' · commit ' + item.commit : ''));
       group.append(producer(labels[original.source], original), producer('Local Git', file));
       if (file.state === 'matched') {
@@ -1473,19 +1595,104 @@
     box.appendChild(sources);
   }
 
-  function checkedReport(note, opened, act, changePage) {
-    const { citation, state, plan, files, assessments, validation } = note.comparison;
+  function pairedEvidence(study) {
+    const pair = study.pair, box = h('section', 'linked-report paired-evidence');
+    box.setAttribute('aria-label', 'Validation build comparison');
+    box.append(h('h3', null, pair.agree ? 'Selections agree' : 'Selections differ'),
+      h('p', 'small', 'Validation only · File agreement alone cannot establish independent reproduction.'));
+    const sides = [['first', 'First'], ['second', 'Second']];
+    for (const item of pair.files) {
+      const file = h('section', 'file-evidence');
+      file.appendChild(h('strong', null, [item.target, item.subject, item.name,
+        item.comparison + (item.agree ? ' agree' : ' differ')].filter(Boolean).join(' · ')));
+      const group = h('div', 'history-selections');
+      for (const [key, title] of sides) {
+        const row = item[key], card = h('div', 'history-output');
+        card.append(h('strong', null, title + ' · ' + producerLabels[row.producer]),
+          h('p', 'small', row.state === 'matched' ? 'Matches receipt' : 'Differs from receipt'),
+          h('p', 'mono', 'Run ' + row.run), h('p', 'mono', 'Git ' + row.commit));
+        group.appendChild(card);
+      }
+      file.appendChild(group);
+      if (item.first.run === item.second.run) file.appendChild(h('p', 'note', 'Both selections use the same run.'));
+      const detail = h('details');
+      detail.append(h('summary', 'small', 'Plan IDs and SHA-256 digests'), h('p', 'mono', 'Receipt · ' + item.expected));
+      for (const [key, title] of sides) {
+        detail.append(h('p', 'mono', title + ' · ' + item[key].sha256),
+          h('p', 'mono', title + ' plans · ' + pair[key].plans.join(', ')));
+      }
+      file.appendChild(detail);
+      box.appendChild(file);
+    }
+    if (pair.inputs.length) box.appendChild(inputHistory(pair.inputs, true));
+    for (const [key, title] of sides) {
+      for (const report of pair[key].assessments) {
+        const view = pair.studies[report.benchmark];
+        box.append(h('h3', null, title + ' · ' + view.title), assessmentSection(view, false, report));
+      }
+    }
+    if (!pair.first.assessments.length) box.appendChild(h('p', 'note', 'No scientific objective was assessed.'));
+    box.append(h('strong', null, 'Author interpretation unchecked'), h('p', null, study.outcome), h('p', null, study.limitation));
+    return box;
+  }
+
+  function inputHistory(rows, paired = false) {
+    const section = h('section', 'input-history');
+    section.setAttribute('aria-label', 'Input history');
+    for (const row of rows) {
+      const group = h('div', 'file-evidence');
+      const [left, right] = paired ? ['first', 'second'] : ['local', 'cited'];
+      group.append(h('strong', null, row.description),
+        h('p', 'small muted', [row.target, row.subject, left + ' ' + (row.first_run || row.run).slice(0, 8),
+          right + ' ' + (row.second_run || row.cited_run).slice(0, 8)].filter(Boolean).join(' · ')));
+      for (const input of row.shared) {
+        const a = input.first_depth || input.selected_depth, b = input.second_depth || input.cited_depth;
+        const location = a !== b ? 'Input depth · ' + left + ' ' + a + ' · ' + right + ' ' + b
+          : a === 1 ? 'Direct input to both' : a + ' steps upstream for both';
+        const line = h('p', 'shared-input');
+        line.append(h('span', 'small', location), h('span', 'mono', input.reference), h('span', 'mono', input.run));
+        group.appendChild(line);
+      }
+      section.appendChild(group);
+    }
+    return section;
+  }
+
+  function comparisonEvidence(note, changePage, openBenchmark) {
+    const { citation, state, plan, files, assessments, from_plans: plans } = note.comparison;
     const evidence = citation || note.comparison;
     const report = citation ? note.followups[citation.followup - 1] : note;
     const box = h('section', 'linked-report');
     box.setAttribute('aria-label', citation ? 'Follow-up comparison' : 'Validation study comparison');
-    box.append(h('h3', null, citation ? 'Follow-up ' + citation.followup + ' · ' + citation.path : report.question),
+    if (plans) {
+      box.appendChild(h('h3', null, 'Selected evidence · read only'));
+      for (const plan of plans) box.appendChild(h('p', 'mono', 'Plan ' + plan));
+    } else box.append(h('h3', null, citation ? 'Follow-up ' + citation.followup + ' · ' + citation.path : report.question),
       h('p', 'small muted', 'Author report · interpretation unchecked'), h('p', 'decision-text', report.outcome),
       h('p', 'small', report.limitation));
     const messages = { matched: 'The local outputs match the receipt.',
       different: 'Local outputs differ from the receipt. Check inputs and runtime before relying on this report.',
       'needs-build': plural(plan.counts.build, 'step') + ' to build before the comparison is available.' };
     box.append(h('strong', null, messages[state]));
+    const producers = new Set(files.map(file => file.producer).filter(Boolean));
+    if (producers.size) {
+      const detail = producers.size > 1 ? 'Cited and different runs' : producerLabels[files[0].producer];
+      box.appendChild(h('p', 'small', detail + ' · A file match alone cannot establish independent reproduction.'));
+    }
+    if (note.comparison.trial_matches) {
+      const group = h('section', 'file-evidence trial-matches');
+      group.setAttribute('aria-label', 'Trial matches');
+      group.append(h('strong', null, 'The author recorded matching trial and Git outputs.'),
+        h('p', 'small muted', 'Replay checks the Git outputs. Original trial files remain private.'));
+      for (const [target, match] of Object.entries(note.comparison.trial_matches)) {
+        const row = h('p', 'shared-input');
+        row.append(h('span', 'small', target), h('span', 'mono', 'Trial ' + match.trial),
+          h('span', 'mono', 'Git run ' + match.run));
+        group.appendChild(row);
+      }
+      box.appendChild(group);
+    }
+    if (note.comparison.input_history?.length) box.appendChild(inputHistory(note.comparison.input_history));
     if (note.comparison.table) box.appendChild(savedRows(note.comparison.table, note.view, changePage));
     showLocalInputs(box, plan);
     const context = [h('p', 'small', report.evidence)];
@@ -1502,11 +1709,18 @@
       for (const result of assessments) {
         const view = evidence.studies[result.benchmark], study = h('section');
         study.append(h('h3', null, view.title), assessmentSection(view, false, result));
-        if (state !== 'needs-build') study.appendChild(button('btn sm', 'Inspect ' + view.name, () => act.openBenchmark(view.name)));
+        if (openBenchmark && state !== 'needs-build') study.appendChild(button('btn sm', 'Inspect ' + view.name, () => openBenchmark(view.name)));
         studies.appendChild(study);
       }
       box.appendChild(studies);
     }
+    if (!assessments.length) box.appendChild(h('p', 'note', 'No scientific objective was assessed. Check the cited analysis separately.'));
+    return box;
+  }
+
+  function checkedReport(note, opened, act, changePage) {
+    const { citation, state, files, validation } = note.comparison;
+    const box = comparisonEvidence(note, changePage, name => act.openBenchmark(name));
     if (state === 'matched') {
       for (const file of files.filter(f => f.csv)) {
         box.appendChild(button('btn sm', 'Inspect CSV · ' + file.target + ' · ' + file.name, () => {
@@ -1516,14 +1730,13 @@
         }));
       }
     }
-    if (!assessments.length) box.appendChild(h('p', 'note', 'No scientific objective was assessed. Check the cited analysis separately.'));
     if (state === 'needs-build') {
       box.appendChild(h('p', 'small', 'Validation only · ' + validation.join(', ')));
       box.appendChild(opened.request
         ? button('btn sm', 'View rebuild request', () => act.select(opened.request))
         : button('btn sm primary', citation ? 'Review follow-up rebuild' : 'Review validation rebuild', () => act.select(rebuildKey(note))));
     }
-    if (!citation) box.append(h('h4', 'proposal', 'Proposed next experiment'), h('p', 'decision-text', report.next_experiment));
+    if (!citation) box.append(h('h4', 'proposal', 'Proposed next experiment'), h('p', 'decision-text', note.next_experiment));
     box.append(button('btn sm ghost', citation ? 'Check follow-up again' : 'Check study again', () => recheckCase(opened, act)),
       button('btn sm ghost', citation ? 'Back to case history' : 'Back to Overview', () => {
         if (note.origin) {

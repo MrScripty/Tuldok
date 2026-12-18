@@ -2,7 +2,7 @@
 from collections import defaultdict
 import math
 
-from . import builds, documents, folder, result_rows, results, snapshot
+from . import builds, documents, folder, results, snapshot
 
 EXAMPLES = 10  # Keep the response bounded even for thousands of failed cases.
 
@@ -138,14 +138,11 @@ def _objective(rule, cases, values):
                 misses=cases - passed if complete else None, examples=examples)
 
 
-def _observations(project, name, rules):
+def _observations(rows, name, rules):
     metrics = sorted({r['metric'] for r in rules})
     values = defaultdict(dict)
     if metrics:
-        for subject, metric, case, group, value in project._execute(
-                '''SELECT subject, metric, case_id, grp, value FROM {schema}.result_values
-                   WHERE benchmark = %s AND metric = ANY(%s) ORDER BY subject, metric, case_id, grp''',
-                (name, metrics)):
+        for subject, metric, case, group, value in rows.observations(name, metrics):
             measured = values[subject, metric]
             # A repeated case with two groups has no unique paired measurement.
             measured[case] = (group, value if case not in measured else None)
@@ -189,17 +186,14 @@ def _report(inspection, name, document, revision=None):
         report.update(reproduction='pending' if tolerances else 'undeclared', reason=reason)
         report['objectives'] = [dict(rule=r, status='pending', passed=None, cases=count, misses=None, examples=[]) for r in rules]
         return report
-    values = _observations(project, name, rules)
+    rows = inspection.measurements
+    values = _observations(rows, name, rules)
     report['objectives'] = [_objective(r, count, values) for r in rules]
     if not tolerances:
         return report
     # Even the first publication needs an unambiguous observation for each case.
     required = {metric: limits.get('observations', count) for metric, limits in tolerances.items()}
-    coverage = {(subject, metric): size for subject, metric, size in project._execute(
-        '''SELECT subject, metric, count(*) FROM {schema}.result_values
-           WHERE benchmark = %s AND metric = ANY(%s) GROUP BY subject, metric
-           HAVING count(*) = count(DISTINCT case_id) AND count(value) > 0''',
-        (name, sorted(tolerances)))}
+    coverage = rows.coverage(name, sorted(tolerances))
     missing = sorted((s, m) for s in subjects for m in tolerances if coverage.get((s, m)) != required[m])
     if missing:
         subject, metric = missing[0]
@@ -211,7 +205,7 @@ def _report(inspection, name, document, revision=None):
     if published is None:
         report['reproduction'] = 'unavailable'
         return report
-    summaries = result_rows.summaries(project._connection, project.schema, name)
+    summaries = rows.summaries(name)
     observed = [item.row for item in summaries if item.origin == 'values']
     report['statistics'] = statistics
     report['metrics'] = [_compare(metric, limits, subjects, required[metric], statistics, published, observed)

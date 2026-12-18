@@ -69,6 +69,8 @@ class Operation:
 _REFERENCE = {'type': 'string', 'minLength': 1, 'maxLength': 200}
 _NAME = {'type': 'string', 'minLength': 1, 'maxLength': 200}   # a bare name or a <directory>/<name> reference
 _RUN = {'type': 'string', 'minLength': 6, 'maxLength': 128}
+HISTORY_PLANS = {'type': 'array', 'minItems': 1, 'maxItems': TARGET_LIMIT, 'uniqueItems': True,
+                 'items': {'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32}}
 _REQUEST = {'type': 'string', 'minLength': 6, 'maxLength': 128}
 _TEXT = {'type': 'string'}
 _FLAG = {'type': 'boolean'}
@@ -225,9 +227,10 @@ TABLE_REVIEW = _arguments(['format', 'project', 'validation', 'view', 'checksum'
                           validation=_TARGETS, view=STUDY_VIEW, checksum=_REFRESH_KEY)
 _REVIEW_OPTIONS = dict(include=_TARGETS, columns=_VIEW_COLUMNS, percent=_VIEW_COLUMNS,
                        controls={'oneOf': [_AGREEMENT, _BOUNDS]})
-_CHECK_TRIALS = {**_arguments(run=_RUN, control=_RUN, review=TRIAL_REVIEW),
+_CITATIONS = {'type': 'array', 'items': _RUN, 'maxItems': TARGET_LIMIT, 'uniqueItems': True}
+_CHECK_TRIALS = {**_arguments(run=_RUN, control=_RUN, review=TRIAL_REVIEW, cite_trials=_FLAG),
                  'oneOf': [{'required': ['run'], 'not': {'required': ['review']}},
-                           {'required': ['review'], 'maxProperties': 1}]}
+                           {'required': ['review'], 'properties': {'run': False, 'control': False}}]}
 _REFRESH = {
     **_arguments(['mode'], mode={'enum': ['sources', 'inspect', 'activity']}, workspace=_WORKSPACE,
                  known_activity=_REFRESH_KEY, known_sources=_REFRESH_KEY, known_view=_REFRESH_KEY),
@@ -283,11 +286,21 @@ OPERATIONS = (
                                            followup=_REPORT_NUMBER, path=_COMPARISON_PATH),
               ('markdown', 'path', 'validation', 'runs')),
     Operation('saved_case', 'Read a study or case from notes/ (default validation-case.md) and use its checksum '
-              'to check validation or a linked case follow-up.',
+              'to check validation or a linked case follow-up, list unchecked study history or '
+              'verify from_plans without building, optionally comparing them to against_plans.',
               'inspect', False, {**_arguments(note=_TEXT, check={'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
-                                              followup=_REPORT_NUMBER, view=_FLAG, offset=_OFFSET),
-                                 'dependentRequired': {'followup': ['check'], 'view': ['check'], 'offset': ['view']},
-                                 'dependentSchemas': {'offset': {'properties': {'view': {'const': True}}}}},
+                                              followup=_REPORT_NUMBER, view=_FLAG, offset=_OFFSET,
+                                              history={'const': True}, from_plans=HISTORY_PLANS,
+                                              against_plans=HISTORY_PLANS),
+                                 'dependentRequired': {'followup': ['check'], 'view': ['check'], 'offset': ['view'],
+                                                       'history': ['check'], 'from_plans': ['check'],
+                                                       'against_plans': ['from_plans']},
+                                 'dependentSchemas': {
+                                     'offset': {'properties': {'view': {'const': True}}},
+                                     'history': {'properties': {'view': {'const': False}, 'from_plans': False,
+                                                                'followup': False}},
+                                     'from_plans': {'properties': {'followup': False}},
+                                     'against_plans': {'properties': {'view': {'const': False}}}}},
               ('path', 'decision')),
     Operation('open_case_note', 'Check a Markdown case decision against local validation evidence without building.',
               'inspect', False, _arguments(['receipt'], receipt=_RECEIPT),
@@ -321,12 +334,12 @@ OPERATIONS = (
     Operation('plan', 'Plan building the targets (or every buildable definition) without running anything.',
               'inspect', False, _arguments(['targets'], targets=_TARGETS, every=_FLAG, eligible=_FLAG, recover=_FLAG), PLAN),
     Operation('evidence', 'Record the committed inputs and exact output hashes of deterministic steps and benchmarks.',
-              'inspect', False, _arguments(['validation'], validation=_TARGETS, final=_TARGETS),
+              'inspect', False, _arguments(['validation'], validation=_TARGETS, final=_TARGETS, trials=_CITATIONS),
               ('format', 'project', 'validation', 'final', 'validation_inputs', 'all_inputs', 'runs')),
     Operation('handoff', 'Draft a Git handoff from validation targets or a table review with an optional '
               'study filename inside notes/ (default validation-case.md).',
               'inspect', False, {**_arguments(validation=_TARGETS, final=_TARGETS, study=STUDY_NOTE, note=_TEXT,
-                                              review=TABLE_REVIEW,
+                                              review=TABLE_REVIEW, trials=_CITATIONS,
                                               variables={'type': 'array', 'items': _NAME, 'maxItems': TARGET_LIMIT}),
                                  'oneOf': [{'required': ['validation']}, {'required': ['review']}],
                                  'dependentRequired': {'note': ['study'], 'review': ['study']}},
@@ -334,9 +347,10 @@ OPERATIONS = (
     Operation('check_trials', 'Compare a trial and optional control by ID, unique steps/NAME or saved local review.',
               'inspect', False, _CHECK_TRIALS,
               ('state', 'plan', 'validation', 'final', 'trials', 'notes', 'files', 'coverage', 'assessments', 'receipt', 'review')),
-    Operation('resume', 'Check receipt coverage by panel, selecting final work only with include_final.',
+    Operation('resume', 'Check receipt coverage by panel, with include_final for final work and optional '
+              'from_plans for read-only comparison of earlier local builds.',
               'inspect', False, _arguments(['receipt'], receipt=_RECEIPT,
-                                           include_final=_FLAG, followup=_REPORT_NUMBER,
+                                           include_final=_FLAG, followup=_REPORT_NUMBER, from_plans=HISTORY_PLANS,
                                            table={'oneOf': [REPLAY_TABLE, _SAVED_TABLE]}),
               ('state', 'plan', 'files', 'validation', 'final', 'coverage', 'assessments')),
     Operation('estimates', 'List the stored estimates of disk and time for the definitions as they now are.',

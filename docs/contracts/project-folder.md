@@ -2522,7 +2522,7 @@ run's build is alive; use `cancel` for that.
 | Command | Does |
 | --- | --- |
 | `build TARGET... [--all] [--scratch] [--recover] [--yes] [--env NAME=VALUE]...` | Prints the plan, asks to proceed unless `--yes`, and runs it. Prints a line when each run starts and ends, with the run id, and a closing line. |
-| `runs [REFERENCE]` | The runs, newest first: run id, reference, subject, state, when it started and how long it took. |
+| `runs [REFERENCE]` | Runs in newest-first order with run ID, reference, subject, state, start, duration and revision. The final text column shows the first 12 commit characters, scratch for working files or adopted for imported products. JSON retains full run records. |
 | `run RUN` | One run: its row (state, plan, code, environment, command, directory, build process, times, exit status, seconds, size, strays), what it used, its product and outputs when it made one, its last progress event and its problem. |
 | `progress RUN [--follow]` | The run's state, its last progress event and the last 8 KiB of each log. `--follow` looks again every two seconds and prints what is new, until the run is no longer `queued` or `running`. |
 | `cancel RUN` | Asks a `queued` or `running` run to stop by creating its `cancel` file. The build running it stops it within a second or so and records it as `cancelled`; `cancel` does not wait. |
@@ -4105,12 +4105,13 @@ A receipt is an ordinary Git file outside the project definitions.
 Overview reads only the optional `notes/validation-case.md` decision.
 Other [study notes](script-v1.md#validation-study-handoff) can coexist
 in `notes/`. Name them in the delivery and review their prerequisites
-individually. The Overview link review during export covers only its
-default decision.
+individually. The [export review](script-v1.md#local-export-review)
+checks named notes as well as the default decision.
 Keep local paths, data, credentials and the resume response private.
 Each runs key is a step reference or a benchmark reference followed by
 a hash sign and subject name. It records the producing run and revision
-and a digest per named file. Maximum 50 distinct targets in total and
+and a digest per named file. Validation steps can include an optional
+[trial citation](script-v1.md#trial-citations). Maximum 50 distinct targets in total and
 256 KiB per receipt. Treat receipts like source code. They are unsigned
 and can be replaced. Neither the panel names nor dependency checks can
 establish how arbitrary code uses private data. Review the split and
@@ -4154,6 +4155,36 @@ these statuses intact. Use `assess --require-objectives` for a separate
 scientific gate. Older clients can replay the same receipt and run
 `assess` separately.
 
+**Earlier local evidence.** After a different build replaced the current
+products, use [historical inspection](../agent-workflows.md#inspect-an-earlier-local-build)
+with the original checkout and receipt. The optional project.resume
+argument `from_plans` accepts 1 to 50 distinct local plan IDs, each
+32 lowercase hexadecimal characters. Each must contribute a successful
+committed run for a selected target. Across those plans require one
+producer per selected step and benchmark subject. Follow the recorded
+input run IDs through earlier plans automatically. Ambiguous selections,
+missing runs or files, scratch or adopted inputs and stale evidence
+refuse the inspection. No fallback to current products.
+
+Historical inspection returns `from_plans` alongside the comparison.
+The plan describes the selected evidence and has no review token.
+Use the file comparison and assessment in this response. Separate
+`assess` calls use current products. Historical benchmarks require
+temporary tables in the project database. No product becomes current
+and no measurement is saved. To build, repeat the ordinary preview
+without `from_plans` and review the resulting plan. The receipt format
+and default exclusion of final work are unchanged.
+
+The [saved study history](script-v1.md#saved-study-history) route
+uses the same selection rules for validation. In `project.saved_case`,
+send `check` with the study checksum and `history: true` to list
+candidate metadata, or with `from_plans` to check files. Add
+`against_plans` to compare another complete selection for this study
+in the same read. Each list follows the same full ID and coverage
+rules. The sets must differ and can share plans. A single selection
+can include a saved view. Discovery without a checksum reads the note
+alone. See [paired results](script-v1.md#two-validation-selections).
+
 For a single-file handoff use the inspect-only `project.handoff`
 operation with the evidence selection and optional `variables` list
 of external variable names. It returns a `markdown` string. The CLI
@@ -4187,8 +4218,12 @@ A staged note or a tracked edit inside the configured source paths
 can produce `dirty`. Review and commit the changes or check from a clean
 worktree. A scratch build cannot establish a committed comparison.
 
-Resume returns validation and final arrays, a plan with the usual
-review token, state and files. By default only validation is selected.
+To read one JSON or Markdown file without opening the project, use
+[resume --summary](script-v1.md#read-a-named-receipt). The named file
+can differ from the committed bytes reviewed in export.
+
+Ordinary resume returns validation and final arrays, a plan with the
+usual review token, state and files. By default only validation is selected.
 Validation cannot depend on any declared final target. With include_final,
 the plan covers both panels. The owner still reviews before execution.
 
@@ -4206,6 +4241,22 @@ from the handoff with a null path. A local trial check supplies a
 verified product path and either working-files with a null commit or
 git with the recorded commit for a committed control. Keep paths private.
 A reused control can have the same run on both sides.
+
+For a receipt comparison the optional file field `producer` is
+`cited-run` when the local run and commit match the citation for
+the same target and subject. A different run ID yields `different-run`
+regardless of the digest. A matching ID with contradictory commits
+raises conflict. Check the original receipt and the local run record.
+This identity check does not authenticate an author or establish an
+independent reproduction. Working-file trial comparisons omit this field.
+
+After verification each distinct different producer can appear in
+[`input_history`](script-v1.md#saved-study-history). Tuldok follows
+recorded input IDs from that producer and the cited run in this store.
+It reports shared input runs with their shortest distance from each
+producer. An unavailable or incomplete history cannot establish separate
+inputs. These derived rows stay out of the Git receipt and have no
+effect on the file verdict, coverage or permission to run work.
 
 The comparison field specifies how to read expected (original) and
 sha256 (local). Both are SHA-256 hex digests.

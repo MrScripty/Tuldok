@@ -634,14 +634,16 @@ class Service:
     def _evidence(self, arguments, actor):
         from . import replay
         with self._open() as project:
-            return replay.evidence(project, arguments['validation'], arguments.get('final', []))
+            return replay.evidence(project, arguments['validation'], arguments.get('final', []),
+                                   trials=arguments.get('trials', ()))
 
     def _handoff(self, arguments, actor):
         from . import replay
         with self._open() as project:
             return replay.handoff(project, arguments.get('validation'), arguments.get('final', []),
                                   arguments.get('variables', []), study=arguments.get('study'),
-                                  note=arguments.get('note'), review=arguments.get('review'))
+                                  note=arguments.get('note'), review=arguments.get('review'),
+                                  trials=arguments.get('trials', ()))
 
     def _case_note(self, arguments, actor):
         from . import case_notes
@@ -669,8 +671,7 @@ class Service:
             found = case_notes.read_saved(self.folder, arguments.get('note'), required=True)
             with self._open() as project:
                 return case_notes.saved_record(self.project_id, **found, project=project, expected=expected,
-                                               followup=arguments.get('followup'), view=arguments.get('view', False),
-                                               offset=arguments.get('offset', 0))
+                                               **{k: v for k, v in arguments.items() if k not in ('note', 'check')})
 
     def _open_case_note(self, arguments, actor):
         from . import case_notes

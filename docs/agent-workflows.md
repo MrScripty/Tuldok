@@ -25,8 +25,12 @@ rows. The preview shows the actual targets and
 work required. Verify the data split before approving a build. With
 no saved decision, read the delivery commit. A repository can contain
 earlier handoffs for other studies. Look for replay instructions such
-as REPLAY.md, check the question and preview the cited receipt with
-`tu resume project RECEIPT` before running anything.
+as REPLAY.md. For a named JSON or Markdown receipt use
+`tu resume project RECEIPT --summary`. This reads the file as it
+stands without a database. It lists both panels, Git runs, optional
+trial IDs and output hashes. Use [the Python equivalent](contracts/script-v1.md#read-a-named-receipt)
+or add `--json` for scripts. To check local outputs and preview missing
+validation work use `tu resume project RECEIPT` in a private profile.
 
 ## Get a validation result
 
@@ -167,6 +171,27 @@ import. Review it before committing and run `tu check project` after
 adding the handoff files. Keep full --json output local. Matching
 files alone cannot establish the data source or the scientific conclusion.
 
+### Cite exploratory runs
+
+If the report mentions trial IDs, add `--cite-trials` to the
+`check-trials` command with `--receipt`. This opts into sharing the
+working-file IDs after all named files match. Otherwise they stay local.
+
+When you have also built a frozen final step, generate one combined
+receipt. Use a new filename. The same trial options work on `tu handoff`.
+
+```bash
+tu evidence project --validation steps/baseline --validation steps/variant \
+  --trial steps/baseline --trial steps/variant --final steps/final > study.json
+```
+
+Use an exact run ID after `--trial` when several runs succeeded.
+Check the new file and commit it. Run `tu preview-export project`
+to see each trial beside its Git producer. The author checked every
+named output. Recipients can check Git outputs against the reported
+digests. They still need the original private products to recheck
+the trials themselves. See [compatibility](contracts/script-v1.md#trial-citations).
+
 To compare both CSVs from that receipt without looking up run IDs,
 use the selected step first and the control second. Substitute your
 own column names in key, truth, prediction and baseline order.
@@ -274,6 +299,35 @@ Inspect the scientific results and case counts separately. Tuldok
 cannot infer whether an arbitrary script respects the held-out split.
 After an interruption inspect the run and plan before retrying.
 [Python and preview handling](contracts/script-v1.md#change-a-saved-trial).
+
+## Review the Git delivery
+
+From a clean local checkout use the folder containing tuldok.json.
+These checks need no database, destination or network.
+
+```bash
+tu preview-export project
+tu preview-export project --snapshot
+```
+
+Read the paths under **Replay receipts in Git**. For each comparison
+check the validation targets, any final targets, producing run IDs and
+Git revisions. Prose may describe exploratory trials. Cite the recorded
+Git run when referring to a receipt. **Trial** identifies an earlier
+working-file run the author compared with that producer. Check any
+unexplained differences with the author.
+A snapshot keeps the current files and drops the original revisions.
+History can include deleted private files. Review the whole inventory
+and history before sharing. Supply external data and runtimes separately.
+
+If a receipt is missing, look for standalone instructions. When a
+recipient needs Tuldok replay, [prepare a comparison](#hand-off-a-deterministic-comparison),
+review it for sensitive content and commit it alongside the study.
+A private request key or build review belongs outside Git. If the
+search is incomplete, inspect the warnings and intended paths in Git.
+A citation does not verify outputs. Use `tu resume project study.json`
+with the actual receipt path and review the proposed work first.
+[JSON fields and search limits](contracts/script-v1.md#local-export-review).
 
 ## Pass the comparison to another researcher
 
@@ -686,6 +740,84 @@ actual hashes and check the evaluator and local data. Preserve the
 original run. Use the validation list and plan commands to create a
 new named step with the same inputs and a different source file.
 See the [receipt contract](contracts/project-folder.md#portable-comparison).
+
+### Inspect an earlier local build
+
+After switching branches, an ordinary replay may propose a rebuild
+even though the files you want are still in local history. Check out
+the code and definitions used by the earlier comparison.
+
+For a saved validation study, read the question and use the checksum
+in the printed check command. List candidates first. Choose the date
+and Git revision you need, then use the full plan ID to verify it.
+Repeat `--from-plan` if the targets were built separately. Keep the
+same `--note NAME.md` on all three commands for a named study.
+
+```bash
+tu saved-case project --summary
+tu saved-case project --check "$CHECKSUM" --history
+tu saved-case project --check "$CHECKSUM" --from-plan "$VALIDATION_PLAN"
+```
+
+The summary names the runs cited in Git. The history response labels
+each local producer for its target and subject. A `cited-run` check
+revisits the output used to write the receipt. A `different-run`
+check can show agreement on another run. The runs can still share
+inputs, code and a machine. Neither result establishes independent
+reproduction. Check each file's `producer`, `run` and `state` in
+`study.comparison.files`. The comparison's `runs` map always gives
+the receipt's citations.
+
+Read `study.comparison.input_history` in the same reply for different
+producers. In each `shared` list, look for a reused training set or
+fitted model. Quote its reference and run ID. Depth 1 means a direct
+input. A larger depth points to an earlier stage. A separate data run
+can still read the same source. If history is unavailable or truncated,
+report that uncertainty. A clean checkout may lack the cited records.
+
+To check **two builds together**, take the full plan IDs from the
+readable list. Choose the two you need before checking their files.
+
+```bash
+tu saved-case project --check "$CHECKSUM" --history --text
+tu saved-case project --check "$CHECKSUM" --from-plan "$FIRST" --against-plan "$SECOND" --text
+```
+
+The first line of the report compares the two selections. Read each
+receipt verdict separately. Two builds can agree with each other and
+both differ from the receipt. Check for the same producer on both
+sides, shared inputs and unassessed claims. Repeat either plan option
+for a split build. Omit `--text` for JSON under `study.pair`. No
+build or final evaluation runs. A missing file or incompatible source
+blocks the comparison. Check each selection separately to isolate it.
+
+Add `--view` to a single selection for a saved CSV view.
+An empty history means no successful committed runs for these targets
+in this store. Check the [Python result](contracts/script-v1.md#saved-study-history)
+or review the ordinary preview before considering a build.
+
+For a standalone receipt, use `tu runs project` to find successful
+validation runs by reference, subject and Git revision. Use
+`tu run project RUN_ID` to inspect the plan and input runs. For full
+commit and plan IDs in scripts use `tu runs project --json`. A single
+plan can cover several runs.
+
+```bash
+tu resume project replay.json --from-plan "$VALIDATION_PLAN"
+```
+
+For a previously authorized final comparison built separately,
+add `--include-final --from-plan "$FINAL_PLAN"`. If both panels used
+one plan, add only `--include-final`. The Python equivalent for
+validation is `project.resume(receipt, from_plans=[validation_plan])`.
+The agent operation accepts the same list. You can request the saved
+CSV view with `--view` or inspect a linked report with `--followup N`.
+
+Check the local run IDs, coverage and objectives in this response.
+The selected files have to survive the full input and output checks.
+If they are missing, use the ordinary preview to decide whether to
+rebuild. Historical inspection cannot build or change which products
+the workspace uses. [How this works](decisions/project-history.md).
 
 ### Inspect a paired prediction
 

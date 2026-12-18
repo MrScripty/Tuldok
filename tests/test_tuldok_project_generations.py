@@ -336,7 +336,7 @@ class WorkingCopy(store_base.StoreCase):
         self.assertEqual([(p.path, p.pointer) for p in problems], [(f'{study_reference}.json', '/subjects')])
         self.assertIn("'rheon-reference-v1'", problems[0].message)
         self.assertIn("'rheon-v2'", problems[0].message)
-        self.assertIn(problems[0].message, builds._results_problem(project, study_values, prepared, outputs))
+        self.assertIn(problems[0].message, builds.checked_results(project, study_values, prepared, outputs)[1])
         self.assertEqual(project.result_values('rollout-migration', 'stepper-k1')['total'], 0)
         self.assertEqual(project.result_values('rollout', 'stepper-k1'), historical)
 
@@ -345,7 +345,7 @@ class WorkingCopy(store_base.StoreCase):
             document['generations'] = 'mixed'
 
         project.set_definition(study_reference, self.edited(historical_reference, mixed_study))
-        self.assertIsNone(builds._results_problem(project, study_values, prepared, outputs))
+        self.assertIsNone(builds.checked_results(project, study_values, prepared, outputs)[1])
         self.assertEqual(project.import_values(study_values)['values'], 1)
         self.assertEqual(project.result_values('rollout-migration', 'stepper-k1')['values'][0]['value'], 2.0)
         project.save()

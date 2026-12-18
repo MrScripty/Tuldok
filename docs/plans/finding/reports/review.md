@@ -5,9 +5,16 @@ useful when approvals, preserving variants, comparing individual cases
 and independently checking a shared result matter. It has not earned
 the default on the registered timing criteria.
 
-The [Digits repeat](frozen-variant.md#independent-repeat) completed
+The [fresh Digits repeat](digits-receipt-repeat.md) finished 3/3 pairs.
+All six trial links traveled and all three recipients kept the original
+receipt current. Median baseline was 45.30 s and active effort was
+194.76 s. Both timing gates were missed.
+
+The [earlier Digits repeat](frozen-variant.md#independent-repeat) completed
 3/3 pairs on the assigned route, up from 0/3. Median baseline was
-35.33 s against 34.88 and active effort was 166.80 s against 93.05.
+35.33 s versus 29.07 s standalone. Active effort was 166.80 s
+versus 124.06 s standalone. The respective ceilings were 34.88 s
+and 93.05 s.
 After the recipient extensions just one original receipt still matched
 at the new tip. The other two required returning to the frozen commit.
 
@@ -346,11 +353,47 @@ gave both variants the same refusals and preserved both reports.
 The local delivery lab-validation26.bundle retains the submissions
 and the integrated version.
 
-**Next experiment.** [Returning to the old revision](parallel.md#returning-to-an-earlier-revision)
-left both panels unchecked despite intact earlier files. Test whether
-a researcher can inspect an earlier compatible comparison from run
-history before deciding to rebuild. Require the same provenance,
-dependency and byte checks. Leave current products and approvals intact.
+[Earlier local builds](history.md) reproduced both file comparisons
+and their distinct publication verdicts with zero new jobs. The
+selection leaves current results and approvals intact. Both CLI and
+Python require local plan IDs.
+
+[Saved study history](history.md#choosing-a-build-from-overview)
+reduced the Lab listing from 722 to 48 lines. Overview now shows
+local builds on demand and verifies the reader’s selection. The
+unrelated revision was refused. The accepted files and control
+counts matched the CLI and Python.
+
+[Four fresh Sol Low readers](producer.md) distinguished the cited
+run from another match. The second pair could see the answer without
+opening the Markdown receipt. All four still compared responses by
+hand. The two matching runs used the same training bank.
+
+[Two new Sol Low readers](shared-inputs.md) both identified the
+common training bank and its recorder from the checked comparison.
+Only one of the four earlier readers mentioned the bank. Both new
+readers still had to compare separate replies by hand.
+
+[Both paired history readers](paired-history.md) verified two builds
+from one report without writing a parser. Each still reviewed the list
+of candidates and chose both plans. Shared controls and committed
+definitions were checked once per comparison.
+
+In the [Git delivery review](export-evidence.md), both readers found
+the missing receipt and distinguished exploratory IDs from committed
+runs in two other deliveries. All six bundles matched preview.
+
+With [trial citations](trial-citations.md), both readers identified all
+six validation pairs and three final producers. Each revised delivery
+also matched on a fresh validation rebuild.
+
+In the [offline reader repeat](named-receipt.md) both recipients
+found all 15 IDs without setup errors. The researcher can inspect the
+recorded evidence before choosing what to verify.
+
+**Next experiment.** Use an experiment module in a reviewed variant.
+Every recipient chose a module in its own directory. The tool proposed
+a script entry instead, leaving users to edit or recreate definitions.
 
 ## Review order
 
@@ -450,7 +493,21 @@ dependency and byte checks. Leave current products and approvals intact.
    then the Digits repeat protocol 2450ee90 and [outcomes](frozen-variant.md).
    Follow the separate script e47c9091 and confirmation guidance
    371a7400 with the [parallel protocol and results](parallel.md)
-   at 0ae7ee9c, 5fecc75d and 3dfbc589.
+   at 0ae7ee9c, 5fecc75d and 3dfbc589. After the Lab reader
+   comparison at 47ead2d4, review protocol 5e7be1f2 before
+   [historical inspection](history.md) at 3a427047. After c4ec2082
+   review the saved study protocol b2df44d5 and 46b54ba0. After
+   c3d60051 read the producer identity protocol 406f80df and
+   b5256664, then the revision search at d72c0ca1 and 83485c23.
+   After 8b1199d2 review protocol 712471cf and [shared input
+   checks](shared-inputs.md) at a8d19d4b. After dbaee6e0 review the
+   two-selection protocol 72464aab and [paired history](paired-history.md)
+   at 466232f3. After e3c7495a review protocol 8f672444 and the
+   [Git delivery review](export-evidence.md) at 05425934. After 3e47d4fe
+   review protocol 9685083a and [trial citations](trial-citations.md)
+   at 2e3c641a. After 6fd4f08c review protocols 379e2889 and
+   46f9c656 and the [named receipt repeat](named-receipt.md) at 278c8204. After bd90941b review the [new Digits
+   comparison](digits-receipt-repeat.md) registered at 83639db8.
    [Agent guide](../../../agent-quickstart.md) · [Researcher guide](../../../researcher-quickstart.md).
 3. Review Digits through a71863e, handoff protocol b2f14d5 and
    delivery 924d8a1, then paired replay protocol 5201a50 and

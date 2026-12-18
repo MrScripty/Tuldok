@@ -272,21 +272,9 @@ def recipe_results(project, recipe, group=None, *, include_titles=False):
                 pairs.append((name, subject))
                 titles[name] = title
     withheld = result_rows.observation_problems(project, [name for name, _ in pairs])
-    where, parameters = ['(benchmark, subject) IN (SELECT * FROM unnest(%s::text[], %s::text[]))'], \
-        [[benchmark for benchmark, _ in pairs], [subject for _, subject in pairs]]
-    if group is None or group == '':
-        where.append("grp = ''")
-    else:
-        where.append("left(grp, length(%s) + 1) = %s || '=' AND strpos(grp, ';') = 0")
-        parameters += [group, group]
-    query = (result_rows._SELECT_SUMMARY + ' WHERE ' + ' AND '.join(where)
-             + ' ORDER BY benchmark COLLATE "C", subject COLLATE "C", metric COLLATE "C", grp COLLATE "C"')
-    rows = []
-    for record in project._execute(query, parameters):
-        stored = result_rows._stored(record[1:])
-        if (record[0], stored.row.subject) in withheld:
-            continue
-        rows.append({'benchmark': record[0], **stored.as_dict()})
+    rows = [{'benchmark': name, **stored.as_dict()}
+            for name, stored in result_rows.subject_summaries(project, pairs, group=group or '')
+            if (name, stored.row.subject) not in withheld]
     return {'rows': rows, 'benchmarks': sorted(titles), **({'titles': titles} if include_titles else {})}
 
 

@@ -203,9 +203,9 @@ class Picker:
         return accepted
 
     def export(self, *, current_only=False):
-        revision, warnings = desktop_git.sharing_review(self.workspace.directory, current_only=current_only)
-        text = desktop_git.preview(self.workspace.directory, revision, warnings, current_only=current_only)
-        if not self.review_export(revision, text, current_only):
+        review = desktop_git.review_export(self.workspace.directory, current_only=current_only)
+        revision, warnings = review['revision'], review['warnings']
+        if not self.review_export(revision, review['inventory'], current_only):
             return
         path = self.files.asksaveasfilename(title='Export a Git bundle', defaultextension='.bundle')
         if path:

@@ -1,0 +1,98 @@
+"""Describe receipts in a reviewed Git tree. Never open a project, product or working copy file."""
+import json
+import os
+
+from . import case_notes, operations, receipt_review, replay, snapshot
+from .store import ProjectError
+
+MAX_BYTES = 32 * 1024 * 1024
+MAX_FILES = 4096
+
+
+def display(path):
+    """Keep file names on one line, including paths with undecodable bytes."""
+    return path if path.isprintable() and path == path.strip() else json.dumps(path)
+
+
+def _parse(project_id, raw):
+    markers = (replay.FENCE, *case_notes.DECISION_FENCES)
+    if not (raw.lstrip().startswith(b'{') and b'tuldok_replay_v1' in raw) and not any(
+            marker.encode() in raw for marker in markers):
+        return None
+    return receipt_review.read(project_id, raw)
+
+
+def _candidates(inventory, notes):
+    """Prioritize managed notes. Count each potential report against both response bounds."""
+    candidates = {}
+    total = 0
+    skipped = set()
+    for path in sorted(inventory, key=lambda p: (not p.startswith(notes), p.count('/'), p)):
+        mode, blob, size = inventory[path]
+        if mode not in (b'100644', b'100755') or not path.lower().endswith(('.json', '.md')):
+            continue
+        if size > operations.RECEIPT_LIMIT:
+            continue
+        if total + size > MAX_BYTES or len(candidates) >= MAX_FILES:
+            skipped.add(path)
+            continue
+        candidates[path] = (blob, size)
+        total += size
+    return candidates, skipped
+
+
+def review(top, project_id, inventory, prefix, code_root, warnings):
+    """Read each distinct candidate blob once and resolve every follow-up against that same revision."""
+    candidates, skipped = _candidates(inventory, os.path.join(prefix, 'notes', ''))
+    incomplete = bool(skipped)
+    if skipped:
+        warnings.append(f'Comparison search incomplete. {len(skipped)} candidate files exceed the review budget.')
+    parsed = {}
+    for blob, raw in snapshot.read_blobs(top, dict(candidates.values())):
+        try:
+            parsed[blob] = _parse(project_id, raw)
+        except ProjectError:
+            parsed[blob] = False
+
+    comparisons = []
+    for path, (blob, _) in candidates.items():
+        record = parsed[blob]
+        if record is False:
+            incomplete = True
+            warnings.append(f'Check {display(path)}. Could not read a complete replay receipt for this project.')
+        if not record:
+            continue
+        saved, links, prerequisites, digest = record
+        for name, kind in prerequisites.items():
+            if kind == 'author':
+                warnings.append(f'{display(path)} needs local input {name}. Tuldok has no digest for this author '
+                                'requirement. Check the project instructions and supply it separately.')
+        for number, link in links.items():
+            target = os.path.normpath(os.path.join(code_root, link['path']))
+            try:
+                if target in skipped:
+                    raise ProjectError('The linked file exceeds the review budget.', 'blocked')
+                if target not in candidates:
+                    raise ProjectError('Restore the cited receipt in Git before checking this report.', 'not-found')
+                other = parsed[candidates[target][0]]
+                if not other:
+                    raise ProjectError('Check the linked receipt for this project.', 'invalid')
+                case_notes.require_validation_receipt(other[0])
+                case_notes.require_digest(other[3], link['sha256'])
+            except ProjectError as exc:
+                warnings.append(f'Check follow-up {number} in {display(path)}. {exc}')
+                incomplete = True
+        comparisons.append(dict(path=path, **receipt_review.describe(saved, digest)))
+    return comparisons, incomplete
+
+
+def lines(comparisons, incomplete):
+    if not comparisons and not incomplete:
+        return ['No replay receipt found in the committed .json and .md files. If a recipient needs a Tuldok '
+                'comparison, commit its receipt or handoff. Standalone instructions can still travel.']
+    heading = 'Replay receipts · search incomplete' if incomplete else 'Replay receipts in Git'
+    text = [heading + ' · citations only, outputs unchecked',
+            'Use these producer IDs when checking the receipt. Prose may describe earlier trials.']
+    for item in comparisons:
+        text.append('\n'.join([display(item['path']), *receipt_review.lines(item)]))
+    return text

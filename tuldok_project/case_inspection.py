@@ -1,15 +1,13 @@
 """Read a ranked page of current measurements with the producing runs and optional prediction traces."""
-from collections import deque
 import json
 import math
 
-from . import benchmark_evidence, builds, result_rows, results
+from . import benchmark_evidence, builds, result_rows, results, run_lineage
 from .store import ProjectError
 
 PAGE = 50
 TRACE_BYTES = 4 * 1024 * 1024
 MAX_STEPS = 512
-MAX_RUNS = 64
 
 
 def _number(value):
@@ -85,29 +83,7 @@ def _baseline_trace(project, run, name, baseline, metric, row):
     return _read_trace(saved[0], row['case'], metric, row['baseline'], row['group'], saved[1])
 
 
-def _lineage(project, run_id):
-    """Follow recorded input run IDs, never a recipe's newest run or its editable settings."""
-    pending = deque([run_id])
-    found = {}
-    while pending and len(found) < MAX_RUNS:
-        current = pending.popleft()
-        if current in found:
-            continue
-        row = project._execute('''SELECT reference, commit, definition, inputs, scratch, state
-                                  FROM {schema}.runs WHERE id = %s''', (current,)).fetchone()
-        if not row or not row[1] or row[4] or row[5] != 'succeeded':
-            return [], False
-        reference, commit, definition, inputs = row[:4]
-        run = json.loads(definition)['run']
-        used = {k: v['run_id'] for k, v in (inputs or {}).items()}
-        found[current] = dict(run=current, reference=reference, commit=commit, sources=run.get('sources', []),
-                              settings=run.get('settings'), settings_file=run.get('settings_file'),
-                              environment=run.get('environment'), inputs=used)
-        pending.extend(used.values())
-    return list(found.values()), bool(pending)
-
-
-def _compare(project, name, subject, baseline, metric, states, page):
+def _compare(project, name, subject, baseline, metric, states, page, history):
     """Count the union in SQL. Only bring matches for the visible page across."""
     entry = states.get('benchmarks/' + name, {})
     other = (entry.get('subjects') or {}).get(baseline, {})
@@ -117,7 +93,7 @@ def _compare(project, name, subject, baseline, metric, states, page):
             return dict(reason=problems[name, key])
     if other.get('state') != 'built' or not other.get('run_id'):
         return dict(reason=f'Rebuild {baseline} from committed code before comparing cases.')
-    lineage, truncated = _lineage(project, other['run_id'])
+    lineage, truncated = history.describe(other['run_id'], 'benchmarks/' + name, baseline)
     if not lineage:
         return dict(reason=f'Rebuild {baseline} with committed inputs before comparing cases.')
     counts = project._execute('''WITH pairs AS (
@@ -163,7 +139,9 @@ def inspect(project, name, subject, metric, *, group='', offset=0, case=None, ca
     result = dict(group=group, summary=None, rows=[], total=0, offset=offset, rules=rules,
                   lineage=[], truncated=False,
                   selected=None, selected_group=None, trace=[], reason=None)
-    states = builds.status(project, reproduction_targets=[reference], recover=baseline is not None)
+    inspection = builds.Inspection(project)
+    states = builds.status(project, reproduction_targets=[reference], recover=baseline is not None,
+                           inspection=inspection)
     entry = states.get(reference, {})
     item = (entry.get('subjects') or {}).get(subject, {})
     run_id = item.get('run_id')
@@ -192,12 +170,13 @@ def inspect(project, name, subject, metric, *, group='', offset=0, case=None, ca
                             (name, subject, metric, group, group, PAGE, offset)).fetchall()
     if not rows:
         return dict(result, reason='No measurements on this page. Return to the first page or rebuild the benchmark.')
-    result['lineage'], result['truncated'] = _lineage(project, run_id)
+    history = run_lineage.Lineage(inspection)
+    result['lineage'], result['truncated'] = history.describe(run_id, reference, subject)
     if not result['lineage']:
         return dict(result, reason='Incomplete, adopted or scratch inputs. Rebuild from committed sources.')
     result.update(total=rows[0][4], rows=[dict(case=r[0], group=r[1], value=r[2], reason=r[3]) for r in rows])
     if baseline is not None:
-        result['comparison'] = _compare(project, name, subject, baseline, metric, states, result)
+        result['comparison'] = _compare(project, name, subject, baseline, metric, states, result, history)
     selected = rows[0]
     if case is not None:
         selected = next((r for r in rows if r[0] == case and (case_group is None or r[1] == case_group)), None)

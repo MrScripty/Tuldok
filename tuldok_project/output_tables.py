@@ -45,7 +45,7 @@ def captured(inspection, selections, args, *, validate_all=False):
     selected = []
     for ref, name in selections:
         product = inspection.products[ref, '']
-        selected.append(source(dict(product, id=product['run_id'], current=True), name))
+        selected.append(source(dict(product, id=product['run_id']), name))
     return inspect(selected, args, captured=inspection.files, validate_all=validate_all)
 
 

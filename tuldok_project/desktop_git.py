@@ -61,12 +61,18 @@ def commit_project(directory, reviewed, message):
 
 
 def sharing_review(directory, *, current_only=False):
-    """Review the clean HEAD that would travel, including files hidden by ignore rules."""
+    review = review_export(directory, current_only=current_only)
+    return review['revision'], review['warnings']
+
+
+def _check_export(directory, inventory=None):
+    """Check the clean HEAD that would travel, including files hidden by ignore rules."""
     top, prefix = snapshot._repository(directory)
     revision = snapshot.head(top)
     if snapshot._git(top, 'check saved work', 'status', '--porcelain=v1', '--untracked-files=normal'):
         raise ValueError('Commit or set aside outstanding changes before exporting.')
-    report = check.check_folder(directory)
+    read = folder.read_folder(directory)
+    report = check.check_folder(read)
     if not report.ok:
         first = next(p for p in report.problems if p.severity == 'error')
         raise ValueError(f'Check {first.path} {first.pointer} before sharing. {first.message}')
@@ -74,9 +80,8 @@ def sharing_review(directory, *, current_only=False):
     if report.problems:
         warnings.append(f'Review {len(report.problems)} project warnings, including any historical dependencies.')
     # Saved project files must be regular blobs.
-    tree = snapshot.CommitFiles(top, revision, None)
+    tree = snapshot.CommitFiles(top, revision, None, inventory=inventory)
     present = {os.path.relpath(name, top) for name in tree.files if not tree.islink(name)}
-    read = folder.read_folder(directory)
     if read.project is None:
         raise ValueError('The project manifest changed. Reopen the project before sharing.')
     required = {f.path for f in [read.project, *read.definitions, *read.annotations, *read.results]}
@@ -142,9 +147,9 @@ def sharing_review(directory, *, current_only=False):
         with tempfile.TemporaryDirectory() as temporary:
             destination = os.path.join(temporary, 'build')
             os.mkdir(destination)
-            prefix = '' if base == '.' else base
+            code_prefix = '' if base == '.' else base
             try:
-                snapshot.extract_code(top, revision, snapshot._pathspecs(prefix, selection or None),
+                snapshot.extract_code(top, revision, snapshot._pathspecs(code_prefix, selection or None),
                                       destination, required=sorted(sources))
             except snapshot.SnapshotError as exc:
                 for path in exc.files:
@@ -153,26 +158,35 @@ def sharing_review(directory, *, current_only=False):
                             raise missing_source(source) from exc
                 raise ValueError(str(exc)) from exc
             def committed_kind(name):
-                return tree.kind(os.path.join(prefix, name))
+                return tree.kind(os.path.join(code_prefix, name))
 
             for definition in runnable:
                 try:
-                    dependencies.verify_export(definition.document, os.path.join(destination, prefix), committed_kind)
+                    dependencies.verify_export(definition.document, os.path.join(destination, code_prefix), committed_kind)
                 except snapshot.SnapshotError as exc:
                     path = os.path.normpath(os.path.join(base, exc.files[0]))
                     sources[path] = definition.reference
                     raise missing_source(path) from exc
-    cited, uncited = set(), []
+    return top, prefix, revision, read, warnings, base
+
+
+def review_export(directory, *, current_only=False):
+    """One committed inventory for the desktop, CLI and local Python callers."""
+    from . import export_evidence
+    inventory = {}
+    top, prefix, revision, read, warnings, base = _check_export(directory, inventory)
+    comparisons, incomplete = export_evidence.review(top, read.project.document['id'], inventory,
+                                                     prefix, base, warnings)
+    cited = {run['commit'] for row in comparisons for run in row['runs'].values()}
+    uncited = []
     for file in read.results:
         commits = {row.commit for row in results.read_results(file.raw.decode('utf-8'))}
         if '' in commits:
             uncited.append(file.path)
         cited.update(commits - {''})
-    from . import case_notes
-    if folder.NOTES + '/' + case_notes.SAVED_PATH in read.notes:
-        cited.update(case_notes.review_links(report.project['id'], directory, root, revision, warnings))
     if uncited:
         warnings.append(f'{len(uncited)} summaries include rows without a source revision, including {uncited[0]}.')
+    absent = set()
     if cited:
         if current_only:
             warnings.insert(0, 'A snapshot omits cited revisions. Export Git history to preserve source links.')
@@ -183,24 +197,29 @@ def sharing_review(directory, *, current_only=False):
                 label = 'revision' if len(absent) == 1 else 'revisions'
                 warnings.insert(0, f'{len(absent)} cited {label} unavailable in this history, including '
                                 + ', '.join(sorted(absent)[:3]) + '. Supply the source separately.')
-    return revision, warnings
+    for row in comparisons:
+        for run in row['runs'].values():
+            run['source'] = 'omitted' if current_only else 'unavailable' if run['commit'] in absent else 'included'
+    evidence = export_evidence.lines(comparisons, incomplete)
+    text = _inventory(prefix, inventory, evidence, warnings, current_only)
+    return dict(revision=revision, current_only=current_only, warnings=warnings, inventory=text,
+                comparisons=comparisons, incomplete=incomplete)
 
 
 def preview(directory, revision, warnings, *, current_only=False):
-    """Inventory the reviewed Git tree, never untracked files or local products."""
+    """Format a file listing for callers with their own revision and warnings."""
     top, prefix = snapshot._repository(directory)
-    # Keep Git's quoting for unusual paths, including embedded newlines.
-    tree = snapshot._git(top, 'list the files to share', '-c', 'core.quotePath=false',
-                         'ls-tree', '-rl', revision).decode('utf-8', 'backslashreplace')
+    inventory = {}
+    snapshot.CommitFiles(top, revision, None, inventory=inventory)
+    return _inventory(prefix, inventory, [], warnings, current_only)
+
+
+def _inventory(prefix, inventory, evidence, warnings, current_only):
+    from . import export_evidence
     paths, total = [], 0
-    for line in tree.split('\n'):
-        if not line:
-            continue
-        meta, path = line.split('\t', 1)
-        size = meta.split()[-1]
-        if size != '-':
-            total += int(size)
-        paths.append((size + ' B' if size != '-' else 'Git link') + '   ' + path)
+    for path, (_, _, size) in inventory.items():
+        total += size or 0
+        paths.append((f'{size} B' if size is not None else 'Git link') + '   ' + export_evidence.display(path))
     scope = ('One new commit with the current tree. Choose Git history for the original revisions and contributions.'
              if current_only else 'Current tree and all earlier commits reachable from this revision. '
              'Older commits may include deleted files. Review history in Git before sharing.')
@@ -209,6 +228,7 @@ def preview(directory, revision, warnings, *, current_only=False):
              'The recipient clones the bundle, opens the project and connects their own interpreter on Train. '
              'Review the study plan to regenerate local data, fits, case measurements and logs. '
              'The private product store, database and local runtime settings stay here.']
+    notes[2:2] = evidence
     notes.extend(warnings)
     notes.append('Current revision · uncompressed sizes\n' + '\n'.join(paths))
     return '\n\n'.join(notes)
@@ -236,7 +256,7 @@ def bundle(directory, destination, *, current_only=False, reviewed_revision=None
     destination = os.path.abspath(destination)
     if os.path.commonpath([top, os.path.realpath(destination)]) == top:
         raise ValueError('Save the bundle outside the repository.')
-    revision, _ = sharing_review(directory, current_only=current_only)
+    _, _, revision, _, _, _ = _check_export(directory)
     if reviewed_revision and revision != reviewed_revision:
         raise ValueError('The revision changed. Review the project again before exporting.')
     # A temporary neighbour keeps partial archives invisible at the chosen name.
