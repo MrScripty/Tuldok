@@ -1,5 +1,6 @@
 """Declare CPU commands once for local saves and delegated project edits."""
 import json
+import os
 from pathlib import Path
 import sys
 from typing import TypedDict
@@ -100,6 +101,12 @@ def require_packages(packages):
                            'library alone (--stdlib or packages={}).', 'invalid')
 
 
+def _new_environment(runtime, packages, python):
+    return {'format': documents.DEFINITION_FORMAT, 'kind': 'environment', 'title': runtime.split('/')[1],
+            'python': python or f'{sys.version_info.major}.{sys.version_info.minor}',
+            'device': 'cpu', 'packages': packages}
+
+
 def _environment(project, runtime, packages, python):
     try:
         existing = project.definition_record(runtime)['document']
@@ -107,9 +114,7 @@ def _environment(project, runtime, packages, python):
         if exc.code != 'not-found':
             raise
         require_packages(packages)
-        return {runtime: {'format': documents.DEFINITION_FORMAT, 'kind': 'environment', 'title': runtime.split('/')[1],
-                          'python': python or f'{sys.version_info.major}.{sys.version_info.minor}',
-                          'device': 'cpu', 'packages': packages}}
+        return {runtime: _new_environment(runtime, packages, python)}
     if (existing['device'] != 'cpu' or (packages is not None and packages != existing['packages'])
             or (python is not None and python != existing['python'])):
         raise ProjectError(f'{runtime} differs. Select another environment or review its definition.', 'conflict')
@@ -124,6 +129,71 @@ def _text(doc):
     if len(text) > folder.DEFINITION_LIMIT:  # dumps uses ASCII escapes
         raise ProjectError('The generated definition exceeds the project file limit.', 'invalid')
     return text
+
+
+def _static_definition(target, document, *, code_root=None):
+    from . import check
+
+    # The normal file encoding, size and single-definition rules still apply.
+    raw = _text(document).encode('ascii')
+    try:
+        decoded = documents.decode(raw)
+        json.dumps(decoded, ensure_ascii=False, allow_nan=False).encode('utf-8')
+    except (ValueError, RecursionError) as exc:
+        raise ProjectError('Supply an ordinary finite UTF-8 JSON definition.', 'invalid') from exc
+    directory, name = target.split('/')
+    kind = documents.KINDS[directory]
+    definition = folder.Definition(target + '.json', raw, '', None, decoded, kind, name)
+    problems = []
+
+    def add(*values):
+        problems.append(documents.Problem(*values))
+
+    check.check_definition(definition, (), add)
+    if code_root is not None:
+        check.check_code_paths(definition, code_root, add)
+    if problems:
+        raise ProjectError('Review the command declaration.', 'invalid', problems=problems)
+    return decoded
+
+
+def preview(directory, target, definition, *, packages=None, python=None):
+    """Check an inert declaration without staging it or validating project-wide references."""
+    from . import source_review
+
+    try:
+        root = Path(directory).absolute()
+        manifest = folder.read_project_file(root)
+        if manifest is None and os.path.lexists(root / folder.PROJECT_FILE):
+            raise ProjectError('Choose a project with a valid tuldok.json manifest.', 'invalid')
+        code_root = (root / manifest.get('code_root', '.') if manifest else root.parent).resolve(strict=True)
+        if not code_root.is_dir():
+            raise ValueError
+    except (OSError, ValueError, TypeError, RecursionError) as exc:
+        raise ProjectError('Choose a project directory with an existing code root.', 'invalid') from exc
+    # Find only the safe literal local entry point(s); never parse imports
+    # or execute the script. The canonical checker inspects declared paths.
+    run = definition['run']
+    if any('\0' in word for word in run['command']):
+        raise ProjectError('Command arguments cannot contain a NUL character.', 'invalid')
+    entry = documents.python_entry(run['command'][1:])
+    if not entry:
+        raise ProjectError('Choose a local Python script or -m module.', 'invalid')
+    entries, = source_review.local_entries(code_root, {}, entry)
+    run['sources'] = list(dict.fromkeys([*entries, *run.get('sources', ())]))
+    definition = _static_definition(target, definition, code_root=str(code_root))
+    runtime = definition['run']['environment']
+    if packages is not None:
+        require_packages(packages)
+    if python is not None and (not isinstance(python, str) or not python):
+        raise ProjectError('Specify the requested Python version as major.minor.', 'invalid')
+    requested = _new_environment(runtime, {} if packages is None else packages, python)
+    requested = _static_definition(runtime, requested)
+    return {'state': 'declaration-only', 'target': target, 'environment': runtime,
+            'definition': definition, 'environment_request': {
+                'python': requested['python'], 'packages': None if packages is None else requested['packages']},
+            'notes': [SOURCE_ADVICE, 'Nothing was saved or run. Git, project references, existing environments, '
+                                     'installed packages, reuse and approvals were not checked.']}
 
 
 def stage(project, target, definition, *, packages=None, python=None):
