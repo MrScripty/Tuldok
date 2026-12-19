@@ -43,6 +43,24 @@ inventory. They do not verify outputs or scientific claims, run jobs, or
 grant approval. [Inspect the delivery and history scope](agent-workflows.md#review-the-git-delivery)
 before sharing or rebuilding.
 
+For committed aggregate summaries and authored case context, agents can also
+use the public local Python interface without parsing CLI output:
+
+```python
+from tuldok_project import v1
+
+print(v1.capabilities()["offline_evidence"])
+report = v1.check_saved_evidence("project", "comparison.json")
+context = v1.read_case_context("project", revision=report["revision"],
+                               benchmark=report["baseline"]["benchmark"],
+                               subject=report["baseline"]["subject"])
+```
+
+The same interface provides `v1.compare_saved_evidence` for explicit selectors.
+These are local read-only calls, not managed workspace operations or approval.
+A recheck establishes agreement with committed summaries, not a scientific
+finding. [Arguments, refusal codes and missing-history recovery](contracts/script-v1.md#read-saved-evidence-without-a-database).
+
 ## Connect before requesting work
 
 To register managed work, plan, check local run products or execute work,

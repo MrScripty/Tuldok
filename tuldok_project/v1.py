@@ -42,6 +42,50 @@ def read_experiment_notes(directory):
     return receipt_review.experiment_notes(*_checkout(directory))
 
 
+def _read_offline_evidence(reader, directory, *args, **selection):
+    from . import saved_comparison_refusal, snapshot
+    try:
+        if b'\0' in os.fsencode(directory):
+            raise ValueError
+    except (TypeError, ValueError):
+        raise Error('Choose a valid local project directory.', 'invalid') from None
+    try:
+        return reader(directory, *args, **selection)
+    except (snapshot.SnapshotError, OSError) as exc:
+        remedy = saved_comparison_refusal.refusal(exc)['error']
+        raise Error(f"Saved evidence read refused ({remedy['code']}). "
+                    f"Next action: {remedy['next_action']}.", remedy['code']) from None
+
+
+def compare_saved_evidence(directory, *, revision, baseline_benchmark, baseline_subject,
+                           candidate_benchmark, candidate_subject, metric) -> dict:
+    """Read aggregate summaries at an exact local Git commit, not scientific verification.
+
+    No database, project execution or network access. Expected refusals raise Error.
+    """
+    from . import saved_comparison
+    return _read_offline_evidence(saved_comparison.compare, directory, revision=revision,
+                                 baseline_benchmark=baseline_benchmark, baseline_subject=baseline_subject,
+                                 candidate_benchmark=candidate_benchmark, candidate_subject=candidate_subject,
+                                 metric=metric)
+
+
+def check_saved_evidence(directory, path) -> dict:
+    """Recompute a named saved comparison against Git; scientific claims remain unchecked.
+
+    The original pinned commit must be locally available. Never fetches or rebuilds.
+    """
+    from . import saved_comparison
+    return _read_offline_evidence(saved_comparison.check_review, directory, path)
+
+
+def read_case_context(directory, *, revision, benchmark, subject) -> dict:
+    """Read bounded authored context and citations, not card bodies or verified sampling."""
+    from . import case_context
+    return _read_offline_evidence(case_context.inspect, directory, revision=revision,
+                                 benchmark=benchmark, subject=subject)
+
+
 def review_request(directory, request, *, dsn=None):
     """Trusted local owner preview including a committed experiment when available. No approval."""
     from . import build_requests, builds, service
@@ -255,15 +299,39 @@ def trial(directory, name, command, *, outputs, confirm: Callable[[TrialReview],
                           dsn=dsn, on_event=on_event)
 
 
+def _offline_evidence_capabilities(actions):
+    def operation(name, cli, fields, result_format, result_keys):
+        return {'python': 'v1.' + name, 'cli': cli,
+                'arguments': {'type': 'object', 'additionalProperties': False,
+                              'required': fields,
+                              'properties': {field: {'type': 'string'} for field in fields}},
+                'result_format': result_format, 'result_keys': list(result_keys)}
+    comparison_keys = ['format', 'revision', 'project_path', 'manifest', 'metric',
+                       'baseline', 'candidate', 'factors', 'pairing']
+    return {'requires_database': False, 'mutation': False, 'executes_project_code': False,
+            'scientific_verification': False, 'error_type': 'v1.Error', 'next_actions': actions,
+            'compare_saved_evidence': operation('compare_saved_evidence', 'tu compare-saved-evidence',
+                ['directory', 'revision', 'baseline_benchmark', 'baseline_subject',
+                 'candidate_benchmark', 'candidate_subject', 'metric'],
+                'tuldok_saved_comparison_v1', comparison_keys),
+            'check_saved_evidence': operation('check_saved_evidence', 'tu compare-saved-evidence --check-review',
+                ['directory', 'path'], 'tuldok_saved_comparison_v1', comparison_keys),
+            'read_case_context': operation('read_case_context', 'tu case-context',
+                ['directory', 'revision', 'benchmark', 'subject'], 'tuldok_case_context_v1',
+                ['format', 'revision', 'project_path', 'benchmark', 'subject', 'manifest',
+                 'benchmark_context', 'recipe_context', 'sampling', 'scientific_verification', 'notice'])}
+
+
 def capabilities():
     """Return the shared operation schemas, request states and common recovery actions."""
     from copy import deepcopy
-    from . import launcher, operations
+    from . import launcher, operations, saved_comparison_refusal
     return {'version': VERSION, 'request_states': list(operations.REQUEST_STATES),
             'experiment_keys': list(Experiment.__annotations__), 'read_experiment_notes': True, 'review_request': True,
             'followup_from_study': True,
             'read_receipt': True, 'benchmark_variants': True, 'benchmark_name_placeholder': True,
             'export_preview': {'comparisons': True, 'snapshot': True},
+            'offline_evidence': _offline_evidence_capabilities(saved_comparison_refusal.actions()),
             'local_trial': {'stdlib': True, 'save_variant': True, 'variant_script': True, 'variant_module': True,
                             'variant_metadata': True, 'variant_keys': list(Variant.__annotations__),
                             'variant_review_keys': list(VariantReview.__annotations__),
