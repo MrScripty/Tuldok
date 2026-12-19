@@ -207,18 +207,24 @@ def compare(directory, *, revision, baseline_benchmark, baseline_subject, candid
     }
 
 
+def review_metadata(raw):
+    """Decode the original saved-report selectors; never certify its recorded values."""
+    report = documents.decode(raw, preserve_numbers=True)
+    if report.get('format') != REPORT_FORMAT:
+        raise ValueError
+    selected = {key: report[key] for key in ('revision', 'metric')}
+    for side in ('baseline', 'candidate'):
+        selected[f'{side}_benchmark'] = report[side]['benchmark']
+        selected[f'{side}_subject'] = report[side]['subject']
+    if not all(type(value) is str for value in selected.values()):
+        raise ValueError
+    return report, selected
+
+
 def check_review(directory, path):
     """Recompute a saved report from its selectors; none of its other claims are authority."""
     try:
-        report = documents.decode(folder.read(None, path, folder.DEFINITION_LIMIT), preserve_numbers=True)
-        if report.get('format') != REPORT_FORMAT:
-            raise ValueError
-        selected = {key: report[key] for key in ('revision', 'metric')}
-        for side in ('baseline', 'candidate'):
-            selected[f'{side}_benchmark'] = report[side]['benchmark']
-            selected[f'{side}_subject'] = report[side]['subject']
-        if not all(type(value) is str for value in selected.values()):
-            raise ValueError
+        report, selected = review_metadata(folder.read(None, path, folder.DEFINITION_LIMIT))
         expected = _exact_value(report)
     except (KeyError, TypeError, ValueError, UnicodeError, RecursionError, folder.Unsafe, OSError):
         raise snapshot.SnapshotError('Use a valid saved evidence comparison JSON file.', 'invalid') from None

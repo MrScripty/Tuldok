@@ -287,14 +287,35 @@ installed version; use `tu export --help` to discover the CLI command.
   or failed case links. Read the warnings. An empty list alone says
   nothing about the validity of standalone evidence.
 
-Search covers regular committed .json and .md files in the selected
-tree up to the 256 KiB receipt limit, including named project notes.
-Discovery looks for the v1 format marker or a recognized fenced block.
-It considers up to 4,096 candidate files totaling 32 MiB, putting
-managed notes first. It excludes links, larger files, other extensions,
-earlier trees and the local product store. The review checks citations
-and recorded links. Verifying the outputs and assessing scientific
-claims are separate steps.
+Replay receipt discovery covers regular committed .json and .md files
+up to the existing 256 KiB receipt limit, including named project notes.
+It looks for the v1 receipt marker or a recognized fenced block.
+
+The same bounded scan also inspects strict JSON saved-comparison objects
+up to 1 MiB, the limit used by `compare-saved-evidence --check-review`.
+Only `tuldok_saved_comparison_v1` objects with this exact repository-relative
+`project_path` receive advisory warnings. The warning names the report path,
+its declared pinned revision, and whether that revision is included in
+reachable history, unavailable there, or omitted by a snapshot. These are
+citation metadata only: neither the report's numbers nor its selectors or
+scientific claims are verified. Recheck the report with its original project.
+A snapshot can contain every current file yet fail that recheck because the
+pinned source commit was omitted. Choose history deliberately or supply the
+original source separately; preview never changes the requested scope.
+
+A positively identified object with missing or wrongly typed selector metadata
+or a malformed revision warns and marks the scan incomplete. A foreign project, unparseable JSON or unrelated
+file is not classified as this project's saved report; absence of a warning
+does not prove such a file is valid. The existing `comparisons` array still
+contains only managed replay receipts; saved-report advisories appear in
+`warnings` and the displayed inventory, without a new result schema.
+
+Across both paths the scan considers up to 4,096 candidate files totaling
+32 MiB, putting managed notes first. It excludes links, over-limit files,
+other extensions, earlier trees and the local product store. JSON candidates
+above 256 KiB count against the same budget but are not interpreted as managed
+replay receipts. Verifying outputs and assessing scientific claims remain
+separate steps.
 
 Share separately through an authorized channel. Supply approved data
 and installed runtime requirements separately. Keep credentials,

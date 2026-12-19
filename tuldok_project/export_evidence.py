@@ -1,8 +1,9 @@
 """Describe receipts in a reviewed Git tree. Never open a project, product or working copy file."""
 import json
 import os
+import re
 
-from . import case_notes, operations, receipt_review, replay, snapshot
+from . import case_notes, documents, folder, operations, receipt_review, replay, saved_comparison, snapshot
 from .errors import ProjectError
 
 MAX_BYTES = 32 * 1024 * 1024
@@ -22,6 +23,25 @@ def _parse(project_id, raw):
     return receipt_review.read(project_id, raw)
 
 
+
+def _saved_metadata(raw, prefix):
+    """Identify only strict objects naming this exact project; read citation selectors, not results."""
+    try:
+        document = documents.decode(raw)
+    except (ValueError, RecursionError):
+        return None
+    if (document.get('format') != saved_comparison.REPORT_FORMAT
+            or document.get('project_path') != (prefix or '.')):
+        return None
+    try:
+        _, selected = saved_comparison.review_metadata(raw)
+        if not re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', selected['revision']):
+            raise ValueError
+    except (KeyError, TypeError, ValueError, RecursionError, snapshot.SnapshotError):
+        return False
+    return selected
+
+
 def _candidates(inventory, notes):
     """Prioritize managed notes. Count each potential report against both response bounds."""
     candidates = {}
@@ -31,7 +51,7 @@ def _candidates(inventory, notes):
         mode, blob, size = inventory[path]
         if mode not in (b'100644', b'100755') or not path.lower().endswith(('.json', '.md')):
             continue
-        if size > operations.RECEIPT_LIMIT:
+        if size > (folder.DEFINITION_LIMIT if path.lower().endswith('.json') else operations.RECEIPT_LIMIT):
             continue
         if total + size > MAX_BYTES or len(candidates) >= MAX_FILES:
             skipped.add(path)
@@ -41,21 +61,31 @@ def _candidates(inventory, notes):
     return candidates, skipped
 
 
-def review(top, project_id, inventory, prefix, code_root, warnings):
+def review(top, project_id, inventory, prefix, code_root, warnings, *, saved_reports=None):
     """Read each distinct candidate blob once and resolve every follow-up against that same revision."""
     candidates, skipped = _candidates(inventory, os.path.join(prefix, 'notes', ''))
     incomplete = bool(skipped)
     if skipped:
         warnings.append(f'Comparison search incomplete. {len(skipped)} candidate files exceed the review budget.')
     parsed = {}
+    saved = {}
     for blob, raw in snapshot.read_blobs(top, dict(candidates.values())):
         try:
-            parsed[blob] = _parse(project_id, raw)
+            parsed[blob] = _parse(project_id, raw) if len(raw) <= operations.RECEIPT_LIMIT else None
         except ProjectError:
             parsed[blob] = False
+        if saved_reports is not None:
+            saved[blob] = _saved_metadata(raw, prefix)
 
     comparisons = []
     for path, (blob, _) in candidates.items():
+        if saved_reports is not None and (metadata := saved[blob]) is not None:
+            if metadata is False:
+                incomplete = True
+                warnings.append(f'Check {display(path)}. Could not read saved comparison citation metadata '
+                                'for this project; report and values remain unchecked.')
+            else:
+                saved_reports.append(dict(path=path, revision=metadata['revision']))
         record = parsed[blob]
         if record is False:
             incomplete = True
