@@ -19,7 +19,12 @@ step. See [how to retry](agent-workflows.md#get-a-validation-result).
 Run `tu experiment-notes project` to see what others have already tried.
 This lists [committed experiment reports](contracts/script-v1.md#find-earlier-experiment-notes).
 Check the evidence separately. Run `tu saved-case project --summary`
-before connecting a database. If a decision has follow-ups, read
+before connecting a database. From a source checkout with project-format
+dependencies installed, this unchecked discovery and `tu note project PATH`
+also work without the PostgreSQL Python driver. `PATH` is relative to
+`project/notes/`; note reading does not require a project manifest. Neither
+command checks outputs, grants execution or certifies author prose. If a
+decision has follow-ups, read
 **Next question** and check the latest supporting report before
 repeating the **Original proposal**. To [return a completed study](contracts/script-v1.md#record-a-follow-up),
 use the `tu case-followup` command printed by `tu experiment-notes`

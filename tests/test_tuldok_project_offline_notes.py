@@ -1,0 +1,235 @@
+"""Existing note reading and unchecked decision discovery without a database driver."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from tuldok_project import case_notes, folder, replay, v1
+
+ROOT = Path(__file__).resolve().parents[1]
+GUARD = r'''
+import importlib.abc, json, socket, subprocess, sys
+attempts = []
+class UnavailableDriver(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.partition('.')[0] == 'psycopg':
+            attempts.append(fullname)
+            raise ModuleNotFoundError('Driver deliberately unavailable', name=fullname)
+sys.meta_path.insert(0, UnavailableDriver())
+try:
+    import psycopg
+except ModuleNotFoundError as error:
+    assert error.name == 'psycopg' and attempts == ['psycopg']
+else:
+    raise AssertionError('Unavailable-driver positive control failed')
+attempts.clear()
+def forbidden(*args, **kwargs):
+    raise AssertionError('Reading a note must not connect or execute project code')
+socket.socket.connect = forbidden
+popen = subprocess.Popen
+allowed_git = {'rev-parse', 'ls-tree', 'cat-file'}
+def process(command, *args, **kwargs):
+    assert sys.argv[4] == 'git', 'This read must not start a process'
+    assert isinstance(command, list) and len(command) > 3 and command[:1] == ['git']
+    assert command[1] == '-C' and command[3] in allowed_git and not kwargs.get('shell'), command
+    return popen(command, *args, **kwargs)
+subprocess.Popen = process
+from tuldok_project import folder, v1
+from tuldok_project.__main__ import main
+mode, directory, name = sys.argv[1:4]
+name = None if name == '-' else name
+status = 0
+try:
+    if mode == 'note-api':
+        result = folder.read_note(directory, name)
+    elif mode == 'decision-api':
+        result = v1.read_decision(directory, note=name, include_handoff=sys.argv[4] == 'git')
+    else:
+        if mode == 'note-cli':
+            argv = ['note', directory, name]
+        else:
+            argv = ['saved-case', directory] + (['--note', name] if name is not None else [])
+            if mode == 'summary-cli':
+                argv.append('--summary')
+            argv.extend(sys.argv[5:])
+        try:
+            status = main(argv)
+        except SystemExit as error:
+            status = error.code
+except v1.Error as error:
+    if mode.endswith('-api'):
+        print(json.dumps(dict(code=error.code, message=str(error), references=error.references)))
+    else:
+        raise
+    status = 1
+else:
+    if mode.endswith('-api'):
+        print(json.dumps(result, sort_keys=True))
+assert not attempts
+assert not any(n == 'psycopg' or n.startswith('psycopg.') for n in sys.modules)
+assert not {'tuldok_project.store', 'tuldok_project.builds', 'tuldok_project.workspace'} & sys.modules.keys()
+sys.exit(status)
+'''
+
+
+def study():
+    saved = dict(format='tuldok_replay_v1', project='a' * 32,
+                 validation=['steps/score'], final=[], validation_inputs='1' * 64,
+                 all_inputs='1' * 64, runs={'steps/score': dict(run='b' * 32, commit='c' * 40,
+                                                           files={'result': 'd' * 64})})
+    interpretation = dict(question='Synthetic question?', outcome='Authored outcome.',
+                          evidence='Only a declaration.', limitation='Nothing was run.',
+                          next_experiment='Review an appropriate control.')
+    return '\n'.join([*case_notes.study_intro(saved, interpretation, 'project', {}, 'finding.md'),
+                      replay.block(replay.FENCE, saved)])
+
+
+class OfflineNotes(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.project = self.root / 'project'
+        self.notes = self.project / 'notes'
+        self.notes.mkdir(parents=True)
+        (self.project / 'tuldok.json').write_text(json.dumps(dict(format='tuldok_project_v1', id='a' * 32,
+                                                               name='Synthetic offline notes', code_root='..')))
+        (self.root / 'fit.py').write_text('raise AssertionError("Project code must not run")\n')
+        self.note = self.notes / 'finding.md'
+        self.note.write_text(study())
+
+    def invoke(self, mode, name='-', *, git=False, extra=(), project=None):
+        env = {k: v for k, v in os.environ.items() if not k.startswith('TULDOK_')}
+        env.update(PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE='1')
+        r = subprocess.run([sys.executable, '-B', '-c', GUARD, mode, str(project or self.project),
+                            name, 'git' if git else 'no-process', *extra], cwd=self.root,
+                           env=env, text=True, capture_output=True)
+        self.assertNotIn('Traceback', r.stderr)
+        return r
+
+    def inventory(self):
+        return {str(p.relative_to(self.root)): p.read_bytes() for p in self.root.rglob('*')
+                if p.is_file() and not p.is_symlink() and '.git' not in p.relative_to(self.root).parts}
+
+    def decision(self, name='-'):
+        a, b = self.invoke('decision-api', name), self.invoke('decision-cli', name)
+        self.assertEqual(a.returncode, b.returncode, a.stderr + b.stderr)
+        if a.returncode:
+            error = json.loads(a.stdout)
+            self.assertIn(error['message'], b.stderr)
+            self.assertEqual(b.stdout, '')
+            return None, error
+        self.assertEqual(json.loads(a.stdout), json.loads(b.stdout))
+        return json.loads(a.stdout), None
+
+    def test_nested_note_cli_reads_exact_text_without_requiring_a_manifest(self):
+        (self.notes / 'nested').mkdir()
+        path = self.notes / 'nested' / 'plain.md'
+        path.write_text('Unicode café, no newline')
+        (self.project / 'tuldok.json').unlink()
+        before = self.inventory()
+        api = self.invoke('note-api', 'nested/plain.md')
+        cli = self.invoke('note-cli', 'nested/plain.md')
+        self.assertEqual((api.returncode, cli.returncode), (0, 0), api.stderr + cli.stderr)
+        self.assertEqual(json.loads(api.stdout), dict(path='nested/plain.md', text=path.read_text()))
+        self.assertEqual(cli.stdout, path.read_text() + '\n')
+        self.assertEqual(self.inventory(), before)
+
+    def test_named_and_default_studies_are_unchecked_and_share_the_existing_parser(self):
+        before = self.inventory()
+        named, _ = self.decision('finding.md')
+        self.assertEqual(named['study']['state'], 'unchecked')
+        self.assertEqual(named['study']['outcome'], 'Authored outcome.')
+        self.assertNotIn('comparison', named['study'])
+        summary = self.invoke('summary-cli', 'finding.md')
+        self.assertEqual(summary.returncode, 0, summary.stderr)
+        self.assertIn('author interpretation unchecked', summary.stdout)
+        self.assertIn('Preview validation only', summary.stdout)
+        self.assertEqual(before, self.inventory())
+        self.note.rename(self.notes / case_notes.SAVED_PATH)
+        default, _ = self.decision()
+        self.assertEqual(default['study'], named['study'])
+
+    def test_note_refusals_preserve_paths_limits_and_utf8_rules(self):
+        (self.notes / 'linked.md').symlink_to(self.note)
+        (self.notes / 'linked-dir').symlink_to(self.notes)
+        (self.notes / 'bad.md').write_bytes(b'\xff')
+        (self.notes / 'big.md').write_bytes(b'x' * (folder.NOTE_LIMIT + 1))
+        (self.notes / 'directory.md').mkdir()
+        os.mkfifo(self.notes / 'fifo.md')
+        for name in ('../fit.py', 'missing.md', 'linked.md', 'linked-dir/finding.md', 'bad.md', 'big.md',
+                     'directory.md', 'fifo.md'):
+            with self.subTest(name=name):
+                a, b = self.invoke('note-api', name), self.invoke('note-cli', name)
+                self.assertEqual((a.returncode, b.returncode), (1, 1), a.stderr + b.stderr)
+                error = json.loads(a.stdout)
+                self.assertEqual(error['code'], 'not-found')
+                self.assertEqual(error['references'], [name])
+                self.assertIn(error['message'], b.stderr)
+                self.assertEqual(b.stdout, '')
+        (self.notes / 'full.md').write_bytes(b'x' * folder.NOTE_LIMIT)
+        accepted = self.invoke('note-api', 'full.md')
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+        self.assertEqual(len(json.loads(accepted.stdout)['text']), folder.NOTE_LIMIT)
+
+    def test_missing_default_is_optional_but_named_and_invalid_defaults_are_not(self):
+        self.assertIsNone(self.decision()[0]['decision'])
+        for name in ('missing.md', '../finding.md'):
+            _, error = self.decision(name)
+            self.assertIn(error['code'], ('not-found', 'invalid'))
+        default = self.notes / case_notes.SAVED_PATH
+        default.symlink_to(self.note)
+        self.assertEqual(self.decision()[1]['code'], 'not-found')
+        default.unlink()
+        default.write_text('A corrupt decision is not an absent decision')
+        self.assertEqual(self.decision()[1]['code'], 'invalid')
+        default.unlink()
+        self.notes.rename(self.project / 'real-notes')
+        self.notes.symlink_to(self.project / 'real-notes')
+        self.assertEqual(self.decision()[1]['code'], 'not-found')
+
+    def test_summary_does_not_admit_execution_selectors(self):
+        for extra in (['--check', 'a' * 64], ['--view'], ['--followup', '1'], ['--history']):
+            r = self.invoke('summary-cli', 'finding.md', extra=extra)
+            self.assertEqual(r.returncode, 2, r.stderr)
+            self.assertEqual(r.stdout, '')
+
+    def test_only_missing_default_can_fall_back_to_the_committed_handoff(self):
+        def git(*args):
+            return subprocess.run(['git', '-C', str(self.root), '-c', 'user.name=Tuldok Tests',
+                                   '-c', 'user.email=tuldok-tests@example.invalid', *args], check=True,
+                                  text=True, capture_output=True)
+        handoff = self.root / 'HANDOFF.md'
+        handoff.write_text('Committed synthetic context; no result checked.\n')
+        git('init', '-q'); git('add', '.'); git('commit', '-qm', 'Record synthetic context')
+        commit = git('rev-parse', 'HEAD').stdout.strip()
+        handoff.write_text('Uncommitted replacement must not be read\n')
+        result = self.invoke('decision-api', git=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data['handoff']['commit'], commit)
+        self.assertEqual(data['handoff']['state'], 'unchecked')
+        self.assertIn('Committed synthetic', data['handoff']['text'])
+        self.assertNotIn('Uncommitted', data['handoff']['text'])
+        summary = self.invoke('summary-cli', git=True)
+        self.assertEqual(summary.returncode, 0, summary.stderr)
+        self.assertIn('author report unchecked', summary.stdout)
+        self.assertIn('Committed synthetic', summary.stdout)
+        (self.notes / case_notes.SAVED_PATH).symlink_to(self.note)
+        refused = self.invoke('summary-cli', git=True)
+        self.assertEqual(refused.returncode, 1)
+        self.assertNotIn('Committed synthetic', refused.stdout)
+
+    @unittest.skipUnless(importlib.util.find_spec('psycopg'), 'configured database client unavailable')
+    def test_workspace_reexports_the_same_reader_and_size_limit(self):
+        from tuldok_project import workspace
+        self.assertIs(workspace.read_note, folder.read_note)
+        self.assertEqual(workspace.NOTE_LIMIT, folder.NOTE_LIMIT)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -6,7 +6,7 @@ import re
 
 import jsonschema
 
-from . import dependencies, documents, local_inputs, operations, replay, scripts, snapshot
+from . import dependencies, documents, folder, local_inputs, operations, replay, scripts, snapshot
 from .errors import ProjectError
 
 SAVED_PATH = 'validation-case.md'
@@ -160,8 +160,7 @@ def inspect_study(project, saved, study, *, view, offset=0, connect=None, from_p
 
 
 def read_saved(directory, note, *, required=False):
-    from . import workspace
-    return workspace.read_note(directory, note_path(note), optional=note is None and not required)
+    return folder.read_note(directory, note_path(note), optional=note is None and not required)
 
 
 def saved_record(project_id, *, path, text, project=None, expected=None, followup=None, view=False, offset=0,

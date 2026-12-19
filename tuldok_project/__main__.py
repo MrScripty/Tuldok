@@ -914,11 +914,10 @@ def _map(project, arguments):
 
 
 def _note(arguments):
-    from . import workspace
-    from .store import ProjectError
+    from .errors import ProjectError
 
     try:
-        shown = workspace.read_note(os.path.realpath(arguments.folder), arguments.path)
+        shown = folder_reader.read_note(os.path.realpath(arguments.folder), arguments.path)
     except ProjectError as exc:
         print(str(exc), file=sys.stderr)
         return 1

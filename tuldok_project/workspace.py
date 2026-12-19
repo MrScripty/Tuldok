@@ -24,8 +24,8 @@ from psycopg import sql
 
 from . import charts, display, documents, folder as folder_reader, graph, result_rows, results
 from .store import ProjectError
+from .folder import NOTE_LIMIT, read_note
 
-NOTE_LIMIT = 1024 * 1024
 DESCRIPTION_LIMIT = 300   # characters of a recipe's description on the map (spec-w2.md section 2)
 SETTINGS_LIMIT = 256 * 1024   # bytes of a settings file a branch carries as its own settings (spec-w3.md section 2)
 SLUG_LENGTH = 80              # characters of a branch's name made from its title, before any -2, -3, ...
@@ -204,50 +204,6 @@ def _project_map(view, definitions, tuldok, track, values, benchmark_counts):
                'description': group.get('description'), 'models': counts.get(group['id'], 0)}
               for group in tuldok.get('groups', []) if isinstance(group, dict)] + swept
     return {'groups': groups, 'models': models, 'edges': edges, 'comparisons': comparisons, 'track': track}
-
-
-def read_note(folder, path, *, optional=False):
-    """{path, text} of notes/<path> in the folder on disk; ProjectError not-found for anything else.
-
-    path is relative to notes/ and in normal form. Every directory on the
-    way and the file itself are opened without following a link; the file
-    must be regular, at most NOTE_LIMIT bytes and UTF-8. Only an absent
-    directory or file returns None for optional discovery.
-    """
-    def refused(why):
-        return ProjectError(f'There is no note {path!r}: {why}', 'not-found', references=[str(path)])
-
-    wrong = documents.relative_path_problem(path)
-    if wrong:
-        raise refused(f'the path {wrong}.')
-    *directories, name = path.split('/')
-    try:
-        fd = os.open(os.fspath(folder), os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
-    except OSError as exc:
-        raise refused(f'the project folder cannot be opened ({exc.strerror}).') from None
-    try:
-        for part in (folder_reader.NOTES, *directories):
-            try:
-                child = os.open(part, folder_reader.DIRECTORY_FLAGS, dir_fd=fd)
-            except OSError as exc:
-                if optional and isinstance(exc, FileNotFoundError):
-                    return None
-                raise refused(f'{part} is not a directory of the folder (a link is not followed).') from None
-            os.close(fd)
-            fd = child
-        try:
-            raw = folder_reader.read(fd, name, NOTE_LIMIT)
-        except folder_reader.Unsafe as exc:
-            if optional and isinstance(exc, folder_reader.Missing):
-                return None
-            raise refused(str(exc)) from None
-    finally:
-        os.close(fd)
-    try:
-        text = raw.decode('utf-8')
-    except UnicodeDecodeError as exc:
-        raise refused(f'the file is not UTF-8 text (bad byte at offset {exc.start}).') from None
-    return {'path': path, 'text': text}
 
 
 def recipe_results(project, recipe, group=None, *, include_titles=False):
