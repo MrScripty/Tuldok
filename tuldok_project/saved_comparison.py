@@ -210,7 +210,18 @@ def compare(directory, *, revision, baseline_benchmark, baseline_subject, candid
 def check_review(directory, path):
     """Recompute a saved report from its selectors; none of its other claims are authority."""
     try:
-        report = documents.decode(folder.read(None, path, folder.DEFINITION_LIMIT), preserve_numbers=True)
+        raw = folder.read(None, path, folder.DEFINITION_LIMIT)
+    except (TypeError, ValueError, folder.Unsafe, OSError):
+        raise snapshot.SnapshotError('Use a valid saved evidence comparison JSON file.', 'invalid') from None
+    return check_review_bytes(directory, raw)
+
+
+def check_review_bytes(directory, raw):
+    """Recheck a captured report so callers can bind verification to the same bytes."""
+    try:
+        if not isinstance(raw, bytes) or len(raw) > folder.DEFINITION_LIMIT:
+            raise ValueError
+        report = documents.decode(raw, preserve_numbers=True)
         if report.get('format') != REPORT_FORMAT:
             raise ValueError
         selected = {key: report[key] for key in ('revision', 'metric')}
@@ -220,7 +231,7 @@ def check_review(directory, path):
         if not all(type(value) is str for value in selected.values()):
             raise ValueError
         expected = _exact_value(report)
-    except (KeyError, TypeError, ValueError, UnicodeError, RecursionError, folder.Unsafe, OSError):
+    except (KeyError, TypeError, ValueError, UnicodeError, RecursionError):
         raise snapshot.SnapshotError('Use a valid saved evidence comparison JSON file.', 'invalid') from None
     result = compare(directory, **selected)
     if _exact_value(result) != expected:

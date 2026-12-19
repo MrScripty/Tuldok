@@ -74,3 +74,65 @@ Success exits 0; missing/conflicting declarations and read/recheck refusals
 exit 1. `scientific_verification` is always false. JSON files are strict
 UTF-8, at most 64 KiB, regular files (not symlinks or pipes). No database,
 model, dependency download, training, or scheduler is used.
+
+## Optional arithmetic projection of an absolute summary
+
+To see whether a saved **absolute summary value** falls in the declared
+closed ranges, use the separate read-only entry point:
+
+```sh
+python -m tuldok_project.range_projection PROJECT RULE.json COMPARISON.json BINDING.json
+```
+
+This does not change the declaration checker above. The binding must have
+exactly these fields, with real SHA256 digests of the selected files' bytes:
+
+```json
+{
+  "format": "tuldok_absolute_summary_binding_v1",
+  "rule_sha256": "<64 lowercase hex characters>",
+  "comparison_sha256": "<64 lowercase hex characters>",
+  "side": "candidate",
+  "benchmark": "benchmarks/my-benchmark",
+  "subject": "my-subject",
+  "statistic": "median",
+  "operation": "absolute_summary"
+}
+```
+
+Use `sha256sum RULE.json COMPARISON.json` to obtain the pins. They select exact
+files, so even whitespace edits require deliberately refreshing the binding.
+No input can direct the command to another file or execute a command.
+The saved comparison is also reverified against its committed Git evidence:
+a rehashed but altered measurement still refuses.
+
+Only `mean`, `median`, `min` and `max` are supported, and the rule must name
+the same statistic, metric and units. Benchmark and subject must match the
+explicit side exactly. Missing values, unsupported statistics/operations,
+mismatched pins/selectors, or incomplete/conflicting rules refuse. A refused
+command exits 1 with `range-projection-refused`; successful arithmetic exits 0
+even when neither range contains the value. That is not a failed experiment.
+
+**Do not bind a gain/difference rule to a raw accuracy summary.** The binding
+explicitly declares absolute-summary interpretation. Tuldok cannot check
+that the free-text scope, predictions or explanations agree with it. The
+illustrative accuracy-gain rule earlier in this document is therefore not
+an appropriate absolute-summary rule without rewriting the endpoint,
+predictions and ranges. Deltas, ratios, medians of paired differences,
+uncertainty intervals and p95 are intentionally not inferred.
+
+Output includes the exact saved report's numeric representation as a decimal
+string, units, selectors, Git citations, all three input digests and a boolean
+`contains_value` for each range's explanation index. For example, a synthetic
+saved median cost of `2.0` ms/output is inside `[2,3]` and outside `[4,5]`;
+it is outside `[2.00000000000000001,3]`. Decimal comparisons avoid additional
+binary-float rounding, but do not recover precision already lost in the
+original saved aggregate.
+
+This is **arithmetic membership**, not evidence that an explanation is true.
+Independent sampling, population linkage and pairing remain unknown, even
+when the rule declares them. Scope validation is not performed and
+preregistration remains unknown: digests do not establish that the rule was
+written before anyone saw results. `scientific_verification` stays false.
+No hypothesis is accepted, project promoted, approval granted, job requested,
+training started or file written.
