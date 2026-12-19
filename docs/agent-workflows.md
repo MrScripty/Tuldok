@@ -352,6 +352,9 @@ Git run when referring to a receipt. **Trial** identifies an earlier
 working-file run the author compared with that producer. Check any
 unexplained differences with the author.
 A snapshot keeps the current files and drops the original revisions.
+For a saved `compare-saved-evidence` report, also read the path-specific
+revision warning: its files can travel while its pinned source commit does
+not. The preview identifies that citation only; recheck the report separately.
 History can include deleted private files. Review the whole inventory
 and history before sharing. Supply external data and runtimes separately.
 
