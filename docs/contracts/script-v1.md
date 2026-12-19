@@ -231,9 +231,47 @@ v1.export("project", "../review.bundle", reviewed=review)
 
 The trusted local CLI `tu preview-export project --json` returns the same
 result. Add `--snapshot` for current_only. No database, job, bundle or
-publication is involved in preview. Export stays outside the workspace
-HTTP operations. Check `v1.capabilities().get("export_preview")` for
-support in the installed version.
+publication is involved in preview.
+
+To save that delivery without a Python wrapper, keep the complete preview
+outside the repository, read its inventory and warnings, then pass it to the
+local export command with a new destination:
+
+```sh
+tu preview-export project --snapshot --json > ../export-review.json
+# Review ../export-review.json, including the full repository inventory.
+tu export project ../finding.bundle --review ../export-review.json --json
+```
+
+Omit `--snapshot` when previewing only if you want all reachable history,
+which can include deleted private files. Export takes its scope from the
+review file; it has no separate scope override. It recomputes the complete
+preview and requires it to match, then calls the same `v1.export` owner.
+A supplied review is a local review assertion, not proof of who read it or
+an authorization token. Never pass someone else's suggested review without
+checking its contents and your authority to copy the files.
+
+The review must be one strict UTF-8 JSON object in a regular file, at most
+1 MiB; links, pipes, malformed or truncated JSON reports refuse. Object-key
+order and whitespace do not matter. If a large repository's preview exceeds
+this CLI cap, the existing Python interface above remains available. An unchanged preview with `incomplete: true` retains its warning; the CLI
+does not replace local review or certify that incomplete evidence. A new
+commit, dirty tree or altered scope, inventory, warning or citation requires
+a fresh preview. The destination must be outside the repository and must
+not exist. The shared exporter checks the revision again, verifies the
+bundle and installs only a complete file without overwriting. A snapshot
+has one new commit with the reviewed tree; its commit ID differs from the
+reviewed source revision. Full-history export refuses a shallow checkout.
+
+Success exits 0 and `--json` reports destination, reviewed `revision`,
+`current_only`, `exported: true` and `published: false`. A refused export
+exits 1 with no success JSON; a missing required argument exits 2. Export
+writes a local bundle only. It does not check research outputs, execute
+project code, push, contact a recipient or publish anything.
+
+Export stays outside the workspace HTTP operations. Check
+`v1.capabilities().get("export_preview")` for preview support in the
+installed version; use `tu export --help` to discover the CLI command.
 
 * `revision`, `current_only`, `warnings` and `inventory` retain their
   existing roles. Inventory is display text. Use `comparisons` in scripts.
@@ -249,14 +287,35 @@ support in the installed version.
   or failed case links. Read the warnings. An empty list alone says
   nothing about the validity of standalone evidence.
 
-Search covers regular committed .json and .md files in the selected
-tree up to the 256 KiB receipt limit, including named project notes.
-Discovery looks for the v1 format marker or a recognized fenced block.
-It considers up to 4,096 candidate files totaling 32 MiB, putting
-managed notes first. It excludes links, larger files, other extensions,
-earlier trees and the local product store. The review checks citations
-and recorded links. Verifying the outputs and assessing scientific
-claims are separate steps.
+Replay receipt discovery covers regular committed .json and .md files
+up to the existing 256 KiB receipt limit, including named project notes.
+It looks for the v1 receipt marker or a recognized fenced block.
+
+The same bounded scan also inspects strict JSON saved-comparison objects
+up to 1 MiB, the limit used by `compare-saved-evidence --check-review`.
+Only `tuldok_saved_comparison_v1` objects with this exact repository-relative
+`project_path` receive advisory warnings. The warning names the report path,
+its declared pinned revision, and whether that revision is included in
+reachable history, unavailable there, or omitted by a snapshot. These are
+citation metadata only: neither the report's numbers nor its selectors or
+scientific claims are verified. Recheck the report with its original project.
+A snapshot can contain every current file yet fail that recheck because the
+pinned source commit was omitted. Choose history deliberately or supply the
+original source separately; preview never changes the requested scope.
+
+A positively identified object with missing or wrongly typed selector metadata
+or a malformed revision warns and marks the scan incomplete. A foreign project, unparseable JSON or unrelated
+file is not classified as this project's saved report; absence of a warning
+does not prove such a file is valid. The existing `comparisons` array still
+contains only managed replay receipts; saved-report advisories appear in
+`warnings` and the displayed inventory, without a new result schema.
+
+Across both paths the scan considers up to 4,096 candidate files totaling
+32 MiB, putting managed notes first. It excludes links, over-limit files,
+other extensions, earlier trees and the local product store. JSON candidates
+above 256 KiB count against the same budget but are not interpreted as managed
+replay receipts. Verifying outputs and assessing scientific claims remain
+separate steps.
 
 Share separately through an authorized channel. Supply approved data
 and installed runtime requirements separately. Keep credentials,

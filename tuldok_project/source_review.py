@@ -6,7 +6,7 @@ import stat
 import warnings
 
 from . import dependencies, documents, folder, snapshot
-from .store import ProjectError
+from .errors import ProjectError
 
 
 def _imports(node, package):

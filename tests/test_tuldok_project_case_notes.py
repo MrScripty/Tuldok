@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from test_tuldok_project_builds import BuildCase
 from test_tuldok_project_cli import run
-from tuldok_project import builds, case_notes, integrity, replay, snapshot, store, v1, workspace
+from tuldok_project import builds, case_notes, folder, integrity, replay, snapshot, store, v1
 
 SELECTED, CONTROL = 'steps/gpu-two', 'steps/gpu-one'
 PROSE = dict(reasoning='Review this miss.\n```\n<script>no</script>', limitation='One split.',
@@ -942,8 +942,8 @@ pathlib.Path(sys.argv[2], 'cases.csv').write_text('value\\n' + '.5\\n' * 20 + 'N
         with patch.object(store, 'open_project', side_effect=AssertionError), \
                 patch.object(store.psycopg, 'connect', side_effect=AssertionError), \
                 patch.object(store, '_disk_listing', side_effect=AssertionError), \
-                patch.object(store, '_read_project_file', wraps=store._read_project_file) as manifests, \
-                patch.object(workspace, 'read_note', wraps=workspace.read_note) as notes:
+                patch.object(folder, 'read_project_file', wraps=folder.read_project_file) as manifests, \
+                patch.object(folder, 'read_note', wraps=folder.read_note) as notes:
             record = v1.read_decision(self.folder)
             manifests.assert_called_once()
             notes.assert_called_once()

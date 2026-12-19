@@ -278,3 +278,32 @@ retain the existing one JSON diagnostic on stderr and exit1. A terminal failed o
 unknown Run remains explicitly so in monitor JSON; exit0 means observation reached
 its terminal state, not that computation succeeded. There is no implicit compute
 cancel, admission retry or alternate transport.
+
+## Read a committed comparison without a database
+
+Use the project-folder CLI instead of the authenticated execution CLI:
+
+```sh
+python -m tuldok_project compare-saved-evidence PROJECT --revision FULL_GIT_COMMIT \
+  --baseline-benchmark A --baseline-subject BASELINE \
+  --candidate-benchmark B --candidate-subject CANDIDATE --metric METRIC \
+  --json --save-review NEW_COMPARISON.json
+```
+
+This reads exact ungrouped aggregate rows and their benchmark definitions from
+the named Git commit, not the working tree. It does not open PostgreSQL, run
+project code, train a model, or claim a paired case comparison. Each side
+includes saved summary statistics and evidence identities; a missing saved
+factor or per-case result is not reconstructed.
+
+Omit `--save-review` for stdout only. The saved JSON contains the same
+comparison shown on stdout. It is a report, not a replay receipt or an approval.
+Review its contents before committing it separately; the command never stages,
+commits, or pushes. The recipient can rerun the command at the named revision;
+keep that revision reachable in the repository shared with them.
+
+With `--json`, a runtime refusal exits with status 1 and prints one JSON
+object with `error.code` and `error.next_action`. Diagnostics still go to
+standard error; do not parse them. Syntax errors retain standard CLI usage
+output and exit with status 2. A refusal never substitutes HEAD for a
+missing revision or publishes an output file.

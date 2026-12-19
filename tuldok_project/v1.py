@@ -4,10 +4,10 @@ import os
 from pathlib import Path
 from typing import Callable, TypedDict
 
-from . import folder, scripts, store
+from . import folder, scripts
+from .errors import ProjectError as Error
 from .scripts import Experiment as Experiment
 
-Error = store.ProjectError
 VERSION = 1
 
 
@@ -22,7 +22,7 @@ def initialize(directory, name, *, code_root='..'):
 def _checkout(directory):
     root = os.path.realpath(directory)
     try:
-        manifest = store._read_project_file(root)
+        manifest = folder.read_project_file(root)
     except (RecursionError, ValueError):
         manifest = None
     if manifest is None:
@@ -119,6 +119,7 @@ def script(directory, name, command, *, outputs, sources=(), inputs=None, enviro
     To register an evaluator, name its values file "results" and pass study with
     subjects, metrics and optional cases, summary, description and assessment.
     """
+    from . import store
     target, definition = scripts.declare(name, command, outputs=outputs, sources=sources, inputs=inputs,
                                          environment=environment, seconds=seconds, title=title, study=study,
                                          local_inputs=local_inputs)
@@ -187,7 +188,7 @@ def _trial_variables(extra_env):
 def preview_variant(directory, parent, name, *, replace=None, drop=(), append=(), outputs=None,
                     script=None, module=None, title=None, description=None, cases=None, dsn=None) -> Variant:
     """Check a step or benchmark without saving a definition, reading private inputs or running the command."""
-    from . import variants
+    from . import store, variants
     with store.open_project(directory, dsn=dsn) as project:
         return variants.preview(project, parent, name, replace=replace, drop=drop, append=append, outputs=outputs,
                                 script=script, module=module, title=title, description=description, cases=cases)
@@ -197,7 +198,7 @@ def save_variant(directory, parent=None, name=None, *, proposal=None, replace=No
                  outputs=None, script=None, module=None, title=None, description=None, cases=None,
                  review=None, dsn=None) -> Variant:
     """Save a new CPU step or benchmark without executing it. Recheck the parent and any supplied preview."""
-    from . import variants
+    from . import store, variants
     with store.open_project(directory, dsn=dsn) as project:
         if proposal is None:
             proposal = variants.propose(project, parent, name, replace=replace, drop=drop, append=append,

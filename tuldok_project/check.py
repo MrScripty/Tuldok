@@ -131,7 +131,7 @@ def check_execution(document, kind, path, add):
 
 def _check_view(view, path, add):
     """The addresses of a dataset's view: a record list's at most two '!', a pattern's at most one."""
-    from . import inside_archive  # here: inside_archive imports store, which imports this module
+    from . import inside_archive
     for key, archives in (('records', 2), ('files', 1)):
         if isinstance(view.get(key), str):
             wrong = inside_archive.address_problem(view[key], archives=archives)
@@ -793,8 +793,8 @@ def check_map(project, definitions, add):
             add('error', folder_reader.PROJECT_FILE, '/map/chart',
                 f'{chart} has the form {target.document.get("form")!r}, not progression; '
                 'name a chart of the form progression.')
-    from . import sweeps   # here: sweeps imports store, which imports this module
-    sweeps.check_sweeps(definitions, add)
+    from . import sweep_definition
+    sweep_definition.check_sweeps(definitions, add)
     generations.check_generations(definitions, add)   # spec-generations.md
 
 

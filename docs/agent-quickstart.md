@@ -1,9 +1,56 @@
 # Start from an ordinary script
 
-Use an [installed profile](research-projects.md). Here `tu` runs
-`python -m tuldok_project`. CPU is the absolute path to your trusted
-Python interpreter. Only an authorized local operator should run the
-build commands. [Delegated agents request work](#ask-a-running-workspace).
+Here `tu` runs `python -m tuldok_project`.
+
+## Before connecting a database
+
+Use an installed setup or make the Tuldok source checkout importable from
+your research directory, for example through your existing `PYTHONPATH`.
+Keep the project-format Python dependencies installed, including JSON Schema.
+The reads below do not need PostgreSQL's Python driver. The normal full installation still
+includes that driver; this is not a separate lightweight package.
+
+From the directory containing your existing `fit.py`:
+
+```bash
+tu new project --name "My investigation" --code-root .. --json
+tu check project --json
+tu sources . -- python fit.py
+```
+
+`new` creates the manifest without changing your script. `check` validates
+project files. For `sources`, substitute your unchanged original command
+after `--`; it suggests local imports without running the script or opening
+its data. Review the uncertainty notes and suggested paths before saving
+anything. [Source review and configured trials](agent-workflows.md#get-a-validation-result).
+
+If `project` is nonempty, `new` refuses to overwrite it. Use its manifest
+folder, or deliberately choose a new empty destination. If source preview
+refuses a missing entry, correct its path or flags and repeat the preview;
+no script rewrite or project reset is needed.
+
+For a received project, substitute its actual manifest folder and supplied
+receipt filename. Git export preview needs a clean Git checkout:
+
+```bash
+tu saved-case project --summary
+tu resume project replay.json --summary
+tu preview-export project
+```
+
+These read unchecked author statements, recorded citations and the Git
+inventory. They do not verify outputs or scientific claims, run jobs, or
+grant approval. [Inspect the delivery and history scope](agent-workflows.md#review-the-git-delivery)
+before sharing or rebuilding.
+
+## Connect before requesting work
+
+To register managed work, plan, check local run products or execute work,
+use an [installed profile](research-projects.md) with its normal database
+and product-store prerequisites. The offline steps above did none of that work.
+CPU is the absolute path to your trusted Python interpreter. Only an
+authorized local operator should run the build commands.
+[Delegated agents request work](#ask-a-running-workspace).
 
 In the text preview from `tu plan`, `tu resume` or `tu check-trials`,
 look for confirmation guidance beside the build counts. Review the
@@ -19,7 +66,12 @@ step. See [how to retry](agent-workflows.md#get-a-validation-result).
 Run `tu experiment-notes project` to see what others have already tried.
 This lists [committed experiment reports](contracts/script-v1.md#find-earlier-experiment-notes).
 Check the evidence separately. Run `tu saved-case project --summary`
-before connecting a database. If a decision has follow-ups, read
+before connecting a database. From a source checkout with project-format
+dependencies installed, this unchecked discovery and `tu note project PATH`
+also work without the PostgreSQL Python driver. `PATH` is relative to
+`project/notes/`; note reading does not require a project manifest. Neither
+command checks outputs, grants execution or certifies author prose. If a
+decision has follow-ups, read
 **Next question** and check the latest supporting report before
 repeating the **Original proposal**. To [return a completed study](contracts/script-v1.md#record-a-follow-up),
 use the `tu case-followup` command printed by `tu experiment-notes`
@@ -36,7 +88,16 @@ then run the printed preview. Keep `--view` to see the saved comparison.
 If the summary is empty, follow the delivery's replay instructions.
 For a JSON receipt, read `tu resume project replay.json --summary`
 without a database. It lists all recorded panels and prints preview
-commands. In a private profile, `tu resume project FILE --report`
+commands. From the Tuldok source checkout, this named-receipt read also works
+without the PostgreSQL client package when the project-format Python
+dependencies, including JSON Schema, are already installed. The normal
+full installation still includes the driver; no separate package is provided. The equivalent Python call is
+`from tuldok_project import v1; v1.read_receipt("project", "replay.json")`.
+Both return recorded counts as **unchecked**, including any final panel.
+A marked count table must agree with its embedded receipt, but neither
+that agreement nor this read verifies the numbers or surrounding prose.
+Configured replay, planning and execution still need their normal database
+and product-store prerequisites. In a private profile, `tu resume project FILE --report`
 checks an unfamiliar Markdown or JSON report, including a paired
 case or saved validation view when present. If asked and authorized
 to reproduce a frozen finding with a final panel, choose the preview
@@ -45,6 +106,12 @@ both **Validation matched** and **Final matched**. **Final omitted**
 leaves the finding unchecked even when the validation files match.
 **Final undeclared** means this receipt has no final panel. Keep new
 experiments on validation only.
+
+[Investigate a saved comparison without running it](compare-saved-evidence.md).
+Before interpreting its counts, use `tu case-context project --revision COMMIT
+--benchmark NAME --subject NAME` to find [authored sampling context and methods
+citations](case-context.md). Declarations are unverified; missing sampling facts
+stay unknown. This command does not need a database or run project code.
 
 **Git summary comparison unavailable** can accompany a full receipt
 match. Read the reason. The receipt checks the listed outputs. The
@@ -217,3 +284,7 @@ can report metrics and files while your model runs.
 ### Inspect a paired prediction
 
 [Compare CSVs and inspect one case](agent-workflows.md#inspect-a-paired-prediction).
+
+For a note that carries the selected methods source with it, add `--markdown`
+to `tu case-context`. It prints exact Git citations and explicit unknowns,
+not a scientific finding; review authored text before sharing it.
