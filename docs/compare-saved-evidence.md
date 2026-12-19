@@ -53,3 +53,18 @@ report from the saved selectors and committed files, then refuses if any
 recorded value differs. Reformatting whitespace, ordering object keys, or using
 JSON Unicode escapes does not change the check. This verifies a saved report
 against Git, not the scientific claims or authorship of a note that links to it.
+
+## Select several explicit metrics
+
+For the same revision and subjects, replace `--metric NAME` with
+`--metrics NAME OTHER_NAME` to receive an ordered JSON array of one to sixteen
+unchanged single-metric reports. Duplicate or unavailable metrics refuse the
+whole read; no partial array is printed. This invocation reads and validates
+the same committed files once. There is no cross-request cache.
+
+Add `--compact` to omit JSON indentation without dropping any values or
+citations. It works with a single report or `--check-review` too. This reduces
+serialization whitespace, not evidence already read or overall agent context.
+The array is transport only: `--save-review` and `--check-review` still use one
+original report, not a new saved batch format. Scientific, pairing and
+producer limitations remain unchanged for every metric.

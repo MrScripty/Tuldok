@@ -1,4 +1,5 @@
 """Inspect selected summary rows in one committed project revision, without opening a project."""
+from copy import deepcopy
 import json
 import math
 import re
@@ -9,6 +10,7 @@ _METRIC = re.compile(r'[a-z][a-z0-9_]{0,63}')
 _MISSING = object()
 REPORT_FORMAT = 'tuldok_saved_comparison_v1'
 _MAX_CHANGED_KEYS = 12
+MAX_METRICS = 16
 
 
 def _one(items, key, value, label):
@@ -131,11 +133,12 @@ def _settings(left, right):
     return result
 
 
-def _training(read, baseline, candidate):
+def _training(read, baseline, candidate, parsed=None):
     paths = {side['recipe'] + '.json': folder.DEFINITION_LIMIT
              for side in (baseline, candidate) if side['recipe'] is not None}
     files = read(paths) if paths else {}
-    parsed = {}
+    if parsed is None:
+        parsed = {}
     for side in (baseline, candidate):
         path = side['recipe'] + '.json' if side['recipe'] is not None else None
         side['evidence']['recipe'] = _citation(files, path)
@@ -152,59 +155,103 @@ def _training(read, baseline, candidate):
 def compare(directory, *, revision, baseline_benchmark, baseline_subject, candidate_benchmark,
             candidate_subject, metric):
     """Read descriptive statistics and declarations, not paired observations or causal evidence."""
+    names = _selection(baseline_benchmark, baseline_subject, candidate_benchmark, candidate_subject)
+    if not isinstance(metric, str) or not _METRIC.fullmatch(metric):
+        raise snapshot.SnapshotError('Choose one valid benchmark metric ID.', 'invalid')
+
+    return _Comparison(directory, revision, names, baseline_subject, candidate_subject).report(metric)
+
+
+def _selection(baseline_benchmark, baseline_subject, candidate_benchmark, candidate_subject):
     names = _name(baseline_benchmark), _name(candidate_benchmark)
     if (names[0], baseline_subject) == (names[1], candidate_subject):
         raise snapshot.SnapshotError('Choose two distinct benchmark/subject selections.', 'invalid')
     if not all(documents.is_name(item) for item in (baseline_subject, candidate_subject)):
         raise snapshot.SnapshotError('Choose valid benchmark subject names.', 'invalid')
-    if not isinstance(metric, str) or not _METRIC.fullmatch(metric):
-        raise snapshot.SnapshotError('Choose one valid benchmark metric ID.', 'invalid')
+    return names
 
-    # Resolve a nested project against the repository root: ls-tree names are
-    # literal repo-relative paths. Do not read working files or project code.
-    committed = snapshot.ProjectDocuments(directory, commit=revision)
-    snapshot.require_commit(committed.top, revision)
-    object_type = snapshot._git(directory, 'verify the exact comparison revision', 'cat-file', '-t', revision)
-    if object_type.strip() != b'commit':
-        raise snapshot.SnapshotError('The selected revision must be a commit, not a tag object.', 'invalid')
-    limits = {folder.PROJECT_FILE: folder.PROJECT_LIMIT}
-    for name in names:
-        limits.update({f'benchmarks/{name}.json': folder.DEFINITION_LIMIT,
-                       f'results/{name}.csv': folder.RESULTS_LIMIT})
 
-    def project_read(selected):
+class _Comparison:
+    """One call's immutable-revision reads and parsers; never retained between requests."""
+
+    def __init__(self, directory, revision, names, baseline_subject, candidate_subject):
+        self.revision = revision
+        self.names = names
+        self.subjects = baseline_subject, candidate_subject
+        self.parsed = {}
+        self.training = {}
+        self.training_files = None
+        # Resolve a nested project against the repository root: ls-tree names are
+        # literal repo-relative paths. Do not read working files or project code.
+        committed = self.committed = snapshot.ProjectDocuments(directory, commit=revision)
+        snapshot.require_commit(committed.top, revision)
+        object_type = snapshot._git(directory, 'verify the exact comparison revision', 'cat-file', '-t', revision)
+        if object_type.strip() != b'commit':
+            raise snapshot.SnapshotError('The selected revision must be a commit, not a tag object.', 'invalid')
+        limits = {folder.PROJECT_FILE: folder.PROJECT_LIMIT}
+        for name in names:
+            limits.update({f'benchmarks/{name}.json': folder.DEFINITION_LIMIT,
+                           f'results/{name}.csv': folder.RESULTS_LIMIT})
+
+        self.files = self.read(limits)
+        _document(_required(self.files, folder.PROJECT_FILE), 'project', folder.PROJECT_FILE)
+
+    def read(self, selected):
+        committed = self.committed
         paths = {f'{committed.prefix}/{path}' if committed.prefix else path: limit for path, limit in selected.items()}
-        return dict(zip(selected, snapshot.files_at(committed.top, revision, paths, regular_only=True)))
+        return dict(zip(selected, snapshot.files_at(committed.top, self.revision, paths, regular_only=True)))
 
-    files = project_read(limits)
-    _document(_required(files, folder.PROJECT_FILE), 'project', folder.PROJECT_FILE)
-    parsed = {}
-    a, a_cases, a_evaluator, a_subject = _side(names[0], baseline_subject, metric, files, parsed)
-    b, b_cases, b_evaluator, b_subject = _side(names[1], candidate_subject, metric, files, parsed)
-    a_train, b_train = _training(project_read, a, b)
-    return {
-        'format': REPORT_FORMAT, 'revision': revision,
-        'project_path': committed.prefix or '.', 'manifest': _citation(files, folder.PROJECT_FILE),
-        'metric': metric, 'baseline': a, 'candidate': b,
-        'factors': {
-            'declared_metric': _state(a['metric'], b['metric']),
-            'declared_case_count': _factor(a_cases, b_cases, 'count'),
-            'declared_case_dataset': _factor(a_cases, b_cases, 'dataset'),
-            'declared_case_split': _factor(a_cases, b_cases, 'split'),
-            'declared_evaluator_command': _factor(a_evaluator, b_evaluator, 'command'),
-            'declared_evaluator_argument': _factor(a_subject, b_subject, 'argument'),
-            'declared_recipe': _factor(a_subject, b_subject, 'recipe'),
-            'declared_training_inputs': _factor(a_train, b_train, 'inputs'),
-            'declared_training_settings': _settings(a_train.get('settings'), b_train.get('settings')),
-            'producer_commit': _factor(a['summary'], b['summary'], 'producer_commit'),
-            'measured_case_count': _factor(a['summary'], b['summary'], 'count'),
-            'unavailable_case_count': _factor(a['summary'], b['summary'], 'unavailable'),
-            'actual_cases': {'state': 'unknown'},
-            'actual_training_compute': {'state': 'unknown'},
-        },
-        'pairing': {'state': 'unavailable',
-                    'reason': 'Committed summary rows have no case identities or per-case observations.'},
-    }
+    def report(self, metric):
+        names = self.names
+        files, parsed = self.files, self.parsed
+        baseline_subject, candidate_subject = self.subjects
+        a, a_cases, a_evaluator, a_subject = _side(names[0], baseline_subject, metric, files, parsed)
+        b, b_cases, b_evaluator, b_subject = _side(names[1], candidate_subject, metric, files, parsed)
+        if self.training_files is None:
+            # Recipes are loaded only after both requested summary sides pass.
+            self.training_files = self.read({side['recipe'] + '.json': folder.DEFINITION_LIMIT
+                                            for side in (a, b) if side['recipe'] is not None})
+        a_train, b_train = _training(lambda _paths: self.training_files, a, b, self.training)
+        return {
+            'format': REPORT_FORMAT, 'revision': self.revision,
+            'project_path': self.committed.prefix or '.', 'manifest': _citation(files, folder.PROJECT_FILE),
+            'metric': metric, 'baseline': a, 'candidate': b,
+            'factors': {
+                'declared_metric': _state(a['metric'], b['metric']),
+                'declared_case_count': _factor(a_cases, b_cases, 'count'),
+                'declared_case_dataset': _factor(a_cases, b_cases, 'dataset'),
+                'declared_case_split': _factor(a_cases, b_cases, 'split'),
+                'declared_evaluator_command': _factor(a_evaluator, b_evaluator, 'command'),
+                'declared_evaluator_argument': _factor(a_subject, b_subject, 'argument'),
+                'declared_recipe': _factor(a_subject, b_subject, 'recipe'),
+                'declared_training_inputs': _factor(a_train, b_train, 'inputs'),
+                'declared_training_settings': _settings(a_train.get('settings'), b_train.get('settings')),
+                'producer_commit': _factor(a['summary'], b['summary'], 'producer_commit'),
+                'measured_case_count': _factor(a['summary'], b['summary'], 'count'),
+                'unavailable_case_count': _factor(a['summary'], b['summary'], 'unavailable'),
+                'actual_cases': {'state': 'unknown'},
+                'actual_training_compute': {'state': 'unknown'},
+            },
+            'pairing': {'state': 'unavailable',
+                        'reason': 'Committed summary rows have no case identities or per-case observations.'},
+        }
+
+
+def compare_many(directory, *, revision, baseline_benchmark, baseline_subject,
+                 candidate_benchmark, candidate_subject, metrics):
+    """Atomically return ordered unchanged reports for one to sixteen explicit metrics.
+
+    This array is a transport convenience, not a saved-report or scientific format.
+    Immutable Git reads and validation are reused only inside this invocation.
+    """
+    if (not isinstance(metrics, (list, tuple)) or not 1 <= len(metrics) <= MAX_METRICS
+            or any(not isinstance(metric, str) or not _METRIC.fullmatch(metric) for metric in metrics)
+            or len(set(metrics)) != len(metrics)):
+        raise snapshot.SnapshotError('Choose one to sixteen distinct valid metric IDs.', 'invalid')
+    names = _selection(baseline_benchmark, baseline_subject, candidate_benchmark, candidate_subject)
+    comparison = _Comparison(directory, revision, names, baseline_subject, candidate_subject)
+    # No shared mutable result values and no output until every selection succeeds.
+    return [deepcopy(comparison.report(metric)) for metric in metrics]
 
 
 def review_metadata(raw):

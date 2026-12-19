@@ -12,7 +12,7 @@ identities. Inspect the grants before using them.
 `v1.capabilities()["offline_evidence"]`; they are not `Project.call` operations
 and grant no workspace authority. Each descriptor supplies its public function,
 CLI equivalent, closed argument schema, versioned report format and required
-result keys. Paths may also be Python path-like objects. Installed project-format
+result keys (or the batch array’s item format and item keys). Paths may also be Python path-like objects. Installed project-format
 dependencies are required; PostgreSQL's Python driver, a database and a product
 store are not. No project code runs and missing history is never fetched.
 
@@ -45,6 +45,17 @@ JSON alone is allowed. It does not trust the supplied report's conclusions.
 `read_case_context(directory, *, revision, benchmark, subject)` returns the
 [existing authored-context JSON](../case-context.md), including explicit sampling
 unknowns and `scientific_verification=False`. Card contents are not read.
+
+`compare_saved_evidence_many(directory, *, revision, baseline_benchmark,
+baseline_subject, candidate_benchmark, candidate_subject, metrics)` returns an
+ordered list of the same reports as separate single-metric reads. `metrics`
+is a list or tuple of one to sixteen distinct metric IDs. Missing or invalid
+selections refuse the whole call; no partial result is returned. The reader
+shares immutable Git reads and parsers only during that call, and returned
+reports share no mutable values. This is not a saved batch format or a new
+scientific assessment. CLI equivalents are `--metrics NAME OTHER_NAME` and
+optional `--compact` for whitespace only. Do not use a batch with `--save-review`
+or `--check-review`; those preserve the original single-report contract.
 
 Expected reader refusals raise the public `v1.Error`, whose `code` matches the
 CLI's typed error code. Messages contain fixed guidance, not private paths,
