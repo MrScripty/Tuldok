@@ -6,6 +6,63 @@ authority rule and required result keys. Use bare names with Project.call.
 Prefer project_folder credentials when different people need distinct
 identities. Inspect the grants before using them.
 
+## Read saved evidence without a database
+
+`v1.VERSION` remains 1. Discover these additive local Python readers through
+`v1.capabilities()["offline_evidence"]`; they are not `Project.call` operations
+and grant no workspace authority. Each descriptor supplies its public function,
+CLI equivalent, closed argument schema, versioned report format and required
+result keys. Paths may also be Python path-like objects. Installed project-format
+dependencies are required; PostgreSQL's Python driver, a database and a product
+store are not. No project code runs and missing history is never fetched.
+
+```python
+from tuldok_project import v1
+
+selection = dict(revision=full_commit, baseline_benchmark="control",
+                 baseline_subject="fit", candidate_benchmark="candidate",
+                 candidate_subject="fit", metric="loss")
+report = v1.compare_saved_evidence("project", **selection)
+# The comparison reader returns JSON-compatible data; it writes no report file.
+# Read a separately supplied saved report against its original committed sources:
+try:
+    same = v1.check_saved_evidence("project", "comparison.json")
+except v1.Error as error:
+    print(error.code)
+    print(v1.capabilities()["offline_evidence"]["next_actions"].get(error.code))
+context = v1.read_case_context("project", revision=full_commit,
+                               benchmark="control", subject="fit")
+```
+
+`compare_saved_evidence(directory, *, revision, baseline_benchmark,
+baseline_subject, candidate_benchmark, candidate_subject, metric)` returns the
+[existing saved comparison JSON](../compare-saved-evidence.md). It reads exact
+committed definitions and aggregate summaries, ignoring dirty working copies.
+It does not return paired observations, causal evidence or a new scientific
+assessment. `check_saved_evidence(directory, path)` uses that same reader and
+strict saved-report decoder. It refuses changed recorded values; reformatting
+JSON alone is allowed. It does not trust the supplied report's conclusions.
+`read_case_context(directory, *, revision, benchmark, subject)` returns the
+[existing authored-context JSON](../case-context.md), including explicit sampling
+unknowns and `scientific_verification=False`. Card contents are not read.
+
+Expected reader refusals raise the public `v1.Error`, whose `code` matches the
+CLI's typed error code. Messages contain fixed guidance, not private paths,
+selector text or Git stderr. For `unknown-commit`, use a local checkout
+containing the report's exact `revision`, then retry the same read. A full-history
+Git delivery may carry it; a one-commit snapshot can omit it despite identical
+visible files. Ask the project owner for the required history when unavailable;
+do not rewrite the pinned revision, substitute current summaries, fetch
+implicitly, connect a database or retrain as a workaround. `stale` means review
+the report and its selected producing evidence before retrying. `invalid` or
+`not-found` means check the selection and committed files; `io-failed` means
+check local input access. The shared `next_actions` mapping also documents the
+other supported refusal codes. Programming errors are not broadly suppressed.
+
+None of these reads confirms scientific validity, held-out evaluation, independent
+samples, successful reproduction or permission to run work. Existing managed
+`operations`, authentication, approvals and `Project` behavior are unchanged.
+
 For a CPU script that needs only the standard library, check
 `v1.capabilities()["local_trial"].get("stdlib")`. Use `stdlib=True`
 and a trusted interpreter for `v1.trial`, or `packages={}` for
