@@ -159,13 +159,13 @@ def compare(directory, *, revision, baseline_benchmark, baseline_subject, candid
     if not isinstance(metric, str) or not _METRIC.fullmatch(metric):
         raise snapshot.SnapshotError('Choose one valid benchmark metric ID.', 'invalid')
 
-    snapshot.require_commit(directory, revision)
-    object_type = snapshot._git(directory, 'verify the exact comparison revision', 'cat-file', '-t', revision)
-    if object_type.strip() != b'commit':
-        raise snapshot.SnapshotError('The selected revision must be a commit, not a tag object.', 'invalid')
     # Resolve a nested project against the repository root: ls-tree names are
     # literal repo-relative paths. Do not read working files or project code.
     committed = snapshot.ProjectDocuments(directory, commit=revision)
+    snapshot.require_commit(committed.top, revision)
+    object_type = snapshot._git(directory, 'verify the exact comparison revision', 'cat-file', '-t', revision)
+    if object_type.strip() != b'commit':
+        raise snapshot.SnapshotError('The selected revision must be a commit, not a tag object.', 'invalid')
     limits = {folder.PROJECT_FILE: folder.PROJECT_LIMIT}
     for name in names:
         limits.update({f'benchmarks/{name}.json': folder.DEFINITION_LIMIT,

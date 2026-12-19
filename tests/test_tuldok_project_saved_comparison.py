@@ -133,6 +133,14 @@ class SavedComparisonTests(unittest.TestCase):
                     self.compare(self.commit())
                 self.assertEqual(failure.exception.code, 'invalid')
 
+    def test_non_repository_is_not_misreported_as_missing_commit(self):
+        missing = self.repository.parent / 'this-tuldok-path-does-not-exist'
+        with self.assertRaises(snapshot.SnapshotError) as failure:
+            saved_comparison.compare(missing, revision=self.revision, baseline_benchmark='short',
+                                     baseline_subject='fit', candidate_benchmark='long',
+                                     candidate_subject='fit', metric='cost')
+        self.assertEqual(failure.exception.code, 'not-in-git')
+
     def test_revision_and_path_refusals(self):
         for arguments, code in (({'revision': 'HEAD'}, 'invalid'),
                                 ({'revision': '0' * 40}, 'unknown-commit'),

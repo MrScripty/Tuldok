@@ -31,6 +31,31 @@ class SavedEvidenceCLITests(unittest.TestCase):
                 self.assertEqual({p.name for p in Path(temporary).iterdir()}, {output.name})
                 with redirect_stdout(io.StringIO()) as refused, redirect_stderr(io.StringIO()) as error:
                     self.assertEqual(main([*argv, '--save-review', str(output)]), 1)
-                self.assertEqual(refused.getvalue(), '')
+                self.assertEqual(json.loads(refused.getvalue()),
+                                 {'error': {'code': 'output-exists', 'next_action': 'choose-new-output-file'}})
                 self.assertIn('Choose a new file', error.getvalue())
                 self.assertEqual(json.loads(output.read_text(encoding='utf-8')), report)
+
+    def test_runtime_refusal_has_no_error_text_or_paths_in_json(self):
+        from tuldok_project.snapshot import SnapshotError
+
+        args = ['compare-saved-evidence', '/local/private/project', '--revision', '4' * 40,
+                '--baseline-benchmark', 'one', '--baseline-subject', 'base',
+                '--candidate-benchmark', 'two', '--candidate-subject', 'next',
+                '--metric', 'loss']
+        error = SnapshotError('private path in diagnostic', 'unknown-commit', files=['/local/private'])
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary, 'report.json')
+            with patch('tuldok_project.saved_comparison.compare', side_effect=error):
+                for flags in ([], ['--json']):
+                    with self.subTest(flags=flags):
+                        stderr, stdout = io.StringIO(), io.StringIO()
+                        with redirect_stdout(stdout), redirect_stderr(stderr):
+                            self.assertEqual(main([*args, *flags, '--save-review', str(output)]), 1)
+                        self.assertEqual(stderr.getvalue(), 'private path in diagnostic\n')
+                        if flags:
+                            self.assertEqual(json.loads(stdout.getvalue()), {'error': {
+                                'code': 'unknown-commit', 'next_action': 'use-checkout-containing-revision'}})
+                        else:
+                            self.assertEqual(stdout.getvalue(), '')
+                        self.assertFalse(output.exists())
