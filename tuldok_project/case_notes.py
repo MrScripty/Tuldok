@@ -6,8 +6,8 @@ import re
 
 import jsonschema
 
-from . import dependencies, documents, local_inputs, operations, replay, scripts, snapshot, step_outputs
-from .store import ProjectError
+from . import dependencies, documents, local_inputs, operations, replay, scripts, snapshot
+from .errors import ProjectError
 
 SAVED_PATH = 'validation-case.md'
 _FENCE = '```tuldok-case-v1'
@@ -195,6 +195,7 @@ def saved_record(project_id, *, path, text, project=None, expected=None, followu
 
 
 def _committed_sources(project, args):
+    from . import step_outputs
     sources = step_outputs.sources(project, args, 'csv')
     if any(not run['current'] or not replay.committed_run(run) for run, _, _ in sources):
         raise ProjectError('Select current validation runs built from Git. Working files and adopted outputs '

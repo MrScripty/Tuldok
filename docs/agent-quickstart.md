@@ -36,7 +36,16 @@ then run the printed preview. Keep `--view` to see the saved comparison.
 If the summary is empty, follow the delivery's replay instructions.
 For a JSON receipt, read `tu resume project replay.json --summary`
 without a database. It lists all recorded panels and prints preview
-commands. In a private profile, `tu resume project FILE --report`
+commands. From the Tuldok source checkout, this named-receipt read also works
+without the PostgreSQL client package when the project-format Python
+dependencies, including JSON Schema, are already installed. The normal
+full installation still includes the driver; no separate package is provided. The equivalent Python call is
+`from tuldok_project import v1; v1.read_receipt("project", "replay.json")`.
+Both return recorded counts as **unchecked**, including any final panel.
+A marked count table must agree with its embedded receipt, but neither
+that agreement nor this read verifies the numbers or surrounding prose.
+Configured replay, planning and execution still need their normal database
+and product-store prerequisites. In a private profile, `tu resume project FILE --report`
 checks an unfamiliar Markdown or JSON report, including a paired
 case or saved validation view when present. If asked and authorized
 to reproduce a frozen finding with a final panel, choose the preview
