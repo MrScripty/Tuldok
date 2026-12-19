@@ -36,3 +36,15 @@ them is not a replay, scientific verification, or approval to run work.
 Add `--save-review NEW_FILE` to give another agent the same JSON report.
 The command refuses to overwrite an existing file. Review the report
 before adding it to Git, and keep the cited revision reachable.
+
+A recipient with another checkout can recheck the report directly:
+
+```sh
+tu compare-saved-evidence "$LAB/projects/surrogate-lab" --check-review COMPARISON.json --json
+```
+
+The supplied project must contain the pinned commit. The check recomputes the
+report from the saved selectors and committed files, then refuses if any
+recorded value differs. Reformatting whitespace, ordering object keys, or using
+JSON Unicode escapes does not change the check. This verifies a saved report
+against Git, not the scientific claims or authorship of a note that links to it.
