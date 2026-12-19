@@ -48,7 +48,9 @@ paths to its files.
 missing or extra paths. Add `--sources-from ../sources.json` to the
 baseline below. Its variant keeps that list. For individual files use
 `--source path`. The [preview](contracts/script-v1.md#review-local-sources)
-never runs your program. Revisit the list when imports change.
+needs neither a PostgreSQL connection nor its Python driver and never runs
+your program. Saving and planning below still require a configured profile.
+Revisit the list when imports change.
 
 ```bash
 tu trial --cpu "$CPU" --use numpy --env DATA="$DATA" --output cases=cases.csv \
