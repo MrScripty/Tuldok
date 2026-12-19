@@ -4,8 +4,9 @@ Owns section 2.1 of docs/plans/definition-first-projects/spec-m1-m2.md. It walks
 the folder through directory descriptors without following symbolic links,
 accepts only regular files and directories, enforces the size caps, and returns
 every file it could read together with the problems it found. It decodes
-tuldok.json and the definitions (documents.decode) but judges nothing else
-about their content; that is check.py's work. annotations/ may also hold the
+tuldok.json and the definitions (documents.decode) but normally judges nothing else
+about their content; that is check.py's work. read_project_file separately
+validates the manifest alone for both portable readers and store attachment. annotations/ may also hold the
 line files of its tasks, <name>.jsonl (spec-d4.md section 2), which it reads
 as text; whether each has its task is check.py's rule too.
 """
@@ -110,6 +111,22 @@ def read(directory_fd, name, limit):
         return b''.join(chunks)
     finally:
         os.close(fd)
+
+
+def read_project_file(root):
+    """Return tuldok.json decoded and schema-valid, or None when the checker must explain why not."""
+    try:
+        root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    except OSError:
+        return None
+    try:
+        raw = read(root_fd, PROJECT_FILE, PROJECT_LIMIT)
+        document = documents.decode(raw)
+    except (Unsafe, documents.DocumentError):
+        return None
+    finally:
+        os.close(root_fd)
+    return None if documents.schema_problems('project', document) else document
 
 
 def entries(directory_fd):

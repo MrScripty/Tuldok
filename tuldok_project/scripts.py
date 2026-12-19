@@ -5,7 +5,7 @@ import sys
 from typing import TypedDict
 
 from . import dependencies, documents, folder, operations, snapshot
-from .store import ProjectError
+from .errors import ProjectError
 
 EXPERIMENT_PREFIX = 'exp_'
 SOURCE_ADVICE = 'Review imports, data checks and package pins. Only entry points are added automatically.'
