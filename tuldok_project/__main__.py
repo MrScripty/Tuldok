@@ -86,6 +86,17 @@ def _parser():
     export.add_argument('folder', help='the project folder holding tuldok.json')
     export.add_argument('--snapshot', action='store_true', help='review just the current tree without prior history')
     export.add_argument('--json', action='store_true', help='print the complete review as JSON')
+    saved = commands.add_parser('compare-saved-evidence',
+                                help='compare committed benchmark summaries without opening the project database')
+    saved.add_argument('folder', help='the project folder holding tuldok.json')
+    saved.add_argument('--revision', required=True, help='the full Git commit to read')
+    for side in ('baseline', 'candidate'):
+        saved.add_argument(f'--{side}-benchmark', required=True, help=f'{side} benchmark name')
+        saved.add_argument(f'--{side}-subject', required=True, help=f'exact {side} subject name')
+    saved.add_argument('--metric', required=True, help='exact metric name')
+    saved.add_argument('--json', action='store_true', help='emit machine-readable JSON (the default)')
+    saved.add_argument('--save-review', metavar='NEW_FILE',
+                       help='save the comparison as JSON, refusing any existing destination')
     note = commands.add_parser('note', help='print one file under the notes directory of a project folder',
                                description='Print one file under the notes directory of a project folder.')
     note.add_argument('folder', help='the project folder (the one holding tuldok.json)')
@@ -2880,6 +2891,21 @@ def main(argv=None):
             return 2
     if arguments.command == 'saved-case' and arguments.check is None:
         return _read_decision(arguments)
+    if arguments.command == 'compare-saved-evidence':
+        from . import saved_comparison, snapshot
+
+        try:
+            result = saved_comparison.compare(
+                arguments.folder, revision=arguments.revision, metric=arguments.metric,
+                baseline_benchmark=arguments.baseline_benchmark, baseline_subject=arguments.baseline_subject,
+                candidate_benchmark=arguments.candidate_benchmark, candidate_subject=arguments.candidate_subject)
+            if arguments.save_review is not None:
+                _write_comparison(arguments.save_review, result, label='saved evidence comparison')
+        except (ValueError, OSError, snapshot.SnapshotError, UsageError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        _json(result)
+        return 0
     if arguments.command == 'preview-export':
         from . import snapshot, v1
         try:
