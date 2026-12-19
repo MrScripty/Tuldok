@@ -184,6 +184,17 @@ def load_owner(root):
     return owner, files
 
 
+def subject_alias(group, value):
+    """Accept only an alias or exact ID declared for this panel, never fuzzy labels."""
+    panel = SUBJECTS.get(group, {})
+    if value in panel:
+        return value
+    for alias, identity in panel.items():
+        if value == identity:
+            return alias
+    raise ValueError("unknown subject for the selected panel")
+
+
 def extract_data(parts, files, owner, route):
     if parts == ["index"]:
         index = {"source_revision": REV, "benchmark_names": BENCH, "subjects": SUBJECTS,
@@ -194,16 +205,17 @@ def extract_data(parts, files, owner, route):
         return files[parts[1]].decode("utf-8")
     if len(parts) == 3 and parts[0] == "rows":
         k, s = parts[1:]
+        s = subject_alias(k, s)
         return json.dumps(parse_rows(files, k, s), indent=2)
     if len(parts) == 6 and parts[0] == "compare" and route == "candidate":
         _, k1, s1, k2, s2, metric = parts
         return json.dumps(compare_checked(Path(owner["tuldok"]), Path(owner["lab"]),
-                          files, (k1, s1), (k2, s2), metric), indent=2)
+                          files, (k1, subject_alias(k1, s1)), (k2, subject_alias(k2, s2)), metric), indent=2)
     if (len(parts) >= 6 and parts[0] == "compare-many" and route == "candidate"
             and owner.get("batch_metrics", False)):
         _, k1, s1, k2, s2, *metrics = parts
         return json.dumps(compare_many_checked(Path(owner["tuldok"]), Path(owner["lab"]),
-                          files, (k1, s1), (k2, s2), metrics), indent=2)
+                          files, (k1, subject_alias(k1, s1)), (k2, subject_alias(k2, s2)), metrics), indent=2)
     raise ValueError("unknown or unavailable request; see the launch card")
 
 
@@ -220,7 +232,8 @@ def session(args):
         raise ValueError("live packet no longer agrees with frozen inputs")
     route = trial["route"]
     print(files["task.md"].decode("utf-8"))
-    print("Requests: index | read FILE | rows K1|K4 learned|f64")
+    print("Requests: index | read FILE | rows K1|K4 SUBJECT")
+    print("SUBJECT: learned|f64 or the exact subject ID listed for that K panel.")
     if route == "candidate":
         print("Extra request: compare BASE_K BASE_SUBJECT CAND_K CAND_SUBJECT METRIC")
         if owner.get("batch_metrics", False):

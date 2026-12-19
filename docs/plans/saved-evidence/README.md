@@ -178,3 +178,10 @@ well as requests, elapsed time, scores, and failures.
 New allocations also hash the relay implementation when it is installed.
 Keep the chosen relay procedure fixed across both routes; older allocations
 retain their original frozen file list and must not be relabeled as new cohorts.
+
+
+For newly frozen cohorts, subject arguments accept either `learned` / `f64`
+or the corresponding exact ID emitted by `index`, for that K panel only.
+For example, `rows K1 b1-fixed-viscosity` equals `rows K1 learned`.
+The same rule applies to both comparator operations. No fuzzy title matching
+or cross-panel substitution is performed. Do not update an active allocation.
