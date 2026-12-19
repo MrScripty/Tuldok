@@ -24,7 +24,7 @@ class RangeProjectionTests(unittest.TestCase):
         self.report_path = self.fixture.repository / 'comparison.json'
         self.binding_path = self.fixture.repository / 'binding.json'
         self.rule = rules.valid()
-        self.rule['endpoint'] = {'metric': 'cost', 'statistic': 'median', 'units': 'ms/output',
+        self.rule['endpoint'] = {'operation': 'absolute_summary', 'metric': 'cost', 'statistic': 'median', 'units': 'ms/output',
                                  'scope': 'absolute selected output summary, not a difference'}
         self.rule['explanations'][0]['favor_range'] = [2, 3]
         self.rule['explanations'][1]['favor_range'] = [4, 5]
@@ -97,6 +97,67 @@ class RangeProjectionTests(unittest.TestCase):
                 self.save()
                 self.assertEqual(self.cli(), (1, {'error': {'code': 'range-projection-refused'}}))
                 self.binding[field] = original
+
+    def test_missing_unknown_and_delta_rule_operations_refuse(self):
+        # On the prior draft, matching metric/statistic/units and pins returned
+        # arithmetic membership for this free-text delta rule against raw cost.
+        self.rule['endpoint']['scope'] = 'signed candidate-minus-baseline cost change'
+        for operation in (None, 'unknown', 'candidate_minus_baseline'):
+            with self.subTest(operation=operation):
+                if operation is None:
+                    self.rule['endpoint'].pop('operation', None)
+                else:
+                    self.rule['endpoint']['operation'] = operation
+                self.save()  # Re-pin rule deliberately: digest alone is not the guard.
+                self.assertEqual(p.decision_rule.preflight(self.rule)['state'], 'declared')
+                with patch.object(p.saved_comparison, 'check_review_bytes',
+                                  wraps=p.saved_comparison.check_review_bytes) as recheck:
+                    self.assertEqual(self.cli(), (1, {'error': {'code': 'range-projection-refused'}}))
+                    self.assertEqual(recheck.call_count, 1)
+
+    def test_accuracy_gain_rule_refuses_raw_point_eighty_two(self):
+        # Authored synthetic aggregates: .82 level is not the .04 difference.
+        # Commit this evidence normally, without depending on another PR's fixture.
+        for name, value in (('short', .78), ('long', .82)):
+            definition = self.fixture.definition(name)
+            definition['metrics'] = [{'id': 'correct', 'title': 'Image accuracy',
+                                      'units': 'fraction', 'better': 'higher'}]
+            self.fixture.write(f'benchmarks/{name}.json', definition)
+            row = fixtures.results.SummaryRow('fit', 'correct', '', 100, 0,
+                                             *[value] * 6, '', '2026-12-19')
+            self.fixture.write(f'results/{name}.csv', fixtures.results.write_results([row]))
+        revision = self.fixture.commit()
+        self.report = self.fixture.compare(revision=revision, metric='correct')
+        self.rule['endpoint'] = {'metric': 'correct', 'statistic': 'mean', 'units': 'fraction',
+                                 'scope': 'candidate-minus-baseline accuracy gain'}
+        self.rule['explanations'][0]['favor_range'] = [.02, .06]
+        self.rule['explanations'][1]['favor_range'] = [-.06, -.02]
+        self.binding['statistic'] = 'mean'
+        for operation in (None, 'candidate_minus_baseline'):
+            if operation is not None:
+                self.rule['endpoint']['operation'] = operation
+            self.save()
+            self.assertEqual(self.cli(), (1, {'error': {'code': 'range-projection-refused'}}))
+        # A separate absolute-level rule deliberately targets the observed level.
+        self.rule['endpoint']['operation'] = 'absolute_summary'
+        self.rule['endpoint']['scope'] = 'absolute candidate image accuracy mean'
+        self.rule['explanations'][0]['favor_range'] = [.80, .85]
+        self.rule['explanations'][1]['favor_range'] = [.60, .70]
+        self.save()
+        result = self.call()
+        self.assertEqual(result['value'], '0.82')
+        self.assertEqual([m['contains_value'] for m in result['membership']], [True, False])
+        self.assertFalse(result['scientific_verification'])
+
+    def test_operation_guard_does_not_interpret_or_certify_prose(self):
+        # Explicit author labeling is required, not an NLP scope validator.
+        self.rule['endpoint']['scope'] = 'unverified author prose'
+        self.save()
+        code, output = self.cli()
+        self.assertEqual(code, 0)
+        self.assertEqual(output['operation'], 'absolute_summary')
+        self.assertEqual(output['scope_validation'], 'not-performed')
+        self.assertFalse(output['scientific_verification'])
 
     def test_rehashed_tampered_report_still_refuses(self):
         self.report['candidate']['summary']['statistics']['median'] = 22
