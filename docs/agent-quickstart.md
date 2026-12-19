@@ -46,6 +46,8 @@ leaves the finding unchecked even when the validation files match.
 **Final undeclared** means this receipt has no final panel. Keep new
 experiments on validation only.
 
+[Investigate a saved comparison without running it](compare-saved-evidence.md).
+
 **Git summary comparison unavailable** can accompany a full receipt
 match. Read the reason. The receipt checks the listed outputs. The
 separate statistics check needs a committed summary. Inspect scientific
