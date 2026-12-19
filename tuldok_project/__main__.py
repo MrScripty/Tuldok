@@ -3,7 +3,8 @@
 Owns the command-line surface of the package: parsing arguments, printing
 reports as aligned text for a person or as one JSON document, and the exit
 status (0 done, 1 refused or failed, 2 usage error). `check` reads the folder
-alone (check.check_folder). Every other command works on the folder's database
+alone (check.check_folder). `case-context` and `compare-saved-evidence` read
+committed Git evidence without a database. Other commands work on the folder's database
 copy through store.open_project: it opens the project (importing what changed
 on disk), does its one piece of work and closes the Project before exiting, so
 the project's lock is never held past the command. `results` and `values` read
@@ -86,6 +87,10 @@ def _parser():
     export.add_argument('folder', help='the project folder holding tuldok.json')
     export.add_argument('--snapshot', action='store_true', help='review just the current tree without prior history')
     export.add_argument('--json', action='store_true', help='print the complete review as JSON')
+    from . import case_context
+    case_context.configure_parser(commands.add_parser(
+        'case-context', help='inspect Git-authored case declarations and methods citations without a database',
+        description=case_context.__doc__))
     saved = commands.add_parser('compare-saved-evidence',
                                 help='compare committed benchmark summaries without opening the project database')
     saved.add_argument('folder', help='the project folder holding tuldok.json')
@@ -2869,6 +2874,9 @@ def _print_experiment(arguments, item):
 
 def main(argv=None):
     arguments = _parser().parse_args(argv)  # exits with status 2 on a usage error
+    if arguments.command == 'case-context':
+        from . import case_context
+        return case_context.run(arguments)
     if arguments.command == 'resume' and arguments.summary:
         if arguments.include_final or not _receipt_only(arguments):
             print('Use --summary alone or with --json. It lists all panels without checking them. '

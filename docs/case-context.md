@@ -3,9 +3,14 @@
 From an installed Tuldok checkout, without a database:
 
 ```sh
-python -m tuldok_project.case_context PROJECT \
+tu case-context PROJECT \
   --revision FULL_COMMIT --benchmark BENCHMARK_NAME --subject SUBJECT_NAME
 ```
+
+`tu` runs `python -m tuldok_project`; `case-context` is listed in its
+top-level help. The original `python -m tuldok_project.case_context` entry
+point accepts the same arguments and returns the same JSON and exit statuses.
+Both always emit JSON (no `--json` flag is needed).
 
 This optional query returns compact JSON from one exact, locally available Git
 commit. It does not run project code, fetch missing history, open a product

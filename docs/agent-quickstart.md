@@ -47,6 +47,10 @@ leaves the finding unchecked even when the validation files match.
 experiments on validation only.
 
 [Investigate a saved comparison without running it](compare-saved-evidence.md).
+Before interpreting its counts, use `tu case-context project --revision COMMIT
+--benchmark NAME --subject NAME` to find [authored sampling context and methods
+citations](case-context.md). Declarations are unverified; missing sampling facts
+stay unknown. This command does not need a database or run project code.
 
 **Git summary comparison unavailable** can accompany a full receipt
 match. Read the reason. The receipt checks the listed outputs. The
