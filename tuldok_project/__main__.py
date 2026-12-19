@@ -30,7 +30,7 @@ back in place of its unsaved edit or removal.
 `map` prints the project's map (workspace.py): its groups with how many
 models of each kind of change they hold, the lines, the comparisons and the
 track, from the database only. `note` prints one file under notes/, read
-from the folder on disk without the database.
+from the folder on disk by default or a named Git commit, without the database.
 `requests`, `approve` and `decline` work on the build requests asked through
 the app (build_requests.py); approving and declining act as the owner, as
 the actor "command line", and write an activity row each. An approved
@@ -119,6 +119,8 @@ def _parser():
                                description='Print one file under the notes directory of a project folder.')
     note.add_argument('folder', help='the project folder (the one holding tuldok.json)')
     note.add_argument('path', help='the path relative to notes/, for example fits/early-fit.md')
+    note.add_argument('--revision', metavar='FULL_COMMIT',
+                      help='read the committed note instead of the working copy')
 
     notes = commands.add_parser('experiment-notes', help='read committed experiment reports without checking results')
     notes.add_argument('folder', help='the project folder holding tuldok.json')
@@ -963,6 +965,16 @@ def _export(arguments):
 
 def _note(arguments):
     from .errors import ProjectError
+
+    if arguments.revision is not None:
+        from . import snapshot
+        try:
+            raw = folder_reader.read_committed_note(arguments.folder, arguments.path, arguments.revision)
+        except (ProjectError, snapshot.SnapshotError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        sys.stdout.buffer.write(raw)
+        return 0
 
     try:
         shown = folder_reader.read_note(os.path.realpath(arguments.folder), arguments.path)

@@ -50,7 +50,7 @@ try:
         result = v1.read_decision(directory, note=name, include_handoff=sys.argv[4] == 'git')
     else:
         if mode == 'note-cli':
-            argv = ['note', directory, name]
+            argv = ['note', directory, name, *sys.argv[5:]]
         else:
             argv = ['saved-case', directory] + (['--note', name] if name is not None else [])
             if mode == 'summary-cli':
@@ -102,13 +102,13 @@ class OfflineNotes(unittest.TestCase):
         self.note = self.notes / 'finding.md'
         self.note.write_text(study())
 
-    def invoke(self, mode, name='-', *, git=False, extra=(), project=None):
+    def invoke(self, mode, name='-', *, git=False, extra=(), project=None, text=True):
         env = {k: v for k, v in os.environ.items() if not k.startswith('TULDOK_')}
         env.update(PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE='1')
         r = subprocess.run([sys.executable, '-B', '-c', GUARD, mode, str(project or self.project),
                             name, 'git' if git else 'no-process', *extra], cwd=self.root,
-                           env=env, text=True, capture_output=True)
-        self.assertNotIn('Traceback', r.stderr)
+                           env=env, text=text, capture_output=True)
+        self.assertNotIn('Traceback' if text else b'Traceback', r.stderr)
         return r
 
     def inventory(self):
@@ -138,6 +138,65 @@ class OfflineNotes(unittest.TestCase):
         self.assertEqual(json.loads(api.stdout), dict(path='nested/plain.md', text=path.read_text()))
         self.assertEqual(cli.stdout, path.read_text() + '\n')
         self.assertEqual(self.inventory(), before)
+
+    def git(self, *args):
+        return subprocess.run(['git', '-C', str(self.root), '-c', 'user.name=Tuldok Tests',
+                               '-c', 'user.email=tuldok-tests@example.invalid', *args], check=True,
+                              text=True, capture_output=True).stdout.strip()
+
+    def pin_notes(self):
+        self.git('init', '--quiet')
+        self.git('config', 'core.autocrlf', 'false')
+        self.git('add', '.')
+        self.git('commit', '--quiet', '-m', 'Commit methods')
+        return self.git('rev-parse', 'HEAD')
+
+    def test_pinned_note_reads_exact_nested_utf8_not_dirty_working_copy(self):
+        (self.project / 'tuldok.json').unlink()
+        nested = self.notes / 'nested'
+        nested.mkdir()
+        note = nested / 'methods.md'
+        pinned = 'Locally authored method: café\r\nNo final newline'.encode('utf-8')
+        note.write_bytes(pinned)
+        revision = self.pin_notes()
+        note.write_text('Contradictory working methods')
+        before = self.inventory()
+
+        working = self.invoke('note-cli', 'nested/methods.md')
+        actual = self.invoke('note-cli', 'nested/methods.md', git=True, extra=('--revision', revision), text=False)
+        self.assertEqual(working.stdout, 'Contradictory working methods\n')
+        self.assertEqual((actual.returncode, actual.stdout, actual.stderr), (0, pinned, b''))
+        self.assertEqual(self.inventory(), before)
+
+        self.git('add', '.')
+        self.git('commit', '--quiet', '-m', 'Replace methods in later revision')
+        note.unlink()
+        absent = self.invoke('note-cli', 'nested/methods.md', git=True, extra=('--revision', revision), text=False)
+        self.assertEqual((absent.returncode, absent.stdout, absent.stderr), (0, pinned, b''))
+
+    def test_pinned_note_refuses_unsafe_objects_paths_and_revision_selectors(self):
+        (self.notes / 'link.md').symlink_to(self.note.name)
+        (self.notes / 'linked-dir').symlink_to('.')
+        (self.notes / 'directory').mkdir()
+        (self.notes / 'directory' / 'file.md').write_text('A file in a directory')
+        (self.notes / 'bad.md').write_bytes(b'\xff')
+        (self.notes / 'big.md').write_bytes(b'x' * (folder.NOTE_LIMIT + 1))
+        (self.notes / 'full.md').write_bytes(b'x' * folder.NOTE_LIMIT)
+        revision = self.pin_notes()
+        self.git('tag', '-a', 'named', '-m', 'Tag is not a pinned commit object')
+        wrong_revisions = ('HEAD', revision[:12], '0' * len(revision), self.git('rev-parse', 'named'))
+        wrong_paths = ('../fit.py', 'directory/../finding.md', '/fit.py', 'directory//file.md',
+                       'missing.md', 'link.md', 'linked-dir/finding.md', 'directory', 'bad.md', 'big.md')
+        failures = [(name, revision) for name in wrong_paths]
+        failures.extend((self.note.name, selection) for selection in wrong_revisions)
+        for name, selected in failures:
+            with self.subTest(name=name, selected=selected):
+                actual = self.invoke('note-cli', name, git=True, extra=('--revision', selected))
+                self.assertEqual(actual.returncode, 1, actual.stderr + actual.stdout[:120])
+                self.assertEqual(actual.stdout, '')
+                self.assertTrue(actual.stderr)
+        full = self.invoke('note-cli', 'full.md', git=True, extra=('--revision', revision), text=False)
+        self.assertEqual((full.returncode, len(full.stdout), full.stderr), (0, folder.NOTE_LIMIT, b''))
 
     def test_named_and_default_studies_are_unchecked_and_share_the_existing_parser(self):
         before = self.inventory()

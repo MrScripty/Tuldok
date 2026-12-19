@@ -177,6 +177,33 @@ def read_note(folder, path, *, optional=False):
     return {'path': path, 'text': text}
 
 
+def read_committed_note(folder, path, revision):
+    """Return the exact bytes of a bounded UTF-8 note in a named Git commit."""
+    from . import snapshot
+
+    wrong = documents.relative_path_problem(path)
+    if wrong:
+        raise ProjectError(f'The note path {wrong}.', 'invalid')
+    try:
+        path.encode('utf-8')
+    except UnicodeError:
+        raise ProjectError('Use a UTF-8 note path relative to notes/.', 'invalid') from None
+
+    committed = snapshot.ProjectDocuments(folder, commit=revision)
+    snapshot.require_commit(committed.top, revision)
+    if snapshot._git(committed.top, 'verify the note revision', 'cat-file', '-t', revision).strip() != b'commit':
+        raise ProjectError('Select a full Git commit ID, not a tag object.', 'invalid')
+    files = committed.required({f'{NOTES}/{path}': NOTE_LIMIT}, {})
+    if files is None:
+        raise ProjectError(f'No regular note {path!r} in the selected revision.', 'not-found')
+    raw = next(files)
+    try:
+        raw.decode('utf-8')
+    except UnicodeError:
+        raise ProjectError('The committed note is not UTF-8 text.', 'invalid') from None
+    return raw
+
+
 def entries(directory_fd):
     """Return (name, kind) for each entry, sorted; kind is 'file', 'directory', 'link' or 'other'."""
     found = []
