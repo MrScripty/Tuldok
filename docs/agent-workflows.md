@@ -52,6 +52,10 @@ needs neither a PostgreSQL connection nor its Python driver and never runs
 your program. Saving and planning below still require a configured profile.
 Revisit the list when imports change.
 
+`tu check project --json` statically checks the project files without a database
+client or executing project code. Review any errors before configured planning;
+this does not verify scientific results or execution readiness.
+
 ```bash
 tu trial --cpu "$CPU" --use numpy --env DATA="$DATA" --output cases=cases.csv \
     project baseline -- python fit.py '{env.DATA}' '{output}' --baseline
