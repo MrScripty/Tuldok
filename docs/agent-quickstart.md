@@ -223,3 +223,7 @@ can report metrics and files while your model runs.
 ### Inspect a paired prediction
 
 [Compare CSVs and inspect one case](agent-workflows.md#inspect-a-paired-prediction).
+
+For a note that carries the selected methods source with it, add `--markdown`
+to `tu case-context`. It prints exact Git citations and explicit unknowns,
+not a scientific finding; review authored text before sharing it.
