@@ -123,3 +123,34 @@ attempts the full time cap for the latter. Keep scores primary, then time;
 a quick wrong result is not a win. This small one-task cohort can reveal
 errors and indicate usability, not establish generality, causal scientific
 claims, human preference or a robust productivity improvement.
+
+## Optional transcript relay for the operator
+
+When copying JSON responses through chat becomes the bottleneck, export the
+existing event log instead of rerunning requests. This helper is independent
+of the frozen driver and does not change its start, request, or end events:
+
+```sh
+python docs/plans/saved-evidence/relay.py "$RUN/events-TRIAL_ID.jsonl" \
+  --out /absolute/private/new-participant-responses-1.json --limit 10
+```
+
+Give that participant only the new response file. It contains complete
+logged request/response strings in request order, with request numbers.
+Do not give them the original event log: it contains owner-only diagnostics.
+Do not use a relay containing another participant's evidence.
+
+The report's `next_request` is a cursor, not a success count. Export later
+responses with `--after NEXT_REQUEST` and a new destination. Requests whose
+response the driver withheld at the time cap are counted in
+`withheld_requests`, never exposed. An in-progress final event line waits
+for the next export. Use a smaller `--limit` if the bounded output refuses.
+
+The helper neither executes requests nor grants filesystem access. Its
+input path is selected by the operator, not the participant. If native
+agents read the output file directly, record that access change for both
+routes, its delivery latency, and any deviation from the frozen protocol.
+Do not call such an in-progress adaptation a clean confirmatory trial.
+Keep the same relay procedure across routes in a new matched cohort.
+The output contains evidence text, not a scoring rubric or other owner data;
+it still needs private handling. Existing destinations are never replaced.
