@@ -1,0 +1,42 @@
+{
+  "format": "tuldok_next_test_v1",
+  "question": "Does the change hold on independent people?",
+  "sampling": {
+    "state": "declared",
+    "unit": "person",
+    "population": "held-out people",
+    "basis": "100 people, 600 augmented images; unit is person, not image"
+  },
+  "endpoint": {
+    "metric": "accuracy",
+    "statistic": "mean",
+    "units": "fraction",
+    "scope": "signed candidate-minus-control change in held-out accuracy scored once per person"
+  },
+  "held_fixed": [
+    "training budget",
+    "evaluation people"
+  ],
+  "changed": [
+    "architecture"
+  ],
+  "explanations": [
+    {
+      "explanation": "capacity helps",
+      "prediction": "gain exceeds threshold",
+      "favor_range": [
+        0.02,
+        1
+      ]
+    },
+    {
+      "explanation": "gain disappears",
+      "prediction": "negative gain",
+      "favor_range": [
+        -1,
+        -0.02
+      ]
+    }
+  ],
+  "inconclusive": "Gain between -0.02 and 0.02 or uncertainty crossing decision ranges."
+}
