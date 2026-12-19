@@ -98,3 +98,29 @@ This output is opt-in and does not change versioned JSON or saved-comparison
 reports. Refusals remain the same machine-readable JSON with nonzero status,
 even when `--markdown` is selected. No file is saved automatically. Review a
 note before copying it into Git or sharing its project-authored content.
+
+## Read a known methods line citation without returning the whole note
+
+When a reviewer or authored citation already identifies lines, add an explicit
+range at the same commit, for example `--lines 5:11` to the pinned Lab `note`
+command above. Line numbers are 1-based and inclusive; only LF separates lines.
+The command returns the original bytes of those lines, preserving CRLF and a
+missing final LF. It adds no header. Keep the commit, path and range with the
+excerpt when citing it; this command does not discover relevant lines or decide
+whether an excerpt is sufficient scientific context.
+
+The Python equivalent returns bytes and raises `v1.Error` on expected refusal:
+
+```python
+from tuldok_project import v1
+excerpt = v1.read_committed_note(project, "fits/methods.md",
+                                revision=full_commit, lines=(5, 11))
+```
+
+Ranges require `--revision`, contain at most 200 lines and return at most 64 KiB.
+Coordinates must be positive integers no larger than 1,048,576. An invalid or
+out-of-bounds range fails without printing a partial excerpt. The entire
+regular UTF-8 note is still read and validated against the existing 1 MiB cap
+before selection, so slicing cannot hide damaged bytes elsewhere in the note.
+Omitting the range preserves the full pinned-note output. This bounds delivery,
+not Git I/O or measured token usage, and does not establish scientific quality.

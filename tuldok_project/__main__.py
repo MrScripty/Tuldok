@@ -122,6 +122,9 @@ def _parser():
     note.add_argument('--revision', metavar='FULL_COMMIT',
                       help='read the committed note instead of the working copy')
 
+    note.add_argument('--lines', metavar='START:END',
+                      help='with --revision, read 1-based inclusive LF lines (at most 200 lines / 64 KiB)')
+
     notes = commands.add_parser('experiment-notes', help='read committed experiment reports without checking results')
     notes.add_argument('folder', help='the project folder holding tuldok.json')
     notes.add_argument('--json', action='store_true', help='include Git revision, paths, targets and unchecked text')
@@ -966,10 +969,19 @@ def _export(arguments):
 def _note(arguments):
     from .errors import ProjectError
 
+    selected_lines = None
+    if arguments.lines is not None:
+        import re
+        if (arguments.revision is None or len(arguments.lines) > 15
+                or not re.fullmatch(r'[0-9]{1,7}:[0-9]{1,7}', arguments.lines)):
+            print('Use --lines START:END with --revision and positive ASCII line numbers.', file=sys.stderr)
+            return 1
+        selected_lines = tuple(int(n) for n in arguments.lines.split(':'))
     if arguments.revision is not None:
         from . import snapshot
         try:
-            raw = folder_reader.read_committed_note(arguments.folder, arguments.path, arguments.revision)
+            raw = folder_reader.read_committed_note(arguments.folder, arguments.path, arguments.revision,
+                                                    lines=selected_lines)
         except (ProjectError, snapshot.SnapshotError) as exc:
             print(str(exc), file=sys.stderr)
             return 1

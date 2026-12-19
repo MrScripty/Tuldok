@@ -99,6 +99,17 @@ def read_case_context(directory, *, revision, benchmark, subject) -> dict:
                                  benchmark=benchmark, subject=subject)
 
 
+def read_committed_note(directory, path, *, revision, lines=None) -> bytes:
+    """Read exact committed UTF-8 note bytes without a database or execution.
+
+    Optional lines=(start, end) is 1-based inclusive, LF-delimited, limited to
+    200 lines / 64 KiB. The entire note is validated first (maximum 1 MiB).
+    No scientific interpretation, automatic line discovery or provenance header.
+    """
+    return _read_offline_evidence(folder.read_committed_note, directory, path,
+                                 revision=revision, lines=lines)
+
+
 def review_request(directory, request, *, dsn=None):
     """Trusted local owner preview including a committed experiment when available. No approval."""
     from . import build_requests, builds, service
@@ -354,7 +365,7 @@ def capabilities():
     return {'version': VERSION, 'request_states': list(operations.REQUEST_STATES),
             'experiment_keys': list(Experiment.__annotations__), 'read_experiment_notes': True, 'review_request': True,
             'followup_from_study': True,
-            'read_receipt': True, 'benchmark_variants': True, 'benchmark_name_placeholder': True,
+            'read_receipt': True, 'read_committed_note': True, 'benchmark_variants': True, 'benchmark_name_placeholder': True,
             'export_preview': {'comparisons': True, 'snapshot': True},
             'offline_evidence': _offline_evidence_capabilities(saved_comparison_refusal.actions()),
             'local_trial': {'stdlib': True, 'save_variant': True, 'variant_script': True, 'variant_module': True,

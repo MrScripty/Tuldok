@@ -177,8 +177,23 @@ def read_note(folder, path, *, optional=False):
     return {'path': path, 'text': text}
 
 
-def read_committed_note(folder, path, revision):
-    """Return the exact bytes of a bounded UTF-8 note in a named Git commit."""
+NOTE_EXCERPT_LINES = 200
+NOTE_EXCERPT_BYTES = 64 * 1024
+
+
+def read_committed_note(folder, path, revision, *, lines=None):
+    """Return exact UTF-8 note bytes, optionally a bounded inclusive LF-line range.
+
+    Validate the entire committed note before selecting any excerpt. Coordinates
+    refer to the immutable blob, not the working copy; this is not a search.
+    """
+    if lines is not None:
+        if (not isinstance(lines, tuple) or len(lines) != 2
+                or any(type(n) is not int for n in lines)
+                or not 1 <= lines[0] <= lines[1] <= NOTE_LIMIT
+                or lines[1] - lines[0] + 1 > NOTE_EXCERPT_LINES):
+            raise ProjectError('Use an inclusive (start, end) line tuple with positive integers, '
+                               'at most 200 lines, and coordinates at most 1048576.', 'invalid')
     from . import snapshot
 
     wrong = documents.relative_path_problem(path)
@@ -201,6 +216,19 @@ def read_committed_note(folder, path, revision):
         raw.decode('utf-8')
     except UnicodeError:
         raise ProjectError('The committed note is not UTF-8 text.', 'invalid') from None
+    if lines is not None:
+        # Only LF delimits lines. Retain CRLF and the absence of a final LF.
+        parts = raw.split(b'\n')
+        count = 0 if not raw else len(parts) - int(raw.endswith(b'\n'))
+        first, last = lines
+        if last > count:
+            raise ProjectError('The requested line range exceeds the committed note.', 'invalid')
+        excerpt = b'\n'.join(parts[first - 1:last])
+        if last < len(parts):
+            excerpt += b'\n'
+        if len(excerpt) > NOTE_EXCERPT_BYTES:
+            raise ProjectError('The requested note excerpt exceeds 65536 bytes.', 'invalid')
+        return excerpt
     return raw
 
 
