@@ -62,3 +62,10 @@ The array is a read-only convenience, not a saved-review format.
 `--save-review` and `--check-review` still accept only single-metric
 reports. Choose individual reports for handoff. No metrics or hidden final
 evidence are selected automatically.
+
+Use `--compact` to print the same comparison JSON values without indentation,
+including Unicode text. This applies only to this command. It preserves
+single-report and batch objects and saved-review contents by value; it does
+not reduce the scientific evidence or the internal verification work.
+Runtime refusals are also compact JSON, with the same nonzero exit status.
+Whitespace byte savings are not measured token or research-quality gains.

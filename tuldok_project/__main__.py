@@ -101,6 +101,7 @@ def _parser():
     metric_selection.add_argument('--metrics', nargs='+', metavar='METRIC',
                                   help='read up to sixteen explicit metrics as an array; cannot save a review')
     saved.add_argument('--json', action='store_true', help='emit machine-readable JSON (the default)')
+    saved.add_argument('--compact', action='store_true', help='emit the same JSON values without indentation')
     saved.add_argument('--save-review', metavar='NEW_FILE',
                        help='save the comparison as JSON, refusing any existing destination')
     note = commands.add_parser('note', help='print one file under the notes directory of a project folder',
@@ -2900,6 +2901,12 @@ def main(argv=None):
     if arguments.command == 'compare-saved-evidence':
         from . import saved_comparison, saved_comparison_refusal, snapshot
 
+        def emit(value):
+            if arguments.compact:
+                print(json.dumps(value, ensure_ascii=False, separators=(',', ':'), allow_nan=False))
+            else:
+                _json(value)
+
         selected = dict(metric=arguments.metric, baseline_benchmark=arguments.baseline_benchmark,
                         baseline_subject=arguments.baseline_subject, candidate_benchmark=arguments.candidate_benchmark,
                         candidate_subject=arguments.candidate_subject)
@@ -2927,12 +2934,12 @@ def main(argv=None):
                 if arguments.save_review is not None:
                     _write_comparison(arguments.save_review, result, label='saved evidence comparison')
         except (ValueError, OSError, snapshot.SnapshotError, UsageError) as exc:
-            if arguments.json:
+            if arguments.json or arguments.compact:
                 original = exc.__context__ if isinstance(exc, UsageError) else None
-                _json(saved_comparison_refusal.refusal(original if isinstance(original, OSError) else exc))
+                emit(saved_comparison_refusal.refusal(original if isinstance(original, OSError) else exc))
             print(str(exc), file=sys.stderr)
             return 1
-        _json(result)
+        emit(result)
         return 0
     if arguments.command == 'preview-export':
         from . import snapshot, v1
