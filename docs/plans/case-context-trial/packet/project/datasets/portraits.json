@@ -1,0 +1,16 @@
+{
+  "format": "tuldok_definition_v1",
+  "kind": "dataset",
+  "title": "Synthetic portrait splits",
+  "description": "Authored scenario, not collected or measured data. Split names describe image partitions, not independence of people.",
+  "card": "notes/methods.md",
+  "splits": {
+    "development": 600,
+    "holdout": 600,
+    "untouched": 240
+  },
+  "earlier_work": {
+    "rebuild": "no",
+    "reason": "Authored synthetic evidence-reading fixture; there is no model or execution workload."
+  }
+}

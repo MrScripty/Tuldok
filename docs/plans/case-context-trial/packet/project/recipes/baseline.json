@@ -1,0 +1,11 @@
+{
+  "format": "tuldok_definition_v1",
+  "kind": "recipe",
+  "title": "Frozen baseline classifier \u2014 synthetic",
+  "description": "Authored scenario. Frozen classifier; no weights, training executable or real inference. The same two frozen classifiers are used on each scored panel.",
+  "card": "notes/methods.md",
+  "earlier_work": {
+    "rebuild": "no",
+    "reason": "Authored synthetic evidence-reading fixture; there is no model or execution workload."
+  }
+}
