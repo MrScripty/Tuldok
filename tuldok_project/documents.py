@@ -17,6 +17,19 @@ import re
 
 import jsonschema
 
+def canonical_value(value):
+    """A value as it is compared: numbers by value (1 is 1.0), booleans apart from numbers."""
+    if isinstance(value, bool):
+        return ('b', value)
+    if isinstance(value, (int, float)):
+        return ('n', float(value))
+    if isinstance(value, str):
+        return ('s', value)
+    if value is None:
+        return ('z',)
+    return ('j', json.dumps(value, sort_keys=True))
+
+
 PROJECT_FORMAT = 'tuldok_project_v1'
 DEFINITION_FORMAT = 'tuldok_definition_v1'
 
