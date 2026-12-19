@@ -107,7 +107,11 @@ def _parser():
     for side in ('baseline', 'candidate'):
         saved.add_argument(f'--{side}-benchmark', help=f'{side} benchmark name')
         saved.add_argument(f'--{side}-subject', help=f'exact {side} subject name')
-    saved.add_argument('--metric', help='exact metric name')
+    metric_selection = saved.add_mutually_exclusive_group()
+    metric_selection.add_argument('--metric', help='exact metric name')
+    metric_selection.add_argument('--metrics', nargs='+', metavar='METRIC',
+                                  help='one to sixteen explicit metrics; return ordered unchanged reports')
+    saved.add_argument('--compact', action='store_true', help='emit the same JSON values without indentation')
     saved.add_argument('--json', action='store_true', help='emit machine-readable JSON (the default)')
     saved.add_argument('--save-review', metavar='NEW_FILE',
                        help='save the comparison as JSON, refusing any existing destination')
@@ -2954,8 +2958,12 @@ def main(argv=None):
                         baseline_subject=arguments.baseline_subject, candidate_benchmark=arguments.candidate_benchmark,
                         candidate_subject=arguments.candidate_subject)
         if arguments.check_review is not None:
-            if any(value is not None for value in (*selected.values(), arguments.save_review)):
+            if any(value is not None for value in (*selected.values(), arguments.metrics, arguments.save_review)):
                 print('Use --check-review without manual selectors or --save-review.', file=sys.stderr)
+                return 2
+        elif arguments.metrics is not None:
+            if any(value is None for key, value in selected.items() if key != 'metric') or arguments.save_review:
+                print('With --metrics, specify both benchmarks and subjects without --save-review.', file=sys.stderr)
                 return 2
         elif any(value is None for value in selected.values()):
             print('With --revision, specify both benchmarks and subjects and the metric.', file=sys.stderr)
@@ -2963,17 +2971,25 @@ def main(argv=None):
         try:
             if arguments.check_review is not None:
                 result = saved_comparison.check_review(arguments.folder, arguments.check_review)
+            elif arguments.metrics is not None:
+                del selected['metric']
+                result = saved_comparison.compare_many(arguments.folder, revision=arguments.revision,
+                                                       metrics=arguments.metrics, **selected)
             else:
                 result = saved_comparison.compare(arguments.folder, revision=arguments.revision, **selected)
                 if arguments.save_review is not None:
                     _write_comparison(arguments.save_review, result, label='saved evidence comparison')
         except (ValueError, OSError, snapshot.SnapshotError, UsageError) as exc:
-            if arguments.json:
+            if arguments.json or arguments.compact:
                 original = exc.__context__ if isinstance(exc, UsageError) else None
                 _json(saved_comparison_refusal.refusal(original if isinstance(original, OSError) else exc))
             print(str(exc), file=sys.stderr)
             return 1
-        _json(result)
+        if arguments.compact:
+            json.dump(result, sys.stdout, ensure_ascii=False, separators=(',', ':'), default=str)
+            sys.stdout.write('\n')
+        else:
+            _json(result)
         return 0
     if arguments.command == 'export':
         return _export(arguments)

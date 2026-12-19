@@ -59,7 +59,8 @@ else:
     else:
         arguments = ['compare-saved-evidence', directory, '--json']
     for key, value in selection.items():
-        arguments += ['--check-review' if key == 'path' else '--' + key.replace('_', '-'), value]
+        arguments += ['--check-review' if key == 'path' else '--' + key.replace('_', '-')]
+        arguments += value if isinstance(value, list) else [value]
     status = main(arguments)
 assert not attempts
 assert not any(n == 'psycopg' or n.startswith('psycopg.') for n in sys.modules)
@@ -110,6 +111,14 @@ class PublicOfflineEvidence(unittest.TestCase):
                                                        benchmark='short', subject='fit'))
         self.assertFalse(context['scientific_verification'])
         self.assertEqual(set(context['sampling'].values()), {'unknown'})
+
+    def test_guarded_batch_has_same_single_report_and_typed_refusals(self):
+        selection = dict(self.selection)
+        del selection['metric']
+        report = self.paired('compare_saved_evidence_many', dict(selection, metrics=['cost']))
+        self.assertEqual(report, [saved_comparison.compare(self.project, **self.selection)])
+        self.paired('compare_saved_evidence_many', dict(selection, metrics=['cost', 'missing']), 'not-found')
+        self.paired('compare_saved_evidence_many', dict(selection, metrics=['cost', 'cost']), 'invalid')
 
     def test_guarded_unknown_revision_and_stale_refusals(self):
         self.paired('compare_saved_evidence', dict(self.selection, revision='0' * 40), 'unknown-commit')

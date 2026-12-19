@@ -70,6 +70,19 @@ def compare_saved_evidence(directory, *, revision, baseline_benchmark, baseline_
                                  metric=metric)
 
 
+def compare_saved_evidence_many(directory, *, revision, baseline_benchmark, baseline_subject,
+                                candidate_benchmark, candidate_subject, metrics) -> list[dict]:
+    """Read ordered unchanged reports for one to sixteen explicit metrics, atomically.
+
+    Reuses immutable Git inputs within this call only. Not a persisted report format.
+    """
+    from . import saved_comparison
+    return _read_offline_evidence(saved_comparison.compare_many, directory, revision=revision,
+                                 baseline_benchmark=baseline_benchmark, baseline_subject=baseline_subject,
+                                 candidate_benchmark=candidate_benchmark, candidate_subject=candidate_subject,
+                                 metrics=metrics)
+
+
 def check_saved_evidence(directory, path) -> dict:
     """Recompute a named saved comparison against Git; scientific claims remain unchecked.
 
@@ -308,8 +321,20 @@ def _offline_evidence_capabilities(actions):
                 'result_format': result_format, 'result_keys': list(result_keys)}
     comparison_keys = ['format', 'revision', 'project_path', 'manifest', 'metric',
                        'baseline', 'candidate', 'factors', 'pairing']
+    batch = operation('compare_saved_evidence_many', 'tu compare-saved-evidence --metrics',
+                      ['directory', 'revision', 'baseline_benchmark', 'baseline_subject',
+                       'candidate_benchmark', 'candidate_subject', 'metrics'],
+                      None, comparison_keys)
+    batch['arguments']['properties']['metrics'] = {'type': 'array', 'minItems': 1, 'maxItems': 16,
+                                                  'uniqueItems': True, 'items': {'type': 'string'}}
+    del batch['result_format']
+    batch['item_keys'] = batch.pop('result_keys')
+    batch['result_type'] = 'array'
+    batch['item_format'] = 'tuldok_saved_comparison_v1'
+    batch['atomic'] = True
     return {'requires_database': False, 'mutation': False, 'executes_project_code': False,
             'scientific_verification': False, 'error_type': 'v1.Error', 'next_actions': actions,
+            'compare_saved_evidence_many': batch,
             'compare_saved_evidence': operation('compare_saved_evidence', 'tu compare-saved-evidence',
                 ['directory', 'revision', 'baseline_benchmark', 'baseline_subject',
                  'candidate_benchmark', 'candidate_subject', 'metric'],
