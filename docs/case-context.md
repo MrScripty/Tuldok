@@ -56,6 +56,21 @@ query does not extract the card's 16 fitting scenes and four starts into
 verified sampling fields. It must not label those cases independent or
 held-out based on the count.
 
+Follow the methods citation at the same revision. Pass the card path
+relative to `notes/` (strip that leading directory):
+
+```sh
+tu note "$LAB/projects/surrogate-lab" \
+  fits/full-ai-temporal-b4-fixed-viscosity-train--c46a165da290edc5.md \
+  --revision 113ad75b13d2742e0b615acfaf82b028fc16c5b8
+```
+
+The optional full commit ID makes `note` read only the exact committed
+regular UTF-8 note, up to 1 MiB, even if the working note differs. It
+does not fetch missing history, run anything, or verify the author's
+scientific statements. Without `--revision`, `note` reads the working
+copy instead.
+
 Missing recipe definitions or regular card files are marked unavailable.
 Symlinks are never followed; non-UTF-8 card references are refused. Overlong split names (more than 256 characters)
 and card references (more than 512 characters) are refused rather than
