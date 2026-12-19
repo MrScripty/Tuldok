@@ -96,7 +96,10 @@ def _parser():
     for side in ('baseline', 'candidate'):
         saved.add_argument(f'--{side}-benchmark', help=f'{side} benchmark name')
         saved.add_argument(f'--{side}-subject', help=f'exact {side} subject name')
-    saved.add_argument('--metric', help='exact metric name')
+    metric_selection = saved.add_mutually_exclusive_group()
+    metric_selection.add_argument('--metric', help='exact metric name')
+    metric_selection.add_argument('--metrics', nargs='+', metavar='METRIC',
+                                  help='read up to sixteen explicit metrics as an array; cannot save a review')
     saved.add_argument('--json', action='store_true', help='emit machine-readable JSON (the default)')
     saved.add_argument('--save-review', metavar='NEW_FILE',
                        help='save the comparison as JSON, refusing any existing destination')
@@ -2901,8 +2904,13 @@ def main(argv=None):
                         baseline_subject=arguments.baseline_subject, candidate_benchmark=arguments.candidate_benchmark,
                         candidate_subject=arguments.candidate_subject)
         if arguments.check_review is not None:
-            if any(value is not None for value in (*selected.values(), arguments.save_review)):
+            if any(value is not None for value in (*selected.values(), arguments.metrics, arguments.save_review)):
                 print('Use --check-review without manual selectors or --save-review.', file=sys.stderr)
+                return 2
+        elif arguments.metrics is not None:
+            if arguments.save_review is not None or any(value is None for key, value in selected.items()
+                                                        if key != 'metric'):
+                print('With --metrics, specify both benchmarks and subjects without --save-review.', file=sys.stderr)
                 return 2
         elif any(value is None for value in selected.values()):
             print('With --revision, specify both benchmarks and subjects and the metric.', file=sys.stderr)
@@ -2910,6 +2918,10 @@ def main(argv=None):
         try:
             if arguments.check_review is not None:
                 result = saved_comparison.check_review(arguments.folder, arguments.check_review)
+            elif arguments.metrics is not None:
+                result = saved_comparison.compare_many(
+                    arguments.folder, revision=arguments.revision, metrics=arguments.metrics,
+                    **{key: value for key, value in selected.items() if key != 'metric'})
             else:
                 result = saved_comparison.compare(arguments.folder, revision=arguments.revision, **selected)
                 if arguments.save_review is not None:

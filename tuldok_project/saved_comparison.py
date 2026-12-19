@@ -9,6 +9,7 @@ _METRIC = re.compile(r'[a-z][a-z0-9_]{0,63}')
 _MISSING = object()
 REPORT_FORMAT = 'tuldok_saved_comparison_v1'
 _MAX_CHANGED_KEYS = 12
+MAX_METRICS = 16
 
 
 def _one(items, key, value, label):
@@ -205,6 +206,23 @@ def compare(directory, *, revision, baseline_benchmark, baseline_subject, candid
         'pairing': {'state': 'unavailable',
                     'reason': 'Committed summary rows have no case identities or per-case observations.'},
     }
+
+
+
+def compare_many(directory, *, revision, baseline_benchmark, baseline_subject,
+                 candidate_benchmark, candidate_subject, metrics):
+    """Return up to sixteen explicit metric reports, atomically, using the single-read rules.
+
+    The array is a transport convenience, not a saved-report format. Each item
+    is an unchanged v1 report; no values, units or evidence are synthesized.
+    """
+    if (not isinstance(metrics, (list, tuple)) or not 1 <= len(metrics) <= MAX_METRICS
+            or any(not isinstance(metric, str) or not _METRIC.fullmatch(metric) for metric in metrics)
+            or len(set(metrics)) != len(metrics)):
+        raise snapshot.SnapshotError('Choose one to sixteen distinct valid metric IDs.', 'invalid')
+    return [compare(directory, revision=revision, baseline_benchmark=baseline_benchmark,
+                    baseline_subject=baseline_subject, candidate_benchmark=candidate_benchmark,
+                    candidate_subject=candidate_subject, metric=metric) for metric in metrics]
 
 
 def check_review(directory, path):

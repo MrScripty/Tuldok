@@ -48,3 +48,17 @@ report from the saved selectors and committed files, then refuses if any
 recorded value differs. Reformatting whitespace, ordering object keys, or using
 JSON Unicode escapes does not change the check. This verifies a saved report
 against Git, not the scientific claims or authorship of a note that links to it.
+
+## Read several explicit metrics in one request
+
+Use `--metrics per_output_median_ms pressure_relative_l2 tracer_relative_l2`
+instead of `--metric` to return an ordered JSON array of up to sixteen
+distinct metrics for the same selected pair. Each item is the existing
+single-metric report. An invalid or missing metric refuses the entire
+request rather than silently omitting that metric. This reduces agent
+round trips, not the amount of verification performed.
+
+The array is a read-only convenience, not a saved-review format.
+`--save-review` and `--check-review` still accept only single-metric
+reports. Choose individual reports for handoff. No metrics or hidden final
+evidence are selected automatically.
