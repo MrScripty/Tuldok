@@ -1,0 +1,138 @@
+{
+  "format": "tuldok_saved_comparison_v1",
+  "revision": "0132293cba94dd90965e3686830ed55a32061a8e",
+  "project_path": "docs/plans/cold-handoff/packet/project",
+  "manifest": {
+    "path": "tuldok.json",
+    "blob": "2e7859414ffa0583ae9aca46d7584135c45033d8"
+  },
+  "metric": "latency_ms",
+  "baseline": {
+    "benchmark": "benchmarks/archived-cold",
+    "subject": "baseline",
+    "recipe": "recipes/baseline",
+    "metric": {
+      "id": "latency_ms",
+      "title": "Latency per request",
+      "units": "ms/request",
+      "better": "lower"
+    },
+    "evidence": {
+      "definition": {
+        "path": "benchmarks/archived-cold.json",
+        "blob": "aad657be54f79bf17a02d861584b6af3b266eaf9"
+      },
+      "summary": {
+        "path": "results/archived-cold.csv",
+        "blob": "f9d5e4f3ecdb78ed9553bc9d294203226f40f5d1"
+      },
+      "recipe": {
+        "path": "recipes/baseline.json",
+        "blob": "43ea4b6b37837483698c5da4d1f362c3a6418826"
+      }
+    },
+    "summary": {
+      "count": 20,
+      "unavailable": 0,
+      "statistics": {
+        "mean": 12.0,
+        "median": 12.0,
+        "p10": 12.0,
+        "p90": 12.0,
+        "min": 12.0,
+        "max": 12.0
+      },
+      "producer_commit": null,
+      "produced": "2026-12-19",
+      "producer_binding": "unbound"
+    }
+  },
+  "candidate": {
+    "benchmark": "benchmarks/archived-warm",
+    "subject": "parser",
+    "recipe": "recipes/parser",
+    "metric": {
+      "id": "latency_ms",
+      "title": "Latency per request",
+      "units": "ms/request",
+      "better": "lower"
+    },
+    "evidence": {
+      "definition": {
+        "path": "benchmarks/archived-warm.json",
+        "blob": "0665f6b79e3890389e968523df2c1540b2e8b8e4"
+      },
+      "summary": {
+        "path": "results/archived-warm.csv",
+        "blob": "3a9fdbe8d1aec44de117b68f3a5d61e47c6d05dd"
+      },
+      "recipe": {
+        "path": "recipes/parser.json",
+        "blob": "1b964831ca9e710fe40ebe11a37626edfcd09363"
+      }
+    },
+    "summary": {
+      "count": 20,
+      "unavailable": 0,
+      "statistics": {
+        "mean": 9.0,
+        "median": 9.0,
+        "p10": 9.0,
+        "p90": 9.0,
+        "min": 9.0,
+        "max": 9.0
+      },
+      "producer_commit": null,
+      "produced": "2026-12-19",
+      "producer_binding": "unbound"
+    }
+  },
+  "factors": {
+    "declared_metric": {
+      "state": "same"
+    },
+    "declared_case_count": {
+      "state": "same"
+    },
+    "declared_case_dataset": {
+      "state": "same"
+    },
+    "declared_case_split": {
+      "state": "same"
+    },
+    "declared_evaluator_command": {
+      "state": "unknown"
+    },
+    "declared_evaluator_argument": {
+      "state": "unknown"
+    },
+    "declared_recipe": {
+      "state": "changed"
+    },
+    "declared_training_inputs": {
+      "state": "unknown"
+    },
+    "declared_training_settings": {
+      "state": "unknown"
+    },
+    "producer_commit": {
+      "state": "unknown"
+    },
+    "measured_case_count": {
+      "state": "same"
+    },
+    "unavailable_case_count": {
+      "state": "same"
+    },
+    "actual_cases": {
+      "state": "unknown"
+    },
+    "actual_training_compute": {
+      "state": "unknown"
+    }
+  },
+  "pairing": {
+    "state": "unavailable",
+    "reason": "Committed summary rows have no case identities or per-case observations."
+  }
+}
