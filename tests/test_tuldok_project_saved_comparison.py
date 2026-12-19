@@ -94,6 +94,50 @@ class SavedComparisonTests(unittest.TestCase):
         self.assertEqual(factors['actual_training_compute']['state'], 'unknown')
         self.assertEqual(factors['producer_commit']['state'], 'unknown')
 
+    def test_reopen_in_a_fresh_clone_and_refuse_altered_reports(self):
+        original = self.compare()
+        with tempfile.TemporaryDirectory() as temporary:
+            destination = Path(temporary)
+            checkout = destination / 'clone'
+            subprocess.run(['git', 'clone', '--quiet', '--no-local', str(self.repository),
+                            str(checkout)], check=True)
+            other_project = checkout / 'nested' / 'study'
+            (other_project / 'results' / 'short.csv').write_text('dirty,ignored')
+            review = destination / 'review.json'
+            encoded = json.dumps(original, sort_keys=True, ensure_ascii=True, indent=4)
+            review.write_text(encoded, encoding='utf-8')
+            self.assertEqual(saved_comparison.check_review(other_project, review), original)
+            self.assertEqual(review.read_text(encoding='utf-8'), encoded)
+
+            for change in (
+                    lambda report: report.update(project_path='other/study'),
+                    lambda report: report['manifest'].update(blob='0' * 40),
+                    lambda report: report['baseline']['summary'].update(count=True),
+                    lambda report: report['baseline']['evidence']['summary'].update(path='untrusted.csv')):
+                report = json.loads(encoded)
+                change(report)
+                review.write_text(json.dumps(report), encoding='utf-8')
+                with self.subTest(change=change), self.assertRaises(snapshot.SnapshotError) as failure:
+                    saved_comparison.check_review(other_project, review)
+                self.assertEqual(failure.exception.code, 'stale')
+
+            # Float coercion alone would hide this change.
+            review.write_text(encoded.replace('"median": 4.0', '"median": 4.00000000000000001'), encoding='utf-8')
+            with self.assertRaises(snapshot.SnapshotError) as failure:
+                saved_comparison.check_review(other_project, review)
+            self.assertEqual(failure.exception.code, 'stale')
+
+            review.write_text(encoded.replace(self.revision, '0' * 40, 1), encoding='utf-8')
+            with self.assertRaises(snapshot.SnapshotError) as failure:
+                saved_comparison.check_review(other_project, review)
+            self.assertEqual(failure.exception.code, 'unknown-commit')
+
+            review.unlink()
+            review.symlink_to(other_project / 'tuldok.json')
+            with self.assertRaises(snapshot.SnapshotError) as failure:
+                saved_comparison.check_review(other_project, review)
+            self.assertEqual(failure.exception.code, 'invalid')
+
     def test_missing_recipe_is_not_same(self):
         (self.project / 'recipes/long.json').unlink()
         answer = self.compare(self.commit())

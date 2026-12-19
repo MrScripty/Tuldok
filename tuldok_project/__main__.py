@@ -89,11 +89,14 @@ def _parser():
     saved = commands.add_parser('compare-saved-evidence',
                                 help='compare committed benchmark summaries without opening the project database')
     saved.add_argument('folder', help='the project folder holding tuldok.json')
-    saved.add_argument('--revision', required=True, help='the full Git commit to read')
+    selection = saved.add_mutually_exclusive_group(required=True)
+    selection.add_argument('--revision', help='the full Git commit to read')
+    selection.add_argument('--check-review', metavar='FILE',
+                           help='recompute and verify a previously saved JSON report')
     for side in ('baseline', 'candidate'):
-        saved.add_argument(f'--{side}-benchmark', required=True, help=f'{side} benchmark name')
-        saved.add_argument(f'--{side}-subject', required=True, help=f'exact {side} subject name')
-    saved.add_argument('--metric', required=True, help='exact metric name')
+        saved.add_argument(f'--{side}-benchmark', help=f'{side} benchmark name')
+        saved.add_argument(f'--{side}-subject', help=f'exact {side} subject name')
+    saved.add_argument('--metric', help='exact metric name')
     saved.add_argument('--json', action='store_true', help='emit machine-readable JSON (the default)')
     saved.add_argument('--save-review', metavar='NEW_FILE',
                        help='save the comparison as JSON, refusing any existing destination')
@@ -2894,13 +2897,23 @@ def main(argv=None):
     if arguments.command == 'compare-saved-evidence':
         from . import saved_comparison, saved_comparison_refusal, snapshot
 
+        selected = dict(metric=arguments.metric, baseline_benchmark=arguments.baseline_benchmark,
+                        baseline_subject=arguments.baseline_subject, candidate_benchmark=arguments.candidate_benchmark,
+                        candidate_subject=arguments.candidate_subject)
+        if arguments.check_review is not None:
+            if any(value is not None for value in (*selected.values(), arguments.save_review)):
+                print('Use --check-review without manual selectors or --save-review.', file=sys.stderr)
+                return 2
+        elif any(value is None for value in selected.values()):
+            print('With --revision, specify both benchmarks and subjects and the metric.', file=sys.stderr)
+            return 2
         try:
-            result = saved_comparison.compare(
-                arguments.folder, revision=arguments.revision, metric=arguments.metric,
-                baseline_benchmark=arguments.baseline_benchmark, baseline_subject=arguments.baseline_subject,
-                candidate_benchmark=arguments.candidate_benchmark, candidate_subject=arguments.candidate_subject)
-            if arguments.save_review is not None:
-                _write_comparison(arguments.save_review, result, label='saved evidence comparison')
+            if arguments.check_review is not None:
+                result = saved_comparison.check_review(arguments.folder, arguments.check_review)
+            else:
+                result = saved_comparison.compare(arguments.folder, revision=arguments.revision, **selected)
+                if arguments.save_review is not None:
+                    _write_comparison(arguments.save_review, result, label='saved evidence comparison')
         except (ValueError, OSError, snapshot.SnapshotError, UsageError) as exc:
             if arguments.json:
                 original = exc.__context__ if isinstance(exc, UsageError) else None

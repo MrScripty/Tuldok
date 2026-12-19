@@ -7,6 +7,7 @@ from . import documents, folder, results, snapshot
 
 _METRIC = re.compile(r'[a-z][a-z0-9_]{0,63}')
 _MISSING = object()
+REPORT_FORMAT = 'tuldok_saved_comparison_v1'
 _MAX_CHANGED_KEYS = 12
 
 
@@ -182,7 +183,7 @@ def compare(directory, *, revision, baseline_benchmark, baseline_subject, candid
     b, b_cases, b_evaluator, b_subject = _side(names[1], candidate_subject, metric, files, parsed)
     a_train, b_train = _training(project_read, a, b)
     return {
-        'format': 'tuldok_saved_comparison_v1', 'revision': revision,
+        'format': REPORT_FORMAT, 'revision': revision,
         'project_path': committed.prefix or '.', 'manifest': _citation(files, folder.PROJECT_FILE),
         'metric': metric, 'baseline': a, 'candidate': b,
         'factors': {
@@ -204,3 +205,25 @@ def compare(directory, *, revision, baseline_benchmark, baseline_subject, candid
         'pairing': {'state': 'unavailable',
                     'reason': 'Committed summary rows have no case identities or per-case observations.'},
     }
+
+
+def check_review(directory, path):
+    """Recompute a saved report from its selectors; none of its other claims are authority."""
+    try:
+        report = documents.decode(folder.read(None, path, folder.DEFINITION_LIMIT), preserve_numbers=True)
+        if report.get('format') != REPORT_FORMAT:
+            raise ValueError
+        selected = {key: report[key] for key in ('revision', 'metric')}
+        for side in ('baseline', 'candidate'):
+            selected[f'{side}_benchmark'] = report[side]['benchmark']
+            selected[f'{side}_subject'] = report[side]['subject']
+        if not all(type(value) is str for value in selected.values()):
+            raise ValueError
+        expected = _exact_value(report)
+    except (KeyError, TypeError, ValueError, UnicodeError, RecursionError, folder.Unsafe, OSError):
+        raise snapshot.SnapshotError('Use a valid saved evidence comparison JSON file.', 'invalid') from None
+    result = compare(directory, **selected)
+    if _exact_value(result) != expected:
+        raise snapshot.SnapshotError('Saved comparison differs from the committed evidence. Review the file and selected project.',
+                                     'stale')
+    return result

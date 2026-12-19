@@ -7,7 +7,7 @@ _ACTIONS = {
     'not-in-git': 'choose-project-in-git',
     'not-found': 'check-selection-and-committed-evidence',
     'invalid': 'check-selection-and-committed-evidence',
-    'stale': 'review-recorded-producer',
+    'stale': 'review-saved-report-and-producer',
     'git-failed': 'check-local-git',
     'unsafe-archive': 'review-committed-paths',
     'too-large': 'choose-evidence-within-size-limit',

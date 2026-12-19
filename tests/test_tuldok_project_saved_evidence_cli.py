@@ -59,3 +59,26 @@ class SavedEvidenceCLITests(unittest.TestCase):
                         else:
                             self.assertEqual(stdout.getvalue(), '')
                         self.assertFalse(output.exists())
+
+    def test_check_review_dispatch_and_reject_mixed_modes(self):
+        argv = ['compare-saved-evidence', '/project', '--check-review', 'saved.json']
+        with patch('tuldok_project.saved_comparison.check_review', return_value={'metric': 'loss'}) as check:
+            with redirect_stdout(io.StringIO()) as stdout:
+                self.assertEqual(main(argv), 0)
+            self.assertEqual(json.loads(stdout.getvalue()), {'metric': 'loss'})
+            check.assert_called_once_with('/project', 'saved.json')
+            for extra in (['--metric', 'loss'], ['--save-review', 'other.json']):
+                with redirect_stderr(io.StringIO()) as diagnostic:
+                    self.assertEqual(main([*argv, *extra]), 2)
+                self.assertIn('without manual selectors', diagnostic.getvalue())
+            self.assertEqual(check.call_count, 1)
+
+    def test_check_review_refusal_remains_machine_readable(self):
+        from tuldok_project.snapshot import SnapshotError
+
+        argv = ['compare-saved-evidence', '/project', '--check-review', 'saved.json', '--json']
+        with patch('tuldok_project.saved_comparison.check_review', side_effect=SnapshotError('edited', 'stale')):
+            with redirect_stdout(io.StringIO()) as stdout, redirect_stderr(io.StringIO()):
+                self.assertEqual(main(argv), 1)
+            self.assertEqual(json.loads(stdout.getvalue()), {
+                'error': {'code': 'stale', 'next_action': 'review-saved-report-and-producer'}})
