@@ -23,6 +23,11 @@ summarize 64 cases, but a matching count alone cannot establish a case
 pairing or show which individual cases improved. Compare the corresponding
 F64 controls before interpreting the timing as a reason to replace F64.
 
+Before interpreting counts, use `tu case-context PROJECT --revision COMMIT
+--benchmark NAME --subject NAME` for the selected subject’s [authored case
+declarations and methods citations](case-context.md). It does not infer
+independent samples or holdout from a count or split name.
+
 For handoff, cite the pinned commit and exact benchmark, subject, metric,
 and file. State what was measured separately from why it might have
 changed. Mark unavailable case data and undocumented controls as unknown.

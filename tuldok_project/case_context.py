@@ -88,13 +88,17 @@ def inspect(directory, *, revision, benchmark, subject):
                       'Read cited cards separately; this query does not interpret their prose.'}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def configure_parser(parser):
+    """One argument contract shared by the standalone and normal project CLI."""
     parser.add_argument('project')
     parser.add_argument('--revision', required=True)
     parser.add_argument('--benchmark', required=True)
     parser.add_argument('--subject', required=True)
-    args = parser.parse_args()
+    return parser
+
+
+def run(args):
+    """Print one versioned JSON report or typed refusal; never open a database."""
     try:
         report = inspect(args.project, revision=args.revision, benchmark=args.benchmark, subject=args.subject)
     except (snapshot.SnapshotError, OSError) as error:
@@ -102,6 +106,11 @@ def main():
         return 1
     print(json.dumps(report, ensure_ascii=True, separators=(',', ':'), sort_keys=True))
     return 0
+
+
+def main(argv=None):
+    parser = configure_parser(argparse.ArgumentParser(description=__doc__))
+    return run(parser.parse_args(argv))
 
 
 if __name__ == '__main__':
