@@ -154,3 +154,27 @@ Do not call such an in-progress adaptation a clean confirmatory trial.
 Keep the same relay procedure across routes in a new matched cohort.
 The output contains evidence text, not a scoring rubric or other owner data;
 it still needs private handling. Existing destinations are never replaced.
+
+## Optional multi-metric cohort
+
+For a **new** cohort, add `--batch-metrics` to `prepare` to freeze an
+additional treatment request:
+`compare-many BASE_K BASE_SUBJECT CAND_K CAND_SUBJECT METRIC [METRIC ...]`.
+The default remains the single-metric protocol. Both routes retain the
+identical frozen packet and ordinary operations; flat sessions never get
+this operation. Up to sixteen distinct explicit available metrics return
+ordered v1 reports, or the entire operation refuses. Each returned report
+is checked against the original CSV and metric declaration. Preflight also
+compares the batches with individual reads across every panel pairing.
+
+Use the same response-delivery method on both routes from the start. Do not
+enable batches on an old allocation or compare its result as a preregistered
+replication of the earlier single-metric cohort. A batch counts as one
+evidence request, but its larger output and repeated internal Git checks
+still cost context and computation; request savings alone are not a
+scientific-quality or productivity advantage. Record response bytes as
+well as requests, elapsed time, scores, and failures.
+
+New allocations also hash the relay implementation when it is installed.
+Keep the chosen relay procedure fixed across both routes; older allocations
+retain their original frozen file list and must not be relabeled as new cohorts.

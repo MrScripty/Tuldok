@@ -64,7 +64,7 @@ def packet(lab):
     return files
 
 
-def comparison(tuldok, lab, a, b, metric):
+def comparison(tuldok, lab, a, b, metric, *, batch=False):
     ka, sa = a
     kb, sb = b
     return json.loads(run(
@@ -72,7 +72,7 @@ def comparison(tuldok, lab, a, b, metric):
         str(lab / PROJECT), "--revision", REV,
         "--baseline-benchmark", BENCH[ka], "--baseline-subject", SUBJECTS[ka][sa],
         "--candidate-benchmark", BENCH[kb], "--candidate-subject", SUBJECTS[kb][sb],
-        "--metric", metric, "--json", cwd=tuldok))
+        *(["--metrics", *metric] if batch else ["--metric", metric]), "--json", cwd=tuldok))
 
 
 def parse_rows(files, k, s):
@@ -82,6 +82,12 @@ def parse_rows(files, k, s):
 
 def compare_checked(tuldok, lab, files, a, b, metric):
     p = comparison(tuldok, lab, a, b, metric)
+    return validate_report(p, files, a, b, metric)
+
+
+def validate_report(p, files, a, b, metric):
+    if p.get("metric") != metric:
+        raise ValueError("candidate metric order or identity mismatch")
     if p["revision"] != REV or p["pairing"]["state"] != "unavailable":
         raise ValueError("candidate does not preserve the pinned revision or absence of case pairing")
     for name, (group, subject) in zip(("baseline", "candidate"), (a, b)):
@@ -100,13 +106,28 @@ def compare_checked(tuldok, lab, files, a, b, metric):
     return p
 
 
-def preflight(tuldok, lab, files):
+def compare_many_checked(tuldok, lab, files, a, b, metrics):
+    available = parse_rows(files, *a).keys() & parse_rows(files, *b).keys()
+    if (not 1 <= len(metrics) <= 16 or len(set(metrics)) != len(metrics)
+            or any(metric not in available for metric in metrics)):
+        raise ValueError("choose one to sixteen distinct available metric IDs")
+    reports = comparison(tuldok, lab, a, b, metrics, batch=True)
+    if not isinstance(reports, list) or len(reports) != len(metrics):
+        raise ValueError("candidate batch is not one report per requested metric")
+    # Return nothing until every item is checked.
+    return [validate_report(report, files, a, b, metric)
+            for report, metric in zip(reports, metrics)]
+
+
+def preflight(tuldok, lab, files, *, batch=False):
     panels = [(k, s) for k in GROUPS for s in SUBJECTS[k]]
     checks = 0
     for a, b in itertools.combinations(panels, 2):
-        for metric in sorted(parse_rows(files, *a).keys() & parse_rows(files, *b).keys()):
-            compare_checked(tuldok, lab, files, a, b, metric)
-            checks += 1
+        metrics = sorted(parse_rows(files, *a).keys() & parse_rows(files, *b).keys())
+        singles = [compare_checked(tuldok, lab, files, a, b, metric) for metric in metrics]
+        checks += len(singles)
+        if batch and compare_many_checked(tuldok, lab, files, a, b, metrics) != singles:
+            raise ValueError("batch differs from the single-read reports")
     if not checks:
         raise ValueError("no comparisons preflighted")
     return checks
@@ -126,7 +147,7 @@ def prepare(args):
     if git(tuldok, "status", "--porcelain"):
         raise ValueError("candidate Tuldok must be clean to preflight")
     files = packet(lab)
-    checks = preflight(tuldok, lab, files)
+    checks = preflight(tuldok, lab, files, batch=args.batch_metrics)
     root = args.out.resolve()
     root.mkdir(mode=0o700, parents=False, exist_ok=False)
     (root / "packet").mkdir()
@@ -140,9 +161,13 @@ def prepare(args):
     for block in range(1, 4):
         for route in sides[::1 if (start + block) % 2 else -1]:
             launch.append(dict(id=uuid.uuid4().hex[:12], block=block, route=route))
-    frozen = {name: digest((HERE / name).read_bytes()) for name in ("harness.py", "scorecard.md")}
+    controls = ["harness.py", "scorecard.md"]
+    if (HERE / "relay.py").is_file():
+        controls.append("relay.py")
+    frozen = {name: digest((HERE / name).read_bytes()) for name in controls}
     write_json(root / "owner.json", dict(tuldok=str(tuldok), lab=str(lab),
                candidate_commit=app, lab_commit=REV, time_cap=CAP, action_cap=LIMIT,
+               batch_metrics=args.batch_metrics,
                checks=checks, files={k: digest(v) for k, v in sorted(files.items())},
                frozen=frozen, launch_order=launch))
     print(f"Preflight: {checks} comparison calls matched independently parsed CSV rows.")
@@ -174,6 +199,11 @@ def extract_data(parts, files, owner, route):
         _, k1, s1, k2, s2, metric = parts
         return json.dumps(compare_checked(Path(owner["tuldok"]), Path(owner["lab"]),
                           files, (k1, s1), (k2, s2), metric), indent=2)
+    if (len(parts) >= 6 and parts[0] == "compare-many" and route == "candidate"
+            and owner.get("batch_metrics", False)):
+        _, k1, s1, k2, s2, *metrics = parts
+        return json.dumps(compare_many_checked(Path(owner["tuldok"]), Path(owner["lab"]),
+                          files, (k1, s1), (k2, s2), metrics), indent=2)
     raise ValueError("unknown or unavailable request; see the launch card")
 
 
@@ -193,6 +223,8 @@ def session(args):
     print("Requests: index | read FILE | rows K1|K4 learned|f64")
     if route == "candidate":
         print("Extra request: compare BASE_K BASE_SUBJECT CAND_K CAND_SUBJECT METRIC")
+        if owner.get("batch_metrics", False):
+            print("Extra request: compare-many BASE_K BASE_SUBJECT CAND_K CAND_SUBJECT METRIC [METRIC ...]")
     print("Operator only: request PARTICIPANT_TEXT | finish PATH | stop | contaminated. Don't relay owner paths.")
     started = None
     actions = []
@@ -332,6 +364,7 @@ def main():
     a = sub.add_parser("prepare")
     a.add_argument("--tuldok", type=Path, required=True)
     a.add_argument("--lab", type=Path, required=True)
+    a.add_argument("--batch-metrics", action="store_true", help="freeze opt-in candidate batch requests")
     b = sub.add_parser("session")
     b.add_argument("trial_id")
     d = sub.add_parser("reconcile")
