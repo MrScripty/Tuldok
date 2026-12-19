@@ -63,6 +63,18 @@ class Repository(unittest.TestCase):
         if root.exists():
             os.chmod(root, 0o755)
 
+    def test_partial_clone_reads_do_not_fetch_missing_blobs(self):
+        self.git('config', 'uploadpack.allowFilter', 'true')
+        clone = self.base / 'partial'
+        self.git('clone', '-q', '--filter=blob:none', '--no-checkout', self.repo.as_uri(), str(clone))
+        head = self.git('rev-parse', 'HEAD', cwd=clone)
+        # This remote is reachable. Reading the missing blob would succeed if Git fetched it.
+        with self.assertRaises(SnapshotError):
+            snapshot.file_at(clone, head, 'README.md', 1024, regular_only=True)
+        self.git('checkout', '-q', cwd=clone)
+        _blob, text = snapshot.file_at(clone, head, 'README.md', 1024, regular_only=True)
+        self.assertEqual(text, b'top\n')
+
     def git(self, *arguments, cwd=None, date=None):
         environment = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
         environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')

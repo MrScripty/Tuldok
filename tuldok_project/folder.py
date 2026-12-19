@@ -4,8 +4,11 @@ Owns section 2.1 of docs/plans/definition-first-projects/spec-m1-m2.md. It walks
 the folder through directory descriptors without following symbolic links,
 accepts only regular files and directories, enforces the size caps, and returns
 every file it could read together with the problems it found. It decodes
-tuldok.json and the definitions (documents.decode) but judges nothing else
-about their content; that is check.py's work. annotations/ may also hold the
+tuldok.json and the definitions (documents.decode) but normally judges nothing else
+about their content; that is check.py's work. read_project_file separately
+validates the manifest alone for both portable readers and store attachment.
+read_note reads a confined UTF-8 note for both local readers and the workspace.
+annotations/ may also hold the
 line files of its tasks, <name>.jsonl (spec-d4.md section 2), which it reads
 as text; whether each has its task is check.py's rule too.
 """
@@ -19,11 +22,13 @@ import uuid
 
 from . import documents
 from .documents import Problem
+from .errors import ProjectError
 
 DEFINITION_LIMIT = 1024 * 1024
 PROJECT_LIMIT = 64 * 1024
 RESULTS_LIMIT = 16 * 1024 * 1024
 LINES_LIMIT = 64 * 1024 * 1024     # annotations.FILE_LIMIT
+NOTE_LIMIT = 1024 * 1024
 
 PROJECT_FILE = 'tuldok.json'
 OPTIONAL_FILES = ('README.md', '.gitignore')
@@ -110,6 +115,66 @@ def read(directory_fd, name, limit):
         return b''.join(chunks)
     finally:
         os.close(fd)
+
+
+def read_project_file(root):
+    """Return tuldok.json decoded and schema-valid, or None when the checker must explain why not."""
+    try:
+        root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    except OSError:
+        return None
+    try:
+        raw = read(root_fd, PROJECT_FILE, PROJECT_LIMIT)
+        document = documents.decode(raw)
+    except (Unsafe, documents.DocumentError):
+        return None
+    finally:
+        os.close(root_fd)
+    return None if documents.schema_problems('project', document) else document
+
+
+def read_note(folder, path, *, optional=False):
+    """{path, text} of notes/<path> in the folder on disk; ProjectError not-found for anything else.
+
+    path is relative to notes/ and in normal form. Every directory on the
+    way and the file itself are opened without following a link; the file
+    must be regular, at most NOTE_LIMIT bytes and UTF-8. Only an absent
+    directory or file returns None for optional discovery.
+    """
+    def refused(why):
+        return ProjectError(f'There is no note {path!r}: {why}', 'not-found', references=[str(path)])
+
+    wrong = documents.relative_path_problem(path)
+    if wrong:
+        raise refused(f'the path {wrong}.')
+    *directories, name = path.split('/')
+    try:
+        fd = os.open(os.fspath(folder), os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    except OSError as exc:
+        raise refused(f'the project folder cannot be opened ({exc.strerror}).') from None
+    try:
+        for part in (NOTES, *directories):
+            try:
+                child = os.open(part, DIRECTORY_FLAGS, dir_fd=fd)
+            except OSError as exc:
+                if optional and isinstance(exc, FileNotFoundError):
+                    return None
+                raise refused(f'{part} is not a directory of the folder (a link is not followed).') from None
+            os.close(fd)
+            fd = child
+        try:
+            raw = read(fd, name, NOTE_LIMIT)
+        except Unsafe as exc:
+            if optional and isinstance(exc, Missing):
+                return None
+            raise refused(str(exc)) from None
+    finally:
+        os.close(fd)
+    try:
+        text = raw.decode('utf-8')
+    except UnicodeDecodeError as exc:
+        raise refused(f'the file is not UTF-8 text (bad byte at offset {exc.start}).') from None
+    return {'path': path, 'text': text}
 
 
 def entries(directory_fd):

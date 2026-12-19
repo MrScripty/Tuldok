@@ -3,14 +3,20 @@
 A receipt selects declared steps. Only the current project's reviewed plan
 and run records supply commands and paths. No receipt authorizes work.
 """
+from __future__ import annotations
+
 from contextlib import contextmanager
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 import json
 import os
 import sys
 
-from . import assessment, build_requests, builds, dependencies, documents, integrity, local_inputs, operations, output_tables, plan, result_rows, run_lineage, scripts, snapshot, step_outputs
-from .store import ProjectError
+from . import dependencies, documents, integrity, local_inputs, operations, scripts, snapshot
+from .errors import ProjectError
+
+if TYPE_CHECKING:
+    from . import builds, plan
 
 
 def _targets(validation, final):
@@ -23,6 +29,7 @@ def _targets(validation, final):
 
 def _inputs(inspection, made, subset, validation, final):
     """Bind the plan to Git while permitting later commits to add notes or independent variants."""
+    from . import build_requests
     state = inspection.state
     root = state['folder']
     definitions = inspection.definitions
@@ -80,6 +87,7 @@ class _Review:
 
 
 def _review(project, validation, final, include_final, *, runtime=None, capture=None, from_plans=()):
+    from . import builds
     if capture is None:
         capture = FileCapture(validation + final if include_final else validation)
     inspection = builds.Inspection(project, files=capture, from_plans=from_plans)
@@ -87,6 +95,7 @@ def _review(project, validation, final, include_final, *, runtime=None, capture=
 
 
 def _review_selection(inspection, validation, final, include_final, runtime=None):
+    from . import plan
     made, subset, inspection = plan.review_comparison(inspection, validation, final if include_final else [],
                                                       runtime=runtime)
     validation_inputs, selected = _inputs(inspection, made, subset, validation, final)
@@ -147,6 +156,7 @@ class FileCapture:
         return any(item.observation_rows is not None for item in self._outputs.values())
 
     def verify(self, product, *, history=None):
+        from . import builds, result_rows
         ref, run = product['reference'], product['run_id']
         outputs = product['outputs']
         leaves = dict.fromkeys(output['path'] for output in outputs.values())
@@ -190,6 +200,7 @@ def committed_run(product):
 
 def _files(inspection, made, expected):
     """Use exactly the products status inspected under the project lock."""
+    from . import step_outputs
     runs, files = {}, []
     selected = {ref: [] for ref in made['targets']}
     for (ref, subject), product in inspection.products.items():
@@ -236,6 +247,7 @@ def _count_selections(items, runs):
 
 
 def _record_counts(saved, checked, items, *, automatic=False):
+    from . import assessment
     _count_selections(items, saved['runs'])
     _, totals = assessment.reviewed(checked.inspection, checked.plan, items,
                                     policies=False, allow_incomplete=automatic)
@@ -255,6 +267,7 @@ class _Evidence:
 def capture_evidence(project, validation, final, *, table=None, trials=(), review=None, count_above=(),
                      automatic_counts=False):
     """Capture one receipt, plan and optional table from the same inspected products."""
+    from . import builds, output_tables
     _targets(validation, final)
     capture = table_capture(validation, table) if table is not None else None
     checked = _review(project, validation, final, True, capture=capture)
@@ -304,6 +317,7 @@ COUNT_END = '<!-- /tuldok-counts-v1 -->'
 
 
 def _default_counts(saved, checked):
+    from . import assessment
     if not any(ref.startswith('benchmarks/') for ref in checked.plan['targets']):
         return []
     items = assessment.objective_counts(checked.inspection, checked.plan)
@@ -651,12 +665,14 @@ def table_selection(targets, table):
 
 
 def table_capture(targets, table):
+    from . import step_outputs
     return FileCapture(targets, table_selection(targets, table), step_outputs.BYTES)
 
 
 def inspect_comparison(project, saved, include_final, *, study, connect=None, table=None,
                        from_plans=(), observations=False):
     """Require the decoded study (empty for a bare receipt or case). Keep inspection inside this locked read."""
+    from . import output_tables, run_lineage, step_outputs
     validate_citations(saved)
     validation, final = saved['validation'], saved['final']
     targets = validation + final if include_final else validation
@@ -726,6 +742,7 @@ def _check_receipt(checked, saved, include_final, study):
 
 def compare_selections(project, saved, study, first, second):
     """Two isolated measurement sets over a single locked validation study."""
+    from . import builds, run_lineage
     validate_citations(saved)
     targets = saved['validation']
 
@@ -789,6 +806,7 @@ def _producer(citation, run, commit):
 
 def study_history(project, saved):
     """Annotate local metadata without opening a product or inspecting other panels."""
+    from . import builds
     plans = builds.build_history(project, saved['validation'])
     for plan in plans:
         for row in plan['runs']:
@@ -825,6 +843,7 @@ def _check_counts(counts, measured, targets):
 
 def _compare(inspection, made, expected, originals, validation, final, *, products=None, counts=()):
     # Both panels share one plan. Until it is ready even built targets remain unchecked.
+    from . import assessment
     coverage = dict(validation='unchecked', final='undeclared')
     if final:
         coverage['final'] = 'unchecked' if made['targets'] != validation else 'omitted'
@@ -874,6 +893,7 @@ def _trial_files(inspection, product, names):
 
 
 def _trial_records(checked, selected):
+    from . import builds
     records = {}
     for product in selected:
         ref = product['reference']
@@ -943,6 +963,7 @@ def _trial_review(project, made, inputs, trials, previous):
 
 def check_trials(project, run=None, control=None, *, review=None, connect=None, cite_trials=False):
     """Compare local exploratory files with Git products. Never relabel a trial as committed."""
+    from . import builds
     if review is not None:
         if run is not None or control is not None or review['project'] != project.project_id:
             raise ProjectError('Use a review from this project without other selectors.', 'invalid')

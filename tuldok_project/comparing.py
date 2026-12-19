@@ -21,6 +21,7 @@ import threading
 
 from . import charts, documents, result_rows, results
 from .store import ProjectError
+from .documents import canonical_value as _canon
 
 RESAMPLES = 2000
 LEVEL = 0.95
@@ -92,19 +93,6 @@ def kind_of(path):
     if any(path == code or path.startswith((code + '.', code + '[')) for code in _CODE):
         return 'code'
     return 'setting'
-
-
-def _canon(value):
-    """A value as it is compared: numbers by value (1 is 1.0), booleans apart from numbers."""
-    if isinstance(value, bool):
-        return ('b', value)
-    if isinstance(value, (int, float)):
-        return ('n', float(value))
-    if isinstance(value, str):
-        return ('s', value)
-    if value is None:
-        return ('z',)
-    return ('j', json.dumps(value, sort_keys=True))
 
 
 def _natural(path):

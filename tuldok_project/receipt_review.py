@@ -5,7 +5,7 @@ import os
 import posixpath
 
 from . import case_notes, documents, folder, operations, replay, scripts, snapshot
-from .store import ProjectError
+from .errors import ProjectError
 
 
 def discover(directory, project_id, *, note=None, include_handoff=False):

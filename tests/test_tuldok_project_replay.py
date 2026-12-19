@@ -806,7 +806,7 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         self.assertEqual(len(self.runs()), 2)
 
     def test_validation_study_uses_one_receipt_for_discovery_and_replay(self):
-        from tuldok_project import desktop_git, workspace
+        from tuldok_project import desktop_git, folder
         study = dict(question='Did it improve?', outcome='One miss.', evidence='See prior.md',
                      limitation='One split.', next_experiment='Check other inputs.')
         args = ['handoff', self.folder, '--validation', CONTROL, '--variable', 'DATA']
@@ -825,7 +825,7 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         self.commit('Save a decision for ordinary JSON outputs.')
         with v1.Project(self.folder) as client:
             self.assertEqual(client.handoff([CONTROL], variables=['DATA'], study=study), note)
-            with patch.object(workspace, 'read_note', wraps=workspace.read_note) as reads, \
+            with patch.object(folder, 'read_note', wraps=folder.read_note) as reads, \
                     patch.object(builds, 'Inspection', side_effect=AssertionError):
                 record = client.saved_case()
                 reads.assert_called_once()

@@ -53,6 +53,7 @@ from metadata import connection_info
 from . import (activity, annotation_rows, annotations, build_requests, builds, check, display, documents, environments,
                folder as folder_reader, generations, graph, result_rows, results)
 from .documents import Problem
+from .errors import ProjectError
 
 PROJECT_ID = re.compile(r'^[a-f0-9]{32}$')
 CONFLICT_CHOICES = (None, 'keep', 'discard')
@@ -91,28 +92,6 @@ _UPSERT = '''INSERT INTO {schema}.definitions
                  unsaved = EXCLUDED.unsaved, removed = false'''
 _REFERENCE_SQL = "directory || '/' || name"
 _NOT_REMOVED_SQL = f"NOT IN (SELECT {_REFERENCE_SQL} FROM {{schema}}.definitions WHERE removed)"
-
-
-class ProjectError(Exception):
-    """An open, edit or save that was refused; nothing was changed.
-
-    code is one of: invalid (the folder or the edit breaks the format; problems
-    lists why), conflict (files changed on disk where the database has unsaved
-    edits), bound-elsewhere, busy, in-use, changed-on-disk, not-found,
-    nothing-to-revert (revert_definition); and for
-    environments (environments.py): not-set-up (nothing is recorded for it),
-    no-install, no-installer, target-exists, install-failed; and for builds
-    (builds.py): blocked, running, not-ready, and a snapshot.SnapshotError's
-    code (dirty, not-in-git, ...), whose files names the changed files; and
-    settings, which host.py raises for a local.SettingsError. references names the definitions concerned.
-    """
-
-    def __init__(self, message, code, *, problems=(), references=(), files=()):
-        super().__init__(message)
-        self.code = code
-        self.problems = list(problems)
-        self.references = list(references)
-        self.files = list(files)
 
 
 # ------------------------------------------------------------ small helpers
@@ -156,20 +135,7 @@ def _open_root(root):
     return os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
 
 
-def _read_project_file(root):
-    """Return tuldok.json decoded and schema-valid, or None when the checker must explain why not."""
-    try:
-        root_fd = _open_root(root)
-    except OSError:
-        return None
-    try:
-        raw = folder_reader.read(root_fd, folder_reader.PROJECT_FILE, folder_reader.PROJECT_LIMIT)
-        document = documents.decode(raw)
-    except (folder_reader.Unsafe, documents.DocumentError):
-        return None
-    finally:
-        os.close(root_fd)
-    return None if documents.schema_problems('project', document) else document
+_read_project_file = folder_reader.read_project_file
 
 
 @dataclass(frozen=True)

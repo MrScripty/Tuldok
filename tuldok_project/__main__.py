@@ -3,7 +3,8 @@
 Owns the command-line surface of the package: parsing arguments, printing
 reports as aligned text for a person or as one JSON document, and the exit
 status (0 done, 1 refused or failed, 2 usage error). `check` reads the folder
-alone (check.check_folder). Every other command works on the folder's database
+alone (check.check_folder). `case-context` and `compare-saved-evidence` read
+committed Git evidence without a database. Other commands work on the folder's database
 copy through store.open_project: it opens the project (importing what changed
 on disk), does its one piece of work and closes the Project before exiting, so
 the project's lock is never held past the command. `results` and `values` read
@@ -86,6 +87,30 @@ def _parser():
     export.add_argument('folder', help='the project folder holding tuldok.json')
     export.add_argument('--snapshot', action='store_true', help='review just the current tree without prior history')
     export.add_argument('--json', action='store_true', help='print the complete review as JSON')
+    export = commands.add_parser('export', help='save a locally reviewed Git bundle; never push or publish')
+    export.add_argument('folder', help='the project folder holding tuldok.json')
+    export.add_argument('destination', help='a new local bundle file outside the repository')
+    export.add_argument('--review', required=True, metavar='FILE',
+                        help='the complete preview-export --json output, after local review of inventory and warnings')
+    export.add_argument('--json', action='store_true', help='print the saved local destination and reviewed scope')
+    from . import case_context
+    case_context.configure_parser(commands.add_parser(
+        'case-context', help='inspect Git-authored case declarations and methods citations without a database',
+        description=case_context.__doc__))
+    saved = commands.add_parser('compare-saved-evidence',
+                                help='compare committed benchmark summaries without opening the project database')
+    saved.add_argument('folder', help='the project folder holding tuldok.json')
+    selection = saved.add_mutually_exclusive_group(required=True)
+    selection.add_argument('--revision', help='the full Git commit to read')
+    selection.add_argument('--check-review', metavar='FILE',
+                           help='recompute and verify a previously saved JSON report')
+    for side in ('baseline', 'candidate'):
+        saved.add_argument(f'--{side}-benchmark', help=f'{side} benchmark name')
+        saved.add_argument(f'--{side}-subject', help=f'exact {side} subject name')
+    saved.add_argument('--metric', help='exact metric name')
+    saved.add_argument('--json', action='store_true', help='emit machine-readable JSON (the default)')
+    saved.add_argument('--save-review', metavar='NEW_FILE',
+                       help='save the comparison as JSON, refusing any existing destination')
     note = commands.add_parser('note', help='print one file under the notes directory of a project folder',
                                description='Print one file under the notes directory of a project folder.')
     note.add_argument('folder', help='the project folder (the one holding tuldok.json)')
@@ -899,12 +924,44 @@ def _map(project, arguments):
     return 0
 
 
-def _note(arguments):
-    from . import workspace
-    from .store import ProjectError
+def _export(arguments):
+    """Reuse the reviewed export owner, binding its complete preview and scope before writing locally."""
+    from . import snapshot, v1
 
     try:
-        shown = workspace.read_note(os.path.realpath(arguments.folder), arguments.path)
+        raw = folder_reader.read(None, arguments.review, folder_reader.DEFINITION_LIMIT)
+        try:
+            reviewed = documents.decode(raw)
+        except (ValueError, RecursionError):
+            raise ValueError('Use one intact JSON report from preview-export after reviewing it.') from None
+        if (not isinstance(reviewed, dict) or type(reviewed.get('current_only')) is not bool
+                or not isinstance(reviewed.get('revision'), str)):
+            raise ValueError('Use the complete JSON from preview-export, after reviewing its inventory and warnings.')
+        current = v1.preview(arguments.folder, current_only=reviewed['current_only'])
+        if documents.canonical_value(reviewed) != documents.canonical_value(current):
+            raise ValueError('The export preview changed or is incomplete. Preview and review the delivery again.')
+        v1.export(arguments.folder, arguments.destination, reviewed=current)
+    except RecursionError:
+        print('Use one intact JSON report from preview-export after reviewing it.', file=sys.stderr)
+        return 1
+    except (ValueError, OSError, folder_reader.Unsafe, snapshot.SnapshotError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    if arguments.json:
+        _json(dict(destination=os.path.abspath(arguments.destination), revision=current['revision'],
+                   current_only=current['current_only'], exported=True, published=False))
+    else:
+        scope = 'snapshot' if current['current_only'] else 'history'
+        print(f'Saved local {scope} bundle: {os.path.abspath(arguments.destination)}')
+        print('Nothing was pushed or published. Share only after reviewing the destination and audience.')
+    return 0
+
+
+def _note(arguments):
+    from .errors import ProjectError
+
+    try:
+        shown = folder_reader.read_note(os.path.realpath(arguments.folder), arguments.path)
     except ProjectError as exc:
         print(str(exc), file=sys.stderr)
         return 1
@@ -2772,17 +2829,24 @@ def _receipt_summary(arguments, *, diagnostic=False):
 
 
 def _database_command(arguments):
-    import psycopg
-    from metadata import StorageError
-    from .local import SettingsError
-    from .store import ProjectError
-
     dsn = arguments.database_url or os.environ.get(DATABASE_VARIABLE)
     if not dsn:
         if arguments.command == 'resume' and not arguments.json and _receipt_only(arguments):
             _receipt_summary(arguments, diagnostic=True)
         print(f'No database is set: pass --database-url or set {DATABASE_VARIABLE}.', file=sys.stderr)
         return 2
+    try:
+        import psycopg
+    except ModuleNotFoundError as exc:
+        if exc.name != 'psycopg':
+            raise
+        print('The PostgreSQL Python client is not installed. Use an installed Tuldok profile; '
+              'see docs/research-projects.md.', file=sys.stderr)
+        return 2
+    from metadata import StorageError
+    from .local import SettingsError
+    from .store import ProjectError
+
     try:
         if arguments.command in ('resume', 'check-trials'):
             return _comparison(arguments, dsn)
@@ -2855,6 +2919,9 @@ def _print_experiment(arguments, item):
 
 def main(argv=None):
     arguments = _parser().parse_args(argv)  # exits with status 2 on a usage error
+    if arguments.command == 'case-context':
+        from . import case_context
+        return case_context.run(arguments)
     if arguments.command == 'resume' and arguments.summary:
         if arguments.include_final or not _receipt_only(arguments):
             print('Use --summary alone or with --json. It lists all panels without checking them. '
@@ -2880,6 +2947,36 @@ def main(argv=None):
             return 2
     if arguments.command == 'saved-case' and arguments.check is None:
         return _read_decision(arguments)
+    if arguments.command == 'compare-saved-evidence':
+        from . import saved_comparison, saved_comparison_refusal, snapshot
+
+        selected = dict(metric=arguments.metric, baseline_benchmark=arguments.baseline_benchmark,
+                        baseline_subject=arguments.baseline_subject, candidate_benchmark=arguments.candidate_benchmark,
+                        candidate_subject=arguments.candidate_subject)
+        if arguments.check_review is not None:
+            if any(value is not None for value in (*selected.values(), arguments.save_review)):
+                print('Use --check-review without manual selectors or --save-review.', file=sys.stderr)
+                return 2
+        elif any(value is None for value in selected.values()):
+            print('With --revision, specify both benchmarks and subjects and the metric.', file=sys.stderr)
+            return 2
+        try:
+            if arguments.check_review is not None:
+                result = saved_comparison.check_review(arguments.folder, arguments.check_review)
+            else:
+                result = saved_comparison.compare(arguments.folder, revision=arguments.revision, **selected)
+                if arguments.save_review is not None:
+                    _write_comparison(arguments.save_review, result, label='saved evidence comparison')
+        except (ValueError, OSError, snapshot.SnapshotError, UsageError) as exc:
+            if arguments.json:
+                original = exc.__context__ if isinstance(exc, UsageError) else None
+                _json(saved_comparison_refusal.refusal(original if isinstance(original, OSError) else exc))
+            print(str(exc), file=sys.stderr)
+            return 1
+        _json(result)
+        return 0
+    if arguments.command == 'export':
+        return _export(arguments)
     if arguments.command == 'preview-export':
         from . import snapshot, v1
         try:

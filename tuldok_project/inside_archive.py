@@ -25,7 +25,7 @@ import threading
 import zlib
 
 from . import documents
-from .store import ProjectError
+from .errors import ProjectError
 
 MEMBER_BYTES = 256 * 1024 * 1024    # a member decompressed into memory
 CACHE_BYTES = 512 * 1024 * 1024     # decompressed members kept, all products together

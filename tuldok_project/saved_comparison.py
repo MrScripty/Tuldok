@@ -1,0 +1,246 @@
+"""Inspect selected summary rows in one committed project revision, without opening a project."""
+import json
+import math
+import re
+
+from . import documents, folder, results, snapshot
+
+_METRIC = re.compile(r'[a-z][a-z0-9_]{0,63}')
+_MISSING = object()
+REPORT_FORMAT = 'tuldok_saved_comparison_v1'
+_MAX_CHANGED_KEYS = 12
+
+
+def _one(items, key, value, label):
+    found = [item for item in items if item[key] == value]
+    if len(found) != 1:
+        raise snapshot.SnapshotError(f'Select one declared {label} {value!r}.',
+                                     'invalid' if found else 'not-found')
+    return found[0]
+
+
+def _required(files, path):
+    if files[path] is None:
+        raise snapshot.SnapshotError(f'No regular file {path} in the selected revision.',
+                                     'not-found', files=[path])
+    return files[path][1]
+
+
+def _document(raw, kind, path):
+    try:
+        document = documents.decode(raw)
+        problems = documents.schema_problems(kind, document)
+    except (ValueError, RecursionError) as error:
+        raise snapshot.SnapshotError(f'Invalid {kind} document {path}.', 'invalid', files=[path]) from error
+    if problems or (kind != 'project' and document.get('kind') != kind):
+        raise snapshot.SnapshotError(f'Invalid {kind} document {path}.', 'invalid', files=[path])
+    return document
+
+
+def _citation(files, path):
+    return {'path': path, 'blob': files[path][0]} if files.get(path) else None
+
+
+def _name(value):
+    name = documents.bare_name(value, 'benchmarks')
+    if not documents.is_name(name):
+        raise snapshot.SnapshotError('Choose a benchmark by its definition name.', 'invalid')
+    return name
+
+
+def _side(name, subject_name, metric, files, parsed):
+    benchmark_path = f'benchmarks/{name}.json'
+    summary_path = f'results/{name}.csv'
+    if name not in parsed:
+        document = _document(_required(files, benchmark_path), 'benchmark', benchmark_path)
+        raw = _required(files, summary_path)
+        # Reuse the project's format checks, including duplicate row rejection.
+        problems = results.check_results(raw, document)
+        if any(level == 'error' for level, _, _ in problems):
+            raise snapshot.SnapshotError(f'Invalid summary {summary_path}.', 'invalid', files=[summary_path])
+        try:
+            rows = results.read_results(raw.decode('utf-8'))
+        except ValueError as error:
+            raise snapshot.SnapshotError(f'Invalid summary {summary_path}.', 'invalid', files=[summary_path]) from error
+        parsed[name] = document, rows
+    document, rows = parsed[name]
+    subject = _one(document['subjects'], 'name', subject_name, 'benchmark subject')
+    metric_ = _one(document['metrics'], 'id', metric, 'benchmark metric')
+    matches = [row for row in rows if (row.subject, row.metric, row.group) == (subject_name, metric, '')]
+    if not matches:
+        raise snapshot.SnapshotError(f'No ungrouped summary for {subject_name}/{metric} in {summary_path}.',
+                                     'not-found', files=[summary_path])
+    row = matches[0]  # The normal summary validator already rejected duplicates.
+    if results.producer_changed(document, subject_name, row.producer_token):
+        raise snapshot.SnapshotError(f'The recorded producer no longer matches {subject_name} in {summary_path}.',
+                                     'stale', files=[summary_path])
+    statistics = {key: getattr(row, key) for key in results.STATISTICS}
+    if not all(value is None or math.isfinite(value) for value in statistics.values()):
+        raise snapshot.SnapshotError(f'Nonfinite statistic for {subject_name}/{metric} in {summary_path}.',
+                                     'invalid', files=[summary_path])
+    recipe = subject.get('recipe')
+    side = dict(benchmark=f'benchmarks/{name}', subject=subject_name, recipe=recipe, metric=metric_,
+                evidence={'definition': _citation(files, benchmark_path), 'summary': _citation(files, summary_path)},
+                summary=dict(count=row.count, unavailable=row.unavailable, statistics=statistics,
+                             producer_commit=row.commit or None, produced=row.produced,
+                             producer_binding='execution-digest' if row.identity else
+                             'reference' if row.producer else 'unbound'))
+    return side, document.get('cases', {}), document.get('run', {}), subject
+
+
+def _known(left, right):
+    return left is not _MISSING and right is not _MISSING and left is not None and right is not None
+
+
+def _canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(',', ':'))
+
+
+def _state(left, right):
+    if not _known(left, right):
+        return {'state': 'unknown'}
+    return {'state': 'same' if _canonical(left) == _canonical(right) else 'changed'}
+
+
+def _factor(left, right, key):
+    return _state(left.get(key, _MISSING), right.get(key, _MISSING))
+
+
+def _exact_value(value):
+    def ordered(item):
+        if isinstance(item, dict):
+            return {key: ordered(item[key]) for key in sorted(item)}
+        if isinstance(item, list):
+            return [ordered(child) for child in item]
+        return item
+
+    return documents.render_copy(ordered(value), indent='')
+
+
+def _settings(left, right):
+    if not _known(left, right):
+        return {'state': 'unknown'}
+    keys = sorted(key for key in left.keys() | right.keys() if key not in left or key not in right
+                  or _exact_value(left[key]) != _exact_value(right[key]))
+    result = {'state': 'changed' if keys else 'same'}
+    if keys:
+        # Name only identifier-like settings, not arbitrary string keys or their values.
+        visible = [key for key in keys if _METRIC.fullmatch(key)]
+        result['changed_keys'] = visible[:_MAX_CHANGED_KEYS]
+        result['omitted_keys'] = len(keys) - len(result['changed_keys'])
+    return result
+
+
+def _training(read, baseline, candidate):
+    paths = {side['recipe'] + '.json': folder.DEFINITION_LIMIT
+             for side in (baseline, candidate) if side['recipe'] is not None}
+    files = read(paths) if paths else {}
+    parsed = {}
+    for side in (baseline, candidate):
+        path = side['recipe'] + '.json' if side['recipe'] is not None else None
+        side['evidence']['recipe'] = _citation(files, path)
+        if files.get(path) and path not in parsed:
+            raw = files[path][1]
+            run = _document(raw, 'recipe', path).get('run', {})
+            if 'settings' in run:
+                run['settings'] = documents.decode(raw, preserve_numbers=True)['run']['settings']
+            parsed[path] = run
+    return tuple(parsed.get(side['recipe'] + '.json', {}) if side['recipe'] else {}
+                 for side in (baseline, candidate))
+
+
+def compare(directory, *, revision, baseline_benchmark, baseline_subject, candidate_benchmark,
+            candidate_subject, metric):
+    """Read descriptive statistics and declarations, not paired observations or causal evidence."""
+    names = _name(baseline_benchmark), _name(candidate_benchmark)
+    if (names[0], baseline_subject) == (names[1], candidate_subject):
+        raise snapshot.SnapshotError('Choose two distinct benchmark/subject selections.', 'invalid')
+    if not all(documents.is_name(item) for item in (baseline_subject, candidate_subject)):
+        raise snapshot.SnapshotError('Choose valid benchmark subject names.', 'invalid')
+    if not isinstance(metric, str) or not _METRIC.fullmatch(metric):
+        raise snapshot.SnapshotError('Choose one valid benchmark metric ID.', 'invalid')
+
+    # Resolve a nested project against the repository root: ls-tree names are
+    # literal repo-relative paths. Do not read working files or project code.
+    committed = snapshot.ProjectDocuments(directory, commit=revision)
+    snapshot.require_commit(committed.top, revision)
+    object_type = snapshot._git(directory, 'verify the exact comparison revision', 'cat-file', '-t', revision)
+    if object_type.strip() != b'commit':
+        raise snapshot.SnapshotError('The selected revision must be a commit, not a tag object.', 'invalid')
+    limits = {folder.PROJECT_FILE: folder.PROJECT_LIMIT}
+    for name in names:
+        limits.update({f'benchmarks/{name}.json': folder.DEFINITION_LIMIT,
+                       f'results/{name}.csv': folder.RESULTS_LIMIT})
+
+    def project_read(selected):
+        paths = {f'{committed.prefix}/{path}' if committed.prefix else path: limit for path, limit in selected.items()}
+        return dict(zip(selected, snapshot.files_at(committed.top, revision, paths, regular_only=True)))
+
+    files = project_read(limits)
+    _document(_required(files, folder.PROJECT_FILE), 'project', folder.PROJECT_FILE)
+    parsed = {}
+    a, a_cases, a_evaluator, a_subject = _side(names[0], baseline_subject, metric, files, parsed)
+    b, b_cases, b_evaluator, b_subject = _side(names[1], candidate_subject, metric, files, parsed)
+    a_train, b_train = _training(project_read, a, b)
+    return {
+        'format': REPORT_FORMAT, 'revision': revision,
+        'project_path': committed.prefix or '.', 'manifest': _citation(files, folder.PROJECT_FILE),
+        'metric': metric, 'baseline': a, 'candidate': b,
+        'factors': {
+            'declared_metric': _state(a['metric'], b['metric']),
+            'declared_case_count': _factor(a_cases, b_cases, 'count'),
+            'declared_case_dataset': _factor(a_cases, b_cases, 'dataset'),
+            'declared_case_split': _factor(a_cases, b_cases, 'split'),
+            'declared_evaluator_command': _factor(a_evaluator, b_evaluator, 'command'),
+            'declared_evaluator_argument': _factor(a_subject, b_subject, 'argument'),
+            'declared_recipe': _factor(a_subject, b_subject, 'recipe'),
+            'declared_training_inputs': _factor(a_train, b_train, 'inputs'),
+            'declared_training_settings': _settings(a_train.get('settings'), b_train.get('settings')),
+            'producer_commit': _factor(a['summary'], b['summary'], 'producer_commit'),
+            'measured_case_count': _factor(a['summary'], b['summary'], 'count'),
+            'unavailable_case_count': _factor(a['summary'], b['summary'], 'unavailable'),
+            'actual_cases': {'state': 'unknown'},
+            'actual_training_compute': {'state': 'unknown'},
+        },
+        'pairing': {'state': 'unavailable',
+                    'reason': 'Committed summary rows have no case identities or per-case observations.'},
+    }
+
+
+def review_metadata(raw):
+    """Decode the original saved-report selectors; never certify its recorded values."""
+    report = documents.decode(raw, preserve_numbers=True)
+    if report.get('format') != REPORT_FORMAT:
+        raise ValueError
+    selected = {key: report[key] for key in ('revision', 'metric')}
+    for side in ('baseline', 'candidate'):
+        selected[f'{side}_benchmark'] = report[side]['benchmark']
+        selected[f'{side}_subject'] = report[side]['subject']
+    if not all(type(value) is str for value in selected.values()):
+        raise ValueError
+    return report, selected
+
+
+def check_review(directory, path):
+    """Recompute a saved report from its selectors; none of its other claims are authority."""
+    try:
+        raw = folder.read(None, path, folder.DEFINITION_LIMIT)
+    except (TypeError, ValueError, folder.Unsafe, OSError):
+        raise snapshot.SnapshotError('Use a valid saved evidence comparison JSON file.', 'invalid') from None
+    return check_review_bytes(directory, raw)
+
+
+def check_review_bytes(directory, raw):
+    """Recheck a captured report so callers can bind verification to the same bytes."""
+    try:
+        if not isinstance(raw, bytes) or len(raw) > folder.DEFINITION_LIMIT:
+            raise ValueError
+        report, selected = review_metadata(raw)
+        expected = _exact_value(report)
+    except (KeyError, TypeError, ValueError, UnicodeError, RecursionError):
+        raise snapshot.SnapshotError('Use a valid saved evidence comparison JSON file.', 'invalid') from None
+    result = compare(directory, **selected)
+    if _exact_value(result) != expected:
+        raise snapshot.SnapshotError('Saved comparison differs from the committed evidence. Review the file and selected project.',
+                                     'stale')
+    return result

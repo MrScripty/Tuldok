@@ -101,6 +101,8 @@ def _environment():
     environment = {key: value for key, value in os.environ.items() if key not in _REPOSITORY_VARIABLES}
     # Every operation, including history lookups, must read the named objects.
     environment['GIT_NO_REPLACE_OBJECTS'] = '1'
+    # Inspections and build inputs must come from bytes already available locally.
+    environment['GIT_NO_LAZY_FETCH'] = '1'
     environment['GIT_OPTIONAL_LOCKS'] = '0'
     environment['GIT_LITERAL_PATHSPECS'] = '1'
     environment['GIT_TERMINAL_PROMPT'] = '0'
