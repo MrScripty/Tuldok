@@ -301,3 +301,9 @@ comparison shown on stdout. It is a report, not a replay receipt or an approval.
 Review its contents before committing it separately; the command never stages,
 commits, or pushes. The recipient can rerun the command at the named revision;
 keep that revision reachable in the repository shared with them.
+
+With `--json`, a runtime refusal exits with status 1 and prints one JSON
+object with `error.code` and `error.next_action`. Diagnostics still go to
+standard error; do not parse them. Syntax errors retain standard CLI usage
+output and exit with status 2. A refusal never substitutes HEAD for a
+missing revision or publishes an output file.

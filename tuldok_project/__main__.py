@@ -2892,7 +2892,7 @@ def main(argv=None):
     if arguments.command == 'saved-case' and arguments.check is None:
         return _read_decision(arguments)
     if arguments.command == 'compare-saved-evidence':
-        from . import saved_comparison, snapshot
+        from . import saved_comparison, saved_comparison_refusal, snapshot
 
         try:
             result = saved_comparison.compare(
@@ -2902,6 +2902,9 @@ def main(argv=None):
             if arguments.save_review is not None:
                 _write_comparison(arguments.save_review, result, label='saved evidence comparison')
         except (ValueError, OSError, snapshot.SnapshotError, UsageError) as exc:
+            if arguments.json:
+                original = exc.__context__ if isinstance(exc, UsageError) else None
+                _json(saved_comparison_refusal.refusal(original if isinstance(original, OSError) else exc))
             print(str(exc), file=sys.stderr)
             return 1
         _json(result)
