@@ -1,9 +1,56 @@
 # Start from an ordinary script
 
-Use an [installed profile](research-projects.md). Here `tu` runs
-`python -m tuldok_project`. CPU is the absolute path to your trusted
-Python interpreter. Only an authorized local operator should run the
-build commands. [Delegated agents request work](#ask-a-running-workspace).
+Here `tu` runs `python -m tuldok_project`.
+
+## Before connecting a database
+
+Use an installed setup or make the Tuldok source checkout importable from
+your research directory, for example through your existing `PYTHONPATH`.
+Keep the project-format Python dependencies installed, including JSON Schema.
+The reads below do not need PostgreSQL's Python driver. The normal full installation still
+includes that driver; this is not a separate lightweight package.
+
+From the directory containing your existing `fit.py`:
+
+```bash
+tu new project --name "My investigation" --code-root .. --json
+tu check project --json
+tu sources . -- python fit.py
+```
+
+`new` creates the manifest without changing your script. `check` validates
+project files. For `sources`, substitute your unchanged original command
+after `--`; it suggests local imports without running the script or opening
+its data. Review the uncertainty notes and suggested paths before saving
+anything. [Source review and configured trials](agent-workflows.md#get-a-validation-result).
+
+If `project` is nonempty, `new` refuses to overwrite it. Use its manifest
+folder, or deliberately choose a new empty destination. If source preview
+refuses a missing entry, correct its path or flags and repeat the preview;
+no script rewrite or project reset is needed.
+
+For a received project, substitute its actual manifest folder and supplied
+receipt filename. Git export preview needs a clean Git checkout:
+
+```bash
+tu saved-case project --summary
+tu resume project replay.json --summary
+tu preview-export project
+```
+
+These read unchecked author statements, recorded citations and the Git
+inventory. They do not verify outputs or scientific claims, run jobs, or
+grant approval. [Inspect the delivery and history scope](agent-workflows.md#review-the-git-delivery)
+before sharing or rebuilding.
+
+## Connect before requesting work
+
+To register managed work, plan, check local run products or execute work,
+use an [installed profile](research-projects.md) with its normal database
+and product-store prerequisites. The offline steps above did none of that work.
+CPU is the absolute path to your trusted Python interpreter. Only an
+authorized local operator should run the build commands.
+[Delegated agents request work](#ask-a-running-workspace).
 
 In the text preview from `tu plan`, `tu resume` or `tu check-trials`,
 look for confirmation guidance beside the build counts. Review the
