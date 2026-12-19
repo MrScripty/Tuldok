@@ -82,3 +82,38 @@ class SavedEvidenceCLITests(unittest.TestCase):
                 self.assertEqual(main(argv), 1)
             self.assertEqual(json.loads(stdout.getvalue()), {
                 'error': {'code': 'stale', 'next_action': 'review-saved-report-and-producer'}})
+
+    def test_explicit_metrics_dispatch_and_batch_modes(self):
+        args = ['compare-saved-evidence', '/project', '--revision', 'a' * 40,
+                '--baseline-benchmark', 'one', '--baseline-subject', 'base',
+                '--candidate-benchmark', 'two', '--candidate-subject', 'next',
+                '--metrics', 'loss', 'cost', '--json']
+        reports = [{'format': 'tuldok_saved_comparison_v1', 'metric': m} for m in ('loss', 'cost')]
+        with patch('tuldok_project.saved_comparison.compare_many', return_value=reports) as compare:
+            with redirect_stdout(io.StringIO()) as stdout:
+                self.assertEqual(main(args), 0)
+            self.assertEqual(json.loads(stdout.getvalue()), reports)
+            self.assertEqual(compare.call_args.kwargs['metrics'], ['loss', 'cost'])
+            with tempfile.TemporaryDirectory() as temporary:
+                destination = Path(temporary, 'not-a-batch-receipt.json')
+                with redirect_stdout(io.StringIO()) as stdout, redirect_stderr(io.StringIO()):
+                    self.assertEqual(main([*args, '--save-review', str(destination)]), 2)
+                self.assertFalse(destination.exists())
+                self.assertEqual(stdout.getvalue(), '')
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as mixed:
+            main([*args, '--metric', 'loss'])
+        self.assertEqual(mixed.exception.code, 2)
+
+    def test_failed_batch_emits_only_refusal_not_partial_reports(self):
+        from tuldok_project.snapshot import SnapshotError
+
+        args = ['compare-saved-evidence', '/project', '--revision', 'a' * 40,
+                '--baseline-benchmark', 'one', '--baseline-subject', 'base',
+                '--candidate-benchmark', 'two', '--candidate-subject', 'next',
+                '--metrics', 'cost', 'missing', '--json']
+        with patch('tuldok_project.saved_comparison.compare_many',
+                   side_effect=SnapshotError('no such metric', 'not-found')):
+            with redirect_stdout(io.StringIO()) as stdout, redirect_stderr(io.StringIO()):
+                self.assertEqual(main(args), 1)
+            self.assertEqual(json.loads(stdout.getvalue()), {'error': {
+                'code': 'not-found', 'next_action': 'check-selection-and-committed-evidence'}})
