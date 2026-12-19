@@ -86,6 +86,12 @@ def _parser():
     export.add_argument('folder', help='the project folder holding tuldok.json')
     export.add_argument('--snapshot', action='store_true', help='review just the current tree without prior history')
     export.add_argument('--json', action='store_true', help='print the complete review as JSON')
+    export = commands.add_parser('export', help='save a locally reviewed Git bundle; never push or publish')
+    export.add_argument('folder', help='the project folder holding tuldok.json')
+    export.add_argument('destination', help='a new local bundle file outside the repository')
+    export.add_argument('--review', required=True, metavar='FILE',
+                        help='the complete preview-export --json output, after local review of inventory and warnings')
+    export.add_argument('--json', action='store_true', help='print the saved local destination and reviewed scope')
     saved = commands.add_parser('compare-saved-evidence',
                                 help='compare committed benchmark summaries without opening the project database')
     saved.add_argument('folder', help='the project folder holding tuldok.json')
@@ -910,6 +916,39 @@ def _map(project, arguments):
         valued = sum(1 for model in models if model['value'] is not None)
         print(f'Track {track["chart"]} on {track["benchmark"]}: {_metric_words(track["metric"], track["statistic"])}; '
               f'{valued} of {_plural(len(models), "model")} have a value.')
+    return 0
+
+
+def _export(arguments):
+    """Reuse the reviewed export owner, binding its complete preview and scope before writing locally."""
+    from . import snapshot, v1
+
+    try:
+        raw = folder_reader.read(None, arguments.review, folder_reader.DEFINITION_LIMIT)
+        try:
+            reviewed = documents.decode(raw)
+        except (ValueError, RecursionError):
+            raise ValueError('Use one intact JSON report from preview-export after reviewing it.') from None
+        if (not isinstance(reviewed, dict) or type(reviewed.get('current_only')) is not bool
+                or not isinstance(reviewed.get('revision'), str)):
+            raise ValueError('Use the complete JSON from preview-export, after reviewing its inventory and warnings.')
+        current = v1.preview(arguments.folder, current_only=reviewed['current_only'])
+        if documents.canonical_value(reviewed) != documents.canonical_value(current):
+            raise ValueError('The export preview changed or is incomplete. Preview and review the delivery again.')
+        v1.export(arguments.folder, arguments.destination, reviewed=current)
+    except RecursionError:
+        print('Use one intact JSON report from preview-export after reviewing it.', file=sys.stderr)
+        return 1
+    except (ValueError, OSError, folder_reader.Unsafe, snapshot.SnapshotError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    if arguments.json:
+        _json(dict(destination=os.path.abspath(arguments.destination), revision=current['revision'],
+                   current_only=current['current_only'], exported=True, published=False))
+    else:
+        scope = 'snapshot' if current['current_only'] else 'history'
+        print(f'Saved local {scope} bundle: {os.path.abspath(arguments.destination)}')
+        print('Nothing was pushed or published. Share only after reviewing the destination and audience.')
     return 0
 
 
@@ -2928,6 +2967,8 @@ def main(argv=None):
             return 1
         _json(result)
         return 0
+    if arguments.command == 'export':
+        return _export(arguments)
     if arguments.command == 'preview-export':
         from . import snapshot, v1
         try:

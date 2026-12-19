@@ -364,6 +364,20 @@ A citation does not verify outputs. Use `tu resume project study.json`
 with the actual receipt path and review the proposed work first.
 [JSON fields and search limits](contracts/script-v1.md#local-export-review).
 
+After local review, save a bundle through the same checked exporter:
+
+```bash
+tu preview-export project --snapshot --json > ../export-review.json
+# Read the complete inventory and warnings before copying any files.
+tu export project ../finding.bundle --review ../export-review.json
+```
+
+Keep both files outside the repository. The review must be unchanged and
+complete; the new bundle is never overwritten. Omit `--snapshot` from the
+preview only when reviewed full history, including deleted files, should
+travel. This writes a local bundle, not a publication. Sharing it requires
+separate authority and an appropriate recipient.
+
 ## Pass the comparison to another researcher
 
 For a validation study with ordinary files or benchmark observations,

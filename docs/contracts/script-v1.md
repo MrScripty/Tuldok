@@ -231,9 +231,47 @@ v1.export("project", "../review.bundle", reviewed=review)
 
 The trusted local CLI `tu preview-export project --json` returns the same
 result. Add `--snapshot` for current_only. No database, job, bundle or
-publication is involved in preview. Export stays outside the workspace
-HTTP operations. Check `v1.capabilities().get("export_preview")` for
-support in the installed version.
+publication is involved in preview.
+
+To save that delivery without a Python wrapper, keep the complete preview
+outside the repository, read its inventory and warnings, then pass it to the
+local export command with a new destination:
+
+```sh
+tu preview-export project --snapshot --json > ../export-review.json
+# Review ../export-review.json, including the full repository inventory.
+tu export project ../finding.bundle --review ../export-review.json --json
+```
+
+Omit `--snapshot` when previewing only if you want all reachable history,
+which can include deleted private files. Export takes its scope from the
+review file; it has no separate scope override. It recomputes the complete
+preview and requires it to match, then calls the same `v1.export` owner.
+A supplied review is a local review assertion, not proof of who read it or
+an authorization token. Never pass someone else's suggested review without
+checking its contents and your authority to copy the files.
+
+The review must be one strict UTF-8 JSON object in a regular file, at most
+1 MiB; links, pipes, malformed or truncated JSON reports refuse. Object-key
+order and whitespace do not matter. If a large repository's preview exceeds
+this CLI cap, the existing Python interface above remains available. An unchanged preview with `incomplete: true` retains its warning; the CLI
+does not replace local review or certify that incomplete evidence. A new
+commit, dirty tree or altered scope, inventory, warning or citation requires
+a fresh preview. The destination must be outside the repository and must
+not exist. The shared exporter checks the revision again, verifies the
+bundle and installs only a complete file without overwriting. A snapshot
+has one new commit with the reviewed tree; its commit ID differs from the
+reviewed source revision. Full-history export refuses a shallow checkout.
+
+Success exits 0 and `--json` reports destination, reviewed `revision`,
+`current_only`, `exported: true` and `published: false`. A refused export
+exits 1 with no success JSON; a missing required argument exits 2. Export
+writes a local bundle only. It does not check research outputs, execute
+project code, push, contact a recipient or publish anything.
+
+Export stays outside the workspace HTTP operations. Check
+`v1.capabilities().get("export_preview")` for preview support in the
+installed version; use `tu export --help` to discover the CLI command.
 
 * `revision`, `current_only`, `warnings` and `inventory` retain their
   existing roles. Inventory is display text. Use `comparisons` in scripts.
