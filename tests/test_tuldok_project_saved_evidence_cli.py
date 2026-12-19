@@ -117,3 +117,35 @@ class SavedEvidenceCLITests(unittest.TestCase):
                 self.assertEqual(main(args), 1)
             self.assertEqual(json.loads(stdout.getvalue()), {'error': {
                 'code': 'not-found', 'next_action': 'check-selection-and-committed-evidence'}})
+
+    def test_compact_preserves_single_batch_saved_and_refusal_values(self):
+        from tuldok_project.snapshot import SnapshotError
+        args = ['compare-saved-evidence', '/project', '--revision', 'a' * 40,
+                '--baseline-benchmark', 'one', '--baseline-subject', 'base',
+                '--candidate-benchmark', 'two', '--candidate-subject', 'next']
+        report = {'format': 'tuldok_saved_comparison_v1', 'label': 'café · α', 'count': 2}
+        for flag, target, value in [(['--metric', 'loss'], 'compare', report),
+                                    (['--metrics', 'loss', 'time'], 'compare_many', [report, report])]:
+            outputs = []
+            with patch('tuldok_project.saved_comparison.' + target, return_value=value):
+                for style in ([], ['--compact']):
+                    with redirect_stdout(io.StringIO()) as out:
+                        self.assertEqual(main([*args, *flag, *style]), 0)
+                    outputs.append(out.getvalue())
+            self.assertEqual(json.loads(outputs[0]), json.loads(outputs[1]))
+            self.assertEqual(len(outputs[1].splitlines()), 1)
+            self.assertIn('café · α', outputs[1])
+            self.assertLess(len(outputs[1].encode()), len(outputs[0].encode()))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, 'review.json')
+            with patch('tuldok_project.saved_comparison.compare', return_value=report):
+                with redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(main([*args, '--metric', 'loss', '--compact',
+                                           '--save-review', str(path)]), 0)
+                self.assertEqual(json.loads(path.read_text()), json.loads(out.getvalue()))
+        with patch('tuldok_project.saved_comparison.compare',
+                   side_effect=SnapshotError('private', 'invalid')):
+            with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()):
+                self.assertEqual(main([*args, '--metric', 'loss', '--compact']), 1)
+            self.assertEqual(len(out.getvalue().splitlines()), 1)
+            self.assertEqual(json.loads(out.getvalue())['error']['code'], 'invalid')
