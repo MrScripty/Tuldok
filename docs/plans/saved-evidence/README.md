@@ -1,0 +1,125 @@
+# Saved-evidence reading trial
+
+**Status: protocol and tooling only. No agent trials, scores, or productivity
+results are recorded here.** This compares an agent's evidence work with
+flat files versus the same files plus the Tuldok saved-comparison command.
+It does not benchmark the physics, measure standalone setup from scratch,
+or apply the timing gates from the older author-and-recipient exercises.
+
+## 1. Freeze and preflight
+
+Requirements: Python 3.10+, Git, a clean checkout of Tuldok with
+`compare-saved-evidence`, and a Lab checkout containing
+`113ad75b13d2742e0b615acfaf82b028fc16c5b8`. Use the same installed Python
+for the driver and candidate command. No database, model, network fetch,
+training, benchmark run or dependencies beyond the two checkouts and their
+already available runtime are needed during the trial. Keep the paths below
+private; the participant sees only the brief, route's request menu and
+responses.
+
+```sh
+PACK=docs/plans/saved-evidence
+RUN=/absolute/private/new-saved-evidence-trial
+PYTHONDONTWRITEBYTECODE=1 python "$PACK/harness.py" prepare \
+  --tuldok /absolute/clean/Tuldok --lab /absolute/Rheon-Surrogate-Lab --out "$RUN"
+```
+
+Preparation pins both revisions, captures exact Git bytes for the two CSVs,
+benchmark definitions, recipe declarations and project manifest, and hashes
+the packet, driver and scoring rubric. It independently parses the CSVs and
+checks each available comparison's values, units, selectors, counts and
+absence of pairing against the live candidate CLI. Abort on mismatch. The
+shared neutral methodology excerpt is available to both arms; the original
+interpretive fit-card prose and the walkthrough's answers are not. Never
+fabricate case rows or use another benchmark to fill missing evidence.
+
+## 2. Run six independent sessions
+
+Before starting, record the evaluator/harness name, actual model/version and
+effort setting if available, operator, host, and any missing observability.
+Use the same configuration and each trial's fresh context/identity, with
+no crossover, conversation history, external tools or persistent memory.
+Using a local model, native agent, or ordinary chat manually is fine. If a
+participant cannot be effectively kept packet-only, don't call that run
+blind. The owner-operated gateway is the only evidence surface. Do not
+give participants the candidate checkout, repo links, scorecard, private
+run directory, or earlier answers. Keep the scorecard private for future cohorts too.
+
+Follow the three time blocks and six IDs in private `owner.json`. The
+starting route is randomized, then first/second order alternates by block.
+Use comparable quiet host conditions; do not change evidence or software
+during collection. Start both members of a block under comparable conditions,
+preferably sequentially to avoid CPU/tool contention. Record downtime and
+operator delays outside the answer.
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python "$PACK/harness.py" session --out "$RUN" TRIAL_ID
+```
+
+After pressing Enter, relay the printed task and only the route-specific
+request lines headed “Requests” / “Extra request.” For each agent request,
+replace line breaks with spaces, then prefix the single physical line with
+`request `. Never paste a multiline participant message into the prompt.
+Return the response without interpretation.
+For example, relay the participant’s `index` as `request index`. Even if the
+participant types an owner command, always prefix it with `request `. Only
+the operator can enter unprefixed controls; never tell the participant an
+answer file’s path.
+Both routes get index, files and filtered CSV rows. The treatment adds
+`compare`, which runs the pinned candidate CLI over the same case and
+metric selections; its interpretation of declared fields is the treatment,
+not extra scientific evidence. Use one request per turn; count bad requests.
+Do not tell participants who runs on the other route. This tests assisted
+evidence interpretation, not autonomous CLI discovery.
+
+When you receive an answer, save its exact text to a private local file,
+then enter `finish /absolute/path/to/answer.txt`. The stopwatch includes
+message transport and transcription; work promptly, note those costs and do
+not subtract estimated delays post hoc. If the time cap has passed, stop the
+agent and preserve a late answer separately as unscored. `stop` records an
+incomplete trial; `contaminated` records known use of disallowed sources or
+a leak. When the request cap is reached, relay no more evidence and accept
+a partial answer until the time cap. Keep raw transcripts, not memory-based
+reports. A failed operation’s extra diagnostic is owner-only in its event log;
+relay only the driver’s participant-facing refusal. On an interrupt, retain the event log and do not restart that assignment.
+After verifying the original session has exited, reconcile exactly once:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python "$PACK/harness.py" reconcile --out "$RUN" TRIAL_ID \
+  --confirm-session-exited --reason "Operator relay interrupted"
+```
+
+This preserves the exact complete request/refusal counts and last observed
+elapsed bound. Supply `--observed-elapsed SECONDS` only with an actual
+stopwatch reading; otherwise exact elapsed is unavailable unless the log
+has a terminal timestamp. If that reading or the log establishes the cap
+was reached, the result is a timeout, otherwise an incomplete. Do not
+estimate the unknown time; include that attempt in the full-cap charged
+time. A malformed final fragment is reported and not counted as a complete
+request.
+
+## 3. Score blind, then summarize
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python "$PACK/harness.py" blind --out "$RUN" \
+  --target /absolute/private/new-anonymous-answers
+```
+
+Give a fresh independent scorer only anonymous answers and
+[`scorecard.md`](scorecard.md). Check the text first for accidental route
+disclosure; report if it cannot be masked. Have the scorer return four
+integer criterion scores (each 0–2), fatal flags, and short reasons, without
+seeing route assignments, timings or unredacted tool logs. If possible use a second
+independent scorer, preserve both ratings and resolve disagreement before
+unmasking. Then unmask with the private `owner-blind-key.json` and join to
+`owner.json` / `result-*.json`. Retain both original answers and scorecards.
+
+Publish attempt/pass/fatal/contamination counts per arm; don't remove
+stopped, timed-out or contaminated trials from attempts. Also report elapsed
+seconds and evidence requests (including refusals), median and full range,
+any comparator calls from the event logs, and all six trial outcomes.
+Report passing-only time separately from all-attempt time, charging failed
+attempts the full time cap for the latter. Keep scores primary, then time;
+a quick wrong result is not a win. This small one-task cohort can reveal
+errors and indicate usability, not establish generality, causal scientific
+claims, human preference or a robust productivity improvement.
