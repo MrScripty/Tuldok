@@ -3,7 +3,7 @@ import json
 import os
 
 from . import case_notes, operations, receipt_review, replay, snapshot
-from .store import ProjectError
+from .errors import ProjectError
 
 MAX_BYTES = 32 * 1024 * 1024
 MAX_FILES = 4096
