@@ -8,6 +8,7 @@
     "basis": "100 people, 600 augmented images; unit is person, not image"
   },
   "endpoint": {
+    "operation": "candidate_minus_baseline",
     "metric": "accuracy",
     "statistic": "mean",
     "units": "fraction",

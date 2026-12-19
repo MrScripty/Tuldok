@@ -10,6 +10,7 @@ from . import documents, folder, saved_comparison, snapshot
 FORMAT = 'tuldok_next_test_v1'
 LIMIT = 64 * 1024
 TEXT_LIMIT = 2000
+OPERATIONS = {'unknown', 'absolute_summary', 'candidate_minus_baseline'}
 STATISTICS = {'mean', 'median', 'p95', 'min', 'max', 'count', 'proportion', 'other'}
 
 
@@ -75,11 +76,16 @@ def preflight(rule, *, comparison=None):
             issue('/sampling', 'conflicting')
     else:
         issue('/sampling/state', 'missing')
-    endpoint = obj(r.get('endpoint'), '/endpoint', {'metric', 'statistic', 'units', 'scope'})
+    endpoint = obj(r.get('endpoint'), '/endpoint', {'metric', 'statistic', 'units', 'scope', 'operation'})
     for field in ('metric', 'units', 'scope'):
         text(endpoint.get(field), '/endpoint/' + field)
     if not isinstance(endpoint.get('statistic'), str) or endpoint['statistic'] not in STATISTICS:
         issue('/endpoint/statistic', 'missing')
+    # Legacy declaration-only rules remain valid; arithmetic consumers must require
+    # an explicit supported operation instead of interpreting scope prose.
+    if 'operation' in endpoint and (not isinstance(endpoint['operation'], str)
+                                    or endpoint['operation'] not in OPERATIONS):
+        issue('/endpoint/operation', 'unsupported-operation')
     terms(r.get('held_fixed'), '/held_fixed')
     terms(r.get('changed'), '/changed')
     if isinstance(r.get('held_fixed'), list) and isinstance(r.get('changed'), list):

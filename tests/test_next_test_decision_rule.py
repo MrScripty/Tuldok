@@ -33,6 +33,19 @@ class DecisionRuleTests(unittest.TestCase):
         self.assertFalse(result['scientific_verification'])
         self.assertIsNone(result['comparison_evidence'])
 
+    def test_optional_operation_preserves_legacy_and_explicit_unknown(self):
+        self.assertEqual(d.preflight(valid())['state'], 'declared')
+        for operation in ('unknown', 'absolute_summary', 'candidate_minus_baseline'):
+            r = valid()
+            r['endpoint']['operation'] = operation
+            self.assertEqual(d.preflight(r)['state'], 'declared')
+        for operation in (None, [], {}, True, 'ratio', 'candidate-minus-control'):
+            r = valid()
+            r['endpoint']['operation'] = operation
+            result = d.preflight(r)
+            self.assertEqual(result['state'], 'conflicting')
+            self.assertIn({'field': '/endpoint/operation', 'kind': 'unsupported-operation'}, result['issues'])
+
     def test_generic_scopes(self):
         for unit, scope in [('episode', 'fixed 10 episode returns'),
                             ('request', 'full-request p95 latency, not per-item throughput'),

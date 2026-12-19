@@ -49,6 +49,8 @@ def project(directory, rule_path, comparison_path, binding_path):
     declaration = decision_rule.preflight(rule, comparison=comparison)
     if declaration['state'] != 'declared':
         raise ValueError('Rule is not a complete consistent declaration.')
+    if rule['endpoint'].get('operation') != binding['operation']:
+        raise ValueError('Rule must explicitly declare the same absolute summary operation.')
     endpoint = report[side]
     if (binding['benchmark'] != endpoint['benchmark']
             or binding['subject'] != endpoint['subject']

@@ -39,7 +39,11 @@ text conflicts, but equivalent wording is not detected.
 
 Supported endpoint statistics: `mean`, `median`, `p95`, `min`, `max`,
 `count`, `proportion`, or `other`. The metric, units, scope and statistic
-are declarations, not evaluated measurements.
+are declarations, not evaluated measurements. The optional endpoint `operation`
+is one of `absolute_summary`, `candidate_minus_baseline`, or `unknown`. Omitted
+operations remain valid in legacy declaration-only rules and mean unspecified,
+not an implicit absolute summary. Declaring a difference does not compute it.
+Other operation values refuse; no prose interpretation is performed.
 
 ## Link an existing comparison
 
@@ -106,20 +110,28 @@ No input can direct the command to another file or execute a command.
 The saved comparison is also reverified against its committed Git evidence:
 a rehashed but altered measurement still refuses.
 
-Only `mean`, `median`, `min` and `max` are supported, and the rule must name
-the same statistic, metric and units. Benchmark and subject must match the
-explicit side exactly. Missing values, unsupported statistics/operations,
+Only `mean`, `median`, `min` and `max` are supported. The rule must explicitly
+include `"operation": "absolute_summary"` inside `endpoint`, matching the binding,
+and name the same statistic, metric and units. Omitted, `unknown`, and
+`candidate_minus_baseline` rule operations refuse arithmetic projection, even
+when all digests/selectors/statistics/units match. Existing declaration-only
+rules still pass the declaration checker without an operation. Benchmark and
+subject must match the explicit side exactly. Missing values, unsupported statistics/operations,
 mismatched pins/selectors, or incomplete/conflicting rules refuse. A refused
 command exits 1 with `range-projection-refused`; successful arithmetic exits 0
 even when neither range contains the value. That is not a failed experiment.
 
-**Do not bind a gain/difference rule to a raw accuracy summary.** The binding
-explicitly declares absolute-summary interpretation. Tuldok cannot check
-that the free-text scope, predictions or explanations agree with it. The
-illustrative accuracy-gain rule earlier in this document is therefore not
-an appropriate absolute-summary rule without rewriting the endpoint,
-predictions and ranges. Deltas, ratios, medians of paired differences,
-uncertainty intervals and p95 are intentionally not inferred.
+**Do not relabel a gain/difference rule as an absolute summary.** Both the rule
+and binding must explicitly declare absolute-summary interpretation. Tuldok
+refuses declared deltas and unspecified operations, but cannot check that the
+free-text scope, predictions or explanations agree with an author
+who incorrectly labels the rule `absolute_summary`. The illustrative accuracy-gain rule earlier in this document is therefore not
+an appropriate absolute-summary rule: it declares `candidate_minus_baseline`
+and is refused by this utility. To ask about a raw level instead, author a
+separate rule with `endpoint.operation: absolute_summary`, absolute-level
+predictions and ranges, then recompute its binding. Do not mechanically change
+only the operation to bypass a refusal. Deltas, ratios, medians of paired
+differences, uncertainty intervals and p95 are intentionally not inferred.
 
 Output includes the exact saved report's numeric representation as a decimal
 string, units, selectors, Git citations, all three input digests and a boolean
