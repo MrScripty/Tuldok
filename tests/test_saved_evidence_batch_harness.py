@@ -65,3 +65,32 @@ class BatchHarnessTests(unittest.TestCase):
         with patch.object(h, 'compare_many_checked', return_value=self.reports):
             self.assertEqual(json.loads(h.extract_data(command, self.files, owner, 'candidate')),
                              self.reports)
+
+
+class SubjectNamesTests(unittest.TestCase):
+    def test_all_eight_alias_and_identity_forms(self):
+        for group, panel in h.SUBJECTS.items():
+            for alias, identity in panel.items():
+                for value in (alias, identity):
+                    with self.subTest(group=group, value=value):
+                        self.assertEqual(h.subject_alias(group, value), alias)
+
+    def test_wrong_panel_and_unsafe_names_refused(self):
+        for group, value in [('K1', 'b4-fixed-viscosity'), ('K4', 'f64-n1-k1'),
+                             ('K0', 'learned'), ('K1', '../f64'), ('K1', 'Learned')]:
+            with self.subTest(group=group, value=value), self.assertRaises(ValueError):
+                h.subject_alias(group, value)
+
+    def test_gateway_normalizes_both_comparison_routes_and_rows(self):
+        owner = {'tuldok': '/app', 'lab': '/lab', 'batch_metrics': True}
+        with patch.object(h, 'parse_rows', return_value={}) as read:
+            h.extract_data(['rows', 'K1', 'b1-fixed-viscosity'], {}, owner, 'flat')
+            read.assert_called_once_with({}, 'K1', 'learned')
+        for operation, function, tail in [('compare', 'compare_checked', ['loss']),
+                                           ('compare-many', 'compare_many_checked', ['loss', 'time'])]:
+            command = [operation, 'K1', 'b1-fixed-viscosity', 'K4', 'f64-n1-k4', *tail]
+            with patch.object(h, function, return_value={}) as compare:
+                h.extract_data(command, {}, owner, 'candidate')
+                self.assertEqual(compare.call_args.args[3:5], (('K1', 'learned'), ('K4', 'f64')))
+            with self.assertRaises(ValueError):
+                h.extract_data(command, {}, owner, 'flat')
