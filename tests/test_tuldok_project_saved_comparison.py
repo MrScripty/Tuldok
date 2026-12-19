@@ -206,5 +206,25 @@ class SavedComparisonTests(unittest.TestCase):
         self.assertEqual(failure.exception.code, 'not-found')
 
 
+    def test_batch_exact_single_reports_and_bounded_selection(self):
+        from unittest.mock import patch
+
+        args = dict(revision=self.revision, baseline_benchmark='short', baseline_subject='fit',
+                    candidate_benchmark='long', candidate_subject='fit')
+        report = self.compare()
+        self.assertEqual(saved_comparison.compare_many(self.project, metrics=['cost'], **args), [report])
+        for invalid in ([], ['cost', 'cost'], ['cost', '../secret'], [True],
+                        [f'cost_{i}' for i in range(17)], iter(['cost']), 'cost'):
+            with self.subTest(invalid=invalid), patch.object(saved_comparison, 'compare') as read:
+                with self.assertRaises(snapshot.SnapshotError):
+                    saved_comparison.compare_many(self.project, metrics=invalid, **args)
+                read.assert_not_called()
+        with patch.object(saved_comparison, 'compare', wraps=saved_comparison.compare) as read:
+            with self.assertRaises(snapshot.SnapshotError):
+                saved_comparison.compare_many(self.project, metrics=['cost', 'absent'], **args)
+            self.assertEqual(read.call_count, 2)
+
+
+
 if __name__ == '__main__':
     unittest.main()
