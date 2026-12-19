@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 
 from . import documents, folder, saved_comparison as comparison, snapshot
 from .saved_comparison_refusal import refusal
@@ -88,12 +89,66 @@ def inspect(directory, *, revision, benchmark, subject):
                       'Read cited cards separately; this query does not interpret their prose.'}
 
 
+def _literal(value):
+    """JSON text in a code span: authored Markdown/HTML never becomes markup."""
+    encoded = json.dumps(value, ensure_ascii=True, sort_keys=True)
+    fence = '`' * (1 + max((len(x) for x in re.findall(r'`+', encoded)), default=0))
+    return f'{fence} {encoded} {fence}'
+
+
+def markdown(report):
+    """Copyable exact source references, not a generated scientific conclusion."""
+    lines = ['# Authored case context', '',
+             'Authored declarations, not verified scientific findings. Card contents were not read.', '',
+             'Revision: ' + _literal(report['revision']),
+             'Benchmark: ' + _literal(report['benchmark']) + '; subject: ' + _literal(report['subject']),
+             'Scientific verification: false', '']
+
+    def cite(source):
+        if source is None:
+            return 'unavailable'
+        path = source['path']
+        if report['project_path'] != '.':
+            path = report['project_path'] + '/' + path
+        return ('Git path ' + _literal(path) + '; revision ' + _literal(report['revision'])
+                + '; blob ' + _literal(source['blob']))
+
+    lines.append('Manifest: ' + cite(report['manifest']))
+    for title, context in (('Benchmark', report['benchmark_context']),
+                           ('Recipe', report['recipe_context'])):
+        lines.extend(['', '## ' + title])
+        if 'source' not in context:
+            lines.append('State: ' + _literal(context['state']))
+            if 'reference' in context:
+                lines.append('Reference: ' + _literal(context['reference']))
+            continue
+        lines.append('Source: ' + cite(context['source']))
+        lines.append('Description (' + context['description_state'] + '): '
+                     + _literal(context['authored_description']))
+        if context['description_truncated']:
+            lines.append('Description truncated at 1,200 characters; read the cited definition for the rest.')
+        if 'cases' in context:
+            lines.append('Cases (' + context['cases']['state'] + '): '
+                         + _literal(context['cases']['declaration']))
+        card = context['card']
+        lines.append('Methods card state: ' + _literal(card['state']))
+        if 'reference' in card:
+            lines.append('Methods reference: ' + _literal(card['reference']))
+            lines.append('Methods citation: ' + cite(card['source']))
+    lines.extend(['', '## Sampling limits'])
+    lines.extend('- ' + key + ': ' + value for key, value in report['sampling'].items())
+    lines.extend(['', report['notice']])
+    return '\n'.join(lines) + '\n'
+
+
 def configure_parser(parser):
     """One argument contract shared by the standalone and normal project CLI."""
     parser.add_argument('project')
     parser.add_argument('--revision', required=True)
     parser.add_argument('--benchmark', required=True)
     parser.add_argument('--subject', required=True)
+    parser.add_argument('--markdown', action='store_true',
+                        help='print copyable authored context and exact Git citations; default is JSON')
     return parser
 
 
@@ -104,7 +159,10 @@ def run(args):
     except (snapshot.SnapshotError, OSError) as error:
         print(json.dumps(refusal(error), sort_keys=True))
         return 1
-    print(json.dumps(report, ensure_ascii=True, separators=(',', ':'), sort_keys=True))
+    if getattr(args, 'markdown', False):
+        print(markdown(report), end='')
+    else:
+        print(json.dumps(report, ensure_ascii=True, separators=(',', ':'), sort_keys=True))
     return 0
 
 

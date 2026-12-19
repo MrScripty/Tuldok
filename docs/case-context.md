@@ -10,7 +10,7 @@ tu case-context PROJECT \
 `tu` runs `python -m tuldok_project`; `case-context` is listed in its
 top-level help. The original `python -m tuldok_project.case_context` entry
 point accepts the same arguments and returns the same JSON and exit statuses.
-Both always emit JSON (no `--json` flag is needed).
+Both emit JSON by default (no `--json` flag is needed).
 
 This optional query returns compact JSON from one exact, locally available Git
 commit. It does not run project code, fetch missing history, open a product
@@ -61,3 +61,25 @@ Symlinks are never followed; non-UTF-8 card references are refused. Overlong spl
 and card references (more than 512 characters) are refused rather than
 silently changing identifiers. Other read errors use machine-readable
 refusal codes. Unknown revisions are never fetched automatically.
+
+## Carry exact citations into a research note
+
+Add `--markdown` to either entry point for a copyable note. For example:
+
+```sh
+tu case-context PROJECT --revision FULL_COMMIT \
+  --benchmark BENCHMARK_NAME --subject SUBJECT_NAME --markdown
+```
+
+The note includes the repository-relative Git path, exact commit and blob for
+available definitions and methods cards. It carries authored descriptions,
+declared cases, truncation and unavailable states alongside all four unknown
+sampling fields. It is a representation of the same context, **not a generated
+finding or evidence that a claim is true**. Card bodies are still not read.
+Authored text and paths are JSON-escaped code spans, not active links or HTML;
+inspect cited methods separately before asserting a scientific conclusion.
+
+This output is opt-in and does not change versioned JSON or saved-comparison
+reports. Refusals remain the same machine-readable JSON with nonzero status,
+even when `--markdown` is selected. No file is saved automatically. Review a
+note before copying it into Git or sharing its project-authored content.
