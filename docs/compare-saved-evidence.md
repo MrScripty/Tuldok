@@ -54,6 +54,52 @@ recorded value differs. Reformatting whitespace, ordering object keys, or using
 JSON Unicode escapes does not change the check. This verifies a saved report
 against Git, not the scientific claims or authorship of a note that links to it.
 
+## Inspect one statistic after a stale refusal
+
+A `stale` refusal does not identify which field differs, and does not repair
+or certify the supplied report. Keep that file unchanged. First confirm the
+intended revision, both benchmarks and subjects, and metric against the
+question and a trusted handoff. Do not assume selectors in a refused report
+are the intended ones, or switch to the current working files.
+
+For the explicit pinned Lab selection above, the existing Python API can
+recompute the comparison and print just the candidate median with its source:
+
+```python
+import json
+import os
+from tuldok_project import v1
+
+fresh = v1.compare_saved_evidence(
+    os.path.join(os.environ["LAB"], "projects/surrogate-lab"),
+    revision="113ad75b13d2742e0b615acfaf82b028fc16c5b8",
+    baseline_benchmark="matched-gpu-generators-and-f64-baseline-k1-same-64-cases",
+    baseline_subject="b1-fixed-viscosity",
+    candidate_benchmark="matched-gpu-generators-and-f64-baseline-k4-same-64-cases",
+    candidate_subject="b4-fixed-viscosity",
+    metric="per_output_median_ms",
+)
+print(json.dumps({
+    "revision": fresh["revision"],
+    "subject": fresh["candidate"]["subject"],
+    "metric": fresh["metric"],
+    "summary_source": fresh["candidate"]["evidence"]["summary"],
+    "median": fresh["candidate"]["summary"]["statistics"]["median"],
+}, separators=(",", ":")))
+```
+
+Run this with `LAB` exported to the existing checkout. It reads committed
+evidence through the same validator, without a database, network request or
+project execution. It neither reads nor overwrites the refused report. The
+full comparison is computed in memory; only the selected fields are printed.
+This is a small diagnostic projection, not a new saved-report format or a
+verified finding. Keep its revision and source citation with the number;
+consult the full report's factors, units and limitations before interpreting
+it. For a new complete report, rerun the explicit CLI selection with a new
+`--save-review` filename and review it separately. Do not replace the refused
+file automatically. A correct recorded statistic still does not establish
+sampling independence, held-out evaluation or the scientific claim.
+
 ## Select several explicit metrics
 
 For the same revision and subjects, replace `--metric NAME` with
