@@ -335,7 +335,10 @@ After an interruption inspect the run and plan before retrying.
 ## Review the Git delivery
 
 From a clean local checkout use the folder containing tuldok.json.
-These checks need no database, destination or network.
+These checks need no database, destination or network. In a source checkout
+with the project-format dependencies installed, they also need no PostgreSQL
+Python driver. Git is still required. This previews only the existing export
+inventory and recorded citations; it does not verify outputs or publish files.
 
 ```bash
 tu preview-export project
