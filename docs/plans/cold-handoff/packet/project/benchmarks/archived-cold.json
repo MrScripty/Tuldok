@@ -1,0 +1,30 @@
+{
+  "format": "tuldok_definition_v1",
+  "kind": "benchmark",
+  "title": "archived-cold",
+  "description": "Authored synthetic cold-cache observation, not a measured product result.",
+  "card": "notes/methods.md",
+  "subjects": [
+    {
+      "name": "baseline",
+      "recipe": "recipes/baseline"
+    }
+  ],
+  "metrics": [
+    {
+      "id": "latency_ms",
+      "title": "Latency per request",
+      "units": "ms/request",
+      "better": "lower"
+    }
+  ],
+  "cases": {
+    "dataset": "datasets/requests",
+    "split": "development",
+    "count": 20
+  },
+  "earlier_work": {
+    "rebuild": "no",
+    "reason": "Synthetic summary only; no source workload."
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "format": "tuldok_definition_v1",
+  "kind": "dataset",
+  "title": "Twenty synthetic request traces",
+  "description": "An authored scenario only; no request traces were collected or shipped. Same declared twenty traces, actual identity pairing unavailable.",
+  "earlier_work": {
+    "rebuild": "no",
+    "reason": "Synthetic reading fixture, no data or executable workload."
+  }
+}

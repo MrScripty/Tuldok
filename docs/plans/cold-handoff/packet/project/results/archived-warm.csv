@@ -1,0 +1,2 @@
+subject,metric,group,count,unavailable,mean,median,p10,p90,min,max,commit,produced
+parser,latency_ms,,20,0,9.0,9.0,9.0,9.0,9.0,9.0,,2026-12-19

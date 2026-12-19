@@ -1,0 +1,11 @@
+{
+  "format": "tuldok_definition_v1",
+  "kind": "recipe",
+  "title": "parser",
+  "description": "Authored scenario: parser-variant; warm cache. No executable source, artifact or timing workload is supplied.",
+  "card": "notes/methods.md",
+  "earlier_work": {
+    "rebuild": "no",
+    "reason": "Synthetic evidence only; never execute."
+  }
+}
