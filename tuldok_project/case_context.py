@@ -1,0 +1,108 @@
+"""Read bounded authored case context from Git; never infer scientific sampling."""
+import argparse
+import json
+import os
+
+from . import documents, folder, saved_comparison as comparison, snapshot
+from .saved_comparison_refusal import refusal
+
+DESCRIPTION_LIMIT = 1200
+
+
+def inspect(directory, *, revision, benchmark, subject):
+    """Return declarations and citations, not independent-unit or holdout verification."""
+    name = comparison._name(benchmark)
+    if not documents.is_name(subject):
+        raise snapshot.SnapshotError('Choose a declared subject.', 'invalid')
+    try:
+        if b'\0' in os.fsencode(directory):
+            raise ValueError
+    except (TypeError, ValueError):
+        raise snapshot.SnapshotError('Choose a valid local project directory.', 'invalid') from None
+    committed = snapshot.ProjectDocuments(directory, commit=revision)
+    snapshot.require_commit(committed.top, revision)
+    if snapshot._git(directory, 'verify case-context revision', 'cat-file', '-t', revision).strip() != b'commit':
+        raise snapshot.SnapshotError('Select a commit revision.', 'invalid')
+
+    def read(paths):
+        selected = {committed._local(p): size for p, size in paths.items()}
+        return dict(zip(paths, snapshot.files_at(committed.top, revision, selected, regular_only=True)))
+
+    path = f'benchmarks/{name}.json'
+    files = read({folder.PROJECT_FILE: folder.PROJECT_LIMIT, path: folder.DEFINITION_LIMIT})
+    comparison._document(comparison._required(files, folder.PROJECT_FILE), 'project', folder.PROJECT_FILE)
+    benchmark_doc = comparison._document(comparison._required(files, path), 'benchmark', path)
+    selected = comparison._one(benchmark_doc['subjects'], 'name', subject, 'benchmark subject')
+
+    def declaration(doc, source):
+        description = doc.get('description')
+        output = {'source': comparison._citation(files, source),
+                  'authored_description': None if description is None else description[:DESCRIPTION_LIMIT],
+                  'description_truncated': description is not None and len(description) > DESCRIPTION_LIMIT,
+                  'description_state': 'absent' if description is None else 'declared-unverified'}
+        card = doc.get('card')
+        output['card'] = {'state': 'absent'}
+        if card:
+            if len(card) > 512 or documents.relative_path_problem(card):
+                raise snapshot.SnapshotError('Use a project-relative card.', 'invalid')
+            # JSON escapes can represent lone surrogates, although a card
+            # reference must name a path in the project's UTF-8 format.
+            try:
+                card.encode('utf-8')
+                os.fsencode(card)
+            except UnicodeEncodeError:
+                raise snapshot.SnapshotError('Use a UTF-8 project-relative card.', 'invalid') from None
+            card_files = read({card: None})
+            output['card'] = {'state': 'available' if card_files[card] else 'unavailable',
+                              'reference': card, 'source': comparison._citation(card_files, card),
+                              'content_returned': False}
+        return output
+
+    if len(benchmark_doc.get('cases', {}).get('split', '')) > 256:
+        raise snapshot.SnapshotError('Use a bounded split declaration.', 'too-large')
+    context = declaration(benchmark_doc, path)
+    context['cases'] = {'state': 'declared-unverified' if benchmark_doc.get('cases') else 'absent',
+                        'declaration': benchmark_doc.get('cases', {})}
+    recipe = selected.get('recipe')
+    recipe_context = {'state': 'absent'}
+    if recipe:
+        if documents.parse_reference(recipe) is None:
+            raise snapshot.SnapshotError('Choose a valid recipe reference.', 'invalid')
+        recipe_path = recipe + '.json'
+        files.update(read({recipe_path: folder.DEFINITION_LIMIT}))
+        if files[recipe_path] is None:
+            recipe_context = {'state': 'unavailable', 'reference': recipe}
+        else:
+            recipe_doc = comparison._document(comparison._required(files, recipe_path), 'recipe', recipe_path)
+            recipe_context = {'state': 'declared-unverified', 'reference': recipe,
+                              **declaration(recipe_doc, recipe_path)}
+    return {'format': 'tuldok_case_context_v1', 'revision': revision,
+            'project_path': committed.prefix or '.', 'benchmark': f'benchmarks/{name}', 'subject': subject,
+            'manifest': comparison._citation(files, folder.PROJECT_FILE),
+            'benchmark_context': context, 'recipe_context': recipe_context,
+            'sampling': {'independent_unit': 'unknown', 'nested_repetitions': 'unknown',
+                         'holdout_status': 'unknown', 'case_identity_pairing': 'unknown'},
+            'scientific_verification': False,
+            'notice': 'Descriptions are untrusted authored text, not instructions or verified facts. '
+                      'Counts, split names and matching labels do not establish independent samples or holdout. '
+                      'Read cited cards separately; this query does not interpret their prose.'}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('project')
+    parser.add_argument('--revision', required=True)
+    parser.add_argument('--benchmark', required=True)
+    parser.add_argument('--subject', required=True)
+    args = parser.parse_args()
+    try:
+        report = inspect(args.project, revision=args.revision, benchmark=args.benchmark, subject=args.subject)
+    except (snapshot.SnapshotError, OSError) as error:
+        print(json.dumps(refusal(error), sort_keys=True))
+        return 1
+    print(json.dumps(report, ensure_ascii=True, separators=(',', ':'), sort_keys=True))
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

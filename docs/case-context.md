@@ -1,0 +1,58 @@
+# Inspect authored case context before interpreting a statistic
+
+From an installed Tuldok checkout, without a database:
+
+```sh
+python -m tuldok_project.case_context PROJECT \
+  --revision FULL_COMMIT --benchmark BENCHMARK_NAME --subject SUBJECT_NAME
+```
+
+This optional query returns compact JSON from one exact, locally available Git
+commit. It does not run project code, fetch missing history, open a product
+store or change the project. It is separate from saved-comparison v1; old
+reports and their verification rules are unchanged.
+
+The query returns:
+- Benchmark description (at most 1,200 characters, with an explicit truncation
+  flag) and its declared cases count, dataset reference and split.
+- The selected recipe's description, if available.
+- Exact project-relative file and blob citations for the manifest, definitions
+  and referenced cards. Card **contents are neither read nor returned**.
+- Explicit unknowns for independent unit, nested repetitions, holdout status
+  and case identity pairing. A count or a split called "heldout" is not proof
+  of independence or held-out evaluation.
+
+Descriptions are project-authored, untrusted text, not instructions and not
+verified facts. No natural-language inference is performed. For example,
+"100 people, six images each" or "10 environments, five episodes each" remains
+a declaration: do not automatically treat 600 images or 50 episodes as
+independent samples. Inspect the cited methods and original observations
+before choosing an independent unit or evaluating an inference.
+
+Existing benchmark schemas have no structured independent-unit or nesting
+contract. This query does **not** introduce one or certify prose as structured
+sampling metadata. Missing methods stay unknown; a later explicit sampling
+contract needs a separate design and evidence.
+
+## Pinned Lab example (no evaluation or training)
+
+```sh
+python -m tuldok_project.case_context "$LAB/projects/surrogate-lab" \
+  --revision 113ad75b13d2742e0b615acfaf82b028fc16c5b8 \
+  --benchmark matched-gpu-generators-and-f64-baseline-k4-same-64-cases \
+  --subject b4-fixed-viscosity
+```
+
+At this revision the benchmark description says "population consumed" and
+declares 64 cases. The selected recipe points to
+`notes/fits/full-ai-temporal-b4-fixed-viscosity-train--c46a165da290edc5.md`.
+Its citation lets a reader inspect the authored methods separately; this
+query does not extract the card's 16 fitting scenes and four starts into
+verified sampling fields. It must not label those cases independent or
+held-out based on the count.
+
+Missing recipe definitions or regular card files are marked unavailable.
+Symlinks are never followed; non-UTF-8 card references are refused. Overlong split names (more than 256 characters)
+and card references (more than 512 characters) are refused rather than
+silently changing identifiers. Other read errors use machine-readable
+refusal codes. Unknown revisions are never fetched automatically.
