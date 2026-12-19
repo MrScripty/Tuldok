@@ -2785,17 +2785,24 @@ def _receipt_summary(arguments, *, diagnostic=False):
 
 
 def _database_command(arguments):
-    import psycopg
-    from metadata import StorageError
-    from .local import SettingsError
-    from .store import ProjectError
-
     dsn = arguments.database_url or os.environ.get(DATABASE_VARIABLE)
     if not dsn:
         if arguments.command == 'resume' and not arguments.json and _receipt_only(arguments):
             _receipt_summary(arguments, diagnostic=True)
         print(f'No database is set: pass --database-url or set {DATABASE_VARIABLE}.', file=sys.stderr)
         return 2
+    try:
+        import psycopg
+    except ModuleNotFoundError as exc:
+        if exc.name != 'psycopg':
+            raise
+        print('The PostgreSQL Python client is not installed. Use an installed Tuldok profile; '
+              'see docs/research-projects.md.', file=sys.stderr)
+        return 2
+    from metadata import StorageError
+    from .local import SettingsError
+    from .store import ProjectError
+
     try:
         if arguments.command in ('resume', 'check-trials'):
             return _comparison(arguments, dsn)
