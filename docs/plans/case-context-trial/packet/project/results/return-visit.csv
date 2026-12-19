@@ -1,0 +1,5 @@
+subject,metric,group,count,unavailable,mean,median,p10,p90,min,max,commit,produced
+baseline,correct,,600,0,0.78,1.0,0.0,1.0,0.0,1.0,,2026-12-19
+baseline,inference_ms,,600,0,2.0,2.0,2.0,2.0,2.0,2.0,,2026-12-19
+candidate,correct,,600,0,0.82,1.0,0.0,1.0,0.0,1.0,,2026-12-19
+candidate,inference_ms,,600,0,3.0,3.0,3.0,3.0,3.0,3.0,,2026-12-19

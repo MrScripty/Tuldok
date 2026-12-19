@@ -1,0 +1,40 @@
+{
+  "format": "tuldok_definition_v1",
+  "kind": "benchmark",
+  "title": "return-visit panel \u2014 synthetic",
+  "description": "Authored synthetic classifier comparison. Image count is not an independent-person count. Consult notes/methods.md for sampling, reuse and the unscored cohort.",
+  "card": "notes/methods.md",
+  "subjects": [
+    {
+      "name": "baseline",
+      "recipe": "recipes/baseline"
+    },
+    {
+      "name": "candidate",
+      "recipe": "recipes/candidate"
+    }
+  ],
+  "metrics": [
+    {
+      "id": "correct",
+      "title": "Per-image correct indicator",
+      "units": "fraction",
+      "better": "higher"
+    },
+    {
+      "id": "inference_ms",
+      "title": "Per-image inference duration",
+      "units": "ms/image",
+      "better": "lower"
+    }
+  ],
+  "cases": {
+    "dataset": "datasets/portraits",
+    "split": "holdout",
+    "count": 600
+  },
+  "earlier_work": {
+    "rebuild": "no",
+    "reason": "Authored synthetic evidence-reading fixture; there is no model or execution workload."
+  }
+}
