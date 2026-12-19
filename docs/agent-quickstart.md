@@ -29,19 +29,42 @@ folder, or deliberately choose a new empty destination. If source preview
 refuses a missing entry, correct its path or flags and repeat the preview;
 no script rewrite or project reset is needed.
 
-For a received project, substitute its actual manifest folder and supplied
-receipt filename. Git export preview needs a clean Git checkout:
+## Receive a saved comparison
+
+If the delivery names a saved comparison, read its accompanying research note
+for the author's question, interpretation, limits and proposed next step.
+Then recheck that file directly, substituting the manifest folder and supplied
+comparison filename:
 
 ```bash
-tu saved-case project --summary
-tu resume project replay.json --summary
-tu preview-export project
+tu compare-saved-evidence project --check-review comparison.json --json
 ```
 
-These read unchecked author statements, recorded citations and the Git
-inventory. They do not verify outputs or scientific claims, run jobs, or
-grant approval. [Inspect the delivery and history scope](agent-workflows.md#review-the-git-delivery)
-before sharing or rebuilding.
+This recomputes the report from its selectors and exact committed summaries.
+It verifies agreement with those archived inputs, not the note's scientific
+claims or authorship. It does not run jobs or grant approval. The local Git
+history must contain the pinned revision; missing history is a refusal, not
+a request to rebuild. [Recheck details](compare-saved-evidence.md) and the
+[public Python equivalent](contracts/script-v1.md#read-saved-evidence-without-a-database).
+No additional discovery or export preview is needed to recheck a named file.
+
+## Receive a replay receipt or find a decision
+
+A v1 replay receipt is a different format from the saved comparison above.
+For a supplied replay receipt, inspect its citations without a database:
+
+```bash
+tu resume project replay.json --summary
+```
+
+Do not substitute a saved-comparison JSON file for `replay.json`. If the
+delivery does not name its decision, use `tu saved-case project --summary`
+to discover unchecked author statements and recorded citations. Neither
+summary verifies outputs or scientific claims, runs jobs, or grants approval.
+
+Before sharing the project, use `tu preview-export project` from a clean Git
+checkout to [inspect the delivery and history scope](agent-workflows.md#review-the-git-delivery).
+Export preview is a separate inventory review, not an evidence check.
 
 For committed aggregate summaries and authored case context, agents can also
 use the public local Python interface without parsing CLI output:
