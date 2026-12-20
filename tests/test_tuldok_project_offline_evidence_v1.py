@@ -63,9 +63,12 @@ else:
         arguments = ['compare-saved-evidence', directory, '--json']
         if operation == 'compare_saved_evidence_coverage':
             arguments.append('--coverage')
-    for key, value in selection.items():
-        arguments += ['--check-review' if key == 'path' else '--' + key.replace('_', '-')]
-        arguments += value if isinstance(value, list) else [value]
+    if operation == 'check_saved_evidence_note':
+        arguments += ['--from-review-note', selection['path'], selection['revision']]
+    else:
+        for key, value in selection.items():
+            arguments += ['--check-review' if key == 'path' else '--' + key.replace('_', '-')]
+            arguments += value if isinstance(value, list) else [value]
     status = main(arguments)
 assert not attempts
 assert not any(n == 'psycopg' or n.startswith('psycopg.') for n in sys.modules)
@@ -87,15 +90,16 @@ class PublicOfflineEvidence(unittest.TestCase):
         self.review = self.fixture.repository / 'comparison.json'
         self.review.write_text(json.dumps(saved_comparison.compare(self.project, **self.selection)))
 
-    def paired(self, operation, selection, error=None):
-        before = {str(p): p.read_bytes() for p in self.project.rglob('*') if p.is_file()}
+    def paired(self, operation, selection, error=None, *, project=None):
+        project = self.project if project is None else project
+        before = {str(p): p.read_bytes() for p in project.rglob('*') if p.is_file()}
         env = {k: value for k, value in os.environ.items() if not k.startswith('TULDOK_')}
         env.update(PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE='1')
         reports = []
         for mode in ('api', 'cli'):
             run = subprocess.run([sys.executable, '-B', '-c', GUARD, mode, operation,
-                                  str(self.project), json.dumps(selection)],
-                                 cwd=self.fixture.repository, env=env, capture_output=True, text=True)
+                                  str(project), json.dumps(selection)],
+                                 cwd=project, env=env, capture_output=True, text=True)
             self.assertEqual(run.returncode, int(error is not None), run.stderr)
             report = json.loads(run.stdout)
             if error:
@@ -105,7 +109,7 @@ class PublicOfflineEvidence(unittest.TestCase):
             reports.append(report)
         if not error:
             self.assertEqual(*reports)
-        self.assertEqual(before, {str(p): p.read_bytes() for p in self.project.rglob('*') if p.is_file()})
+        self.assertEqual(before, {str(p): p.read_bytes() for p in project.rglob('*') if p.is_file()})
         return reports[0]
 
     def test_guarded_compare_recheck_context_parity(self):
@@ -116,6 +120,45 @@ class PublicOfflineEvidence(unittest.TestCase):
                                                        benchmark='short', subject='fit'))
         self.assertFalse(context['scientific_verification'])
         self.assertEqual(set(context['sampling'].values()), {'unknown'})
+
+    def test_pinned_review_has_sdk_and_cli_parity_in_a_cold_clone(self):
+        original = json.loads(self.review.read_bytes())
+        f = self.fixture
+        f.write('notes/review.json', original)
+        f.write('notes/unavailable.json', dict(original, revision='f' * len(f.revision)))
+        delivery = f.commit()
+        self.assertNotEqual(delivery, original['revision'])
+
+        with tempfile.TemporaryDirectory() as scratch:
+            clone = Path(scratch) / 'recipient'
+            subprocess.run(['git', 'clone', '-q', '--no-local', str(f.repository), str(clone)], check=True)
+            subprocess.run(['git', '-C', str(clone), 'remote', 'remove', 'origin'], check=True)
+            project = clone / 'nested' / 'study'
+            note = project / 'notes' / 'review.json'
+            selection = dict(path='review.json', revision=delivery)
+            for working in (None, 'Not the delivered note.'):
+                with self.subTest(working=working):
+                    if working is None:
+                        note.unlink()
+                    else:
+                        note.write_text(working)
+                    self.assertEqual(self.paired('check_saved_evidence_note', selection, project=project), original)
+                    with self.assertRaises(v1.Error) as legacy:
+                        v1.check_saved_evidence(project, note)
+                    self.assertEqual(legacy.exception.code, 'invalid')
+
+            for path, revision, code, remedy in (
+                    ('review.json', '0' * len(delivery), 'unknown-commit', 'use-checkout-containing-revision'),
+                    ('unavailable.json', delivery, 'unknown-commit', 'use-checkout-containing-revision'),
+                    ('not-delivered.json', delivery, 'not-found', 'check-selection-and-committed-evidence')):
+                selectors = dict(path=path, revision=revision)
+                self.paired('check_saved_evidence_note', selectors, code, project=project)
+                with self.assertRaises(v1.Error) as refused:
+                    v1.check_saved_evidence_note(project, **selectors)
+                self.assertEqual(refused.exception.code, code)
+                self.assertIn(remedy, str(refused.exception))
+                self.assertNotIn(str(clone), str(refused.exception))
+            self.assertEqual(note.read_text(), 'Not the delivered note.')
 
     def test_guarded_batch_has_same_single_report_and_typed_refusals(self):
         selection = dict(self.selection)
@@ -282,6 +325,8 @@ class PublicOfflineEvidence(unittest.TestCase):
         for module, function, public, arguments in (
                 (saved_comparison, 'compare', v1.compare_saved_evidence, self.selection),
                 (saved_comparison, 'check_review', v1.check_saved_evidence, {'path': self.review}),
+                (saved_comparison, 'check_review_note', v1.check_saved_evidence_note,
+                 {'path': 'review.json', 'revision': self.fixture.revision}),
                 (case_context, 'inspect', v1.read_case_context,
                  dict(revision=self.fixture.revision, benchmark='short', subject='fit'))):
             with patch.object(module, function, side_effect=snapshot.SnapshotError(
@@ -312,10 +357,12 @@ class PublicOfflineEvidence(unittest.TestCase):
         self.assertFalse(offline['scientific_verification'])
         self.assertEqual(offline['next_actions'], saved_comparison_refusal.actions())
         import inspect
-        for name in ('compare_saved_evidence', 'check_saved_evidence', 'read_case_context'):
+        for name in ('compare_saved_evidence', 'check_saved_evidence', 'check_saved_evidence_note', 'read_case_context'):
             spec = offline[name]
             self.assertEqual(spec['python'], 'v1.' + name)
             self.assertEqual(set(spec['arguments']['required']), set(inspect.signature(getattr(v1, name)).parameters))
+        self.assertEqual(offline['check_saved_evidence_note']['cli'], 'tu compare-saved-evidence --from-review-note')
+        self.assertEqual(offline['check_saved_evidence_note']['result_keys'], offline['check_saved_evidence']['result_keys'])
         offline['next_actions'].clear()
         self.assertIn('unknown-commit', v1.capabilities()['offline_evidence']['next_actions'])
         offline['compare_saved_evidence']['result_keys'].clear()

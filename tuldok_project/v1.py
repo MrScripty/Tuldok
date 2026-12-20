@@ -207,6 +207,17 @@ def check_saved_evidence(directory, path) -> dict:
     return _read_offline_evidence(saved_comparison.check_review, directory, path)
 
 
+def check_saved_evidence_note(directory, path, *, revision) -> dict:
+    """Recheck one committed comparison without reading the working note.
+
+    Use a notes-relative path and the full commit containing that note. The
+    report separately names its evidence commit. Both must be available
+    locally; no fetch, execution or scientific verification is attempted.
+    """
+    from . import saved_comparison
+    return _read_offline_evidence(saved_comparison.check_review_note, directory, path, revision)
+
+
 def read_case_context(directory, *, revision, benchmark, subject) -> dict:
     """Read bounded authored context and citations, not card bodies or verified sampling."""
     from . import case_context
@@ -552,6 +563,9 @@ def _offline_evidence_capabilities(actions):
             'compare_saved_evidence_coverage': coverage,
             'check_saved_evidence': operation('check_saved_evidence', 'tu compare-saved-evidence --check-review',
                 ['directory', 'path'], 'tuldok_saved_comparison_v1', comparison_keys),
+            'check_saved_evidence_note': operation('check_saved_evidence_note',
+                'tu compare-saved-evidence --from-review-note',
+                ['directory', 'path', 'revision'], 'tuldok_saved_comparison_v1', comparison_keys),
             'read_case_context': operation('read_case_context', 'tu case-context',
                 ['directory', 'revision', 'benchmark', 'subject'], 'tuldok_case_context_v1',
                 ['format', 'revision', 'project_path', 'benchmark', 'subject', 'manifest',
