@@ -25,11 +25,15 @@ def _imports(node, package):
                 yield base + '.' + item.name, True  # Might be an attribute instead.
 
 
-def _adjacent_json(call):
-    match call:
+def _adjacent_json(node):
+    match node:
         case ast.Call(func=ast.Attribute(attr='with_name', value=ast.Call(
                 func=ast.Name(id='Path'), args=[ast.Name(id='__file__')])),
                 args=[ast.Constant(value=str(name))]) if name.endswith('.json'):
+            return name
+        case ast.BinOp(left=ast.Attribute(attr='parent', value=ast.Call(
+                func=ast.Name(id='Path'), args=[ast.Name(id='__file__')], keywords=[])),
+                op=ast.Div(), right=ast.Constant(value=str(name))) if name.endswith('.json'):
             return name
     return None
 
@@ -126,11 +130,12 @@ def review(root, command):
     search = dependencies.python_search({}, flags, directory='' if directory == Path('.') else str(directory))
     visited = set()
 
-    def inspect_call(name, call):
-        function = getattr(call.func, 'attr', None) or getattr(call.func, 'id', None)
-        if function in ('__import__', 'import_module'):
-            notes[f'Check dynamic imports in {name}.'] = None
-        config = _adjacent_json(call)
+    def inspect_path(name, node):
+        if isinstance(node, ast.Call):
+            function = getattr(node.func, 'attr', None) or getattr(node.func, 'id', None)
+            if function in ('__import__', 'import_module'):
+                notes[f'Check dynamic imports in {name}.'] = None
+        config = _adjacent_json(node)
         if not config:
             return
         if '/' in config or documents.relative_path_problem(config):
@@ -161,8 +166,8 @@ def review(root, command):
             notes[f'Cannot parse {name}. Check syntax, UTF-8 and the 1 MiB limit.'] = None
             continue
         for node in ast.walk(tree):
-            if isinstance(node, ast.Call):
-                inspect_call(name, node)
+            if isinstance(node, (ast.Call, ast.BinOp)):
+                inspect_path(name, node)
             elif isinstance(node, (ast.Import, ast.ImportFrom)):
                 try:
                     for module, optional in _imports(node, package):
