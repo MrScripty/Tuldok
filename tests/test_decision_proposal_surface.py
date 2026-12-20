@@ -5,7 +5,7 @@ import json
 import sys
 import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import tuldok_project
 from tuldok_project import __main__ as cli, v1
@@ -20,6 +20,8 @@ PREVIEW = ('decision-proposal', 'preview', 'project', '--revision', REV,
            '--input', 'code', 'data/eval.csv')
 OPEN = ('decision-proposal', 'open', 'project', 'decision.json',
         '--revision', REV, '--compare-to', NEW)
+BATCH = ('decision-proposal', 'open-many', 'project', 'decision.json', 'missing.json',
+         '--revision', REV, '--compare-to', NEW)
 PLAN = ('decision-proposal', 'plan', 'project', 'decision', '--revision', REV)
 
 
@@ -49,6 +51,40 @@ class DecisionProposalSurface(unittest.TestCase):
         with patch.object(v1, 'open_decision_proposal', return_value=report) as reopen:
             self.assertEqual(self.invoke(OPEN), (0, report, ''))
         reopen.assert_called_once_with('project', 'decision.json', revision=REV, compare_to=NEW)
+
+    def test_batch_calls_exact_core_once_preserving_order_and_row_refusals(self):
+        report = [{'note': 'decision.json', 'result': {'rationale': 'Recheck café', 'scientific_verification': False}},
+                  {'note': 'missing.json', 'error': {'code': 'missing-proposal'}}]
+        reopen = Mock(return_value=report)
+        core = types.SimpleNamespace(reopen_many=reopen)
+        with patch.object(tuldok_project, 'decision_proposal', core, create=True), patch.object(
+                v1, 'open_decision_proposal', side_effect=AssertionError('opened each proposal separately')):
+            self.assertEqual(self.invoke(BATCH), (0, report, ''))
+        reopen.assert_called_once_with('project', ['decision.json', 'missing.json'], revision=REV, compare_to=NEW)
+        capability = v1.capabilities()['decision_proposal']
+        self.assertIn('tu decision-proposal open-many', capability['cli'])
+        self.assertIn('open_decision_proposals', capability['python'])
+        self.assertFalse(capability['database'])
+
+    def test_batch_refusal_remains_typed_and_does_not_echo_private_diagnostics(self):
+        class Refused(ValueError):
+            code = 'duplicate-selection'
+
+        core = types.SimpleNamespace(Refused=Refused, reopen_many=Mock(
+            side_effect=Refused('/private/author-data.json')))
+        with patch.object(tuldok_project, 'decision_proposal', core, create=True):
+            with self.assertRaises(v1.Error) as denied:
+                v1.open_decision_proposals('project', ['same.json', 'same.json'], revision=REV)
+            self.assertEqual(denied.exception.code, 'duplicate-selection')
+            self.assertNotIn('private', str(denied.exception))
+            self.assertEqual(self.invoke(BATCH), (1, {'error': {'code': 'duplicate-selection'}}, ''))
+
+    def test_batch_disallows_managed_or_mutating_options(self):
+        for args in (BATCH[:3] + BATCH[5:], BATCH + ('--database-url', 'not-used'),
+                     BATCH + ('--approve',), BATCH + ('--build',)):
+            with self.subTest(args=args), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as found:
+                cli.main(args)
+            self.assertEqual(found.exception.code, 2)
 
     def test_invalid_or_missing_selections_are_usage_errors(self):
         for args in (PREVIEW[:-6], OPEN + ('--build',), OPEN + ('--approve',),

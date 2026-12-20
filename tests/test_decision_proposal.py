@@ -281,6 +281,108 @@ class DecisionProposalTests(unittest.TestCase):
                 self.assertEqual(saved_comparison.check_review(self.project, self.project / 'notes/prior.json'), saved)
                 self.assertEqual(self.git('status', '--porcelain'), '')
 
+    def test_reopen_many_reuses_shared_proofs_and_keeps_each_rule_and_note_independent(self):
+        self.report_fixture()
+        self.selection['comparison_report'] = 'notes/prior.json'
+        first = d.preview(**self.selection)
+        self.write('notes/a.json', first)
+        rule = valid()
+        rule['endpoint'].update(metric='cost', units='ms/output')
+        self.write('notes/rule-two.json', rule)
+        basis = self.commit('Freeze alternate authored rule')
+        second = d.preview(**(self.selection | {'revision': basis, 'rule': 'notes/rule-two.json'}))
+        self.write('notes/b.json', second)
+        invalid_project = deepcopy(first)
+        invalid_project['project']['id'] = 'b' * 32
+        self.write('notes/foreign.json', invalid_project)
+        revision = self.commit('Record both alternatives and a control')
+        self.write('notes/prior.json', '{dirty report is out of scope}')
+        self.write('notes/a.json', '{dirty proposal is out of scope}')
+        notes = ('b.json', 'missing.json', 'foreign.json', 'a.json')
+        dirty = self.git('status', '--porcelain')
+
+        singles = []
+        with patch.object(snapshot, '_git', wraps=snapshot._git) as reads:
+            for note in notes:
+                try:
+                    item = {'result': d.reopen(self.project, note, revision=revision)}
+                except d.Refused as error:
+                    item = {'error': {'code': error.code}}
+                singles.append({'note': note, **item})
+            independent_git_calls = reads.call_count
+        with (patch.object(snapshot, '_git', wraps=snapshot._git) as reads,
+              patch.object(saved_comparison, 'check_review_bytes',
+                           wraps=saved_comparison.check_review_bytes) as verifies):
+            batch = d.reopen_many(self.project, notes, revision=revision)
+            self.assertLess(reads.call_count, independent_git_calls)
+            verifies.assert_called_once()
+            d.reopen_many(self.project, ['a.json'], revision=revision)
+            self.assertEqual(verifies.call_count, 2)  # Not retained across requests.
+        self.assertEqual(batch, singles)
+        self.assertEqual(batch[1]['error']['code'], 'missing-proposal')
+        self.assertEqual(batch[2]['error']['code'], 'project-mismatch')
+        good = [item['result']['original']['comparison_report'] for item in (batch[0], batch[3])]
+        self.assertEqual([report['rule_endpoint_alignment']['state'] for report in good], ['matches', 'differs'])
+        good[0]['coverage']['baseline']['state'] = 'sentinel'
+        self.assertNotEqual(good[1]['coverage']['baseline']['state'], 'sentinel')
+        self.assertEqual(self.git('status', '--porcelain'), dirty)
+
+    def test_reopen_many_exact_report_bytes_and_refused_proofs_are_not_reused(self):
+        checked, _ = self.report_fixture()
+        self.write('notes/another.json', json.dumps(checked, indent=4))
+        basis = self.commit('Record equivalent comparison with a different blob')
+        self.selection['revision'] = basis
+        for note, report in (('a', 'prior'), ('b', 'another')):
+            value = d.preview(**(self.selection | {'comparison_report': f'notes/{report}.json'}))
+            self.write(f'notes/{note}.json', value)
+        revision = self.commit('Record alternate committed report formatting')
+
+        with patch.object(saved_comparison, 'check_review_bytes',
+                          wraps=saved_comparison.check_review_bytes) as verifies:
+            output = d.reopen_many(self.project, ['a.json', 'b.json'], revision=revision)
+        self.assertEqual(verifies.call_count, 2)
+        reports = [item['result']['original']['comparison_report'] for item in output]
+        self.assertNotEqual(reports[0]['report_blob'], reports[1]['report_blob'])
+        self.assertEqual(reports[0]['coverage'], reports[1]['coverage'])
+
+        linked = d.preview(**(self.selection | {'comparison_report': 'notes/prior.json'}))
+        self.write('notes/c.json', linked)
+        same = self.commit('Record a second proposal sharing exact report bytes')
+        # A recoverable failure for one item must not poison the next item.
+        checker = saved_comparison.check_review_bytes
+        prior = snapshot.SnapshotError('Temporarily unavailable', 'git-failed')
+        with patch.object(saved_comparison, 'check_review_bytes',
+                          side_effect=[prior, checker(self.project, (self.project / 'notes/prior.json').read_bytes(),
+                                                      include_coverage=True)]) as verifies:
+            first, second = d.reopen_many(self.project, ['a.json', 'c.json'], revision=same)
+        self.assertEqual(verifies.call_count, 2)
+        self.assertEqual(first['result']['original']['comparison_report'],
+                         {'state': 'unavailable', 'reason': 'git-failed'})
+        self.assertEqual(second['result']['original']['comparison_report']['state'], 'checked')
+
+    def test_reopen_many_refusals_and_shared_compare_revision(self):
+        revision = self.saved()
+        for notes, code in (([], 'selection-count'), (['a.json'] * 5, 'selection-count'),
+                            ('proposal.json', 'selection-count'), (['proposal.json'] * 2, 'duplicate-selection')):
+            with self.subTest(notes=notes), self.assertRaisesRegex(d.Refused, f'^{code}$'):
+                d.reopen_many(self.project, notes, revision=revision)
+        with self.assertRaisesRegex(d.Refused, '^invalid-revision$'):
+            d.reopen_many(self.project, ['proposal.json'], revision='HEAD')
+        with self.assertRaisesRegex(d.Refused, '^invalid-revision$'):
+            d.reopen_many(self.project, ['proposal.json'], revision=revision, compare_to='HEAD')
+        unknown = 'f' * len(revision)
+        rows = d.reopen_many(self.project, ['../off-project.json', 'raw-text', 'proposal.json'],
+                             revision=revision, compare_to=unknown)
+        self.assertEqual(rows, [{'note': None, 'error': {'code': 'invalid-path'}},
+                                {'note': None, 'error': {'code': 'invalid-note-path'}},
+                                {'note': 'proposal.json',
+                                 'result': d.reopen(self.project, 'proposal.json', revision=revision,
+                                                    compare_to=unknown)}])
+        self.assertEqual(rows[-1]['result']['comparison']['reason'], 'unknown-commit')
+        wrong = d.reopen_many(self.project, ['proposal.json', 'absent.json'], revision=revision,
+                              expected_project='b' * 32)
+        self.assertEqual([row['error']['code'] for row in wrong], ['project-mismatch', 'project-mismatch'])
+
     def test_committed_report_with_matching_pin_still_blocks_if_values_refuse(self):
         self.report_fixture()
         proposal = d.preview(**self.selection)

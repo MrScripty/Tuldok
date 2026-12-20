@@ -97,6 +97,36 @@ def open_decision_proposal(directory, note, *, revision, compare_to=None) -> dic
                     exc.code) from None
 
 
+class ProposalOpenResult(TypedDict):
+    note: str
+    result: dict
+
+
+class ProposalOpenError(TypedDict):
+    code: str
+
+
+class ProposalOpenRefusal(TypedDict):
+    note: str | None
+    error: ProposalOpenError
+
+
+def open_decision_proposals(
+    directory, notes, *, revision, compare_to=None
+) -> list[ProposalOpenResult | ProposalOpenRefusal]:
+    """Recheck 1–4 explicit notes-relative paths at one exact Git revision, without a database.
+
+    Results stay in selection order. Each row has the singleton result or a typed refusal;
+    an invalid selector is not echoed. Batch-level input errors raise v1.Error. No work is requested.
+    """
+    from . import decision_proposal
+    try:
+        return decision_proposal.reopen_many(directory, notes, revision=revision, compare_to=compare_to)
+    except decision_proposal.Refused as exc:
+        raise Error('Proposal batch could not be rechecked. Choose one to four distinct notes and exact Git revisions.',
+                    exc.code) from None
+
+
 def _read_offline_evidence(reader, directory, *args, **selection):
     from . import saved_comparison_refusal, snapshot
     try:
@@ -423,9 +453,9 @@ def capabilities():
             'decision_proposal': {'read_only': True, 'database': False,
                                   'scientific_verification': False,
                                   'cli': ['tu decision-proposal preview', 'tu decision-proposal open',
-                                          'tu decision-proposal list'],
+                                          'tu decision-proposal list', 'tu decision-proposal open-many'],
                                   'python': ['preview_decision_proposal', 'open_decision_proposal',
-                                             'list_decision_proposals'],
+                                             'list_decision_proposals', 'open_decision_proposals'],
                                   'plan_preview': {'requires': 'configured profile and inspect scope',
                                                    'cli': 'tu decision-proposal plan',
                                                    'python': 'Project.preview_decision_proposal_plan'}},

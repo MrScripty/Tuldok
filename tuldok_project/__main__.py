@@ -119,6 +119,14 @@ def _parser():
     reopen.add_argument('note', help='proposal path relative to the project notes directory')
     reopen.add_argument('--revision', required=True, help='full local Git commit holding the proposal')
     reopen.add_argument('--compare-to', help='optional full local Git commit to check for relevant changes')
+    reopen_many = proposal_commands.add_parser(
+        'open-many', help='recheck up to four explicitly named committed proposals, in selection order',
+        description='Print one JSON array in the supplied order. Check each row for a result or error; '
+                    'a successful command does not mean all notes rechecked.')
+    reopen_many.add_argument('folder', help='the project folder holding tuldok.json')
+    reopen_many.add_argument('notes', nargs='+', metavar='NOTE', help='one to four exact paths relative to notes/')
+    reopen_many.add_argument('--revision', required=True, help='full local Git commit holding the proposals')
+    reopen_many.add_argument('--compare-to', help='optional full local Git commit to check for relevant changes')
     proposal_plan = proposal_commands.add_parser(
         'plan', help='preview one pinned proposal target in the configured workspace; never request work')
     proposal_plan.add_argument('folder', help='the project folder holding tuldok.json')
@@ -3077,6 +3085,9 @@ def _decision_proposal(arguments):
             result = _proposal_plan(arguments)
         elif arguments.proposal_action == 'list':
             result = v1.list_decision_proposals(arguments.folder, revision=arguments.revision)
+        elif arguments.proposal_action == 'open-many':
+            result = v1.open_decision_proposals(arguments.folder, arguments.notes, revision=arguments.revision,
+                                                compare_to=arguments.compare_to)
         else:
             result = v1.open_decision_proposal(arguments.folder, arguments.note, revision=arguments.revision,
                                                compare_to=arguments.compare_to)
