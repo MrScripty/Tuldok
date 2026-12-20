@@ -1,15 +1,22 @@
 """Read a synthetic existing-format handoff without a PostgreSQL driver or product store."""
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import hashlib
 import importlib.util
+from io import StringIO
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
+from types import ModuleType, SimpleNamespace
 import unittest
+from unittest.mock import patch
 
+import tuldok_project
 from tuldok_project import folder, replay, v1
+from tuldok_project import __main__ as cli
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -192,6 +199,120 @@ class OfflineReceipt(unittest.TestCase):
             self.assertEqual(result.returncode, 2, result.stderr)
             self.assertIn('Use --summary alone', result.stderr)
             self.assertEqual(result.stdout, '')
+
+    def test_require_final_match_refuses_invalid_scope_before_profile_or_receipt(self):
+        cases = [(), ('--include-final', '--summary'), ('--include-final', '--build'),
+                 ('--include-final', '--yes'), ('--include-final', '--connect', 'CPU=/synthetic/python'),
+                 ('--include-final', '--env', 'DATA=private'), ('--include-final', '--followup', '1'),
+                 ('--include-final', '--view'), ('--include-final', '--view-if-present')]
+        for flags in cases:
+            with (self.subTest(flags=flags), patch.object(cli, '_database_command') as profile,
+                  patch.object(cli, '_read_receipt') as read, redirect_stdout(StringIO()) as out,
+                  redirect_stderr(StringIO()) as err):
+                status = cli.main(['resume', str(self.project), str(self.note), '--require-final-match', *flags])
+                self.assertEqual(status, 2)
+                self.assertEqual(out.getvalue(), '')
+                self.assertIn('Use --require-final-match with --include-final for inspection only.', err.getvalue())
+                profile.assert_not_called()
+                read.assert_not_called()
+        for spelling in ('--r', '--re', '--rep', '--report'):
+            options = cli._parser().parse_args(['resume', 'PROJECT', 'RECEIPT', spelling])
+            self.assertTrue(options.report)
+            self.assertFalse(options.require_final_match)
+        parser = cli._parser()
+        self.assertTrue(parser.parse_args(['resume', 'PROJECT', 'RECEIPT', '--r', '--report']).report)
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as refused:
+            parser.parse_args(['resume', 'PROJECT', 'RECEIPT', '--re', '--view'])
+        self.assertEqual(refused.exception.code, 2)
+        with redirect_stdout(StringIO()) as help_text, self.assertRaises(SystemExit) as helped:
+            cli.main(['resume', '--help'])
+        self.assertEqual(helped.exception.code, 0)
+        self.assertRegex(help_text.getvalue(), r'--report +inspect a paired decision')
+        self.assertNotIn('--report, --r', help_text.getvalue())
+
+    def test_require_final_match_preserves_existing_unconfigured_refusal(self):
+        for mode in ((), ('--json',)):
+            outcomes = []
+            for strict in ((), ('--require-final-match',)):
+                with (patch.dict(os.environ, {}, clear=True), redirect_stdout(StringIO()) as out,
+                      redirect_stderr(StringIO()) as err):
+                    status = cli.main(['resume', str(self.project), str(self.note), '--include-final', *mode, *strict])
+                outcomes.append((status, out.getvalue(), err.getvalue()))
+            self.assertEqual(outcomes[0], outcomes[1])
+            self.assertEqual(outcomes[1][:2], (2, ''))
+            self.assertIn('No database is set', outcomes[1][2])
+
+    def test_require_final_match_uses_existing_comparison_and_changes_only_exit_status(self):
+        for kind, coverage, legacy_status, strict_status in (
+            ('match', 'matched', 0, 0), ('no-counts', 'matched', 0, 0),
+            ('undeclared', 'undeclared', 0, 1), ('partial', 'omitted', 0, 1),
+            ('unchecked', 'unchecked', 0, 1), ('file-mismatch', 'different', 1, 1),
+            ('validation-mismatch', 'matched', 1, 1),
+            ('count-mismatch', 'matched', 1, 1), ('count-unchecked', 'matched', 0, 1),
+        ):
+            for mode in ((), ('--json',)):
+                with self.subTest(kind=kind, mode=mode):
+                    old = self.guarded_final_match(kind, mode, strict=False)
+                    new = self.guarded_final_match(kind, mode, strict=True)
+                    self.assertEqual((old[0], new[0]), (legacy_status, strict_status))
+                    self.assertEqual(old[1:], new[1:])
+                    if mode:
+                        self.assertEqual(json.loads(new[1])['coverage']['final'], coverage)
+
+    def guarded_final_match(self, kind, mode, *, strict):
+        """Use real receipt/file comparison and CLI rendering with inert local stores."""
+        saved = receipt()
+        if kind == 'undeclared':
+            saved['final'] = []
+            saved['all_inputs'] = saved['validation_inputs']
+            saved['runs'].pop('benchmarks/final#spatial')
+        if kind in ('undeclared', 'no-counts'):
+            saved.pop('counts')
+        raw_note = json.dumps(saved).encode('utf-8')
+        self.note.write_bytes(raw_note)
+        targets = saved['validation'] + ([] if kind == 'partial' else saved['final'])
+        expected = {key: set(row['files']) for key, row in saved['runs'].items()
+                    if key.split('#')[0] in targets}
+        changed = {'file-mismatch': 'benchmarks/final#spatial',
+                   'validation-mismatch': 'benchmarks/validation#spatial'}.get(kind)
+        files = [dict(target=key.split('#')[0], subject='spatial', name='results', comparison='bytes',
+                      run=row['run'], commit=row['commit'], path='synthetic-result.json',
+                      sha256='9' * 64 if key == changed else row['files']['results'])
+                 for key, row in saved['runs'].items() if key in expected]
+        missing = int(kind == 'unchecked')
+        plan = dict(targets=targets, steps=[], notes=[], counts={'build': missing}, buildable=True, blocked_targets=[],
+                    gpu_steps=0, disk_gb=0, disk_unknown=missing, wall_hours=0, wall_unknown=missing)
+        review = SimpleNamespace(plan=plan, selected_inputs=saved['all_inputs'], expected=expected, inspection=object())
+
+        def forbidden(*args, **kwargs):
+            raise AssertionError('Receipt inspection must not launch or connect.')
+
+        @contextmanager
+        def opened(*args, **kwargs):
+            yield None
+
+        def inspect(project, raw, include_final, **options):
+            self.assertTrue(include_final)
+            return replay._check_receipt(review, replay.read_receipt(saved['project'], raw), include_final, {})
+
+        builds, assessment = ModuleType('tuldok_project.builds'), ModuleType('tuldok_project.assessment')
+        builds.opened, builds.execute = opened, forbidden
+        measured = [] if kind == 'count-unchecked' else [dict(count=28 if kind == 'count-mismatch' else 29, cases=32)]
+        assessment.reviewed = lambda *_: ([], measured)
+        flags = ('--require-final-match',) if strict else ()
+        with (patch.object(cli, '_database_command', side_effect=lambda args: cli._comparison(args, 'synthetic')),
+              patch.object(cli, '_read_receipt', wraps=cli._read_receipt) as read,
+              patch.object(replay, 'resume', side_effect=inspect) as checked,
+              patch.object(replay, '_files', return_value=({}, files)),
+              patch.object(tuldok_project, 'builds', builds, create=True),
+              patch.object(tuldok_project, 'assessment', assessment, create=True),
+              patch.object(socket.socket, 'connect', forbidden), patch.object(subprocess, 'Popen', forbidden),
+              redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err):
+            status = cli.main(['resume', str(self.project), str(self.note), '--include-final', *mode, *flags])
+        self.assertEqual(read.call_count, 1)
+        self.assertEqual(checked.call_count, 1)
+        self.assertEqual(self.note.read_bytes(), raw_note)
+        return status, out.getvalue(), err.getvalue()
 
     def test_fresh_clone_keeps_the_same_recorded_evidence_without_runtime(self):
         def git(*args):

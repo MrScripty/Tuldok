@@ -443,8 +443,10 @@ def _parser():
     building.add_argument('--connect', metavar='ENVIRONMENT=INTERPRETER', help=connect_help)
     resume.add_argument('--followup', type=int, metavar='N', help='check only report N in a linked validation case note')
     view = resume.add_mutually_exclusive_group()
-    view.add_argument('--report', action='store_true',
-                      help='inspect a paired decision, saved study or receipt, optionally with --include-final')
+    # Register the previously unambiguous prefixes with the same action, but keep help canonical.
+    report = view.add_argument('--report', '--r', '--re', action='store_true',
+                               help='inspect a paired decision, saved study or receipt, optionally with --include-final')
+    report.option_strings[:] = ['--report']
     view.add_argument('--view', action='store_true',
                       help='require the study’s saved CSV view on a match, optionally with --offset')
     view.add_argument('--view-if-present', dest='view', action='store_const', const='if-present',
@@ -454,6 +456,8 @@ def _parser():
     resume.add_argument('--from-plan', action='append', metavar='ID',
                         help='inspect earlier local files only. Repeat for separate builds. Use plan_id from runs --json')
     resume.add_argument('--include-final', action='store_true', help='also check the frozen final comparison')
+    resume.add_argument('--require-final-match', action='store_true',
+                        help='exit nonzero unless both panels and recorded counts match (inspect with --include-final)')
     for comparison in (resume, trials):
         comparison.add_argument('--json', action='store_true', help='print inspection as one JSON document')
         comparison.add_argument('--connect', metavar='ENVIRONMENT=INTERPRETER', help=connect_help + ' (requires --build)')
@@ -1980,7 +1984,14 @@ def _comparison(arguments, dsn):
         if result['receipt'] is None:
             return 1
         _write_comparison(arguments.receipt, result['receipt'])
-    conflict = any(check['state'] == 'different' for check in result.get('count_checks', ()))
+    checks = result.get('count_checks', ())
+    if not trials and arguments.require_final_match:
+        coverage = result['coverage']
+        return int(not (result['state'] == 'matched' and result['final']
+                        and coverage['validation'] == coverage['final'] == 'matched'
+                        and result.get('receipt_check', {}).get('all_files_matched') is True
+                        and all(check['state'] == 'matched' for check in checks)))
+    conflict = any(check['state'] == 'different' for check in checks)
     return int(conflict or result['state'] == 'different' or (arguments.build and result['state'] != 'matched'))
 
 
@@ -3356,6 +3367,11 @@ def main(argv=None):
     if arguments.command == 'case-context':
         from . import case_context
         return case_context.run(arguments)
+    if arguments.command == 'resume' and arguments.require_final_match:
+        if (not arguments.include_final or arguments.summary or arguments.build or arguments.yes or arguments.env
+                or arguments.connect is not None or arguments.followup is not None or arguments.view):
+            print('Use --require-final-match with --include-final for inspection only.', file=sys.stderr)
+            return 2
     if arguments.command == 'resume' and arguments.summary:
         if arguments.include_final or not _receipt_only(arguments):
             print('Use --summary alone or with --json. It lists all panels without checking them. '
