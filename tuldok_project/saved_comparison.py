@@ -10,6 +10,7 @@ _METRIC = re.compile(r'[a-z][a-z0-9_]{0,63}')
 _MISSING = object()
 REPORT_FORMAT = 'tuldok_saved_comparison_v1'
 _MAX_CHANGED_KEYS = 12
+_MAX_EXACT_JSON_INTEGER = 2**53 - 1
 MAX_METRICS = 16
 
 
@@ -155,11 +156,17 @@ def _training(read, baseline, candidate, parsed=None):
 def compare(directory, *, revision, baseline_benchmark, baseline_subject, candidate_benchmark,
             candidate_subject, metric):
     """Read descriptive statistics and declarations, not paired observations or causal evidence."""
+    return _selected_comparison(directory, revision=revision, baseline_benchmark=baseline_benchmark,
+                                baseline_subject=baseline_subject, candidate_benchmark=candidate_benchmark,
+                                candidate_subject=candidate_subject, metric=metric).report(metric)
+
+
+def _selected_comparison(directory, *, revision, baseline_benchmark, baseline_subject,
+                         candidate_benchmark, candidate_subject, metric):
     names = _selection(baseline_benchmark, baseline_subject, candidate_benchmark, candidate_subject)
     if not isinstance(metric, str) or not _METRIC.fullmatch(metric):
         raise snapshot.SnapshotError('Choose one valid benchmark metric ID.', 'invalid')
-
-    return _Comparison(directory, revision, names, baseline_subject, candidate_subject).report(metric)
+    return _Comparison(directory, revision, names, baseline_subject, candidate_subject)
 
 
 def _selection(baseline_benchmark, baseline_subject, candidate_benchmark, candidate_subject):
@@ -236,6 +243,39 @@ class _Comparison:
                         'reason': 'Committed summary rows have no case identities or per-case observations.'},
         }
 
+    def declared_coverage(self, report):
+        """Describe row counts only, never distinct cases or coverage verification."""
+        metric = report['metric']
+        context = {'metric': metric, 'scope': 'reported-ungrouped-row-counts',
+                   'declaration_basis': 'comparison-revision', 'sampling_unit': 'unknown',
+                   'case_identity_coverage': 'not-checked', 'fit_scope': 'not-checked'}
+        for role, name in zip(('baseline', 'candidate'), self.names):
+            document, _ = self.parsed[name]
+            expected, declaration = results.declared_tolerance_observations(document, metric)
+            measured, unavailable = (report[role]['summary'][key] for key in ('count', 'unavailable'))
+            # Do not interpret rounded floats or nonportable integers.
+            if type(expected) is not int or not 0 < expected <= _MAX_EXACT_JSON_INTEGER:
+                expected, declaration = None, None
+            measured = measured if measured <= _MAX_EXACT_JSON_INTEGER else None
+            unavailable = unavailable if unavailable <= _MAX_EXACT_JSON_INTEGER else None
+            if None in (expected, measured, unavailable):
+                state = 'unknown'
+            else:
+                state = 'count-matches' if measured + unavailable == expected else 'count-differs'
+            if measured is None or unavailable is None:
+                availability = 'unknown'
+            elif measured == 0:
+                availability = 'none-reported-measured'
+            elif unavailable:
+                availability = 'some-reported-unavailable'
+            else:
+                availability = 'all-reported-measured'
+            context[role] = dict(state=state, measured_observations=measured,
+                                 reported_unavailable_observations=unavailable,
+                                 declared_expected_observations=expected, declaration=declaration,
+                                 measurement_availability=availability)
+        return context
+
 
 def compare_many(directory, *, revision, baseline_benchmark, baseline_subject,
                  candidate_benchmark, candidate_subject, metrics):
@@ -277,8 +317,8 @@ def check_review(directory, path):
     return check_review_bytes(directory, raw)
 
 
-def check_review_bytes(directory, raw):
-    """Recheck a captured report so callers can bind verification to the same bytes."""
+def check_review_bytes(directory, raw, *, include_coverage=False):
+    """Recheck captured bytes; opt in to separate (report, count context), never persisted."""
     try:
         if not isinstance(raw, bytes) or len(raw) > folder.DEFINITION_LIMIT:
             raise ValueError
@@ -286,8 +326,9 @@ def check_review_bytes(directory, raw):
         expected = _exact_value(report)
     except (KeyError, TypeError, ValueError, UnicodeError, RecursionError):
         raise snapshot.SnapshotError('Use a valid saved evidence comparison JSON file.', 'invalid') from None
-    result = compare(directory, **selected)
+    comparison = _selected_comparison(directory, **selected)
+    result = comparison.report(selected['metric'])
     if _exact_value(result) != expected:
         raise snapshot.SnapshotError('Saved comparison differs from the committed evidence. Review the file and selected project.',
                                      'stale')
-    return result
+    return (result, comparison.declared_coverage(result)) if include_coverage else result

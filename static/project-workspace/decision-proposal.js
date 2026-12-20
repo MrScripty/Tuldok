@@ -25,6 +25,31 @@ window.TuldokDecisionProposal = (() => {
     return node;
   }
   function stateText(state) { return STATES[state] || 'Unavailable'; }
+  function renderHistoricalCounts(coverage) {
+    if (coverage?.scope !== 'reported-ungrouped-row-counts' ||
+        coverage.declaration_basis !== 'comparison-revision' || typeof coverage.metric !== 'string') return null;
+    const number = value => Number.isSafeInteger(value) && value >= 0 ? String(value) : 'unknown';
+    const section = el('section');
+    section.append(el('h5', 'Historical observation counts'), labeled('Metric', coverage.metric));
+    const rows = el('ul', null, 'proposal-files');
+    const states = {
+      'count-matches': 'Reported count matches the declaration.',
+      'count-differs': 'Reported count differs from the declaration.',
+      unknown: 'Reported count could not be compared with a declaration.'
+    };
+    for (const [role, label] of [['baseline', 'Baseline'], ['candidate', 'Candidate']]) {
+      const row = coverage[role], item = el('li');
+      item.append(labeled(label, number(row?.measured_observations) + ' measured; ' +
+        number(row?.reported_unavailable_observations) + ' reported unavailable.'),
+      labeled('Declared expected observations', number(row?.declared_expected_observations)),
+      el('p', Object.hasOwn(states, row?.state) ? states[row.state] : states.unknown, 'note'));
+      if (row?.measured_observations === 0 && row.measurement_availability === 'none-reported-measured')
+        item.append(el('p', 'No measured observations were reported.', 'note'));
+      rows.append(item);
+    }
+    section.append(rows, el('p', 'Counts at the historical comparison revision only. Matching a count does not validate the result. Sampling unit, case identities, fit scope, and independence were not checked.', 'note'));
+    return section;
+  }
   function renderLinkedReport(value) {
     const pin = value.proposal.comparison_report;
     if (!pin) return null;
@@ -34,6 +59,8 @@ window.TuldokDecisionProposal = (() => {
     if (report?.state === 'checked') {
       linked.append(el('p', 'Rechecked against its own historical Git evidence. This does not verify a current result or a scientific conclusion.'),
         labeled('Historical evidence revision', report.revision, 'decision-reference'));
+      const counts = renderHistoricalCounts(report.coverage);
+      if (counts) linked.append(counts);
     } else {
       const reasons = { 'unknown-commit': 'This checkout lacks the report’s historical Git revision.',
         stale: 'The report differs from its committed evidence.',

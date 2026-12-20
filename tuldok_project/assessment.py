@@ -282,7 +282,7 @@ def _report(inspection, name, document, revision=None, *, objectives=None):
     if not tolerances:
         return report
     # Even the first publication needs an unambiguous observation for each case.
-    required = {metric: limits.get('observations', count) for metric, limits in tolerances.items()}
+    required = {metric: results.declared_tolerance_observations(document, metric)[0] for metric in tolerances}
     coverage = rows.coverage(name, sorted(tolerances))
     missing = sorted((s, m) for s in subjects for m in tolerances if coverage.get((s, m)) != required[m])
     if missing:

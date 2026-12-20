@@ -138,6 +138,42 @@ class SavedComparisonTests(unittest.TestCase):
                 saved_comparison.check_review(other_project, review)
             self.assertEqual(failure.exception.code, 'invalid')
 
+    def test_coverage_does_not_interpret_unrepresentable_counts(self):
+        definition = self.definition('short')
+        definition['summary'] = {'statistics': ['median']}
+        definition['assessment'] = {'tolerances': {'cost': {'absolute': 0, 'relative': 0}}}
+        # A float that parses as 8.0, an empty declaration, and a nonportable
+        # integer must not be used for an exact denominator.
+        for count in (8.0, 0, 2**53):
+            with self.subTest(count=count):
+                definition['cases']['count'] = count
+                self.write('benchmarks/short.json', definition)
+                revision = self.commit()
+                report = self.compare(revision)
+                _, context = saved_comparison.check_review_bytes(
+                    self.project, json.dumps(report).encode(), include_coverage=True)
+                self.assertEqual(context['baseline'], {
+                    'state': 'unknown', 'measured_observations': 64, 'reported_unavailable_observations': 0,
+                    'declared_expected_observations': None, 'declaration': None,
+                    'measurement_availability': 'all-reported-measured',
+                })
+
+    def test_matching_reported_total_can_contain_no_measurements(self):
+        definition = self.definition('short')
+        definition['summary'] = {'statistics': ['median']}
+        definition['assessment'] = {'tolerances': {'cost': {'absolute': 0, 'relative': 0}}}
+        self.write('benchmarks/short.json', definition)
+        row = results.SummaryRow('fit', 'cost', '', 0, 64, *[None] * 6, '', '2026-10-26')
+        self.write('results/short.csv', results.write_results([row]))
+        report = self.compare(self.commit())
+        _, context = saved_comparison.check_review_bytes(
+            self.project, json.dumps(report).encode(), include_coverage=True)
+        self.assertEqual(context['baseline'], {
+            'state': 'count-matches', 'measured_observations': 0, 'reported_unavailable_observations': 64,
+            'declared_expected_observations': 64, 'declaration': 'cases.count',
+            'measurement_availability': 'none-reported-measured',
+        })
+
     def test_missing_recipe_is_not_same(self):
         (self.project / 'recipes/long.json').unlink()
         answer = self.compare(self.commit())

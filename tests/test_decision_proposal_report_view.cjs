@@ -49,4 +49,21 @@ const tags = node => [node.tagName, ...node.children.flatMap(tags)];
 assert.ok(!tags(inert).includes('script'));
 const legacy = render({...v, proposal:{...v.proposal,comparison_report:undefined},original:{state:'checked'}});
 assert.doesNotMatch(legacy.children[1].children[0].text,/Linked historical comparison|Report check/);
+const countEvidence = {metric:'cost',scope:'reported-ungrouped-row-counts',declaration_basis:'comparison-revision',
+  baseline:{state:'count-differs', measured_observations:7, reported_unavailable_observations:1,
+    declared_expected_observations:100, measurement_availability:'some-reported-unavailable'},
+  candidate:{state:'count-matches', measured_observations:0, reported_unavailable_observations:64,
+    declared_expected_observations:64, measurement_availability:'none-reported-measured'}};
+const counts = render({...v, original:{...v.original, comparison_report:{...v.original.comparison_report,coverage:countEvidence}}});
+assert.match(counts.text,/Baseline: +7 measured; 1 reported unavailable/);
+assert.match(counts.text,/Declared expected observations: +100.*Reported count differs/);
+assert.match(counts.text,/Candidate: +0 measured; 64 reported unavailable.*Declared expected observations: +64/);
+assert.match(counts.text,/Reported count matches.*No measured observations were reported/);
+assert.match(counts.text,/Matching a count does not validate.*independence were not checked/);
+const unknown = render({...v, original:{...v.original, comparison_report:{...v.original.comparison_report,
+  coverage:{...countEvidence, candidate:{state:'unknown',measured_observations:null}}}}});
+assert.match(unknown.text,/Candidate: +unknown measured; unknown reported unavailable/);
+assert.match(unknown.text,/could not be compared with a declaration/);
+const refusedCounts = render({...v, original:{state:'checked',comparison_report:{state:'refused',reason:'stale',coverage:countEvidence}}});
+assert.doesNotMatch(refusedCounts.text,/Historical observation counts/);
 console.log('Decision proposal linked historical report renderer passed');

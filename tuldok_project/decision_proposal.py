@@ -186,11 +186,11 @@ def _report_check(directory, raw, pin, identity):
     if manifest is None or report.get('manifest') != {'path': folder.PROJECT_FILE, 'blob': manifest[0]}:
         raise Refused('comparison-provenance-mismatch')
     try:
-        saved_comparison.check_review_bytes(directory, raw)
+        _, coverage = saved_comparison.check_review_bytes(directory, raw, include_coverage=True)
     except snapshot.SnapshotError as error:
         raise Refused(error.code) from None
     return {'state': 'checked', 'revision': revision, 'project_path': identity['path'],
-            'manifest_blob': manifest[0], 'report_blob': pin['blob']}
+            'manifest_blob': manifest[0], 'report_blob': pin['blob'], 'coverage': coverage}
 
 
 def preview(directory, *, revision, question, rationale, next_test, rule, evidence, inputs, target=None,

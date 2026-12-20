@@ -1,16 +1,18 @@
 """Exact portable bytes, not a connected run or asserted finding."""
 from copy import deepcopy
+from dataclasses import replace
 import hashlib
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from test_next_test_decision_rule import valid
 import test_tuldok_project_saved_comparison as comparison_tests
-from tuldok_project import decision_proposal as d, saved_comparison, snapshot
+from tuldok_project import decision_proposal as d, results, saved_comparison, snapshot
 
 
 class DecisionProposalTests(unittest.TestCase):
@@ -155,10 +157,17 @@ class DecisionProposalTests(unittest.TestCase):
         rev = self.saved()
         self.write('notes/prior.json', '{uncommitted damage}')
         historical = d.reopen(self.project, 'proposal.json', revision=rev)
-        self.assertEqual(historical['original']['comparison_report'], {
+        report = historical['original']['comparison_report']
+        self.assertEqual({key: value for key, value in report.items() if key != 'coverage'}, {
             'state': 'checked', 'revision': checked['revision'], 'project_path': 'étude',
             'manifest_blob': checked['manifest']['blob'], 'report_blob': self.proposal['comparison_report']['blob'],
         })
+        for role in ('baseline', 'candidate'):
+            self.assertEqual(report['coverage'][role], {
+                'state': 'unknown', 'measured_observations': 64, 'reported_unavailable_observations': 0,
+                'declared_expected_observations': None, 'declaration': None,
+                'measurement_availability': 'all-reported-measured',
+            })
         self.assertFalse(historical['scientific_verification'])
         self.assertEqual(historical['prepared_target']['state'], 'ready-for-preview')
         change = self.commit('Commit an intentionally changed report')
@@ -167,6 +176,65 @@ class DecisionProposalTests(unittest.TestCase):
         self.assertEqual(changed['comparison']['files'][-1]['kind'], 'comparison-report')
         self.assertEqual(changed['comparison']['files'][-1]['state'], 'changed')
         self.assertEqual(changed['prepared_target']['reason'], 'selected-files-changed')
+
+    def test_linked_report_shows_declared_count_gap_without_changing_v1_report_or_readiness(self):
+        fixture = comparison_tests.SavedComparisonTests()
+        fixture.project = self.project
+        for name, value in (('short', 4.0), ('long', 2.0)):
+            fixture.benchmark(name, 1, value)
+            doc = fixture.definition(name)
+            tolerance = {'absolute': 0.1, 'relative': 0}
+            doc['summary'] = {'statistics': ['median']}
+            doc['assessment'] = {'tolerances': {'cost': tolerance}}
+            doc['cases']['count'] = 8
+            if name == 'short':
+                tolerance['observations'] = 100
+            self.write(f'benchmarks/{name}.json', doc)
+            self.write(f'results/{name}.csv', results.write_results([
+                replace(fixture.row(value), count=7, unavailable=1),
+            ]))
+        evidence_revision = self.commit('Record equal counts with different declared coverage')
+        checked = fixture.compare(revision=evidence_revision)
+        self.assertEqual(checked['factors']['measured_case_count']['state'], 'same')
+        self.assertEqual(checked['factors']['unavailable_case_count']['state'], 'same')
+        self.assertNotIn('coverage', checked)
+        self.write('notes/prior.json', checked)
+        self.target_fixture()
+        self.selection['comparison_report'] = 'notes/prior.json'
+        rev = self.saved()
+
+        # The projected declaration is taken from the historical comparison
+        # definition, not today's change or an assumed producer revision.
+        fixture.benchmark('short', 99, 12.0)
+        current = self.commit('Replace the current benchmark without changing the old report')
+        result = d.reopen(self.project, 'proposal.json', revision=rev, compare_to=current)
+        report = result['original']['comparison_report']
+        self.assertEqual(report['state'], 'checked')
+        self.assertEqual(report['coverage'], {
+            'metric': 'cost', 'scope': 'reported-ungrouped-row-counts',
+            'declaration_basis': 'comparison-revision', 'sampling_unit': 'unknown',
+            'case_identity_coverage': 'not-checked', 'fit_scope': 'not-checked',
+            'baseline': {
+                'state': 'count-differs', 'measured_observations': 7, 'reported_unavailable_observations': 1,
+                'declared_expected_observations': 100, 'declaration': 'assessment.tolerances.observations',
+                'measurement_availability': 'some-reported-unavailable',
+            },
+            'candidate': {
+                'state': 'count-matches', 'measured_observations': 7, 'reported_unavailable_observations': 1,
+                'declared_expected_observations': 8, 'declaration': 'cases.count',
+                'measurement_availability': 'some-reported-unavailable',
+            },
+        })
+        self.assertFalse(result['scientific_verification'])
+        self.assertEqual(result['prepared_target']['state'], 'ready-for-preview')
+        self.assertEqual(saved_comparison.check_review(self.project, self.project / 'notes/prior.json'), checked)
+        completed = subprocess.run([
+            sys.executable, '-m', 'tuldok_project', 'decision-proposal', 'open',
+            str(self.project), 'proposal.json', '--revision', rev, '--compare-to', current,
+        ], capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(completed.stdout), result)
+        self.assertEqual(completed.stderr, '')
+        self.assertEqual(self.git('status', '--porcelain'), '')
 
     def test_committed_report_with_matching_pin_still_blocks_if_values_refuse(self):
         self.report_fixture()
