@@ -279,7 +279,7 @@
       if (pickedSubject && view.metrics.length) frag.appendChild(window.LabCases.section(view, pickedSubject, ui, act));
       if (ivs.available) {
         const frontier = view.charts.some(c => c.form === 'tradeoff')
-          ? ' A dashed ring marks a frontier point indistinguishable from a neighbor on both metrics.' : '';
+          ? ' A dashed ring means the comparison did not establish a difference from a neighbor on both metrics.' : '';
         frag.appendChild(h('p', 'small faint bench-desc bench-iv', '95% percentile bootstrap intervals use '
           + iv.resamples.toLocaleString('en-GB') + ' resamples of each subject’s local case values (seed ' + iv.seed + ').' + frontier));
       }

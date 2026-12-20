@@ -27,6 +27,24 @@ const text = view.render(record).text;
 for (const word of ['Original plan', 'Author’s reasoning', 'Changed', 'Unchanged', 'rows.csv', 'notes/review.json', 'not scientific verification', '<b>Author text</b>', 'Not approved or launched']) assert.ok(text.includes(word), word);
 assert.match(view.render({...record,scientific_verification:true}).text,/unavailable/);
 assert.match(view.render({...record,comparison:{state:'not-checked',files:[]}}).text,/does not mean that nothing changed/);
+const externalRefusal = {kind:'input',scope:'code',path:'notes/endpoint.json',state:'refused',reason:'external-source-not-listed'};
+const scopedFiles = view.render({...record,comparison:{...record.comparison,state:'partial',files:[
+  {kind:'evidence',scope:'project',path:externalRefusal.path,state:'unchanged'},
+  externalRefusal,
+  {...externalRefusal,reason:'source-outside-code-paths'},
+  {...externalRefusal,scope:'project'}, // A mismatched scope must not get the code-only explanation.
+  {...externalRefusal,state:'unavailable'},
+]}});
+const scopedRows = scopedFiles.children[1].children[1].children.at(-1).children;
+const explicitExternal = /This external code file is not individually listed at the compared revision\. Check the committed source selection\./;
+assert.match(scopedRows[0].text,/Supporting evidence: +project: notes\/endpoint\.json.*File check: +Unchanged/);
+assert.doesNotMatch(scopedRows[0].text,/Reason|not individually listed/);
+assert.match(scopedRows[1].text,/Selected input: +code: notes\/endpoint\.json.*File check: +Refused/);
+assert.match(scopedRows[1].text,explicitExternal);
+assert.match(scopedFiles.children.at(-1).text,/"reason": "external-source-not-listed"/);
+assert.match(scopedRows[2].text,/Reason: +source-outside-code-paths/);
+for (const row of scopedRows.slice(3)) assert.match(row.text,/Reason: +external-source-not-listed/);
+for (const row of scopedRows.slice(2)) assert.doesNotMatch(row.text,explicitExternal);
 const handoffEligible = {...record, proposal:{...record.proposal,project:{id:'1'.repeat(32),path:"studies/étude's space"}},
   proposal_source:{...record.proposal_source, blob:'d'.repeat(40),sha256:'e'.repeat(64)}};
 const handoff = value => view.render(value).children.find(node => node.className === 'proposal-handoff');

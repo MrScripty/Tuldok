@@ -205,7 +205,12 @@ window.TuldokDecisionProposal = (() => {
         const row = el('li'); row.append(labeled(file.kind === 'comparison-report' ? 'Linked comparison file' : KINDS[file.kind] || 'Selected file',
           path, 'decision-reference'),
           labeled('File check', FILES[file.state] || 'Unavailable'));
-        if (file.reason) row.append(labeled('Reason', REASONS[file.reason] || file.reason));
+        if (file.reason) {
+          const explanation = file.scope === 'code' && file.state === 'refused' && file.reason === 'external-source-not-listed'
+            ? 'This external code file is not individually listed at the compared revision. Check the committed source selection.'
+            : REASONS[file.reason] || file.reason;
+          row.append(labeled('Reason', explanation));
+        }
         list.append(row);
       }
       change.append(list);

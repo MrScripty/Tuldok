@@ -936,6 +936,54 @@ async function modelComparisonIntervals() {
   assert.deepEqual(omitted.cells.map(c=>c.dataset.value),['2','2']);
   console.log('Compare preserves numeric evidence and distinguishes grouped, ungrouped and omitted frontiers.');
 }
+async function frontierRingExplanation() {
+  const P = window.TuldokProject, S = window.LabScreens;
+  const benchmark = 'cmp-bench', reference = 'charts/cmp-tradeoff';
+  const metrics = [{id:'err',title:'Error',better:'lower'},{id:'ms',title:'Time',units:'ms',better:'lower'}];
+  const subjects = ['cm-b','cm-c'].map(name=>({name,title:name}));
+  const points = subjects.map(({name},i)=>({subject:name,title:name,x:[2,2.02][i],value:[0.4,0.39][i],frontier:true}));
+  const data = {chart:reference,title:'Error against time',form:'tradeoff',statistic:'median',group:null,
+    metric:metrics[0],metric_x:metrics[1],series:[{group:'',points}],subject_count:2,missing:[]};
+  const rows = points.flatMap(p=>[
+    {subject:p.subject,metric:'err',median:p.value,count:p.subject==='cm-c'?8:12,origin:'values'},
+    {subject:p.subject,metric:'ms',median:p.x,count:12,origin:'values'},
+  ]);
+  P.call = () => assert.fail('Reading the Benchmarks tab must not request work.');
+  // The existing fixture can establish a time difference without doing so on
+  // error. A missing error contrast is unknown, not a second kind of ring.
+  for (const [error,separated,expected] of [
+    [{low:-0.0175,high:0.01875,paired:true,count:8,significant:false}, false,2],
+    [null,null,0],
+  ]) {
+    const main=new Node('main');
+    main.clientWidth=930;main._view='benchmarks/';
+    const reads=[];
+    P.read = async op => {
+      reads.push(op);
+      if (op==='results_overview') return {benchmarks:[{benchmark,subjects_with_results:2}]};
+      if (op==='definitions') return {definitions:[
+        {kind:'benchmark',reference:'benchmarks/'+benchmark,title:'Compare bench'},
+        {kind:'chart',reference,title:data.title,benchmark:'benchmarks/'+benchmark,form:data.form},
+      ]};
+      if (op==='results') return {document:{title:'Compare bench',metrics,subjects},rows,total:rows.length,historical_subjects:[]};
+      assert.fail(op);
+    };
+    P.peek = op => op==='chart' ? {data} : op==='intervals' ? {
+      resamples:2000,seed:20261119,intervals:[{subject:'cm-b',metric:'ms',median:[1.98,2.02]}],
+      frontiers:[{chart:reference,pairs:[{subjects:['cm-b','cm-c'],metric:error,
+        metric_x:{low:-0.04,high:-0.00125,paired:true,count:12,significant:true},separated}]}],
+    } : undefined;
+    S.benchmarks(main,new Node('aside'),{sel:{},ui:{},cmp:[],benchmark},{},{map:{byId:new Map()}});
+    await new Promise(resolve=>setImmediate(resolve));
+    const nodes=flatPlot(main);
+    const footer=only(nodes,node=>node.className?.includes('bench-iv'));
+    assert.match(footer.text,/95% percentile bootstrap intervals use 2,000 resamples/);
+    assert.match(footer.text,/A dashed ring means the comparison did not establish a difference from a neighbor on both metrics\./);
+    assert.doesNotMatch(footer.text,/indistinguishable|equivalent/);
+    assert.equal(nodes.filter(node=>node.getAttribute('class')==='nsig').length,expected);
+    assert.deepEqual(reads.sort(),['definitions','definitions','definitions','results','results_overview']);
+  }
+}
 pendingPreview().then(stopRequested).then(coldAssessment).then(savedStepPlan).then(checkedProducerLinks)
-  .then(declinedActivityRoute).then(currentBenchmarkRoute).then(modelComparisonIntervals)
+  .then(declinedActivityRoute).then(currentBenchmarkRoute).then(modelComparisonIntervals).then(frontierRingExplanation)
   .catch(error => { console.error(error); process.exitCode = 1; });
