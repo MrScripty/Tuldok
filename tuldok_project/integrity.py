@@ -11,22 +11,46 @@ def _identity(info):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
+def _stream_digest(stream, identity, *, capture=None, limit=0, max_bytes=None):
+    digest = hashlib.sha256()
+    fd = stream.fileno()
+    if _identity(os.fstat(fd)) != identity:
+        raise OSError('file replaced during verification')
+    remaining = max_bytes
+    while chunk := stream.read(1024 * 1024 if remaining is None else min(1024 * 1024, remaining + 1)):
+        if remaining is not None:
+            if len(chunk) > remaining:
+                raise ValueError('File exceeds the inspection limit.')
+            remaining -= len(chunk)
+        if capture is not None:
+            if len(capture) + len(chunk) > limit:
+                raise ValueError('File exceeds the inspection limit.')
+            capture.extend(chunk)
+        digest.update(chunk)
+    if _identity(os.fstat(fd)) != identity:
+        raise OSError('file changed during verification')
+    return digest.digest()
+
+
 def _digest(path, identity, *, capture=None, limit=0):
     # Never cache an interrupted read or a digest under another file's identity.
-    digest = hashlib.sha256()
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, 'rb') as stream:
-        if _identity(os.fstat(fd)) != identity:
-            raise OSError('file replaced during verification')
-        while chunk := stream.read(1024 * 1024):
-            if capture is not None:
-                if len(capture) + len(chunk) > limit:
-                    raise ValueError('File exceeds the inspection limit.')
-                capture.extend(chunk)
-            digest.update(chunk)
-        if _identity(os.fstat(fd)) != identity:
-            raise OSError('file changed during verification')
-    return digest.digest()
+        return _stream_digest(stream, identity, capture=capture, limit=limit)
+
+
+def bounded_file_digest(parent_fd, name, *, limit):
+    """Verify one selected file beneath an already opened directory, without caching."""
+    before = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+    if not stat.S_ISREG(before.st_mode) or before.st_size > limit:
+        raise ValueError('Use a regular file within the inspection limit.')
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=parent_fd)
+    identity = _identity(before)
+    with os.fdopen(fd, 'rb', buffering=0) as stream:
+        value = _stream_digest(stream, identity, max_bytes=limit)
+    if _identity(os.stat(name, dir_fd=parent_fd, follow_symlinks=False)) != identity:
+        raise OSError('file replaced during verification')
+    return value
 
 
 class _FileDigests:

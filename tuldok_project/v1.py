@@ -209,6 +209,36 @@ def sources(code_root, command) -> SourceReview:
     return source_review.review(Path(code_root), command)
 
 
+class ScriptPreview(TypedDict):
+    state: str
+    target: str
+    environment: str
+    definition: dict
+    environment_request: dict
+    notes: list[str]
+
+
+def preview_script(directory, name, command, *, outputs, sources=(), inputs=None, environment='cpu',
+                   packages=None, python=None, seconds=None, title=None, study=None,
+                   local_inputs=None, local_files=None) -> ScriptPreview:
+    """Inspect a declaration without creating a project, opening a store or running code.
+
+    Checks one definition and its local entry/source paths. Optional local_files
+    maps whole {env.NAME} arguments to selected code-root-relative regular
+    files; only their content pins enter the declaration. Do not supply a
+    separate local_inputs pin for the same name. This is not a plan, environment
+    check, dependency check across definitions or approval.
+    """
+    # Reserve the same position as manually declared pins. Only the preview
+    # fills it, after canonical validation and the bounded content reads.
+    if local_files and local_inputs is None:
+        local_inputs = {}
+    target, definition = scripts.declare(name, command, outputs=outputs, sources=sources, inputs=inputs,
+                                         environment=environment, seconds=seconds, title=title, study=study,
+                                         local_inputs=local_inputs)
+    return scripts.preview(directory, target, definition, packages=packages, python=python, local_files=local_files)
+
+
 def script(directory, name, command, *, outputs, sources=(), inputs=None, environment='cpu',
            packages=None, python=None, seconds=None, title=None, study=None, local_inputs=None, dsn=None):
     """Save a new CPU Python step or benchmark without running it. Never replaces an existing definition.
@@ -411,6 +441,9 @@ def capabilities():
             'read_receipt': True, 'read_committed_note': True, 'benchmark_variants': True, 'benchmark_name_placeholder': True,
             'export_preview': {'comparisons': True, 'snapshot': True},
             'offline_evidence': _offline_evidence_capabilities(saved_comparison_refusal.actions()),
+            'script_preview': {'python': 'preview_script', 'cli': 'tu script --preview',
+                               'requires_database': False, 'mutation': False, 'executes_project_code': False,
+                               'result_keys': list(ScriptPreview.__annotations__)},
             'local_trial': {'stdlib': True, 'save_variant': True, 'variant_script': True, 'variant_module': True,
                             'variant_metadata': True, 'variant_keys': list(Variant.__annotations__),
                             'variant_review_keys': list(VariantReview.__annotations__),

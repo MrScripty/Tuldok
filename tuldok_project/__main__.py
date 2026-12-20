@@ -186,8 +186,13 @@ def _parser():
     script = commands.add_parser('script', parents=[ordinary],
                                  help='save a CPU Python command as a new step or benchmark. See docs/agent-quickstart.md',
                                  epilog='For another panel with the same evaluator, see tu vary --help.')
+    script.add_argument('--preview', action='store_true', help='print a checked declaration without saving or running it')
     script.add_argument('--local-input', action='append', default=[], metavar='NAME=PIN',
                         help='declare a pinned data argument such as {env.DATA} with its file: or tree: digest')
+    script.add_argument('--pin-local-file', action='append', default=[], nargs=2,
+                        metavar=('NAME', 'PROJECT_RELATIVE_FILE'),
+                        help='preview only: pin one explicitly selected regular file (up to 16 MiB) '
+                             'under the code root for a whole {env.NAME} argument; do not retain its path')
     script.add_argument('--title', help='display name or research question')
     script.add_argument('--study', metavar='FILE', help='benchmark fields as JSON, or - for stdin. Declare --output results=PATH')
     pins = script.add_mutually_exclusive_group()
@@ -2779,20 +2784,22 @@ def _trial(arguments, options):
     return 1
 
 
-def _read_object(path, label):
+def _read_object(path, label, *, regular=False):
     if path is None:
         return None
     limit = folder_reader.DEFINITION_LIMIT
     try:
         if path == '-':
             raw = sys.stdin.buffer.read(limit + 1)
+        elif regular:
+            raw = folder_reader.read(None, path, limit)
         else:
             with open(path, 'rb') as source:
                 raw = source.read(limit + 1)
         if len(raw) > limit:
             raise UsageError(f'The {label} exceeds the project definition size limit.')
         return documents.decode(raw)
-    except (OSError, ValueError, RecursionError) as exc:
+    except (OSError, ValueError, RecursionError, folder_reader.Unsafe) as exc:
         raise UsageError(f'Cannot read the {label}. {exc}') from None
 
 
@@ -2839,20 +2846,29 @@ def _script(arguments, dsn):
         return _trial(arguments, options)
 
     inputs = {key: value.split(':', 1) for key, value in pairs(arguments.input).items()}
+    preview = arguments.command == 'script' and arguments.preview
     paths = []
     if arguments.sources_from is not None:
-        review = _read_object(arguments.sources_from, 'source review')
+        review = _read_object(arguments.sources_from, 'source review', regular=preview)
         paths = review.get('sources') if isinstance(review, dict) else None
         if not isinstance(paths, list) or not all(isinstance(path, str) for path in paths):
             raise UsageError('Use a reviewed JSON object with a sources array of paths.')
     options = dict(environment=arguments.environment, sources=paths + arguments.source,
-                   outputs=pairs(arguments.output), inputs=inputs, dsn=dsn)
+                   outputs=pairs(arguments.output), inputs=inputs)
     if arguments.command == 'trial':
-        return _trial(arguments, options)
-    _json(v1.script(arguments.folder, arguments.name, arguments.argv, python=arguments.python,
-                    packages={} if arguments.stdlib else pairs(arguments.package) or None, seconds=arguments.seconds,
-                    title=arguments.title, study=_read_object(arguments.study, 'study'),
-                    local_inputs=pairs(arguments.local_input) or None, **options))
+        return _trial(arguments, dict(options, dsn=dsn))
+    options.update(python=arguments.python, packages={} if arguments.stdlib else pairs(arguments.package) or None,
+                   seconds=arguments.seconds, title=arguments.title,
+                   study=_read_object(arguments.study, 'study', regular=preview),
+                   local_inputs=pairs(arguments.local_input) or None)
+    if preview:
+        local_files = dict(arguments.pin_local_file)
+        if len(local_files) != len(arguments.pin_local_file):
+            raise UsageError('Use --pin-local-file only once for each name.')
+        _json(v1.preview_script(arguments.folder, arguments.name, arguments.argv,
+                                local_files=local_files, **options))
+    else:
+        _json(v1.script(arguments.folder, arguments.name, arguments.argv, dsn=dsn, **options))
     return 0
 
 
@@ -3081,6 +3097,28 @@ def main(argv=None):
     arguments = _parser().parse_args(argv)  # exits with status 2 on a usage error
     if arguments.command == 'decision-proposal':
         return _decision_proposal(arguments)
+    if arguments.command == 'script' and arguments.pin_local_file and not arguments.preview:
+        print('Use --pin-local-file only with script --preview; nothing was saved or run.', file=sys.stderr)
+        return 2
+    if arguments.command == 'script' and arguments.preview:
+        from .errors import ProjectError
+
+        if arguments.database_url is not None:
+            print('Preview without --database-url; a declaration does not open a database.', file=sys.stderr)
+            return 2
+        if arguments.sources_from == arguments.study == '-':
+            print('Read only one preview input from standard input.', file=sys.stderr)
+            return 2
+        try:
+            return _script(arguments, None)
+        except UsageError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        except ProjectError as exc:
+            print(str(exc), file=sys.stderr)
+            for problem in exc.problems:
+                print(_problem_line(problem), file=sys.stderr)
+            return 1
     if arguments.command == 'case-context':
         from . import case_context
         return case_context.run(arguments)

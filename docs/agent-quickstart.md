@@ -29,6 +29,19 @@ folder, or deliberately choose a new empty destination. If source preview
 refuses a missing entry, correct its path or flags and repeat the preview;
 no script rewrite or project reset is needed.
 
+To inspect the exact declaration before saving or connecting anything:
+
+```bash
+tu script --preview --stdlib --output cases=cases.csv project baseline -- python fit.py '{output}'
+```
+
+Use `--stdlib` only for code that needs no third-party packages. The preview
+preserves the argument array, checks the definition and local source paths,
+and reports the requested environment. It creates no project or step and
+checks neither project dependencies nor installed packages. It is not a plan
+or approval. Use [the normal save and review flow](agent-workflows.md#save-a-command-without-running-it)
+when ready.
+
 ## Receive a saved comparison
 
 If the delivery names a saved comparison, read its accompanying research note

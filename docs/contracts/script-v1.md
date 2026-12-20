@@ -503,6 +503,38 @@ Drafting gives no new access to read files on a remote workspace.
 Existing projects need no migration. Removing the optional preview
 still leaves ordinary source declarations usable by older clients.
 
+## Preview a script declaration offline
+
+`tu script --preview` and `v1.preview_script` take the same declaration
+inputs as the configured script save, except for the database setting.
+For example:
+
+```python
+from tuldok_project import v1
+
+draft = v1.preview_script(
+    "project", "baseline", ["python", "fit.py", "{output}"],
+    outputs={"cases": "cases.csv"}, packages={}, seconds=60,
+)
+print(draft["definition"])
+```
+
+The output has state `declaration-only`, the proposed target, environment
+reference, normal definition, requested Python and package settings, and
+review notes. Packages are `null` when not specified, not an implicit
+standard-library-only declaration. The Python version shown defaults to the
+interpreter running Tuldok if a new environment is needed.
+
+The code root comes from the existing manifest or, for a new project, the
+parent of its proposed folder. The preview checks the declaration and listed
+local paths and includes only the local Python entry files automatically.
+Review `tu sources` suggestions for imports and configuration. Git,
+cross-definition references, environment conflicts, existing targets,
+installed packages, reuse, and approval remain unchecked. No files are
+written, interpreter is started, or database opened. Invalid definitions
+raise `v1.Error` (or produce a nonzero CLI exit); the preview is not valid
+input for an approval or build.
+
 ## Register an evaluator
 
 Use this after creating a CPU environment and a step called baseline
