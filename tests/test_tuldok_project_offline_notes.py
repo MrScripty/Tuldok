@@ -493,6 +493,81 @@ class OfflineNotes(unittest.TestCase):
         self.assertEqual((failed.returncode, failed.stderr), (0, ''))
         self.assertNotIn('handoff', json.loads(failed.stdout))
 
+    def test_summary_points_to_committed_proposals_without_replacing_a_saved_study(self):
+        from test_decision_proposal import DecisionProposalTests
+
+        fixture = DecisionProposalTests('test_preview_and_reopen_are_exact_scoped_and_never_write')
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        revision = fixture.saved()
+        clone = self.root / "cold recipient's clone"
+        subprocess.run(['git', 'clone', '-q', '--no-local', str(fixture.repo), str(clone)], check=True)
+        subprocess.run(['git', '-C', str(clone), 'remote', 'remove', 'origin'], check=True)
+        selected = clone / fixture.project.name
+        inventory = self.inventory()
+        shown = self.invoke('summary-cli', git=True, project=selected)
+        self.assertEqual((shown.returncode, shown.stderr), (0, ''))
+        self.assertIn('No saved validation decision.', shown.stdout)
+        self.assertNotIn(fixture.selection['question'], shown.stdout)
+        [proposal_command] = [line for line in shown.stdout.splitlines() if line.startswith('tu decision-proposal ')]
+        expected = ['tu', 'decision-proposal', 'list', '--revision', 'FULL_COMMIT', '--', str(selected)]
+        self.assertEqual(shlex.split(proposal_command), expected)
+        historical = self.invoke('decision-cli', project=selected)
+        self.assertEqual((historical.returncode, historical.stderr, json.loads(historical.stdout)),
+                         (0, '', {'path': case_notes.SAVED_PATH, 'decision': None}))
+        env = {name: value for name, value in os.environ.items() if not name.startswith('TULDOK_')}
+        env.update(PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE='1')
+        def call_in_clone(words):
+            return subprocess.run([sys.executable, '-B', '-m', 'tuldok_project', *words],
+                                  cwd=clone, env=env, capture_output=True, text=True)
+
+        read = call_in_clone([revision if word == 'FULL_COMMIT' else word for word in expected[1:]])
+        self.assertEqual((read.returncode, read.stderr), (0, ''))
+        index = json.loads(read.stdout)
+        self.assertEqual(index['revision'], revision)
+        self.assertEqual(index['state'], 'authored-unchecked')
+        self.assertEqual([item['note'] for item in index['proposals']], ['proposal.json'])
+        self.assertEqual(self.inventory(), inventory)
+
+        # A leading hyphen stays a positional folder after copying the command,
+        # even when the project was originally opened after an option delimiter.
+        selected.rename(clone / '-study')
+        dashed = call_in_clone(['saved-case', '--summary', '--', '-study'])
+        self.assertEqual((dashed.returncode, dashed.stderr), (0, ''))
+        [command] = [line for line in dashed.stdout.splitlines() if line.startswith('tu decision-proposal ')]
+        self.assertEqual(shlex.split(command), ['tu', 'decision-proposal', 'list', '--revision', 'FULL_COMMIT', '--', '-study'])
+        replayed = call_in_clone([revision if word == 'FULL_COMMIT' else word for word in shlex.split(command)[1:]])
+        # The renamed folder is not part of that historical tree. This is a
+        # semantic Git refusal, not an argparse failure on the accepted folder.
+        self.assertEqual((replayed.returncode, replayed.stderr), (1, ''))
+        self.assertEqual(json.loads(replayed.stdout)['error']['code'], 'missing-project')
+
+        # A project genuinely committed with a leading-dash folder also works
+        # when the displayed command is copied unmodified except for the SHA.
+        fixture.project = fixture.repo / '-study'
+        original = fixture.repo / selected.name
+        original.rename(fixture.project)
+        moved_revision = fixture.commit('Move the proposal project in the source fixture')
+        fixture.selection.update(directory=fixture.project, revision=moved_revision)
+        dash_revision = fixture.saved()
+        dash_clone = self.root / 'dash recipient'
+        subprocess.run(['git', 'clone', '-q', '--no-local', str(fixture.repo), str(dash_clone)], check=True)
+        subprocess.run(['git', '-C', str(dash_clone), 'remote', 'remove', 'origin'], check=True)
+        read = subprocess.run([sys.executable, '-B', '-m', 'tuldok_project',
+                               *[dash_revision if word == 'FULL_COMMIT' else word for word in shlex.split(command)[1:]]],
+                              cwd=dash_clone, env=env, capture_output=True, text=True)
+        self.assertEqual((read.returncode, read.stderr), (0, ''))
+        self.assertEqual([item['note'] for item in json.loads(read.stdout)['proposals']], ['proposal.json'])
+
+        named = self.invoke('summary-cli', self.note.name)
+        self.assertEqual((named.returncode, named.stderr), (0, ''))
+        self.assertIn('Validation study · author interpretation unchecked', named.stdout)
+        self.assertIn('Preview validation only', named.stdout)
+        self.assertNotIn('tu decision-proposal', named.stdout)
+        unsafe = self.invoke('summary-cli', '../finding.md')
+        self.assertEqual((unsafe.returncode, unsafe.stdout), (1, ''))
+        self.assertNotIn('tu decision-proposal', unsafe.stderr)
+
     @unittest.skipUnless(importlib.util.find_spec('psycopg'), 'configured database client unavailable')
     def test_workspace_reexports_the_same_reader_and_size_limit(self):
         from tuldok_project import workspace

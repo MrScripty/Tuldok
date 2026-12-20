@@ -2172,6 +2172,8 @@ def _decision_summary(folder, record):
         print(shlex.join(['tu', 'resume', folder, 'RECEIPT', '--summary']))
         print('With a private profile, preview validation only with')
         print(shlex.join(['tu', 'resume', folder, 'RECEIPT']))
+        print('If the author shared proposals instead, list committed proposals at the exact delivery Git commit:')
+        print(shlex.join(['tu', 'decision-proposal', 'list', '--revision', 'FULL_COMMIT', '--', folder]))
         return
     print('Recorded by the author · unchecked.')
     print_check(note)
