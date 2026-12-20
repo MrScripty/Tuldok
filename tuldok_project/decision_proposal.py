@@ -139,12 +139,13 @@ def _pin(project, document, selection, limit):
 def _rule_check(raw):
     try:
         documents.decode(raw)  # strict UTF-8, finite numbers, no duplicate keys
-        result = decision_rule.preflight(json.loads(raw, parse_float=Decimal))
+        rule = json.loads(raw, parse_float=Decimal)
+        result = decision_rule.preflight(rule)
     except (ValueError, RecursionError, InvalidOperation):
         raise Refused('invalid-rule') from None
     if result['state'] != 'declared':
         raise Refused('invalid-rule')
-    return result
+    return result, rule['endpoint']
 
 
 def _target_selection(reference):
@@ -164,7 +165,7 @@ def _target_definition(raw, path):
         raise Refused('invalid-target-definition')
 
 
-def _report_check(directory, raw, pin, identity):
+def _report_check(directory, raw, pin, identity, *, rule_endpoint=None):
     # Inspect selectors only to enforce project custody before the existing
     # report verifier reads benchmarks, summaries or recipes from history.
     try:
@@ -186,11 +187,14 @@ def _report_check(directory, raw, pin, identity):
     if manifest is None or report.get('manifest') != {'path': folder.PROJECT_FILE, 'blob': manifest[0]}:
         raise Refused('comparison-provenance-mismatch')
     try:
-        _, coverage = saved_comparison.check_review_bytes(directory, raw, include_coverage=True)
+        verified, coverage = saved_comparison.check_review_bytes(directory, raw, include_coverage=True)
     except snapshot.SnapshotError as error:
         raise Refused(error.code) from None
-    return {'state': 'checked', 'revision': revision, 'project_path': identity['path'],
-            'manifest_blob': manifest[0], 'report_blob': pin['blob'], 'coverage': coverage}
+    result = {'state': 'checked', 'revision': revision, 'project_path': identity['path'],
+              'manifest_blob': manifest[0], 'report_blob': pin['blob'], 'coverage': coverage}
+    if rule_endpoint is not None:
+        result['rule_endpoint_alignment'] = decision_rule.comparison_endpoint_alignment(rule_endpoint, verified)
+    return result
 
 
 def preview(directory, *, revision, question, rationale, next_test, rule, evidence, inputs, target=None,
@@ -280,12 +284,12 @@ def _original(directory, proposal):
             if pin != actual:
                 raise Refused('pin-mismatch')
             if kind == 'rule':
-                rule = _rule_check(raw)
+                rule, endpoint = _rule_check(raw)
             elif kind == 'target':
                 _target_definition(raw, pin['path'])
             elif kind == 'comparison-report':
                 try:
-                    report = _report_check(directory, raw, pin, identity)
+                    report = _report_check(directory, raw, pin, identity, rule_endpoint=endpoint)
                 except Refused as error:
                     report = _unready(error)
     except Refused as error:

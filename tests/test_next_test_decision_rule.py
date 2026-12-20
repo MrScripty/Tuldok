@@ -124,6 +124,18 @@ class DecisionRuleTests(unittest.TestCase):
                     d.read('/project', path, comparison_path='/explicit/saved.json')
             self.assertEqual(set(Path(tmp).iterdir()), {path})
 
+    def test_existing_explicit_comparison_requires_report_units(self):
+        report = {'revision': 'a' * 40, 'project_path': '.', 'manifest': {}, 'metric': 'accuracy',
+                  'baseline': {'metric': {'units': 'fraction'}, 'evidence': {}},
+                  'candidate': {'metric': {}, 'evidence': {}}}
+        rule = valid()
+        description = d.comparison_endpoint_alignment(rule['endpoint'], report)
+        self.assertEqual(description['state'], 'unknown')
+        self.assertEqual(description['candidate_units'], 'unknown')
+        explicitly_matched = d.preflight(rule, comparison=report)
+        self.assertEqual(explicitly_matched['state'], 'conflicting')
+        self.assertEqual(explicitly_matched['issues'], [{'field': '/endpoint', 'kind': 'comparison-mismatch'}])
+
     def test_decimal_exponent_too_small_to_represent_refuses_as_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, 'rule.json')

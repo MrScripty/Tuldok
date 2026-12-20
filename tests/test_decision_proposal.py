@@ -158,7 +158,8 @@ class DecisionProposalTests(unittest.TestCase):
         self.write('notes/prior.json', '{uncommitted damage}')
         historical = d.reopen(self.project, 'proposal.json', revision=rev)
         report = historical['original']['comparison_report']
-        self.assertEqual({key: value for key, value in report.items() if key != 'coverage'}, {
+        self.assertEqual({key: value for key, value in report.items()
+                          if key not in ('coverage', 'rule_endpoint_alignment')}, {
             'state': 'checked', 'revision': checked['revision'], 'project_path': 'étude',
             'manifest_blob': checked['manifest']['blob'], 'report_blob': self.proposal['comparison_report']['blob'],
         })
@@ -235,6 +236,50 @@ class DecisionProposalTests(unittest.TestCase):
         self.assertEqual(json.loads(completed.stdout), result)
         self.assertEqual(completed.stderr, '')
         self.assertEqual(self.git('status', '--porcelain'), '')
+
+    def test_linked_report_endpoint_uses_exact_rule_and_declared_units_without_gating(self):
+        for metric, candidate_unit, expected in (
+            ('cost', 'ms/output', ('matches', 'matches', 'matches')),
+            ('accuracy', 'ms/output', ('differs', 'differs', 'matches')),
+            ('cost', 's/output', ('differs', 'matches', 'differs')),
+            ('cost', None, ('unknown', 'matches', 'unknown')),
+        ):
+            with self.subTest(metric=metric, candidate_unit=candidate_unit):
+                fixture = comparison_tests.SavedComparisonTests()
+                fixture.project = self.project
+                fixture.benchmark('short', 1, 4.0)
+                fixture.benchmark('long', 4, 2.0)
+                definition = fixture.definition('long')
+                definition['description'] = f'Authored for fixture rule metric: {metric}'
+                if candidate_unit is None:
+                    del definition['metrics'][0]['units']
+                else:
+                    definition['metrics'][0]['units'] = candidate_unit
+                self.write('benchmarks/long.json', definition)
+                previous = self.commit('Record baseline and candidate unit declarations')
+                saved = fixture.compare(revision=previous)
+                self.write('notes/prior.json', saved)
+                rule = valid()
+                rule['endpoint'].update(metric=metric, units='ms/output', scope='uninterpreted author text')
+                self.write('notes/rule.json', rule)
+                self.target_fixture()
+                self.selection['comparison_report'] = 'notes/prior.json'
+                note = self.saved()
+                self.assertNotIn('rule_endpoint_alignment', self.proposal)
+                result = d.reopen(self.project, 'proposal.json', revision=note)
+                r = result['original']['comparison_report']
+                self.assertEqual(r['state'], 'checked')
+                state, m, units = expected
+                self.assertEqual(r['rule_endpoint_alignment'], {
+                    'state': state, 'scope': 'literal-metric-id-and-units', 'metric': m,
+                    'baseline_units': 'matches', 'candidate_units': units,
+                })
+                self.assertNotIn('uninterpreted author text', json.dumps(r))
+                self.assertFalse(result['scientific_verification'])
+                self.assertEqual(result['original']['rule_check']['state'], 'declared')
+                self.assertEqual(result['prepared_target']['state'], 'ready-for-preview')
+                self.assertEqual(saved_comparison.check_review(self.project, self.project / 'notes/prior.json'), saved)
+                self.assertEqual(self.git('status', '--porcelain'), '')
 
     def test_committed_report_with_matching_pin_still_blocks_if_values_refuse(self):
         self.report_fixture()

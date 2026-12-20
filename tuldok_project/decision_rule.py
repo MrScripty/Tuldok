@@ -14,6 +14,21 @@ OPERATIONS = {'unknown', 'absolute_summary', 'candidate_minus_baseline'}
 STATISTICS = {'mean', 'median', 'p95', 'min', 'max', 'count', 'proportion', 'other'}
 
 
+def comparison_endpoint_alignment(endpoint, comparison, *, missing_unknown=True):
+    """Compare literal declarations, not scope, statistical methods or scientific relevance."""
+    def match(expected, actual):
+        if missing_unknown and (not isinstance(actual, str) or not actual.strip()):
+            return 'unknown'
+        return 'matches' if expected == actual else 'differs'
+
+    fields = {'metric': match(endpoint.get('metric'), comparison['metric'])}
+    for role in ('baseline', 'candidate'):
+        fields[f'{role}_units'] = match(endpoint.get('units'), comparison[role]['metric'].get('units'))
+    states = fields.values()
+    return {'state': ('differs' if 'differs' in states else 'unknown' if 'unknown' in states else 'matches'),
+            'scope': 'literal-metric-id-and-units', **fields}
+
+
 def preflight(rule, *, comparison=None):
     """Check declarations, not their truth, adequacy, power, or scientific merit."""
     issues = []
@@ -115,11 +130,7 @@ def preflight(rule, *, comparison=None):
     evidence = None
     if comparison is not None:
         # A verified comparison describes saved results, not the proposed experiment's validity.
-        metric = endpoint.get('metric')
-        units = endpoint.get('units')
-        if metric != comparison['metric'] or any(
-                side['metric'].get('units') != units for side in
-                (comparison['baseline'], comparison['candidate'])):
+        if comparison_endpoint_alignment(endpoint, comparison, missing_unknown=False)['state'] == 'differs':
             issue('/endpoint', 'comparison-mismatch')
         evidence = {k: comparison[k] for k in ('revision', 'project_path', 'manifest')}
         evidence.update({side: comparison[side]['evidence'] for side in ('baseline', 'candidate')})

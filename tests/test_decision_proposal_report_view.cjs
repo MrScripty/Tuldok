@@ -66,4 +66,17 @@ assert.match(unknown.text,/Candidate: +unknown measured; unknown reported unavai
 assert.match(unknown.text,/could not be compared with a declaration/);
 const refusedCounts = render({...v, original:{state:'checked',comparison_report:{state:'refused',reason:'stale',coverage:countEvidence}}});
 assert.doesNotMatch(refusedCounts.text,/Historical observation counts/);
+const endpoint = {scope:'literal-metric-id-and-units',state:'differs',metric:'differs',
+  baseline_units:'matches', candidate_units:'unknown'};
+const endpoints = projection => render({...v, original:{state:'checked',
+  comparison_report:{...v.original.comparison_report, ...projection}}});
+assert.doesNotMatch(rendered.text,/Declared endpoint check/);
+const differs = endpoints({rule_endpoint_alignment:endpoint});
+assert.match(differs.text,/Declared endpoint check.*report differs/);
+assert.match(differs.text,/Metric ID: +Differs.*Baseline units: +Matches.*Candidate units: +Unknown/);
+assert.match(differs.text,/not scientific relevance, fit, or whether work should run/);
+assert.match(endpoints({rule_endpoint_alignment:{...endpoint,state:'unknown',metric:'matches'}}).text,
+  /could not all be compared/);
+assert.doesNotMatch(endpoints({state:'refused',reason:'stale',rule_endpoint_alignment:endpoint}).text,/Declared endpoint check/);
+assert.doesNotMatch(endpoints({rule_endpoint_alignment:{...endpoint,scope:'another-check'}}).text,/Declared endpoint check/);
 console.log('Decision proposal linked historical report renderer passed');

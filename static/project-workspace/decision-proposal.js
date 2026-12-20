@@ -50,6 +50,23 @@ window.TuldokDecisionProposal = (() => {
     section.append(rows, el('p', 'Counts at the historical comparison revision only. Matching a count does not validate the result. Sampling unit, case identities, fit scope, and independence were not checked.', 'note'));
     return section;
   }
+  function renderEndpointAlignment(alignment) {
+    if (alignment?.scope !== 'literal-metric-id-and-units') return null;
+    const values = { matches:'Matches', differs:'Differs', unknown:'Unknown' };
+    const label = state => Object.hasOwn(values, state) ? values[state] : values.unknown;
+    const messages = {
+      matches:'The literal metric ID and units match the rule.',
+      differs:'The linked report differs from the proposed rule’s metric ID or units.',
+      unknown:'The literal metric ID and units could not all be compared.'
+    };
+    const section = el('section');
+    section.append(el('h5', 'Declared endpoint check'),
+      el('p', Object.hasOwn(messages, alignment.state) ? messages[alignment.state] : messages.unknown),
+      labeled('Metric ID', label(alignment.metric)), labeled('Baseline units', label(alignment.baseline_units)),
+      labeled('Candidate units', label(alignment.candidate_units)),
+      el('p', 'Checks literal labels only, not scientific relevance, fit, or whether work should run.', 'note'));
+    return section;
+  }
   function renderLinkedReport(value) {
     const pin = value.proposal.comparison_report;
     if (!pin) return null;
@@ -61,6 +78,8 @@ window.TuldokDecisionProposal = (() => {
         labeled('Historical evidence revision', report.revision, 'decision-reference'));
       const counts = renderHistoricalCounts(report.coverage);
       if (counts) linked.append(counts);
+      const endpoint = renderEndpointAlignment(report.rule_endpoint_alignment);
+      if (endpoint) linked.append(endpoint);
     } else {
       const reasons = { 'unknown-commit': 'This checkout lacks the report’s historical Git revision.',
         stale: 'The report differs from its committed evidence.',
