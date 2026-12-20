@@ -3,6 +3,7 @@
 window.TuldokDecisionReview = (() => {
   function el(tag, text, cls) { const node = document.createElement(tag); if (text != null) node.textContent = String(text); if (cls) node.className = cls; return node; }
   const words = value => value == null ? 'Not available' : String(value);
+  const staleReview = 'Review is stale. Run or product records changed or disagreed. Read again for current evidence.';
   function citations(box, value, revisionLabel) {
     const dl = el('dl', null, 'decision-citations');
     for (const key of ['run', 'commit', 'content_sha256']) if (value?.[key]) { dl.append(el('dt', key === 'run' ? 'Run' : key === 'commit' ? revisionLabel : 'Product digest'), el('dd', value[key])); }
@@ -53,15 +54,49 @@ window.TuldokDecisionReview = (() => {
     const next = el('textarea'); next.maxLength = 2000; next.rows = 2; next.value = state.next || ''; next.setAttribute('aria-label', 'Proposed next step (author supplied, not approved)'); next.placeholder = 'Optional: proposed next step. This does not approve or launch work.';
     const read = el('button', 'Read decision', 'btn sm'); read.type = 'button';
     const status = el('p', '', 'note'); status.setAttribute('role', 'status'); const content = el('div');
-    if (state.value) { content.append(render(state.value)); status.textContent = 'Previously read evidence. Read again before acting.'; }
-    let epoch = 0;
-    read.addEventListener('click', async () => { if (!isCurrent()) return; const mine = ++epoch; state.reference = select.value; state.next = next.value; read.disabled = true; status.textContent = 'Reading current evidence…'; content.replaceChildren();
-      try { const value = await call('decision_review', { reference: select.value, ...(next.value.trim() ? { next_step: next.value } : {}) }); if (mine !== epoch || !isCurrent()) return; state.value = value; content.replaceChildren(render(value)); status.textContent = 'Read completed. No work was launched.'; }
-      catch (error) { if (mine === epoch && isCurrent()) status.textContent = 'Review unavailable. ' + (error.code ? 'Reason: ' + error.code + '.' : 'Try reading again; no result is being certified.'); }
-      finally { if (mine === epoch && isCurrent()) read.disabled = false; }
+    const say = (message = '') => {
+      status.textContent = state.stale ? staleReview + (message ? ' ' + message : '') : message;
+    };
+    function showPending(pending) {
+      read.disabled = true; say('Reading current evidence…'); content.replaceChildren();
+      // An Overview remount keeps the pending read, not the prior result or the detached card.
+      pending.finish = (message, result) => {
+        if (!isCurrent()) return;
+        if (result) content.replaceChildren(result);
+        say(message); read.disabled = false;
+      };
+    }
+    if (state.pendingRead) showPending(state.pendingRead);
+    else if (state.stale) say();
+    else if (state.value) { content.append(render(state.value)); say('Previously read evidence. Read again before acting.'); }
+    read.addEventListener('click', async () => {
+      if (read.disabled || !isCurrent()) return;
+      const reference = select.value, proposed = next.value, pending = {};
+      state.reference = reference; state.next = proposed; state.pendingRead = pending;
+      const current = () => state.pendingRead === pending && state.reference === reference && isCurrent();
+      showPending(pending);
+      try {
+        const value = await call('decision_review', { reference, ...(proposed.trim() ? { next_step: proposed } : {}) });
+        if (!current()) return;
+        delete state.stale; state.value = value;
+        pending.finish('Read completed. No work was launched.', render(value));
+      } catch (error) {
+        if (!current()) return;
+        if (error.code === 'stale') {
+          delete state.value; state.stale = true; pending.finish();
+        } else pending.finish('Review unavailable. ' + (error.code ? 'Reason: ' + error.code + '.' : 'Try reading again; no result is being certified.'));
+      } finally {
+        if (current()) delete state.pendingRead;
+      }
     });
-    select.addEventListener('change', () => { epoch++; state.reference = select.value; delete state.value; content.replaceChildren(); status.textContent = 'Selection changed. Read again to see current evidence.'; read.disabled = false; });
-    next.addEventListener('input', () => { state.next = next.value; delete state.value; epoch++; content.replaceChildren(); status.textContent = 'Proposal changed. Read again to include it; no work is launched.'; read.disabled = false; });
+    select.addEventListener('change', () => {
+      state.reference = select.value; delete state.pendingRead; delete state.stale; delete state.value;
+      content.replaceChildren(); say('Selection changed. Read again to see current evidence.'); read.disabled = false;
+    });
+    next.addEventListener('input', () => {
+      state.next = next.value; delete state.pendingRead; delete state.value; content.replaceChildren();
+      say('Proposal changed. Read again to include it; no work is launched.'); read.disabled = false;
+    });
     root.append(select, next, read, status, content); return root;
   }
   return { mount, render };
