@@ -121,7 +121,9 @@ class Brief:
             choice['rule'] = self._reference('rules', identity, choice.pop('rule_source'), lambda: _rule(rule, original))
         if 'comparison_report' in original:
             checked = original['comparison_report']
-            choice['report_check'] = _status(checked)
+            choice['report_check'] = _status(checked) | {
+                key: checked[key] for key in ('attempted_revision', 'next_action') if key in checked
+            }
             if checked['state'] == 'checked' and capture.get('verified_report') is not None:
                 verified = capture['verified_report']
                 report_id = self._reference('reports', identity, choice.pop('comparison_report_source'),

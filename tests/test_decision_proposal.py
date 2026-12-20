@@ -539,12 +539,58 @@ class DecisionProposalTests(unittest.TestCase):
         path = clone / 'étude'
         result = d.reopen(path, 'proposal.json', revision=rev)
         self.assertEqual(result['original']['state'], 'checked')
-        self.assertEqual(result['original']['comparison_report'], {'state': 'unavailable', 'reason': 'unknown-commit'})
+        missing = {'state': 'unavailable', 'reason': 'unknown-commit', 'attempted_revision': checked['revision'],
+                   'next_action': 'use-authorized-checkout-containing-revision'}
+        self.assertEqual(result['original']['comparison_report'], missing)
+        self.assertNotEqual(result['original']['revision'], missing['attempted_revision'])
         self.assertEqual(result['prepared_target']['reason'], 'comparison-report-not-checked')
+        brief = d.reopen_many(path, ['proposal.json'], revision=rev, brief=True,
+                              absolute_summary_side='candidate')
+        self.assertEqual(brief['choices'][0]['report_check'], missing)
+        self.assertEqual(brief['reports'], [])
+        self.assertEqual(brief['choices'][0]['absolute_summary_membership']['reason'],
+                         'historical-report-not-checked')
+        self.assertEqual(self.git('status', '--porcelain'), '')
         subprocess.run(['git', '-C', str(clone), 'fetch', '-q', '--unshallow', 'origin'], check=True)
         restored = d.reopen(path, 'proposal.json', revision=rev)
         self.assertEqual(restored, d.reopen(self.project, 'proposal.json', revision=rev))
         self.assertEqual(restored['original']['comparison_report']['revision'], checked['revision'])
+        self.assertNotIn('attempted_revision', restored['original']['comparison_report'])
+        self.assertEqual(restored['proposal']['comparison_report'], result['proposal']['comparison_report'])
+
+    def test_recovery_locator_requires_matching_manifest_shape_and_exact_original_pin(self):
+        checked, _ = self.report_fixture()
+        fake = 'f' * len(checked['revision'])
+        alternatives = {
+            'bad-revision': (checked | {'revision': 'HEAD'}, 'invalid-revision', True),
+            'wrong-width': (checked | {'revision': fake + 'f' * 24}, 'unknown-commit', True),
+            'foreign': (checked | {'project_path': 'elsewhere', 'revision': fake}, 'comparison-project-mismatch', True),
+            'bad-manifest': (checked | {'manifest': {'path': '/etc/passwd', 'blob': 'a' * 40},
+                                       'revision': fake}, 'unknown-commit', True),
+            'wrong-pin': (checked | {'revision': fake}, 'pin-mismatch', False),
+        }
+        for note, (report, _, _) in alternatives.items():
+            self.write(f'notes/{note}-report.json', report)
+        basis = self.commit('Freeze malformed and untrusted historical report selectors')
+        for note, (_, _, pin_matches) in alternatives.items():
+            proposal = d.preview(**(self.selection | {'revision': basis}))
+            path = f'notes/{note}-report.json'
+            proposal['comparison_report'] = {
+                'scope': 'project', 'path': path, 'repository_path': 'étude/' + path,
+                'blob': self.git('rev-parse', f'{basis}:étude/{path}'),
+                'sha256': hashlib.sha256((self.project / path).read_bytes()).hexdigest() if pin_matches else '0'*64,
+            }
+            self.write(f'notes/{note}.json', proposal)
+        rev = self.commit('Retain examples with explicit untrusted links')
+        for note, (_, code, _) in alternatives.items():
+            with self.subTest(note=note):
+                result = d.reopen(self.project, f'{note}.json', revision=rev)
+                state = result['original']['comparison_report']
+                self.assertEqual(state['reason'], code)
+                self.assertNotIn('attempted_revision', state)
+                self.assertNotIn('next_action', state)
+                brief = d.reopen_many(self.project, [f'{note}.json'], revision=rev, brief=True)
+                self.assertEqual(brief['choices'][0]['report_check'], state)
 
     def test_explicit_report_checks_historical_project_before_recompute(self):
         checked, _ = self.report_fixture()

@@ -36,6 +36,12 @@ class Refused(ValueError):
         super().__init__(code)
 
 
+class _ReportHistoryUnavailable(Refused):
+    def __init__(self, attempted_revision):
+        super().__init__('unknown-commit')
+        self.attempted_revision = attempted_revision
+
+
 def _is(value, pattern):
     return isinstance(value, str) and pattern.fullmatch(value) is not None
 
@@ -208,6 +214,14 @@ def _report_check(directory, raw, pin, identity, *, rule=None, proofs=None, abso
     except Refused as error:
         if error.code == 'project-mismatch':
             raise Refused('comparison-project-mismatch') from None
+        # Derived only from the selected report snapshot, after removing generic
+        # paths and checking its project path. A locator is not provenance of an
+        # unavailable object; the actual historical manifest is not yet checked.
+        blob = report.get('manifest')
+        if (error.code == 'unknown-commit' and _is(revision, _COMMIT) and isinstance(blob, dict)
+                and set(blob) == {'path', 'blob'} and blob['path'] == folder.PROJECT_FILE
+                and _is(blob['blob'], _COMMIT) and len(revision) == len(pin['blob']) == len(blob['blob'])):
+            raise _ReportHistoryUnavailable(revision) from None
         raise
     if historical_identity != identity:
         raise Refused('comparison-project-mismatch')
@@ -337,6 +351,9 @@ def _original(directory, proposal, proofs, absolute_summary_side, capture=None):
                     explicit = (absolute_summary_side, proposal['rule']) if absolute_summary_side is not None else None
                     report, projection = _report_check(directory, raw, pin, identity, rule=rule, proofs=proofs,
                                                        absolute_summary=explicit, capture=capture)
+                except _ReportHistoryUnavailable as error:
+                    report = {**_unready(error), 'attempted_revision': error.attempted_revision,
+                              'next_action': 'use-authorized-checkout-containing-revision'}
                 except Refused as error:
                     report = _unready(error)
     except Refused as error:
