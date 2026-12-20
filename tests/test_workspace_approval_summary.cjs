@@ -93,6 +93,64 @@ assert.deepEqual(render([{...a,state:'queued'}])[0].buttons,[]);
 assert.equal(routes.length,2);
 console.log('Needs you shows the exact request and routes truncated target lists to Train without approval controls.');
 
+// Different IDs can describe the same target, actor label and displayed day, despite distinct code modes.
+const duplicateA = {...short, id:'f'.repeat(31)+'1', targets:['steps/first'], scratch:false};
+// Use the same instant, so the visible day agrees in every time zone.
+const duplicateB = {...duplicateA, id:'f'.repeat(31)+'2', scratch:true};
+const duplicateC = {...duplicateA, id:'f'.repeat(31)+'3', scratch:'false'};
+const copyOfA = {...duplicateA};
+const spacedA = {...duplicateA, requested_by:{label:'Research Agent'}};
+const spacedB = {...duplicateB, requested_by:{label:'Research  Agent'}};
+const nonbreaking = {...duplicateB, requested_by:{label:'Research Agent'}};
+const testRequests = (requests, dispatch) => needsList(needs({...opening,requests,
+  status:{...opening.status,changed:['steps/first']}}), n => needControls(n,dispatch)).children;
+for (const role of [owner,inspector]) {
+  identity = role;
+  for (const inputs of [
+    [duplicateA,duplicateB,duplicateC],
+    [duplicateC,duplicateB,duplicateA],
+    [duplicateA,duplicateB,copyOfA],
+    [spacedA,spacedB],
+  ]) {
+    const visits = [], shown = testRequests(inputs,(...args)=>visits.push(args));
+    assert.equal(shown.length,inputs.length+1,'Keep every visible pending card and the disk-change notice.');
+    assert.match(shown.at(-1).text,/file changed on disk.*steps\/first/);
+    for (const [i, entry] of inputs.entries()) {
+      const row = shown[i];
+      assert.ok(row.text.includes(entry.id));
+      assert.match(row.text,/Another pending request has the same summary/);
+      assert.ok(row.text.includes('asked by '+entry.requested_by.label+' on '),'Preserve authored label bytes.');
+      if (entry.scratch === true) assert.match(row.text,/Working files \(scratch\)/);
+      else if (entry.scratch === false) assert.match(row.text,/Committed code/);
+      else assert.doesNotMatch(row.text,/Working files|Committed code/);
+      assert.doesNotMatch(row.text,/stale|needs to rebuild|clean checkout/i);
+      assert.deepEqual(labels(row),['Review request on Train']);
+      row.buttons[0].listeners.click(); // Local route spy only; never run a request.
+    }
+    assert.deepEqual(visits,inputs.map(entry=>['train','request:'+entry.id]));
+  }
+}
+const keepUnique = [
+  [{...duplicateB,state:'queued'}],
+  [{...duplicateB,requested_at:'2026-12-24T17:25:00Z'}],
+  [{...duplicateB,requested_by:{label:'Different visible actor'}}],
+  [{...nonbreaking,requested_by:{label:'The'+String.fromCharCode(160)+'same agent'}}],
+  [{...duplicateB,targets:['steps/distinct']}],
+  [{...duplicateB,targets:['steps/first','steps/first']}],
+  [copyOfA],
+];
+identity = owner;
+for (const controls of keepUnique) {
+  const [row] = testRequests([duplicateA,...controls],()=>assert.fail('No navigation needed'));
+  assert.deepEqual(labels(row),['Approve','Decline','Open on Train']);
+  assert.doesNotMatch(row.text, /Another pending request has the same summary/);
+  assert.ok(!row.text.includes(duplicateA.id));
+}
+const [literalNonbreaking] = testRequests([spacedA,nonbreaking],()=>assert.fail('No navigation needed'));
+assert.deepEqual(labels(literalNonbreaking),['Approve','Decline','Open on Train']);
+identity = inspector;
+console.log('Needs you routes matching visible summaries to their distinct exact request drawers without a quick decision.');
+
 // Exercise the real assessment renderer and the existing ordinary Save control for each role.
 const tabs = path.join(__dirname,'../static/project-workspace/tabs.js');
 const tabsSource = fs.readFileSync(tabs,'utf8'), exposeFixture = '  S.paint = paint;';

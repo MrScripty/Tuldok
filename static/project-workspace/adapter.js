@@ -361,7 +361,7 @@ window.TuldokProject = (() => {
    * definitions whose last run ended badly, a build worker stopped or elsewhere.
    */
   function needs({ summary, status, requests, environments, runs, shaped }) {
-    const out = [];
+    const out = [], matchingSummaries = new Map();
     for (const r of requests) if (r.state === 'awaiting-approval') {
       const who = r.requested_by && (r.requested_by.label || r.requested_by.kind) || 'someone';
       const targets = r.targets, limit = 3;
@@ -375,8 +375,25 @@ window.TuldokProject = (() => {
         r.every === true ? 'A build of everything buildable' : 'A build request';
       const text = description + ', asked by ' + who + ' on ' + day(r.requested_at) + ', awaits your approval.';
       const note = targetReviewCount ? ' Not all targets are shown here.' : ' Review the request’s scope on Train.';
-      out.push({ kind: 'approval', key: 'request:' + r.id, request: r, canDecideFromSummary, targetReviewCount,
-        text: canDecideFromSummary ? text : text + ' Request ' + r.id + '.' + note });
+      const card = { kind: 'approval', key: 'request:' + r.id, request: r, canDecideFromSummary, targetReviewCount,
+        text: canDecideFromSummary ? text : text + ' Request ' + r.id + '.' + note };
+      out.push(card);
+      if (canDecideFromSummary) {
+        // The summary's normal whitespace collapses; its literal authored label stays unchanged.
+        const visible = text.replace(/[\t\n\f\r ]+/g, ' ');
+        const matches = matchingSummaries.get(visible) || [];
+        matches.push(card);
+        matchingSummaries.set(visible, matches);
+      }
+    }
+    // Distinct requests with the same visible summary need exact review, not a position-based decision.
+    for (const cards of matchingSummaries.values()) if (new Set(cards.map(card => card.request.id)).size > 1) {
+      for (const card of cards) {
+        const { id, scratch } = card.request;
+        const mode = scratch === true ? ' Working files (scratch).' : scratch === false ? ' Committed code.' : '';
+        card.canDecideFromSummary = false;
+        card.text += ' Request ' + id + '.' + mode + ' Another pending request has the same summary. Review this request on Train.';
+      }
     }
     if (status.unsaved.length) out.push({ kind: 'changed', key: 'unsaved', save: true, references: status.unsaved.map(String), text: plural(status.unsaved.length, 'definition has', 'definitions have') + ' unsaved edits: ' + listed(status.unsaved.map(String)) + '.' });
     const typed = annotationsUnsaved(status);
