@@ -730,6 +730,14 @@ class Service:
         with self._open() as project:
             return environments.show(project, arguments['reference'])
 
+    def _decision_review(self, arguments, actor):
+        from . import decision_review
+        with self._open() as project:
+            try:
+                return decision_review.read_project(project, **arguments)
+            except decision_review.Refused as error:
+                raise store.ProjectError("Decision review unavailable. Re-read the exact target.", error.code) from None
+
     def _runs(self, arguments, actor):
         with self._open() as project:
             return self._runs_of(project, **arguments)

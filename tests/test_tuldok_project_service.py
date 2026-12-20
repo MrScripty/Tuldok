@@ -48,7 +48,10 @@ class Table(unittest.TestCase):
 
     def test_every_operation_is_declared_once(self):
         names = [operation.name for operation in operations.OPERATIONS]
-        self.assertEqual(len(names), 114)
+        self.assertEqual(len(names), 115)
+        review = operations.by_name('decision_review')
+        self.assertEqual(review.who, 'inspect')
+        self.assertIs(review.mutation, False)
         self.assertEqual(operations.by_name('check_trials').who, 'inspect')
         self.assertEqual(operations.by_name('inspect_cases').who, 'inspect')
         self.assertEqual(operations.by_name('assess').who, 'inspect')

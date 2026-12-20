@@ -185,6 +185,40 @@ rows = ['case,truth,prediction'] + [f'{i},{truth},{guess}' for i, truth, guess i
             with self.assertRaises(v1.Error) as refused:
                 client.table('steps/candidate', 'cases', columns=['case', 'truth', 'prediction'], review=True)
             self.assertEqual(refused.exception.code, 'not-ready')
+
+            # Exercise Decision Review against the real retained product and later
+            # failed attempt. The authored proposal is data, not a command or approval.
+            proposal = 'Review the failed trial <b>without launching it</b>.'
+            request_ids = {row['id'] for row in client.call('build_requests')['requests']}
+            product_digest = retained['source']['file_sha256']
+            review = client.decision_review('steps/candidate', output='cases', next_step=proposal,
+                                            expected_producer=producer, expected_latest=latest['id'])
+            served = client.call('decision_review', reference='steps/candidate', output='cases',
+                                 next_step=proposal)
+            cli_review = json.loads(tu('decision-review', 'project', 'steps/candidate', '--output', 'cases',
+                                       '--next-step', proposal, '--expected-producer', producer,
+                                       '--expected-latest', latest['id'], '--json').stdout)
+            self.assertEqual(review, served)
+            self.assertEqual(review, cli_review)
+            self.assertEqual(review['format'], 'tuldok_decision_review_v1')
+            self.assertEqual(review['retained']['producer']['run'], producer)
+            self.assertEqual(review['retained']['producer']['commit'], retained['source']['commit'])
+            self.assertEqual(review['retained']['output'], {'name': 'cases', 'verification': 'not-read'})
+            self.assertEqual(review['latest_attempt']['run'], latest['id'])
+            self.assertEqual(review['latest_attempt']['state'], 'failed')
+            self.assertFalse(review['latest_attempt']['same_as_producer'])
+            self.assertEqual(review['relation'], 'different-attempt')
+            self.assertEqual(review['input_check']['state'], 'not-requested')
+            self.assertFalse(review['scientific_verification'])
+            self.assertEqual(review['proposed_next_step'], {'state': 'authored', 'text': proposal})
+            self.assertNotIn('composed acceptance diagnostic', json.dumps(review))
+            with self.assertRaises(v1.Error) as outdated:
+                client.decision_review('steps/candidate', expected_latest=producer)
+            self.assertEqual(outdated.exception.code, 'stale')
+            self.assertEqual({row['id'] for row in client.call('build_requests')['requests']}, request_ids)
+            self.assertEqual(client.table('steps/candidate', 'cases')['source']['file_sha256'], product_digest)
+            self.assertEqual(len(self.rows()), count)
+
             # Do not re-label the old candidate as new evidence. The unaffected baseline
             # can still support an explicitly limited handoff and proposed next action.
             text = client.handoff(['steps/baseline'], study=dict(

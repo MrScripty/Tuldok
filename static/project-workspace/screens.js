@@ -405,6 +405,7 @@ window.LabScreens = (() => {
       if (E && window.LabAuthor && d.v && window.LabActions.may('edit')) {
         frag.appendChild(window.LabAuthor.guide(d.v.definitions, act, state));
       }
+      if (window.TuldokDecisionReview && d.v) frag.appendChild(window.TuldokDecisionReview.mount(d.v.definitions, P.call, state.ui.decisionReview || (state.ui.decisionReview = {})));
       const row = h('div', 'ov-row');
       const needs = h('section'); needs.appendChild(sect('Needs you', data.needs ? String(data.needs.length) : '…'));
       if (data.needs) needs.appendChild(needsList(data.needs, n => window.LabActions.needControls(n, act.go))); else needs.appendChild(h('p', 'note', 'Reading…'));

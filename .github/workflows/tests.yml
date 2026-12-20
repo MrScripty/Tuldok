@@ -373,6 +373,13 @@ jobs:
         env:
           PYTHON: python
           BROWSER: /usr/bin/google-chrome
+      - name: Verify Decision Review renderer at laptop and desktop sizes
+        run: |
+          node tests/test_decision_review_view.cjs
+          node tests/browser_decision_review_component.cjs
+        env:
+          BROWSER: /usr/bin/google-chrome
+          LD_PRELOAD: ${{ github.workspace }}/build/qa/workspace-offline.so
       - run: node tests/browser_workspace_image_run.cjs
         env:
           BROWSER: /usr/bin/google-chrome

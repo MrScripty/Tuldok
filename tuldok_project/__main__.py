@@ -381,6 +381,19 @@ def _parser():
         comparison.add_argument('--yes', action='store_true', help='confirm reviewed work without prompting (requires --build)')
         comparison.add_argument('--env', action='append', default=[], metavar='NAME=VALUE',
                                 help='local build variable (requires --build)')
+    decision = add('decision-review', [database],
+                   'read retained evidence and the latest attempt together; never run or approve work')
+    decision.add_argument('--json', action='store_true', help='print the complete read-only review as JSON')
+    decision.add_argument('reference', help='step reference or unique name')
+    decision.add_argument('--output', help='optional named output to cite')
+    decision.add_argument('--next-step', help='authored proposal, not an approved or verified recommendation')
+    decision.add_argument('--expected-producer', help='optional full producer run ID to guard against changed selection')
+    decision.add_argument('--expected-latest', help='optional full latest attempt ID to guard against changed selection')
+    decision.add_argument('--rule', help='explicit next-test rule file, checked only when supplied')
+    decision.add_argument('--comparison', help='explicit saved comparison to recheck with --rule')
+    group = decision.add_mutually_exclusive_group()
+    group.add_argument('--group-membership', nargs=3, metavar=('REV', 'CALIBRATION', 'EVALUATION'))
+    group.add_argument('--group-csv', nargs=5, metavar=('REV', 'CALIBRATION', 'EVALUATION', 'COLUMN', 'NAMESPACE'))
     listing_runs = add('runs', [reading], 'list runs with their Git revisions, newest first')
     listing_help = 'full reference or unique name among current definitions'
     listing_runs.add_argument('reference', nargs='?', help=listing_help)
@@ -2856,6 +2869,50 @@ def _receipt_summary(arguments, *, diagnostic=False):
     return 0
 
 
+def _decision_review(arguments, dsn):
+    from . import v1
+
+    if not arguments.rule and any((arguments.comparison, arguments.group_membership, arguments.group_csv)):
+        raise UsageError('Use --rule with an explicit comparison or group selection.')
+    check = None
+    if arguments.rule:
+        check = {'directory': arguments.folder, 'rule': arguments.rule}
+        for name, value in (('comparison_path', arguments.comparison),
+                            ('membership', arguments.group_membership),
+                            ('csv_membership', arguments.group_csv)):
+            if value is not None:
+                check[name] = value
+    with v1.Project(arguments.folder, dsn=dsn) as client:
+        result = client.decision_review(
+            arguments.reference, output=arguments.output, input_check=check,
+            next_step=arguments.next_step, expected_producer=arguments.expected_producer,
+            expected_latest=arguments.expected_latest)
+    if arguments.json:
+        # This new surface must remain machine-readable even in an ASCII-only terminal.
+        print(json.dumps(result, ensure_ascii=True, allow_nan=False))
+    else:
+        print('Decision review: read-only; scientific verification not established')
+        retained = result.get('retained', {})
+        latest = result.get('latest_attempt', {})
+        print('Retained:', retained.get('state', 'unknown'),
+              'producer', (retained.get('producer') or {}).get('run') or 'unavailable')
+        print('Latest attempt:', latest.get('state', 'unknown'), 'run', latest.get('run') or 'unavailable')
+        print('Relationship:', result.get('relation', 'unknown'))
+        input_check = result.get('input_check', {})
+        check_result = input_check.get('result') or {}
+        print('Input check:', input_check.get('state', 'not-requested'),
+              'declaration', check_result.get('state', 'not-checked'))
+        groups = check_result.get('group_membership') or {}
+        if groups:
+            print('Supplied groups:', groups.get('state', 'unknown'),
+                  'overlap', groups.get('overlap_groups', 'unknown'))
+        proposal = result.get('proposed_next_step', {})
+        print('Next action:', proposal.get('state', 'absent'),
+              json.dumps(proposal.get('text', ''), ensure_ascii=True))
+        print('Use --json for revisions, citations and scoped input-check details.')
+    return 0
+
+
 def _database_command(arguments):
     dsn = arguments.database_url or os.environ.get(DATABASE_VARIABLE)
     if not dsn:
@@ -2876,6 +2933,8 @@ def _database_command(arguments):
     from .store import ProjectError
 
     try:
+        if arguments.command == 'decision-review':
+            return _decision_review(arguments, dsn)
         if arguments.command in ('resume', 'check-trials'):
             return _comparison(arguments, dsn)
         if arguments.command in ('script', 'trial', 'vary'):

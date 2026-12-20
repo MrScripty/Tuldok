@@ -1,0 +1,60 @@
+'use strict';
+// Read-only projection. Untrusted project words are always text, never markup.
+window.TuldokDecisionReview = (() => {
+  function el(tag, text, cls) { const node = document.createElement(tag); if (text != null) node.textContent = String(text); if (cls) node.className = cls; return node; }
+  const words = value => value == null ? 'Not available' : String(value);
+  function citations(box, value) {
+    const dl = el('dl', null, 'decision-citations');
+    for (const key of ['run', 'commit', 'content_sha256']) if (value?.[key]) { dl.append(el('dt', key === 'run' ? 'Run' : key === 'commit' ? 'Source revision' : 'Product digest'), el('dd', value[key])); }
+    if (!dl.children.length) box.append(el('p', 'No producer citation is available.', 'note')); else box.append(dl);
+  }
+  function render(value) {
+    const box = el('div', null, 'decision-result');
+    if (!value || value.format !== 'tuldok_decision_review_v1' || value.scientific_verification !== false) { box.append(el('p', 'Decision review is unavailable: unsupported response.', 'failure')); return box; }
+    box.append(el('p', 'Recorded metadata only. Output bytes were not verified. Re-read before acting.', 'decision-scope'));
+    const grid = el('div', null, 'decision-grid');
+    const kept = el('section'); kept.append(el('h3', 'What is retained'));
+    const retained = value.retained || {}; kept.append(el('p', words(retained.state))); citations(kept, retained.producer);
+    if (retained.output) kept.append(el('p', 'Output: ' + words(retained.output.name) + ' · bytes not read by this review'));
+    const latest = el('section'); latest.append(el('h3', 'Latest attempt'));
+    const attempt = value.latest_attempt || {}; latest.append(el('p', words(attempt.state))); citations(latest, attempt);
+    if (attempt.exit_status != null) latest.append(el('p', 'Exit status: ' + words(attempt.exit_status)));
+    grid.append(kept, latest); box.append(grid);
+    const relation = { 'retained-is-latest': 'The retained result comes from the latest attempt.', 'different-attempt': 'The latest attempt and the retained producer are different. Do not treat one as evidence for the other.', 'no-product': 'There is no retained product for this target.', unknown: 'The relationship between product and attempt could not be established.' };
+    box.append(el('p', relation[value.relation] || 'Product/attempt relationship is unavailable.', 'decision-relation'));
+    const check = el('section'); check.append(el('h3', 'Input evidence'));
+    const input = value.input_check || {}; check.append(el('p', input.state === 'not-requested' ? 'No input check was requested in this view. Group overlap, exposure and scientific independence are not established.' : 'Check status: ' + words(input.state)));
+    // Only bounded diagnostic codes are shown; never local exception messages or paths.
+    if (input.code) check.append(el('p', 'Reason: ' + words(input.code)));
+    box.append(check);
+    const next = el('section'); next.append(el('h3', 'Proposed next step'));
+    if (value.proposed_next_step?.state === 'authored') { next.append(el('p', value.proposed_next_step.text, 'decision-authored')); next.append(el('p', 'Author-proposed, not verified or approved. Nothing has been launched.', 'note')); }
+    else next.append(el('p', 'No next step supplied. State what the evidence supports and what must be checked before a new run.'));
+    box.append(next);
+    const more = el('details'); more.append(el('summary', 'Limits and exact response')); const limits = el('ul');
+    for (const item of Array.isArray(value.limits) ? value.limits : []) limits.append(el('li', typeof item === 'string' ? item : JSON.stringify(item)));
+    more.append(el('p', value.notice || 'No scientific verification or execution approval.'), limits, el('pre', JSON.stringify(value, null, 2))); box.append(more); return box;
+  }
+  function mount(definitions, call, state = {}) {
+    const root = el('section', null, 'decision-review'); root.append(el('h2', 'Decision review'), el('p', 'Read the retained result and latest attempt together before deciding what to try next.', 'note'));
+    const choices = definitions.filter(d => !d.removed && d.kind === 'step');
+    if (!choices.length) { root.append(el('p', 'Declare a step or model to review its attempts. No run is needed to create a definition.', 'empty')); return root; }
+    const select = el('select'); select.setAttribute('aria-label', 'Target to review');
+    for (const d of choices) { const ref = d.reference || d.kind + 's/' + d.name; if (!ref || ref.endsWith('/undefined')) continue; const o = el('option', d.title || d.name || ref); o.value = ref; select.append(o); }
+    if (state.reference) select.value = state.reference;
+    const next = el('textarea'); next.maxLength = 2000; next.rows = 2; next.value = state.next || ''; next.setAttribute('aria-label', 'Proposed next step (author supplied, not approved)'); next.placeholder = 'Optional: proposed next step. This does not approve or launch work.';
+    const read = el('button', 'Read decision', 'btn sm'); read.type = 'button';
+    const status = el('p', '', 'note'); status.setAttribute('role', 'status'); const content = el('div');
+    if (state.value) { content.append(render(state.value)); status.textContent = 'Previously read evidence. Read again before acting.'; }
+    let epoch = 0;
+    read.addEventListener('click', async () => { const mine = ++epoch; state.reference = select.value; state.next = next.value; read.disabled = true; status.textContent = 'Reading current evidence…'; content.replaceChildren();
+      try { const value = await call('decision_review', { reference: select.value, ...(next.value.trim() ? { next_step: next.value } : {}) }); if (mine !== epoch) return; state.value = value; content.replaceChildren(render(value)); status.textContent = 'Read completed. No work was launched.'; }
+      catch (error) { if (mine === epoch) status.textContent = 'Review unavailable. ' + (error.code ? 'Reason: ' + error.code + '.' : 'Try reading again; no result is being certified.'); }
+      finally { if (mine === epoch) read.disabled = false; }
+    });
+    select.addEventListener('change', () => { epoch++; state.reference = select.value; delete state.value; content.replaceChildren(); status.textContent = 'Selection changed. Read again to see current evidence.'; read.disabled = false; });
+    next.addEventListener('input', () => { state.next = next.value; delete state.value; epoch++; content.replaceChildren(); status.textContent = 'Proposal changed. Read again to include it; no work is launched.'; read.disabled = false; });
+    root.append(select, next, read, status, content); return root;
+  }
+  return { mount, render };
+})();

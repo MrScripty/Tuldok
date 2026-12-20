@@ -365,6 +365,10 @@ def capabilities():
     return {'version': VERSION, 'request_states': list(operations.REQUEST_STATES),
             'experiment_keys': list(Experiment.__annotations__), 'read_experiment_notes': True, 'review_request': True,
             'followup_from_study': True,
+            'decision_review': {'read_only': True, 'scientific_verification': False,
+                                'cli': 'tu decision-review',
+                                'result_format': 'tuldok_decision_review_v1',
+                                'input_check': 'explicit-selectors-only'},
             'read_receipt': True, 'read_committed_note': True, 'benchmark_variants': True, 'benchmark_name_placeholder': True,
             'export_preview': {'comparisons': True, 'snapshot': True},
             'offline_evidence': _offline_evidence_capabilities(saved_comparison_refusal.actions()),
@@ -432,6 +436,22 @@ class Project:
             options['validation'] = list(validation)
         return self.call('handoff', final=list(final), variables=list(variables),
                          **{k: v for k, v in options.items() if v is not None})['markdown']
+
+    def decision_review(self, reference, *, output=None, input_check=None, next_step=None,
+                        expected_producer=None, expected_latest=None):
+        """Read local producer, latest attempt and explicitly selected input checks together.
+
+        This read-only view does not approve work, verify scientific claims or export logs.
+        A refused or unavailable input check remains distinct from a checked result.
+        """
+        from . import decision_review
+        try:
+            return decision_review.read(self, reference, output=output, input_check=input_check,
+                                        next_step=next_step, expected_producer=expected_producer,
+                                        expected_latest=expected_latest)
+        except decision_review.Refused as exc:
+            raise Error('Decision review refused. Inspect the selected reference and expected run IDs.',
+                        exc.code) from None
 
     def check_trials(self, run=None, *, control=None, review=None, cite_trials=False):
         """Use original IDs or unique steps/NAME references, or reconnect with a previous local review."""
