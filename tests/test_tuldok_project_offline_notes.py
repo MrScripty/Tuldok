@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -278,10 +279,98 @@ class OfflineNotes(unittest.TestCase):
         self.assertEqual(summary.returncode, 0, summary.stderr)
         self.assertIn('author report unchecked', summary.stdout)
         self.assertIn('Committed synthetic', summary.stdout)
+        self.assertNotIn('Read the exact committed handoff from the repository root:', summary.stdout)
         (self.notes / case_notes.SAVED_PATH).symlink_to(self.note)
         refused = self.invoke('summary-cli', git=True)
         self.assertEqual(refused.returncode, 1)
         self.assertNotIn('Committed synthetic', refused.stdout)
+
+    def test_cold_split_project_discovers_only_its_bound_committed_root_handoff(self):
+        from test_tuldok_project_offline_receipt import markdown, receipt
+
+        def git(*args):
+            return subprocess.run(['git', '-C', str(self.root), '-c', 'user.name=Tuldok Tests',
+                                   '-c', 'user.email=tuldok-tests@example.invalid', '-c', 'commit.gpgsign=false',
+                                   *args], check=True, text=True, capture_output=True).stdout.strip()
+
+        git('init', '-q')
+        code = self.root / 'code'
+        code.mkdir()
+        (code / 'fit.py').write_text('raise AssertionError("Do not execute")\n')
+        handoff = self.root / 'HANDOFF.md'
+        other = self.root / 'other'
+        other.mkdir()
+        manifest = self.project / 'tuldok.json'
+        initial = json.loads(manifest.read_bytes())
+        manifest.write_text(json.dumps(dict(initial, code_root='../code')))
+        (other / 'tuldok.json').write_text(json.dumps(dict(initial, id='b' * 32, code_root='../code')))
+        captured = markdown(receipt())
+        # A committed separate code-root document is not the repository-root handoff.
+        (code / 'HANDOFF.md').write_text(captured + '\nAlternate code-root note')
+        handoff.write_text(captured)
+        git('add', '.'); git('commit', '-qm', 'Commit the bound root receipt')
+        pinned = git('rev-parse', 'HEAD')
+        clone = self.root.parent / (self.root.name + '-recipient')
+        subprocess.run(['git', 'clone', '-q', '--no-local', str(self.root), str(clone)], check=True,
+                       capture_output=True)
+        from shutil import rmtree
+        self.addCleanup(rmtree, clone)
+        # A different, internally consistent working-copy receipt is not the discovered Git record.
+        revised = receipt()
+        revised['counts'][0]['count'] = 28
+        dirty = '<!-- Working edit does not replace the committed receipt. -->\n' + markdown(revised)
+        (clone / 'HANDOFF.md').write_text(dirty)
+        clean_git_env = {name: value for name, value in os.environ.items()
+                         if name not in {'GIT_NO_REPLACE_OBJECTS', 'GIT_NO_LAZY_FETCH'}}
+        def cold_git(*args, data=None):
+            return subprocess.check_output(['git', *args], cwd=clone, env=clean_git_env, input=data, text=True)
+        subject = pinned + ':HANDOFF.md'
+        old_blob = cold_git('rev-parse', subject).strip()
+        new_blob = cold_git('hash-object', '-w', '--stdin', data='Synthetic replacement, not the committed receipt.\n')
+        self.assertNotEqual(old_blob, new_blob.strip())
+        cold_git('replace', old_blob, new_blob.strip())
+        self.addCleanup(cold_git, 'replace', '-d', old_blob)
+        self.assertNotEqual(cold_git('--no-pager', 'show', subject), captured)
+        found = self.invoke('decision-api', git=True, project=clone / 'project')
+        self.assertEqual((found.returncode, found.stderr), (0, ''))
+        self.assertEqual(json.loads(found.stdout)['handoff'], dict(commit=pinned, text=captured, state='unchecked',
+                         validation=receipt()['validation'], final=receipt()['final']))
+        shown = self.invoke('summary-cli', git=True, project=clone / 'project')
+        self.assertEqual((shown.returncode, shown.stderr), (0, ''))
+        self.assertIn('author report unchecked', shown.stdout)
+        self.assertNotIn('Alternate code-root note', shown.stdout)
+        self.assertNotIn('Working edit', shown.stdout)
+        self.assertIn('Use tu resume PROJECT HANDOFF.md --summary only to read a working-copy receipt.', shown.stdout)
+        [command] = [line for line in shown.stdout.splitlines() if line.endswith(f' show {subject}')]
+        # Execute the developer-authored test's fixed grammar only after exact token comparison.
+        expected = ['GIT_NO_REPLACE_OBJECTS=1', 'GIT_NO_LAZY_FETCH=1', 'git', '--no-pager', 'show', subject]
+        self.assertEqual(shlex.split(command), expected)
+        self.assertIn('Read the exact committed handoff in a shell from the repository root:', shown.stdout)
+        self.assertEqual(subprocess.check_output(['/bin/sh', '-c', command], cwd=clone, env=clean_git_env,
+                                                 text=True), captured)
+        from tuldok_project import v1
+        working = v1.read_receipt(clone / 'project', clone / 'HANDOFF.md')
+        self.assertEqual((working['state'], working['counts'][0]['count']), ('unchecked', 28))
+        self.assertIn('29/32', captured)
+        foreign = self.invoke('decision-api', git=True, project=clone / 'other')
+        self.assertEqual((foreign.returncode, foreign.stderr), (0, ''))
+        self.assertNotIn('handoff', json.loads(foreign.stdout))
+
+        for label, text in (('wrong project', markdown(dict(receipt(), project='b' * 32))),
+                            ('prose only', 'Unbound repository prose\n'),
+                            ('malformed receipt', captured.replace('| 29/32 |', '| 28/32 |')),
+                            ('no root handoff', None), ('root symlink', None)):
+            with self.subTest(label=label):
+                handoff.unlink(missing_ok=True)
+                if label == 'root symlink':
+                    handoff.symlink_to('code/HANDOFF.md')
+                elif text is not None:
+                    handoff.write_text(text)
+                git('add', '.'); git('commit', '-qm', label)
+                result = self.invoke('decision-api', git=True)
+                self.assertEqual((result.returncode, result.stderr), (0, ''))
+                self.assertNotIn('handoff', json.loads(result.stdout))
+                self.assertEqual(git('status', '--porcelain'), '')
 
     @unittest.skipUnless(importlib.util.find_spec('psycopg'), 'configured database client unavailable')
     def test_workspace_reexports_the_same_reader_and_size_limit(self):

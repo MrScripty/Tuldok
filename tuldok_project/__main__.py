@@ -2055,8 +2055,11 @@ def _read_decision(arguments):
         print('Use --check CHECKSUM with --view [--offset N] or --followup.', file=sys.stderr)
         return 2
     try:
-        record = v1.read_decision(arguments.folder, note=arguments.note,
-                                  include_handoff=arguments.summary and arguments.note is None)
+        if arguments.summary and arguments.note is None:
+            from . import receipt_review
+            record = receipt_review.discover(*v1._checkout(arguments.folder), include_handoff=True, handoff_hint=True)
+        else:
+            record = v1.read_decision(arguments.folder, note=arguments.note)
     except v1.Error as exc:
         print(str(exc), file=sys.stderr)
         return 1
@@ -2079,6 +2082,7 @@ def _print_study_checks(folder, studies, *, stream=None):
 
 def _decision_summary(folder, record):
     """Render the unchecked note alone. Only the reader can choose a comparison to inspect."""
+    import re
     import shlex
     from .case_notes import SAVED_PATH
 
@@ -2124,6 +2128,11 @@ def _decision_summary(folder, record):
             if 'validation' in handoff:
                 print('Declared validation ·', ', '.join(handoff['validation']))
                 print('Declared final ·', ', '.join(handoff['final']) or 'none')
+            if handoff.get('split_code_root') and re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', handoff['commit']):
+                print('Read the exact committed handoff in a shell from the repository root:')
+                print('GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1 '
+                      + shlex.join(['git', '--no-pager', 'show', handoff['commit'] + ':HANDOFF.md']))
+                print('Use tu resume PROJECT HANDOFF.md --summary only to read a working-copy receipt.')
             print(handoff['text'][:1200])
             if len(handoff['text']) > 1200:
                 print('Read the full HANDOFF.md at this revision.')

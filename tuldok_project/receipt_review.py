@@ -8,7 +8,7 @@ from . import case_notes, documents, folder, operations, replay, scripts, snapsh
 from .errors import ProjectError
 
 
-def discover(directory, project_id, *, note=None, include_handoff=False):
+def discover(directory, project_id, *, note=None, include_handoff=False, handoff_hint=False):
     """Prefer a saved decision. Only a missing default can fall back to the Git handoff."""
     if include_handoff and note is not None:
         raise ProjectError('Choose a named study or discover the default with its handoff.', 'invalid')
@@ -16,7 +16,7 @@ def discover(directory, project_id, *, note=None, include_handoff=False):
     if found is not None:
         return case_notes.saved_record(project_id, **found)
     result = dict(path=case_notes.SAVED_PATH, decision=None)
-    if include_handoff and (handoff := _handoff(directory, project_id)):
+    if include_handoff and (handoff := _handoff(directory, project_id, hint=handoff_hint)):
         result['handoff'] = handoff
     return result
 
@@ -177,12 +177,15 @@ def experiment_notes(directory, project_id):
     return dict(commit=revision.commit, state='unchecked', notes=notes, omitted=omitted)
 
 
-def _handoff(directory, project_id):
+def _handoff(directory, project_id, *, hint=False):
     """A fixed Git document for a local reader. No working-tree paths come from the author."""
     try:
         revision = snapshot.ProjectDocuments(directory)
         files = revision.required({folder.PROJECT_FILE: folder.PROJECT_LIMIT}, {'HANDOFF.md': operations.RECEIPT_LIMIT})
-        if files is None or _code_root(revision, next(files), project_id) != '':
+        if files is None:
+            return None
+        code_root = _code_root(revision, next(files), project_id)
+        if code_root is None:
             return None
         raw = next(files)
     except snapshot.SnapshotError as exc:
@@ -194,15 +197,21 @@ def _handoff(directory, project_id):
     try:
         text = _plain_text(raw)
     except ValueError:
-        return dict(problem='Use plain UTF-8 text for HANDOFF.md.')
+        return None if code_root else dict(problem='Use plain UTF-8 text for HANDOFF.md.')
     item = dict(commit=revision.commit, text=text, state='unchecked')
     if replay.FENCE in text.splitlines():
         try:
             saved = read(project_id, raw).saved
         except ProjectError:
+            if code_root:
+                return None  # A separate code root needs a receipt that names this project.
             item['problem'] = 'The embedded receipt is invalid for this project. Review the original document.'
         else:
             item.update(validation=saved['validation'], final=saved['final'])
+            if code_root and hint:
+                item['split_code_root'] = True  # Human summary only, not a receipt field.
+    elif code_root:
+        return None  # Preserve the existing scope for unbound repository-root prose.
     return item
 
 
