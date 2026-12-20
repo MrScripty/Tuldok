@@ -2942,6 +2942,12 @@ def _trial(arguments, options):
         print('For validation, preview the committed comparison. Add --control RUN_ID for a separate control.')
         print(shlex.join(['tu', 'check-trials', _positional_path(arguments.folder), answer['run']]))
         return 0
+    if answer['state'] == 'declined' and answer['run'] is None:
+        print(f'Saved {answer["target"]}. No run started. Preview the saved step before asking to run it:',
+              file=sys.stderr)
+        print(shlex.join(['tu', 'plan', _positional_path(arguments.folder), answer['target'], '--scratch']),
+              file=sys.stderr)
+        return 1
     print(f'Saved {answer["target"]}. Review runs before retrying the saved step with build --scratch.',
           file=sys.stderr)
     return 1

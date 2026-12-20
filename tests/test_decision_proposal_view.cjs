@@ -27,15 +27,17 @@ const text = view.render(record).text;
 for (const word of ['Original plan', 'Author’s reasoning', 'Changed', 'Unchanged', 'rows.csv', 'notes/review.json', 'not scientific verification', '<b>Author text</b>', 'Not approved or launched']) assert.ok(text.includes(word), word);
 assert.match(view.render({...record,scientific_verification:true}).text,/unavailable/);
 assert.match(view.render({...record,comparison:{state:'not-checked',files:[]}}).text,/does not mean that nothing changed/);
-const handoffEligible = {...record, proposal_source:{...record.proposal_source, blob:'d'.repeat(40),sha256:'e'.repeat(64)}};
+const handoffEligible = {...record, proposal:{...record.proposal,project:{id:'1'.repeat(32),path:"studies/étude's space"}},
+  proposal_source:{...record.proposal_source, blob:'d'.repeat(40),sha256:'e'.repeat(64)}};
 const handoff = value => view.render(value).children.find(node => node.className === 'proposal-handoff');
 const referenceField = value => handoff(value)?.children[2].children[0];
 const reference = referenceField(handoffEligible);
 assert.equal(reference.readOnly,true);
 assert.equal(reference.tagName,'textarea');
-assert.equal(reference.rows,3);
+assert.equal(reference.rows,4);
 assert.equal(referenceField(handoffEligible).value,[
-  'Proposal name: review', 'Proposal revision: '+'b'.repeat(40), 'Compared revision: '+'c'.repeat(40),
+  "Project path in Git: studies/étude's space", 'Proposal name: review', 'Proposal revision: '+'b'.repeat(40),
+  'Compared revision: '+'c'.repeat(40),
 ].join('\n'));
 assert.match(handoff(handoffEligible).text,/Share pinned proposal.*for review only, not approval or authorization to run.*Pinned proposal reference/);
 assert.equal(referenceField(handoffEligible).listeners.click,undefined);
@@ -43,7 +45,16 @@ assert.doesNotMatch(reference.value,/Authored|Proposed test|Check the corrected 
 const exact64 = handoffEligible.proposal_source.revision.repeat(2).slice(0,64);
 assert.match(referenceField({...handoffEligible,proposal_source:{...handoffEligible.proposal_source,revision:exact64,blob:'6'.repeat(64)},
   comparison:{...handoffEligible.comparison,revision:'7'.repeat(64)}}).value,/Compared revision: 7{64}$/);
-const noExtra = 'Proposal name: review\nProposal revision: '+'b'.repeat(40);
+assert.doesNotMatch(reference.value,/1{32}|d{40}|e{64}/);
+const scoped = value => ({...handoffEligible,proposal:{...record.proposal,project:{id:'1'.repeat(32),path:value}}});
+assert.match(referenceField(scoped('.')).value,/^Project path in Git: \.\n/);
+assert.match(referenceField(scoped('second')).value,/^Project path in Git: second\nProposal name: review\n/);
+assert.equal(referenceField({...handoffEligible,proposal:record.proposal}).value,
+  ['Proposal name: review','Proposal revision: '+'b'.repeat(40),'Compared revision: '+'c'.repeat(40)].join('\n'));
+for (const path of ['',null,17,'/private/root','C:/private/root','C:\\private\\root','../second','a/../b','a/./b',
+  'a//b','a/','a\\other','a\nforged','a\tb','a\u2028b','a\u202eb','\ud800','s'.repeat(513)])
+  assert.equal(handoff(scoped(path)),undefined,path);
+const noExtra = "Project path in Git: studies/étude's space\nProposal name: review\nProposal revision: "+'b'.repeat(40);
 for (const comparison of [
   null,{state:'checked',revision:'b'.repeat(40)},{state:'checked',revision:'b'.repeat(64)},
   {state:'checked',revision:'c'.repeat(40)+'\n'},{state:'partial',revision:'c'.repeat(40)},
@@ -51,7 +62,7 @@ for (const comparison of [
   {state:'checked',revision:{untrusted:'text'}},
 ]) {
   const field = referenceField({...handoffEligible,comparison});
-  assert.equal(field.rows,2);
+  assert.equal(field.rows,3);
   assert.equal(field.value,noExtra);
 }
 for (const source of [

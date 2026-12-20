@@ -10,7 +10,7 @@ from unittest.mock import Mock
 
 import jsonschema
 from tuldok_project import decision_proposal, documents, folder, local_inputs, operations, snapshot
-from tuldok_project.errors import ProjectError
+from tuldok_project.errors import AdditionalBuildsRequired, ProjectError
 
 REPO = Path(__file__).resolve().parents[1]
 NOTE, COMMIT = 'b' * 40, 'a' * 40
@@ -29,6 +29,7 @@ def function(proposal, planner, builds, source_git, resolve):
     # Only the relative import is injected; all service decision logic is exact source.
     method.body = [stmt for stmt in method.body if not isinstance(stmt, ast.ImportFrom)]
     scope = dict(decision_proposal=proposal, local_inputs=local_inputs, plan=planner, builds=builds, snapshot=source_git,
+                 AdditionalBuildsRequired=AdditionalBuildsRequired,
                  documents=documents, folder=folder, os=SimpleNamespace(path=SimpleNamespace(
                      join=os_path.join, normpath=os_path.normpath, relpath=os_path.relpath, realpath=resolve)),
                  store=SimpleNamespace(ProjectError=ProjectError))
@@ -140,6 +141,41 @@ class ProposalPlanSurface(unittest.TestCase):
         step['action'] = 'built'
         self.made['counts'].update(build=0, built=1)
         self.assertEqual(self.call()['notice'], generic['notice'])
+
+    def test_extra_build_guard_explains_a_separate_review_without_exporting_dependencies(self):
+        path = REPO / 'tuldok_project/plan.py'
+        tree = ast.parse(path.read_text())
+        guard = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'require_targets_only')
+        scope = dict(AdditionalBuildsRequired=AdditionalBuildsRequired, ProjectError=ProjectError)
+        exec(compile(ast.Module(body=[guard], type_ignores=[]), str(path), 'exec'), scope)
+        guard = scope['require_targets_only']
+        dependency = 'steps/private-preparation'
+        coverage = {'every': False, 'steps': [{'reference': dependency}, {'reference': TARGET}]}
+        with self.assertRaises(AdditionalBuildsRequired) as direct:
+            guard(coverage, [TARGET])
+        self.assertIsInstance(direct.exception, ProjectError)
+        self.assertEqual((direct.exception.code, direct.exception.references), ('blocked', [dependency]))
+        self.assertEqual(str(direct.exception), f'Additional builds required: {dependency}. '
+                        'Use a profile with those products ready or review a wider plan separately.')
+        with self.assertRaises(ProjectError) as retry:
+            guard(coverage, [TARGET], request_id='a' * 32)
+        self.assertNotIsInstance(retry.exception, AdditionalBuildsRequired)
+        self.assertEqual(retry.exception.code, 'conflict')
+
+        self.planner.review.side_effect = direct.exception
+        with self.assertRaises(ProjectError) as proposal:
+            self.call()
+        public = proposal.exception
+        self.assertEqual((public.code, public.references, public.problems, public.files), ('blocked', [], [], []))
+        self.assertEqual(str(public), 'This target needs additional builds. Review a wider ordinary plan separately '
+                         'before deciding whether to request work.')
+        self.finish.assert_not_called()
+
+        self.planner.review.side_effect = ProjectError('/secret/generic', 'blocked', references=[dependency])
+        with self.assertRaises(ProjectError) as generic:
+            self.call()
+        self.assertEqual((generic.exception.code, generic.exception.references), ('blocked', []))
+        self.assertEqual(str(generic.exception), 'Proposal plan unavailable. Check the committed proposal and current project.')
 
     def test_failed_guard_never_calls_planner(self):
         self.checked['prepared_target'].update(state='blocked', reason='selected-files-changed')

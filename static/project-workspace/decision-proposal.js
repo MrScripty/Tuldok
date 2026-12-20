@@ -126,7 +126,14 @@ window.TuldokDecisionProposal = (() => {
     }
     return linked;
   }
-  function handoffReference({ proposal_source: source, original, comparison }) {
+  function shareableProjectPath(value) {
+    // The checked response already carries this Git-relative selector, never a local path.
+    if (value === '.') return true;
+    return typeof value === 'string' && value.length <= 1024 && [...value].length <= 512 &&
+      !/^[a-z]:/i.test(value) && !/[\\\p{C}\p{Z}]/u.test(value.replaceAll(' ', '')) &&
+      value.split('/').every(part => part !== '' && part !== '.' && part !== '..');
+  }
+  function handoffReference({ proposal, proposal_source: source, original, comparison }) {
     const path = source?.path, revision = source?.revision, blob = source?.blob, digest = source?.sha256;
     if (original?.state !== 'checked' || typeof path !== 'string' || !path.startsWith('notes/') ||
         !path.endsWith('.json') || typeof revision !== 'string' || !isRevision(revision) ||
@@ -138,6 +145,11 @@ window.TuldokDecisionProposal = (() => {
     const distinctCheck = comparison?.state === 'checked' && typeof compared === 'string' &&
       compared.length === revision.length && compared !== revision && isRevision(compared);
     const text = ['Proposal name: ' + name, 'Proposal revision: ' + revision];
+    const projectPath = proposal?.project?.path;
+    if (projectPath !== undefined) {
+      if (!shareableProjectPath(projectPath)) return null;
+      text.unshift('Project path in Git: ' + projectPath);
+    }
     if (distinctCheck) text.push('Compared revision: ' + compared);
     const details = el('details', null, 'proposal-handoff');
     details.append(el('summary', 'Share pinned proposal'),

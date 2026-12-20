@@ -72,6 +72,7 @@ from . import (activity, annotation_records, annotation_review, annotation_rows,
                inside_graph, inside_weights, launcher, local, operations, output_tables, plan, pumas, result_rows, serve_protocol, serving, snapshot, step_outputs, store,
                sweeps, training, workspace)
 from .documents import Problem
+from .errors import AdditionalBuildsRequired
 
 CHECK_PROBLEMS = 200
 
@@ -820,6 +821,9 @@ class Service:
                 builds.Inspection(project).verify_definitions(revision, hashes)
                 verify_source(project)
                 verify_checkout(self.folder, head.prefix)
+        except AdditionalBuildsRequired as error:
+            raise store.ProjectError('This target needs additional builds. Review a wider ordinary plan separately '
+                                     'before deciding whether to request work.', error.code) from None
         except (decision_proposal.Refused, snapshot.SnapshotError, store.ProjectError) as error:
             # Existing store/planner errors can carry machine-local paths and problem details.
             raise store.ProjectError('Proposal plan unavailable. Check the committed proposal and current project.',

@@ -33,6 +33,7 @@ import math
 
 from . import documents, graph, local_inputs, run_limits
 from . import local as machine   # make_plan's argument local is the recorded states
+from .errors import AdditionalBuildsRequired
 from .store import ProjectError
 
 BUILT_KINDS = ('dataset', 'recipe', 'step', 'benchmark')
@@ -454,9 +455,9 @@ def require_targets_only(covered, targets, *, request_id=None):
         if request_id:
             raise ProjectError(f'Existing request {request_id} includes other jobs. Inspect that request.',
                                'conflict', references=[request_id])
-        raise ProjectError('Additional builds required: ' + ', '.join(extra) +
-                           '. Use a profile with those products ready or review a wider plan separately.',
-                           'blocked', references=extra)
+        raise AdditionalBuildsRequired('Additional builds required: ' + ', '.join(extra) +
+                                       '. Use a profile with those products ready or review a wider plan separately.',
+                                       'blocked', references=extra)
 
 
 def require_unblocked(made):

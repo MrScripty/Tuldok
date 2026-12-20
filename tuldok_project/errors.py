@@ -20,3 +20,7 @@ class ProjectError(Exception):
         self.problems = list(problems)
         self.references = list(references)
         self.files = list(files)
+
+
+class AdditionalBuildsRequired(ProjectError):
+    """An exact-target plan needs builds outside the selected targets."""

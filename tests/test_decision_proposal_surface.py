@@ -187,6 +187,86 @@ class DecisionProposalSurface(unittest.TestCase):
                 self.assertEqual(opened, legacy)
         self.assertEqual(fixture.git('status', '--porcelain'), '')
 
+    def test_rechecked_median_misses_both_ranges_and_does_not_clear_changed_group_inputs(self):
+        from tuldok_project import decision_rule, group_membership
+
+        fixture = proposal_fixture.DecisionProposalTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        project = fixture.project
+
+        def groups(role, group):
+            return {'format': group_membership.FORMAT, 'role': role, 'namespace': 'fixture',
+                    'unit': 'person', 'coverage': 'declared-complete', 'groups': [group]}
+
+        calibration, evaluation = 'calibration.json', 'evaluation.json'
+        fixture.write(calibration, groups('calibration', 'cal'))
+        fixture.write(evaluation, groups('evaluation', 'separate'))
+        rule = proposal_fixture.valid()
+        rule['endpoint'].update(metric='cost', units='ms/output', statistic='median', operation='absolute_summary')
+        for explanation, bounds in zip(rule['explanations'], ([0, 1], [3, 4])):
+            explanation['favor_range'] = bounds
+        rule['inconclusive'] = 'Neither declared range is met, or independence has not been established.'
+        fixture.write('notes/rule.json', rule)
+        report, _ = fixture.report_fixture()  # Authored archived median 2.0; no model ran.
+        historical = report['revision']
+        note = 'threshold.json'
+        fixture.write('notes/' + note, v1.preview_decision_proposal(**(fixture.selection | {
+            'comparison_report': 'notes/prior.json',
+            'inputs': [{'scope': 'project', 'path': path} for path in (calibration, evaluation)],
+        })))
+        delivery = fixture.commit('Keep the exact decision proposal with its rule and group inputs')
+        fixture.write(evaluation, groups('evaluation', 'cal'))
+        later = fixture.commit('Change the supplied evaluation group, not the archived metric')
+
+        def check_groups(revision, *, with_archive):
+            return decision_rule.read(project, project / 'notes/rule.json',
+                                      comparison_path=project / 'notes/prior.json' if with_archive else None,
+                                      membership=(revision, calibration, evaluation))
+
+        original_groups = check_groups(historical, with_archive=True)
+        self.assertEqual(original_groups['group_membership']['overlap_groups'], 0)
+        with self.assertRaises(group_membership.Refused) as mismatch:
+            check_groups(later, with_archive=True)
+        self.assertEqual(mismatch.exception.reason, 'comparison-revision-or-project-mismatch')
+        changed_groups = check_groups(later, with_archive=False)
+        self.assertEqual(changed_groups['state'], 'conflicting')
+        self.assertEqual(changed_groups['group_membership']['overlap_groups'], 1)
+
+        def inspect(compare_to, *, expected_reason):
+            options = dict(revision=delivery, compare_to=compare_to, absolute_summary_side='candidate')
+            batches = v1.open_decision_proposals(project, [note], **options)
+            [row] = batches
+            exact = row['result']
+            self.assertEqual(v1.open_decision_proposal(project, note, **options), exact)
+            flags = ('decision-proposal', 'open-many', str(project), note,
+                     '--revision', delivery, '--compare-to', compare_to, '--absolute-summary-side', 'candidate')
+            self.assertEqual(self.invoke(flags + ('--compact',)), (0, batches, ''))
+            status, brief, stderr = self.invoke(flags + ('--brief',))
+            self.assertEqual((status, stderr), (0, ''))
+            [choice] = brief['choices']
+            self.assertFalse(brief['scientific_verification'])
+            self.assertFalse(exact['scientific_verification'])
+            self.assertEqual(exact['original']['comparison_report']['state'], 'checked')
+            self.assertEqual(exact['original']['comparison_report']['revision'], historical)
+            self.assertEqual(choice['report_check']['state'], 'checked')
+            membership = exact['absolute_summary_membership']
+            self.assertEqual((membership['value'], membership['scope_validation']), ('2.0', 'not-performed'))
+            self.assertFalse(membership['scientific_verification'])
+            self.assertEqual([item['contains_value'] for item in membership['membership']], [False, False])
+            self.assertEqual(choice['absolute_summary_membership'],
+                             {'state': 'arithmetic-membership', 'contains_value': [False, False]})
+            for target in (exact['prepared_target'], choice['prepared_target']):
+                self.assertEqual((target['state'], target['reason']),
+                                 ('blocked' if expected_reason else 'ready-for-preview', expected_reason))
+            return choice
+
+        inspect(delivery, expected_reason=None)
+        changed = inspect(later, expected_reason='selected-files-changed')
+        self.assertEqual(changed['changed_files'],
+                         [{'kind': 'input', 'scope': 'project', 'path': evaluation, 'state': 'changed'}])
+        self.assertEqual(fixture.git('status', '--porcelain'), '')
+
     def test_unsupported_side_is_typed_and_not_echoed(self):
         unsupported = 'private-secret-side'
         for command in (OPEN, BATCH):
