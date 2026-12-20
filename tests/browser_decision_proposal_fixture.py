@@ -12,6 +12,10 @@ from tuldok_project import check, decision_proposal, decision_proposal_index, fo
 NAME = 'browser-followup'
 TARGET = 'steps/gpu-one'
 QUESTION = 'Would the selected comparison separate the explanations?'
+NEXT_TEST = 'Review the proposed target before starting work.'
+ALTERNATE = 'browser-alternative'
+ALTERNATE_TARGET = 'steps/gpu-two'
+ALTERNATE_NEXT_TEST = 'Check whether a second target answers the same question.'
 
 
 def create(destination):
@@ -27,6 +31,8 @@ def create(destination):
     (notes / 'browser-rule.json').write_text(json.dumps(valid()) + '\n')
     (notes / 'browser-evidence.json').write_text('{"scope":"Authored only; no produced evidence."}\n')
 
+    (notes / 'browser-alternative-evidence.json').write_text(json.dumps({'scope': 'Authored alternative.'}) + '\n')
+
     def git(*args):
         return subprocess.run(['git', '-C', str(destination), '-c', 'user.name=Tuldok Test',
                                '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false',
@@ -40,23 +46,31 @@ def create(destination):
 
     git('init', '-q')
     basis = commit('Write bounded proposal inputs.')
-    proposal = decision_proposal.preview(
-        project, revision=basis, question=QUESTION, rationale='Compare only the selected inputs.',
-        next_test='Review the proposed target before starting work.', rule='notes/browser-rule.json',
-        evidence=[{'scope': 'project', 'path': 'notes/browser-evidence.json'}],
-        inputs=[{'scope': 'project', 'path': TARGET + '.json'}], target=TARGET)
-    (notes / (NAME + '.json')).write_text(json.dumps(proposal) + '\n')
-    revision = commit('Record the authored proposal without running it.')
+    def author(name, target, next_test, evidence):
+        proposal = decision_proposal.preview(
+            project, revision=basis, question=QUESTION, rationale='Compare only the selected inputs.',
+            next_test=next_test, rule='notes/browser-rule.json',
+            evidence=[{'scope': 'project', 'path': evidence}],
+            inputs=[{'scope': 'project', 'path': target + '.json'}], target=target)
+        (notes / (name + '.json')).write_text(json.dumps(proposal) + '\n')
+
+    author(NAME, TARGET, NEXT_TEST, 'notes/browser-evidence.json')
+    author(ALTERNATE, ALTERNATE_TARGET, ALTERNATE_NEXT_TEST, 'notes/browser-alternative-evidence.json')
+    revision = commit('Record two authored proposals without running them.')
     project_check = check.check_folder(folder.read_folder(project))
     if not project_check.ok:
         raise ValueError(project_check.problems)
     index = decision_proposal_index.list_proposals(project, revision=revision, expected_project=definition['id'])
-    reviewed = decision_proposal.reopen(project, NAME + '.json', revision=revision, compare_to=revision,
-                                       expected_project=definition['id'])
-    assert len(index['proposals']) == 1 and index['proposals'][0]['name'] == NAME
-    assert reviewed['prepared_target']['state'] == 'ready-for-preview'
+    assert {item['name'] for item in index['proposals']} == {NAME, ALTERNATE}
+    for name, target in ((NAME, TARGET), (ALTERNATE, ALTERNATE_TARGET)):
+        reviewed = decision_proposal.reopen(project, name + '.json', revision=revision, compare_to=revision,
+                                           expected_project=definition['id'])
+        assert reviewed['prepared_target']['state'] == 'ready-for-preview'
+        assert reviewed['prepared_target']['reference'] == target
     assert not git('status', '--porcelain').stdout
-    return {'name': NAME, 'revision': revision, 'basis': basis, 'question': QUESTION, 'target': TARGET}
+    return {'name': NAME, 'revision': revision, 'basis': basis, 'question': QUESTION, 'target': TARGET,
+            'next_test': NEXT_TEST,
+            'alternate': {'name': ALTERNATE, 'target': ALTERNATE_TARGET, 'next_test': ALTERNATE_NEXT_TEST}}
 
 
 if __name__ == '__main__':

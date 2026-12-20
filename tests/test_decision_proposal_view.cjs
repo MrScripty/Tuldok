@@ -40,7 +40,7 @@ async function main() {
   pending = form.listeners.submit(submit); finish(record); await pending;
   assert.deepEqual(Object.keys(calls[1][1]), ['name','revision']);
   assert.match(status.text,/No work was approved or launched/);
-  assert.equal(saved.value, record); root = mount(); assert.match(root.text,/Previously read committed proposal/);
+  assert.equal(saved.value, record); root = mount(); assert.match(root.text,/No work was approved or launched/);
   const refused = view.mount(() => Promise.reject({code:'unknown-commit',message:'/home/local/private'}),{name:'review',revision:'b'.repeat(40)});
   await refused.children[2].listeners.submit(submit);
   assert.match(refused.text,/lacks the requested Git history/); assert.ok(!refused.text.includes('/home/local/private'));
@@ -81,6 +81,40 @@ async function main() {
   readPlan=previewButton.listeners.click(); binding.current=false; finishPlan(planResult); await readPlan;
   assert.equal(planOutput.children.length,0);
   await previewButton.listeners.click(); assert.equal(planCalls.length,3);
+  const changingPlans = [], selectionState = {name:'review',revision:'b'.repeat(40),value:withTarget};
+  let selectionBucket = selectionState;
+  const selectionMount = () => {
+    const bucket = selectionBucket;
+    return view.mount((op,args)=>new Promise(resolve=>changingPlans.push({op,args,resolve})),
+      bucket, () => selectionBucket === bucket);
+  };
+  let selectionCard=selectionMount();
+  const planOf = card => card.children[4].children[1];
+  const detached = planOf(selectionCard), pendingPlan = detached.children[1].listeners.click();
+  selectionCard = selectionMount();
+  let visible = planOf(selectionCard);
+  assert.equal(visible.children[1].disabled,true);
+  assert.match(visible.children[2].text,/Rechecking the pinned files/);
+  await visible.children[1].listeners.click(); assert.equal(changingPlans.length,1);
+  changingPlans[0].resolve(planResult); await pendingPlan;
+  assert.match(visible.children[3].text,/Reused run/);
+  assert.equal(detached.children[3].children.length,0);
+  selectionCard = selectionMount(); visible = planOf(selectionCard);
+  assert.match(visible.children[3].text,/Reused run/);
+  const stalePlan = visible.children[1].listeners.click(), previousForm = selectionCard.children[2];
+  const nextName = previousForm.children[0].children[0];
+  nextName.value='other'; nextName.listeners.input();
+  nextName.value='review'; nextName.listeners.input();
+  const newOpen = previousForm.listeners.submit(submit);
+  changingPlans[2].resolve(withTarget); await newOpen;
+  visible = planOf(selectionCard);
+  changingPlans[1].resolve(planResult); await stalePlan;
+  assert.equal(visible.children[3].children.length,0,'Old preview cannot be applied after selection changes away and back.');
+  const retiredPlan = visible.children[1].listeners.click();
+  selectionBucket = {}; selectionCard = selectionMount();
+  changingPlans[3].resolve(planResult); await retiredPlan;
+  assert.equal(selectionState.planValue,undefined);
+  assert.equal(selectionCard.children[4].children.length,0);
   const index = {format:'tuldok_decision_proposal_index_v1', revision:'3'.repeat(64), state:'authored-unchecked',
     scientific_verification:false, truncated:true, proposals:[
       {name:'use-this',question:'<strong>Authored</strong>',preview_truncated:true},
@@ -135,6 +169,98 @@ async function main() {
   assert.equal(retiredIndex.index,undefined); assert.equal(retiredCard.list.children.length,0);
   assert.equal(indexState.index,latest); assert.match(live.list.text,/New note/);
   await retiredCard.find.listeners.click(); assert.equal(indexCalls.length,6);
+  const pin = (path, hex, scope = 'project', repo = 'project/' + path) =>
+    ({path,scope,repository_path:repo,blob:hex.repeat(40),sha256:hex.repeat(64)});
+  function proposal(label, hex, selection, original = 'checked', context = 'c') {
+    return {...record, original:{state:original}, comparison:{state:'checked',revision:context.repeat(40),files:[]},
+      proposal_source:{path:`notes/${label}.json`,revision:hex.repeat(40),blob:hex.repeat(40)},
+      proposal:{...record.proposal, project:{id:'1'.repeat(32),path:'project'}, next_test:`Next for ${label}`, rationale:`Rationale for ${label}`,
+        rule:pin('rule.json','a'), inputs:[], evidence:[], ...selection}};
+  }
+  const a = {...proposal('alpha','a',{evidence:[pin('retained.json','b')],inputs:[pin('cases.csv','3','code','src/cases.csv')],
+    target:{reference:'steps/a',definition:pin('steps/a.json','4')}}),
+    prepared_target:{state:'blocked',reason:'selected-files-changed'}};
+  const b = {...proposal('beta','b',{evidence:[pin('alternate.json','c')],inputs:[pin('cases.csv','5','code','src/cases.csv')],
+    target:{reference:'steps/b',definition:pin('steps/b.json','4')}},'checked','d'),
+    prepared_target:{state:'ready-for-preview'}};
+  const u = proposal('unavailable','e',{inputs:[pin('cases.csv','f','code','src/cases.csv')]},'unavailable');
+  const pairCalls = [], pairReplies = []; let pairState = {value:a,name:'alpha',revision:a.proposal_source.revision};
+  const pairMount = () => {
+    const bucket = pairState;
+    return view.mount((...args) => {pairCalls.push(args); return new Promise(resolve=>pairReplies.push(resolve));},
+      bucket, () => pairState === bucket);
+  };
+  let pair = pairMount(), comparison = pair.children.at(-1);
+  comparison.children[2].listeners.click();
+  assert.equal(pairCalls.length,0); assert.equal(pairState.anchor,a);
+  assert.match(comparison.text,/This is the kept proposal/);
+  pair=pairMount(); comparison=pair.children.at(-1);
+  assert.match(comparison.text,/notes\/alpha.json/,'The exact anchor survives an Overview redraw.');
+  async function reopenAs(value) {
+    const form = pair.children[2];
+    form.children[0].children[0].value = value.proposal_source.path.slice(6,-5);
+    form.children[1].children[0].value = value.proposal_source.revision;
+    const pending = form.listeners.submit(submit);
+    assert.match(comparison.text,/Reopen a different/);
+    pairReplies.at(-1)(value); await pending;
+  }
+  function startPair(value) {
+    const form = pair.children[2];
+    form.children[0].children[0].value = value.proposal_source.path.slice(6,-5);
+    form.children[1].children[0].value = value.proposal_source.revision;
+    return form.listeners.submit(submit);
+  }
+  const detachedDuringOpen = comparison, openPair = startPair(b);
+  pair = pairMount(); comparison = pair.children.at(-1);
+  assert.equal(pair.children[2].children[3].disabled,true);
+  assert.match(pair.children[3].text,/Reading the pinned proposal/);
+  const duplicate = pair.children[2].listeners.submit(submit); await duplicate;
+  assert.equal(pairCalls.length,1);
+  pairReplies[0](b); await openPair;
+  assert.doesNotMatch(detachedDuringOpen.text,/Next for beta/);
+  assert.equal(pair.children[2].children[3].disabled,false);
+  for (const label of ['Kept proposal','Open proposal','Next for alpha','Next for beta','Rationale for alpha','Rationale for beta','steps/a','steps/b',
+      'Different exact file pin','Only in the kept proposal','Only in the open proposal','Preview blocked',
+      'Ready to review a preview','Separate checks use different revisions',
+      'src/cases.csv','3'.repeat(40),'5'.repeat(40),'c'.repeat(40),'d'.repeat(40),'No scientific ranking']) {
+    assert.ok(comparison.text.includes(label),label);
+  }
+  assert.match(comparison.text,/Identical original pins:\s*1/);
+  assert.deepEqual(pairCalls.map(row=>row[0]),['decision_review_proposal']);
+  assert.equal(pairState.anchor,a);
+  await reopenAs(u);
+  assert.match(comparison.text,/Pin differences unavailable/);
+  assert.match(comparison.text,/Next for unavailable/);
+  assert.doesNotMatch(comparison.text,/Different exact file pin|Identical original pins/);
+  const other = {...b, proposal:{...b.proposal, project:{id:'2'.repeat(32),path:'project'}}};
+  await reopenAs(other); assert.match(comparison.text,/not be matched to the same project/);
+  assert.doesNotMatch(comparison.text,/Different exact file pin|Next for beta/);
+  comparison.children[2].listeners.click();
+  assert.equal(pairState.anchor,undefined); assert.equal(pairState.value,other);
+  const beforeRollover = comparison.children[2], retiredPair = pairState;
+  pairState = {}; pair = pairMount();
+  assert.equal(pair.children.at(-1).hidden,true);
+  beforeRollover.listeners.click();
+  assert.equal(retiredPair.anchor,undefined); assert.equal(pairState.anchor,undefined);
+  assert.deepEqual(pairCalls.map(row=>row[0]),Array(3).fill('decision_review_proposal'));
+  pairState = {anchor:a}; pair = pairMount(); comparison = pair.children.at(-1);
+  const older = startPair(b);
+  pair = pairMount(); comparison = pair.children.at(-1);
+  const changed = pair.children[2].children[0].children[0];
+  changed.value = 'unavailable'; changed.listeners.input();
+  const newer = startPair(u);
+  pairReplies[4](u); await newer;
+  pairReplies[3](b); await older;
+  assert.match(comparison.text,/Next for unavailable/);
+  assert.doesNotMatch(comparison.text,/Next for beta/);
+  const wrongNote = startPair(b);
+  pairReplies[5](a); await wrongNote;
+  assert.equal(pairState.value,undefined);
+  assert.match(pair.children[3].text,/does not match the selected Git note/);
+  const ending = startPair(b), endedState = pairState;
+  pairState = {}; pair = pairMount();
+  pairReplies[6](b); await ending;
+  assert.equal(endedState.value,undefined); assert.equal(pair.children.at(-1).hidden,true);
   console.log('Decision proposal view: all assertions passed');
 }
 main().catch(error => {console.error(error);process.exitCode=1;});

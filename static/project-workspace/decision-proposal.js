@@ -5,9 +5,13 @@ window.TuldokDecisionProposal = (() => {
   const isRevision = value => (value.length === 40 || value.length === 64) && !/[^a-f0-9]/.test(value);
   const STATES = { checked: 'Checked', refused: 'Refused', unavailable: 'Unavailable', partial: 'Partially checked', 'not-checked': 'Not checked' };
   const FILES = { unchanged: 'Unchanged', changed: 'Changed', missing: 'Missing', unavailable: 'Unavailable', refused: 'Refused' };
-  const KINDS = { rule: 'Decision rule', evidence: 'Supporting evidence', input: 'Selected input', target: 'Proposed target definition' };
+  const KINDS = { rule: 'Decision rule', evidence: 'Supporting evidence', input: 'Selected input', target: 'Proposed target definition', 'comparison-report': 'Retained comparison report' };
   const REASONS = { 'unknown-commit': 'This checkout lacks the requested Git history.',
     'project-mismatch': 'The revision belongs to a different project.', 'missing-proposal': 'The selected committed note could not be found.',
+    'comparison-report-not-checked': 'The retained comparison report could not be rechecked.',
+    'selected-files-changed': 'Selected files changed.',
+    'original-not-checked': 'The original selection could not be rechecked.',
+    'comparison-not-checked': 'The separate file check was incomplete.',
     'invalid-note-path': 'Use the short name of a committed proposal, without its extension.' };
   function el(tag, text, cls) {
     const node = document.createElement(tag);
@@ -105,6 +109,96 @@ window.TuldokDecisionProposal = (() => {
     if (value.steps_omitted) panel.append(el('p', `${value.steps_omitted} additional plan entries not shown.`));
     panel.append(el('p', value.notice, 'note')); return panel;
   }
+  function comparisonIdentity(value) {
+    const source = value?.proposal_source, project = value?.proposal?.project;
+    if (value?.format !== 'tuldok_decision_proposal_check_v1' || value.scientific_verification !== false ||
+        typeof project?.id !== 'string' || typeof project.path !== 'string' || typeof source?.path !== 'string' ||
+        typeof source.revision !== 'string' || !isRevision(source.revision) ||
+        typeof source.blob !== 'string' || !isRevision(source.blob)) return null;
+    return { project, source };
+  }
+  function selectedPins(value) {
+    if (value.original?.state !== 'checked') return null;
+    const {rule, evidence, inputs, target, comparison_report} = value.proposal;
+    if (!rule || !Array.isArray(evidence) || !Array.isArray(inputs)) return null;
+    const pins = [['rule', rule], ...evidence.map(pin => ['evidence', pin]), ...inputs.map(pin => ['input', pin])];
+    if (target) pins.push(['target', target.definition]);
+    if (comparison_report) pins.push(['comparison-report', comparison_report]);
+    const indexed = new Map();
+    for (const [kind, pin] of pins) {
+      if (!pin || !['project', 'code'].includes(pin.scope) || typeof pin.path !== 'string' ||
+          typeof pin.repository_path !== 'string' || typeof pin.blob !== 'string' || !isRevision(pin.blob) ||
+          typeof pin.sha256 !== 'string' || pin.sha256.length !== 64 || !isRevision(pin.sha256)) return null;
+      indexed.set(JSON.stringify([kind, pin.scope, pin.path]), {kind, ...pin});
+    }
+    return indexed.size === pins.length ? indexed : null;
+  }
+  function renderComparison(anchor, candidate) {
+    const panel = el('div', null, 'decision-result');
+    const left = comparisonIdentity(anchor), right = comparisonIdentity(candidate);
+    if (!left || !right) {
+      panel.append(el('p', 'Reopen a different committed proposal to compare it with the kept proposal.', 'note'));
+      return panel;
+    }
+    if (left.project.id !== right.project.id || left.project.path !== right.project.path) {
+      panel.append(el('p', 'These proposals could not be matched to the same project. Comparison unavailable.', 'note'));
+      return panel;
+    }
+    if (left.source.path === right.source.path && left.source.revision === right.source.revision &&
+        left.source.blob === right.source.blob) {
+      panel.append(el('p', 'This is the kept proposal. Reopen a different committed proposal to compare.', 'note'));
+      return panel;
+    }
+    function side(label, value, identity) {
+      const section = el('section');
+      section.append(el('h4', label), labeled('Committed note', identity.source.path, 'decision-reference'),
+        labeled('Note revision', identity.source.revision, 'decision-reference'),
+        labeled('Basis revision', value.proposal.basis_revision, 'decision-reference'),
+        labeled('Authored next test', value.proposal.next_test, 'decision-authored'),
+        labeled('Proposed target', value.proposal.target?.reference || 'None named', 'decision-reference'),
+        labeled('Original selection check', stateText(value.original?.state)),
+        labeled('Separate file check', stateText(value.comparison?.state)),
+        labeled('Separate check revision', value.comparison?.revision, 'decision-reference'));
+      const why = el('details');
+      why.append(el('summary', 'Authored rationale'), el('p', value.proposal.rationale || 'Not available', 'decision-authored'));
+      section.append(why);
+      if (value.prepared_target) {
+        const ready = value.prepared_target.state === 'ready-for-preview';
+        section.append(labeled('At that revision', ready ? 'Ready to review a preview' :
+          value.prepared_target.state === 'blocked' ? 'Preview blocked' : 'Preview status unavailable'));
+        if (value.prepared_target.reason) section.append(labeled('Reason', REASONS[value.prepared_target.reason] || 'See the proposal check.'));
+      }
+      return section;
+    }
+    const grid = el('div', null, 'decision-grid');
+    grid.append(side('Kept proposal', anchor, left), side('Open proposal', candidate, right));
+    panel.append(grid, el('p', 'Compares authored plans and original Git selections only. No scientific ranking, currentness claim, or approval.', 'decision-scope'));
+    if (anchor.comparison?.revision && candidate.comparison?.revision &&
+        anchor.comparison.revision !== candidate.comparison.revision) {
+      panel.append(el('p', 'Separate checks use different revisions. Do not treat them as one snapshot.', 'note'));
+    }
+    const oldPins = selectedPins(anchor), newPins = selectedPins(candidate);
+    if (!oldPins || !newPins) {
+      panel.append(el('p', 'Pin differences unavailable. Both original selections must be checked with complete pins.', 'note'));
+      return panel;
+    }
+    const differences = el('ul', null, 'proposal-files'); let unchanged = 0;
+    for (const key of new Set([...oldPins.keys(), ...newPins.keys()])) {
+      const old = oldPins.get(key), added = newPins.get(key), pin = old || added;
+      if (old && added && old.repository_path === added.repository_path && old.blob === added.blob &&
+          old.sha256 === added.sha256) { unchanged++; continue; }
+      const li = el('li');
+      li.append(labeled(KINDS[pin.kind], pin.scope + ': ' + pin.path, 'decision-reference'),
+        labeled('Original pin', !old ? 'Only in the open proposal' : !added ? 'Only in the kept proposal' : 'Different exact file pin'));
+      if (old) li.append(labeled('Kept Git file / blob', old.repository_path + ' / ' + old.blob, 'decision-reference'));
+      if (added) li.append(labeled('Open Git file / blob', added.repository_path + ' / ' + added.blob, 'decision-reference'));
+      differences.append(li);
+    }
+    panel.append(labeled('Identical original pins', String(unchanged)));
+    if (differences.childElementCount) panel.append(differences);
+    else panel.append(el('p', 'No differences in these checked, selected Git pins. This does not compare findings.', 'note'));
+    return panel;
+  }
   function mount(call, state = {}, isCurrent = () => true) {
     const root = el('section', null, 'decision-review decision-proposal');
     root.append(el('h2', 'Decision proposal'), el('p', 'Find proposals committed with this project, or enter a name and full Git revision to reopen an older proposal.', 'note'));
@@ -119,70 +213,122 @@ window.TuldokDecisionProposal = (() => {
     const compare = field('Compare to another commit (optional)', 'compare_to', 64, '40 or 64 lowercase hex characters');
     const read = el('button', 'Reopen proposal', 'btn sm'); read.type = 'submit'; form.append(read);
     const status = el('p', '', 'note'); status.setAttribute('role', 'status'); const content = el('div');
-    let epoch = 0;
-    function paint(value) {
-      content.replaceChildren(render(value));
+    const comparison = el('section', null, 'decision-review proposal-comparison');
+    function paintComparison() {
+      comparison.replaceChildren(); comparison.hidden = !state.anchor && !comparisonIdentity(state.value);
+      if (!isCurrent() || comparison.hidden) return;
+      comparison.append(el('h3', 'Compare proposals'));
+      if (state.anchor) {
+        const clear = el('button', 'Clear kept proposal', 'btn sm'); clear.type = 'button';
+        clear.addEventListener('click', () => {
+          if (isCurrent() && state.paintComparison === paintComparison) { delete state.anchor; paintComparison(); }
+        });
+        comparison.append(labeled('Kept note', state.anchor.proposal_source.path, 'decision-reference'),
+          clear, renderComparison(state.anchor, state.value));
+      } else {
+        const keep = el('button', 'Keep as comparison', 'btn sm'); keep.type = 'button';
+        const open = state.value;
+        keep.addEventListener('click', () => {
+          if (!isCurrent() || state.paintComparison !== paintComparison || state.value !== open || state.anchor) return;
+          state.anchor = open; paintComparison();
+        });
+        comparison.append(el('p', 'Keep this proposal visible while you open another. The comparison is not saved.', 'note'), keep);
+      }
+    }
+    state.paintComparison = paintComparison;
+    const activeSelection = () => isCurrent() && state.paintSelection === paintSelection;
+    function paintSelection() {
+      if (!isCurrent()) return;
+      read.disabled = !!state.openRead;
+      status.textContent = state.openMessage || (state.value ? 'Previously read committed proposal.' : '');
+      content.replaceChildren(); delete state.paintPlan;
+      paintComparison();
+      const value = state.value;
+      if (!value) return;
+      content.append(render(value));
       if (!value.proposal?.target?.reference) return;
       const target = el('section', null, 'decision-review');
       const button = el('button', 'Preview proposed target', 'btn sm'); button.type = 'button';
       const message = el('p', '', 'note'); message.setAttribute('role', 'status'); const preview = el('div');
       target.append(el('p', 'Preview only the saved target. Tuldok will first recheck the proposal against the current project commit.'), button, message, preview);
+      function paintPlan() {
+        if (!activeSelection() || state.value !== value) return;
+        button.disabled = !!state.planRead;
+        message.textContent = state.planMessage || '';
+        if (state.planValue) preview.replaceChildren(renderPlan(state.planValue));
+        else preview.replaceChildren();
+      }
+      state.paintPlan = paintPlan; paintPlan();
       button.addEventListener('click', async () => {
-        if (!isCurrent() || state.value !== value) return;
-        const mine = epoch; button.disabled = true; preview.replaceChildren();
-        message.textContent = 'Rechecking the pinned files and current plan…';
+        if (!activeSelection() || state.paintPlan !== paintPlan || state.value !== value || state.planRead) return;
+        const request = {}; state.planRead = request; delete state.planValue;
+        state.planMessage = 'Rechecking the pinned files and current plan…'; paintPlan();
+        const current = () => isCurrent() && state.planRead === request && state.value === value;
         try {
           // Only the saved selector is sent. No client-selected target, revision to plan, or approval token.
           const shown = await call('decision_proposal_plan', {name: state.name, revision: state.revision});
-          if (mine !== epoch || !isCurrent() || state.value !== value) return;
+          if (!current()) return;
           if (shown?.target !== value.proposal.target.reference || shown?.proposal_source?.blob !== value.proposal_source?.blob ||
               shown?.proposal_source?.revision !== value.proposal_source?.revision) {
-            message.textContent = 'Preview unavailable: the returned plan does not match this saved proposal.';
+            state.planMessage = 'Preview unavailable: the returned plan does not match this saved proposal.';
             return;
           }
-          preview.replaceChildren(renderPlan(shown)); message.textContent = 'Preview read. No work was launched.';
+          state.planValue = shown; state.planMessage = 'Preview read. No work was launched.';
         } catch (error) {
-          if (mine !== epoch || !isCurrent() || state.value !== value) return;
-          const reasons = { 'selected-files-changed': 'Selected files changed. Review the differences and author a fresh proposal.',
+          if (!current()) return;
+          const reasons = {
+            'selected-files-changed': 'Selected files changed. Review the differences and author a fresh proposal.',
             dirty: 'Selected files have uncommitted edits. Commit or restore them before previewing.',
             blocked: 'Additional dependencies or blocked items need a separate review.',
             stale: 'The current project changed during the preview. Reopen the proposal and try again.',
             'original-not-checked': 'The original evidence could not be checked.',
-            'comparison-not-checked': 'The current committed evidence could not be checked.' };
-          message.textContent = 'Preview unavailable. ' + (reasons[error.code] || REASONS[error.code] || 'Check the committed proposal and current project.');
-        } finally { if (mine === epoch && isCurrent() && state.value === value) button.disabled = false; }
+            'comparison-not-checked': 'The current committed evidence could not be checked.'
+          };
+          state.planMessage = 'Preview unavailable. ' + (reasons[error.code] || REASONS[error.code] || 'Check the committed proposal and current project.');
+        } finally {
+          if (current()) { delete state.planRead; state.paintPlan?.(); }
+        }
       });
       content.append(target);
     }
-    if (state.value) { paint(state.value); status.textContent = 'Previously read committed proposal.'; }
-    function invalidate() { epoch++; delete state.value; content.replaceChildren(); read.disabled = false; }
+    state.paintSelection = paintSelection; paintSelection();
+    function invalidate(message) {
+      delete state.openRead; delete state.value; delete state.planRead; delete state.planValue; delete state.planMessage;
+      state.openMessage = message; paintSelection();
+    }
     for (const [input, key] of [[name, 'name'], [revision, 'revision'], [compare, 'compare_to']]) {
-      input.addEventListener('input', () => { state[key] = input.value; invalidate(); status.textContent = 'Selection changed. Reopen to check it.'; });
+      input.addEventListener('input', () => {
+        if (!activeSelection()) return;
+        state[key] = input.value; invalidate('Selection changed. Reopen to check it.');
+      });
     }
     form.addEventListener('submit', async event => {
       event.preventDefault();
-      if (!isCurrent()) return;
-      invalidate();
+      if (!activeSelection() || state.openRead) return;
       const selected = { name: name.value.trim(), revision: revision.value.trim() }, target = compare.value.trim();
       if (!NAME.test(selected.name) || !isRevision(selected.revision) || (target && !isRevision(target))) {
-        status.textContent = 'Enter a short proposal name and full lowercase Git revisions. Leave comparison blank to check the proposal commit itself.';
+        invalidate('Enter a short proposal name and full lowercase Git revisions. Leave comparison blank to check the proposal commit itself.');
         return;
       }
+      invalidate('Reading the pinned proposal…');
       if (target) selected.compare_to = target;
       Object.assign(state, selected, { compare_to: target });
-      const mine = epoch; read.disabled = true; status.textContent = 'Reading the pinned proposal…';
+      const request = {}; state.openRead = request; paintSelection();
+      const current = () => isCurrent() && state.openRead === request;
       try {
         const value = await call('decision_review_proposal', selected);
-        if (mine !== epoch || !isCurrent()) return;
-        if (value?.format !== 'tuldok_decision_proposal_check_v1' || value.scientific_verification !== false || !value.proposal) {
-          status.textContent = 'Proposal unavailable: this response cannot be displayed.';
+        if (!current()) return;
+        if (value?.format !== 'tuldok_decision_proposal_check_v1' || value.scientific_verification !== false || !value.proposal ||
+            value.proposal_source?.revision !== selected.revision || value.proposal_source?.path !== 'notes/' + selected.name + '.json') {
+          state.openMessage = 'Proposal unavailable: the response does not match the selected Git note.';
           return;
         }
-        state.value = value; paint(value);
-        status.textContent = 'Proposal reopened. No work was approved or launched.';
+        state.value = value; state.openMessage = 'Proposal reopened. No work was approved or launched.';
       } catch (error) {
-        if (mine === epoch && isCurrent()) status.textContent = 'Proposal unavailable. ' + (REASONS[error.code] || 'Check the name, committed revisions, and project.');
-      } finally { if (mine === epoch && isCurrent()) read.disabled = false; }
+        if (current()) state.openMessage = 'Proposal unavailable. ' + (REASONS[error.code] || 'Check the name, committed revisions, and project.');
+      } finally {
+        if (current()) { delete state.openRead; state.paintSelection(); }
+      }
     });
     const discover = el('section', null, 'decision-review');
     const find = el('button', 'Find committed proposals', 'btn sm'); find.type = 'button';
@@ -200,8 +346,7 @@ window.TuldokDecisionProposal = (() => {
           if (!isCurrent() || state.paintDiscovery !== paintDiscovery || state.index !== index) return;
           Object.assign(state, {name: item.name, revision: index.revision, compare_to: ''});
           name.value = state.name; revision.value = state.revision; compare.value = '';
-          invalidate();
-          status.textContent = 'Proposal selected. Reopen to check its evidence.';
+          invalidate('Proposal selected. Reopen to check its evidence.');
           read.focus();
         });
         rows.append(row);
@@ -248,7 +393,7 @@ window.TuldokDecisionProposal = (() => {
       }
     });
     discover.append(find, found, listing);
-    root.append(form, status, content, discover); return root;
+    root.append(form, status, content, discover, comparison); return root;
   }
   return { mount, render };
 })();

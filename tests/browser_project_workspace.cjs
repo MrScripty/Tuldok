@@ -119,9 +119,35 @@ async function decisionJourney(expected, activityBefore, folder, before) {
   await until(async () => (await text()).includes('Nothing was requested, approved or launched.'), 'plan information', 120);
   assert.ok((await text()).includes('Preview of '+expected.target));
   assert.match(await text(), /Work is blocked or setup is needed/);
-  assert.deepEqual(calls(), ['decision_proposal_index','decision_review_proposal','decision_proposal_plan']);
+  await evaluate(`[...document.querySelectorAll('${css} h3')].find(h => h.textContent.startsWith('Preview of '))?.scrollIntoView({block:'center'})`);
+  await shot('overview-proposal-preview');
+  const firstCalls = ['decision_proposal_index','decision_review_proposal','decision_proposal_plan'];
+  assert.deepEqual(calls(), firstCalls);
+  const comparison = css + ' .proposal-comparison';
+  const comparisonText = () => evaluate(`document.querySelector('${comparison}')?.innerText || ''`);
+  await click('Keep as comparison');
+  await until(async () => (await comparisonText()).includes('This is the kept proposal'), 'keep the first exact proposal', 120);
+  assert.deepEqual(calls(), firstCalls, 'Keeping a proposal is local presentation only.');
+  await click('Select ' + expected.alternate.name);
+  assert.deepEqual(calls(), firstCalls, 'Selecting the alternative must not reopen it.');
+  await click('Reopen proposal');
+  const sideBySide = await until(async () => {
+    const shown = await comparisonText();
+    return shown.includes(expected.alternate.next_test) && shown;
+  }, 'both pinned proposals visible in Overview', 120);
+  for (const shown of [expected.next_test, expected.target, expected.alternate.target, expected.revision,
+    'Kept proposal','Open proposal','Only in the kept proposal','Only in the open proposal','No scientific ranking',
+    'notes/browser-evidence.json','notes/browser-alternative-evidence.json']) assert.ok(sideBySide.includes(shown), shown);
+  const comparisonCalls = [...firstCalls,'decision_review_proposal'];
+  assert.deepEqual(calls(), comparisonCalls, 'Only the explicit alternate reopen adds a request.');
+  await evaluate(`document.querySelector('${comparison}').scrollIntoView({block:'start'})`);
+  await shot('overview-compare-proposals');
+  await click('Clear kept proposal');
+  await until(async () => !(await comparisonText()).includes('Kept proposal'), 'clear the kept proposal', 120);
+  assert.ok((await text()).includes(expected.alternate.next_test), 'The open alternative stays visible after clearing.');
+  assert.deepEqual(calls(), comparisonCalls, 'Clearing sends no request.');
   assert.deepEqual(decisionRequests.map(request => request.body), [{}, {name:expected.name,revision:expected.revision},
-    {name:expected.name,revision:expected.revision}]);
+    {name:expected.name,revision:expected.revision}, {name:expected.alternate.name,revision:expected.revision}]);
   for (const request of decisionRequests) {
     assert.equal(request.method, 'POST');
     assert.match(request.contract, new RegExp('^project\\.'+request.operation+'/1/[a-f0-9]{64}$'));
@@ -134,9 +160,7 @@ async function decisionJourney(expected, activityBefore, folder, before) {
   assert.deepEqual(errors, [], 'No browser script error.');
   assert.deepEqual(failedRequests, [], 'No app route failed.');
   await inspect('actual decision proposal');
-  await evaluate(`[...document.querySelectorAll('${css} h3')].find(h => h.textContent.startsWith('Preview of '))?.scrollIntoView({block:'center'})`);
-  await shot('overview-proposal-preview');
-  check('Actual authenticated Overview serves decision assets, finds, selects, reopens and previews one exact proposal without a run or request.');
+  check('Actual authenticated Overview opens and previews an exact proposal, compares it to a second pinned proposal, and clears without a run or request.');
   fs.writeFileSync(path.join(report,'receipt.json'), JSON.stringify({status:'pass',scope:'Actual browser and project-folder HTTP; unrun fixture, no training or scientific claim',
     checks,bounds,revision:expected.revision,requests:decisionRequests},null,2)+'\n');
 }
