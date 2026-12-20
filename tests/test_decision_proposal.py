@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from test_next_test_decision_rule import valid
 import test_tuldok_project_saved_comparison as comparison_tests
-from tuldok_project import decision_proposal as d, results, saved_comparison, snapshot
+from tuldok_project import decision_proposal as d, range_projection, results, saved_comparison, snapshot
 
 
 class DecisionProposalTests(unittest.TestCase):
@@ -382,6 +382,133 @@ class DecisionProposalTests(unittest.TestCase):
         wrong = d.reopen_many(self.project, ['proposal.json', 'absent.json'], revision=revision,
                               expected_project='b' * 32)
         self.assertEqual([row['error']['code'] for row in wrong], ['project-mismatch', 'project-mismatch'])
+
+    def test_validated_location_reads_keep_path_and_type_guards_without_rediscovery(self):
+        self.write('notes/alias.md', 'placeholder')
+        alias = self.project / 'notes/alias.md'
+        alias.unlink()
+        alias.symlink_to('other.md')
+        rev = self.commit('Freeze a symlink and a regular file for the Git read')
+        located = snapshot.ProjectDocuments(self.project, commit=rev)
+        expected = snapshot.file_at(located.top, rev, located._local('notes/other.md'), 1024,
+                                    regular_only=True)
+        with (patch.object(snapshot, '_repository', side_effect=AssertionError('already located')),
+              patch.object(snapshot, '_git', wraps=snapshot._git) as git):
+            self.assertEqual(list(located.read_regular({
+                located._local('notes/other.md'): 1024,
+                located._local('notes/alias.md'): 1024,
+            })), [expected, None])
+            self.assertEqual(git.call_count, 2)  # One literal directory listing and one verified blob read.
+            before = git.call_count
+            for bad in ('../source/input.csv', '/etc/hosts', 'étude//notes/other.md', 'étude/./notes/other.md',
+                        'étude/notes/other.md/', 'étude/notes/oth' + chr(0) + 'er.md'):
+                with self.subTest(bad=bad), self.assertRaises(snapshot.SnapshotError) as failure:
+                    list(located.read_regular({bad: 1024, located._local('notes/other.md'): 1024}))
+                self.assertEqual(failure.exception.code, 'invalid')
+            self.assertEqual(git.call_count, before)  # Refuse before reading any entry.
+            with self.assertRaises(snapshot.SnapshotError) as bounded:
+                list(located.read_regular({located._local('notes/other.md'): 1}))
+            self.assertEqual(bounded.exception.code, 'too-large')
+
+    def test_explicit_frozen_ranges_share_one_report_but_use_each_authored_rule(self):
+        checked, _ = self.report_fixture()
+        for name, ranges in (('a', ([2, 3], [4, 5])), ('b', ([4, 5], [1, 2]))):
+            rule = valid()
+            rule['endpoint'].update(metric='cost', units='ms/output', statistic='median',
+                                    operation='absolute_summary', scope='unverified author scope')
+            for explanation, bounds in zip(rule['explanations'], ranges):
+                explanation['favor_range'] = bounds
+            self.write(f'notes/{name}-rule.json', rule)
+        basis = self.commit('Freeze different authored ranges')
+        selections = self.selection | {'revision': basis, 'comparison_report': 'notes/prior.json'}
+        for name in ('a', 'b'):
+            proposal = d.preview(**(selections | {'rule': f'notes/{name}-rule.json'}))
+            self.write(f'notes/{name}.json', proposal)
+        revision = self.commit('Commit both next test alternatives')
+        filenames = ['a.json', 'b.json']
+        default = d.reopen_many(self.project, filenames, revision=revision)
+        with patch.object(saved_comparison, 'check_review_bytes',
+                          wraps=saved_comparison.check_review_bytes) as verifies:
+            projected = d.reopen_many(self.project, filenames, revision=revision, absolute_summary_side='candidate')
+        verifies.assert_called_once()
+        for i, (normal, option) in enumerate(zip(default, projected)):
+            with self.subTest(note=normal['note']):
+                receipt = option['result']
+                membership = receipt['absolute_summary_membership']
+                self.assertEqual({key: value for key, value in receipt.items()
+                                  if key != 'absolute_summary_membership'}, normal['result'])
+                self.assertEqual(receipt['prepared_target']['state'], 'ready-for-preview')
+                self.assertEqual(membership['endpoint'], {'side': 'candidate', 'benchmark': 'benchmarks/long',
+                                 'subject': 'fit', 'statistic': 'median'})
+                self.assertEqual(membership['value'], '2.0')
+                self.assertEqual([item['contains_value'] for item in membership['membership']],
+                                 [i == 0, i == 1])
+                self.assertFalse(membership['scientific_verification'])
+                self.assertEqual(membership['scope_validation'], 'not-performed')
+                self.assertEqual(membership['preregistration'], 'unknown')
+                self.assertEqual(membership['input_sha256'],
+                                 {'rule': receipt['proposal']['rule']['sha256'],
+                                  'comparison': receipt['proposal']['comparison_report']['sha256']})
+                self.assertEqual(membership['evidence']['revision'], checked['revision'])
+
+        # Compare with the legacy path using one deliberately authored separate binding.
+        receipt = projected[0]['result']
+        report = receipt['absolute_summary_membership']
+        binding = self.root / 'legacy-binding.json'
+        binding.write_text(json.dumps({'format': range_projection.FORMAT, 'operation': 'absolute_summary',
+                                      'rule_sha256': report['input_sha256']['rule'],
+                                      'comparison_sha256': report['input_sha256']['comparison'],
+                                      **report['endpoint']}))
+        legacy = range_projection.project(self.project, self.project / 'notes/a-rule.json',
+                                          self.project / 'notes/prior.json', binding)
+        del legacy['input_sha256']['binding']
+        self.assertEqual(legacy, report)
+        self.assertEqual(d.reopen(self.project, 'a.json', revision=revision, absolute_summary_side='candidate'),
+                         receipt)
+        baseline = d.reopen(self.project, 'a.json', revision=revision, absolute_summary_side='baseline')
+        baseline = baseline['absolute_summary_membership']
+        self.assertEqual(baseline['value'], '4.0')
+        self.assertEqual([x['contains_value'] for x in baseline['membership']], [False, True])
+        self.assertEqual(self.git('status', '--porcelain'), '')
+
+    def test_frozen_ranges_are_unavailable_or_refused_without_defaulting(self):
+        self.report_fixture()
+        selections = self.selection | {'comparison_report': 'notes/prior.json'}
+        for name, operation, metric, statistic in (
+            ('delta', 'candidate_minus_baseline', 'cost', 'median'),
+            ('unspecified', None, 'cost', 'median'),
+            ('units', 'absolute_summary', 'accuracy', 'median'),
+            ('statistic', 'absolute_summary', 'cost', 'p95'),
+        ):
+            rule = valid()
+            rule['endpoint'].update(metric=metric, units='ms/output', statistic=statistic)
+            if operation is not None:
+                rule['endpoint']['operation'] = operation
+            self.write(f'notes/{name}-rule.json', rule)
+        basis = self.commit('Freeze nonprojectable rules')
+        notes = ['delta.json', 'unspecified.json', 'units.json', 'statistic.json']
+        for note in notes:
+            proposal = d.preview(**(selections | {'revision': basis, 'rule': 'notes/' + note[:-5] + '-rule.json'}))
+            self.write('notes/' + note, proposal)
+        revision = self.commit('Freeze proposals that have no usable projection')
+        batch = d.reopen_many(self.project, notes, revision=revision, absolute_summary_side='candidate')
+        for result, code in zip(batch, ['unsupported-summary-operation', 'unsupported-summary-operation',
+                                        'incompatible-declarations', 'unsupported-summary-statistic']):
+            self.assertEqual(result['result']['absolute_summary_membership'], {
+                'state': 'refused', 'reason': code, 'side': 'candidate', 'scientific_verification': False,
+            })
+            self.assertEqual(result['result']['prepared_target']['state'], 'ready-for-preview')
+
+        self.selection['revision'] = revision
+        missing = self.saved()
+        no_report = d.reopen(self.project, 'proposal.json', revision=missing, absolute_summary_side='baseline')
+        self.assertEqual(no_report['absolute_summary_membership'], {
+            'state': 'unavailable', 'reason': 'no-linked-report', 'side': 'baseline',
+            'scientific_verification': False,
+        })
+        for side in ('', 'either', ['baseline'], True):
+            with self.subTest(side=side), self.assertRaisesRegex(d.Refused, '^invalid-summary-side$'):
+                d.reopen_many(self.project, notes, revision=revision, absolute_summary_side=side)
 
     def test_committed_report_with_matching_pin_still_blocks_if_values_refuse(self):
         self.report_fixture()

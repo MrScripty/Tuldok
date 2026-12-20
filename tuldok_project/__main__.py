@@ -127,6 +127,9 @@ def _parser():
     reopen_many.add_argument('notes', nargs='+', metavar='NOTE', help='one to four exact paths relative to notes/')
     reopen_many.add_argument('--revision', required=True, help='full local Git commit holding the proposals')
     reopen_many.add_argument('--compare-to', help='optional full local Git commit to check for relevant changes')
+    for review in (reopen, reopen_many):
+        review.add_argument('--absolute-summary-side', metavar='{baseline,candidate}',
+                            help='optional frozen summary for arithmetic range membership, not scientific evidence')
     reopen_many.add_argument('--compact', action='store_true', help='emit the same JSON values without indentation')
     proposal_plan = proposal_commands.add_parser(
         'plan', help='preview one pinned proposal target in the configured workspace; never request work')
@@ -3148,12 +3151,14 @@ def _decision_proposal(arguments):
             result = _proposal_plan(arguments)
         elif arguments.proposal_action == 'list':
             result = v1.list_decision_proposals(arguments.folder, revision=arguments.revision)
-        elif arguments.proposal_action == 'open-many':
-            result = v1.open_decision_proposals(arguments.folder, arguments.notes, revision=arguments.revision,
-                                                compare_to=arguments.compare_to)
         else:
-            result = v1.open_decision_proposal(arguments.folder, arguments.note, revision=arguments.revision,
-                                               compare_to=arguments.compare_to)
+            options = {'revision': arguments.revision, 'compare_to': arguments.compare_to}
+            if arguments.absolute_summary_side is not None:
+                options['absolute_summary_side'] = arguments.absolute_summary_side
+            if arguments.proposal_action == 'open-many':
+                result = v1.open_decision_proposals(arguments.folder, arguments.notes, **options)
+            else:
+                result = v1.open_decision_proposal(arguments.folder, arguments.note, **options)
     except v1.Error as exc:
         # Do not echo authored text, paths or lower-level diagnostic details on refusal.
         error = {'code': exc.code}

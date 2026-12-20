@@ -84,17 +84,31 @@ def preview_decision_proposal(directory, *, revision, question, rationale, next_
                     exc.code) from None
 
 
-def open_decision_proposal(directory, note, *, revision, compare_to=None) -> dict:
+def open_decision_proposal(directory, note, *, revision, compare_to=None, absolute_summary_side=None) -> dict:
     """Recheck a committed proposal relative to notes/; optionally compare another exact local commit.
 
+    Choose baseline or candidate explicitly to add arithmetic range membership for the linked frozen
+    summary, not scientific verification. Without that choice the existing review is unchanged.
     No database, permission change, execution or Git history recovery is attempted.
     """
     from . import decision_proposal
     try:
-        return decision_proposal.reopen(directory, note, revision=revision, compare_to=compare_to)
+        return decision_proposal.reopen(directory, note, revision=revision, compare_to=compare_to,
+                                        **_summary_selection(absolute_summary_side))
     except decision_proposal.Refused as exc:
-        raise Error('Decision proposal could not be rechecked. Inspect the committed note and local Git history.',
+        raise Error(_summary_side_remedy(exc.code) or
+                    'Decision proposal could not be rechecked. Inspect the committed note and local Git history.',
                     exc.code) from None
+
+
+def _summary_selection(side):
+    return {} if side is None else {'absolute_summary_side': side}
+
+
+def _summary_side_remedy(code):
+    if code == 'invalid-summary-side':
+        return 'Choose baseline or candidate explicitly for absolute summary range arithmetic.'
+    return None
 
 
 class ProposalOpenResult(TypedDict):
@@ -112,18 +126,21 @@ class ProposalOpenRefusal(TypedDict):
 
 
 def open_decision_proposals(
-    directory, notes, *, revision, compare_to=None
+    directory, notes, *, revision, compare_to=None, absolute_summary_side=None
 ) -> list[ProposalOpenResult | ProposalOpenRefusal]:
     """Recheck 1–4 explicit notes-relative paths at one exact Git revision, without a database.
 
     Results stay in selection order. Each row has the singleton result or a typed refusal;
     an invalid selector is not echoed. Batch-level input errors raise v1.Error. No work is requested.
+    The same optional baseline or candidate selection adds arithmetic, not scientific verification.
     """
     from . import decision_proposal
     try:
-        return decision_proposal.reopen_many(directory, notes, revision=revision, compare_to=compare_to)
+        return decision_proposal.reopen_many(directory, notes, revision=revision, compare_to=compare_to,
+                                             **_summary_selection(absolute_summary_side))
     except decision_proposal.Refused as exc:
-        raise Error('Proposal batch could not be rechecked. Choose one to four distinct notes and exact Git revisions.',
+        raise Error(_summary_side_remedy(exc.code) or
+                    'Proposal batch could not be rechecked. Choose one to four distinct notes and exact Git revisions.',
                     exc.code) from None
 
 
@@ -535,6 +552,10 @@ def capabilities():
                                           'tu decision-proposal list', 'tu decision-proposal open-many'],
                                   'python': ['preview_decision_proposal', 'open_decision_proposal',
                                              'list_decision_proposals', 'open_decision_proposals'],
+                                  'absolute_summary_membership': {
+                                      'cli_flag': '--absolute-summary-side', 'python_argument': 'absolute_summary_side',
+                                      'sides': ['baseline', 'candidate'], 'default': None,
+                                      'result_key': 'absolute_summary_membership', 'scientific_verification': False},
                                   'plan_preview': {'requires': 'configured profile and inspect scope',
                                                    'cli': 'tu decision-proposal plan',
                                                    'python': 'Project.preview_decision_proposal_plan'}},

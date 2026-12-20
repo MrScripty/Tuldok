@@ -7,6 +7,7 @@ import types
 import unittest
 from unittest.mock import Mock, patch
 
+import test_decision_proposal as proposal_fixture
 import tuldok_project
 from tuldok_project import __main__ as cli, v1
 
@@ -89,6 +90,70 @@ class DecisionProposalSurface(unittest.TestCase):
             with self.subTest(args=args), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as found:
                 cli.main(args)
             self.assertEqual(found.exception.code, 2)
+
+    def test_optional_arithmetic_through_exact_offline_cli_and_v1(self):
+        fixture = proposal_fixture.DecisionProposalTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        fixture.report_fixture()
+        rule = proposal_fixture.valid()
+        rule['endpoint'].update(metric='cost', units='ms/output', statistic='median', operation='absolute_summary')
+        for item, bounds in zip(rule['explanations'], ([2, 3], [4, 5])):
+            item['favor_range'] = bounds
+        fixture.write('notes/rule.json', rule)
+        basis = fixture.commit('Commit the literal arithmetic range inputs')
+        selections = fixture.selection | {'revision': basis}
+        fixture.write('notes/linked.json', v1.preview_decision_proposal(**selections, comparison_report='notes/prior.json'))
+        fixture.write('notes/unlinked.json', v1.preview_decision_proposal(**selections))
+        revision = fixture.commit('Commit two different report selections')
+        project = str(fixture.project)
+        single = ('decision-proposal', 'open', project, 'linked.json', '--revision', revision)
+        batch = ('decision-proposal', 'open-many', project, 'linked.json', 'absent.json', 'unlinked.json',
+                 '--revision', revision)
+        notes = ['linked.json', 'absent.json', 'unlinked.json']
+        legacy = v1.open_decision_proposal(project, notes[0], revision=revision)
+        self.assertNotIn('absolute_summary_membership', legacy)
+        self.assertEqual(self.invoke(single), (0, legacy, ''))
+        normal = v1.open_decision_proposals(project, notes, revision=revision)
+        self.assertEqual(self.invoke(batch), (0, normal, ''))
+        self.assertNotIn('absolute_summary_membership', normal[2]['result'])
+        for side, expected in (('baseline', '4.0'), ('candidate', '2.0')):
+            with self.subTest(side=side):
+                flag = ('--absolute-summary-side', side)
+                opened = v1.open_decision_proposal(project, notes[0], revision=revision, absolute_summary_side=side)
+                self.assertEqual(self.invoke(single + flag), (0, opened, ''))
+                rows = v1.open_decision_proposals(project, notes, revision=revision, absolute_summary_side=side)
+                self.assertEqual(self.invoke(batch + flag + ('--compact',)), (0, rows, ''))
+                self.assertEqual(rows[0]['result'], opened)
+                self.assertEqual(rows[1], {'note': notes[1], 'error': {'code': 'missing-proposal'}})
+                self.assertEqual(rows[2]['result']['absolute_summary_membership'], {
+                    'state': 'unavailable', 'reason': 'no-linked-report', 'side': side, 'scientific_verification': False})
+                membership = opened.pop('absolute_summary_membership')
+                self.assertEqual(membership['endpoint']['side'], side)
+                self.assertEqual(membership['value'], expected)
+                self.assertFalse(membership['scientific_verification'])
+                self.assertEqual(opened, legacy)
+        self.assertEqual(fixture.git('status', '--porcelain'), '')
+
+    def test_unsupported_side_is_typed_and_not_echoed(self):
+        unsupported = 'private-secret-side'
+        for command in (OPEN, BATCH):
+            with self.subTest(command=command[1]):
+                self.assertEqual(self.invoke(command + ('--absolute-summary-side', unsupported)),
+                                 (1, {'error': {'code': 'invalid-summary-side'}}, ''))
+        for method, notes in ((v1.open_decision_proposal, 'note.json'), (v1.open_decision_proposals, ['note.json'])):
+            for side in (unsupported, '', True, ['baseline']):
+                with self.subTest(method=method.__name__, side=side), self.assertRaises(v1.Error) as denied:
+                    method('project', notes, revision=REV, absolute_summary_side=side)
+                self.assertEqual(denied.exception.code, 'invalid-summary-side')
+                self.assertNotIn(unsupported, str(denied.exception))
+        capability = v1.capabilities()['decision_proposal']['absolute_summary_membership']
+        self.assertEqual(capability['sides'], ['baseline', 'candidate'])
+        self.assertFalse(capability['scientific_verification'])
+        for args in (PREVIEW, PLAN):
+            with self.subTest(command=args[1]), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as denied:
+                cli.main(args + ('--absolute-summary-side', 'baseline'))
+            self.assertEqual(denied.exception.code, 2)
 
     def test_batch_compact_preserves_every_value_and_ascii_safety(self):
         report = [{'note': 'decision.json', 'result': {'rationale': 'Recheck café\nusing 🔬', 'state': 'changed'}},

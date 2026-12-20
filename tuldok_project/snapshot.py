@@ -738,6 +738,10 @@ def files_at(directory, commit, limits, *, regular_only=False):
     """Yield file_at answers in request order. List bounded groups and read one verified blob at a time."""
     directory = os.path.abspath(os.fspath(directory))
     _repository(directory)
+    yield from _files_from_location(directory, commit, limits, regular_only=regular_only)
+
+
+def _files_from_location(directory, commit, limits, *, regular_only):
     for entry in _file_entries(directory, commit, limits, regular_only=regular_only):
         yield _read_entry(directory, entry)
 
@@ -756,6 +760,12 @@ class ProjectDocuments:
     def __init__(self, directory, *, commit=None):
         self.top, self.prefix = _repository(directory)
         self.commit = head(self.top) if commit is None else commit
+
+    def read_regular(self, limits):
+        """Read normal repository-relative paths at this already located revision."""
+        if any(documents.relative_path_problem(path) for path in limits):
+            raise SnapshotError('Choose normal repository-relative paths.', 'invalid')
+        yield from _files_from_location(self.top, self.commit, limits, regular_only=True)
 
     def required(self, local, root):
         """Read in request order. No blob is needed if any required document is absent."""

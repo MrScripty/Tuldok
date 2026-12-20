@@ -144,12 +144,22 @@ class OfflineSources(unittest.TestCase):
                 'other = Path("unrelated").parent / "unrelated.json"\n'
                 'csv = Path(__file__).parent / "other.csv"\n'
                 'keyword = Path(__file__, invalid=True).parent / "keyword.json"\n'
+                'resolved = Path(__file__).resolve().parent / "resolved.json"\n'
+                'resolve_keyword = Path(__file__).resolve(strict=True).parent / "resolve-keyword.json"\n'
+                'resolve_arg = Path(__file__).resolve(False).parent / "resolve-arg.json"\n'
+                'resolve_dynamic = Path(__file__).resolve().parent / name\n'
+                'resolve_keyword_path = Path(__file__, invalid=True).resolve().parent / "keyword.json"\n'
+                'resolve_other_path = Path("unrelated").resolve().parent / "unrelated.json"\n'
+                'resolve_link = Path(__file__).resolve().parent / "resolved-link.json"\n'
+                'resolve_escape = Path(__file__).resolve().parent / "../outside.json"\n'
                 'raise AssertionError("Do not execute any source")\n', encoding='utf-8')
-            extras = ('old.json', 'frozen.json', 'other.csv', 'unrelated.json', 'keyword.json')
+            extras = ('old.json', 'frozen.json', 'other.csv', 'unrelated.json', 'keyword.json',
+                      'resolved.json', 'resolve-keyword.json', 'resolve-arg.json')
             for name in extras:
                 (tools / name).write_text('not parsed, only located\n', encoding='utf-8')
             (root / 'outside.json').write_text('not a reviewed source', encoding='utf-8')
             (tools / 'linked.json').symlink_to('../outside.json')
+            (tools / 'resolved-link.json').symlink_to('../outside.json')
             (tools / 'directory.json').mkdir()
             (tools / 'nested').mkdir()
             (tools / 'nested/data.json').write_text('{}', encoding='utf-8')
@@ -164,9 +174,10 @@ class OfflineSources(unittest.TestCase):
                 self.assertNotIn(str(root), preview.stdout)
                 results.append(json.loads(preview.stdout))
             self.assertEqual(results[0], results[1])
-            self.assertEqual(set(results[0]['sources']), {'tools/eval.py', 'tools/frozen.json', 'tools/old.json'})
+            self.assertEqual(set(results[0]['sources']), {
+                'tools/eval.py', 'tools/frozen.json', 'tools/old.json', 'tools/resolved.json'})
             notes = '\n'.join(results[0]['notes'])
-            for name in ('tools/linked.json', 'tools/missing.json', 'tools/directory.json',
+            for name in ('tools/linked.json', 'tools/resolved-link.json', 'tools/missing.json', 'tools/directory.json',
                          'Check the configuration path in tools/eval.py.'):
                 self.assertIn(name, notes)
             self.assertNotIn('outside.json', notes)

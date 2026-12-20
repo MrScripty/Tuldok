@@ -94,6 +94,49 @@ class ScriptPreviewTests(unittest.TestCase):
         self.assertFalse((self.root / 'project').exists())
         self.assertEqual(v1.capabilities()['script_preview']['result_keys'], list(draft))
 
+    def test_nested_resolved_adjacent_config_moves_from_source_review_to_saveable_preview(self):
+        tools = self.root / 'src' / 'rowtask'
+        tools.mkdir(parents=True)
+        config = 'src/rowtask/settings.json'
+        (tools / 'settings.json').write_text('{"threshold":0.5}\n')
+        (tools / 'score.py').write_text(
+            'def accuracy(rows, t):\n'
+            '    return sum((float(r["signal"]) >= t) == (r["truth"] == "true") for r in rows) / len(rows)\n')
+        (tools / 'fit.py').write_text(
+            'import argparse, csv, json\nfrom pathlib import Path\nfrom score import accuracy\n'
+            'SETTINGS = Path(__file__).resolve().parent / "settings.json"\n'
+            'p = argparse.ArgumentParser()\np.add_argument("--data"); p.add_argument("--out")\na = p.parse_args()\n'
+            'with open(a.data) as data:\n    rows = list(csv.DictReader(data))\n'
+            'score = accuracy(rows, json.loads(SETTINGS.read_text())["threshold"])\n'
+            'Path(a.out).write_text("metric,value\\naccuracy," + str(score) + "\\n")\n')
+        private = self.root / 'private.csv'
+        private.write_text('signal,truth\n0.0,false\n1.0,true\n')
+        v1.initialize(self.root / 'project', 'Ordinary nested research')
+        command = ['python', 'src/rowtask/fit.py', '--data', '{env.DATA}', '--out', '{output}/scores.csv']
+        listed = self.guarded('cli', ['sources', '.', '--', *command])
+        self.assertEqual((listed.returncode, listed.stderr), (0, ''))
+        reviewed = json.loads(listed.stdout)
+        expected = ['src/rowtask/fit.py', 'src/rowtask/score.py', config]
+        self.assertEqual(reviewed['sources'], expected)
+        reviewed_path = self.root / 'sources.json'
+        reviewed_path.write_text(listed.stdout)
+        before = self.inventory()
+        options = ['--preview', '--for-save', '--stdlib', '--output', 'scores=scores.csv',
+                   '--pin-local-file', 'DATA', private.name]
+        tail = ['project', 'baseline', '--', *command]
+        automatic = self.guarded('cli', ['script', *options, '--sources-from', reviewed_path.name, *tail])
+        manual = self.guarded('cli', ['script', *options, '--source', expected[1], '--source', config, *tail])
+        self.assertEqual((automatic.returncode, automatic.stderr, manual.returncode, manual.stderr), (0, '', 0, ''))
+        self.assertEqual(automatic.stdout, manual.stdout)
+        self.assertNotIn(private.name, automatic.stdout)
+        saved = json.loads(automatic.stdout)
+        self.assertEqual(saved['definition']['run']['sources'], expected)
+        self.assertEqual(saved['definition']['run']['command'], command)
+        self.assertEqual(saved['definition']['run']['local_inputs']['DATA'],
+                         'file:' + hashlib.sha256(private.read_bytes()).hexdigest())
+        self.assertEqual(self.inventory(), before)
+        self.assertFalse((self.root / 'project' / 'steps').exists())
+
     def test_existing_manifest_locates_code_and_retains_suggestions(self):
         code = self.root / 'actual'
         (code / 'task').mkdir(parents=True)

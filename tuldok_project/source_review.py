@@ -31,8 +31,10 @@ def _adjacent_json(node):
                 func=ast.Name(id='Path'), args=[ast.Name(id='__file__')])),
                 args=[ast.Constant(value=str(name))]) if name.endswith('.json'):
             return name
-        case ast.BinOp(left=ast.Attribute(attr='parent', value=ast.Call(
-                func=ast.Name(id='Path'), args=[ast.Name(id='__file__')], keywords=[])),
+        case ast.BinOp(left=ast.Attribute(attr='parent', value=(
+                ast.Call(func=ast.Name(id='Path'), args=[ast.Name(id='__file__')], keywords=[])
+                | ast.Call(func=ast.Attribute(attr='resolve', value=ast.Call(
+                    func=ast.Name(id='Path'), args=[ast.Name(id='__file__')], keywords=[])), args=[], keywords=[]))),
                 op=ast.Div(), right=ast.Constant(value=str(name))) if name.endswith('.json'):
             return name
     return None

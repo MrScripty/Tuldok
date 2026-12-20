@@ -206,7 +206,7 @@ class _Comparison:
     def read(self, selected):
         committed = self.committed
         paths = {f'{committed.prefix}/{path}' if committed.prefix else path: limit for path, limit in selected.items()}
-        return dict(zip(selected, snapshot.files_at(committed.top, self.revision, paths, regular_only=True)))
+        return dict(zip(selected, committed.read_regular(paths)))
 
     def report(self, metric):
         names = self.names

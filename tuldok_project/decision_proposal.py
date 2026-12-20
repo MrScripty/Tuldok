@@ -9,7 +9,7 @@ import hashlib
 import json
 import re
 
-from . import decision_rule, documents, folder, group_membership, saved_comparison, snapshot
+from . import decision_rule, documents, folder, group_membership, range_projection, saved_comparison, snapshot
 
 FORMAT = 'tuldok_decision_proposal_v1'
 CHECK_FORMAT = 'tuldok_decision_proposal_check_v1'
@@ -94,7 +94,7 @@ def _revision(directory, commit, expected_project=None):
         if resolved != commit.encode('ascii'):
             raise Refused('invalid-revision')
         path = project._local(folder.PROJECT_FILE)
-        manifest = snapshot.file_at(project.top, commit, path, folder.PROJECT_LIMIT, regular_only=True)
+        manifest = _file(project, path, folder.PROJECT_LIMIT)
         if manifest is None:
             raise Refused('missing-project')
         document = saved_comparison._document(manifest[1], 'project', folder.PROJECT_FILE)
@@ -121,7 +121,7 @@ def _resolve(project, document, selection):
 
 def _file(project, path, limit):
     try:
-        return snapshot.file_at(project.top, project.commit, path, limit, regular_only=True)
+        return next(project.read_regular({path: limit}))
     except snapshot.SnapshotError as error:
         raise Refused(error.code) from None
     except OSError:
@@ -147,7 +147,7 @@ def _rule_check(raw):
         raise Refused('invalid-rule') from None
     if result['state'] != 'declared':
         raise Refused('invalid-rule')
-    return result, rule['endpoint']
+    return result, rule
 
 
 def _target_selection(reference):
@@ -192,7 +192,7 @@ class _ReopenProofs:
         return self.reports[key]
 
 
-def _report_check(directory, raw, pin, identity, *, rule_endpoint=None, proofs=None):
+def _report_check(directory, raw, pin, identity, *, rule=None, proofs=None, absolute_summary=None):
     # Inspect selectors only to enforce project custody before the existing
     # report verifier reads benchmarks, summaries or recipes from history.
     try:
@@ -223,9 +223,20 @@ def _report_check(directory, raw, pin, identity, *, rule_endpoint=None, proofs=N
     result = {'state': 'checked', 'revision': revision, 'project_path': identity['path'],
               'manifest_blob': manifest[0], 'report_blob': pin['blob'],
               'coverage': coverage if proofs is None else deepcopy(coverage)}
-    if rule_endpoint is not None:
-        result['rule_endpoint_alignment'] = decision_rule.comparison_endpoint_alignment(rule_endpoint, verified)
-    return result
+    if rule is not None:
+        result['rule_endpoint_alignment'] = decision_rule.comparison_endpoint_alignment(rule['endpoint'], verified)
+    projection = None
+    if absolute_summary is not None:
+        side, rule_pin = absolute_summary
+        try:
+            projection = range_projection.checked_membership(
+                rule, raw, verified, side=side, statistic=rule['endpoint']['statistic'],
+                pins={'rule': rule_pin['sha256'], 'comparison': pin['sha256']},
+            )
+        except range_projection.Refused as error:
+            projection = _unprojected(side, error.code,
+                                      unavailable=error.code == 'summary-value-unavailable')
+    return result, (deepcopy(projection) if proofs is not None else projection)
 
 
 def preview(directory, *, revision, question, rationale, next_test, rule, evidence, inputs, target=None,
@@ -303,9 +314,9 @@ def _unready(error):
     return {'state': 'unavailable' if error.code in _UNAVAILABLE else 'refused', 'reason': error.code}
 
 
-def _original(directory, proposal, proofs):
+def _original(directory, proposal, proofs, absolute_summary_side):
     revision = proposal['basis_revision']
-    report = None
+    report = projection = None
     try:
         project, document, identity = (_revision(directory, revision, proposal['project']['id']) if proofs is None
                                        else proofs.revision(revision, proposal['project']['id']))
@@ -316,23 +327,25 @@ def _original(directory, proposal, proofs):
             if pin != actual:
                 raise Refused('pin-mismatch')
             if kind == 'rule':
-                rule, endpoint = _rule_check(raw)
+                rule_check, rule = _rule_check(raw)
             elif kind == 'target':
                 _target_definition(raw, pin['path'])
             elif kind == 'comparison-report':
                 try:
-                    report = _report_check(directory, raw, pin, identity, rule_endpoint=endpoint, proofs=proofs)
+                    explicit = (absolute_summary_side, proposal['rule']) if absolute_summary_side is not None else None
+                    report, projection = _report_check(directory, raw, pin, identity, rule=rule, proofs=proofs,
+                                                       absolute_summary=explicit)
                 except Refused as error:
                     report = _unready(error)
     except Refused as error:
         output = {'revision': revision, **_unready(error)}
         if 'comparison_report' in proposal:
             output['comparison_report'] = _unready(error)
-        return output
-    output = {'revision': revision, 'state': 'checked', 'rule_check': rule}
+        return output, None
+    output = {'revision': revision, 'state': 'checked', 'rule_check': rule_check}
     if report is not None:
         output['comparison_report'] = report
-    return output
+    return output, projection
 
 
 def _comparison(directory, revision, proposal, proofs):
@@ -383,14 +396,21 @@ def _prepared_target(target, original, comparison):
             'definition_sha256': target['definition']['sha256']}
 
 
-def reopen(directory, note, *, revision, compare_to=None, expected_project=None):
+def reopen(directory, note, *, revision, compare_to=None, expected_project=None, absolute_summary_side=None):
     """Recheck a committed proposal and compare explicitly selected committed files.
 
     expected_project is for callers already bound to an authorized project. It
     is checked before reading the selected note, and all basis/current reads
-    are bound to that same committed identity.
+    are bound to that same committed identity. An explicitly selected summary
+    side optionally adds arithmetic membership, never a scientific verdict.
     """
-    return _reopen(directory, note, revision, compare_to, expected_project, None)
+    _absolute_summary_side(absolute_summary_side)
+    return _reopen(directory, note, revision, compare_to, expected_project, None, absolute_summary_side)
+
+
+def _absolute_summary_side(side):
+    if side is not None and (not isinstance(side, str) or side not in ('baseline', 'candidate')):
+        raise Refused('invalid-summary-side')
 
 
 def _note_path(note):
@@ -400,7 +420,7 @@ def _note_path(note):
     return path
 
 
-def _reopen(directory, note, revision, compare_to, expected_project, proofs):
+def _reopen(directory, note, revision, compare_to, expected_project, proofs, absolute_summary_side):
     note = _note_path(note)
     if compare_to is not None and not _is(compare_to, _COMMIT):
         raise Refused('invalid-revision')
@@ -416,7 +436,7 @@ def _reopen(directory, note, revision, compare_to, expected_project, proofs):
     if proposal['project'] != identity:
         raise Refused('project-mismatch')
     source = {'revision': revision, 'path': path, 'blob': blob, 'sha256': hashlib.sha256(raw).hexdigest()}
-    original = _original(directory, proposal, proofs)
+    original, projection = _original(directory, proposal, proofs, absolute_summary_side)
     comparison = (_comparison(directory, at, proposal, proofs) if original['state'] == 'checked'
                   else {'revision': at, 'state': 'not-checked', 'files': []})
     result = {'format': CHECK_FORMAT, 'proposal': proposal, 'proposal_source': source, 'original': original,
@@ -426,16 +446,27 @@ def _reopen(directory, note, revision, compare_to, expected_project, proofs):
                              'not reinterpreted as current or causal.')
     if 'target' in proposal:
         result['prepared_target'] = _prepared_target(proposal['target'], original, comparison)
+    if absolute_summary_side is not None:
+        if projection is None:
+            reason = 'no-linked-report' if 'comparison_report' not in proposal else 'historical-report-not-checked'
+            projection = _unprojected(absolute_summary_side, reason)
+        result['absolute_summary_membership'] = projection
     return result
 
 
-def reopen_many(directory, notes, *, revision, compare_to=None, expected_project=None):
+def _unprojected(side, reason, *, unavailable=True):
+    return {'state': 'unavailable' if unavailable else 'refused', 'reason': reason,
+            'side': side, 'scientific_verification': False}
+
+
+def reopen_many(directory, notes, *, revision, compare_to=None, expected_project=None, absolute_summary_side=None):
     """Reopen one to four explicit notes at common immutable revisions, in order.
 
     Selector and note failures are isolated per row, except duplicate selections
     and an invalid shared revision, which refuse the call. Never reuse a refused
     proof or perform a normal workspace/current-state check in this Git-only read.
     """
+    _absolute_summary_side(absolute_summary_side)
     if not isinstance(notes, (list, tuple)) or not 1 <= len(notes) <= MAX_BATCH_NOTES:
         raise Refused('selection-count')
     if not _is(revision, _COMMIT) or (compare_to is not None and not _is(compare_to, _COMMIT)):
@@ -458,7 +489,8 @@ def reopen_many(directory, notes, *, revision, compare_to=None, expected_project
         row = {'note': note}
         if error is None:
             try:
-                row['result'] = _reopen(directory, note, revision, compare_to, expected_project, proofs)
+                row['result'] = _reopen(directory, note, revision, compare_to, expected_project, proofs,
+                                        absolute_summary_side)
             except Refused as refused:
                 error = refused.code
         if error is not None:

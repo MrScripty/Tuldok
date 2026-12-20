@@ -37,28 +37,51 @@ def project(directory, rule_path, comparison_path, binding_path):
         pin = binding[field]
         if not isinstance(pin, str) or not re.fullmatch('[0-9a-f]{64}', pin) or pin != _digest(raw):
             raise ValueError('Binding digest does not match the selected file.')
-    side = binding['side']
-    statistic = binding['statistic']
-    if not isinstance(side, str) or side not in {'baseline', 'candidate'}:
-        raise ValueError('Select a comparison side.')
-    if not isinstance(statistic, str) or statistic not in STATISTICS:
-        raise ValueError('Unsupported summary statistic.')
+    side, statistic = binding['side'], binding['statistic']
+    _selection(side, statistic)
     # The same captured bytes supply the digest, Git recheck and exact decimal value.
     comparison = saved_comparison.check_review_bytes(directory, report_raw)
-    report = json.loads(report_raw, parse_float=Decimal, parse_int=Decimal)
+    return checked_membership(
+        rule, report_raw, comparison, side=side, statistic=statistic,
+        expected=(binding['benchmark'], binding['subject']),
+        pins={'rule': _digest(rule_raw), 'comparison': _digest(report_raw), 'binding': _digest(binding_raw)},
+    )
+
+
+class Refused(ValueError):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def _selection(side, statistic):
+    if not isinstance(side, str) or side not in {'baseline', 'candidate'}:
+        raise Refused('invalid-summary-side', 'Select a comparison side.')
+    if not isinstance(statistic, str) or statistic not in STATISTICS:
+        raise Refused('unsupported-summary-statistic', 'Unsupported summary statistic.')
+
+
+def checked_membership(rule, report_raw, comparison, *, side, statistic, pins, expected=None):
+    """Compute membership only after caller pinned the rule and verified exact report bytes.
+
+    expected is the legacy stand-alone binding's explicit benchmark and subject.
+    Proposal callers have instead selected a role in the exact committed report.
+    """
+    _selection(side, statistic)
     declaration = decision_rule.preflight(rule, comparison=comparison)
     if declaration['state'] != 'declared':
-        raise ValueError('Rule is not a complete consistent declaration.')
-    if rule['endpoint'].get('operation') != binding['operation']:
-        raise ValueError('Rule must explicitly declare the same absolute summary operation.')
+        raise Refused('incompatible-declarations', 'Rule is not a complete consistent declaration.')
+    if rule['endpoint'].get('operation') != 'absolute_summary':
+        raise Refused('unsupported-summary-operation',
+                      'Rule must explicitly declare the same absolute summary operation.')
+    report = json.loads(report_raw, parse_float=Decimal, parse_int=Decimal)
     endpoint = report[side]
-    if (binding['benchmark'] != endpoint['benchmark']
-            or binding['subject'] != endpoint['subject']
-            or statistic != rule['endpoint']['statistic']):
-        raise ValueError('Explicit endpoint selection differs.')
+    selectors = (endpoint['benchmark'], endpoint['subject'])
+    if (expected is not None and expected != selectors) or statistic != rule['endpoint']['statistic']:
+        raise Refused('mismatched-summary-selection', 'Explicit endpoint selection differs.')
     value = endpoint['summary']['statistics'].get(statistic)
     if type(value) not in (int, Decimal) or not Decimal(value).is_finite():
-        raise ValueError('Selected summary value is unavailable.')
+        raise Refused('summary-value-unavailable', 'Selected summary value is unavailable.')
     number = Decimal(value)
     membership = []
     for n, explanation in enumerate(rule['explanations']):
@@ -74,11 +97,10 @@ def project(directory, rule_path, comparison_path, binding_path):
         'declared_sampling': declaration['sampling'],
         'operation': 'absolute_summary',
         'value': str(number), 'units': rule['endpoint']['units'],
-        'endpoint': {key: binding[key] for key in ('side', 'benchmark', 'subject', 'statistic')},
+        'endpoint': {'side': side, 'benchmark': selectors[0], 'subject': selectors[1], 'statistic': statistic},
         'metric': rule['endpoint']['metric'],
         'membership': membership,
-        'input_sha256': {'rule': _digest(rule_raw), 'comparison': _digest(report_raw),
-                         'binding': _digest(binding_raw)},
+        'input_sha256': pins,
         'evidence': {'revision': comparison['revision'], 'project_path': comparison['project_path'],
                      'manifest': comparison['manifest'], 'selected': comparison[side]['evidence']},
     }

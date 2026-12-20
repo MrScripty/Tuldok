@@ -52,7 +52,7 @@ class SharedBatchTests(unittest.TestCase):
         self.prepare()
         order = ['score', 'cost', 'error']
         expected = [saved_comparison.compare(self.project, **self.args(), metric=m) for m in order]
-        with mock.patch.object(snapshot, 'files_at', wraps=snapshot.files_at) as read, \
+        with mock.patch.object(snapshot, '_file_entries', wraps=snapshot._file_entries) as read, \
                 mock.patch.object(saved_comparison, '_document', wraps=saved_comparison._document) as parse, \
                 mock.patch.object(results, 'check_results', wraps=results.check_results) as validate:
             answer = self.batch(order)
