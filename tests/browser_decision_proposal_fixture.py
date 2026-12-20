@@ -93,8 +93,8 @@ def _create(author, destination):
     revision = commit('Record the two proposals and change only the code-scoped selected input.')
     project_id = definition['id']
 
-    def reopen(directory, name):
-        return decision_proposal.reopen(directory, name + '.json', revision=revision, compare_to=revision,
+    def reopen(directory, name, compare_to=revision):
+        return decision_proposal.reopen(directory, name + '.json', revision=revision, compare_to=compare_to,
                                         expected_project=project_id)
 
     full = reopen(project, ALTERNATE)
@@ -130,8 +130,16 @@ def _create(author, destination):
         'state': 'unavailable', 'reason': 'unknown-commit', 'attempted_revision': historical,
         'next_action': 'use-authorized-checkout-containing-revision',
     }
-    assert {row['scope']: row['state'] for row in alternate['comparison']['files']
-            if row['kind'] == 'input' and row['path'] == SELECTED} == {'project': 'unchanged', 'code': 'changed'}
+    def selected_states(review):
+        return {row['scope']: row['state'] for row in review['comparison']['files']
+                if row['kind'] == 'input' and row['path'] == SELECTED}
+
+    alternate_at_basis = reopen(served, ALTERNATE, basis)
+    assert alternate_at_basis['proposal_source'] == alternate['proposal_source']
+    assert alternate_at_basis['comparison']['state'] == 'checked'
+    assert alternate_at_basis['comparison']['revision'] == basis != alternate['comparison']['revision']
+    assert selected_states(alternate) == {'project': 'unchanged', 'code': 'changed'}
+    assert selected_states(alternate_at_basis) == {'project': 'unchanged', 'code': 'unchanged'}
     assert not git(destination, 'status', '--porcelain').stdout
     return {'name': NAME, 'revision': revision, 'basis': basis, 'question': QUESTION, 'target': TARGET,
             'next_test': NEXT_TEST, 'historical': historical, 'selected_file': SELECTED,

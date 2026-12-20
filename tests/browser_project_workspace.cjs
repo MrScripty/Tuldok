@@ -20,6 +20,8 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), os = requ
 const { spawn, execFileSync } = require('node:child_process'), { once } = require('node:events');
 const { authenticatedFixture } = require('./auth_helpers.cjs'), { waitForDebugger } = require('./browser_startup.cjs'), { cdpSession } = require('./browser_cdp_session.cjs'), { qaDirectory, screenshotOptions } = require('./qa_artifacts.cjs');
 
+const { checkDecisionRecoveryViewport } = require('./decision_recovery_viewport.cjs');
+
 const root = path.resolve(__dirname, '..');
 const argv = process.argv.slice(2), labAt = argv.indexOf('--lab-root');
 const decisionOnly = argv.includes('--decision-proposal-only');
@@ -189,6 +191,8 @@ async function decisionJourney(expected, activityBefore, folder, before) {
   assert.deepEqual(calls(), comparisonCalls, 'Only the explicit alternate reopen adds a request.');
   await evaluate(`document.querySelector('${comparison}').scrollIntoView({block:'start'})`);
   await shot('overview-compare-proposals');
+  await checkDecisionRecoveryViewport({send,evaluate,inspect,shot,expected,css,comparison,calls,
+    desktop:{width:WIDTH,height:HEIGHT},check});
   await click('Clear kept proposal');
   await until(async () => !(await comparisonText()).includes('Kept proposal'), 'clear the kept proposal', 120);
   assert.ok((await text()).includes(expected.alternate.next_test), 'The open alternative stays visible after clearing.');
@@ -196,6 +200,44 @@ async function decisionJourney(expected, activityBefore, folder, before) {
   await inspect('actual decision proposal');
   assert.deepEqual(errors, [], 'No browser script error before sign-out.');
   assert.deepEqual(failedRequests, [], 'No app route failed before sign-out.');
+
+  // Keep the alternate's checked selection at the note revision and reopen the same note against its earlier basis.
+  await click('Keep as comparison');
+  await until(async () => (await comparisonText()).includes('This is the kept proposal'), 'one exact check kept', 120);
+  assert.match(await text(), /Reopen this note with a different Git revision in Compare to another commit/);
+  const revisionInput = css + ' form label:nth-of-type(3) input';
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('${css} form input')].map(input => input.value)`),
+    [expected.alternate.name,expected.revision,'']);
+  await press(revisionInput);
+  assert.ok(await evaluate(`document.activeElement === document.querySelector('${revisionInput}')`));
+  await send('Input.insertText', {text:expected.basis});
+  assert.equal(await evaluate(`document.querySelector('${revisionInput}').value`),expected.basis);
+  assert.deepEqual(calls(), comparisonCalls, 'Keeping and editing the comparison revision remain local.');
+  await click('Reopen proposal');
+  await until(async () => (await comparisonText()).includes('Same authored proposal; separate selected-file checks.'),
+    'same Git proposal checked against two revisions', 120);
+  const same = await evaluate(`(() => {
+    const panel = document.querySelector('${comparison} .decision-result');
+    const text = node => node.innerText.replace(/\\s+/g, ' ').trim();
+    return {shown:text(panel),rows:[...panel.querySelectorAll('li')].map(text)};
+  })()`);
+  assert.ok(same.shown.includes('Kept check revision: '+expected.revision));
+  assert.ok(same.shown.includes('Open check revision: '+expected.basis));
+  assert.match(same.shown,/Only selected committed file checks are compared here. Not a scientific comparison or approval/);
+  assert.doesNotMatch(same.shown,/Identical original pins|Preview of/);
+  assert.deepEqual(same.rows, ['Selected input: code: '+expected.selected_file+
+    ' Kept file check: Changed Open file check: Unchanged Different Git blobs were reported.']);
+  const sameNoteCalls = [...comparisonCalls,'decision_review_proposal'];
+  assert.deepEqual(calls(), sameNoteCalls, 'The same-note comparison adds only the one explicit inspect read.');
+  check('Actual Overview compares complete selected-file checks of the same proposal at two exact Git revisions.');
+  await click('Clear kept proposal');
+  assert.deepEqual(calls(), sameNoteCalls, 'Clearing the same-note comparison sends no request.');
+  await click('Select ' + expected.alternate.name);
+  assert.deepEqual(calls(), sameNoteCalls, 'Restoring the alternate selection remains local until reopen.');
+  await click('Reopen proposal');
+  await until(async () => (await text()).includes('Proposal reopened.'), 'restore the exact alternate at the note revision', 120);
+  const alternateRestoredCalls = [...sameNoteCalls,'decision_review_proposal'];
+  assert.deepEqual(calls(), alternateRestoredCalls);
 
   // Keep the alternate; reopen the first through the real UI so both citations are on screen again.
   await click('Keep as comparison');
@@ -205,7 +247,7 @@ async function decisionJourney(expected, activityBefore, folder, before) {
     const shown = await comparisonText();
     return shown.includes(expected.next_test) && shown.includes(expected.alternate.next_test);
   }, 'two exact citations before sign-out', 120);
-  const restoredCalls = [...comparisonCalls,'decision_review_proposal'];
+  const restoredCalls = [...alternateRestoredCalls,'decision_review_proposal'];
   assert.deepEqual(calls(), restoredCalls);
 
   // Delay delivery of one genuine accepted reply, not the HTTP request or the credential path.
@@ -270,7 +312,9 @@ async function decisionJourney(expected, activityBefore, folder, before) {
   assert.deepEqual(calls(), beforeLogoutCalls,'Sign-out cannot reopen or replay a protected decision request.');
   assert.deepEqual(decisionRequests.map(request => request.body), [{}, {name:expected.name,revision:expected.revision},
     {name:expected.name,revision:expected.revision}, {name:expected.alternate.name,revision:expected.revision},
-    {name:expected.name,revision:expected.revision}, {name:expected.name,revision:expected.revision}]);
+    {name:expected.alternate.name,revision:expected.revision,compare_to:expected.basis},
+    {name:expected.alternate.name,revision:expected.revision}, {name:expected.name,revision:expected.revision},
+    {name:expected.name,revision:expected.revision}]);
   for (const request of decisionRequests) {
     assert.equal(request.method, 'POST');
     assert.match(request.contract, new RegExp('^project\\.'+request.operation+'/1/[a-f0-9]{64}$'));
