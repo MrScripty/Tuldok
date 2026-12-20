@@ -409,7 +409,17 @@ window.TuldokDecisionProposal = (() => {
       const target = el('section', null, 'decision-review');
       const button = el('button', 'Preview proposed target', 'btn sm'); button.type = 'button';
       const message = el('p', '', 'note'); message.setAttribute('role', 'status'); const preview = el('div');
-      target.append(el('p', 'Preview only the saved target. Tuldok will first recheck the proposal against the current project commit.'), button, message, preview);
+      target.append(labeled('Open proposal target', value.proposal.target.reference, 'decision-reference'),
+        el('p', 'Information only. This preview does not request, approve or launch work. Tuldok rechecks this target against the current project commit.'));
+      const linked = value.original?.comparison_report;
+      if (value.proposal.comparison_report && value.prepared_target?.state === 'blocked' &&
+          value.prepared_target.reason === 'comparison-report-not-checked' &&
+          (linked?.state === 'unavailable' || linked?.state === 'refused')) {
+        target.append(el('p', linked.state === 'unavailable'
+          ? 'The linked historical comparison is unavailable. See its report check above before relying on a preview.'
+          : 'The linked historical comparison did not pass its check. See its report check above before relying on a preview.', 'note'));
+      }
+      target.append(button, message, preview);
       function paintPlan() {
         if (!activeSelection() || state.value !== value) return;
         button.disabled = !!state.planRead;

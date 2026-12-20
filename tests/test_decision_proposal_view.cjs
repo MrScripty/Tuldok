@@ -74,8 +74,11 @@ async function main() {
   let binding = {current:true};
   const planView=view.mount((...args)=>{planCalls.push(args);return new Promise(resolve => {finishPlan=resolve})},planState,()=>binding.current);
   const [ , , pcontent] = planView.children.slice(2);
-  const [ , , planStatus, planOutput] = pcontent.children[1].children;
-  const previewButton = pcontent.children[1].children[1];
+  const planButton = panel => panel.children.find(child => child.tagName === 'button');
+  const planLive = panel => panel.children.at(-2);
+  const planOutputOf = panel => panel.children.at(-1);
+  const planStatus = planLive(pcontent.children[1]), planOutput = planOutputOf(pcontent.children[1]);
+  const previewButton = planButton(pcontent.children[1]);
   assert.equal(previewButton.type,'button'); assert.equal(planCalls.length,0);
   let readPlan = previewButton.listeners.click();
   assert.deepEqual(JSON.parse(JSON.stringify(planCalls[0])), ['decision_proposal_plan',{name:'review',revision:'b'.repeat(40)}]);
@@ -95,18 +98,18 @@ async function main() {
   };
   let selectionCard=selectionMount();
   const planOf = card => card.children[4].children[1];
-  const detached = planOf(selectionCard), pendingPlan = detached.children[1].listeners.click();
+  const detached = planOf(selectionCard), pendingPlan = planButton(detached).listeners.click();
   selectionCard = selectionMount();
   let visible = planOf(selectionCard);
-  assert.equal(visible.children[1].disabled,true);
-  assert.match(visible.children[2].text,/Rechecking the pinned files/);
-  await visible.children[1].listeners.click(); assert.equal(changingPlans.length,1);
+  assert.equal(planButton(visible).disabled,true);
+  assert.match(planLive(visible).text,/Rechecking the pinned files/);
+  await planButton(visible).listeners.click(); assert.equal(changingPlans.length,1);
   changingPlans[0].resolve(planResult); await pendingPlan;
-  assert.match(visible.children[3].text,/Reused run/);
-  assert.equal(detached.children[3].children.length,0);
+  assert.match(planOutputOf(visible).text,/Reused run/);
+  assert.equal(planOutputOf(detached).children.length,0);
   selectionCard = selectionMount(); visible = planOf(selectionCard);
-  assert.match(visible.children[3].text,/Reused run/);
-  const stalePlan = visible.children[1].listeners.click(), previousForm = selectionCard.children[2];
+  assert.match(planOutputOf(visible).text,/Reused run/);
+  const stalePlan = planButton(visible).listeners.click(), previousForm = selectionCard.children[2];
   const nextName = previousForm.children[0].children[0];
   nextName.value='other'; nextName.listeners.input();
   nextName.value='review'; nextName.listeners.input();
@@ -114,8 +117,8 @@ async function main() {
   changingPlans[2].resolve(withTarget); await newOpen;
   visible = planOf(selectionCard);
   changingPlans[1].resolve(planResult); await stalePlan;
-  assert.equal(visible.children[3].children.length,0,'Old preview cannot be applied after selection changes away and back.');
-  const retiredPlan = visible.children[1].listeners.click();
+  assert.equal(planOutputOf(visible).children.length,0,'Old preview cannot be applied after selection changes away and back.');
+  const retiredPlan = planButton(visible).listeners.click();
   selectionBucket = {}; selectionCard = selectionMount();
   changingPlans[3].resolve(planResult); await retiredPlan;
   assert.equal(selectionState.planValue,undefined);
@@ -395,6 +398,39 @@ async function main() {
     assert.match(text,/This is the kept proposal. Comparing file checks requires different Git revisions and complete results/);
     assert.match(text, discoverable);
     assert.doesNotMatch(text,/Same authored proposal; separate selected-file checks|Kept file check/);
+  }
+  // A kept alternative is never the target of the current proposal's preview control.
+  const blockedProjectReport = {...b,
+    original:{state:'checked', comparison_report:{state:'unavailable',reason:'unknown-commit'}},
+    proposal:{...b.proposal,comparison_report:link},
+    prepared_target:{state:'blocked',reason:'comparison-report-not-checked'}};
+  const previewCases = [
+    [blockedProjectReport, /The linked historical comparison is unavailable/],
+    [{...blockedProjectReport, original:{state:'checked', comparison_report:{state:'refused',reason:'stale'}}},
+      /The linked historical comparison did not pass its check/],
+    [{...blockedProjectReport, prepared_target:{state:'blocked',reason:'selected-files-changed'}}, null],
+    [{...blockedProjectReport, original:{state:'checked', comparison_report:{state:'checked'}}}, null],
+  ];
+  for (const [opened,warning] of previewCases) {
+    const outbound=[];
+    const root=view.mount((operation,args) => {
+      outbound.push([operation,args]); return Promise.reject({code:'comparison-report-not-checked'});
+    }, {anchor:a,value:opened,name:'beta',revision:b.proposal_source.revision});
+    assert.equal(outbound.length,0);
+    assert.match(root.children.at(-1).text,/Proposed target: +steps\/a/);
+    const action = planOf(root);
+    assert.match(action.text,/Open proposal target: +steps\/b/);
+    assert.doesNotMatch(action.text,/steps\/a/);
+    assert.match(action.text,/This preview does not request, approve or launch work/);
+    if (warning) assert.match(action.text,warning);
+    else assert.doesNotMatch(action.text,/The linked historical comparison/);
+    assert.equal(planButton(action).textContent,'Preview proposed target');
+    assert.ok(!planButton(action).disabled);
+    await planButton(action).listeners.click();
+    assert.deepEqual(JSON.parse(JSON.stringify(outbound)),[
+      ['decision_proposal_plan',{name:'beta',revision:b.proposal_source.revision}],
+    ]);
+    assert.match(planLive(action).text,/Preview unavailable/);
   }
   console.log('Decision proposal view: all assertions passed');
 }
