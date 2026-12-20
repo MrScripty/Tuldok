@@ -121,8 +121,22 @@ const counts = render({...v, original:{...v.original, comparison_report:{...v.or
 assert.match(counts.text,/Baseline: +7 measured; 1 reported unavailable/);
 assert.match(counts.text,/Declared expected observations: +100.*Reported count differs/);
 assert.match(counts.text,/Candidate: +0 measured; 64 reported unavailable.*Declared expected observations: +64/);
-assert.match(counts.text,/Reported count matches.*No measured observations were reported/);
+assert.match(counts.text,/The reported total matches the declaration, but 64 observations were reported unavailable, not measured.*No measured observations were reported/);
 assert.match(counts.text,/Matching a count does not validate.*independence were not checked/);
+const aggregateCoverage = {...countEvidence, case_identity_coverage:'not-checked', fit_scope:'not-checked'};
+const historyView = (coverage, report = v.original.comparison_report) =>
+  render(proposalReport({...report, coverage})).children[1].children[0].text;
+const aggregateLimit = /does not establish that both settings scored the same cases or that the evaluation was held out/;
+assert.match(historyView(aggregateCoverage),
+  /Rechecked the archived aggregate rows against Git\. This does not establish that both settings scored the same cases or that the evaluation was held out.*does not verify a current result or a scientific conclusion.*Historical evidence revision: +e{40}.*Historical observation counts/);
+for (const changed of [{scope:'other'}, {declaration_basis:'other'}, {metric:undefined},
+  {case_identity_coverage:undefined}, {case_identity_coverage:'checked'}, {fit_scope:'checked'}]) {
+  const text = historyView({...aggregateCoverage, ...changed});
+  assert.match(text,/Rechecked against its own historical Git evidence/);
+  assert.doesNotMatch(text,aggregateLimit);
+}
+assert.match(historyView(aggregateCoverage, missingReport),new RegExp('Missing historical revision: +' + missingRevision));
+assert.doesNotMatch(historyView(aggregateCoverage, missingReport),/Rechecked the archived aggregate rows|both settings scored the same cases/);
 const countView = candidate => render({...v, original:{...v.original, comparison_report:{...v.original.comparison_report,
   coverage:{...countEvidence, candidate}}}}).text;
 const undercovered = {state:'count-differs', measured_observations:1, reported_unavailable_observations:1,
@@ -130,7 +144,19 @@ const undercovered = {state:'count-differs', measured_observations:1, reported_u
   reported_minus_expected_observations:-7};
 assert.match(countView(undercovered), /Candidate: +1 measured; 1 reported unavailable.*9 \(metric-specific observation declaration\).*7 of the expected observations unaccounted for in this summary/);
 assert.match(countView({...undercovered, state:'count-matches', declaration:'cases.count',
+  measured_observations:9, reported_unavailable_observations:0, measurement_availability:'all-reported-measured',
   reported_minus_expected_observations:0}), /9 \(benchmark case count\).*Reported count matches/);
+const partial = {state:'count-matches', measured_observations:8, reported_unavailable_observations:2,
+  declared_expected_observations:10, declaration:'assessment.tolerances.observations',
+  reported_minus_expected_observations:0, measurement_availability:'some-reported-unavailable'};
+assert.match(countView(partial), /8 measured; 2 reported unavailable.*10 \(metric-specific observation declaration\).*The reported total matches the declaration, but 2 observations were reported unavailable, not measured/);
+assert.match(countView({...partial, measured_observations:9, reported_unavailable_observations:1}),
+  /1 observation was reported unavailable, not measured/);
+for (const unavailable of [0, null, '2', Number.MAX_SAFE_INTEGER + 1]) {
+  assert.doesNotMatch(countView({...partial, reported_unavailable_observations:unavailable}),
+    /The reported total matches the declaration, but/);
+}
+assert.doesNotMatch(countView({...partial, measurement_availability:'unknown'}), /The reported total matches the declaration, but/);
 assert.match(countView({...undercovered, measured_observations:9, reported_minus_expected_observations:1}),
   /1 more observations reported than declared in this summary/);
 assert.doesNotMatch(countView({...undercovered, state:'unknown', reported_minus_expected_observations:null,

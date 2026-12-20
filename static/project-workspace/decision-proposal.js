@@ -25,9 +25,12 @@ window.TuldokDecisionProposal = (() => {
     return node;
   }
   function stateText(state) { return STATES[state] || 'Unavailable'; }
+  function isHistoricalCountContext(coverage) {
+    return coverage?.scope === 'reported-ungrouped-row-counts' &&
+      coverage.declaration_basis === 'comparison-revision' && typeof coverage.metric === 'string';
+  }
   function renderHistoricalCounts(coverage) {
-    if (coverage?.scope !== 'reported-ungrouped-row-counts' ||
-        coverage.declaration_basis !== 'comparison-revision' || typeof coverage.metric !== 'string') return null;
+    if (!isHistoricalCountContext(coverage)) return null;
     const number = value => Number.isSafeInteger(value) && value >= 0 ? String(value) : 'unknown';
     const section = el('section');
     section.append(el('h5', 'Historical observation counts'), labeled('Metric', coverage.metric));
@@ -44,14 +47,18 @@ window.TuldokDecisionProposal = (() => {
     for (const [role, label] of [['baseline', 'Baseline'], ['candidate', 'Candidate']]) {
       const row = coverage[role], item = el('li');
       const source = Object.hasOwn(basis, row?.declaration) ? ' (' + basis[row.declaration] + ')' : '';
-      const difference = row?.reported_minus_expected_observations;
+      const difference = row?.reported_minus_expected_observations, unavailable = row?.reported_unavailable_observations;
       let accounting = Object.hasOwn(states, row?.state) ? states[row.state] : states.unknown;
       if (row?.state === 'count-differs' && Number.isSafeInteger(difference) && difference !== 0) {
         accounting = difference < 0 ? Math.abs(difference) + ' of the expected observations unaccounted for in this summary.' :
           difference + ' more observations reported than declared in this summary.';
+      } else if (row?.state === 'count-matches' && Number.isSafeInteger(unavailable) && unavailable > 0 &&
+          ['some-reported-unavailable', 'none-reported-measured'].includes(row.measurement_availability)) {
+        accounting = 'The reported total matches the declaration, but ' + unavailable +
+          (unavailable === 1 ? ' observation was' : ' observations were') + ' reported unavailable, not measured.';
       }
       item.append(labeled(label, number(row?.measured_observations) + ' measured; ' +
-        number(row?.reported_unavailable_observations) + ' reported unavailable.'),
+        number(unavailable) + ' reported unavailable.'),
       labeled('Declared expected observations', number(row?.declared_expected_observations) + source),
       el('p', accounting, 'note'));
       if (row?.measured_observations === 0 && row.measurement_availability === 'none-reported-measured')
@@ -91,9 +98,15 @@ window.TuldokDecisionProposal = (() => {
     const linked = el('section'); linked.append(el('h4', 'Linked historical comparison'),
       labeled('Committed report', pin.path, 'decision-reference'));
     if (report?.state === 'checked') {
-      linked.append(el('p', 'Rechecked against its own historical Git evidence. This does not verify a current result or a scientific conclusion.'),
+      const coverage = report.coverage;
+      const aggregateOnly = isHistoricalCountContext(coverage) &&
+        coverage.case_identity_coverage === 'not-checked' && coverage.fit_scope === 'not-checked';
+      const boundary = aggregateOnly ?
+        'Rechecked the archived aggregate rows against Git. This does not establish that both settings scored the same cases or that the evaluation was held out.' :
+        'Rechecked against its own historical Git evidence.';
+      linked.append(el('p', boundary + ' This does not verify a current result or a scientific conclusion.'),
         labeled('Historical evidence revision', report.revision, 'decision-reference'));
-      const counts = renderHistoricalCounts(report.coverage);
+      const counts = renderHistoricalCounts(coverage);
       if (counts) linked.append(counts);
       const endpoint = renderEndpointAlignment(report.rule_endpoint_alignment);
       if (endpoint) linked.append(endpoint);
