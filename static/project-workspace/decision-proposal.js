@@ -78,6 +78,12 @@ window.TuldokDecisionProposal = (() => {
       el('p', 'Checks literal labels only, not scientific relevance, fit, or whether work should run.', 'note'));
     return section;
   }
+  function missingHistoricalRevision(report) {
+    return report?.state === 'unavailable' && report.reason === 'unknown-commit' &&
+      report.next_action === 'use-authorized-checkout-containing-revision' &&
+      typeof report.attempted_revision === 'string' && isRevision(report.attempted_revision)
+      ? report.attempted_revision : null;
+  }
   function renderLinkedReport(value) {
     const pin = value.proposal.comparison_report;
     if (!pin) return null;
@@ -99,6 +105,9 @@ window.TuldokDecisionProposal = (() => {
         'invalid-comparison-report': 'The linked file is not a usable saved comparison.' };
       linked.append(labeled('Report check', report ? stateText(report.state) : 'Not checked'),
         el('p', reasons[report?.reason] || 'The historical report could not be rechecked. This is separate from checking the selected file identities.', 'note'));
+      const revision = missingHistoricalRevision(report);
+      if (revision) linked.append(labeled('Missing historical revision', revision, 'decision-reference'),
+        el('p', 'Use an authorized checkout containing this Git revision, then recheck the linked report.', 'note'));
       if (value.prepared_target?.reason === 'comparison-report-not-checked')
         linked.append(el('p', 'A plan cannot be previewed from this proposal until its linked report can be rechecked.', 'note'));
     }
@@ -127,8 +136,10 @@ window.TuldokDecisionProposal = (() => {
     if (files.length) {
       const list = el('ul', null, 'proposal-files');
       for (const file of files) {
+        const path = typeof file.path === 'string' && (file.scope === 'project' || file.scope === 'code')
+          ? file.scope + ': ' + file.path : file.path;
         const row = el('li'); row.append(labeled(file.kind === 'comparison-report' ? 'Linked comparison file' : KINDS[file.kind] || 'Selected file',
-          file.path, 'decision-reference'),
+          path, 'decision-reference'),
           labeled('File check', FILES[file.state] || 'Unavailable'));
         if (file.reason) row.append(labeled('Reason', REASONS[file.reason] || file.reason));
         list.append(row);
@@ -141,7 +152,14 @@ window.TuldokDecisionProposal = (() => {
       el('p', 'Author supplied. Not approved or launched by this view.', 'note'));
     box.append(authored);
     const details = el('details'); details.append(el('summary', 'Exact Git citations and limits'),
-      el('p', value.notice || 'Only selected committed files were considered.'), el('pre', JSON.stringify(value, null, 2)));
+      el('p', value.notice || 'Only selected committed files were considered.'),
+      el('pre', JSON.stringify(value, (key, item) => {
+        if (key !== 'comparison_report' || item !== original?.comparison_report || !item ||
+            missingHistoricalRevision(item)) return item;
+        // Diagnostics must not turn malformed recovery hints into visible paths.
+        const { attempted_revision, next_action, ...report } = item;
+        return report;
+      }, 2)));
     box.append(details); return box;
   }
   function renderPlan(value) {

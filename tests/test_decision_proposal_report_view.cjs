@@ -4,6 +4,10 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), vm = requ
 class Node {
   constructor(tag) { this.tagName = tag; this.children = []; this.textContent = ''; }
   append(...nodes) { this.children.push(...nodes); }
+  replaceChildren(...nodes) { this.children = nodes; }
+  setAttribute() {}
+  addEventListener() {}
+  get childElementCount() { return this.children.length; }
   get text() { return [this.textContent, ...this.children.map(child => child.text)].join(' '); }
 }
 const context = {window: {}, document: {
@@ -11,7 +15,7 @@ const context = {window: {}, document: {
   createTextNode: text => Object.assign(new Node('#text'), {textContent: text}),
 }};
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../static/project-workspace/decision-proposal.js'), 'utf8'), context);
-const render = context.window.TuldokDecisionProposal.render;
+const { render, mount } = context.window.TuldokDecisionProposal;
 const v = {format:'tuldok_decision_proposal_check_v1', scientific_verification:false,
   proposal: {basis_revision:'a'.repeat(40), question:'A question', rationale:'An idea', next_test:'Check new inputs.',
     comparison_report:{scope:'project',path:'notes/prior.json',repository_path:'project/notes/prior.json',blob:'d'.repeat(40),sha256:'d'.repeat(64)}},
@@ -49,6 +53,65 @@ const tags = node => [node.tagName, ...node.children.flatMap(tags)];
 assert.ok(!tags(inert).includes('script'));
 const legacy = render({...v, proposal:{...v.proposal,comparison_report:undefined},original:{state:'checked'}});
 assert.doesNotMatch(legacy.children[1].children[0].text,/Linked historical comparison|Report check/);
+const missingRevision = '1f'.repeat(20);
+const missingReport = {state:'unavailable',reason:'unknown-commit',attempted_revision:missingRevision,
+  next_action:'use-authorized-checkout-containing-revision'};
+const proposalReport = report => ({...v,
+  original:{state:'checked',comparison_report:report},
+  prepared_target:{state:'blocked',reason:'comparison-report-not-checked'}});
+const selectedRecovery = render(proposalReport(missingReport));
+const visibleRecovery = selectedRecovery.children[1].children[0].text;
+assert.match(visibleRecovery,new RegExp('Missing historical revision: +' + missingRevision));
+assert.match(visibleRecovery,/Use an authorized checkout containing this Git revision, then recheck the linked report/);
+assert.match(visibleRecovery,/A plan cannot be previewed/);
+assert.doesNotMatch(visibleRecovery,/Rechecked against/);
+const extendedHash = '2f'.repeat(32);
+assert.match(render(proposalReport({...missingReport,attempted_revision:extendedHash})).children[1].children[0].text,
+  new RegExp('Missing historical revision: +' + extendedHash));
+const marker = '<script>/synthetic/private</script>';
+for (const edited of [{attempted_revision:marker}, {next_action:marker}, {attempted_revision:{path:marker}},
+  {attempted_revision:missingRevision.toUpperCase()}, {attempted_revision:missingRevision+'\n'},
+  {attempted_revision:undefined}, {next_action:undefined}, {state:'refused'},
+  {reason:'comparison-project-mismatch'}, {reason:'stale'}]) {
+  const report = {...missingReport,...edited};
+  const outcome = proposalReport(report), before = JSON.stringify(outcome);
+  const result = render(outcome);
+  assert.doesNotMatch(result.text,/Missing historical revision|Use an authorized checkout|synthetic\/private/);
+  assert.ok(!tags(result).includes('script'));
+  assert.equal(JSON.stringify(outcome),before);
+}
+const oldReport = render(proposalReport({state:'unavailable',reason:'unknown-commit'}));
+assert.match(oldReport.text,/lacks the report’s historical Git revision/);
+assert.doesNotMatch(oldReport.text,/Missing historical revision/);
+
+const id = {id:'3'.repeat(32),path:'project'};
+const pin = v.proposal.comparison_report;
+const eligible = (suffix, source, report) => ({...proposalReport(report),
+  proposal:{...v.proposal,project:id,rule:{...pin,path:'notes/rule.json',repository_path:'project/notes/rule.json'},
+    evidence:[],inputs:[]},
+  proposal_source:{...v.proposal_source,path:'notes/'+suffix+'.json',blob:source.repeat(40)}});
+const comparison = mount(() => {throw Error('No call while rendering a kept proposal');}, {
+  anchor:eligible('anchor','a',missingReport), value:eligible('candidate','b',{...missingReport,next_action:marker}),
+}).children.at(-1);
+const sides = comparison.children[3].children[0].children;
+assert.match(sides[0].text,new RegExp('Missing historical revision: +' + missingRevision));
+assert.match(sides[0].text,/Use an authorized checkout/);
+assert.doesNotMatch(sides[1].text,/Missing historical revision|Use an authorized checkout|synthetic\/private/);
+assert.match(comparison.text,/No scientific ranking, currentness claim, or approval/);
+
+const scopes = render({...v, comparison:{...v.comparison,files:[
+  {kind:'input',scope:'project',path:'source/input.csv',state:'unchanged'},
+  {kind:'input',scope:'code',path:'source/input.csv',state:'changed'},
+  {kind:'input',scope:marker,path:'source/legacy.csv',state:'unavailable'},
+  {kind:'input',scope:'code',path:'source/<img>.csv',state:'missing'},
+]}});
+const rows = scopes.children[1].children[1].children.at(-1).children;
+assert.match(rows[0].text,/Selected input: +project: source\/input\.csv.*File check: +Unchanged/);
+assert.match(rows[1].text,/Selected input: +code: source\/input\.csv.*File check: +Changed/);
+assert.match(rows[2].text,/Selected input: +source\/legacy\.csv/);
+assert.doesNotMatch(rows[2].text,/synthetic\/private/);
+assert.match(rows[3].text,/Selected input: +code: source\/<img>\.csv/);
+assert.ok(!tags(rows[3]).includes('img'));
 const countEvidence = {metric:'cost',scope:'reported-ungrouped-row-counts',declaration_basis:'comparison-revision',
   baseline:{state:'count-differs', measured_observations:7, reported_unavailable_observations:1,
     declared_expected_observations:100, measurement_availability:'some-reported-unavailable'},
