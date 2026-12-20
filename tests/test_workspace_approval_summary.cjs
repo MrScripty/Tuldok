@@ -10,8 +10,10 @@ class Node {
   get text() { return [this.textContent, ...this.children.map(node => node.text)].join(' ').trim(); }
   get buttons() { return this.tagName === 'BUTTON' ? [this] : this.children.flatMap(node => node.buttons); }
 }
-const owner = {kind:'owner', scopes:['inspect','approve-execution']};
+const owner = {kind:'owner', scopes:['inspect','edit','approve-execution']};
 const inspector = {kind:'agent', scopes:['inspect']};
+// Scope tuple issued to the authenticated editor in browser_access.cjs.
+const editor = {kind:'agent', scopes:['inspect','edit']};
 let identity = owner;
 const document = {
   createElement:tag => new Node(tag), createElementNS:(_,tag) => new Node(tag), createTextNode:text => new Node('#text',text),
@@ -79,3 +81,31 @@ assert.deepEqual(labels(render([short])[0]),['Open on Train']);
 assert.deepEqual(render([{...a,state:'queued'}])[0].buttons,[]);
 assert.equal(routes.length,2);
 console.log('Needs you shows the exact request and routes truncated target lists to Train without approval controls.');
+
+// Exercise the real assessment renderer and the existing ordinary Save control for each role.
+const tabs = path.join(__dirname,'../static/project-workspace/tabs.js');
+const tabsSource = fs.readFileSync(tabs,'utf8'), exposeFixture = '  S.paint = paint;';
+assert.ok(tabsSource.includes(exposeFixture));
+vm.runInContext(tabsSource.replace(exposeFixture, '  S.assessmentFixture = assessmentSection;\n' + exposeFixture),
+  context,{filename:tabs});
+const study = {name:'score',title:'Exact score'};
+const assessed = {metrics:[],objectives:[],reproduction:'matched'};
+const renderAssessment = (differs = true, report = assessed) => window.LabScreens.assessmentFixture(study,differs,report);
+const assessment = 'Write summary for Git';
+const ordinary = () => labels(window.LabActions.stripSave({unsaved:['steps/draft'],removed:[]}));
+assert.deepEqual(labels(renderAssessment()),[]);
+assert.deepEqual(ordinary(),[]);
+identity = editor;
+assert.deepEqual(labels(renderAssessment()),[]);
+assert.deepEqual(ordinary(),['Save']);
+identity = owner;
+const offered = renderAssessment();
+assert.deepEqual(labels(offered),[assessment]);
+const group = offered.children.at(-1);
+assert.deepEqual(JSON.parse(JSON.stringify(group._items[0].args())),{publish_results:'score'});
+assert.equal(group._items[0].op,'save');
+assert.ok(group._items[0].confirm,'The owner must still confirm.');
+assert.deepEqual(labels(renderAssessment(false)),[]);
+assert.deepEqual(labels(renderAssessment(true,{...assessed,reproduction:'pending'})),[]);
+assert.deepEqual(ordinary(),['Save']);
+console.log('Assessed Git summary publication is owner-only; ordinary Save remains available to an editor.');

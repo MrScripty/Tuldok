@@ -419,7 +419,7 @@
         : 'The local summary has unsaved changes.';
       box.appendChild(h('p', 'muted', difference + ' Save keeps this benchmark’s published summary intact.'));
       if (report.reproduction !== 'pending' && !report.objectives.some(r => ['pending', 'incomplete'].includes(r.status))) {
-        box.appendChild(A.group('publish:' + view.name, [{ id: 'summary', label: 'Write summary for Git', who: 'edit', op: 'save',
+        box.appendChild(A.group('publish:' + view.name, [{ id: 'summary', label: 'Write summary for Git', who: 'owner', op: 'save',
           confirm: 'Save project edits and write the current summary for ' + view.title + ' to the project folder. Review the changes before committing.',
           args: () => ({ publish_results: view.name }), busy: 'Saving…' }]));
       }
