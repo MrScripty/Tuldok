@@ -60,6 +60,20 @@ assert.match(counts.text,/Declared expected observations: +100.*Reported count d
 assert.match(counts.text,/Candidate: +0 measured; 64 reported unavailable.*Declared expected observations: +64/);
 assert.match(counts.text,/Reported count matches.*No measured observations were reported/);
 assert.match(counts.text,/Matching a count does not validate.*independence were not checked/);
+const countView = candidate => render({...v, original:{...v.original, comparison_report:{...v.original.comparison_report,
+  coverage:{...countEvidence, candidate}}}}).text;
+const undercovered = {state:'count-differs', measured_observations:1, reported_unavailable_observations:1,
+  declared_expected_observations:9, declaration:'assessment.tolerances.observations',
+  reported_minus_expected_observations:-7};
+assert.match(countView(undercovered), /Candidate: +1 measured; 1 reported unavailable.*9 \(metric-specific observation declaration\).*7 of the expected observations unaccounted for in this summary/);
+assert.match(countView({...undercovered, state:'count-matches', declaration:'cases.count',
+  reported_minus_expected_observations:0}), /9 \(benchmark case count\).*Reported count matches/);
+assert.match(countView({...undercovered, measured_observations:9, reported_minus_expected_observations:1}),
+  /1 more observations reported than declared in this summary/);
+assert.doesNotMatch(countView({...undercovered, state:'unknown', reported_minus_expected_observations:null,
+  declaration:null}), /unaccounted for|more observations reported|metric-specific observation declaration/);
+assert.match(countView({...undercovered, reported_minus_expected_observations:9007199254740992}),
+  /Reported count differs from the declaration/);
 const unknown = render({...v, original:{...v.original, comparison_report:{...v.original.comparison_report,
   coverage:{...countEvidence, candidate:{state:'unknown',measured_observations:null}}}}});
 assert.match(unknown.text,/Candidate: +unknown measured; unknown reported unavailable/);

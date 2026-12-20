@@ -61,8 +61,10 @@ class UsageError(Exception):
 # ------------------------------------------------------------- arguments
 
 def _parser():
-    discover = ('Find linked comparisons with tu saved-case PROJECT --summary. '
-                'Read a named receipt with tu resume PROJECT RECEIPT --summary.')
+    discover = ('Committed proposal handoff: tu decision-proposal list PROJECT --revision FULL_COMMIT\n'
+                'Named saved comparison: tu compare-saved-evidence PROJECT --check-review FILE\n'
+                'Saved validation case: tu saved-case PROJECT --summary\n'
+                'Named replay receipt: tu resume PROJECT RECEIPT --summary')
     parser = argparse.ArgumentParser(prog='python -m tuldok_project',
                                      description='Work with a Tuldok project folder.\n' + discover,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -94,7 +96,15 @@ def _parser():
                         help='the complete preview-export --json output, after local review of inventory and warnings')
     export.add_argument('--json', action='store_true', help='print the saved local destination and reviewed scope')
     proposal = commands.add_parser(
-        'decision-proposal', help='preview or reopen a portable proposal with exact Git evidence; never approve work')
+        'decision-proposal', help='find, preview or reopen committed research proposals; never approve work',
+        description='Read an authored handoff without running project code or opening a database:\n'
+                    '  tu decision-proposal list PROJECT --revision FULL_COMMIT\n'
+                    '  tu decision-proposal open-many PROJECT NOTE [NOTE ...] --revision FULL_COMMIT --compact\n'
+                    'Use the returned revision and the note value from each chosen row (one to four).\n'
+                    'To read the numbers from a linked saved comparison, recheck its named report file:\n'
+                    '  tu compare-saved-evidence PROJECT --check-review FILE --compact\n'
+                    'A checked report is not scientific verification or approval.',
+        formatter_class=argparse.RawDescriptionHelpFormatter)
     proposal_commands = proposal.add_subparsers(dest='proposal_action', required=True)
     list_proposals = proposal_commands.add_parser(
         'list', help='list bounded authored proposals at one committed revision; no checks or execution')

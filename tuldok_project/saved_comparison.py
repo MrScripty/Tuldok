@@ -258,10 +258,11 @@ class _Comparison:
                 expected, declaration = None, None
             measured = measured if measured <= _MAX_EXACT_JSON_INTEGER else None
             unavailable = unavailable if unavailable <= _MAX_EXACT_JSON_INTEGER else None
-            if None in (expected, measured, unavailable):
-                state = 'unknown'
-            else:
-                state = 'count-matches' if measured + unavailable == expected else 'count-differs'
+            # Including reported unavailable observations accounts for them without calling them measured.
+            difference = None if None in (expected, measured, unavailable) else measured + unavailable - expected
+            state = ('unknown' if difference is None else 'count-matches' if difference == 0 else 'count-differs')
+            if difference is not None and abs(difference) > _MAX_EXACT_JSON_INTEGER:
+                difference = None  # Keep the previously known comparison state, not a rounded residual.
             if measured is None or unavailable is None:
                 availability = 'unknown'
             elif measured == 0:
@@ -273,7 +274,8 @@ class _Comparison:
             context[role] = dict(state=state, measured_observations=measured,
                                  reported_unavailable_observations=unavailable,
                                  declared_expected_observations=expected, declaration=declaration,
-                                 measurement_availability=availability)
+                                 measurement_availability=availability,
+                                 reported_minus_expected_observations=difference)
         return context
 
 

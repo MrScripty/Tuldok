@@ -42,6 +42,27 @@ class DecisionProposalSurface(unittest.TestCase):
         status, raw, stderr = self.invoke_raw(args)
         return status, json.loads(raw), stderr
 
+    def test_help_distinguishes_git_proposals_saved_comparisons_and_replay(self):
+        def help_text(*args):
+            stdout = io.StringIO()
+            with redirect_stdout(stdout), self.assertRaises(SystemExit) as finished:
+                cli.main((*args, '--help'))
+            self.assertEqual(finished.exception.code, 0)
+            return stdout.getvalue()
+
+        listing = 'tu decision-proposal list PROJECT --revision FULL_COMMIT'
+        recheck = 'tu compare-saved-evidence PROJECT --check-review FILE'
+        top = help_text()
+        self.assertLess(top.index(listing), top.index(recheck))
+        self.assertLess(top.index(recheck), top.index('Saved validation case: tu saved-case PROJECT --summary'))
+        self.assertIn('Named replay receipt: tu resume PROJECT RECEIPT --summary', top)
+        group = help_text('decision-proposal')
+        batch = 'tu decision-proposal open-many PROJECT NOTE [NOTE ...] --revision FULL_COMMIT --compact'
+        self.assertLess(group.index(listing), group.index(batch))
+        self.assertLess(group.index(batch), group.index(recheck + ' --compact'))
+        self.assertIn('returned revision and the note value from each chosen row', group)
+        self.assertIn('not scientific verification or approval', group)
+
     def test_preview_passes_only_declared_selectors_and_keeps_utf8_json(self):
         with patch.object(v1, 'preview_decision_proposal', return_value={'question': 'café'}) as preview:
             self.assertEqual(self.invoke(PREVIEW), (0, {'question': 'café'}, ''))

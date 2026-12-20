@@ -37,12 +37,23 @@ window.TuldokDecisionProposal = (() => {
       'count-differs': 'Reported count differs from the declaration.',
       unknown: 'Reported count could not be compared with a declaration.'
     };
+    const basis = {
+      'assessment.tolerances.observations': 'metric-specific observation declaration',
+      'cases.count': 'benchmark case count',
+    };
     for (const [role, label] of [['baseline', 'Baseline'], ['candidate', 'Candidate']]) {
       const row = coverage[role], item = el('li');
+      const source = Object.hasOwn(basis, row?.declaration) ? ' (' + basis[row.declaration] + ')' : '';
+      const difference = row?.reported_minus_expected_observations;
+      let accounting = Object.hasOwn(states, row?.state) ? states[row.state] : states.unknown;
+      if (row?.state === 'count-differs' && Number.isSafeInteger(difference) && difference !== 0) {
+        accounting = difference < 0 ? Math.abs(difference) + ' of the expected observations unaccounted for in this summary.' :
+          difference + ' more observations reported than declared in this summary.';
+      }
       item.append(labeled(label, number(row?.measured_observations) + ' measured; ' +
         number(row?.reported_unavailable_observations) + ' reported unavailable.'),
-      labeled('Declared expected observations', number(row?.declared_expected_observations)),
-      el('p', Object.hasOwn(states, row?.state) ? states[row.state] : states.unknown, 'note'));
+      labeled('Declared expected observations', number(row?.declared_expected_observations) + source),
+      el('p', accounting, 'note'));
       if (row?.measured_observations === 0 && row.measurement_availability === 'none-reported-measured')
         item.append(el('p', 'No measured observations were reported.', 'note'));
       rows.append(item);

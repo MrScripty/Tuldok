@@ -155,7 +155,7 @@ class SavedComparisonTests(unittest.TestCase):
                 self.assertEqual(context['baseline'], {
                     'state': 'unknown', 'measured_observations': 64, 'reported_unavailable_observations': 0,
                     'declared_expected_observations': None, 'declaration': None,
-                    'measurement_availability': 'all-reported-measured',
+                    'measurement_availability': 'all-reported-measured', 'reported_minus_expected_observations': None,
                 })
 
     def test_matching_reported_total_can_contain_no_measurements(self):
@@ -171,8 +171,32 @@ class SavedComparisonTests(unittest.TestCase):
         self.assertEqual(context['baseline'], {
             'state': 'count-matches', 'measured_observations': 0, 'reported_unavailable_observations': 64,
             'declared_expected_observations': 64, 'declaration': 'cases.count',
-            'measurement_availability': 'none-reported-measured',
+            'measurement_availability': 'none-reported-measured', 'reported_minus_expected_observations': 0,
         })
+
+    def test_accounting_reports_overage_and_never_rounds_nonportable_residual(self):
+        definition = self.definition('short')
+        definition['cases']['count'] = 12
+        definition['summary'] = {'statistics': ['median']}
+        definition['assessment'] = {'tolerances': {'cost': {'observations': 9, 'absolute': 0, 'relative': 0}}}
+        self.write('benchmarks/short.json', definition)
+        for measured, unavailable, expected in ((9, 1, 1), (1, 1, -7), (9, 0, 0),
+                                                (2**53 - 1, 2**53 - 1, None), (2**53, 0, None)):
+            with self.subTest(measured=measured, unavailable=unavailable):
+                values = results.SummaryRow('fit', 'cost', '', measured, unavailable, *[4.0] * 6,
+                                            '', '2026-10-26')
+                self.write('results/short.csv', results.write_results([values]))
+                report = self.compare(self.commit())
+                raw = json.dumps(report).encode()
+                verified, context = saved_comparison.check_review_bytes(self.project, raw, include_coverage=True)
+                self.assertEqual(verified, report)
+                self.assertEqual(saved_comparison.check_review_bytes(self.project, raw), report)
+                self.assertNotIn('coverage', report)
+                self.assertEqual(context['baseline']['declared_expected_observations'], 9)
+                self.assertEqual(context['baseline']['reported_minus_expected_observations'], expected)
+                self.assertEqual(context['baseline']['state'],
+                                 'unknown' if measured >= 2**53 else
+                                 'count-matches' if expected == 0 else 'count-differs')
 
     def test_missing_recipe_is_not_same(self):
         (self.project / 'recipes/long.json').unlink()

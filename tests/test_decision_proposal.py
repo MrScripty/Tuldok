@@ -167,7 +167,7 @@ class DecisionProposalTests(unittest.TestCase):
             self.assertEqual(report['coverage'][role], {
                 'state': 'unknown', 'measured_observations': 64, 'reported_unavailable_observations': 0,
                 'declared_expected_observations': None, 'declaration': None,
-                'measurement_availability': 'all-reported-measured',
+                'measurement_availability': 'all-reported-measured', 'reported_minus_expected_observations': None,
             })
         self.assertFalse(historical['scientific_verification'])
         self.assertEqual(historical['prepared_target']['state'], 'ready-for-preview')
@@ -218,12 +218,12 @@ class DecisionProposalTests(unittest.TestCase):
             'baseline': {
                 'state': 'count-differs', 'measured_observations': 7, 'reported_unavailable_observations': 1,
                 'declared_expected_observations': 100, 'declaration': 'assessment.tolerances.observations',
-                'measurement_availability': 'some-reported-unavailable',
+                'measurement_availability': 'some-reported-unavailable', 'reported_minus_expected_observations': -92,
             },
             'candidate': {
                 'state': 'count-matches', 'measured_observations': 7, 'reported_unavailable_observations': 1,
                 'declared_expected_observations': 8, 'declaration': 'cases.count',
-                'measurement_availability': 'some-reported-unavailable',
+                'measurement_availability': 'some-reported-unavailable', 'reported_minus_expected_observations': 0,
             },
         })
         self.assertFalse(result['scientific_verification'])
