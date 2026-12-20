@@ -291,23 +291,31 @@ window.LabScreens = (() => {
     }
   }
 
+  const UNCHECKED_ASSESSMENT = 'Assessment outcomes not checked here. Open the study to inspect them.';
   // File differences include metadata and metrics outside the replay contract.
   // Only a current assessment can say whether registered statistics agree.
-  function studyEvidence(counts, assessed, report) {
+  function studyEvidence(counts, assessed, report, benchmark) {
     const evidence = [];
-    if (counts.rows_file) evidence.push('Shared summary');
-    if (counts.subjects_with_values) evidence.push('Local measurements');
+    if (counts?.rows_file) evidence.push('Shared summary');
+    if (counts?.subjects_with_values) evidence.push('Local measurements');
     const status = summaryLabel(report);
-    if (status) evidence.push(status);
-    for (const outcome of ['missed', 'incomplete']) {
-      const total = report?.objectives?.filter(row => row.status === outcome).length;
-      if (total) evidence.push(plural(total, 'objective') + ' ' + outcome);
+    const known = status || report?.reproduction === 'undeclared';
+    // Empty objectives are valid for a policy that only checks replay tolerances.
+    const objectives = report?.objectives;
+    const read = known && (benchmark === undefined || report.benchmark === benchmark) &&
+      Array.isArray(objectives) && objectives.every(row =>
+        row && typeof row === 'object' && ['met', 'missed', 'incomplete', 'pending'].includes(row.status));
+    if (read) {
+      if (status) evidence.push(status);
+      for (const outcome of ['missed', 'incomplete']) {
+        const total = objectives.filter(row => row.status === outcome).length;
+        if (total) evidence.push(plural(total, 'objective') + ' ' + outcome);
+      }
     }
-    if (counts.differs_from_file) {
-      evidence.push('Unsaved local summary');
-      if (assessed && !status) evidence.push('Open study to check registered statistics');
-    }
-    return evidence.join(' · ') || 'No summary';
+    if (counts?.differs_from_file) evidence.push('Unsaved local summary');
+    if (assessed === true && !read) evidence.push(UNCHECKED_ASSESSMENT);
+    else if (assessed && counts?.differs_from_file && !status) evidence.push('Open study to check registered statistics');
+    return evidence.join(' · ') || (counts ? 'No summary' : '');
   }
 
   // The strip and run list need sizes only. Keep log contents in the run drawer.
@@ -353,9 +361,12 @@ window.LabScreens = (() => {
         if (study.case_count != null) meta.appendChild(h('span', null, plural(study.case_count, 'case')));
         if (study.environment) meta.appendChild(h('span', null, study.environment.slice('environments/'.length)));
         if (study.assessed) meta.appendChild(h('span', null, 'Criteria registered'));
-        if (countsForStudy) {
-          const report = P.peek('assess', {benchmark: ref.slice('benchmarks/'.length)});
-          meta.appendChild(h('strong', null, studyEvidence(countsForStudy, study.assessed, report)));
+        const name = ref.slice('benchmarks/'.length);
+        const report = P.peek('assess', {benchmark: name});
+        if (countsForStudy || study.assessed === true) {
+          const summary = countsForStudy ? '' : (results.pending ? 'Reading summary…' : 'Summary status unavailable');
+          const evidence = studyEvidence(countsForStudy, study.assessed, report, name);
+          meta.appendChild(h('strong', null, [summary, evidence].filter(Boolean).join(' · ')));
         } else meta.appendChild(h('span', null, results.pending ? 'Reading summary…' : 'Summary status unavailable'));
         info.append(heading, meta);
         if (study.description) info.appendChild(h('p', null, study.description));

@@ -5,12 +5,13 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), path = re
 class Node {
   constructor(tag, text = '') {
     this.tagName = tag.toUpperCase(); this.textContent = text; this.children = []; this.listeners = {}; this.dataset = {};
-    this.classList = {add() {}, contains() { return false; }}; this.style = {};
+    this.classList = {add() {}, toggle() {}, contains() { return false; }}; this.style = {};
   }
   appendChild(node) { this.children.push(node); return node; }
   get firstChild() { return this.children[0]; }
   get childElementCount() { return this.children.length; }
   append(...nodes) { this.children.push(...nodes); }
+  insertBefore(node, before) { this.children.splice(this.children.indexOf(before),1,node); }
   replaceChildren(...nodes) { this.children = nodes; }
   setAttribute(key, value) { (this.attributes ||= {})[key] = value; }
   getAttribute(key) { return this.attributes?.[key]; }
@@ -286,4 +287,82 @@ async function stopRequested() {
   for (const state of ['failed','cancelled','succeeded','expired','queued']) await train(state,true,operator,state);
   console.log('Train shows the recorded cancellation request without claiming terminal status or changing controls.');
 }
-pendingPreview().then(stopRequested).catch(error => { console.error(error); process.exitCode = 1; });
+async function coldAssessment() {
+  const S = window.LabScreens, P = window.TuldokProject, calls = [], opened = [];
+  const measured = {kind:'benchmark',reference:'benchmarks/measured',title:'Measured study',
+    assessed:true,state:'built',subject_count:1,case_count:6};
+  const plain = {...measured,reference:'benchmarks/plain',title:'Unassessed study',assessed:false};
+  let cached, result = {benchmarks:[
+    {benchmark:'measured',rows_file:2,subjects_with_values:1},
+    {benchmark:'plain',rows_file:2,subjects_with_values:1},
+  ]}, painting;
+  identity = inspector;
+  P.read = async name => {
+    calls.push(name);
+    if (name === 'results_overview' && result instanceof Error) throw result;
+    return {definitions:{definitions:[measured,plain]},environments:{environments:[]},
+      activity:{items:[]},results_overview:result}[name];
+  };
+  P.peek = (name,args) => {
+    if (name === 'definitions') return {definitions:[measured,plain]};
+    assert.equal(name,'assess');
+    return args.benchmark === 'measured' ? cached : undefined;
+  };
+  P.call = () => assert.fail('No transport or evaluation on opening or rendering');
+  S.savedDecision = () => new Node('section');
+  let initial;
+  S.paint = (main,load,build,preview) => {
+    initial = preview();
+    painting = load().then(values=>build(main,values));
+  };
+  const find = (node,match) => match(node) ? node : node.children.map(child=>find(child,match)).find(Boolean);
+  function cards(box) {
+    const list = node => (node.tagName === 'ARTICLE' ? [node] : node.children.flatMap(list));
+    return list(box);
+  }
+  async function open() {
+    const box = new Node('main');
+    const before = calls.length;
+    S.overview(box,new Node('aside'),{sel:{},ui:{}},{openBenchmark:name=>opened.push(name)},
+      {needs:[],readAt:'fixture',standing:{tone:'good'},summary:{kinds:{benchmark:2}}});
+    await painting;
+    assert.deepEqual(calls.slice(before),['definitions','environments','activity','results_overview']);
+    return {box,initial};
+  }
+  const unchecked = /Assessment outcomes not checked here/;
+  const cold = await open();
+  assert.match(cards(cold.box)[0].text,/Measured study.*built.*Criteria registered.*Local measurements.*Assessment outcomes not checked here/);
+  assert.doesNotMatch(cards(cold.box)[1].text,unchecked);
+  find(cold.box,n=>n.tagName==='BUTTON' && n.textContent==='Measured study').listeners.click();
+  assert.deepEqual(opened,['measured']);
+  assert.equal(calls.length,4);
+  const valid = {benchmark:'measured',reproduction:'matched',objectives:[{status:'missed'}]};
+  cached = valid;
+  assert.match(cards((await open()).box)[0].text,/built.*Registered statistics match · 1 objective missed/);
+  cached = {benchmark:'measured',reproduction:'matched',objectives:[]};
+  assert.doesNotMatch(cards((await open()).box)[0].text,/objective.*missed|Assessment outcomes not checked here/);
+  for (const invalid of [
+    {...valid,benchmark:'different'}, {...valid,benchmark:undefined}, {...valid,reproduction:'unexpected'},
+    {...valid,objectives:{}}, {...valid,objectives:[null,{status:'missed'}]},
+    {...valid,objectives:[{status:'missed'},{status:'unknown'}]},
+  ]) {
+    cached = invalid;
+    const shown = cards((await open()).box)[0].text;
+    assert.match(shown,unchecked);
+    assert.doesNotMatch(shown,/objective missed|Registered statistics match/);
+  }
+  cached = {...valid,reproduction:'undeclared',objectives:[{status:'missed'}]};
+  result = new Error('Controlled missing results count');
+  const unavailable = await open();
+  assert.match(cards(unavailable.initial)[0].text,/Reading summary… · 1 objective missed/);
+  assert.match(cards(unavailable.box)[0].text,/Summary status unavailable · 1 objective missed/);
+  for (const card of [...cards(unavailable.initial),...cards(unavailable.box)])
+    assert.doesNotMatch(card.text,/No summary|Assessment outcomes not checked here/);
+  cached = {...valid,reproduction:'undeclared',objectives:[]};
+  const pendingZero = await open();
+  assert.doesNotMatch(cards(pendingZero.initial)[0].text,/No summary|Assessment outcomes not checked here|objective missed/);
+  result = {benchmarks:[{benchmark:'measured',rows_file:0,subjects_with_values:0}]};
+  assert.match(cards((await open()).box)[0].text,/Criteria registered.*No summary/);
+  console.log('Cold Overview distinguishes unread, missed and empty assessment states without new reads.');
+}
+pendingPreview().then(stopRequested).then(coldAssessment).catch(error => { console.error(error); process.exitCode = 1; });
