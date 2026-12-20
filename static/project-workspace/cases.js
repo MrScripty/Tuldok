@@ -58,7 +58,24 @@ window.LabCases = (() => {
     wrap.appendChild(table);
     body.appendChild(wrap);
   }
-  function provenance(body, data, route, side = 'subject') {
+  function pinnedProducerLinks(selection, result, row) {
+    const base = 'benchmarks/' + selection.benchmark;
+    const matches = (id, data) => typeof id === 'string' && /^[a-f0-9]{32}(?![\s\S])/.test(id) &&
+      Array.isArray(data?.lineage) && data.lineage[0]?.run === id && data.lineage[0].reference === base;
+    if (!window.LabActions?.may('inspect') || !Array.isArray(result.rows) || result.rows.length !== 1 ||
+        typeof selection.case !== 'string' || typeof selection.case_group !== 'string' ||
+        result.selected !== selection.case || result.selected_group !== selection.case_group ||
+        row.case !== selection.case || row.group !== selection.case_group ||
+        !Number.isFinite(row.value) || !matches(selection.run, result)) return {};
+    if (selection.baseline !== undefined || selection.baseline_run !== undefined || result.comparison !== undefined) {
+      if (typeof selection.baseline !== 'string' || !selection.baseline || selection.baseline === selection.subject ||
+          selection.baseline_run === selection.run || !Number.isFinite(row.baseline) ||
+          result.comparison?.reason || !matches(selection.baseline_run, result.comparison)) return {};
+      return {subject: selection.run, baseline: selection.baseline_run};
+    }
+    return {subject: selection.run};
+  }
+  function provenance(body, data, route, side = 'subject', producerRun = null) {
     const title = side === 'baseline' ? 'Baseline source' : 'Code, settings and inputs';
     const box = h('details', 'trace-source');
     box.dataset.side = side;
@@ -71,6 +88,16 @@ window.LabCases = (() => {
       box.append(source, h('p', 'mono', summary.filter(Boolean).join('\n')));
     }
     if (data.truncated) box.appendChild(h('p', 'note', 'Showing the first 64 runs. Follow the input IDs for earlier steps.'));
+    if (producerRun) {
+      const label = side === 'baseline' ? 'baseline' : 'selected';
+      const link = h('a', 'small', 'Open ' + label + ' producer run (new tab)');
+      // The existing Train route checks access again. Keep this exact evidence open here.
+      link.setAttribute('href', '#train/' + encodeURIComponent('run:' + producerRun));
+      link.setAttribute('target', '_blank');
+      link.setAttribute('rel', 'noopener');
+      link.addEventListener('click', event => { if (!window.LabActions?.may('inspect')) event.preventDefault(); });
+      box.appendChild(link);
+    }
     body.appendChild(box);
   }
   // Redraws reuse the exact assessment selection. A new report has new objects,
@@ -95,7 +122,7 @@ window.LabCases = (() => {
       body.textContent = 'Checking the producing runs…';
       try {
         const result = await P.call('inspect_cases', selection);
-        const row = result.rows[0];
+        const row = result.rows[0], links = pinnedProducerLinks(selection, result, row);
         body.replaceChildren(h('strong', null, selection.benchmark + ' · ' + caseLabel(row)));
         for (const [side, data, value] of [['subject', result, row.value], ['baseline', result.comparison, row.baseline]]) {
           if (!data) continue;
@@ -103,7 +130,7 @@ window.LabCases = (() => {
           body.appendChild(h('p', 'mono', title + ' · ' + selection.metric + ' ' + value + ' · run ' + data.lineage[0].run));
           if (data.trace.length) trace(body, data, {id:selection.metric}, null);
           else body.appendChild(h('p', 'note', data.trace_reason || data.reason));
-          provenance(body, data, null, side);
+          provenance(body, data, null, side, links[side]);
         }
       } catch (error) {
         body.replaceChildren(h('p', 'failure', error.message));

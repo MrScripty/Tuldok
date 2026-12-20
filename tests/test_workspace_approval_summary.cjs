@@ -10,6 +10,7 @@ class Node {
   appendChild(node) { this.children.push(node); return node; }
   get firstChild() { return this.children[0]; }
   get childElementCount() { return this.children.length; }
+  hasChildNodes() { return !!this.textContent || this.children.length > 0; }
   append(...nodes) { this.children.push(...nodes); }
   insertBefore(node, before) { this.children.splice(this.children.indexOf(before),1,node); }
   replaceChildren(...nodes) { this.children = nodes; }
@@ -466,5 +467,89 @@ async function savedStepPlan() {
   assert.equal(plans.length,1);
   console.log('Saved ordinary step opens its exact existing plan; private input still blocks any browser request.');
 }
-pendingPreview().then(stopRequested).then(coldAssessment).then(savedStepPlan)
+async function checkedProducerLinks() {
+  const P = window.TuldokProject, caseFile = path.join(__dirname,'../static/project-workspace/cases.js');
+  vm.runInContext(fs.readFileSync(caseFile,'utf8'),context,{filename:caseFile});
+  const candidate = 'a'.repeat(32), baseline = 'b'.repeat(32), file = 'https://example.invalid/not-a-link';
+  const selection = {benchmark:'score',subject:'fit-a',metric:'error',case:'case-2',case_group:'region=east',
+    run:candidate,baseline:'zero',baseline_run:baseline};
+  const run = id => ({run:id,reference:'benchmarks/score',commit:'c'.repeat(40),inputs:{},sources:['score.py',file]});
+  const row = {case:selection.case,group:selection.case_group,value:3,baseline:2};
+  const response = {rows:[row],selected:row.case,selected_group:row.group,trace:[],lineage:[run(candidate)],
+    comparison:{lineage:[run(baseline)],trace:[],trace_reason:'Prediction unavailable'}};
+  const calls = [];
+  let request, answer;
+  P.read = () => assert.fail('The producer links do not add any source reads.');
+  P.call = async (name,args) => {
+    assert.equal(name,'inspect_cases');
+    assert.equal(args,request,'The only operation is the original pinned inspection.');
+    calls.push(name);
+    return answer;
+  };
+  const nodes = (n,test) => [...(test(n) ? [n] : []), ...n.children.flatMap(c=>nodes(c,test))];
+  async function open(pin,response,actor=inspector) {
+    const parent = new Node('section'), before = calls.length;
+    identity = actor; request = {...pin}; answer = response;
+    window.LabCases.checkedCase(parent,'Exact case evidence',request,'case-test');
+    assert.equal(calls.length,before);
+    assert.equal(nodes(parent,n=>n.tagName==='A').length,0);
+    const button = parent.buttons[0];
+    await button.listeners.click();
+    assert.equal(calls.length,before+1);
+    const links = nodes(parent,n=>n.tagName==='A');
+    return {parent,button,links};
+  }
+  const {parent,button,links} = await open(selection,response);
+  assert.deepEqual(links.map(a=>a.textContent),
+    ['Open selected producer run (new tab)','Open baseline producer run (new tab)']);
+  assert.match(parent.text,/fit-a · error 3.*Baseline · zero · error 2.*Prediction unavailable/s);
+  for (const [i,id] of [candidate,baseline].entries()) {
+    const link = links[i];
+    const href = link.getAttribute('href');
+    assert.equal(href,'#train/run%3A'+id);
+    assert.equal(link.getAttribute('target'),'_blank');
+    assert.equal(link.getAttribute('rel'),'noopener');
+    for (const current of ['http://127.0.0.1:8133/?theme=dark#benchmarks','https://fixture.invalid/project-workspace#benchmarks']) {
+      const have = new URL(href, current), origin = new URL(current);
+      assert.deepEqual([have.origin,have.pathname,have.search],[origin.origin,origin.pathname,origin.search]);
+      assert.equal(decodeURIComponent(have.hash.slice('#train/'.length)),'run:'+id);
+    }
+    const before = parent.text;
+    link.listeners.click({preventDefault:()=>assert.fail('Current inspector can use the normal Train route.')});
+    assert.equal(parent.text,before);
+  }
+  await button.listeners.click();
+  await button.listeners.click();
+  assert.deepEqual(calls,['inspect_cases'],'Closing and reopening keeps the same pinned result and never rechecks.');
+  assert.equal(nodes(parent,n=>n.tagName==='A')[0],links[0],'The source links and evidence stay in place.');
+  identity = {kind:'agent',scopes:['edit']};
+  let prevented = false;
+  links[0].listeners.click({preventDefault:()=>{prevented=true;}});
+  assert.ok(prevented,'The current inspect gate is checked again on ordinary activation.');
+  const {baseline:_,baseline_run:__,...onePin} = selection;
+  const {comparison:___,...oneResult} = response;
+  assert.deepEqual((await open(onePin,oneResult,owner)).links.map(a=>a.getAttribute('href')),['#train/run%3A'+candidate]);
+  assert.deepEqual((await open({...selection,case_group:''},
+    {...response,selected_group:'',rows:[{...row,group:'',baseline:0}]})).links.map(a=>a.getAttribute('href')),
+    ['#train/run%3A'+candidate,'#train/run%3A'+baseline]);
+  for (const [pin,value,role] of [
+    [selection,response,{kind:'agent',scopes:['edit']}],
+    [{...selection,case_group:undefined},response],
+    [selection,{...response,selected_group:'region=west'}],
+    [selection,{...response,selected:'case-1'}],
+    [selection,{...response,rows:[{...row,group:'region=west'}]}],
+    [selection,{...response,rows:[row,row]}],
+    [selection,{...response,lineage:[run('x'.repeat(32)),run(candidate)]}],
+    [selection,{...response,lineage:[{...run(candidate),reference:'benchmarks/wrong'}]}],
+    [selection,{...response,rows:[{...row,baseline:null}]}],
+    [selection,{...response,comparison:{...response.comparison,lineage:[run(candidate)]}}],
+    [selection,{...response,comparison:{...response.comparison,reason:'The control is unavailable.'}}],
+    [selection,oneResult],
+    [onePin,response],
+    [{...selection,run:candidate+'\n'},{...response,lineage:[run(candidate+'\n')]}],
+    [{...selection,run:'https://example.invalid'},{...response,lineage:[run('https://example.invalid')]}],
+  ]) assert.equal((await open(pin,value,role)).links.length,0);
+  console.log('Exact assessment examples link only their checked producers and retain the source evidence.');
+}
+pendingPreview().then(stopRequested).then(coldAssessment).then(savedStepPlan).then(checkedProducerLinks)
   .catch(error => { console.error(error); process.exitCode = 1; });
