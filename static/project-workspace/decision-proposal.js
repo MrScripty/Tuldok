@@ -494,6 +494,9 @@ window.TuldokDecisionProposal = (() => {
             'comparison-not-checked': 'The current committed evidence could not be checked.'
           };
           state.planMessage = 'Preview unavailable. ' + (reasons[error.code] || REASONS[error.code] || 'Check the committed proposal and current project.');
+          if (error.code === 'selected-files-changed')
+            state.planMessage += ' Use Find committed proposals to confirm the checkout’s Git revision. If it differs from the displayed comparison, ' +
+              'enter it in Compare to another commit and reopen the same note with its original proposal revision.';
         } finally {
           if (current()) { delete state.planRead; state.paintPlan?.(); }
         }
@@ -528,8 +531,9 @@ window.TuldokDecisionProposal = (() => {
         const value = await call('decision_review_proposal', selected);
         if (!current()) return;
         if (value?.format !== 'tuldok_decision_proposal_check_v1' || value.scientific_verification !== false || !value.proposal ||
-            value.proposal_source?.revision !== selected.revision || value.proposal_source?.path !== 'notes/' + selected.name + '.json') {
-          state.openMessage = 'Proposal unavailable: the response does not match the selected Git note.';
+            value.proposal_source?.revision !== selected.revision || value.proposal_source?.path !== 'notes/' + selected.name + '.json' ||
+            value.comparison?.revision !== (selected.compare_to ?? selected.revision)) {
+          state.openMessage = 'Proposal unavailable: the response does not match the selected Git note and comparison revision.';
           return;
         }
         state.value = value; state.openMessage = 'Proposal reopened. No work was approved or launched.';

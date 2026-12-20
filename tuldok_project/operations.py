@@ -604,7 +604,9 @@ OPERATIONS = (
               _arguments(['run', 'index'], run=_RUN, index=_OFFSET), ('sample', 'content')),
     Operation('model_compare', 'Compare two to four recipes: the settings, data and parent that differ, their '
               'metrics on every benchmark that measures them with bootstrap intervals from per-case values, and '
-              'where each sits on the frontier of its tradeoff charts.', 'inspect', False,
+              'available frontier positions on ungrouped tradeoff charts. For grouped charts, do not use the model flags '
+              'as an overall result; call project_chart with the chart reference and inspect result.data.series by group.',
+              'inspect', False,
               _arguments(['recipes'], recipes={'type': 'array', 'items': _REFERENCE, 'minItems': 2,
                                                'maxItems': COMPARED_MOST}, statistic=_STATISTIC),
               ('statistic', 'resamples', 'level', 'seed', 'models', 'differs', 'same', 'more', 'benchmarks')),

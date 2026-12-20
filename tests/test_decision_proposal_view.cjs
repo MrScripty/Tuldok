@@ -93,10 +93,39 @@ async function main() {
   assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), ['decision_review_proposal', {name:'review',revision:'b'.repeat(40),compare_to:'c'.repeat(40)}]);
   compare.value = ''; compare.listeners.input(); finish(record); await pending;
   assert.equal(content.children.length,0); assert.match(status.text,/Selection changed/);
-  pending = form.listeners.submit(submit); finish(record); await pending;
+  const defaultRecord = {...record, comparison:{...record.comparison,revision:record.proposal_source.revision}};
+  pending = form.listeners.submit(submit); finish(defaultRecord); await pending;
   assert.deepEqual(Object.keys(calls[1][1]), ['name','revision']);
   assert.match(status.text,/No work was approved or launched/);
-  assert.equal(saved.value, record); root = mount(); assert.match(root.text,/No work was approved or launched/);
+  assert.equal(saved.value, defaultRecord); root = mount(); assert.match(root.text,/No work was approved or launched/);
+  // A correct note/source match is not enough to reuse the selected comparison.
+  for (const [requested,returned,reopen] of [
+    ['',record.comparison,true],
+    ['5'.repeat(40),record.comparison,true],
+    ['5'.repeat(40),undefined,true],
+    ['5'.repeat(40),{state:'unavailable',reason:'unknown-commit',revision:'5'.repeat(40),files:[]},false],
+    ['5'.repeat(40),{state:'refused',reason:'project-mismatch',revision:'5'.repeat(40),files:[]},false],
+    ['5'.repeat(40),{state:'not-checked',revision:'5'.repeat(40),files:[]},false],
+  ]) {
+    const calls=[], variant={...handoffEligible,comparison:returned};
+    if (returned?.state==='not-checked') variant.original={state:'refused',reason:'pin-mismatch'};
+    const state={name:'review',revision:'b'.repeat(40),compare_to:requested};
+    const pane=view.mount((op,args)=>{calls.push([op,args]);return Promise.resolve(variant);},state);
+    const [selection,status,opened]=pane.children.slice(2);
+    await selection.listeners.submit(submit);
+    assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['decision_review_proposal',{
+      name:'review',revision:'b'.repeat(40),...(requested ? {compare_to:requested} : {})}]]);
+    if (reopen) {
+      assert.match(status.text,/response does not match the selected Git note and comparison revision/);
+      assert.equal(state.value,undefined);
+      assert.equal(opened.children.length,0);
+      assert.doesNotMatch(pane.text,/Pinned proposal reference|Selected changes|Keep as comparison/);
+    } else {
+      assert.equal(state.value,variant);
+      assert.match(status.text,/Proposal reopened/);
+      assert.match(opened.text,new RegExp(requested));
+    }
+  }
   const refused = view.mount(() => Promise.reject({code:'unknown-commit',message:'/home/local/private'}),{name:'review',revision:'b'.repeat(40)});
   await refused.children[2].listeners.submit(submit);
   assert.match(refused.text,/lacks the requested Git history/); assert.ok(!refused.text.includes('/home/local/private'));
@@ -114,7 +143,7 @@ async function main() {
   assert.equal(old.value, undefined); assert.equal(oldOutput.children.length, 0);
   await oldForm.listeners.submit(submit); assert.equal(sequence.length, 1);
   allow = true; assert.doesNotMatch(reopen(active).text,/Previously read committed proposal|Author text/);
-  const withTarget = { ...record, proposal: { ...record.proposal, target:{reference:'steps/followup'} },
+  const withTarget = { ...defaultRecord, proposal: { ...record.proposal, target:{reference:'steps/followup'} },
     proposal_source: { ...record.proposal_source, blob: 'd'.repeat(40) } };
   const planCalls = [], planState = {name:'review',revision:'b'.repeat(40),value:withTarget}; let finishPlan;
   const planResult = {format:'tuldok_decision_proposal_plan_v1', target:'steps/followup', proposal_source:withTarget.proposal_source,
@@ -249,7 +278,8 @@ async function main() {
   const reopening = live.iForm.listeners.submit(submit);
   assert.deepEqual(JSON.parse(JSON.stringify(indexCalls[2])), ['decision_review_proposal',
     {name:'use-this',revision:index.revision}]);
-  indexReplies[2]({...record, proposal_source:{revision:index.revision,path:'notes/use-this.json'}}); await reopening;
+  indexReplies[2]({...record, proposal_source:{revision:index.revision,path:'notes/use-this.json'},
+    comparison:{...record.comparison,revision:index.revision}}); await reopening;
   const selected = indexState.value;
   const latest = {...index, revision:'4'.repeat(64), proposals:[{name:'new-note',question:'New note'}]};
   readIndex = live.find.listeners.click();
@@ -277,7 +307,8 @@ async function main() {
   const b = {...proposal('beta','b',{evidence:[pin('alternate.json','c')],inputs:[pin('cases.csv','5','code','src/cases.csv')],
     target:{reference:'steps/b',definition:pin('steps/b.json','4')}},'checked','d'),
     prepared_target:{state:'ready-for-preview'}};
-  const u = proposal('unavailable','e',{inputs:[pin('cases.csv','f','code','src/cases.csv')]},'unavailable');
+  const authoredUnavailable = proposal('unavailable','e',{inputs:[pin('cases.csv','f','code','src/cases.csv')]},'unavailable');
+  const u = {...authoredUnavailable,comparison:{...authoredUnavailable.comparison,state:'not-checked'}};
   const pairCalls = [], pairReplies = []; let pairState = {value:a,name:'alpha',revision:a.proposal_source.revision};
   const pairMount = () => {
     const bucket = pairState;
@@ -299,6 +330,7 @@ async function main() {
     const form = pair.children[2];
     form.children[0].children[0].value = value.proposal_source.path.slice(6,-5);
     form.children[1].children[0].value = value.proposal_source.revision;
+    form.children[2].children[0].value = value.comparison.revision;
     const pending = form.listeners.submit(submit);
     assert.match(comparison.text,/Reopen this note with a different Git revision/);
     pairReplies.at(-1)(value); await pending;
@@ -307,6 +339,7 @@ async function main() {
     const form = pair.children[2];
     form.children[0].children[0].value = value.proposal_source.path.slice(6,-5);
     form.children[1].children[0].value = value.proposal_source.revision;
+    form.children[2].children[0].value = value.comparison.revision;
     return form.listeners.submit(submit);
   }
   const detachedDuringOpen = comparison, openPair = startPair(b);
@@ -518,6 +551,59 @@ async function main() {
     ]);
     assert.match(planLive(action).text,/Preview unavailable/);
   }
+  // Neither the delivery comparison nor a changed historical comparison proves currentness.
+  const deliveryCheck = checkAt(noteRevision);
+  const changedBase = checkAt(nextCheck);
+  const changedTarget = {...changedBase, comparison:{...changedBase.comparison, files:changedBase.comparison.files.map(row =>
+    row.kind === 'target' ? {...row,state:'changed',current_blob:'7'.repeat(40)} : row)}};
+  const checkoutRevision = 'e'.repeat(40);
+  const checkoutTarget = {...changedTarget, comparison:{...changedTarget.comparison, revision:checkoutRevision,
+    files:changedTarget.comparison.files.map(row => row.kind === 'target' ? {...row,current_blob:'8'.repeat(40)} : row)}};
+  const advice = 'Use Find committed proposals to confirm the checkout’s Git revision. If it differs from the displayed comparison, enter it in Compare to another commit and reopen the same note with its original proposal revision.';
+  const currentCheckCalls = [];
+  let problem = 'selected-files-changed';
+  const currentCheck = view.mount((operation,args) => {
+    currentCheckCalls.push([operation,args]);
+    if (operation === 'decision_proposal_plan') return Promise.reject({code:problem});
+    if (operation === 'decision_proposal_index') return Promise.resolve({...index,revision:checkoutRevision,proposals:[]});
+    assert.equal(operation,'decision_review_proposal'); // No automatic discovery or plan after Reopen.
+    return Promise.resolve(args.compare_to === checkoutRevision ? checkoutTarget : args.compare_to ? changedTarget : deliveryCheck);
+  }, {name:sameName,revision:noteRevision,value:deliveryCheck,anchor:changedTarget});
+  const currentForm = currentCheck.children[2], currentCompare = currentForm.children[2].children[0];
+  const clickCurrentPreview = async () => {
+    const action = planOf(currentCheck);
+    await planButton(action).listeners.click();
+    return planLive(action).text;
+  };
+  assert.deepEqual(currentCheckCalls,[]);
+  assert.ok((await clickCurrentPreview()).includes(advice),'An already kept comparison is not the open comparison.');
+  currentCompare.value = nextCheck; currentCompare.listeners.input();
+  await currentForm.listeners.submit(submit);
+  assert.match(currentCheck.children[4].children[0].text,/File check: +Changed/);
+  assert.ok((await clickCurrentPreview()).includes(advice),'Historical differences do not establish currentness.');
+  await currentCheck.children[5].children[0].listeners.click();
+  assert.ok(currentCheck.children[5].text.includes(checkoutRevision));
+  assert.equal(currentCompare.value,nextCheck,'Discovery does not change the selected comparison.');
+  currentCompare.value = checkoutRevision; currentCompare.listeners.input();
+  await currentForm.listeners.submit(submit);
+  assert.ok((await clickCurrentPreview()).includes(advice),'The advice is conditional even after comparing to the explicitly found revision.');
+  currentCompare.value = ''; currentCompare.listeners.input();
+  await currentForm.listeners.submit(submit);
+  assert.ok((await clickCurrentPreview()).includes(advice),'Clearing and reopening cannot reuse a previous difference.');
+  problem = 'dirty';
+  assert.match(await clickCurrentPreview(),/Selected files have uncommitted edits/);
+  assert.doesNotMatch(planLive(planOf(currentCheck)).text,/Use Find committed proposals/);
+  assert.deepEqual(JSON.parse(JSON.stringify(currentCheckCalls)), [
+    ['decision_proposal_plan',{name:sameName,revision:noteRevision}],
+    ['decision_review_proposal',{name:sameName,revision:noteRevision,compare_to:nextCheck}],
+    ['decision_proposal_plan',{name:sameName,revision:noteRevision}],
+    ['decision_proposal_index',{}],
+    ['decision_review_proposal',{name:sameName,revision:noteRevision,compare_to:checkoutRevision}],
+    ['decision_proposal_plan',{name:sameName,revision:noteRevision}],
+    ['decision_review_proposal',{name:sameName,revision:noteRevision}],
+    ['decision_proposal_plan',{name:sameName,revision:noteRevision}],
+    ['decision_proposal_plan',{name:sameName,revision:noteRevision}],
+  ]);
   console.log('Decision proposal view: all assertions passed');
 }
 main().catch(error => {console.error(error);process.exitCode=1;});

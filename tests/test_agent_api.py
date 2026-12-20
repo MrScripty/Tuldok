@@ -97,6 +97,20 @@ class RegistryTests(unittest.TestCase):
         self.assertTrue(api.discovery()['operations'])
 
     @unittest.skipUnless(HAS_JSONSCHEMA, 'Optional agent jsonschema dependency is not installed.')
+    def test_grouped_compare_tool_points_to_existing_chart_panels(self):
+        selected = api.negotiate(api.capabilities(CATALOG, profile='project_folder'), CATALOG)
+        names = ('project.model_compare', 'project.chart')
+        compare, chart = api.tool_definitions({name: selected[name] for name in names})
+        self.assertIn('do not use the model flags as an overall result', compare['description'])
+        self.assertIn(f'call {chart["name"]} with the chart reference', compare['description'])
+        self.assertIn('result.data.series by group', compare['description'])
+        self.assertTrue(chart['annotations']['readOnlyHint'])
+        args = {'chart': 'charts/rollout-tradeoff'}
+        self.assertEqual(api.validate_arguments(names[1], args, version=selected[names[1]]), args)
+        self.assertEqual(api.project_request(names[1], args, version=selected[names[1]]),
+                         ('POST', '/api/project/chart', args))
+
+    @unittest.skipUnless(HAS_JSONSCHEMA, 'Optional agent jsonschema dependency is not installed.')
     def test_draft_tasks_and_no_human_or_programmatic_review(self):
         for task, annotation in api.ANNOTATIONS.items():
             args = dict(record_id=CATALOG, revision=1, source_revision=1, task=task,
