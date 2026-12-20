@@ -1,0 +1,81 @@
+'use strict';
+// Controlled renderer test; loads the production summary and controls without a server or approval.
+const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+
+class Node {
+  constructor(tag, text = '') { this.tagName = tag.toUpperCase(); this.textContent = text; this.children = []; this.listeners = {}; this.dataset = {}; }
+  appendChild(node) { this.children.push(node); return node; }
+  setAttribute() {}
+  addEventListener(type, callback) { this.listeners[type] = callback; }
+  get text() { return [this.textContent, ...this.children.map(node => node.text)].join(' ').trim(); }
+  get buttons() { return this.tagName === 'BUTTON' ? [this] : this.children.flatMap(node => node.buttons); }
+}
+const owner = {kind:'owner', scopes:['inspect','approve-execution']};
+const inspector = {kind:'agent', scopes:['inspect']};
+let identity = owner;
+const document = {
+  createElement:tag => new Node(tag), createElementNS:(_,tag) => new Node(tag), createTextNode:text => new Node('#text',text),
+};
+const window = {TuldokAuth:{identity:() => identity, fetch:() => assert.fail('A summary or its navigation must not send a request.')}};
+const context = vm.createContext({document,window});
+for (const file of ['charts.js','adapter.js','actions.js','screens.js']) {
+  const source = path.join(__dirname,'../static/project-workspace',file);
+  vm.runInContext(fs.readFileSync(source,'utf8'),context,{filename:source});
+}
+const {needs} = window.TuldokProject, {needControls} = window.LabActions, {needsList} = window.LabScreens;
+const opening = {summary:{}, status:{unsaved:[],removed:[],added:[],changed:[],missing:[],irregular:[]},
+  environments:[],runs:[],shaped:{}};
+const ready = {state:'awaiting-approval', every:false, requested_by:{label:'The same agent'},
+  requested_at:'2026-12-20T16:00:00Z'};
+const common = ['steps/first','steps/second','steps/third'];
+// Deliberately equal prefixes: shortened IDs would leave these two cards indistinguishable.
+const a = {...ready,id:'a'.repeat(31)+'1',targets:[...common,'steps/alternative-a']};
+const b = {...ready,id:'a'.repeat(31)+'2',targets:[...common,'steps/alternative-b']};
+const routes = [];
+const render = requests => needsList(needs({...opening,requests}), n => needControls(n,(...args) => routes.push(args))).children;
+const labels = row => row.buttons.map(button => button.textContent);
+const pair = render([a,b]);
+assert.equal(pair.length,2);
+assert.notEqual(pair[0].text,pair[1].text);
+for (const [row,request] of pair.map((row,i) => [row,[a,b][i]])) {
+  assert.ok(row.text.includes(request.id));
+  assert.match(row.text,/Not all targets are shown here/);
+  assert.match(row.text,/steps\/first, steps\/second, steps\/third and 1 more/);
+  assert.doesNotMatch(row.text,/steps\/alternative-/);
+  assert.deepEqual(labels(row),['Review all 4 requested targets on Train']);
+  row.buttons[0].listeners.click();
+}
+assert.deepEqual(routes,[['train','request:'+a.id],['train','request:'+b.id]]);
+const fourPlus = render([{...a,targets:[...a.targets,'steps/another']}])[0];
+assert.deepEqual(labels(fourPlus),['Review all 5 requested targets on Train']);
+const short = {...a, targets:common};
+for (const full of [short,{...short,targets:common.slice(0,1)}]) {
+  const [row] = render([full]);
+  assert.deepEqual(labels(row),['Approve','Decline','Open on Train']);
+  assert.ok(!row.text.includes(full.id));
+}
+const unverifiable = [
+  {...a,every:true}, {...a,every:true,targets:undefined}, {...a,every:undefined},
+  {...a,targets:undefined}, {...a,targets:null}, {...a,targets:'steps/first'}, {...a,targets:{}},
+  {...a,targets:[]}, {...a,targets:['steps/first','steps/first']},
+  {...a,targets:[...common,'steps/first']}, {...a,targets:[...common,null]}, {...a,targets:['steps/first',{}]},
+  {...a,targets:['not-a-target/first']}, {...a,targets:['steps/First']}, {...a,targets:['steps/first\n']},
+  {...a,targets:['steps/one/two']}, {...a,targets:['steps/'+'a'.repeat(121)]},
+  {...a,targets:Array.from({length:51},(_,i) => 'steps/t'+i)},
+];
+for (const request of unverifiable) {
+  const [row] = render([request]);
+  assert.ok(row.text.includes(request.id));
+  assert.deepEqual(labels(row),['Review request on Train']);
+  assert.doesNotMatch(row.text,/Review all \d+| and \d+ more|\[object Object\]/);
+}
+for (const valid of ['datasets/data-0','recipes/fit-one','benchmarks/score.1','steps/eval_1','sweeps/sweep-v1']) {
+  assert.deepEqual(labels(render([{...short,targets:[valid]}])[0]),['Approve','Decline','Open on Train']);
+}
+identity = inspector;
+assert.deepEqual(labels(render([a])[0]),['Review all 4 requested targets on Train']);
+assert.deepEqual(labels(render([unverifiable[0]])[0]),['Review request on Train']);
+assert.deepEqual(labels(render([short])[0]),['Open on Train']);
+assert.deepEqual(render([{...a,state:'queued'}])[0].buttons,[]);
+assert.equal(routes.length,2);
+console.log('Needs you shows the exact request and routes truncated target lists to Train without approval controls.');

@@ -182,9 +182,13 @@ window.LabActions = (() => {
     const items = [];
     if (n.request) {
       const id = n.request.id;
-      items.push({ id: 'approve', label: 'Approve', cls: 'btn sm primary', who: 'owner', op: 'approve_build', args: () => ({ request: id }), busy: 'Approving…' });
-      items.push(declineItem(id));
-      items.push({ id: 'open', label: 'Open on Train', cls: 'btn sm ghost', onClick: () => go('train', 'request:' + id) });
+      if (n.canDecideFromSummary === true) {
+        items.push({ id: 'approve', label: 'Approve', cls: 'btn sm primary', who: 'owner', op: 'approve_build', args: () => ({ request: id }), busy: 'Approving…' });
+        items.push(declineItem(id));
+      }
+      const label = n.canDecideFromSummary === true ? 'Open on Train' :
+        n.targetReviewCount ? 'Review all ' + n.targetReviewCount + ' requested targets on Train' : 'Review request on Train';
+      items.push({ id: 'open', label, cls: 'btn sm ghost', onClick: () => go('train', 'request:' + id) });
     } else if (n.save) {
       items.push(saveItem());
       for (const ref of n.references.slice(0, 6)) {

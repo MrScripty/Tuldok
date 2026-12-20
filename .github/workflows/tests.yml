@@ -375,6 +375,7 @@ jobs:
           BROWSER: /usr/bin/google-chrome
       - name: Verify decision renderers and authenticated proposal discovery, reopen and preview
         run: |
+          node tests/test_workspace_approval_summary.cjs
           node tests/test_decision_review_view.cjs
           node tests/test_decision_proposal_view.cjs
           node tests/test_decision_proposal_report_view.cjs

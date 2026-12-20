@@ -364,7 +364,19 @@ window.TuldokProject = (() => {
     const out = [];
     for (const r of requests) if (r.state === 'awaiting-approval') {
       const who = r.requested_by && (r.requested_by.label || r.requested_by.kind) || 'someone';
-      out.push({ kind: 'approval', key: 'request:' + r.id, request: r, text: 'A build of ' + (r.every ? 'everything buildable' : listed(r.targets || [])) + ', asked by ' + who + ' on ' + day(r.requested_at) + ', awaits your approval.' });
+      const targets = r.targets, limit = 3;
+      // Unexpected or non-explicit targets belong in the exact request view, not in a quick decision.
+      const exact = r.every === false && Array.isArray(targets) && targets.length >= 1 && targets.length <= 50 &&
+        new Set(targets).size === targets.length && targets.every(target => typeof target === 'string' &&
+          /^(?:datasets|models|recipes|benchmarks|steps|environments|charts|annotations|sweeps)\/[a-z0-9][a-z0-9._-]{0,119}(?![\s\S])/.test(target));
+      const targetReviewCount = exact && targets.length > limit ? targets.length : 0;
+      const canDecideFromSummary = exact && !targetReviewCount;
+      const description = exact ? 'A build of ' + listed(targets, limit) :
+        r.every === true ? 'A build of everything buildable' : 'A build request';
+      const text = description + ', asked by ' + who + ' on ' + day(r.requested_at) + ', awaits your approval.';
+      const note = targetReviewCount ? ' Not all targets are shown here.' : ' Review the request’s scope on Train.';
+      out.push({ kind: 'approval', key: 'request:' + r.id, request: r, canDecideFromSummary, targetReviewCount,
+        text: canDecideFromSummary ? text : text + ' Request ' + r.id + '.' + note });
     }
     if (status.unsaved.length) out.push({ kind: 'changed', key: 'unsaved', save: true, references: status.unsaved.map(String), text: plural(status.unsaved.length, 'definition has', 'definitions have') + ' unsaved edits: ' + listed(status.unsaved.map(String)) + '.' });
     const typed = annotationsUnsaved(status);
