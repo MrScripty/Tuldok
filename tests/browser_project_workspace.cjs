@@ -38,7 +38,12 @@ const report = qaDirectory(root, decisionOnly ? 'decision-proposal-actual' : lab
 const children = [], checks = [], errors = [], failedRequests = [], bounds = [];
 const decisionRequests = [], decisionAssets = new Map(), decisionNetworkErrors = [];
 let decisionLogoutRequest, decisionLogoutStatus;
-function expectedLogoutDenial(url, status) {
+const savedCaseRefreshes = new Set();
+function expectedLogoutDenial(url, status, requestId) {
+  if (url === origin + '/api/project/saved_case') {
+    // Existing Overview redraws its saved-validation card with a plain read after sign-out.
+    return decisionLogoutStatus === 200 && status === 401 && savedCaseRefreshes.has(requestId);
+  }
   // Sign-out can race its ordinary read-only Overview refresh, not any decision operation.
   return decisionLogoutStatus === 200 && status === 401 && [
     '/api/agent/capabilities', '/api/project/summary', '/api/project/map', '/api/project/workspace_refresh',
@@ -244,10 +249,10 @@ async function decisionJourney(expected, activityBefore, folder, before) {
   assert.equal((await api('activity')).total, activityBefore, 'No project mutations may be recorded.');
   assert.deepEqual(snapshot(folder), before, 'The served project remains unchanged.');
   assert.deepEqual(errors, [], 'No browser script or non-network console error.');
-  assert.deepEqual(failedRequests.filter(({url,status}) => !expectedLogoutDenial(url,status)), [],
+  assert.deepEqual(failedRequests.filter(({url,status,requestId}) => !expectedLogoutDenial(url,status,requestId)), [],
     'Only ordinary anonymous refresh reads may return 401 after the accepted sign-out.');
   assert.deepEqual(decisionNetworkErrors.filter(({url,text}) => !(
-    /\b401\b/.test(text) && failedRequests.some(row => row.url === url && expectedLogoutDenial(row.url,row.status))
+    /\b401\b/.test(text) && failedRequests.some(row => row.url === url && expectedLogoutDenial(row.url,row.status,row.requestId))
   )), [], 'No unrelated browser network console errors.');
   check('Real sign-out clears both decision cards and discards an already-accepted plan reply.');
   check('Actual authenticated Overview opens and previews an exact proposal, compares it to a second pinned proposal, and clears without a run or request.');
@@ -490,6 +495,8 @@ assert service.Service(sys.argv[1]).call('request_build', {'targets': ['recipes/
       const request = event.params.request, pathname = new URL(request.url).pathname;
       if (request.method === 'POST' && request.url === origin + '/api/access/logout')
         decisionLogoutRequest = event.params.requestId;
+      if (request.method === 'POST' && request.url === origin + '/api/project/saved_case' && request.postData === '{}' &&
+          decisionLogoutStatus === 200) savedCaseRefreshes.add(event.params.requestId);
       const operation = pathname.match(/^\/api\/project\/(decision_[a-z_]+)$/)?.[1];
       if (operation) decisionRequests.push({operation,method:request.method,
         contract:Object.entries(request.headers).find(([name])=>name.toLowerCase()==='tuldok-operation-contract')?.[1],
@@ -503,7 +510,8 @@ assert service.Service(sys.argv[1]).call('request_build', {'targets': ['recipes/
       else errors.push(text + ' ' + (url || ''));
     }
     if (event.method === 'Network.loadingFailed' && !event.params.canceled) failedRequests.push({ id: event.params.requestId, error: event.params.errorText });
-    if (event.method === 'Network.responseReceived' && event.params.response.status >= 400) failedRequests.push({ url: event.params.response.url, status: event.params.response.status });
+    if (event.method === 'Network.responseReceived' && event.params.response.status >= 400) failedRequests.push({ url: event.params.response.url, status: event.params.response.status,
+      ...(decisionOnly ? {requestId:event.params.requestId} : {}) });
   } });
   send = session.send;
   evaluate = async expression => { const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (result.exceptionDetails) throw Error(JSON.stringify(result.exceptionDetails)); return result.result.value; };
