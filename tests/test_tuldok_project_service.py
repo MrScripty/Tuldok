@@ -39,7 +39,7 @@ def agent(*scopes):
 
 EVERY_AGENT_SCOPE = agent('inspect', 'edit', 'execute', 'cancel', 'freeze', 'expose-holdout')
 REQUEST_OPERATIONS = ('request_build', 'approve_build', 'decline_build', 'cancel_build', 'build_requests',
-                      'build_request', 'wait_build')
+                      'build_request', 'build_request_status', 'wait_build')
 SECRET = 'not-to-be-sent-7f3a'
 
 
@@ -48,7 +48,7 @@ class Table(unittest.TestCase):
 
     def test_every_operation_is_declared_once(self):
         names = [operation.name for operation in operations.OPERATIONS]
-        self.assertEqual(len(names), 118)
+        self.assertEqual(len(names), 119)
         proposal_plan = operations.by_name('decision_proposal_plan')
         self.assertEqual(proposal_plan.who, 'inspect')
         self.assertIs(proposal_plan.mutation, False)

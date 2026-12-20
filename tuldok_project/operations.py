@@ -459,8 +459,8 @@ OPERATIONS = (
     Operation('build_request', 'Read one request and its runs, optionally checking a pending plan and limits '
               'with preview before approval and include_experiment for owner source review.', 'inspect', False,
               _arguments(['request'], request=_REQUEST, preview=_FLAG, include_experiment=_FLAG), REQUEST + ('runs',)),
-    Operation('build_request_status', 'Read one exact request in this workspace with only bounded run status. '
-              'Omits commands, logs, paths and approval details; to follow work, keep its full request ID.',
+    Operation('build_request_status', 'Use a full request ID to read bounded status in this workspace without '
+              'commands, logs, paths or approval details.',
               'inspect', False, _arguments(['request'], request={'type': 'string', 'pattern': FULL_REQUEST_ID,
                                                                  'maxLength': 32}),
               ('project_id', 'id', 'state', 'ended', 'cancel_requested', 'runs', 'runs_truncated')),

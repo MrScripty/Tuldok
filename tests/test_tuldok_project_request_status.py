@@ -8,6 +8,8 @@ import unittest
 from unittest.mock import patch
 import uuid
 
+from psycopg.types.json import Jsonb
+
 from tuldok_project import build_requests, builds, store, v1
 import test_tuldok_project_builds as build_fixture
 
@@ -27,8 +29,8 @@ class RequestStatus(build_fixture.BuildCase):
                 project._execute(
                     """INSERT INTO {schema}.build_requests
                               (id,state,targets,every,scratch,covers,covers_sha256,requested_at,requested_by,problem)
-                       VALUES (%s,'awaiting-approval','[]',false,false,'{}','',now(),'{}',%s)""",
-                    (request, MARKER))
+                       VALUES (%s,'awaiting-approval',%s,false,false,%s,'',now(),%s,%s)""",
+                    (request, Jsonb([]), Jsonb({}), Jsonb({}), MARKER))
 
     @staticmethod
     def _run(project, run, plan, age, state, exit_status):
@@ -36,10 +38,9 @@ class RequestStatus(build_fixture.BuildCase):
             """INSERT INTO {schema}.runs
                       (id,reference,subject,plan_id,state,scratch,commit,definition,inputs,
                        argv,env,directory,queued_at,exit_status)
-               VALUES (%s,'steps/same','',%s,%s,false,'','{}','{}',
-                       jsonb_build_array(CAST(%s AS text)),jsonb_build_object('DATA',CAST(%s AS text)),%s,
-                       TIMESTAMPTZ '2000-01-01 00:00:00+00' + (%s * interval '1 second'),%s)""",
-            (run, plan, state, MARKER, MARKER, MARKER, age, exit_status))
+               VALUES (%s,'steps/same','',%s,%s,false,'',%s,%s,%s,%s,%s,
+                       TIMESTAMPTZ '2000-01-01 00:00:00+00' + (%s::integer * interval '1 second'),%s)""",
+            (run, plan, state, '{}', Jsonb({}), Jsonb([MARKER]), Jsonb({'DATA': MARKER}), MARKER, age, exit_status))
 
     def test_same_exact_id_through_lifecycle_and_unattached_run(self):
         from tuldok_project.service import Service
