@@ -546,9 +546,18 @@ class OfflineNotes(unittest.TestCase):
         study_bytes = self.note.read_bytes()
         saved, blocks = replay.read_handoff(project_id, study_bytes)
         study_check = blocks[case_notes.STUDY_FENCE]['checksum']
+        incomplete = dict(saved, runs={})
+        interpretation = {key: blocks[case_notes.STUDY_FENCE][key] for key in operations.STUDY_NOTE['required']}
+        history_name = 'incomplete.md'
+        history_text = '\n'.join([*case_notes.study_intro(incomplete, interpretation, 'PROJECT', {}, history_name),
+                                  replay.block(replay.FENCE, incomplete)])
+        (self.notes / history_name).write_text(history_text)
+        _, history_blocks = replay.read_handoff(project_id, history_text)
+        history_check = history_blocks[case_notes.STUDY_FENCE]['checksum']
         selection = dict(output='result', control='result', case='01', key='id', truth='truth',
                          prediction='prediction', baseline='baseline', reasoning='Inert example.',
-                         limitation='Not measured.', next_experiment='Review the named study.')
+                         limitation='Not measured.', next_experiment='Review the named study.',
+                         studies=[dict(note=self.note.name, check=study_check)])
         observation = dict(outcome='both_correct', paired=1, unpaired=0, baseline_errors=0, selected_errors=0)
         case = case_notes._entry(saved, dict(selection=selection, observation=observation))
         initial = '\n'.join([replay.block(case_notes._FENCE, case), replay.block(replay.FENCE, saved)])
@@ -568,8 +577,8 @@ class OfflineNotes(unittest.TestCase):
                     subprocess.run(['git', 'clone', '-q', '--no-local', str(self.root), str(clone)], check=True)
                     subprocess.run(['git', '-C', str(clone), 'remote', 'remove', 'origin'], check=True)
 
-                    def cli(*args):
-                        return self.invoke('argv-cli', git=True, extra=(json.dumps(args),), cwd=clone)
+                    def cli(*args, git=True):
+                        return self.invoke('argv-cli', git=git, extra=(json.dumps(args),), cwd=clone)
 
                     shown = cli('saved-case', '--summary', '--note', self.note.name, '--', name)
                     self.assertEqual((shown.returncode, shown.stderr), (0, ''))
@@ -577,6 +586,26 @@ class OfflineNotes(unittest.TestCase):
                     case_path = f'{name}/notes/{case_notes.SAVED_PATH}'
                     self.assertEqual(line, shlex.join(['tu', 'case-followup', prefix + name, prefix + case_path,
                                                        '--from-study', self.note.name, '--check', study_check]))
+
+                    def check(note, checksum, *flags):
+                        return ['tu', 'saved-case', prefix + name, '--note', note, '--check', checksum, *flags]
+
+                    default = cli('saved-case', '--summary', '--', name)
+                    history = cli('saved-case', '--summary', '--note', history_name, '--', name)
+                    for rendered, expected in (
+                            (shown, [check(self.note.name, study_check)]),
+                            (default, [check(case_notes.SAVED_PATH, case['checksum']),
+                                       check(self.note.name, study_check)]),
+                            (history, [check(history_name, history_check, '--history', '--text')])):
+                        self.assertEqual((rendered.returncode, rendered.stderr), (0, ''))
+                        checks = [shlex.split(line) for line in rendered.stdout.splitlines()
+                                  if line.startswith('tu saved-case ')]
+                        self.assertEqual(checks, expected)
+                        for words in checks:
+                            no_profile = cli(*words[1:], git=False)
+                            self.assertEqual((no_profile.returncode, no_profile.stdout, no_profile.stderr), (
+                                2, '', 'No database is set: pass --database-url or set TULDOK_DATABASE_URL.\n'))
+
                     working_study = clone / name / 'notes' / self.note.name
                     working_study.write_text('Working edit; the draft must cite the committed study.')
                     draft = cli(*shlex.split(line)[1:])

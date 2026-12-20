@@ -2098,7 +2098,7 @@ def _read_decision(arguments):
 def _print_study_checks(folder, studies, *, stream=None):
     import shlex
     for study in studies:
-        command = ['tu', 'saved-case', folder, '--note', study['note'], '--check', study['check']]
+        command = ['tu', 'saved-case', _positional_path(folder), '--note', study['note'], '--check', study['check']]
         if study.get('view'):
             command.append('--view')
         print('Cited study · check separately', file=stream)
@@ -2112,7 +2112,7 @@ def _decision_summary(folder, record):
     from .case_notes import SAVED_PATH
 
     def print_check(decision):
-        command = ['tu', 'saved-case', folder, '--note', record['path'], '--check', decision['checksum']]
+        command = ['tu', 'saved-case', _positional_path(folder), '--note', record['path'], '--check', decision['checksum']]
         if decision.get('view'):
             command.append('--view')
         print('Check this decision as JSON, or use a preview below.')
@@ -2129,8 +2129,8 @@ def _decision_summary(folder, record):
             print('Validation citation problem: ' + problem)
             print('Restore the original receipt before checking evidence or replaying this study.')
             print('With a private profile, inspect local run history (metadata only; no verification or build):')
-            print(shlex.join(['tu', 'saved-case', folder, '--note', record['path'], '--check', study['checksum'],
-                              '--history', '--text']))
+            print(shlex.join(['tu', 'saved-case', _positional_path(folder), '--note', record['path'],
+                              '--check', study['checksum'], '--history', '--text']))
             return
         for line in study.get('input_advice', ()):
             print(line)
