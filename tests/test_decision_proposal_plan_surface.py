@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import Mock
 
 import jsonschema
-from tuldok_project import documents, folder, operations, snapshot
+from tuldok_project import decision_proposal, documents, folder, operations, snapshot
 from tuldok_project.errors import ProjectError
 
 REPO = Path(__file__).resolve().parents[1]
@@ -57,7 +57,8 @@ class ProposalPlanSurface(unittest.TestCase):
                         'prepared_target': {'state': 'ready-for-preview', 'reason': None, 'reference': TARGET,
                                             'revision': COMMIT, 'definition_blob': BLOB, 'definition_sha256': DIGEST},
                         'proposal_source': {'revision': NOTE, 'blob': BLOB}}
-        self.proposal = SimpleNamespace(Refused=type('Refused', (Exception,), {}), reopen=Mock(return_value=self.checked))
+        self.proposal = SimpleNamespace(Refused=type('Refused', (Exception,), {}),
+                                        reopen=Mock(return_value=self.checked), _pins=decision_proposal._pins)
         self.head = SimpleNamespace(commit=COMMIT, top='/repo', prefix='project',
                                     _local=lambda name: 'project/' + name,
                                     required=Mock(side_effect=lambda *_: iter([json.dumps(self.manifest)])))
@@ -108,7 +109,10 @@ class ProposalPlanSurface(unittest.TestCase):
         self.assertNotIn('approval-identifier', str(result))
         self.assertNotIn('/secret/', str(result))
         self.assertGreaterEqual(self.git._changed_tracked.call_count, 3)
-        self.assertIn('data/cases.csv', self.git._changed_tracked.call_args.args[1])
+        self.assertEqual(self.git._changed_tracked.call_args.args[1], [
+            'data/cases.csv', 'project/notes/check.json', 'project/notes/rule.json', 'project/steps/recheck.json',
+            'project/tuldok.json',
+        ])
 
     def test_failed_guard_never_calls_planner(self):
         self.checked['prepared_target'].update(state='blocked', reason='selected-files-changed')
@@ -124,6 +128,29 @@ class ProposalPlanSurface(unittest.TestCase):
             self.call()
         self.assertEqual(denied.exception.code, 'dirty')
         self.planner.review.assert_not_called()
+
+    def test_explicit_comparison_report_is_selected_before_and_after_planning(self):
+        path = 'project/notes/prior.json'
+        self.checked['proposal']['comparison_report'] = {'repository_path': path}
+        self.checked['original'] = {'state': 'checked', 'comparison_report': {'state': 'checked'}}
+        for dirty_check in (1, 4):
+            with self.subTest(dirty_check=dirty_check):
+                self.git._changed_tracked.reset_mock()
+                self.planner.review.reset_mock()
+                self.finish.reset_mock()
+
+                def changed(_root, paths):
+                    self.assertIn(path, paths)
+                    return [path] if self.git._changed_tracked.call_count == dirty_check else []
+
+                self.git._changed_tracked.side_effect = changed
+                with self.assertRaises(ProjectError) as denied:
+                    self.call()
+                self.assertEqual(denied.exception.code, 'dirty')
+                self.assertNotIn(path, str(denied.exception))
+                self.assertEqual(self.git._changed_tracked.call_count, dirty_check)
+                self.assertEqual(self.planner.review.call_count, int(dirty_check == 4))
+                self.assertEqual(self.finish.call_count, int(dirty_check == 4))
 
     def test_configured_project_must_match(self):
         self.project.project_id = '2' * 32

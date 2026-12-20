@@ -71,6 +71,15 @@ class DecisionProposalSurface(unittest.TestCase):
                 cli.main(PLAN + (flag, 'other'))
             self.assertEqual(found.exception.code, 2)
 
+    def test_comparison_report_is_explicit_and_only_accepted_on_preview(self):
+        with patch.object(v1, 'preview_decision_proposal', return_value={}) as preview:
+            self.assertEqual(self.invoke(PREVIEW + ('--comparison-report', 'notes/prior.json')), (0, {}, ''))
+        self.assertEqual(preview.call_args.kwargs['comparison_report'], 'notes/prior.json')
+        for args in (OPEN, PLAN):
+            with self.subTest(args=args), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as found:
+                cli.main(args + ('--comparison-report', 'notes/prior.json'))
+            self.assertEqual(found.exception.code, 2)
+
     def test_plan_requires_profile_and_forwards_to_existing_inspect_route(self):
         with patch.dict('os.environ', {cli.DATABASE_VARIABLE: ''}), patch.object(v1, 'Project') as project:
             self.assertEqual(self.invoke(PLAN), (1, {'error': {'code': 'profile-required'}}, ''))
@@ -122,10 +131,12 @@ class DecisionProposalSurface(unittest.TestCase):
                       inputs=[{'scope': 'code', 'path': 'data.csv'}])
         with patch.object(tuldok_project, 'decision_proposal', core, create=True):
             self.assertEqual(v1.preview_decision_proposal('project', **chosen), {'scientific_verification': False})
+            self.assertEqual(v1.preview_decision_proposal(
+                'project', comparison_report='notes/prior.json', **chosen), {'scientific_verification': False})
             with self.assertRaises(v1.Error) as found:
                 v1.open_decision_proposal('project', 'decision.json', revision=REV)
-        self.assertEqual(forwarded, [('project', chosen), ('project', 'decision.json',
-                                                          {'revision': REV, 'compare_to': None})])
+        self.assertEqual(forwarded, [('project', chosen), ('project', {**chosen, 'comparison_report': 'notes/prior.json'}),
+                                      ('project', 'decision.json', {'revision': REV, 'compare_to': None})])
         self.assertEqual(found.exception.code, 'stale')
         self.assertNotIn('secret', str(found.exception))
 

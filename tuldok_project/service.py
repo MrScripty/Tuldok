@@ -764,8 +764,9 @@ class Service:
                     or prepared['definition_sha256'] != definition['sha256']
                     or target != proposal['target']['reference']):
                 raise store.ProjectError('Proposal target identity changed. Reopen the proposal.', 'stale')
-            pins = [proposal['rule'], *proposal['evidence'], *proposal['inputs'], definition]
-            paths = sorted({pin['repository_path'] for pin in pins} | {head._local(folder.PROJECT_FILE)})
+            # Recheck the same selected files before and after planning; do not let the live guard drift from reopen.
+            paths = sorted({pin['repository_path'] for _, pin, _ in decision_proposal._pins(proposal)}
+                           | {head._local(folder.PROJECT_FILE)})
             project_path = os.path.normpath(os.path.join(head.top, head.prefix))
             manifests = head.required({folder.PROJECT_FILE: folder.PROJECT_LIMIT}, {})
             if manifests is None:

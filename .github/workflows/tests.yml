@@ -377,6 +377,7 @@ jobs:
         run: |
           node tests/test_decision_review_view.cjs
           node tests/test_decision_proposal_view.cjs
+          node tests/test_decision_proposal_report_view.cjs
           node tests/browser_decision_review_component.cjs
           node tests/browser_project_workspace.cjs --decision-proposal-only
         env:

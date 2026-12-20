@@ -35,6 +35,26 @@ window.TuldokDecisionProposal = (() => {
       labeled('Original evidence', stateText(original?.state)));
     if (original?.reason) plan.append(labeled('Reason', REASONS[original.reason] || original.reason));
     if (proposal.target?.reference) plan.append(labeled('Proposed target', proposal.target.reference, 'decision-reference'));
+    if (proposal.comparison_report) {
+      const report = original?.comparison_report;
+      const linked = el('section'); linked.append(el('h4', 'Linked historical comparison'),
+        labeled('Committed report', proposal.comparison_report.path, 'decision-reference'));
+      if (report?.state === 'checked') {
+        linked.append(el('p', 'Rechecked against its own historical Git evidence. This does not verify a current result or a scientific conclusion.'),
+          labeled('Historical evidence revision', report.revision, 'decision-reference'));
+      } else {
+        const reasons = { 'unknown-commit': 'This checkout lacks the report’s historical Git revision.',
+          stale: 'The report differs from its committed evidence.',
+          'comparison-project-mismatch': 'The report selects evidence from a different project.',
+          'comparison-provenance-mismatch': 'The report’s manifest citation does not match its committed evidence.',
+          'invalid-comparison-report': 'The linked file is not a usable saved comparison.' };
+        linked.append(labeled('Report check', report ? stateText(report.state) : 'Not checked'),
+          el('p', reasons[report?.reason] || 'The historical report could not be rechecked. This is separate from checking the selected file identities.', 'note'));
+        if (value.prepared_target?.reason === 'comparison-report-not-checked')
+          linked.append(el('p', 'A plan cannot be previewed from this proposal until its linked report can be rechecked.', 'note'));
+      }
+      plan.append(linked);
+    }
     const change = el('section'); change.append(el('h3', 'Selected changes'),
       labeled('Status', stateText(comparison?.state)), labeled('Compared revision', comparison?.revision, 'decision-reference'));
     if (comparison?.reason) change.append(labeled('Reason', REASONS[comparison.reason] || comparison.reason));
@@ -42,7 +62,8 @@ window.TuldokDecisionProposal = (() => {
     if (files.length) {
       const list = el('ul', null, 'proposal-files');
       for (const file of files) {
-        const row = el('li'); row.append(labeled(KINDS[file.kind] || 'Selected file', file.path, 'decision-reference'),
+        const row = el('li'); row.append(labeled(file.kind === 'comparison-report' ? 'Linked comparison file' : KINDS[file.kind] || 'Selected file',
+          file.path, 'decision-reference'),
           labeled('File check', FILES[file.state] || 'Unavailable'));
         if (file.reason) row.append(labeled('Reason', REASONS[file.reason] || file.reason));
         list.append(row);

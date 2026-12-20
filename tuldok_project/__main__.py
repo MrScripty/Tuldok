@@ -109,6 +109,8 @@ def _parser():
     preview.add_argument('--next-test', required=True, help='share-safe authored proposal, not a command to run')
     preview.add_argument('--target', help='optional exact committed steps/NAME for a separate plan preview')
     preview.add_argument('--rule', required=True, help='project-relative decision-rule JSON path')
+    preview.add_argument('--comparison-report',
+                         help='optional project-relative committed saved comparison to recheck against its history')
     for option in ('evidence', 'input'):
         preview.add_argument('--' + option, action='append', nargs=2, required=True, metavar=('SCOPE', 'PATH'),
                              help='repeat as needed; scope is project or code; use a path relative to that scope')
@@ -3068,7 +3070,9 @@ def _decision_proposal(arguments):
                 rationale=arguments.rationale, next_test=arguments.next_test, rule=arguments.rule,
                 evidence=[{'scope': scope, 'path': path} for scope, path in arguments.evidence],
                 inputs=[{'scope': scope, 'path': path} for scope, path in arguments.input],
-                **({'target': arguments.target} if arguments.target is not None else {}))
+                **{key: value for key, value in (('target', arguments.target),
+                                                      ('comparison_report', arguments.comparison_report))
+                   if value is not None})
         elif arguments.proposal_action == 'plan':
             result = _proposal_plan(arguments)
         elif arguments.proposal_action == 'list':

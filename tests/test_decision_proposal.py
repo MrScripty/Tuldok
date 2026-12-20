@@ -1,4 +1,5 @@
 """Exact portable bytes, not a connected run or asserted finding."""
+from copy import deepcopy
 import hashlib
 import json
 from pathlib import Path
@@ -8,7 +9,8 @@ import unittest
 from unittest.mock import patch
 
 from test_next_test_decision_rule import valid
-from tuldok_project import decision_proposal as d, snapshot
+import test_tuldok_project_saved_comparison as comparison_tests
+from tuldok_project import decision_proposal as d, saved_comparison, snapshot
 
 
 class DecisionProposalTests(unittest.TestCase):
@@ -127,6 +129,98 @@ class DecisionProposalTests(unittest.TestCase):
         wrong = self.commit('Tamper with proposed target reference')
         with self.assertRaisesRegex(d.Refused, 'target-pin-mismatch'):
             d.reopen(self.project, 'proposal.json', revision=wrong)
+
+    def report_fixture(self):
+        fixture = comparison_tests.SavedComparisonTests()
+        fixture.project = self.project
+        fixture.benchmark('short', 1, 4.0)
+        fixture.benchmark('long', 4, 2.0)
+        report_revision = self.commit('Pin prior comparison case summaries')
+        checked = fixture.compare(revision=report_revision)
+        self.write('notes/prior.json', checked)
+        stale = deepcopy(checked)
+        stale['candidate']['summary']['statistics']['median'] = 99.0
+        self.write('notes/tampered.json', stale)
+        self.target_fixture()
+        return checked, stale
+
+    def test_explicit_report_rechecked_but_generic_evidence_never_guessed(self):
+        checked, _ = self.report_fixture()
+        generic = self.selection | {'evidence': [{'scope': 'project', 'path': 'notes/tampered.json'}]}
+        old_shape = d.preview(**generic)
+        self.assertNotIn('comparison_report', old_shape)
+        with self.assertRaisesRegex(d.Refused, '^stale$'):
+            d.preview(**(self.selection | {'comparison_report': 'notes/tampered.json'}))
+        self.selection['comparison_report'] = 'notes/prior.json'
+        rev = self.saved()
+        self.write('notes/prior.json', '{uncommitted damage}')
+        historical = d.reopen(self.project, 'proposal.json', revision=rev)
+        self.assertEqual(historical['original']['comparison_report'], {
+            'state': 'checked', 'revision': checked['revision'], 'project_path': 'étude',
+            'manifest_blob': checked['manifest']['blob'], 'report_blob': self.proposal['comparison_report']['blob'],
+        })
+        self.assertFalse(historical['scientific_verification'])
+        self.assertEqual(historical['prepared_target']['state'], 'ready-for-preview')
+        change = self.commit('Commit an intentionally changed report')
+        changed = d.reopen(self.project, 'proposal.json', revision=rev, compare_to=change)
+        self.assertEqual(changed['original'], historical['original'])
+        self.assertEqual(changed['comparison']['files'][-1]['kind'], 'comparison-report')
+        self.assertEqual(changed['comparison']['files'][-1]['state'], 'changed')
+        self.assertEqual(changed['prepared_target']['reason'], 'selected-files-changed')
+
+    def test_committed_report_with_matching_pin_still_blocks_if_values_refuse(self):
+        self.report_fixture()
+        proposal = d.preview(**self.selection)
+        # Bytes are authentically pinned, but the selected report's values do not reproduce.
+        bad = self.project / 'notes/tampered.json'
+        proposal['comparison_report'] = {
+            'scope': 'project', 'path': 'notes/tampered.json', 'repository_path': 'étude/notes/tampered.json',
+            'blob': self.git('rev-parse', f'{self.base}:étude/notes/tampered.json'),
+            'sha256': hashlib.sha256(bad.read_bytes()).hexdigest(),
+        }
+        self.write('notes/proposal.json', proposal)
+        rev = self.commit('Author exact pin for an invalid report')
+        result = d.reopen(self.project, 'proposal.json', revision=rev)
+        self.assertEqual(result['original']['state'], 'checked')
+        self.assertEqual(result['original']['comparison_report'], {'state': 'refused', 'reason': 'stale'})
+        self.assertEqual(result['comparison']['files'][-1]['state'], 'unchanged')
+        self.assertEqual(result['prepared_target']['reason'], 'comparison-report-not-checked')
+        self.assertNotIn('99.0', json.dumps(result))
+
+    def test_report_historical_commit_missing_and_recovery_are_separate_from_proposal_basis(self):
+        checked, _ = self.report_fixture()
+        self.selection['comparison_report'] = 'notes/prior.json'
+        rev = self.saved()
+        clone = self.root / 'packet-clone'
+        # Both proposal and basis are present, but its prior report is older.
+        subprocess.run(['git', 'clone', '-q', '--depth=2', self.repo.as_uri(), str(clone)], check=True)
+        path = clone / 'étude'
+        result = d.reopen(path, 'proposal.json', revision=rev)
+        self.assertEqual(result['original']['state'], 'checked')
+        self.assertEqual(result['original']['comparison_report'], {'state': 'unavailable', 'reason': 'unknown-commit'})
+        self.assertEqual(result['prepared_target']['reason'], 'comparison-report-not-checked')
+        subprocess.run(['git', '-C', str(clone), 'fetch', '-q', '--unshallow', 'origin'], check=True)
+        restored = d.reopen(path, 'proposal.json', revision=rev)
+        self.assertEqual(restored, d.reopen(self.project, 'proposal.json', revision=rev))
+        self.assertEqual(restored['original']['comparison_report']['revision'], checked['revision'])
+
+    def test_explicit_report_checks_historical_project_before_recompute(self):
+        checked, _ = self.report_fixture()
+        self.write('tuldok.json', self.manifest | {'id': 'b' * 32})
+        foreign = self.commit('A different project occupies this historical path')
+        self.write('tuldok.json', self.manifest)
+        copied = checked | {'revision': foreign, 'manifest': {'path': 'tuldok.json', 'blob': self.git(
+            'rev-parse', f'{foreign}:étude/tuldok.json')}}
+        self.write('notes/foreign.json', copied)
+        self.write('notes/wrong-prefix.json', checked | {'project_path': 'someone/else'})
+        self.write('notes/wrong-manifest.json', checked | {'manifest': {'path': 'tuldok.json', 'blob': 'a' * 40}})
+        basis = self.commit('Keep these foreign reports as untrusted files')
+        with patch.object(saved_comparison, 'check_review_bytes', side_effect=AssertionError('should not read')):
+            for name, error in [('foreign', 'comparison-project-mismatch'),
+                                ('wrong-prefix', 'comparison-project-mismatch'),
+                                ('wrong-manifest', 'comparison-provenance-mismatch')]:
+                with self.subTest(name=name), self.assertRaisesRegex(d.Refused, error):
+                    d.preview(**(self.selection | {'revision': basis, 'comparison_report': f'notes/{name}.json'}))
 
     def test_target_omission_preserves_legacy_record_and_result(self):
         rev = self.saved()

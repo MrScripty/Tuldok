@@ -63,18 +63,21 @@ def list_decision_proposals(directory, *, revision) -> dict:
 
 
 def preview_decision_proposal(directory, *, revision, question, rationale, next_test, rule, evidence, inputs,
-                              target=None) -> dict:
+                              target=None, comparison_report=None) -> dict:
     """Return an authored, shareable proposal naming exact local Git files; never save or run it.
 
     References in evidence and inputs use {'scope': 'project' or 'code', 'path': relative_path}.
-    Optionally bind an exact committed steps/NAME for a separate plan preview.
+    Optionally bind an exact committed steps/NAME for a separate plan preview and a project-relative
+    committed comparison_report to recheck against its own historical evidence.
     This does not establish evaluator exposure, scientific validity or execution approval.
     """
     from . import decision_proposal
     try:
         return decision_proposal.preview(directory, revision=revision, question=question, rationale=rationale,
                                          next_test=next_test, rule=rule, evidence=evidence, inputs=inputs,
-                                         **({'target': target} if target is not None else {}))
+                                         **{key: value for key, value in (('target', target),
+                                                                            ('comparison_report', comparison_report))
+                                            if value is not None})
     except decision_proposal.Refused as exc:
         raise Error('Decision proposal refused. Review the authored fields and exact local Git selections.',
                     exc.code) from None

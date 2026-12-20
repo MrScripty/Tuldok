@@ -20,6 +20,7 @@ _COMMIT = re.compile(r'(?:[a-f0-9]{40}|[a-f0-9]{64})')
 _SHA256 = re.compile(r'[a-f0-9]{64}')
 _PROJECT_ID = re.compile(r'[a-f0-9]{32}')
 _FIELDS = {'format', 'project', 'basis_revision', 'question', 'rationale', 'next_test', 'rule', 'evidence', 'inputs'}
+_OPTIONAL_FIELDS = {'target', 'comparison_report'}
 _PIN_FIELDS = {'scope', 'path', 'repository_path', 'blob', 'sha256'}
 _UNAVAILABLE = {'unknown-commit', 'not-in-git', 'git-failed', 'local-git-read-failed'}
 _NOTICE = ('Checks committed file identities and a rule declaration, not evaluator consumption, '
@@ -163,7 +164,37 @@ def _target_definition(raw, path):
         raise Refused('invalid-target-definition')
 
 
-def preview(directory, *, revision, question, rationale, next_test, rule, evidence, inputs, target=None):
+def _report_check(directory, raw, pin, identity):
+    # Inspect selectors only to enforce project custody before the existing
+    # report verifier reads benchmarks, summaries or recipes from history.
+    try:
+        report, selection = saved_comparison.review_metadata(raw)
+    except (KeyError, TypeError, ValueError, RecursionError):
+        raise Refused('invalid-comparison-report') from None
+    if report.get('project_path') != identity['path']:
+        raise Refused('comparison-project-mismatch')
+    revision = selection['revision']
+    try:
+        historical, _, historical_identity = _revision(directory, revision, identity['id'])
+    except Refused as error:
+        if error.code == 'project-mismatch':
+            raise Refused('comparison-project-mismatch') from None
+        raise
+    if historical_identity != identity:
+        raise Refused('comparison-project-mismatch')
+    manifest = _file(historical, historical._local(folder.PROJECT_FILE), None)
+    if manifest is None or report.get('manifest') != {'path': folder.PROJECT_FILE, 'blob': manifest[0]}:
+        raise Refused('comparison-provenance-mismatch')
+    try:
+        saved_comparison.check_review_bytes(directory, raw)
+    except snapshot.SnapshotError as error:
+        raise Refused(error.code) from None
+    return {'state': 'checked', 'revision': revision, 'project_path': identity['path'],
+            'manifest_blob': manifest[0], 'report_blob': pin['blob']}
+
+
+def preview(directory, *, revision, question, rationale, next_test, rule, evidence, inputs, target=None,
+            comparison_report=None):
     """Construct bounded note content from one explicit Git revision; do not save."""
     question, rationale, next_test = map(_text, (question, rationale, next_test))
     rule = {'scope': 'project', 'path': _path(rule)}
@@ -180,6 +211,11 @@ def preview(directory, *, revision, question, rationale, next_test, rule, eviden
         definition, raw = _pin(project, document, target_selection, folder.DEFINITION_LIMIT)
         _target_definition(raw, definition['path'])
         proposal['target'] = {'reference': target, 'definition': definition}
+    if comparison_report is not None:
+        selection = {'scope': 'project', 'path': _path(comparison_report)}
+        pin, raw = _pin(project, document, selection, SOURCE_LIMIT)
+        _report_check(directory, raw, pin, identity)
+        proposal['comparison_report'] = pin
     # The normal ASCII JSON CLI preview must be saveable under the reopen cap.
     if len(json.dumps(proposal, ensure_ascii=True, indent=2, allow_nan=False)) + 1 > NOTE_LIMIT:
         raise Refused('proposal-too-large')
@@ -191,7 +227,7 @@ def _decode(raw):
         note = documents.decode(raw)
     except (ValueError, RecursionError):
         raise Refused('invalid-proposal') from None
-    fields = _FIELDS | {'target'} if 'target' in note else _FIELDS
+    fields = _FIELDS | (_OPTIONAL_FIELDS & note.keys())
     if (not _shape(note, fields) or note['format'] != FORMAT
             or not _shape(note['project'], {'id', 'path'}) or not _is(note['project']['id'], _PROJECT_ID)
             or not _is(note['basis_revision'], _COMMIT)):
@@ -212,6 +248,8 @@ def _decode(raw):
         definition = _selection(target['definition'], pinned=True)
         if any(definition[key] != value for key, value in selection.items()):
             raise Refused('target-pin-mismatch')
+    if 'comparison_report' in note and _selection(note['comparison_report'], pinned=True)['scope'] != 'project':
+        raise Refused('invalid-comparison-report')
     return note
 
 
@@ -221,6 +259,8 @@ def _pins(proposal):
                   *(('input', pin, SOURCE_LIMIT) for pin in proposal['inputs'])]
     if 'target' in proposal:
         selections.append(('target', proposal['target']['definition'], folder.DEFINITION_LIMIT))
+    if 'comparison_report' in proposal:
+        selections.append(('comparison-report', proposal['comparison_report'], SOURCE_LIMIT))
     return selections
 
 
@@ -230,6 +270,7 @@ def _unready(error):
 
 def _original(directory, proposal):
     revision = proposal['basis_revision']
+    report = None
     try:
         project, document, identity = _revision(directory, revision, proposal['project']['id'])
         if identity != proposal['project']:
@@ -242,9 +283,20 @@ def _original(directory, proposal):
                 rule = _rule_check(raw)
             elif kind == 'target':
                 _target_definition(raw, pin['path'])
+            elif kind == 'comparison-report':
+                try:
+                    report = _report_check(directory, raw, pin, identity)
+                except Refused as error:
+                    report = _unready(error)
     except Refused as error:
-        return {'revision': revision, **_unready(error)}
-    return {'revision': revision, 'state': 'checked', 'rule_check': rule}
+        output = {'revision': revision, **_unready(error)}
+        if 'comparison_report' in proposal:
+            output['comparison_report'] = _unready(error)
+        return output
+    output = {'revision': revision, 'state': 'checked', 'rule_check': rule}
+    if report is not None:
+        output['comparison_report'] = report
+    return output
 
 
 def _comparison(directory, revision, proposal):
@@ -280,6 +332,8 @@ def _prepared_target(target, original, comparison):
     # current, has all dependencies, or may be approved or executed.
     if original['state'] != 'checked':
         reason = 'original-not-checked'
+    elif 'comparison_report' in original and original['comparison_report']['state'] != 'checked':
+        reason = 'comparison-report-not-checked'
     elif comparison['state'] != 'checked':
         reason = 'comparison-not-checked'
     elif any(entry['state'] != 'unchanged' for entry in comparison['files']):
@@ -320,6 +374,9 @@ def reopen(directory, note, *, revision, compare_to=None, expected_project=None)
                   else {'revision': at, 'state': 'not-checked', 'files': []})
     result = {'format': CHECK_FORMAT, 'proposal': proposal, 'proposal_source': source, 'original': original,
               'comparison': comparison, 'scientific_verification': False, 'notice': _NOTICE}
+    if 'comparison_report' in proposal:
+        result['notice'] += (' An explicit saved comparison is checked against its own historical Git evidence, '
+                             'not reinterpreted as current or causal.')
     if 'target' in proposal:
         result['prepared_target'] = _prepared_target(proposal['target'], original, comparison)
     return result
