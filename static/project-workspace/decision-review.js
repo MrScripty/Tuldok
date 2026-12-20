@@ -3,9 +3,9 @@
 window.TuldokDecisionReview = (() => {
   function el(tag, text, cls) { const node = document.createElement(tag); if (text != null) node.textContent = String(text); if (cls) node.className = cls; return node; }
   const words = value => value == null ? 'Not available' : String(value);
-  function citations(box, value) {
+  function citations(box, value, revisionLabel) {
     const dl = el('dl', null, 'decision-citations');
-    for (const key of ['run', 'commit', 'content_sha256']) if (value?.[key]) { dl.append(el('dt', key === 'run' ? 'Run' : key === 'commit' ? 'Source revision' : 'Product digest'), el('dd', value[key])); }
+    for (const key of ['run', 'commit', 'content_sha256']) if (value?.[key]) { dl.append(el('dt', key === 'run' ? 'Run' : key === 'commit' ? revisionLabel : 'Product digest'), el('dd', value[key])); }
     if (!dl.children.length) box.append(el('p', 'No producer citation is available.', 'note')); else box.append(dl);
   }
   function render(value) {
@@ -14,10 +14,18 @@ window.TuldokDecisionReview = (() => {
     box.append(el('p', 'Recorded metadata only. Output bytes were not verified. Re-read before acting.', 'decision-scope'));
     const grid = el('div', null, 'decision-grid');
     const kept = el('section'); kept.append(el('h3', 'What is retained'));
-    const retained = value.retained || {}; kept.append(el('p', words(retained.state))); citations(kept, retained.producer);
+    const retained = value.retained || {}, producer = retained.producer;
+    const workingTree = producer?.scratch === true;
+    const revisionLabel = workingTree ? 'Recorded Git HEAD' : 'Source revision';
+    kept.append(el('p', words(retained.state)));
+    if (workingTree) kept.append(el('p', 'Working-tree run. The Git HEAD does not identify the exact code used.', 'note'));
+    citations(kept, producer, revisionLabel);
     if (retained.output) kept.append(el('p', 'Output: ' + words(retained.output.name) + ' · bytes not read by this review'));
     const latest = el('section'); latest.append(el('h3', 'Latest attempt'));
-    const attempt = value.latest_attempt || {}; latest.append(el('p', words(attempt.state))); citations(latest, attempt);
+    const attempt = value.latest_attempt || {}; latest.append(el('p', words(attempt.state)));
+    const sameProducer = value.relation === 'retained-is-latest' && attempt.same_as_producer === true &&
+      typeof producer?.run === 'string' && producer.run === attempt.run && producer.commit === attempt.commit;
+    citations(latest, attempt, sameProducer && typeof producer.scratch === 'boolean' ? revisionLabel : 'Recorded revision');
     if (attempt.exit_status != null) latest.append(el('p', 'Exit status: ' + words(attempt.exit_status)));
     grid.append(kept, latest); box.append(grid);
     const relation = { 'retained-is-latest': 'The retained result comes from the latest attempt.', 'different-attempt': 'The latest attempt and the retained producer are different. Do not treat one as evidence for the other.', 'no-product': 'There is no retained product for this target.', unknown: 'The relationship between product and attempt could not be established.' };

@@ -15,6 +15,30 @@ const record={format:'tuldok_decision_review_v1',scientific_verification:false,r
 let box=view.render(record);assert.match(box.text,/Output bytes were not verified/);assert.match(box.text,/latest attempt and the retained producer are different/);assert.match(box.text,/No input check/);assert.match(box.text,/Author-proposed/);assert.match(box.text,/<img/);assert.ok(!JSON.stringify(box).includes('innerHTML'));
 assert.match(view.render({...record,scientific_verification:true}).text,/unsupported response/);
 assert.match(view.mount([],()=>{}).text,/Declare a step/);
+// Read just the visible retained/attempt cards, not the collapsed exact response.
+const producer = record.retained.producer;
+const committed = {...record,retained:{...record.retained,producer:{...producer,scratch:false}}};
+const scratch = {...committed,retained:{...committed.retained,producer:{...producer,scratch:true}}};
+const [committedCard, distinctAttempt] = view.render(committed).children[1].children.map(card => card.text);
+assert.equal(committedCard, 'What is retained recorded Run ' + producer.run + ' Source revision ' + producer.commit +
+  ' Output: cases · bytes not read by this review');
+assert.match(distinctAttempt,/Recorded revision/);
+assert.doesNotMatch(distinctAttempt,/Source revision|Recorded Git HEAD/);
+const scratchGrid = view.render(scratch).children[1].children;
+assert.match(scratchGrid[0].text,/Working-tree run\. The Git HEAD does not identify the exact code used\./);
+assert.match(scratchGrid[0].text,/Recorded Git HEAD/);
+assert.doesNotMatch(scratchGrid[0].text,/Source revision/);
+assert.equal(scratchGrid[1].text,distinctAttempt,'Retained source information does not qualify a different attempt.');
+for (const [value,label] of [[scratch,'Recorded Git HEAD'],[committed,'Source revision']]) {
+ const same = {...value,relation:'retained-is-latest',latest_attempt:{
+   ...record.latest_attempt,run:producer.run,commit:producer.commit,state:'succeeded',exit_status:0,same_as_producer:true
+ }};
+ const box = view.render(same);
+ assert.ok(box.children[1].children.every(card => card.text.includes(label)),'Both cards use the known provenance for one exact run.');
+ assert.match(box.children[2].text,/retained result comes from the latest attempt/);
+ const conflicting = {...same,latest_attempt:{...same.latest_attempt,commit:record.latest_attempt.commit}};
+ assert.match(view.render(conflicting).children[1].children[1].text,/Recorded revision/);
+}
 (async()=>{
  let calls=[],resolve;let s={};const root=view.mount([{kind:'step',reference:'steps/test',title:'Test'}],(...args)=>{calls.push(args);return new Promise(r=>resolve=r)},s);
  const [select,textarea,button,status,output]=root.children.slice(2);assert.equal(calls.length,0);assert.equal(select.attributes['aria-label'],'Target to review');assert.equal(textarea.maxLength,2000);select.value='steps/test';textarea.value='Review held-out evidence';
