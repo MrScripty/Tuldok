@@ -97,16 +97,31 @@ def local_entries(root, env, *entries):
 
 
 def review(root, command):
-    if not documents.is_python_command(command):
-        raise ProjectError('Supply an argument array beginning with python.', 'invalid')
-    entry = documents.python_entry(command[1:])
+    python3 = (isinstance(command, (list, tuple)) and bool(command) and command[0] == 'python3'
+               and all(isinstance(word, str) for word in command))
+    if not python3 and not documents.is_python_command(command):
+        raise ProjectError('For source review, supply an argument array beginning with python or python3.', 'invalid')
+    args = command[1:]
+    entry = documents.python_entry(args)
     if not entry:
         raise ProjectError('Choose a local Python script or -m module.', 'invalid')
-    mode, _, flags, _ = entry
+    mode, argument, flags, offset = entry
+    if python3:
+        # Review the original argv in a small, explicit subset. Do not resolve PATH,
+        # run an interpreter, or relax the canonical command used by saved steps.
+        selector = list(args[:offset - 1])
+        terminal = selector.pop() if selector and selector[-1] in ('-m', '--') else None
+        if (argument == '-' or (mode == 'module' and terminal != '-m')
+                or any(word not in {'-B', '-E', '-I', '-P', '-s', '-S', '-u'} for word in selector)):
+            raise ProjectError('For python3 source review, use a script or -m module with only '
+                               '-B, -E, -I, -P, -s, -S or -u before the entry.', 'invalid')
     paths = {}
     pending = []
     notes = {'Review conditional imports, dynamic paths, unrecognized configuration and package pins. '
              'Add missing sources and remove unrelated suggestions.': None}
+    if python3:
+        notes['No interpreter or version was selected. For a saved declaration, use python with '
+              'the intended environment.'] = None
 
     kind = _local_kind(root, notes)
 

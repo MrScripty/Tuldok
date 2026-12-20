@@ -200,7 +200,9 @@ class SourceReview(TypedDict):
 def sources(code_root, command) -> SourceReview:
     """Suggest local sources without executing the command or opening a project.
 
-    Inspect notes and pass the reviewed sources to script, trial or draft_script.
+    Source review accepts python3 with an ordinary script or -m module and
+    common switches. It does not select an interpreter. Inspect notes and pass
+    the reviewed sources to script, trial or draft_script.
     """
     from . import source_review
     return source_review.review(Path(code_root), command)

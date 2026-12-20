@@ -158,7 +158,7 @@ def _parser():
 
     sources = commands.add_parser('sources', help='suggest local Python dependencies as JSON without running code')
     sources.add_argument('code_root', help='source directory, often .')
-    sources.add_argument('argv', nargs='+', help='after -- give python, script or -m module and arguments')
+    sources.add_argument('argv', nargs='+', help='after -- give python or python3, a script or -m module and arguments')
 
     database = argparse.ArgumentParser(add_help=False)
     database.add_argument('folder', help='the project folder (the one holding tuldok.json)')
