@@ -2903,6 +2903,7 @@ def _run_store(arguments, dsn):
 
 
 def _trial(arguments, options):
+    import re
     import shlex
     from . import scripts, v1
 
@@ -2948,6 +2949,12 @@ def _trial(arguments, options):
         print(shlex.join(['tu', 'plan', _positional_path(arguments.folder), answer['target'], '--scratch']),
               file=sys.stderr)
         return 1
+    if answer['state'] in ('timed-out', 'cancelled'):
+        run_id = answer.get('run')
+        if isinstance(run_id, str) and re.fullmatch(r'[0-9a-f]{32}', run_id):
+            print(f'Saved {answer["target"]}. Inspect the stopped run (does not start work):', file=sys.stderr)
+            print(shlex.join(['tu', 'run', _positional_path(arguments.folder), run_id]), file=sys.stderr)
+            return 1
     print(f'Saved {answer["target"]}. Review runs before retrying the saved step with build --scratch.',
           file=sys.stderr)
     return 1

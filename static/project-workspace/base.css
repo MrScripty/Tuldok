@@ -210,6 +210,7 @@ button.row:hover { background: var(--surface-2); }
 .chart .pt.unset { fill: var(--surface); stroke: var(--ink-3); stroke-width: 1.5; }
 .chart .pt.dim { opacity: .18; }
 .chart .hit { fill: transparent; cursor: pointer; }
+.chart .hit[role="img"] { cursor: default; }
 .chart .hit:focus-visible { outline: none; }
 .chart .hit:focus-visible + .pt, .chart .hit:hover + .pt { stroke: var(--ink); }
 .chart .sel { fill: none; stroke: var(--accent); stroke-width: 2; }

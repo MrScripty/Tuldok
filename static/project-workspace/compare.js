@@ -163,7 +163,14 @@
       }
       for (const f of b.frontiers) {
         const chartStatistic = STATISTICS.includes(f.statistic) ? ' (' + f.statistic + ')' : '';
-        const tr = row('Frontier · ' + f.title + chartStatistic, f.models.map((r, i) => {
+        const label = 'Frontier · ' + f.title + chartStatistic;
+        if (f.grouped === true) {
+          const note = td('Frontier is defined separately for each group; see the benchmark chart.', 'small faint');
+          note.colSpan = n;
+          row(label, [note], 'cmpv-front').dataset.chart = f.chart;
+          continue;
+        }
+        const tr = row(label, f.models.map((r, i) => {
           if (!b.models[i]) return td('not a subject', 'small faint');
           if (!r) return td('not drawn', 'small faint');
           const words = r.on ? 'on the frontier' + (r.not_separated_from.length ? ', not separated from ' + r.not_separated_from.join(', ') : '') : 'off the frontier';

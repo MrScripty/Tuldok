@@ -1,4 +1,4 @@
-"""The trial CLI signals a declined review without mistaking it for a recorded failed run."""
+"""Trial CLI outcomes distinguish unstarted, failed, and stopped work."""
 from contextlib import nullcontext, redirect_stderr, redirect_stdout
 import importlib.util
 from io import StringIO
@@ -101,6 +101,48 @@ class TrialDeclineCli(unittest.TestCase):
             self.assertEqual(err.getvalue(),
                              'Saved steps/baseline. Review runs before retrying the saved step with build --scratch.\n')
             self.assertEqual(decisions, [False, True])
+
+    def test_recorded_stops_offer_exact_read_only_inspection_not_retry(self):
+        parser = cli._parser()
+        target = 'steps/baseline'
+        folder = "-study's archive"
+        run = 'a1' * 16
+        trial = parser.parse_args(['trial', '--output', 'cases=cases.csv', '--',
+                                   folder, 'baseline', 'python', 'fit.py', '{output}'])
+        variant = parser.parse_args(['vary', '--', folder, 'baseline', 'second'])
+
+        def terminal(args, state, **data):
+            outcome = dict(target=target, state=state, problem='Synthetic stopped run.', outputs={},
+                           seconds=60, stdout=None, stderr=None, **data)
+            with (patch.object(v1, 'trial', return_value=outcome),
+                  patch.object(v1, 'vary', return_value=outcome),
+                  patch.object(cli, '_ask', side_effect=AssertionError('No confirmation for a recorded result.')),
+                  redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err):
+                self.assertEqual(cli._trial(args, {}), 1)
+            self.assertEqual(out.getvalue(), '')
+            return err.getvalue()
+
+        for state, args in [('timed-out', trial), ('cancelled', variant)]:
+            with self.subTest(state=state):
+                lines = terminal(args, state, run=run).splitlines()
+                self.assertEqual(len(lines), 2, lines)
+                lead, command = lines
+                self.assertEqual(lead, 'Saved steps/baseline. Inspect the stopped run (does not start work):')
+                argv = shlex.split(command)
+                self.assertEqual(argv, ['tu', 'run', './' + folder, run])
+                read = parser.parse_args(argv[1:])
+                self.assertEqual((read.command, read.folder, read.run), ('run', './' + folder, run))
+                self.assertFalse(read.rebind)
+                self.assertIsNone(read.on_conflict)
+
+        generic = 'Saved steps/baseline. Review runs before retrying the saved step with build --scratch.\n'
+        for state, data in [
+            ('timed-out', {}), ('timed-out', {'run': None}), ('timed-out', {'run': 'a1' * 8}),
+            ('cancelled', {'run': run.upper()}), ('cancelled', {'run': run + '\n'}),
+            ('cancelled', {'run': 42}), ('failed', {'run': run}), ('unknown', {'run': run}),
+        ]:
+            with self.subTest(state=state, data=data):
+                self.assertEqual(terminal(trial, state, **data), generic)
 
 
 if __name__ == '__main__':

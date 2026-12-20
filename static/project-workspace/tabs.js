@@ -478,6 +478,7 @@
     const available = iv?.intervals.some(row => STATISTICS.some(stat => row[stat] != null));
     return { available, frontiers, of: (subject, metric, stat) => { const r = by.get(subject + '\u0000' + metric); return r && r[stat] ? r[stat] : null; } };
   }
+  const noProducer = 'Some summaries for this subject lack producer evidence.';
   /** One chart: its heading and population in words, the drawing by form (a panel per group value), and its table when asked. */
   function chartSection(c, view, o) {
     const sec = h('section', 'bench-chart'); sec.dataset.chart = c.reference;
@@ -488,9 +489,19 @@
     if (d.missing.length) words.push(d.missing.length + ' without a value not drawn');
     sec.appendChild(sect(c.title, words.join(' · ')));
     if (d.description) sec.appendChild(h('p', 'small muted bench-desc', d.description));
-    const subjectOf = p => view.byName.get(p.subject);
-    const point = p => { const s = subjectOf(p); return { id: s ? s.key : 'subject:' + p.subject, name: s ? s.full : p.title, short: s ? s.short : p.subject, kind: s ? s.kind : 'other', dim: s ? !o.show(s) : false }; };
-    const tipRows = (p, extra) => () => { const s = subjectOf(p); return [{ b: s ? s.full : p.title }, { v: fmt(p.value), l: d.metric.title + units(d.metric) }].concat(extra || []).concat([{ v: s && s.model ? P.kindLabel(s.kind) : 'not a model of the map', l: (p.count != null ? '· ' + plural(p.count, 'case') : '') }]); };
+    const unbound = new Set(Array.isArray(d.unbound) ? d.unbound : []);
+    const subjectOf = p => unbound.has(p.subject) ? undefined : view.byName.get(p.subject);
+    const point = p => {
+      const s = subjectOf(p), selectable = !!s?.key;
+      return { id: selectable ? s.key : 'subject:' + p.subject, name: s ? s.full : p.title, short: s ? s.short : p.subject,
+        kind: s ? s.kind : 'other', dim: s ? !o.show(s) : false, selectable, notice: unbound.has(p.subject) ? noProducer : null };
+    };
+    const tipRows = (p, extra) => () => {
+      const s = subjectOf(p);
+      return [{ b: s ? s.full : p.title }, { v: fmt(p.value), l: d.metric.title + units(d.metric) }]
+        .concat(extra || []).concat([{ v: unbound.has(p.subject) ? noProducer : s && s.model ? P.kindLabel(s.kind) : 'not a model of the map',
+          l: p.count != null ? '· ' + plural(p.count, 'case') : '' }]);
+    };
     const panels = series.length > 1 || d.group;
     if (d.form === 'comparison') { sec.appendChild(comparisonTable(d, view, o)); return sec; }
     if (!series.some(s => s.points.length)) { sec.appendChild(h('p', 'empty', 'No subject has a value for this chart yet.')); return sec; }
@@ -503,7 +514,9 @@
       if (!s.points.length) { sec.appendChild(h('p', 'empty', 'No subject has a value here.')); continue; }
       sec.appendChild(host);
       if (d.form === 'tradeoff') {
-        const front = !d.group && o.ivs.frontiers.get(c.reference), apart = p => front ? front.pairs.filter(q => q.separated === false && q.subjects.includes(p.subject)).map(q => q.subjects.find(x => x !== p.subject)) : [];
+        const front = !d.group && o.ivs.frontiers.get(c.reference), apart = p => front ? front.pairs
+          .filter(q => q.separated === false && q.subjects.includes(p.subject) && !q.subjects.some(name => unbound.has(name)))
+          .map(q => q.subjects.find(x => x !== p.subject)) : [];
         const pts = s.points.map(p => { const away = p.frontier ? apart(p) : []; return { ...point(p), x: p.x, y: p.value, frontier: p.frontier, nsig: away.length > 0, rows: tipRows(p, [{ v: fmt(p.x), l: d.metric_x.title + units(d.metric_x) }, { l: p.frontier ? 'on the frontier' + (away.length ? ', not told apart from ' + away.join(', ') : '') : '' }]) }; });
         C.scatter(host, pts, { width: o.width, height: 340, xTitle: d.metric_x.title + units(d.metric_x), yTitle: d.metric.title + units(d.metric), xName: d.metric_x.title, yName: d.metric.title, xBetter: d.metric_x.better, yBetter: d.metric.better, selected, onSelect, dimOff: o.frontierOnly });
         if (s.points.length <= 6) {
@@ -525,7 +538,7 @@
             }
             choices.appendChild(pick);
           }
-          host.before(choices);
+          if (choices.childElementCount > 1) host.before(choices);
         }
         host.appendChild(legend(pts, 'Line: the frontier, where no other subject is at least as good on both and better on one' + (pts.some(p => p.nsig) ? '; dashed ring: not told apart from a neighbour by the per-case values' : '')));
       } else if (d.form === 'progression') {
@@ -533,12 +546,12 @@
         C.progression(host, pts, { width: o.width, height: 240, yTitle: d.metric.title + units(d.metric), selected, onSelect });
         host.appendChild(legend(pts, 'Step line: the best so far, ' + better(d.metric)));
       } else {
-        const ci = p => !d.group && o.ivs.of(p.subject, d.metric.id, d.statistic);
+        const ci = p => !d.group && subjectOf(p)?.key && o.ivs.of(p.subject, d.metric.id, d.statistic);
         const pts = s.points.map(p => { const e = ci(p); return { ...point(p), y: p.value, lo: e ? e[0] : null, hi: e ? e[1] : null, rows: tipRows(p, e ? [{ v: fmt(e[0]) + ' – ' + fmt(e[1]), l: '95 % interval' }] : []) }; });
         C.ranking(host, pts, { width: o.width, yTitle: d.metric.title + units(d.metric), selected, onSelect });
         host.appendChild(legend(pts, 'Best first, ' + better(d.metric)));
       }
-      if (o.tables) sec.appendChild(pointsTable(d, s, view, selected, onSelect));
+      if (o.tables) sec.appendChild(pointsTable(d, s, view, selected, onSelect, unbound));
     }
     return sec;
   }
@@ -548,7 +561,7 @@
     ul.appendChild(h('li', null, line)); return ul;
   }
   /** The table view of one chart panel: every drawn value as text. */
-  function pointsTable(d, s, view, selected, onSelect) {
+  function pointsTable(d, s, view, selected, onSelect, unbound) {
     const cols = [['Subject'], [d.metric.title + units(d.metric), 'n']];
     if (d.form === 'tradeoff') cols.push([d.metric_x.title + units(d.metric_x), 'n'], ['Frontier']);
     if (d.form === 'progression') cols.push(['Best so far', 'n'], ['Trained']);
@@ -556,13 +569,19 @@
     const t = h('table', 'tv pts'); t.setAttribute('aria-label', d.title + (s.group ? ', ' + d.group + ' = ' + s.group : '') + ', as a table'); t.appendChild(headRow(cols));
     const tb = h('tbody');
     for (const p of s.points) {
-      const key = view.byName.get(p.subject).key;
-      const tr = h('tr', 'rowbtn' + (key === selected ? ' is-sel' : ''));
-      tr.addEventListener('click', () => onSelect(key));
+      const lacksProducer = unbound.has(p.subject), key = lacksProducer ? null : view.byName.get(p.subject)?.key;
+      const tr = h('tr', key ? 'rowbtn' + (key === selected ? ' is-sel' : '') : null);
       const name = h('td');
-      name.appendChild(button('linkish', p.title));
+      if (key) { tr.addEventListener('click', () => onSelect(key)); name.appendChild(button('linkish', p.title)); }
+      else {
+        name.appendChild(h('span', null, p.title));
+        if (lacksProducer) name.appendChild(h('span', 'small muted', ' · ' + noProducer));
+      }
       tr.append(name, h('td', 'n', fmt(p.value)));
-      if (d.form === 'tradeoff') { tr.appendChild(metricCell(d.metric_x, p.x, () => onSelect(key, d.metric_x.id))); tr.appendChild(h('td', null, p.frontier ? 'yes' : '')); }
+      if (d.form === 'tradeoff') {
+        tr.append(key ? metricCell(d.metric_x, p.x, () => onSelect(key, d.metric_x.id)) : h('td', 'n', fmt(p.x)),
+          h('td', null, p.frontier ? 'yes' : ''));
+      }
       if (d.form === 'progression') { tr.appendChild(h('td', 'n', fmt(p.best_so_far))); tr.appendChild(h('td', 'small faint nowrap', p.trained_at ? P.day(p.trained_at) : '—')); }
       tr.appendChild(h('td', 'n', String(p.count))); tb.appendChild(tr);
     }

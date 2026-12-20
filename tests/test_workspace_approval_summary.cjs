@@ -7,7 +7,12 @@ class Node {
     this.tagName = tag.toUpperCase(); this.textContent = text; this.children = []; this.listeners = {}; this.dataset = {};
     this.classList = {add() {}, toggle() {}, contains() { return false; }}; this.style = {};
   }
-  appendChild(node) { this.children.push(node); return node; }
+  appendChild(node) { this.children.push(node); node.parentNode = this; return node; }
+  before(node) {
+    const siblings = this.parentNode.children;
+    siblings.splice(siblings.indexOf(this),0,node);
+    node.parentNode = this.parentNode;
+  }
   get firstChild() { return this.children[0]; }
   get childElementCount() { return this.children.length; }
   hasChildNodes() { return !!this.textContent || this.children.length > 0; }
@@ -220,6 +225,88 @@ assert.equal(groupedRows[1].children[0].text,'Managed fit A');
 inertComparisonRow(groupedRows[0]);
 activateBound(groupedRows[1],2);
 assert.deepEqual(visited.slice(2),[['recipes/fit-a','error','region=north','median'],['recipes/fit-a','error','region=north','median']]);
+
+// The backend's subject-wide unbound flag covers ranking, scatter, and progression too.
+const plotNames = {legacy:'legacy',bound:'Managed fit A'};
+const legacy = {subject:'legacy',title:plotNames.legacy,recipe:null,value:2,x:4,count:12,
+  frontier:true,trained_at:null,best_so_far:2};
+const managed = {subject:'bound',title:'Managed fit',recipe:'recipes/fit-a',value:3,x:2,count:12,
+  frontier:true,trained_at:'2026-12-19',best_so_far:2};
+const missingMap = {subject:'unmapped',title:'Unmapped score',recipe:'recipes/not-in-view',value:4,x:5,count:2,
+  frontier:false,trained_at:null,best_so_far:2};
+const plotView = {byName:new Map([
+  ['legacy',{key:'recipes/current',name:'legacy',full:'Replacement recipe',short:'Replacement',title:'Replacement recipe',kind:'refinement',model:true}],
+  ['bound',{key:'recipes/fit-a',name:'bound',full:plotNames.bound,short:'Managed',title:plotNames.bound,kind:'refinement',model:true}],
+])};
+const flatPlot = node => [node,...node.children.flatMap(flatPlot)];
+const only = (items, where) => { const found = items.filter(where); assert.equal(found.length,1); return found[0]; };
+for (const form of ['ranking','tradeoff','progression']) {
+  const plotRef='charts/scores-'+form, reads=[], selected=[];
+  const data={form,statistic:'median',metric:errorMetric,metric_x:{id:'time',title:'Time',better:'lower'},
+    subject_count:3,missing:[],group:null,title:'Scores',unbound:['legacy'],
+    series:[{group:'',points:[legacy,managed,missingMap]}]};
+  const shown=window.LabScreens.comparisonChartFixture({reference:plotRef,title:'Scores',data},plotView,{
+    sel:'subject:legacy',group:'',width:700,tables:true,show:()=>true,
+    ivs:{of:subject=>{reads.push(subject);return [1,4];},
+      frontiers:new Map([[plotRef,{pairs:[{subjects:['legacy','bound'],separated:false}]}]])},
+    inspect:(...args)=>selected.push(args),
+  });
+  const nodes=flatPlot(shown);
+  const hit = name => only(nodes,node=>node.getAttribute('data-id')===name);
+  const historic=hit('subject:legacy'), bound=hit('recipes/fit-a'), unmapped=hit('subject:unmapped');
+  assert.doesNotMatch(shown.text,/Replacement recipe/);
+  assert.equal(unmapped.getAttribute('role'),'img');
+  assert.match(unmapped.getAttribute('aria-label'),/Unmapped score/);
+  assert.doesNotMatch(unmapped.getAttribute('aria-label'),/lack producer evidence/);
+  assert.equal(unmapped.listeners.click,undefined);
+  assert.equal(unmapped.listeners.keydown,undefined);
+  assert.match(historic.getAttribute('aria-label'),/legacy, .*2.*Some summaries for this subject lack producer evidence/);
+  assert.equal(historic.getAttribute('role'),'img');
+  assert.equal(historic.getAttribute('tabindex'),0);
+  const panel = only(nodes,node=>node.dataset.series==='');
+  const svg = only(panel.children,node=>node.tagName==='SVG');
+  panel.getBoundingClientRect = svg.getBoundingClientRect = () => ({left:0,top:0,width:700,height:340});
+  svg.viewBox = {baseVal:{width:700,height:340}};
+  for (const interaction of ['pointerenter','focus']) {
+    historic.listeners[interaction]();
+    assert.match(panel._tip.node.text,/^legacy .*Some summaries for this subject lack producer evidence/);
+    assert.doesNotMatch(panel._tip.node.text,/Replacement recipe/);
+    panel._tip.hide();
+  }
+  assert.equal(historic.listeners.click,undefined);
+  assert.equal(historic.listeners.keydown,undefined);
+  assert.equal(nodes.some(node=>node.getAttribute('class')==='sel'),false);
+  assert.equal(bound.getAttribute('role'),'button');
+  bound.listeners.click();
+  bound.listeners.keydown({key:'Enter',preventDefault(){}});
+  bound.listeners.keydown({key:' ',preventDefault(){}});
+  const row=only(nodes,node=>node.tagName==='TR' && node.children[0]?.text.startsWith('legacy'));
+  assert.match(row.text,/legacy.*Some summaries for this subject lack producer evidence.* 2/);
+  assert.deepEqual(row.buttons,[]);
+  assert.equal(row.listeners.click,undefined);
+  const unmappedRow=only(nodes,node=>node.tagName==='TR' && node.children[0]?.text==='Unmapped score');
+  assert.deepEqual(unmappedRow.buttons,[]);
+  assert.equal(unmappedRow.listeners.click,undefined);
+  const boundRow=only(nodes,node=>node.tagName==='TR' && node.children[0]?.text==='Managed fit');
+  boundRow.listeners.click();
+  if(form==='tradeoff') {
+    assert.equal(nodes.filter(node=>node.getAttribute('aria-label')==='Inspect cases for Replacement recipe').length,0);
+    const chip=only(nodes,node=>node.getAttribute('aria-label')==='Inspect cases for '+plotNames.bound);
+    chip.listeners.click();
+    boundRow.children[2].buttons[0].listeners.click({stopPropagation(){}});
+    assert.deepEqual(selected.pop(),['recipes/fit-a','time','','median']);
+    assert.ok(nodes.some(node=>node.getAttribute('class')==='frontier'),'Historical points remain on the drawn frontier.');
+    assert.ok(!nodes.some(node=>node.getAttribute('class')==='nsig'),'Do not attach local pair evidence to an unbound point.');
+  }
+  assert.equal(selected.length,form==='tradeoff'?5:4);
+  assert.ok(selected.every(route=>route[0]==='recipes/fit-a' && route[1]==='error'));
+  assert.deepEqual(reads,form==='ranking'?['bound']:[]);
+  if(form==='ranking') {
+    assert.doesNotMatch(historic.getAttribute('aria-label'),/95% interval/);
+    assert.match(bound.getAttribute('aria-label'),/95% interval/);
+  }
+  if(form==='progression') assert.ok(nodes.some(node=>node.getAttribute('class')==='best'),'Historical values still contribute to the drawn series.');
+}
 
 const study = {name:'score',title:'Exact score'};
 const assessed = {metrics:[],objectives:[],reproduction:'matched'};
@@ -755,7 +842,7 @@ async function modelComparisonIntervals() {
   vm.runInContext(fs.readFileSync(source,'utf8'),context,{filename:source});
   const flatten = node => [node,...node.children.flatMap(flatten)];
   const point = (low,high) => ({value:2,count:12,low,high});
-  async function render(points, notSeparated, statistic = 'median', chartStatistic = 'median') {
+  async function render(points, notSeparated, statistic = 'median', chartStatistic = 'median', chart = {}) {
     const reads = [], main = new Node('main');
     P.call = () => assert.fail('Compare must not send operations.');
     P.read = async (name,args) => {
@@ -764,10 +851,10 @@ async function modelComparisonIntervals() {
         benchmark:'cmp-bench',title:'Compare bench',
         metrics:[{id:'err',title:'Error',better:'lower'}],
         models:points.map((v,i)=>({subject:recipes[i].slice(8),values:{err:v}})),
-        frontiers:[{chart:'charts/cmp-tradeoff',title:'Error against time',
+        frontiers:chart == null ? [] : [{chart:'charts/cmp-tradeoff',title:'Error against time',
           ...(chartStatistic == null ? {} : {statistic:chartStatistic}),models:recipes.map((_,i) => ({
-          on:true,not_separated_from:notSeparated ? [recipes[1-i].slice(8)] : [],
-        }))}],
+            on:true,not_separated_from:notSeparated ? [recipes[1-i].slice(8)] : [],
+          })),...chart}],
       }]};
     };
     let painting;
@@ -776,9 +863,10 @@ async function modelComparisonIntervals() {
     await painting;
     assert.deepEqual(reads,[['model_compare',{recipes,statistic}]]);
     const nodes = flatten(main), cells = nodes.find(node=>node.dataset.metric==='err').children.slice(1);
-    const frontier = nodes.find(node=>node.dataset.chart==='charts/cmp-tradeoff').children;
-    return {heading:nodes.find(node=>node.textContent==='Compare bench').text,cells,
-      frontierName:frontier[0].text,frontier:frontier.slice(1).map(node=>node.text)};
+    const frontier = nodes.find(node=>node.dataset.chart==='charts/cmp-tradeoff')?.children || [];
+    const frontierCells = frontier.slice(1);
+    return {heading:nodes.find(node=>node.textContent==='Compare bench').text,cells,frontierCells,
+      frontierName:frontier[0]?.text,frontier:frontierCells.map(node=>node.text)};
   }
   const empty = await render([point(null,null),point(null,null)],false);
   assert.equal(empty.heading,'Compare bench median · No intervals available from local per-case values');
@@ -828,7 +916,25 @@ async function modelComparisonIntervals() {
     assert.equal(legacy.frontierName,'Frontier · Error against time','Do not invent a statistic for an older response.');
     assert.deepEqual(legacy.frontier,full.frontier);
   }
-  console.log('Compare distinguishes unavailable bounds and labels the frontier with its own statistic.');
+  const note = 'Frontier is defined separately for each group; see the benchmark chart.';
+  // Each server row only preserves the last drawable group. In the source chart
+  // these two group panels put opposite subjects on the frontier.
+  for (const lastGroup of [[true,false],[false,true]]) {
+    const grouped = await render([point(2,2),point(2,2)],false,'p90','median',{
+      grouped:true,models:lastGroup.map(on=>({on,not_separated_from:[]})),
+    });
+    assert.equal(grouped.frontierName,full.frontierName);
+    assert.deepEqual(grouped.frontier,[note]);
+    const [cell] = grouped.frontierCells;
+    assert.equal(cell.colSpan,recipes.length);
+    assert.deepEqual([cell.dataset.on,cell.dataset.nsig,cell.buttons.length],[undefined,undefined,0]);
+    assert.deepEqual(grouped.cells.map(c=>c.dataset.value),['2','2']);
+  }
+  const omitted = await render([point(2,2),point(2,2)],false,'p90','median',null);
+  assert.equal(omitted.frontierName,undefined);
+  assert.deepEqual(omitted.frontier,[]);
+  assert.deepEqual(omitted.cells.map(c=>c.dataset.value),['2','2']);
+  console.log('Compare preserves numeric evidence and distinguishes grouped, ungrouped and omitted frontiers.');
 }
 pendingPreview().then(stopRequested).then(coldAssessment).then(savedStepPlan).then(checkedProducerLinks)
   .then(declinedActivityRoute).then(currentBenchmarkRoute).then(modelComparisonIntervals)
