@@ -168,6 +168,38 @@ class ScriptPreviewTests(unittest.TestCase):
         self.assertEqual(self.inventory(), before)
         self.assertFalse((self.root / 'project' / 'steps').exists())
 
+    def test_file_pin_help_and_preview_use_manifest_code_root(self):
+        code = self.root / 'research-code'
+        code.mkdir()
+        (code / 'fit.py').write_bytes((self.root / 'fit.py').read_bytes())
+        fixture = code / 'private fixture.csv'
+        fixture.write_bytes(b'synthetic private fixture')
+        v1.initialize(self.root / 'project', 'Separate code root', code_root='../research-code')
+        before = self.inventory()
+        help_text = self.guarded('cli', ['script', '--help'])
+        self.assertEqual((help_text.returncode, help_text.stderr), (0, ''))
+        rendered = ' '.join(help_text.stdout.split())
+        self.assertIn('--pin-local-file NAME CODE_ROOT_RELATIVE_FILE', rendered)
+        self.assertNotIn('PROJECT_RELATIVE_FILE', rendered)
+        self.assertIn("relative to code_root in tuldok.json, not to the current directory or project folder.",
+                      rendered)
+        launch = [*self.preview[:2], '--for-save', '--pin-local-file', 'DATA']
+        tail = [*self.preview[2:], '{env.DATA}']
+        valid = self.guarded('cli', [*launch, fixture.name, *tail])
+        self.assertEqual((valid.returncode, valid.stderr), (0, ''))
+        self.assertEqual(json.loads(valid.stdout)['definition']['run']['local_inputs'],
+                         {'DATA': 'file:' + hashlib.sha256(fixture.read_bytes()).hexdigest()})
+        self.assertNotIn(fixture.name, valid.stdout)
+        for relative in ('research-code/' + fixture.name, '../research-code/' + fixture.name):
+            with self.subTest(relative=relative):
+                refused = self.guarded('cli', [*launch, relative, *tail])
+                self.assertEqual((refused.returncode, refused.stdout), (1, ''))
+                self.assertEqual(refused.stderr,
+                                 'Select a readable regular file under the project code root '
+                                 '(up to 16 MiB, without links).\n')
+                self.assertNotIn(fixture.name, refused.stderr)
+        self.assertEqual(self.inventory(), before)
+
     def test_existing_manifest_locates_code_and_retains_suggestions(self):
         code = self.root / 'actual'
         (code / 'task').mkdir(parents=True)

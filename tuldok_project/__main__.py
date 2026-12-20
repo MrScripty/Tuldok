@@ -225,8 +225,9 @@ def _parser():
     script.add_argument('--local-input', action='append', default=[], metavar='NAME=PIN',
                         help='declare a pinned data argument such as {env.DATA} with its file: or tree: digest')
     script.add_argument('--pin-local-file', action='append', default=[], nargs=2,
-                        metavar=('NAME', 'PROJECT_RELATIVE_FILE'),
-                        help='preview: pin a regular file under the code root (up to 16 MiB); --from-preview: reselect '
+                        metavar=('NAME', 'CODE_ROOT_RELATIVE_FILE'),
+                        help='Use a regular file path relative to code_root in tuldok.json, not to the current '
+                             'directory or project folder. Preview pins up to 16 MiB; --from-preview reselects '
                              'the same file contents by name. The private path is not retained.')
     script.add_argument('--title', help='display name or research question')
     script.add_argument('--study', metavar='FILE', help='benchmark fields as JSON, or - for stdin. Declare --output results=PATH')
