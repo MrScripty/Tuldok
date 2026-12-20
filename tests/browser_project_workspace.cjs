@@ -14,7 +14,7 @@
 // it draws no control (spec-w3.md section 1); browser_project_workspace_actions.cjs checks the controls. Nothing may
 // be asked of the project that changes it: its activity log gains nothing while the page is open and the fixture
 // copy is unchanged byte for byte.
-// --decision-proposal-only uses the same real host, browser and authenticated Overview on an unrun fixture.
+// --decision-proposal-only uses the same real host, browser and authenticated Overview on an unrun shallow Git fixture.
 //   node tests/browser_project_workspace.cjs [--lab-root <project folder> | --decision-proposal-only]
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto');
 const { spawn, execFileSync } = require('node:child_process'), { once } = require('node:events');
@@ -60,6 +60,9 @@ function snapshot(directory) {
   const files = {};
   (function walk(at) { for (const item of fs.readdirSync(at, { withFileTypes: true })) { const next = path.join(at, item.name); if (item.isDirectory()) walk(next); else files[path.relative(directory, next)] = item.isFile() ? crypto.createHash('sha256').update(fs.readFileSync(next)).digest('hex') : 'special'; } })(directory);
   return files;
+}
+function decisionFiles(folder) {
+  return {project:snapshot(folder),code:snapshot(path.join(path.dirname(folder),'code'))};
 }
 function findBrowser() {
   const candidates = [process.env.BROWSER, '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'];
@@ -129,6 +132,7 @@ async function decisionJourney(expected, activityBefore, folder, before) {
   await until(async () => (await text()).includes('Proposal reopened.'), 'verified original Git proposal', 120);
   assert.match(await text(), new RegExp(expected.basis));
   assert.match(await text(), /Original evidence: Checked/);
+  assert.ok(!(await text()).includes(expected.historical), 'The first proposal has no linked historical report.');
   assert.deepEqual(calls(), ['decision_proposal_index', 'decision_review_proposal']);
   await click('Preview proposed target');
   await until(async () => (await text()).includes('Nothing was requested, approved or launched.'), 'plan information', 120);
@@ -153,6 +157,34 @@ async function decisionJourney(expected, activityBefore, folder, before) {
   for (const shown of [expected.next_test, expected.target, expected.alternate.target, expected.revision,
     'Kept proposal','Open proposal','Only in the kept proposal','Only in the open proposal','No scientific ranking',
     'notes/browser-evidence.json','notes/browser-alternative-evidence.json']) assert.ok(sideBySide.includes(shown), shown);
+  const recovery = await evaluate(`(() => {
+    const root = document.querySelector('${css}');
+    const original = root.querySelector(':scope > div > .decision-result > .decision-grid > section:first-child');
+    const selected = root.querySelector(':scope > div > .decision-result > .decision-grid > section:nth-child(2)');
+    const sides = [...root.querySelectorAll('.proposal-comparison .decision-result > .decision-grid > section')];
+    const plainText = node => node.innerText.replace(/\\s+/g, ' ').trim();
+    return {
+      original: plainText(original), selected: [...selected.querySelectorAll('li')].map(plainText),
+      kept: plainText(sides[0]), open: plainText(sides[1]),
+    };
+  })()`);
+  const locator = 'Missing historical revision: ' + expected.historical;
+  const advice = 'Use an authorized checkout containing this Git revision, then recheck the linked report.';
+  for (const shown of [recovery.original,recovery.open]) {
+    assert.ok(shown.includes('Report check: Unavailable') && shown.includes(locator) && shown.includes(advice),
+      'The exact missing historical revision and recovery are visible without expanding a detail.');
+    assert.doesNotMatch(shown,/Rechecked against its own historical Git evidence/);
+  }
+  assert.match(recovery.original,/Original evidence: Checked/);
+  assert.match(recovery.original,/A plan cannot be previewed/);
+  assert.match(recovery.open,/At that revision: Preview blocked/);
+  assert.ok(!recovery.kept.includes(expected.historical) && !recovery.kept.includes(advice),
+    'Recovery belongs only to the proposal with unavailable history.');
+  assert.deepEqual(recovery.selected.filter(row => row.includes(expected.selected_file)), [
+    'Selected input: project: ' + expected.selected_file + ' File check: Unchanged',
+    'Selected input: code: ' + expected.selected_file + ' File check: Changed',
+  ], 'Review must distinguish identical relative paths in different scopes and show each file check.');
+  check('Actual Overview surfaces the exact missing Git history and distinct project/code file checks without treating either as verification.');
   const comparisonCalls = [...firstCalls,'decision_review_proposal'];
   assert.deepEqual(calls(), comparisonCalls, 'Only the explicit alternate reopen adds a request.');
   await evaluate(`document.querySelector('${comparison}').scrollIntoView({block:'start'})`);
@@ -209,7 +241,7 @@ async function decisionJourney(expected, activityBefore, folder, before) {
         button.textContent === 'Preview proposed target' && button.disabled)};
   })()`);
   assert.ok(live.connected && live.pending, 'Capture the mounted card with its preview still pending.');
-  for (const marker of [expected.next_test,expected.alternate.next_test,expected.revision])
+  for (const marker of [expected.next_test,expected.alternate.next_test,expected.revision,expected.historical])
     assert.ok(live.comparison.includes(marker),'The mounted card must show both exact proposals before sign-out.');
   assert.deepEqual(errors, [], 'No authenticated script or console error.');
   assert.deepEqual(decisionNetworkErrors, [], 'No authenticated network console error.');
@@ -230,7 +262,7 @@ async function decisionJourney(expected, activityBefore, folder, before) {
     connected: decisionLogoutTest.detached.isConnected || decisionLogoutTest.initiating.isConnected
   })`);
   assert.equal(retired.connected,false);
-  for (const marker of [expected.next_test,expected.alternate.next_test,expected.revision])
+  for (const marker of [expected.next_test,expected.alternate.next_test,expected.revision,expected.historical])
     assert.ok(!retired.visible.includes(marker),'Sign-out cannot leave a proposal citation visible.');
   for (const oldCard of [retired.detached,retired.initiating])
     assert.doesNotMatch(oldCard,/Preview read|Nothing was requested, approved or launched/,
@@ -247,7 +279,7 @@ async function decisionJourney(expected, activityBefore, folder, before) {
   assert.deepEqual((await api('build_requests')).requests, [], 'No build request may be created in this fixture.');
   assert.equal(activityBefore, 0, 'The fixture must start without project mutations.');
   assert.equal((await api('activity')).total, activityBefore, 'No project mutations may be recorded.');
-  assert.deepEqual(snapshot(folder), before, 'The served project remains unchanged.');
+  assert.deepEqual(decisionFiles(folder), before, 'The served project and its code inputs remain unchanged.');
   assert.deepEqual(errors, [], 'No browser script or non-network console error.');
   assert.deepEqual(failedRequests.filter(({url,status,requestId}) => !expectedLogoutDenial(url,status,requestId)), [],
     'Only ordinary anonymous refresh reads may return 401 after the accepted sign-out.');
@@ -467,7 +499,7 @@ agent = {'actor_id': 'agent-browser-check', 'kind': 'agent', 'label': 'A browser
 assert service.Service(sys.argv[1]).call('request_build', {'targets': ['recipes/fit-b']}, agent)['state'] == 'awaiting-approval'
 `, folder], { cwd: root, env: { ...process.env, TULDOK_PROJECT_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
   }
-  const before = labRoot ? null : snapshot(folder);
+  const before = labRoot ? null : decisionOnly ? decisionFiles(folder) : snapshot(folder);
   let output = '';
   server = launch(python, ['-u', 'app.py', '--port', '0', '--data', catalog, '--project-folder', folder], { cwd: root, env: { ...process.env, TULDOK_PROJECT_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', chunk => { output += chunk; }); server.stderr.on('data', chunk => { serverErrors += chunk; });
