@@ -36,7 +36,15 @@ const TABS = ['map', 'data', 'train', 'benchmarks', 'analysis', 'overview'];
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'tuldok-workspace-browser-'));
 const report = qaDirectory(root, decisionOnly ? 'decision-proposal-actual' : labRoot ? 'project-workspace-lab' : 'project-workspace');
 const children = [], checks = [], errors = [], failedRequests = [], bounds = [];
-const decisionRequests = [], decisionAssets = new Map();
+const decisionRequests = [], decisionAssets = new Map(), decisionNetworkErrors = [];
+let decisionLogoutRequest, decisionLogoutStatus;
+function expectedLogoutDenial(url, status) {
+  // Sign-out can race its ordinary read-only Overview refresh, not any decision operation.
+  return decisionLogoutStatus === 200 && status === 401 && [
+    '/api/agent/capabilities', '/api/project/summary', '/api/project/map', '/api/project/workspace_refresh',
+    '/api/project/definitions', '/api/project/environments', '/api/project/activity', '/api/project/results_overview',
+  ].some(pathname => url === origin + pathname);
+}
 let server, serverErrors = '', origin, auth, socket, session, send, evaluate;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(fn, label, tries = 300) { for (let i = 0; i < tries; i++) { const value = await fn(); if (value) return value; await pause(100); } throw Error('Timed out: ' + label); }
@@ -85,6 +93,8 @@ async function decisionJourney(expected, activityBefore, folder, before) {
   const control = text => `[...document.querySelectorAll(${JSON.stringify(css + ' button')})].find(b => b.textContent === ${JSON.stringify(text)})`;
   async function click(text) {
     const point = await until(() => evaluate(`(() => { const b = ${control(text)}; if (!b || b.disabled) return null;
+      if (${JSON.stringify(text)} === 'Preview proposed target' && window.decisionLogoutTest)
+        decisionLogoutTest.initiating = b.closest('.decision-proposal');
       b.scrollIntoView({block:'center'}); const r = b.getBoundingClientRect();
       return {x:r.left+r.width/2,y:r.top+r.height/2}; })()`), text, 120);
     await mouse(point.x, point.y, true);
@@ -146,8 +156,84 @@ async function decisionJourney(expected, activityBefore, folder, before) {
   await until(async () => !(await comparisonText()).includes('Kept proposal'), 'clear the kept proposal', 120);
   assert.ok((await text()).includes(expected.alternate.next_test), 'The open alternative stays visible after clearing.');
   assert.deepEqual(calls(), comparisonCalls, 'Clearing sends no request.');
+  await inspect('actual decision proposal');
+  assert.deepEqual(errors, [], 'No browser script error before sign-out.');
+  assert.deepEqual(failedRequests, [], 'No app route failed before sign-out.');
+
+  // Keep the alternate; reopen the first through the real UI so both citations are on screen again.
+  await click('Keep as comparison');
+  await click('Select ' + expected.name);
+  await click('Reopen proposal');
+  await until(async () => {
+    const shown = await comparisonText();
+    return shown.includes(expected.next_test) && shown.includes(expected.alternate.next_test);
+  }, 'two exact citations before sign-out', 120);
+  const restoredCalls = [...comparisonCalls,'decision_review_proposal'];
+  assert.deepEqual(calls(), restoredCalls);
+
+  // Delay delivery of one genuine accepted reply, not the HTTP request or the credential path.
+  await evaluate(`(() => {
+    const fetch = TuldokAuth.fetch.bind(TuldokAuth);
+    const state = window.decisionLogoutTest = {};
+    TuldokAuth.fetch = async (...args) => {
+      const response = await fetch(...args);
+      if (args[0] !== '/api/project/decision_proposal_plan') return response;
+      TuldokAuth.fetch = fetch;
+      const json = response.json.bind(response);
+      response.json = async () => {
+        const value = await json();
+        await new Promise(resolve => {
+          state.http = response.status; state.target = value.target; state.release = resolve;
+        });
+        return value;
+      };
+      return response;
+    };
+  })()`);
+  await click('Preview proposed target');
+  const held = await until(() => evaluate(`typeof decisionLogoutTest.release === 'function' &&
+    [decisionLogoutTest.http,decisionLogoutTest.target]`), 'hold accepted proposal-plan response', 120);
+  assert.deepEqual(held,[200,expected.target]);
+  const beforeLogoutCalls = [...restoredCalls,'decision_proposal_plan'];
+  assert.deepEqual(calls(), beforeLogoutCalls);
+  const live = await evaluate(`(() => {
+    const card = document.querySelector('${css}');
+    decisionLogoutTest.detached = card;
+    return {connected:card.isConnected, comparison:card.querySelector('.proposal-comparison').textContent,
+      pending:[...card.querySelectorAll('button')].some(button =>
+        button.textContent === 'Preview proposed target' && button.disabled)};
+  })()`);
+  assert.ok(live.connected && live.pending, 'Capture the mounted card with its preview still pending.');
+  for (const marker of [expected.next_test,expected.alternate.next_test,expected.revision])
+    assert.ok(live.comparison.includes(marker),'The mounted card must show both exact proposals before sign-out.');
+  assert.deepEqual(errors, [], 'No authenticated script or console error.');
+  assert.deepEqual(decisionNetworkErrors, [], 'No authenticated network console error.');
+  assert.deepEqual(failedRequests, [], 'No authenticated app route failed.');
+  await press('#session-logout');
+  await until(() => evaluate(`TuldokAuth.identity() === null &&
+    document.getElementById('session-dialog').open && !decisionLogoutTest.detached.isConnected &&
+    !document.querySelector('#main .decision-review')`), 'sign-out removes both decision cards', 120);
+  assert.equal(decisionLogoutStatus,200,'The real application must have accepted sign-out.');
+  await evaluate(`new Promise(resolve => {
+    decisionLogoutTest.release();
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+  })`);
+  const retired = await evaluate(`({
+    visible: document.getElementById('main').textContent,
+    detached: decisionLogoutTest.detached.textContent,
+    initiating: decisionLogoutTest.initiating.textContent,
+    connected: decisionLogoutTest.detached.isConnected || decisionLogoutTest.initiating.isConnected
+  })`);
+  assert.equal(retired.connected,false);
+  for (const marker of [expected.next_test,expected.alternate.next_test,expected.revision])
+    assert.ok(!retired.visible.includes(marker),'Sign-out cannot leave a proposal citation visible.');
+  for (const oldCard of [retired.detached,retired.initiating])
+    assert.doesNotMatch(oldCard,/Preview read|Nothing was requested, approved or launched/,
+      'A completed old reply must not paint the initiating or current-at-sign-out card.');
+  assert.deepEqual(calls(), beforeLogoutCalls,'Sign-out cannot reopen or replay a protected decision request.');
   assert.deepEqual(decisionRequests.map(request => request.body), [{}, {name:expected.name,revision:expected.revision},
-    {name:expected.name,revision:expected.revision}, {name:expected.alternate.name,revision:expected.revision}]);
+    {name:expected.name,revision:expected.revision}, {name:expected.alternate.name,revision:expected.revision},
+    {name:expected.name,revision:expected.revision}, {name:expected.name,revision:expected.revision}]);
   for (const request of decisionRequests) {
     assert.equal(request.method, 'POST');
     assert.match(request.contract, new RegExp('^project\\.'+request.operation+'/1/[a-f0-9]{64}$'));
@@ -157,9 +243,13 @@ async function decisionJourney(expected, activityBefore, folder, before) {
   assert.equal(activityBefore, 0, 'The fixture must start without project mutations.');
   assert.equal((await api('activity')).total, activityBefore, 'No project mutations may be recorded.');
   assert.deepEqual(snapshot(folder), before, 'The served project remains unchanged.');
-  assert.deepEqual(errors, [], 'No browser script error.');
-  assert.deepEqual(failedRequests, [], 'No app route failed.');
-  await inspect('actual decision proposal');
+  assert.deepEqual(errors, [], 'No browser script or non-network console error.');
+  assert.deepEqual(failedRequests.filter(({url,status}) => !expectedLogoutDenial(url,status)), [],
+    'Only ordinary anonymous refresh reads may return 401 after the accepted sign-out.');
+  assert.deepEqual(decisionNetworkErrors.filter(({url,text}) => !(
+    /\b401\b/.test(text) && failedRequests.some(row => row.url === url && expectedLogoutDenial(row.url,row.status))
+  )), [], 'No unrelated browser network console errors.');
+  check('Real sign-out clears both decision cards and discards an already-accepted plan reply.');
   check('Actual authenticated Overview opens and previews an exact proposal, compares it to a second pinned proposal, and clears without a run or request.');
   fs.writeFileSync(path.join(report,'receipt.json'), JSON.stringify({status:'pass',scope:'Actual browser and project-folder HTTP; unrun fixture, no training or scientific claim',
     checks,bounds,revision:expected.revision,requests:decisionRequests},null,2)+'\n');
@@ -390,12 +480,16 @@ assert service.Service(sys.argv[1]).call('request_build', {'targets': ['recipes/
   session = cdpSession(socket, { timeoutMs: 60000, onEvent: event => {
     if (decisionOnly && event.method === 'Network.responseReceived') {
       const response = event.params.response, pathname = new URL(response.url).pathname;
+      if (event.params.requestId === decisionLogoutRequest && response.url === origin + '/api/access/logout')
+        decisionLogoutStatus = response.status;
       if (/^\/project-workspace\/decision-(?:review\.(?:css|js)|proposal\.js)$/.test(pathname)) {
         decisionAssets.set(pathname,{status:response.status,mime:response.mimeType});
       }
     }
     if (decisionOnly && event.method === 'Network.requestWillBeSent') {
       const request = event.params.request, pathname = new URL(request.url).pathname;
+      if (request.method === 'POST' && request.url === origin + '/api/access/logout')
+        decisionLogoutRequest = event.params.requestId;
       const operation = pathname.match(/^\/api\/project\/(decision_[a-z_]+)$/)?.[1];
       if (operation) decisionRequests.push({operation,method:request.method,
         contract:Object.entries(request.headers).find(([name])=>name.toLowerCase()==='tuldok-operation-contract')?.[1],
@@ -403,7 +497,11 @@ assert service.Service(sys.argv[1]).call('request_build', {'targets': ['recipes/
     }
     if (event.method === 'Runtime.exceptionThrown') errors.push(event.params.exceptionDetails.exception?.description || event.params.exceptionDetails.text);
     if (event.method === 'Runtime.consoleAPICalled' && event.params.type === 'error') errors.push(event.params.args.map(a => a.value ?? a.description).join(' '));
-    if (event.method === 'Log.entryAdded' && event.params.entry.level === 'error') errors.push(event.params.entry.text + ' ' + (event.params.entry.url || ''));
+    if (event.method === 'Log.entryAdded' && event.params.entry.level === 'error') {
+      const {source,text,url} = event.params.entry;
+      if (decisionOnly && source === 'network') decisionNetworkErrors.push({text,url});
+      else errors.push(text + ' ' + (url || ''));
+    }
     if (event.method === 'Network.loadingFailed' && !event.params.canceled) failedRequests.push({ id: event.params.requestId, error: event.params.errorText });
     if (event.method === 'Network.responseReceived' && event.params.response.status >= 400) failedRequests.push({ url: event.params.response.url, status: event.params.response.status });
   } });

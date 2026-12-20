@@ -3,7 +3,11 @@ import os
 import re
 import stat
 
-from . import documents, integrity
+from . import documents, folder, integrity
+from .errors import ProjectError
+
+
+PROJECT_FILE_PIN_LIMIT = 16 * 1024 * 1024
 
 
 def bindings(steps):
@@ -49,15 +53,39 @@ def advice(required):
     return [f'Local input {name} · {CHECKS[kind]}' for name, kind in required.items()]
 
 
-def _identity(name, value):
-    from .store import ProjectError
+def _file_pin(digest):
+    return 'file:' + digest.hex()
 
+
+def pin_project_file(root, relative):
+    """Pin an authored fixture selected explicitly beneath the trusted project code root."""
+    invalid = 'Select a readable regular file under the project code root (up to 16 MiB, without links).'
+    if (documents.relative_path_problem(relative) or len(relative) > 512 or
+            not relative.isprintable() or '\\' in relative):
+        raise ProjectError(invalid, 'invalid')
+    try:
+        relative.encode('utf-8')
+        *parts, filename = relative.split('/')
+        fd = os.open(root, folder.DIRECTORY_FLAGS)
+        try:
+            for part in parts:
+                child = os.open(part, folder.DIRECTORY_FLAGS, dir_fd=fd)
+                os.close(fd)
+                fd = child
+            return _file_pin(integrity.bounded_file_digest(fd, filename, limit=PROJECT_FILE_PIN_LIMIT))
+        finally:
+            os.close(fd)
+    except (OSError, ValueError, TypeError):
+        raise ProjectError(invalid, 'invalid') from None
+
+
+def _identity(name, value):
     if not value or not os.path.isabs(value):
         raise ProjectError(f'Supply --env {name}=ABSOLUTE_PATH for the local input {{env.{name}}}.', 'invalid')
     try:
         mode = os.lstat(value.rstrip('/') or '/').st_mode
         if stat.S_ISREG(mode):
-            return 'file:' + integrity.file_digest(value).hex()
+            return _file_pin(integrity.file_digest(value))
         if stat.S_ISDIR(mode):
             return 'tree:' + integrity.tree_digest(value)
     except (OSError, ValueError, RecursionError):
@@ -72,8 +100,6 @@ def pin(command, variables):
 
 def verify(expected, variables):
     """Never resolve a project name against the host process environment."""
-    from .store import ProjectError
-
     for name, digest in expected.items():
         if _identity(name, variables.get(name)) != digest:
             raise ProjectError(f'Local input {name} differs. Restore the pinned data or start a new trial.', 'stale')
