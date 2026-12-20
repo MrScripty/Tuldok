@@ -79,7 +79,7 @@ def pin_project_file(root, relative):
         raise ProjectError(invalid, 'invalid') from None
 
 
-def _identity(name, value):
+def _identity(name, value, *, checking_pin=False):
     if not value or not os.path.isabs(value):
         raise ProjectError(f'Supply --env {name}=ABSOLUTE_PATH for the local input {{env.{name}}}.', 'invalid')
     try:
@@ -90,7 +90,10 @@ def _identity(name, value):
             return 'tree:' + integrity.tree_digest(value)
     except (OSError, ValueError, RecursionError):
         pass
-    raise ProjectError(f'Check {name}. Use a readable regular file or directory without symbolic links.', 'invalid')
+    message = f'Check {name}. Use a readable regular file or directory without symbolic links.'
+    if checking_pin:
+        message += ' On the authorized machine, reselect an absolute path with the same pinned contents.'
+    raise ProjectError(message, 'invalid')
 
 
 def pin(command, variables):
@@ -101,7 +104,7 @@ def pin(command, variables):
 def verify(expected, variables):
     """Never resolve a project name against the host process environment."""
     for name, digest in expected.items():
-        if _identity(name, variables.get(name)) != digest:
+        if _identity(name, variables.get(name), checking_pin=True) != digest:
             raise ProjectError(f'Local input {name} differs. Restore the pinned data or start a new trial.', 'stale')
 
 

@@ -755,37 +755,51 @@ async function modelComparisonIntervals() {
   vm.runInContext(fs.readFileSync(source,'utf8'),context,{filename:source});
   const flatten = node => [node,...node.children.flatMap(flatten)];
   const point = (low,high) => ({value:2,count:12,low,high});
-  async function render(points, notSeparated) {
+  async function render(points, notSeparated, statistic = 'median', chartStatistic = 'median') {
     const reads = [], main = new Node('main');
     P.call = () => assert.fail('Compare must not send operations.');
     P.read = async (name,args) => {
       reads.push([name,JSON.parse(JSON.stringify(args))]);
-      return {statistic:'median',resamples:2000,seed:20261119,differs:[],same:0,more:0,benchmarks:[{
+      return {statistic,resamples:2000,seed:20261119,differs:[],same:0,more:0,benchmarks:[{
         benchmark:'cmp-bench',title:'Compare bench',
         metrics:[{id:'err',title:'Error',better:'lower'}],
         models:points.map((v,i)=>({subject:recipes[i].slice(8),values:{err:v}})),
-        frontiers:[{chart:'charts/cmp-tradeoff',title:'Error against time',models:recipes.map((_,i) => ({
+        frontiers:[{chart:'charts/cmp-tradeoff',title:'Error against time',
+          ...(chartStatistic == null ? {} : {statistic:chartStatistic}),models:recipes.map((_,i) => ({
           on:true,not_separated_from:notSeparated ? [recipes[1-i].slice(8)] : [],
         }))}],
       }]};
     };
     let painting;
     S.paint = (host,load,build) => { painting = load().then(value=>build(host,value)); };
-    S.compare(main,new Node('aside'),{cmp:recipes,ui:{},sel:{}},{},{map:{}});
+    S.compare(main,new Node('aside'),{cmp:recipes,ui:{stat:statistic},sel:{}},{},{map:{}});
     await painting;
-    assert.deepEqual(reads,[['model_compare',{recipes,statistic:'median'}]]);
+    assert.deepEqual(reads,[['model_compare',{recipes,statistic}]]);
     const nodes = flatten(main), cells = nodes.find(node=>node.dataset.metric==='err').children.slice(1);
+    const frontier = nodes.find(node=>node.dataset.chart==='charts/cmp-tradeoff').children;
     return {heading:nodes.find(node=>node.textContent==='Compare bench').text,cells,
-      frontier:nodes.find(node=>node.dataset.chart==='charts/cmp-tradeoff').children.slice(1).map(node=>node.text)};
+      frontierName:frontier[0].text,frontier:frontier.slice(1).map(node=>node.text)};
   }
   const empty = await render([point(null,null),point(null,null)],false);
   assert.equal(empty.heading,'Compare bench median · No intervals available from local per-case values');
   assert.deepEqual(empty.cells.map(cell=>[cell.text,cell.dataset.value,cell.dataset.low,cell.dataset.high]),
     [['2 12 cases','2',undefined,undefined],['2 12 cases','2',undefined,undefined]]);
   assert.deepEqual(empty.frontier,['on the frontier','on the frontier']);
-  const absent = await render([point(null,null),{...point(2,2),value:null}],false);
+  const absent = await render([point(null,null),{...point(2,2),value:null,count:null}],false);
   assert.equal(absent.heading,empty.heading,'Bounds on a metric with no displayed value do not support the header.');
   assert.equal(absent.cells[1].text,'—');
+  // A summary may deliberately omit the selected statistic, or have no measured cases.
+  // Neither is the same as no summary, a measured zero, or a missing interval.
+  const missingValue = count => ({value:null,count,low:null,high:null});
+  const missingStats = await render([missingValue(12),missingValue(0)],false);
+  assert.equal(missingStats.heading,empty.heading);
+  assert.deepEqual(missingStats.cells.map(cell=>cell.text),
+    ['Selected statistic not reported 12 measured cases','No measured cases']);
+  for (const cell of missingStats.cells)
+    assert.deepEqual([cell.dataset.value,cell.dataset.low,cell.dataset.high], [undefined,undefined,undefined]);
+  const zeroVsMissing = await render([{...point(null,null),value:0},missingValue(null)],false);
+  assert.deepEqual(zeroVsMissing.cells.map(cell=>cell.text),['0 12 cases','—']);
+  assert.equal(zeroVsMissing.cells[0].dataset.value,'0');
   for (const missing of [point(null,null),point(2,null),point(2,Infinity),point(2,'2'),point(3,2)]) {
     const mixed = await render([point(2,2),missing],false);
     assert.match(mixed.heading,/95 % interval from 2,000 resamples/);
@@ -801,7 +815,20 @@ async function modelComparisonIntervals() {
     [['2','2','2'],['2','2','2']]);
   assert.ok(full.cells.every(cell=>!cell.text.includes('Interval unavailable')));
   assert.deepEqual(full.frontier,['on the frontier, not separated from cm-c','on the frontier, not separated from cm-b']);
-  console.log('Compare distinguishes unavailable bounds from identical intervals without changing the frontier evidence.');
+  assert.equal(full.frontierName,'Frontier · Error against time (median)');
+  const p90 = await render([{...point(2,4),value:3},{...point(1,3),value:2.5}],true,'p90','median');
+  assert.match(p90.heading,/Compare bench p90 · 95 % interval/);
+  assert.deepEqual(p90.cells.map(cell=>cell.dataset.value),['3','2.5']);
+  assert.equal(p90.frontierName,full.frontierName,'The chart still uses its own statistic.');
+  assert.deepEqual(p90.frontier,full.frontier);
+  const p10 = await render([point(2,2),point(2,2)],false,'p90','p10');
+  assert.equal(p10.frontierName,'Frontier · Error against time (p10)');
+  for (const unknown of [null,'unrecognized']) {
+    const legacy = await render([point(2,2),point(2,2)],true,'p90',unknown);
+    assert.equal(legacy.frontierName,'Frontier · Error against time','Do not invent a statistic for an older response.');
+    assert.deepEqual(legacy.frontier,full.frontier);
+  }
+  console.log('Compare distinguishes unavailable bounds and labels the frontier with its own statistic.');
 }
 pendingPreview().then(stopRequested).then(coldAssessment).then(savedStepPlan).then(checkedProducerLinks)
   .then(declinedActivityRoute).then(currentBenchmarkRoute).then(modelComparisonIntervals)

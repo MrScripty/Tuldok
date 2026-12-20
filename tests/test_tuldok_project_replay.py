@@ -112,7 +112,7 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('case 1095')
         steps = self.plan(CONTROL, FINAL)['steps']
         with patch.object(local_inputs, '_identity', wraps=local_inputs._identity) as reads:
             local_inputs.verify_selection(steps, variables)
-            reads.assert_called_once_with('DATA', str(data))
+        reads.assert_called_once_with('DATA', str(data), checking_pin=True)
         warnings = [w for w in desktop_git.sharing_review(self.folder)[1] if 'local input DATA' in w]
         self.assertEqual(len(warnings), 1)
         self.assertTrue(all(ref in warnings[0] for ref in (CONTROL, FINAL)))

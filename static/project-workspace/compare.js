@@ -143,7 +143,14 @@
         const tr = row(metric.title + units(metric), b.models.map(c => {
           const v = c && c.values[metric.id];
           if (!c) return td('not a subject', 'small faint');
-          if (!v || v.value == null) return td('—', 'n faint');
+          if (!v || v.value == null) {
+            if (v?.count === 0) return td('No measured cases', 'n faint');
+            if (!Number.isSafeInteger(v?.count) || v.count < 1) return td('—', 'n faint');
+            const cell = td('Selected statistic not reported', 'n faint');
+            cell.appendChild(h('span', 'cmpv-n small faint',
+              v.count.toLocaleString('en-GB') + (v.count === 1 ? ' measured case' : ' measured cases')));
+            return cell;
+          }
           const cell = h('td', 'n' + (values.length > 1 && v.value === best ? ' best' : ''));
           cell.appendChild(h('span', 'cmpv-value', fmt(v.value)));
           if (hasInterval(v)) { const ci = h('span', 'ci', fmt(v.low) + ' – ' + fmt(v.high)); ci.title = 'The 95 % interval of the ' + cmp.statistic + ' from ' + cmp.resamples + ' resamples of its per-case values (seed ' + cmp.seed + ')'; cell.appendChild(ci); cell.dataset.low = String(v.low); cell.dataset.high = String(v.high); }
@@ -155,7 +162,8 @@
         tr.dataset.benchmark = b.benchmark; tr.dataset.metric = metric.id;
       }
       for (const f of b.frontiers) {
-        const tr = row('Frontier · ' + f.title, f.models.map((r, i) => {
+        const chartStatistic = STATISTICS.includes(f.statistic) ? ' (' + f.statistic + ')' : '';
+        const tr = row('Frontier · ' + f.title + chartStatistic, f.models.map((r, i) => {
           if (!b.models[i]) return td('not a subject', 'small faint');
           if (!r) return td('not drawn', 'small faint');
           const words = r.on ? 'on the frontier' + (r.not_separated_from.length ? ', not separated from ' + r.not_separated_from.join(', ') : '') : 'off the frontier';

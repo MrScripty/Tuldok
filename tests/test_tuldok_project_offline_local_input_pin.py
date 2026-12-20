@@ -153,3 +153,79 @@ print(json.dumps({
             self.assertEqual(missing.exception.code, 'invalid')
             self.assertEqual(local_inputs.pin(command, {'DATA': str(root)})['DATA'],
                              'tree:' + integrity.tree_digest(root))
+
+    def test_build_reselection_advice_only_for_an_unusable_absolute_pin_selection(self):
+        with tempfile.TemporaryDirectory() as temp:
+            code = r'''
+import contextlib, io, os, socket, subprocess, sys, types
+from pathlib import Path
+from unittest import mock
+
+def refuse(*args, **kwargs):
+    raise AssertionError('No connection, process or plan/run persistence is allowed.')
+
+for name in ('psycopg', 'psycopg.sql', 'psycopg.types', 'psycopg.types.json', 'psycopg.conninfo'):
+    sys.modules[name] = types.ModuleType(name)
+driver = sys.modules['psycopg']
+driver.connect, driver.Error = refuse, type('DriverError', (Exception,), {})
+sys.modules['psycopg.conninfo'].conninfo_to_dict = refuse
+sys.modules['psycopg.types.json'].Json = sys.modules['psycopg.types.json'].Jsonb = refuse
+socket.socket.connect = subprocess.Popen = refuse
+from tuldok_project import __main__ as cli, builds, documents, integrity, local_inputs, plan, store
+
+target = 'steps/gpu-one'
+fixture = Path(sys.argv[1]) / 'tests/fixtures/tuldok_project/buildable/project'
+definitions = {f'{p.parent.name}/{p.stem}': documents.decode(p.read_bytes()) for p in fixture.glob('*/*.json')}
+command = definitions[target]['run']['command']
+command.append('{env.DATA}')
+selected = Path.cwd() / 'private-fixture-selection'
+restored = selected.with_name('private-fixture-reselected')
+selected.write_bytes(b'inert pinned contents')
+pins = definitions[target]['run']['local_inputs'] = local_inputs.pin(command, {'DATA': str(selected)})
+restored.write_bytes(selected.read_bytes())
+selected.unlink()
+made = plan.make_plan(definitions, [target], local={'environments/test-python': 'ready'})
+project = types.SimpleNamespace(_execute=refuse, close=lambda: None)
+base = 'Check DATA. Use a readable regular file or directory without symbolic links.'
+advice = ' On the authorized machine, reselect an absolute path with the same pinned contents.'
+
+def check_error(check, code, message):
+    try:
+        check()
+    except store.ProjectError as error:
+        assert (error.code, str(error), error.files, error.references, error.problems) == (code, message, [], [], [])
+    else:
+        raise AssertionError('Expected a refusal.')
+
+with (mock.patch.object(store, 'open_project', return_value=project),
+      mock.patch.object(plan, 'review', return_value=made),
+      mock.patch.object(builds, 'opened', return_value=contextlib.nullcontext(project)) as opened,
+      mock.patch.object(builds, '_reserve_code', return_value=lambda: types.SimpleNamespace(commit=None)),
+      mock.patch.object(builds._Build, 'bind_direct', side_effect=refuse),
+      mock.patch.object(sys, 'stdin', io.StringIO('y\n')),
+      mock.patch.object(integrity, 'file_digest', side_effect=refuse),
+      contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err):
+    status = cli.main(['build', '.', target, '--env', 'DATA=' + str(selected), '--database-url', 'stub-only'])
+assert (status, err.getvalue()) == (1, base + advice + '\n')
+assert 'Build this?' in out.getvalue() and 'start  ' not in out.getvalue()
+assert str(selected) not in (out.getvalue() + err.getvalue())
+opened.assert_called_once()  # one reservation seam, no later plan/run write
+with mock.patch.dict(os.environ, DATA=str(restored)):
+    missing = 'Supply --env DATA=ABSOLUTE_PATH for the local input {env.DATA}.'
+    for values in ({}, {'DATA': 'relative'}):
+        check_error(lambda: local_inputs.verify(pins, values), 'invalid', missing)
+gone = {'DATA': str(selected)}
+check_error(lambda: local_inputs.pin(command, gone), 'invalid', base)
+check_error(lambda: local_inputs.verify(pins, gone), 'invalid', base + advice)
+values = {'DATA': str(restored)}
+with mock.patch.object(integrity, 'file_digest', side_effect=PermissionError) as digest:
+    check_error(lambda: local_inputs.verify(pins, values), 'invalid', base + advice)
+    digest.assert_called_once_with(str(restored))
+local_inputs.verify(pins, values)
+restored.write_bytes(b'different')
+check_error(lambda: local_inputs.verify(pins, values), 'stale',
+            'Local input DATA differs. Restore the pinned data or start a new trial.')
+'''
+            run = subprocess.run([sys.executable, '-B', '-c', code, str(ROOT)], cwd=temp, text=True,
+                                 capture_output=True, env={**os.environ, 'PYTHONPATH': str(ROOT)}, timeout=20)
+            self.assertEqual(run.returncode, 0, run.stderr)
