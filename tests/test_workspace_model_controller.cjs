@@ -2,6 +2,7 @@
 // Controlled transport proves presentation lifecycle only. Actual training is covered by browser_model_development.cjs.
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'../static/workspace-service.js'),'utf8');
+const runsSource=fs.readFileSync(path.join(__dirname,'../static/workspace-real.js'),'utf8');
 const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no});return {promise,resolve,reject};};
 const entry=(epoch,sha)=>({checkpoint:{sha256:sha,name:'checkpoint-'+epoch+'.json'},clocks:{epoch},selected:epoch===2,state:'retained'});
 const value=(sha='b')=>({state:'verified',manifest:{producer:{run_id:'run'}},checkpoint_index:{entries:[entry(1,'a'),entry(2,'b')]},probe:{members:[{ordinal:0,frozen_reference:{id:'example',revision:3,source_revision:1}}]},observations:[{checkpoint_sha256:sha,metric_id:'accuracy',value:0,state:'observed'}],checkpoint:{clocks:{epoch:sha==='a'?1:2,optimizer_update:2,wall_elapsed_ms:50},weights:{name:'weights-'+sha+'.pt'}},predictions:{rows:[{ordinal:0,truth_index:0,predicted_index:1,probabilities:[0.2,0.8]}]}});
@@ -18,7 +19,96 @@ function fixture(){
   let rendered='';const render=()=>{rendered=ui.html(run);ui.bind(root,run,[],render,()=>view==='runs');};
   return {ui,run,calls,notes,opened,failures,nodes,buttons,expired(){actor=null;},history:context.history,render,html:()=>rendered,handler:fn=>handler=fn,navigate(){view='pipeline';intent++;ui.invalidate();},session(){actor=null;ui.invalidate();ui.sessionChanged();}};
 }
+
+async function verifyDownloadFocus() {
+  // Exercise the real evidence controller and the Runs view's real focus
+  // restoration. The synthetic DOM models detachment and focus by exact ID;
+  // it does not assert native key order, layout or browser-visible outlines.
+  const retain= /function retainFocus\(root, render\) \{[\s\S]*?\n    \}/.exec(runsSource)?.[0];
+  assert.ok(retain);
+  const first='a'.repeat(64),second='b'.repeat(64);
+  const receipts=(sha=first,weight={name:'weights-one.pt',sha256:'c'.repeat(64)})=>({
+    state:'verified',observations:[],checkpoint_index:{entries:[first,second].map((hash,i)=>({
+      checkpoint:{name:'checkpoint-'+i+'.json',sha256:hash},selected:i===0,clocks:{fit_pass:i+1},
+    }))},checkpoint:{clocks:{fit_pass:sha===first?1:2,wall_elapsed_ms:1},weights:weight},
+  });
+  const display={id:'1'.repeat(32),state:'completed',graph:{recipe:'text_classification_model_v2'}};
+  const body={id:'',tagName:'BODY'},outside={id:'outside-runs',tagName:'BUTTON'};
+  const document={activeElement:body};
+  const window={workspaceEscape:value=>String(value??'').replaceAll('"','&quot;')};
+  const context={window,document,history:{state:{}},CSS:{escape:encodeURIComponent}};
+  vm.createContext(context);
+  vm.runInContext(source,context);
+  vm.runInContext(retain,context);
+  let reply,current=display,html='',controls=[];
+  const node=(id,tagName,properties={})=>({id,tagName,...properties,focus(){document.activeElement=this;}});
+  const root={
+    contains:element=>controls.includes(element),
+    querySelectorAll:selector=>selector==='[data-model-checkpoint]'?controls.filter(item=>item.dataset):[],
+    querySelector:selector=>selector.startsWith('#')?controls.find(item=>item.id===decodeURIComponent(selector.slice(1))):null,
+  };
+  const downloads=()=>controls.filter(item=>item.tagName==='A');
+  const checkpoint=sha=>controls.find(item=>item.dataset?.modelCheckpoint===sha);
+  const model=window.WorkspaceModel({api:async(_route,body)=>reply?reply.promise:receipts(body.checkpoint_sha256),
+    announce:()=>{},openRun:()=>{},openRecord:()=>{},getView:()=>'runs',getIntent:()=>0});
+  function render() {
+    context.retainFocus(root,()=>{
+      if(root.contains(document.activeElement))document.activeElement=body;
+      html=model.html(current);
+      controls=[...html.matchAll(/<button id="([^"]*)" data-model-checkpoint="([^"]*)"([^>]*)>/g)]
+        .map(([,id,sha,rest])=>node(id,'BUTTON',{dataset:{modelCheckpoint:sha},pressed:rest.includes('aria-pressed="true"')}));
+      // Keep original document order, link labels, URLs and download attribute.
+      controls.push(...[...html.matchAll(/<a(?: id="([^"]*)")? href="([^"]*)" download>(Download exact fitted state|Checkpoint descriptor)<\/a>/g)]
+        .map(([,id,href,label])=>node(id||'','A',{href,label})));
+    });
+    model.bind(root,current,[],render,()=>true);
+  }
+  async function reset(run=display) {
+    reply=null;current=run;model.invalidate();
+    await model.load(current,()=>true);render();
+    document.activeElement=body;
+  }
+  async function check(change) {
+    await reset();
+    const before=downloads();
+    assert.deepEqual(before.map(({href,label})=>({href,label})),[
+      {href:'/api/workspace/runs/'+display.id+'/artifacts/weights-one.pt',label:'Download exact fitted state'},
+      {href:'/api/workspace/runs/'+display.id+'/artifacts/checkpoint-0.json',label:'Checkpoint descriptor'},
+    ]);
+    reply=deferred();
+    const target=change==='checkpoint'?second:first;
+    checkpoint(target).focus();
+    const pending=checkpoint(target).onclick();
+    // The original fixture's already-selected checkpoint stays pressed while
+    // the request is pending. Move focus before resolving that request.
+    assert.equal(checkpoint(first).pressed,true);
+    const active=change==='outside'?outside:downloads()[change==='descriptor'?1:0];
+    document.activeElement=active;
+    if(change==='denied')reply.reject(Object.assign(Error('Denied evidence'),{status:403}));
+    else reply.resolve(receipts(target,change==='artifact'
+      ?{name:'weights-one.pt',sha256:'d'.repeat(64)}
+      :change==='path'?{name:'weights-new.pt',sha256:'c'.repeat(64)}:undefined));
+    await pending; // Both success and finally have redrawn.
+    if(change==='unchanged'||change==='descriptor'){
+      assert.notEqual(document.activeElement,active,'The original node was detached');
+      assert.equal(document.activeElement.tagName,'A','The redraw must not drop focus to the body');
+      assert.equal(document.activeElement.id,active.id,'The exact link keeps focus');
+      assert.notEqual(before[0].id,before[1].id);
+      assert.equal(document.activeElement.href,active.href);
+    }else assert.equal(document.activeElement,change==='outside'?outside:body,change);
+    if(change==='denied')assert.equal(downloads().length,0);
+  }
+  for(const change of ['unchanged','descriptor','outside','checkpoint','artifact','path','denied'])await check(change);
+  await reset();
+  const oldIds=downloads().map(item=>item.id);
+  downloads()[0].focus();
+  reply=null;current={...display,id:'2'.repeat(32)};
+  model.invalidate();await model.load(current,()=>true);render();
+  assert.equal(document.activeElement,body,'A different run does not get focus even if the checkpoint bytes match');
+  assert.ok(downloads().every(item=>!oldIds.includes(item.id)));
+}
 (async()=>{
+  await verifyDownloadFocus();
   for(const status of [401,403]){
     const denied=fixture(),failure=Object.assign(Error('Current access denied'),{status});
     denied.handler(async()=>{throw failure;});
