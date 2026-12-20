@@ -178,9 +178,21 @@ def experiment_notes(directory, project_id):
 
 
 def _handoff(directory, project_id, *, hint=False):
-    """A fixed Git document for a local reader. No working-tree paths come from the author."""
+    """Keep legacy root behavior, then try a receipt bound to the selected project."""
     try:
         revision = snapshot.ProjectDocuments(directory)
+    except snapshot.SnapshotError as exc:
+        if exc.code in ('not-in-git', 'no-commit'):
+            return None
+        return dict(problem='Could not read the committed handoff. Check Git and the document size.')
+    root = _root_handoff(revision, project_id, hint=hint)
+    if 'validation' in (root or {}) or not revision.prefix:
+        return root  # Preserve the matching root receipt, including its previous response shape.
+    return _selected_handoff(revision, project_id) or root
+
+
+def _root_handoff(revision, project_id, *, hint):
+    try:
         files = revision.required({folder.PROJECT_FILE: folder.PROJECT_LIMIT}, {'HANDOFF.md': operations.RECEIPT_LIMIT})
         if files is None:
             return None
@@ -213,6 +225,27 @@ def _handoff(directory, project_id, *, hint=False):
     elif code_root:
         return None  # Preserve the existing scope for unbound repository-root prose.
     return item
+
+
+def _selected_handoff(revision, project_id):
+    # Only this project's literal, printable repository path can be cited.
+    path = posixpath.join(revision.prefix, 'HANDOFF.md')
+    if documents.relative_path_problem(path) or not path.isprintable() or '\\' in path:
+        return None
+    try:
+        files = revision.required({folder.PROJECT_FILE: folder.PROJECT_LIMIT,
+                                   'HANDOFF.md': operations.RECEIPT_LIMIT}, {})
+        if files is None or _code_root(revision, next(files), project_id) is None:
+            return None
+        raw = next(files)
+        text = _plain_text(raw)
+        if replay.FENCE not in text.splitlines():
+            return None
+        saved = read(project_id, raw).saved
+    except (snapshot.SnapshotError, ProjectError, ValueError, RecursionError):
+        return None
+    return dict(path=path, commit=revision.commit, text=text, state='unchecked',
+                validation=saved['validation'], final=saved['final'])
 
 
 @dataclass(frozen=True)

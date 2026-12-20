@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 
-from tuldok_project import case_notes, folder, replay, v1
+from tuldok_project import case_notes, folder, operations, replay, v1
 
 ROOT = Path(__file__).resolve().parents[1]
 GUARD = r'''
@@ -423,6 +423,75 @@ class OfflineNotes(unittest.TestCase):
                 self.assertEqual((result.returncode, result.stderr), (0, ''))
                 self.assertNotIn('handoff', json.loads(result.stdout))
                 self.assertEqual(git('status', '--porcelain'), '')
+
+    def test_sibling_projects_find_only_their_bound_handoff_at_the_same_git_revision(self):
+        from test_tuldok_project_offline_receipt import markdown, receipt
+
+        root_handoff = self.root / 'HANDOFF.md'
+        root_handoff.write_text('# Control report\\n\\n' + markdown(receipt()))
+        nested = self.root / "variant's study"
+        nested.mkdir()
+        (self.root / 'code').mkdir()
+        (self.root / 'code' / 'check.py').write_text('raise AssertionError("Do not execute")\\n')
+        manifest = dict(format='tuldok_project_v1', id='b' * 32, name='Variant experiment', code_root='../code')
+        (nested / folder.PROJECT_FILE).write_text(json.dumps(manifest))
+        handoff = nested / 'HANDOFF.md'
+        nested_receipt = {**receipt(), 'project': manifest['id']}
+        captured = '# Variant report\\n\\n' + markdown(nested_receipt)
+        handoff.write_text(captured)
+        # A matching root receipt has priority over any nested file for that same project.
+        (self.project / 'HANDOFF.md').write_text('# Lower priority control note\\n\\n' + markdown(receipt()))
+        revision = self.pin_notes()
+        before = self.inventory()
+        control = self.invoke('decision-api', git=True)
+        self.assertEqual((control.returncode, control.stderr), (0, ''))
+        self.assertEqual(json.loads(control.stdout)['handoff']['text'], root_handoff.read_text())
+        self.assertNotIn('path', json.loads(control.stdout)['handoff'])
+        other = self.invoke('decision-api', git=True, project=nested)
+        self.assertEqual((other.returncode, other.stderr), (0, ''))
+        path = nested.name + '/HANDOFF.md'
+        self.assertEqual(json.loads(other.stdout)['handoff'],
+                         {'path': path, 'commit': revision, 'state': 'unchecked', 'text': captured,
+                          'validation': nested_receipt['validation'], 'final': nested_receipt['final']})
+        shown = self.invoke('summary-cli', git=True, project=nested)
+        self.assertEqual((shown.returncode, shown.stderr), (0, ''))
+        self.assertIn('Variant report', shown.stdout)
+        self.assertNotIn('Control report', shown.stdout)
+        [command] = [line for line in shown.stdout.splitlines() if line.startswith('GIT_NO_REPLACE_OBJECTS=')]
+        expected = ['GIT_NO_REPLACE_OBJECTS=1', 'GIT_NO_LAZY_FETCH=1', 'git', '--no-pager', 'show', f'{revision}:{path}']
+        self.assertEqual(shlex.split(command), expected)
+        env = {**os.environ, **dict(option.split('=', 1) for option in expected[:2])}
+        self.assertEqual(subprocess.check_output(expected[2:], cwd=nested, env=env, text=True), captured)
+        self.assertEqual(self.inventory(), before)
+
+        handoff.write_text('Working copy must not be used')
+        dirty = self.invoke('decision-api', git=True, project=nested)
+        self.assertEqual((dirty.returncode, dirty.stdout, dirty.stderr), (other.returncode, other.stdout, other.stderr))
+
+        for kind, invalid in (
+                ('missing', None), ('link', None), ('foreign ID', root_handoff.read_bytes()),
+                ('unbound prose', b'No receipt'), ('corrupt block', captured.replace('| 29/32 |', '| 28/32 |').encode()),
+                ('invalid UTF-8', b'\\xff'), ('oversize', b'x' * (1024 * 1024 + 1))):
+            with self.subTest(kind=kind):
+                handoff.unlink(missing_ok=True)
+                if kind == 'link':
+                    handoff.symlink_to('../HANDOFF.md')
+                elif invalid is not None:
+                    handoff.write_bytes(invalid)
+                self.git('add', '.')
+                self.git('commit', '-qm', 'Candidate: ' + kind)
+                found = self.invoke('decision-api', git=True, project=nested)
+                self.assertEqual((found.returncode, found.stderr), (0, ''))
+                self.assertNotIn('handoff', json.loads(found.stdout))
+                self.assertNotIn('Variant report', found.stdout)
+                self.assertNotIn('Control report', found.stdout)
+
+        # A worktree manifest with a new identity cannot authorize another commit's receipt.
+        self.git('checkout', '--detach', revision)
+        (nested / folder.PROJECT_FILE).write_text(json.dumps({**manifest, 'id': 'c' * 32}))
+        failed = self.invoke('decision-api', git=True, project=nested)
+        self.assertEqual((failed.returncode, failed.stderr), (0, ''))
+        self.assertNotIn('handoff', json.loads(failed.stdout))
 
     @unittest.skipUnless(importlib.util.find_spec('psycopg'), 'configured database client unavailable')
     def test_workspace_reexports_the_same_reader_and_size_limit(self):

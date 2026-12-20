@@ -2137,18 +2137,21 @@ def _decision_summary(folder, record):
     note = record['decision']
     if note is None and (handoff := record.get('handoff')):
         if 'text' in handoff:
-            print('HANDOFF.md · Git', handoff['commit'], '· author report unchecked')
+            path = handoff.get('path', 'HANDOFF.md')
+            print(path, '· Git', handoff['commit'], '· author report unchecked')
             if 'validation' in handoff:
                 print('Declared validation ·', ', '.join(handoff['validation']))
                 print('Declared final ·', ', '.join(handoff['final']) or 'none')
-            if handoff.get('split_code_root') and re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', handoff['commit']):
+            if ('path' in handoff or handoff.get('split_code_root')) and re.fullmatch(
+                    r'(?:[0-9a-f]{40}|[0-9a-f]{64})', handoff['commit']):
                 print('Read the exact committed handoff in a shell from the repository root:')
                 print('GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1 '
-                      + shlex.join(['git', '--no-pager', 'show', handoff['commit'] + ':HANDOFF.md']))
-                print('Use tu resume PROJECT HANDOFF.md --summary only to read a working-copy receipt.')
+                      + shlex.join(['git', '--no-pager', 'show', handoff['commit'] + ':' + path]))
+                if 'path' not in handoff:
+                    print('Use tu resume PROJECT HANDOFF.md --summary only to read a working-copy receipt.')
             print(handoff['text'][:1200])
             if len(handoff['text']) > 1200:
-                print('Read the full HANDOFF.md at this revision.')
+                print(f'Read the full {path} at this revision.')
         if 'problem' in handoff:
             print(handoff['problem'])
         return
