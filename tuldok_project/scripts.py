@@ -219,7 +219,18 @@ def preview(directory, target, definition, *, packages=None, python=None, local_
     entry = documents.python_entry(run['command'][1:])
     if not entry:
         raise ProjectError('Choose a local Python script or -m module.', 'invalid')
-    entries, = source_review.local_entries(code_root, {}, entry)
+    try:
+        entries, = source_review.local_entries(code_root, {}, entry)
+    except ProjectError as exc:
+        if for_save and entry[1]:
+            # The parser reports the next index in argv without the interpreter;
+            # that is the entry's index in the complete command.
+            pointer = documents.pointer('run', 'command', entry[3])
+            exc.problems.append(documents.Problem(
+                'error', target + '.json', pointer,
+                'Choose a project-local Python script or -m module under the code root and review '
+                'the interpreter flags. Installed modules are not checked here.'))
+        raise
     run['sources'] = list(dict.fromkeys([*entries, *run.get('sources', ())]))
     if local_files is not None:
         _prepare_preview_file_selection(definition, local_files)

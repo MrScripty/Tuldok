@@ -94,6 +94,61 @@ class ScriptPreviewTests(unittest.TestCase):
         self.assertFalse((self.root / 'project').exists())
         self.assertEqual(v1.capabilities()['script_preview']['result_keys'], list(draft))
 
+    def test_bound_preview_pinpoints_local_entry_without_checking_installed_modules(self):
+        v1.initialize(self.root / 'project', 'Local entry source review')
+        before = self.inventory()
+        message = 'Cannot resolve a regular local Python entry. Review the path and flags.'
+        detail = ('Choose a project-local Python script or -m module under the code root and review '
+                  'the interpreter flags. Installed modules are not checked here.')
+        for command, index in (
+                (['python', '-m', 'unittest', 'discover', '-s', '.', '-p', 'test_*.py'], 2),
+                (['python', '-B', '-X', 'dev', '-m', 'missing_fixture_module', '--label', 'a b'], 5),
+                (['python', '-Bmmissing_fixture_module', '--offset', '-0.5'], 1),
+                (['python', '-u', 'missing-fixture.py', '{output}'], 2)):
+            with self.subTest(command=command):
+                opts = dict(self.selection, command=command, sources=['fit.py'])
+                expected = {'severity': 'error', 'path': 'steps/baseline.json',
+                            'pointer': f'/run/command/{index}', 'message': detail}
+                cli_args = [*self.preview[:2], '--source', 'fit.py', *self.preview[2:10], *command]
+                for for_save in (False, True):
+                    api = self.guarded('api', dict(opts, for_save=for_save))
+                    cli = self.guarded('cli', [*cli_args[:2], '--for-save', *cli_args[2:]] if for_save else cli_args)
+                    self.assertEqual((api.returncode, api.stderr, cli.returncode, cli.stdout), (1, '', 1, ''))
+                    self.assertEqual(json.loads(api.stdout), {'code': 'invalid',
+                                                            'problems': [expected] if for_save else []})
+                    lines = [message]
+                    if for_save:
+                        lines.append(f'error  steps/baseline.json  /run/command/{index}  {detail}')
+                    self.assertEqual(cli.stderr.splitlines(), lines)
+        self.assertEqual(self.inventory(), before)
+
+    def test_bound_preview_preserves_module_argv_and_omits_pointer_without_entry_token(self):
+        v1.initialize(self.root / 'project', 'Local entry source review')
+        (self.root / 'pkg.py').write_text('raise AssertionError("Do not import")\n')
+        before = self.inventory()
+        cli_flags = [*self.preview[:2], '--for-save', *self.preview[2:10]]
+        for command in (['python', '-B', '-X', 'dev', '-m', 'pkg', '--label', 'a b'],
+                        ['python', '-Bmpkg', '--offset', '-0.5']):
+            with self.subTest(command=command):
+                cli = self.guarded('cli', [*cli_flags, *command])
+                api = self.guarded('api', dict(self.selection, command=command, for_save=True))
+                self.assertEqual((cli.returncode, cli.stderr, api.returncode, api.stderr), (0, '', 0, ''))
+                draft = json.loads(cli.stdout)
+                self.assertEqual(json.loads(api.stdout), draft)
+                self.assertEqual(draft['state'], 'declaration-only')
+                self.assertEqual(draft['definition']['run']['command'], command)
+                self.assertEqual(draft['definition']['run']['sources'], ['pkg.py'])
+        for command, message in (
+                (['python', '-m'], 'Cannot resolve a regular local Python entry. Review the path and flags.'),
+                (['python', '-B'], 'Choose a local Python script or -m module.')):
+            with self.subTest(command=command):
+                cli = self.guarded('cli', [*cli_flags, *command])
+                api = self.guarded('api', dict(self.selection, command=command, for_save=True))
+                self.assertEqual((cli.returncode, cli.stdout, cli.stderr, api.returncode, api.stderr),
+                                 (1, '', message + '\n', 1, ''))
+                self.assertEqual(json.loads(api.stdout), {'code': 'invalid', 'problems': []})
+        self.assertEqual(self.inventory(), before)
+
     def test_python3_source_review_has_actionable_managed_preview_refusal(self):
         v1.initialize(self.root / 'project', 'Python adoption')
         command = ['python3', *self.command[1:]]
