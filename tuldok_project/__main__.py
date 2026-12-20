@@ -560,6 +560,8 @@ def _parser():
     inspection.add_argument('--preview', action='store_true', help='check a pending plan without approving it')
     inspection.add_argument('--experiment', action='store_true', help='preview with committed experiment code as local owner')
     inspection.add_argument('--wait', type=int, metavar='SECONDS', help='wait 1 to 120 seconds for a full request id')
+    inspection.add_argument('--status-only', action='store_true',
+                            help='check a full request ID without commands, paths, logs or approval details')
     request.add_argument('--json', action='store_true', help='print the full result as JSON')
     approving = add('approve', [opening], 'show what a build request covers, ask, then approve it')
     approving.add_argument('request', help='a request id, or at least its first six characters')
@@ -2285,6 +2287,29 @@ def _inspect_case(arguments, dsn):
     return 0
 
 
+def _request_status(arguments, dsn):
+    from . import build_requests, v1
+    from .store import PROJECT_ID
+
+    # Resolve the trusted local manifest only; Project construction would sync definitions.
+    _, project_id = v1._checkout(arguments.folder)
+    if not isinstance(project_id, str) or not PROJECT_ID.fullmatch(project_id):
+        raise v1.Error('Choose a project with an exact project ID in tuldok.json.', 'invalid')
+    shown = build_requests.status(project_id, arguments.request, dsn=dsn)
+    if arguments.json:
+        print(json.dumps(shown, ensure_ascii=True, allow_nan=False))
+    else:
+        print(shown['id'], shown['state'], 'in project', shown['project_id'])
+        if shown['cancel_requested']:
+            print('Cancellation requested.')
+        for run in shown['runs']:
+            print('  ', run['id'], run['state'], 'exit status',
+                  run['exit_status'] if run['exit_status'] is not None else '-')
+        if shown['runs_truncated']:
+            print('Only the newest 32 runs are shown.')
+    return 0
+
+
 def _request(arguments, dsn):
     from . import v1
 
@@ -3034,6 +3059,14 @@ def _decision_review(arguments, dsn):
 
 
 def _database_command(arguments):
+    status_only = arguments.command == 'request' and arguments.status_only
+    if status_only:
+        import re
+        from .operations import FULL_REQUEST_ID
+
+        if not re.fullmatch(FULL_REQUEST_ID, arguments.request):
+            print('Use the full lowercase build request ID returned by submission.', file=sys.stderr)
+            return 2
     dsn = arguments.database_url or os.environ.get(DATABASE_VARIABLE)
     if not dsn:
         if arguments.command == 'resume' and not arguments.json and _receipt_only(arguments):
@@ -3051,6 +3084,21 @@ def _database_command(arguments):
     from metadata import StorageError
     from .local import SettingsError
     from .store import ProjectError
+
+    if status_only:
+        try:
+            return _request_status(arguments, dsn)
+        except ProjectError as exc:
+            if exc.code == 'not-found':
+                print('No build request has that ID in this project store.', file=sys.stderr)
+            elif exc.code == 'invalid':
+                print('Choose a project with a valid manifest and an exact project ID.', file=sys.stderr)
+            else:
+                print('Request status is unavailable. Check the configured local project profile.', file=sys.stderr)
+            return 1
+        except (StorageError, SettingsError, psycopg.Error):
+            print('Request status is unavailable. Check the configured local project profile.', file=sys.stderr)
+            return 1
 
     try:
         if arguments.command == 'decision-review':

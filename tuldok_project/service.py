@@ -925,6 +925,9 @@ class Service:
             return build_requests.show(project, arguments['request'], preview=arguments.get('preview', False),
                                        include_experiment=experiment)
 
+    def _build_request_status(self, arguments, actor):
+        return build_requests.status(self.project_id, arguments['request'], dsn=self.dsn)
+
     def _wait_build(self, arguments, actor):
         build_requests.wait(self.dsn, self.schema, arguments['request'], arguments['seconds'])
         with self._lock:

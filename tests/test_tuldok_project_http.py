@@ -737,6 +737,10 @@ class Requests(Served):
         requested = self.ok('request_build', {'targets': ['datasets/numbers']})
         self.assertEqual(requested['state'], 'awaiting-approval')
         self.assertEqual(requested['requested_by']['kind'], 'agent')
+        status_args = {'request': requested['id']}
+        pending = self.ok('build_request_status', status_args, self.reader['token'])
+        self.assertEqual((pending['id'], pending['state'], pending['ended'], pending['runs']),
+                         (requested['id'], 'awaiting-approval', False, []))
         status, value = self.call('approve_build', {'request': requested['id']})
         self.assertEqual((status, value['code']), (403, 'forbidden'))
         approved = self.ok('approve_build', {'request': requested['id']}, self.owner.token)
@@ -747,6 +751,12 @@ class Requests(Served):
         self.assertEqual(shown['state'], 'succeeded', shown)
         self.assertEqual([row['id'] for row in self.ok('build_requests')['requests']], [requested['id']])
         self.assertTrue(shown['runs'])
+        collected = self.ok('build_request_status', status_args, self.reader['token'])
+        self.assertEqual((collected['project_id'], collected['id'], collected['state'],
+                          collected['ended'], collected['runs_truncated']),
+                         (pending['project_id'], requested['id'], 'succeeded', True, False))
+        self.assertEqual({row['id'] for row in collected['runs']}, {row['id'] for row in shown['runs']})
+        self.assertTrue(all(set(row) == {'id', 'state', 'exit_status'} for row in collected['runs']))
         run = self.ok('run', {'run': shown['runs'][0]['id']})
         self.assertEqual(run['state'], 'succeeded')
         self.assertIn('BUILDABLE_LABEL', run['env_names'])

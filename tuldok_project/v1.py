@@ -594,6 +594,22 @@ def capabilities():
                          'invalid': 'Check problems and the operation argument schema.'}}
 
 
+class RequestRunStatus(TypedDict):
+    id: str
+    state: str
+    exit_status: int | None
+
+
+class BuildRequestStatus(TypedDict):
+    project_id: str
+    id: str
+    state: str
+    ended: bool
+    cancel_requested: bool
+    runs: list[RequestRunStatus]
+    runs_truncated: bool
+
+
 class Project:
     """Local script session for a trusted profile. Never starts a worker or assumes owner approval.
 
@@ -696,6 +712,15 @@ class Project:
     def status(self, request, *, preview=False):
         """Optionally recheck a pending request without deciding it. Inspect preview_problem first."""
         return self.call('build_request', request=request, **({'preview': preview} if preview is not False else {}))
+
+    def request_status(self, request) -> BuildRequestStatus:
+        """Check a full submitted request ID, with no commands, paths, logs or actions.
+
+        The result names the project bound when this client opened. Recorded
+        run states are not a liveness check; a running request can have no
+        linked run yet. Only the newest 32 runs are returned.
+        """
+        return self.call('build_request_status', request=request)
 
     def wait(self, request, *, seconds=20):
         """Wait up to 1–120 seconds for a full request ID. Check ended before treating it as final."""

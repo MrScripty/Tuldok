@@ -247,6 +247,7 @@ class Reads(ServiceCase):
             'draft_benchmark_variant': dict(parent='benchmarks/score', name='paired', append=['--paired']),
             'draft_case_variant': dict(receipt='missing', reference='steps/x', question='Why?', command=['python']),
             'build_request': {'request': 'abcdef12'},
+            'build_request_status': {'request': 'a' * 32},
             'wait_build': {'request': 'a' * 32, 'seconds': 1},
             'evidence': selection, 'handoff': selection, 'resume': {'receipt': json.dumps(receipt)},
             'summary': {}, 'workspace_refresh': {'mode': 'sources'}, 'status': {}, 'check': {}, 'definitions': {'kind': 'recipe'},
@@ -302,7 +303,7 @@ class Reads(ServiceCase):
         self.assertEqual({operation.name for operation in reads}, set(arguments))
         for operation in reads:
             with self.subTest(operation.name):
-                if operation.name in ('build_request', 'wait_build'):  # no requests in this fixture
+                if operation.name in ('build_request', 'build_request_status', 'wait_build'):  # no requests here
                     self.assertEqual(self.refused(operation.name, arguments[operation.name]).code, 'not-found')
                     continue
                 if operation.name in ('array_slice', 'array_summary', 'array_tiles'):  # no arrays here; tested in

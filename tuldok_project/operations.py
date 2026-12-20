@@ -34,6 +34,7 @@ TABLE_OUTCOMES = ('improved', 'regressed', 'both_correct', 'both_wrong', 'unpair
 REQUEST_PENDING = ('awaiting-approval', 'queued')
 REQUEST_ENDED = ('succeeded', 'failed', 'cancelled', 'declined', 'expired')
 REQUEST_STATES = (*REQUEST_PENDING, 'running', *REQUEST_ENDED)
+FULL_REQUEST_ID = r'^[0-9a-f]{32}$'
 KINDS = ('dataset', 'model', 'recipe', 'benchmark', 'step', 'environment', 'chart', 'annotation', 'sweep')
 CHANGES = ('training-policy', 'architecture', 'refinement', 'component')   # a recipe's kind of change
 RECORD_KINDS = ('text', 'image', 'audio', 'pointcloud', 'mesh', 'array', 'file')   # the kinds of a product's record
@@ -458,6 +459,11 @@ OPERATIONS = (
     Operation('build_request', 'Read one request and its runs, optionally checking a pending plan and limits '
               'with preview before approval and include_experiment for owner source review.', 'inspect', False,
               _arguments(['request'], request=_REQUEST, preview=_FLAG, include_experiment=_FLAG), REQUEST + ('runs',)),
+    Operation('build_request_status', 'Read one exact request in this workspace with only bounded run status. '
+              'Omits commands, logs, paths and approval details; to follow work, keep its full request ID.',
+              'inspect', False, _arguments(['request'], request={'type': 'string', 'pattern': FULL_REQUEST_ID,
+                                                                 'maxLength': 32}),
+              ('project_id', 'id', 'state', 'ended', 'cancel_requested', 'runs', 'runs_truncated')),
     Operation('wait_build', 'Wait for a build request by full ID and return current details, runs and whether '
               'it ended, even on timeout.', 'inspect', False,
               _arguments(['request', 'seconds'], request={'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32},
