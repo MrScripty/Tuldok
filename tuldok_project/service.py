@@ -740,7 +740,7 @@ class Service:
                 raise store.ProjectError("Decision review unavailable. Re-read the exact target.", error.code) from None
 
     def _decision_proposal_plan(self, arguments, actor):
-        from . import decision_proposal
+        from . import decision_proposal, local_inputs
 
         def current_head(directory):
             return snapshot.ProjectDocuments(directory)
@@ -840,12 +840,16 @@ class Service:
                            exploratory=bool(step.get('scratch') or step.get('adopted')))
             steps.append(row)
         blocked = not made['buildable'] or bool(counts['blocked'] or counts['set-up'] or made.get('request_problem'))
+        notice = ('Planning information only. No work was requested or approved. Declared limits and stored '
+                  'estimates are shown separately; unknown costs are not zero and reuse does not prove science.')
+        if made.get('request_problem') and any(local_inputs.needed(made.input_bindings)):
+            notice += (' Review this target’s pinned private input in a private local Tuldok profile on the '
+                       'authorized machine. This preview does not verify the input contents. Keep paths local '
+                       'and approve any execution separately.')
         return {'format': 'tuldok_decision_proposal_plan_v1', 'target': target,
                 'proposal_source': checked['proposal_source'], 'planning_revision': revision,
                 'state': 'blocked' if blocked else 'ready', 'counts': counts, 'costs': costs, 'steps': steps,
-                'steps_omitted': max(0, len(made['steps']) - len(steps)),
-                'notice': 'Planning information only. No work was requested or approved. Declared limits and stored '
-                          'estimates are shown separately; unknown costs are not zero and reuse does not prove science.'}
+                'steps_omitted': max(0, len(made['steps']) - len(steps)), 'notice': notice}
 
     def _decision_proposal_index(self, arguments, actor):
         from . import decision_proposal, decision_proposal_index

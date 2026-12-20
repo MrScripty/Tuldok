@@ -126,6 +126,21 @@ async function main() {
   readPlan=previewButton.listeners.click(); binding.current=false; finishPlan(planResult); await readPlan;
   assert.equal(planOutput.children.length,0);
   await previewButton.listeners.click(); assert.equal(planCalls.length,3);
+  const privateCalls = [];
+  const privateView = view.mount(async (...args) => {
+    privateCalls.push(args);
+    return { ...planResult, counts: {build:1,built:0,blocked:0,'set-up':0,ready:1},
+      steps: [{reference:'environments/python',action:'ready'},{reference:'steps/followup',action:'build'}],
+      notice:'No work was requested or approved. Review this target’s pinned private input in a private local Tuldok profile on the authorized machine. This preview does not verify the input contents. Keep paths local and approve any execution separately.' };
+  }, {name:'review',revision:'b'.repeat(40),value:withTarget});
+  const privatePanel = privateView.children[4].children[1];
+  assert.equal(privateCalls.length,0);
+  assert.doesNotMatch(privatePanel.text,/pinned private input/);
+  await planButton(privatePanel).listeners.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(privateCalls)), [['decision_proposal_plan',{name:'review',revision:'b'.repeat(40)}]]);
+  assert.match(privatePanel.text,/1 to build · 0 reused · 0 blocked · 0 need setup/);
+  assert.match(privatePanel.text,/No work was requested or approved.*pinned private input.*authorized machine.*does not verify.*approve any execution separately/);
+
   const changingPlans = [], selectionState = {name:'review',revision:'b'.repeat(40),value:withTarget};
   let selectionBucket = selectionState;
   const selectionMount = () => {

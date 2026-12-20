@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import Mock
 
 import jsonschema
-from tuldok_project import decision_proposal, documents, folder, operations, snapshot
+from tuldok_project import decision_proposal, documents, folder, local_inputs, operations, snapshot
 from tuldok_project.errors import ProjectError
 
 REPO = Path(__file__).resolve().parents[1]
@@ -28,7 +28,7 @@ def function(proposal, planner, builds, source_git, resolve):
     method = next(n for n in service.body if isinstance(n, ast.FunctionDef) and n.name == '_decision_proposal_plan')
     # Only the relative import is injected; all service decision logic is exact source.
     method.body = [stmt for stmt in method.body if not isinstance(stmt, ast.ImportFrom)]
-    scope = dict(decision_proposal=proposal, plan=planner, builds=builds, snapshot=source_git,
+    scope = dict(decision_proposal=proposal, local_inputs=local_inputs, plan=planner, builds=builds, snapshot=source_git,
                  documents=documents, folder=folder, os=SimpleNamespace(path=SimpleNamespace(
                      join=os_path.join, normpath=os_path.normpath, relpath=os_path.relpath, realpath=resolve)),
                  store=SimpleNamespace(ProjectError=ProjectError))
@@ -113,6 +113,33 @@ class ProposalPlanSurface(unittest.TestCase):
             'data/cases.csv', 'project/notes/check.json', 'project/notes/rule.json', 'project/steps/recheck.json',
             'project/tuldok.json',
         ])
+
+    def test_exact_blocked_target_explains_only_required_private_inputs(self):
+        step = {'action': 'build', 'reference': TARGET, 'command': ['python', '/secret/entry.py']}
+        self.made['steps'] = [step]
+        self.made['counts'] = dict.fromkeys(self.made['counts'], 0) | {'build': 1}
+        self.made.input_bindings = local_inputs.bindings(self.made['steps'])
+        unblocked = self.call()
+
+        self.made['request_problem'] = 'Unchecked internal detail: /secret/private-profile.'
+        generic = self.call()
+        self.assertEqual(generic, {**unblocked, 'state': 'blocked'})
+        self.assertNotIn('pinned private input', generic['notice'])
+
+        step['local_inputs'] = {'PRIVATE_SOURCE': 'file:' + 'f' * 64}
+        self.made.input_bindings = local_inputs.bindings(self.made['steps'])
+        blocked = self.call()
+        self.assertEqual({**blocked, 'notice': generic['notice']}, generic)
+        self.assertIn('Review this target’s pinned private input', blocked['notice'])
+        self.assertIn('authorized machine', blocked['notice'])
+        self.assertIn('does not verify the input contents', blocked['notice'])
+        self.assertIn('approve any execution separately', blocked['notice'])
+        for secret in ('/secret/', 'PRIVATE_SOURCE', 'file:', 'approval-identifier'):
+            self.assertNotIn(secret, json.dumps(blocked))
+
+        step['action'] = 'built'
+        self.made['counts'].update(build=0, built=1)
+        self.assertEqual(self.call()['notice'], generic['notice'])
 
     def test_failed_guard_never_calls_planner(self):
         self.checked['prepared_target'].update(state='blocked', reason='selected-files-changed')
