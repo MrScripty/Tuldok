@@ -784,6 +784,96 @@ class ScriptPreviewTests(unittest.TestCase):
             fake_store.open_project.assert_called_once_with(root.resolve(), dsn=None)
         self.assertFalse((root / 'steps').exists())
 
+    def test_stdin_save_uses_reviewed_argv_and_reselects_only_matching_private_input(self):
+        from io import BytesIO
+
+        code = self.root / 'existing'
+        code.mkdir()
+        (code / 'fit.py').write_text(
+            'import argparse\n'
+            'p = argparse.ArgumentParser()\n'
+            'p.add_argument("output"); p.add_argument("--input", required=True)\n'
+            'args = p.parse_args()\n'
+            'raise AssertionError("Never execute the adoption fixture")\n')
+        original = code / 'private original.csv'
+        renamed = code / 'same contents under another name.csv'
+        different = code / 'different contents.csv'
+        original.write_text('truth,prediction\n1,0\n')
+        renamed.write_bytes(original.read_bytes())
+        different.write_text('truth,prediction\n1,1\n')
+        root = self.root / 'project'
+        v1.initialize(root, 'Keep ordinary research', code_root='../existing')
+        manifest = folder.read_project_file(root)
+
+        # An ordinary argparse script can accept a local input via its normal option.
+        # Never run the script or open the configured store during this preview.
+        command = ['python', '-u', 'fit.py', '{output}', '--input', '{env.DATA}']
+        preview = self.guarded('cli', [
+            'script', '--preview', '--for-save', '--stdlib', '--seconds', '60',
+            '--pin-local-file', 'DATA', original.name, '--output', 'cases=cases.csv',
+            'project', 'baseline', '--', *command,
+        ])
+        self.assertEqual((preview.returncode, preview.stderr), (0, ''))
+        receipt = json.loads(preview.stdout)
+        self.assertEqual(receipt['definition']['run']['command'], command)
+        for private in (original, renamed, different):
+            self.assertNotIn(private.name, preview.stdout)
+        before = self.inventory()
+
+        records = {}
+        profile = SimpleNamespace(project_id=manifest['id'], _state=lambda: {
+            'project': manifest, 'folder': str(root), 'code_root': '../existing',
+        })
+
+        def create(additions):
+            if records.keys() & additions.keys():
+                raise v1.Error('A reviewed definition already exists.', 'exists')
+            records.update(additions)
+
+        def record(reference):
+            if reference not in records:
+                raise v1.Error('No environment.', 'not-found')
+            return {'document': json.loads(records[reference])}
+
+        profile.create_definitions = create
+        profile.definition_record = record
+        profile.save = Mock(return_value={})
+        store = ModuleType('tuldok_project.store')
+        store.ProjectError = v1.Error
+        store.open_project = Mock(side_effect=lambda *_a, **_k: nullcontext(profile))
+        psycopg = ModuleType('psycopg')
+        psycopg.Error = type('UnusedDatabaseError', (Exception,), {})
+        metadata = ModuleType('metadata')
+        metadata.StorageError = type('UnusedProfileError', (Exception,), {})
+
+        def go(selection):
+            stdin = SimpleNamespace(buffer=BytesIO(preview.stdout.encode()))
+            argv = ['script', str(root), '--from-preview', '-', '--pin-local-file', 'DATA',
+                    selection.name, '--database-url', 'isolated-store']
+            with patch.object(sys, 'stdin', stdin), redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
+                status = main(argv)
+            return status, out.getvalue(), err.getvalue()
+
+        with patch('tuldok_project.store', store, create=True), \
+                patch.dict(sys.modules, {'tuldok_project.store': store, 'psycopg': psycopg, 'metadata': metadata}):
+            denied, out, err = go(different)
+            self.assertEqual((denied, out), (1, ''))
+            self.assertIn('Local input DATA does not match the reviewed pin.', err)
+            self.assertNotIn(different.name, err)
+            store.open_project.assert_not_called()
+            profile.save.assert_not_called()
+
+            saved, out, err = go(renamed)
+            self.assertEqual((saved, err), (0, ''))
+            self.assertEqual(json.loads(out)['definition'], receipt['definition'])
+            self.assertEqual(json.loads(records['steps/baseline']), receipt['definition'])
+            self.assertNotIn(renamed.name, out)
+            store.open_project.assert_called_once_with(root.resolve(), dsn='isolated-store')
+            profile.save.assert_called_once_with()
+
+        self.assertEqual(self.inventory(), before)
+        self.assertFalse((root / 'steps').exists())  # Synthetic configured-store seam, no alternative writer.
+
     def test_save_cli_rejects_overrides_before_database_lookup(self):
         base = ['script', 'project', '--from-preview', 'draft-do-not-read.json']
         for options in (['--environment', 'cpu'], ['--output', 'cases=other.csv'], ['--sources-from', '-'],

@@ -1,14 +1,17 @@
 """One scoped check of declared membership at a pinned local Git revision."""
+from contextlib import redirect_stdout
+import io
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 from test_next_test_decision_rule import valid
 import test_tuldok_project_saved_comparison as saved_tests
-from tuldok_project import decision_rule, group_membership
+from tuldok_project import __main__ as cli, decision_review, decision_rule, group_membership, v1
 
 APP = Path(__file__).resolve().parents[1]
 
@@ -81,6 +84,77 @@ class GroupMembershipTests(unittest.TestCase):
         self.assertEqual(body['group_membership']['overlap_groups'], 1)
         self.assertNotIn('p:one', raw)
         self.assertEqual(self.cli(membership=False), original)
+
+    def test_decision_review_does_not_attach_supplied_groups_to_either_run(self):
+        reference, producer, attempt = 'steps/candidate', 'a' * 32, 'b' * 32
+        retained = 'Retained: recorded producer ' + producer
+        latest = 'Latest attempt: failed run ' + attempt
+        boundary = ('The group-overlap check covers only the supplied groups. '
+                    'Their association with either run was not established.')
+
+        def review(revision, *options):
+            # Only the connected profile's metadata reads are simulated.
+            records = {
+                'products': [dict(reference=reference, run_id=producer, commit=revision, scratch=False, adopted=False)],
+                'runs': [dict(reference=reference, id=attempt, state='failed', commit=revision, exit_status=1)],
+            }
+            client = v1.Project.__new__(v1.Project)
+            arguments = cli._parser().parse_args(['decision-review', str(self.project), reference,
+                                                 '--expected-producer', producer, '--expected-latest', attempt,
+                                                 *options])
+            out = io.StringIO()
+            with (
+                patch.object(client, 'call', side_effect=lambda op, **kw: {op: records[op]}) as call,
+                patch.object(v1, 'Project') as project,
+                redirect_stdout(out),
+            ):
+                project.return_value.__enter__.return_value = client
+                self.assertEqual(cli._decision_review(arguments, 'fixture-only'), 0)
+                self.assertEqual([entry.args[0] for entry in call.call_args_list],
+                                 ['products', 'runs'] * (4 if '--rule' in options else 2))
+                expected = (decision_review.read(client, reference, input_check={
+                    'directory': str(self.project), 'rule': str(self.rule),
+                    'membership': arguments.group_membership, 'comparison_path': arguments.comparison,
+                }) if '--json' in options else None)
+            if expected is not None:
+                self.assertEqual(out.getvalue(), json.dumps(expected, ensure_ascii=True, allow_nan=False) + '\n')
+            return out.getvalue().splitlines()
+
+        self.write(self.evaluation, self.manifest('evaluation', ['p:one', 'p:four']))
+        for revision, state, overlap in ((self.revision, 'disjoint-in-supplied-manifests', 0),
+                                         (self.fixture.commit(), 'overlap', 1)):
+            with self.subTest(state=state):
+                selection = ('--rule', str(self.rule), '--group-membership', revision,
+                             self.calibration, self.evaluation)
+                lines = review(revision, *selection)
+                self.assertIn(retained, lines)
+                self.assertIn(latest, lines)
+                group = lines.index(f'Supplied groups: {state} overlap {overlap}')
+                self.assertEqual(lines[group + 1], boundary)
+                value = json.loads(review(revision, *selection, '--json')[0])
+                self.assertEqual(value['input_check']['run_association'], 'not-established')
+                self.assertEqual(value['input_check']['result']['group_membership']['revision'], revision)
+                self.assertEqual(value['retained']['producer']['commit'], revision)
+                self.assertEqual(value['latest_attempt']['commit'], revision)
+        self.assertEqual(review(revision), [
+            'Decision review: read-only; scientific verification not established',
+            retained, latest, 'Relationship: different-attempt',
+            'Input check: not-requested declaration not-checked', 'Next action: absent null',
+            'Use --json for revisions, citations and scoped input-check details.',
+        ])
+        self.assertNotIn(boundary, review(revision, '--rule', str(self.rule)))
+
+        self.declaration['endpoint'].update(metric='cost', units='ms/output')
+        self.rule.write_text(json.dumps(self.declaration))
+        report = self.root / 'comparison.json'
+        report.write_text(json.dumps(self.fixture.compare(revision)))
+        combined = (*selection, '--comparison', str(report))
+        shown = review(revision, *combined)
+        self.assertIn(boundary, shown)
+        self.assertNotIn('Only the supplied groups were checked.', '\n'.join(shown))
+        combined_json = json.loads(review(revision, *combined, '--json')[0])
+        self.assertEqual(combined_json['input_check']['result']['comparison_evidence']['revision'], revision)
+        self.assertEqual(combined_json['input_check']['result']['group_membership']['overlap_groups'], 1)
 
     def test_unsafe_missing_and_non_commit_selectors(self):
         (self.root / 'outside.json').write_text('{}')

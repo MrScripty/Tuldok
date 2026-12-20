@@ -3168,6 +3168,9 @@ def _decision_review(arguments, dsn):
         if groups:
             print('Supplied groups:', groups.get('state', 'unknown'),
                   'overlap', groups.get('overlap_groups', 'unknown'))
+            if input_check.get('state') == 'checked' and input_check.get('run_association') == 'not-established':
+                print('The group-overlap check covers only the supplied groups. '
+                      'Their association with either run was not established.')
         proposal = result.get('proposed_next_step', {})
         print('Next action:', proposal.get('state', 'absent'),
               json.dumps(proposal.get('text', ''), ensure_ascii=True))
