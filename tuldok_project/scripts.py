@@ -295,10 +295,17 @@ def reopen_preview(directory, draft, local_files):
     _static_definition(draft['environment'], _new_environment(draft['environment'], **request))
     pins = run.get('local_inputs', {})
     selection = {} if local_files is None else local_files
-    if (type(selection) is not dict or selection.keys() != pins.keys()
-            or not all(isinstance(path, str) for path in selection.values())
+    if (type(selection) is not dict or not all(isinstance(path, str) for path in selection.values())
             or any(not pin.startswith('file:') for pin in pins.values())):
         raise ProjectError('Reselect every pinned file by name; saveable previews do not accept tree pins.', 'invalid')
+    if selection.keys() != pins.keys():
+        missing = sorted(pins.keys() - selection.keys())
+        if missing:
+            # The replayed declaration already checks these names against the exact {env.NAME} arguments.
+            message = 'Reselect a file matching the reviewed pin for: ' + ', '.join(missing) + '.'
+        else:
+            message = 'Supply file selections only for names in the reviewed preview.'
+        raise ProjectError(message, 'invalid')
     try:
         code = (root / manifest.get('code_root', '.')).resolve(strict=True)
     except (OSError, ValueError, RuntimeError):
@@ -316,7 +323,8 @@ def reopen_preview(directory, draft, local_files):
         from . import local_inputs
         for name, pin in pins.items():
             if local_inputs.pin_project_file(code, selection[name]) != pin:
-                raise ProjectError('A selected local file differs from its pinned contents. Preview again.', 'stale')
+                raise ProjectError(f'Local input {name} does not match the reviewed pin. Select matching contents '
+                                   'to retry; make a new preview only if you intend to change this input.', 'stale')
     return manifest, draft['target'], definition, request
 
 

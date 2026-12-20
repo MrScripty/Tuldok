@@ -485,6 +485,41 @@ class ScriptPreviewTests(unittest.TestCase):
             self.assertNotIn(fixture.name, str(failure.exception))
         self.assertFalse((root / 'steps').exists())
 
+    def test_interrupted_pin_reselection_names_only_reviewed_missing_or_mismatched_inputs(self):
+        root = self.root / 'project'
+        v1.initialize(root, 'Interrupted trial')
+        original = {'TRAIN': 'private original TRAIN.csv', 'LABELS': 'private original LABELS.csv'}
+        renamed = {'TRAIN': 'private recipient TRAIN.csv', 'LABELS': 'private recipient LABELS.csv'}
+        for paths in (original, renamed):
+            for name, path in paths.items():
+                (self.root / path).write_text('different synthetic fixture for ' + name)
+        chosen = dict(self.selection, directory=root, for_save=True,
+                      command=[*self.command, '{env.TRAIN}', '{env.LABELS}'])
+        receipt = v1.preview_script(**chosen, local_files=original)
+        self.assertEqual(v1.preview_script(**chosen, local_files=renamed), receipt)
+        fake_store = SimpleNamespace(open_project=Mock(side_effect=AssertionError('managed store boundary')))
+        pin_values = receipt['definition']['run']['local_inputs'].values()
+        secret_name = 'private/extra name or path'
+        extra = {secret_name: 'private extra selection'}
+        with patch('tuldok_project.store', fake_store, create=True):
+            for selection, code, expected in [
+                    ({'TRAIN': renamed['TRAIN'], **extra}, 'invalid', 'Reselect a file matching the reviewed pin for: LABELS.'),
+                    ({'LABELS': renamed['LABELS']}, 'invalid', 'Reselect a file matching the reviewed pin for: TRAIN.'),
+                    ({**renamed, **extra}, 'invalid', 'Supply file selections only for names in the reviewed preview.'),
+                    ({**renamed, 'LABELS': renamed['TRAIN']}, 'stale', 'Local input LABELS does not match the reviewed '
+                    'pin. Select matching contents to retry; make a new preview only if you intend to change this input.')]:
+                with self.subTest(code=code, selected=list(selection)), self.assertRaises(v1.Error) as denied:
+                    v1.save_script_preview(root, receipt, local_files=selection)
+                self.assertEqual(denied.exception.code, code)
+                self.assertEqual(str(denied.exception), expected)
+                for secret in (*original.values(), *renamed.values(), *pin_values, secret_name, *extra.values()):
+                    self.assertNotIn(secret, str(denied.exception))
+            fake_store.open_project.assert_not_called()
+            with self.assertRaisesRegex(AssertionError, 'managed store boundary'):
+                v1.save_script_preview(root, receipt, local_files=renamed)
+            fake_store.open_project.assert_called_once_with(root.resolve(), dsn=None)
+        self.assertFalse((root / 'steps').exists())
+
     def test_save_cli_rejects_overrides_before_database_lookup(self):
         base = ['script', 'project', '--from-preview', 'draft-do-not-read.json']
         for options in (['--environment', 'cpu'], ['--output', 'cases=other.csv'], ['--sources-from', '-'],
