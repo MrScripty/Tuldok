@@ -125,6 +125,17 @@ jobs:
       - run: node tests/test_experiment_lineage_controller.cjs
       - run: build/workspace-agent/bin/python -m unittest discover -s tests -p test_artifact_segments.py
       - run: python -m unittest discover -s tests
+      - name: Verify composed trial-to-decision acceptance with PostgreSQL
+        run: |
+          python - <<'PYTEST'
+          import os, sys, unittest
+          assert os.environ.get('TULDOK_DATABASE_URL'), 'Disposable PostgreSQL is required.'
+          sys.path.insert(0, 'tests')
+          suite = unittest.defaultTestLoader.loadTestsFromName(
+              'test_tuldok_project_trial.FirstTrial.test_managed_success_failure_producer_handoff_and_decline')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          sys.exit(0 if result.wasSuccessful() and result.testsRun == 1 and not result.skipped else 1)
+          PYTEST
       - run: node --check static/auth.js
       - run: node tests/test_auth_helpers.cjs
       - run: node tests/test_auth_controller.cjs
