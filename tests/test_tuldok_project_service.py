@@ -48,7 +48,10 @@ class Table(unittest.TestCase):
 
     def test_every_operation_is_declared_once(self):
         names = [operation.name for operation in operations.OPERATIONS]
-        self.assertEqual(len(names), 116)
+        self.assertEqual(len(names), 117)
+        proposal_plan = operations.by_name('decision_proposal_plan')
+        self.assertEqual(proposal_plan.who, 'inspect')
+        self.assertIs(proposal_plan.mutation, False)
         proposal = operations.by_name('decision_review_proposal')
         self.assertEqual(proposal.who, 'inspect')
         self.assertIs(proposal.mutation, False)
@@ -221,7 +224,7 @@ class Reads(ServiceCase):
             next_test='Review the selected evidence before attempting a new run.',
             rule='notes/read-coverage-rule.json',
             evidence=[{'scope': 'project', 'path': 'notes/read-coverage-evidence.json'}],
-            inputs=[{'scope': 'project', 'path': 'steps/gpu-one.json'}])
+            inputs=[{'scope': 'project', 'path': 'steps/gpu-one.json'}], target='steps/gpu-one')
         (notes / 'read-coverage-proposal.json').write_text(json.dumps(proposal), encoding='utf-8')
         self.commit('Commit the reviewed proposal note.')
         proposal_revision = snapshot.ProjectDocuments(self.folder).commit
@@ -257,6 +260,7 @@ class Reads(ServiceCase):
             'environment': {'reference': 'environments/test-python'}, 'runs': {'limit': 2},
             'decision_review': {'reference': 'steps/gpu-one'},
             'decision_review_proposal': {'name': 'read-coverage-proposal', 'revision': proposal_revision},
+            'decision_proposal_plan': {'name': 'read-coverage-proposal', 'revision': proposal_revision},
             'run': {'run': run_id}, 'progress': {'run': run_id[:8]}, 'products': {}, 'activity': {},
             'map': {}, 'note': {'path': 'missing.md'}, 'recipe_results': {'recipe': 'recipes/fit-a'},
             'draft_branch': {'recipe': 'recipes/fit-a', 'title': 'Fit c'},
@@ -350,6 +354,12 @@ class Reads(ServiceCase):
                 if operation.name == 'decision_review_proposal':
                     self.assertEqual((result['original']['state'], result['comparison']['state']), ('checked', 'checked'))
                     self.assertEqual(result['proposal_source']['revision'], proposal_revision)
+                if operation.name == 'decision_proposal_plan':
+                    self.assertEqual(result['target'], 'steps/gpu-one')
+                    self.assertEqual(result['planning_revision'], proposal_revision)
+                    self.assertNotIn('review', result)
+                    self.assertEqual(self.refused(operation.name, arguments[operation.name], actor=agent('edit')).code,
+                                     'forbidden')
                 if operation.name in ('decision_review', 'decision_review_proposal'):
                     self.assertIs(result['scientific_verification'], False)
                     self.assertEqual(self.refused(operation.name, arguments[operation.name], actor=agent('edit')).code,

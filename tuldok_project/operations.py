@@ -68,6 +68,10 @@ class Operation:
 # ----------------------------------------------------------- argument schemas
 
 _REFERENCE = {'type': 'string', 'minLength': 1, 'maxLength': 200}
+_DECISION_PROPOSAL_NAME = {'type': 'string', 'pattern': '^[a-z0-9][a-z0-9._-]{0,79}$', 'maxLength': 80,
+                           'not': {'pattern': '[^a-z0-9._-]'}}
+_DECISION_PROPOSAL_REVISION = {'type': 'string', 'pattern': '^([a-f0-9]{40}|[a-f0-9]{64})$',
+                               'not': {'pattern': '[^a-f0-9]'}, 'minLength': 40, 'maxLength': 64}
 _NAME = {'type': 'string', 'minLength': 1, 'maxLength': 200}   # a bare name or a <directory>/<name> reference
 _RUN = {'type': 'string', 'minLength': 6, 'maxLength': 128}
 _PRODUCER = {'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32}
@@ -427,14 +431,14 @@ OPERATIONS = (
                                           next_step={'type': 'string', 'maxLength': 2000}),
               ('format', 'reference', 'retained', 'latest_attempt', 'relation', 'input_check',
                'proposed_next_step', 'scientific_verification', 'notice')),
+    Operation('decision_proposal_plan', 'Preview only the committed target selected by a verified proposal.',
+              'inspect', False, _arguments(['name', 'revision'], name=_DECISION_PROPOSAL_NAME,
+                                          revision=_DECISION_PROPOSAL_REVISION),
+              ('format', 'target', 'proposal_source', 'planning_revision', 'state', 'counts', 'costs',
+               'steps', 'steps_omitted', 'notice')),
     Operation('decision_review_proposal', 'Reopen a named committed proposal and compare its selected evidence.',
-              'inspect', False, _arguments(['name', 'revision'],
-                  name={'type': 'string', 'pattern': '^[a-z0-9][a-z0-9._-]{0,79}$', 'maxLength': 80,
-                        'not': {'pattern': '[^a-z0-9._-]'}},
-                  revision={'type': 'string', 'pattern': '^([a-f0-9]{40}|[a-f0-9]{64})$',
-                            'not': {'pattern': '[^a-f0-9]'}, 'minLength': 40, 'maxLength': 64},
-                  compare_to={'type': 'string', 'pattern': '^([a-f0-9]{40}|[a-f0-9]{64})$',
-                              'not': {'pattern': '[^a-f0-9]'}, 'minLength': 40, 'maxLength': 64}),
+              'inspect', False, _arguments(['name', 'revision'], name=_DECISION_PROPOSAL_NAME,
+                                          revision=_DECISION_PROPOSAL_REVISION, compare_to=_DECISION_PROPOSAL_REVISION),
               ('format', 'proposal', 'proposal_source', 'original', 'comparison', 'scientific_verification', 'notice')),
     Operation('runs', 'List runs newest first, optionally by full reference or unique name.', 'inspect', False,
               _arguments(reference=_REFERENCE, limit=_limit(500)), ('runs',)),

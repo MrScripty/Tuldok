@@ -56,6 +56,29 @@ async function main() {
   assert.equal(old.value, undefined); assert.equal(oldOutput.children.length, 0);
   await oldForm.listeners.submit(submit); assert.equal(sequence.length, 1);
   allow = true; assert.doesNotMatch(reopen(active).text,/Previously read committed proposal|Author text/);
+  const withTarget = { ...record, proposal: { ...record.proposal, target:{reference:'steps/followup'} },
+    proposal_source: { ...record.proposal_source, blob: 'd'.repeat(40) } };
+  const planCalls = [], planState = {name:'review',revision:'b'.repeat(40),value:withTarget}; let finishPlan;
+  const planResult = {format:'tuldok_decision_proposal_plan_v1', target:'steps/followup', proposal_source:withTarget.proposal_source,
+    planning_revision:'e'.repeat(40), state:'blocked', counts:{build:1,built:1,blocked:1,'set-up':0},
+    costs:{gpu_steps:0,disk_gb:0,disk_unknown:1,wall_hours:0,wall_unknown:1,estimated_disk_steps:0,estimated_wall_steps:0},
+    steps:[{reference:'steps/source',action:'built',reused_run:'f'.repeat(32),exploratory:true}], steps_omitted:0,
+    notice:'No work was requested.'};
+  let binding = {current:true};
+  const planView=view.mount((...args)=>{planCalls.push(args);return new Promise(resolve => {finishPlan=resolve})},planState,()=>binding.current);
+  const [ , , pcontent] = planView.children.slice(2);
+  const [ , , planStatus, planOutput] = pcontent.children[1].children;
+  const previewButton = pcontent.children[1].children[1];
+  assert.equal(previewButton.type,'button'); assert.equal(planCalls.length,0);
+  let readPlan = previewButton.listeners.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(planCalls[0])), ['decision_proposal_plan',{name:'review',revision:'b'.repeat(40)}]);
+  finishPlan({...planResult, target:'steps/other'}); await readPlan;
+  assert.match(planStatus.text,/does not match/); assert.equal(planOutput.children.length,0);
+  readPlan = previewButton.listeners.click(); finishPlan(planResult); await readPlan;
+  assert.match(planOutput.text,/blocked or setup/);assert.match(planOutput.text,/1 unknown/);assert.match(planOutput.text,/Reused run/);
+  readPlan=previewButton.listeners.click(); binding.current=false; finishPlan(planResult); await readPlan;
+  assert.equal(planOutput.children.length,0);
+  await previewButton.listeners.click(); assert.equal(planCalls.length,3);
   console.log('Decision proposal view: all assertions passed');
 }
 main().catch(error => {console.error(error);process.exitCode=1;});

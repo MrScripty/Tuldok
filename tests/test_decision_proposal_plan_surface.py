@@ -1,0 +1,190 @@
+"""Driver-free service seam tests; existing exhaustive Reads exercises actual PostgreSQL."""
+import ast
+from contextlib import nullcontext
+import json
+from os import path as os_path
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock
+
+import jsonschema
+from tuldok_project import documents, folder, operations, snapshot
+from tuldok_project.errors import ProjectError
+
+REPO = Path(__file__).resolve().parents[1]
+NOTE, COMMIT = 'b' * 40, 'a' * 40
+TARGET = 'steps/recheck'
+DIGEST = 'c' * 64
+BLOB = 'd' * 40
+ARGS = {'name': 'review', 'revision': NOTE}
+
+
+def function(proposal, planner, builds, source_git, resolve):
+    """Run the actual method body on injected collaborators without importing psycopg."""
+    file = REPO / 'tuldok_project/service.py'
+    parse = ast.parse(file.read_text())
+    service = next(n for n in parse.body if isinstance(n, ast.ClassDef) and n.name == 'Service')
+    method = next(n for n in service.body if isinstance(n, ast.FunctionDef) and n.name == '_decision_proposal_plan')
+    # Only the relative import is injected; all service decision logic is exact source.
+    method.body = [stmt for stmt in method.body if not isinstance(stmt, ast.ImportFrom)]
+    scope = dict(decision_proposal=proposal, plan=planner, builds=builds, snapshot=source_git,
+                 documents=documents, folder=folder, os=SimpleNamespace(path=SimpleNamespace(
+                     join=os_path.join, normpath=os_path.normpath, relpath=os_path.relpath, realpath=resolve)),
+                 store=SimpleNamespace(ProjectError=ProjectError))
+    exec(compile(ast.Module(body=[method], type_ignores=[]), str(file), 'exec'), scope)
+    return scope[method.name]
+
+
+class Plan(dict):
+    pass
+
+
+class ProposalPlanSurface(unittest.TestCase):
+    def setUp(self):
+        self.project_id = '1' * 32
+        self.manifest = {'id': self.project_id, 'code_root': '../code'}
+        self.state = {'folder': '/repo/project', 'project': self.manifest, 'code_root': self.manifest['code_root']}
+        self.project = SimpleNamespace(project_id=self.project_id, _state=Mock(return_value=self.state))
+        self.service = SimpleNamespace(folder='/repo/project', _open=Mock(return_value=nullcontext(self.project)),
+                                       project_id=self.project.project_id)
+        pin = {'blob': BLOB, 'sha256': DIGEST, 'repository_path': 'project/steps/recheck.json'}
+        self.checked = {'proposal': {'project': {'path': 'project', 'id': self.project_id},
+                                     'target': {'reference': TARGET, 'definition': pin},
+                                     'rule': {'repository_path': 'project/notes/rule.json'},
+                                     'evidence': [{'repository_path': 'project/notes/check.json'}],
+                                     'inputs': [{'repository_path': 'data/cases.csv'}]},
+                        'prepared_target': {'state': 'ready-for-preview', 'reason': None, 'reference': TARGET,
+                                            'revision': COMMIT, 'definition_blob': BLOB, 'definition_sha256': DIGEST},
+                        'proposal_source': {'revision': NOTE, 'blob': BLOB}}
+        self.proposal = SimpleNamespace(Refused=type('Refused', (Exception,), {}), reopen=Mock(return_value=self.checked))
+        self.head = SimpleNamespace(commit=COMMIT, top='/repo', prefix='project',
+                                    _local=lambda name: 'project/' + name,
+                                    required=Mock(side_effect=lambda *_: iter([json.dumps(self.manifest)])))
+        self.source = SimpleNamespace(commit=COMMIT, top='/repo', prefix='code')
+        self.resolve = Mock(return_value='/repo/code')
+        self.tree = SimpleNamespace(realpath=Mock(return_value='/repo/code'), isdir=Mock(return_value=True))
+        self.git = SimpleNamespace(ProjectDocuments=Mock(side_effect=lambda directory:
+                                   self.head if directory == self.service.folder else self.source),
+                                   _changed_tracked=Mock(return_value=[]), CommitFiles=Mock(return_value=self.tree),
+                                   SnapshotError=snapshot.SnapshotError)
+        self.finish = Mock()
+        self.builds = SimpleNamespace(_code_root=Mock(return_value='/repo/code'),
+                                      Inspection=Mock(return_value=SimpleNamespace(verify_definitions=self.finish)))
+        self.made = Plan(targets=[TARGET], buildable=True, notes=['/secret/data'], review='approval-identifier',
+                         counts={'build': 1, 'set-up': 0, 'blocked': 0, 'ready': 0, 'built': 1},
+                         steps=[{'action': 'built', 'reference':'steps/source', 'scratch': True, 'command': ['/secret/script']}])
+        for cost in ('gpu_steps', 'disk_gb', 'disk_unknown', 'wall_hours', 'wall_unknown', 'estimated_disk_gb',
+                     'estimated_disk_steps', 'estimated_wall_hours', 'estimated_wall_steps'):
+            self.made[cost] = 0
+        self.made.review = {'commit': COMMIT, 'definitions': {TARGET: DIGEST}, 'targets':[TARGET], 'scratch':False,
+                            'steps':[{'reference': TARGET}], 'products':{'steps/source':'e' * 32}}
+        self.planner = SimpleNamespace(review=Mock(return_value=self.made))
+        self.read = function(self.proposal, self.planner, self.builds, self.git, self.resolve)
+
+    def call(self):
+        return self.read(self.service, ARGS, {'kind':'agent','scopes':['inspect']})
+
+    def test_only_exact_closed_inspect_selector(self):
+        op = operations.by_name('decision_proposal_plan')
+        self.assertEqual((op.who, op.mutation), ('inspect', False))
+        jsonschema.validate(ARGS, op.arguments)
+        for field in ('target', 'compare_to', 'input_check', 'review', 'path', 'execution'):
+            with self.subTest(field=field), self.assertRaises(jsonschema.ValidationError):
+                jsonschema.validate({**ARGS, field:'mistake'}, op.arguments)
+
+    def test_existing_planner_and_safe_projection(self):
+        result = self.call()
+        self.proposal.reopen.assert_called_once_with('/repo/project', 'review.json', revision=NOTE,
+                                                     compare_to=COMMIT, expected_project=self.service.project_id)
+        self.planner.review.assert_called_once_with(self.project, [TARGET], targets_only=True)
+        self.finish.assert_called_once_with(COMMIT, {TARGET:DIGEST})
+        self.git.CommitFiles.assert_called_once_with('/repo', COMMIT, None)
+        self.tree.realpath.assert_called_once_with('/repo/project/../code')
+        self.assertEqual(self.resolve.call_count, 3)
+        self.assertEqual(result['target'], TARGET)
+        self.assertEqual(set(result), set(operations.by_name('decision_proposal_plan').result))
+        self.assertEqual(result['steps'][0], {'reference':'steps/source','action':'built','reused_run':'e'*32,'exploratory':True})
+        self.assertNotIn('approval-identifier', str(result))
+        self.assertNotIn('/secret/', str(result))
+        self.assertGreaterEqual(self.git._changed_tracked.call_count, 3)
+        self.assertIn('data/cases.csv', self.git._changed_tracked.call_args.args[1])
+
+    def test_failed_guard_never_calls_planner(self):
+        self.checked['prepared_target'].update(state='blocked', reason='selected-files-changed')
+        with self.assertRaises(ProjectError) as denied:
+            self.call()
+        self.assertEqual(denied.exception.code, 'selected-files-changed')
+        self.service._open.assert_not_called()
+        self.planner.review.assert_not_called()
+
+    def test_dirty_selected_input_never_calls_planner(self):
+        self.git._changed_tracked.return_value = ['data/cases.csv']
+        with self.assertRaises(ProjectError) as denied:
+            self.call()
+        self.assertEqual(denied.exception.code, 'dirty')
+        self.planner.review.assert_not_called()
+
+    def test_configured_project_must_match(self):
+        self.project.project_id = '2' * 32
+        with self.assertRaises(ProjectError) as denied:
+            self.call()
+        self.assertEqual(denied.exception.code, 'stale')
+        self.planner.review.assert_not_called()
+
+    def test_stale_coverage_refuses_changed_definition_or_git(self):
+        for key, value in [('commit', NOTE), ('definitions', {TARGET:'0'*64}), ('targets', ['steps/other']),
+                           ('scratch', True), ('steps', [{'reference':'steps/other'}])]:
+            with self.subTest(key=key):
+                old = self.made.review[key]; self.made.review[key] = value
+                try:
+                    with self.assertRaises(ProjectError) as denied:
+                        self.call()
+                    self.assertEqual(denied.exception.code, 'stale')
+                finally:
+                    self.made.review[key] = old
+        self.finish.assert_not_called()
+
+    def test_dirty_at_end_refuses_already_read_plan(self):
+        self.git._changed_tracked.side_effect = [[], [], [], ['data/cases.csv']]
+        with self.assertRaises(ProjectError) as denied:
+            self.call()
+        self.assertEqual(denied.exception.code, 'dirty')
+        self.finish.assert_called_once()
+
+    def test_fresh_preview_requires_the_committed_source_location(self):
+        self.made['steps'] = [{'reference': TARGET, 'action': 'build'}]
+        self.made.review['products'] = {}
+        self.source.prefix = 'other'
+        with self.assertRaises(ProjectError) as denied:
+            self.call()
+        self.assertEqual(denied.exception.code, 'stale')
+        self.service._open.assert_not_called()
+        self.planner.review.assert_not_called()
+
+    def test_dirty_route_before_open_or_after_review_is_refused(self):
+        for routes, planner_calls in [(['/repo/alternate'], 0),
+                                      (['/repo/code', '/repo/code', '/repo/alternate'], 1)]:
+            with self.subTest(planner_calls=planner_calls):
+                self.resolve.side_effect = routes
+                self.planner.review.reset_mock()
+                self.service._open.reset_mock()
+                with self.assertRaises(ProjectError) as denied:
+                    self.call()
+                self.assertEqual(denied.exception.code, 'dirty')
+                self.assertEqual(self.planner.review.call_count, planner_calls)
+                self.assertEqual(self.service._open.call_count, planner_calls)
+
+    def test_store_errors_preserve_only_code_not_machine_details(self):
+        self.service._open.side_effect = ProjectError('/secret/checkout', 'bound-elsewhere',
+                                                     files=['/secret/code'], problems=['/secret/detail'])
+        with self.assertRaises(ProjectError) as denied:
+            self.call()
+        self.assertEqual(denied.exception.code, 'bound-elsewhere')
+        self.assertNotIn('/secret/', str(denied.exception))
+        self.assertEqual((denied.exception.files, denied.exception.problems), ([], []))
+        self.planner.review.assert_not_called()
+
+    def test_blocked_visible_no_authority(self):
+        self.made['counts']['set-up'] = 1
+        self.assertEqual(self.call()['state'], 'blocked')

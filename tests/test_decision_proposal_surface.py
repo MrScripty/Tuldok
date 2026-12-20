@@ -2,6 +2,7 @@
 from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
+import sys
 import types
 import unittest
 from unittest.mock import patch
@@ -19,6 +20,7 @@ PREVIEW = ('decision-proposal', 'preview', 'project', '--revision', REV,
            '--input', 'code', 'data/eval.csv')
 OPEN = ('decision-proposal', 'open', 'project', 'decision.json',
         '--revision', REV, '--compare-to', NEW)
+PLAN = ('decision-proposal', 'plan', 'project', 'decision', '--revision', REV)
 
 
 class DecisionProposalSurface(unittest.TestCase):
@@ -59,6 +61,42 @@ class DecisionProposalSurface(unittest.TestCase):
         with patch.object(v1, 'open_decision_proposal',
                           side_effect=v1.Error('/private/profile/secret.txt', 'unknown-commit')):
             self.assertEqual(self.invoke(OPEN), (1, {'error': {'code': 'unknown-commit'}}, ''))
+
+    def test_target_is_explicit_in_preview(self):
+        with patch.object(v1, 'preview_decision_proposal', return_value={}) as preview:
+            self.assertEqual(self.invoke(PREVIEW + ('--target', 'steps/control')), (0, {}, ''))
+        self.assertEqual(preview.call_args.kwargs['target'], 'steps/control')
+        for flag in ('--target', '--compare-to', '--build', '--approve', '--estimate', '--request'):
+            with self.subTest(flag=flag), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as found:
+                cli.main(PLAN + (flag, 'other'))
+            self.assertEqual(found.exception.code, 2)
+
+    def test_plan_requires_profile_and_forwards_to_existing_inspect_route(self):
+        with patch.dict('os.environ', {cli.DATABASE_VARIABLE: ''}), patch.object(v1, 'Project') as project:
+            self.assertEqual(self.invoke(PLAN), (1, {'error': {'code': 'profile-required'}}, ''))
+            project.assert_not_called()
+        postgres = types.SimpleNamespace(Error=type('DatabaseError', (Exception,), {}))
+        storage = types.SimpleNamespace(StorageError=type('StorageError', (Exception,), {}))
+        profile = 'explicit-test-profile'
+        report = {'format': 'tuldok_decision_proposal_plan_v1', 'state': 'blocked',
+                  'target': 'steps/control', 'counts': {'build': 0}}
+        with patch.dict(sys.modules, {'psycopg': postgres, 'metadata': storage}), patch.object(v1, 'Project') as project:
+            invoke = PLAN + ('--database-url', profile)
+            client = project.return_value.__enter__.return_value
+            client.preview_decision_proposal_plan.return_value = report
+            self.assertEqual(self.invoke(invoke), (0, report, ''))
+            project.assert_called_once_with('project', dsn=profile)
+            client.preview_decision_proposal_plan.assert_called_once_with('decision', revision=REV)
+            client.preview_decision_proposal_plan.side_effect = v1.Error('private draft', 'stale')
+            self.assertEqual(self.invoke(invoke), (1, {'error': {'code': 'stale'}}, ''))
+            client.preview_decision_proposal_plan.side_effect = postgres.Error('credential in connection failure')
+            self.assertEqual(self.invoke(invoke), (1, {'error': {'code': 'profile-unavailable'}}, ''))
+
+    def test_python_plan_only_calls_service_preview(self):
+        client = v1.Project.__new__(v1.Project)
+        with patch.object(client, 'call', return_value={'state': 'blocked'}) as call:
+            self.assertEqual(client.preview_decision_proposal_plan('decision', revision=REV), {'state': 'blocked'})
+        call.assert_called_once_with('decision_proposal_plan', name='decision', revision=REV)
 
     def test_v1_callers_share_core_and_map_typed_errors(self):
         core = types.SimpleNamespace()

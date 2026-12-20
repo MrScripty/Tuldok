@@ -146,11 +146,29 @@ def _rule_check(raw):
     return result
 
 
-def preview(directory, *, revision, question, rationale, next_test, rule, evidence, inputs):
+def _target_selection(reference):
+    parsed = documents.parse_reference(reference)
+    if not parsed or parsed[0] != 'steps':
+        raise Refused('invalid-target-reference')
+    return {'scope': 'project', 'path': f'{reference}.json'}
+
+
+def _target_definition(raw, path):
+    try:
+        definition = saved_comparison._document(raw, 'step', path)
+    except snapshot.SnapshotError:
+        raise Refused('invalid-target-definition') from None
+    # Archived historical declarations cannot prepare a next experiment.
+    if not definition.get('run', {}).get('command') or (definition.get('earlier_work') or {}).get('rebuild') == 'no':
+        raise Refused('invalid-target-definition')
+
+
+def preview(directory, *, revision, question, rationale, next_test, rule, evidence, inputs, target=None):
     """Construct bounded note content from one explicit Git revision; do not save."""
     question, rationale, next_test = map(_text, (question, rationale, next_test))
     rule = {'scope': 'project', 'path': _path(rule)}
     evidence, inputs = _selections(evidence), _selections(inputs)
+    target_selection = _target_selection(target) if target is not None else None
     project, document, identity = _revision(directory, revision)
     rule_pin, raw = _pin(project, document, rule, decision_rule.LIMIT)
     _rule_check(raw)
@@ -158,6 +176,10 @@ def preview(directory, *, revision, question, rationale, next_test, rule, eviden
                 'question': question, 'rationale': rationale, 'next_test': next_test, 'rule': rule_pin,
                 'evidence': [_pin(project, document, item, SOURCE_LIMIT)[0] for item in evidence],
                 'inputs': [_pin(project, document, item, SOURCE_LIMIT)[0] for item in inputs]}
+    if target_selection is not None:
+        definition, raw = _pin(project, document, target_selection, folder.DEFINITION_LIMIT)
+        _target_definition(raw, definition['path'])
+        proposal['target'] = {'reference': target, 'definition': definition}
     # The normal ASCII JSON CLI preview must be saveable under the reopen cap.
     if len(json.dumps(proposal, ensure_ascii=True, indent=2, allow_nan=False)) + 1 > NOTE_LIMIT:
         raise Refused('proposal-too-large')
@@ -169,7 +191,8 @@ def _decode(raw):
         note = documents.decode(raw)
     except (ValueError, RecursionError):
         raise Refused('invalid-proposal') from None
-    if (not _shape(note, _FIELDS) or note['format'] != FORMAT
+    fields = _FIELDS | {'target'} if 'target' in note else _FIELDS
+    if (not _shape(note, fields) or note['format'] != FORMAT
             or not _shape(note['project'], {'id', 'path'}) or not _is(note['project']['id'], _PROJECT_ID)
             or not _is(note['basis_revision'], _COMMIT)):
         raise Refused('invalid-proposal')
@@ -181,13 +204,24 @@ def _decode(raw):
         raise Refused('invalid-rule')
     for role in ('evidence', 'inputs'):
         _selections(note[role], pinned=True)
+    if 'target' in note:
+        target = note['target']
+        if not _shape(target, {'reference', 'definition'}):
+            raise Refused('invalid-target')
+        selection = _target_selection(target['reference'])
+        definition = _selection(target['definition'], pinned=True)
+        if any(definition[key] != value for key, value in selection.items()):
+            raise Refused('target-pin-mismatch')
     return note
 
 
 def _pins(proposal):
-    return [('rule', proposal['rule'], decision_rule.LIMIT),
-            *(('evidence', pin, SOURCE_LIMIT) for pin in proposal['evidence']),
-            *(('input', pin, SOURCE_LIMIT) for pin in proposal['inputs'])]
+    selections = [('rule', proposal['rule'], decision_rule.LIMIT),
+                  *(('evidence', pin, SOURCE_LIMIT) for pin in proposal['evidence']),
+                  *(('input', pin, SOURCE_LIMIT) for pin in proposal['inputs'])]
+    if 'target' in proposal:
+        selections.append(('target', proposal['target']['definition'], folder.DEFINITION_LIMIT))
+    return selections
 
 
 def _unready(error):
@@ -206,6 +240,8 @@ def _original(directory, proposal):
                 raise Refused('pin-mismatch')
             if kind == 'rule':
                 rule = _rule_check(raw)
+            elif kind == 'target':
+                _target_definition(raw, pin['path'])
     except Refused as error:
         return {'revision': revision, **_unready(error)}
     return {'revision': revision, 'state': 'checked', 'rule_check': rule}
@@ -239,6 +275,23 @@ def _comparison(directory, revision, proposal):
     return {'revision': revision, 'state': state, 'files': entries}
 
 
+def _prepared_target(target, original, comparison):
+    # Check history and exact compared commit, not whether its checkout is
+    # current, has all dependencies, or may be approved or executed.
+    if original['state'] != 'checked':
+        reason = 'original-not-checked'
+    elif comparison['state'] != 'checked':
+        reason = 'comparison-not-checked'
+    elif any(entry['state'] != 'unchanged' for entry in comparison['files']):
+        reason = 'selected-files-changed'
+    else:
+        reason = None
+    return {'state': 'ready-for-preview' if reason is None else 'blocked', 'reason': reason,
+            'reference': target['reference'], 'revision': comparison['revision'],
+            'definition_blob': target['definition']['blob'],
+            'definition_sha256': target['definition']['sha256']}
+
+
 def reopen(directory, note, *, revision, compare_to=None, expected_project=None):
     """Recheck a committed proposal and compare explicitly selected committed files.
 
@@ -265,5 +318,8 @@ def reopen(directory, note, *, revision, compare_to=None, expected_project=None)
     original = _original(directory, proposal)
     comparison = (_comparison(directory, at, proposal) if original['state'] == 'checked'
                   else {'revision': at, 'state': 'not-checked', 'files': []})
-    return {'format': CHECK_FORMAT, 'proposal': proposal, 'proposal_source': source, 'original': original,
-            'comparison': comparison, 'scientific_verification': False, 'notice': _NOTICE}
+    result = {'format': CHECK_FORMAT, 'proposal': proposal, 'proposal_source': source, 'original': original,
+              'comparison': comparison, 'scientific_verification': False, 'notice': _NOTICE}
+    if 'target' in proposal:
+        result['prepared_target'] = _prepared_target(proposal['target'], original, comparison)
+    return result

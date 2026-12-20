@@ -42,16 +42,19 @@ def read_experiment_notes(directory):
     return receipt_review.experiment_notes(*_checkout(directory))
 
 
-def preview_decision_proposal(directory, *, revision, question, rationale, next_test, rule, evidence, inputs) -> dict:
+def preview_decision_proposal(directory, *, revision, question, rationale, next_test, rule, evidence, inputs,
+                              target=None) -> dict:
     """Return an authored, shareable proposal naming exact local Git files; never save or run it.
 
     References in evidence and inputs use {'scope': 'project' or 'code', 'path': relative_path}.
+    Optionally bind an exact committed steps/NAME for a separate plan preview.
     This does not establish evaluator exposure, scientific validity or execution approval.
     """
     from . import decision_proposal
     try:
         return decision_proposal.preview(directory, revision=revision, question=question, rationale=rationale,
-                                         next_test=next_test, rule=rule, evidence=evidence, inputs=inputs)
+                                         next_test=next_test, rule=rule, evidence=evidence, inputs=inputs,
+                                         **({'target': target} if target is not None else {}))
     except decision_proposal.Refused as exc:
         raise Error('Decision proposal refused. Review the authored fields and exact local Git selections.',
                     exc.code) from None
@@ -396,7 +399,10 @@ def capabilities():
             'decision_proposal': {'read_only': True, 'database': False,
                                   'scientific_verification': False,
                                   'cli': ['tu decision-proposal preview', 'tu decision-proposal open'],
-                                  'python': ['preview_decision_proposal', 'open_decision_proposal']},
+                                  'python': ['preview_decision_proposal', 'open_decision_proposal'],
+                                  'plan_preview': {'requires': 'configured profile and inspect scope',
+                                                   'cli': 'tu decision-proposal plan',
+                                                   'python': 'Project.preview_decision_proposal_plan'}},
 
             'decision_review': {'read_only': True, 'scientific_verification': False,
                                 'cli': 'tu decision-review',
@@ -485,6 +491,14 @@ class Project:
         except decision_review.Refused as exc:
             raise Error('Decision review refused. Inspect the selected reference and expected run IDs.',
                         exc.code) from None
+
+    def preview_decision_proposal_plan(self, name, *, revision) -> dict:
+        """Preview a single target selected by a named committed proposal in this workspace.
+
+        The service binds currentness and the selected target. Does not issue a work request, approval,
+        build review token or executable receipt. Use the ordinary plan/approval flow for any decision to run.
+        """
+        return self.call('decision_proposal_plan', name=name, revision=revision)
 
     def check_trials(self, run=None, *, control=None, review=None, cite_trials=False):
         """Use original IDs or unique steps/NAME references, or reconnect with a previous local review."""

@@ -102,6 +102,7 @@ def _parser():
     preview.add_argument('--question', required=True, help='share-safe authored research question')
     preview.add_argument('--rationale', required=True, help='share-safe authored reason for the next test')
     preview.add_argument('--next-test', required=True, help='share-safe authored proposal, not a command to run')
+    preview.add_argument('--target', help='optional exact committed steps/NAME for a separate plan preview')
     preview.add_argument('--rule', required=True, help='project-relative decision-rule JSON path')
     for option in ('evidence', 'input'):
         preview.add_argument('--' + option, action='append', nargs=2, required=True, metavar=('SCOPE', 'PATH'),
@@ -111,6 +112,13 @@ def _parser():
     reopen.add_argument('note', help='proposal path relative to the project notes directory')
     reopen.add_argument('--revision', required=True, help='full local Git commit holding the proposal')
     reopen.add_argument('--compare-to', help='optional full local Git commit to check for relevant changes')
+    proposal_plan = proposal_commands.add_parser(
+        'plan', help='preview one pinned proposal target in the configured workspace; never request work')
+    proposal_plan.add_argument('folder', help='the project folder holding tuldok.json')
+    proposal_plan.add_argument('name', help='short note name without its .json extension')
+    proposal_plan.add_argument('--revision', required=True, help='full local Git commit holding the proposal')
+    proposal_plan.add_argument('--database-url', help=f'the Postgres database; default ${DATABASE_VARIABLE}')
+
     from . import case_context
     case_context.configure_parser(commands.add_parser(
         'case-context', help='inspect Git-authored case declarations and methods citations without a database',
@@ -3022,6 +3030,29 @@ def _print_experiment(arguments, item):
     return 0
 
 
+def _proposal_plan(arguments):
+    from . import v1
+
+    dsn = arguments.database_url or os.environ.get(DATABASE_VARIABLE)
+    if not dsn:
+        raise v1.Error('Connect a local project profile to preview a proposal plan.', 'profile-required')
+    try:
+        import psycopg
+    except ModuleNotFoundError as exc:
+        if exc.name != 'psycopg':
+            raise
+        raise v1.Error('Use an installed Tuldok profile to preview a proposal plan.',
+                       'profile-driver-unavailable') from None
+    from metadata import StorageError
+
+    try:
+        with v1.Project(arguments.folder, dsn=dsn) as client:
+            return client.preview_decision_proposal_plan(arguments.name, revision=arguments.revision)
+    except (StorageError, psycopg.Error):
+        raise v1.Error('The configured database is unavailable for proposal planning.',
+                       'profile-unavailable') from None
+
+
 def _decision_proposal(arguments):
     from . import v1
 
@@ -3031,7 +3062,10 @@ def _decision_proposal(arguments):
                 arguments.folder, revision=arguments.revision, question=arguments.question,
                 rationale=arguments.rationale, next_test=arguments.next_test, rule=arguments.rule,
                 evidence=[{'scope': scope, 'path': path} for scope, path in arguments.evidence],
-                inputs=[{'scope': scope, 'path': path} for scope, path in arguments.input])
+                inputs=[{'scope': scope, 'path': path} for scope, path in arguments.input],
+                **({'target': arguments.target} if arguments.target is not None else {}))
+        elif arguments.proposal_action == 'plan':
+            result = _proposal_plan(arguments)
         else:
             result = v1.open_decision_proposal(arguments.folder, arguments.note, revision=arguments.revision,
                                                compare_to=arguments.compare_to)

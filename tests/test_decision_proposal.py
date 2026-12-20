@@ -58,6 +58,82 @@ class DecisionProposalTests(unittest.TestCase):
         self.write('notes/proposal.json', self.proposal)
         return self.commit('author and commit a proposal')
 
+    def target_fixture(self):
+        self.step = {'format': 'tuldok_definition_v1', 'kind': 'step', 'title': 'Toy next experiment',
+                     'run': {'command': ['python', 'review.py'], 'environment': 'environments/python'}}
+        self.write('steps/next.json', self.step)
+        self.base = self.commit('Author the next experiment definition')
+        self.selection.update(revision=self.base, target='steps/next')
+
+    def test_exact_target_reopens_with_inert_readiness_only(self):
+        self.target_fixture()
+        rev = self.saved()
+        read = d.reopen(self.project, 'proposal.json', revision=rev)
+        expected_path = 'étude/steps/next.json'
+        pin = read['proposal']['target']['definition']
+        self.assertEqual(read['proposal']['target']['reference'], 'steps/next')
+        self.assertEqual(pin['repository_path'], expected_path)
+        self.assertEqual(pin['blob'], self.git('rev-parse', f'{self.base}:{expected_path}'))
+        self.assertEqual(read['prepared_target'], {'state': 'ready-for-preview', 'reason': None,
+                                                   'reference': 'steps/next', 'revision': rev,
+                                                   'definition_blob': pin['blob'],
+                                                   'definition_sha256': pin['sha256']})
+        self.assertFalse(read['scientific_verification'])
+        self.assertNotIn('review.py', json.dumps(read))
+        self.assertEqual(read['comparison']['files'][-1]['kind'], 'target')
+        self.assertEqual(self.git('status', '--porcelain'), '')
+
+    def test_target_readiness_blocks_any_selected_change_and_missing_target(self):
+        self.target_fixture()
+        rev = self.saved()
+        self.write('notes/other.md', 'Unselected text may change')
+        unrelated = self.commit('Unrelated change')
+        output = d.reopen(self.project, 'proposal.json', revision=rev, compare_to=unrelated)
+        self.assertEqual(output['prepared_target']['state'], 'ready-for-preview')
+        self.write('steps/next.json', self.step | {'title': 'Corrected target'})
+        changed = self.commit('Change selected lookahead target')
+        output = d.reopen(self.project, 'proposal.json', revision=rev, compare_to=changed)
+        self.assertEqual(output['original']['state'], 'checked')
+        self.assertEqual(output['comparison']['files'][-1]['state'], 'changed')
+        self.assertEqual(output['prepared_target']['reason'], 'selected-files-changed')
+        (self.project / 'steps/next.json').unlink()
+        missing = self.commit('Remove previously proposed target')
+        output = d.reopen(self.project, 'proposal.json', revision=rev, compare_to=missing)
+        self.assertEqual(output['comparison']['files'][-1]['state'], 'missing')
+        self.assertEqual(output['prepared_target']['state'], 'blocked')
+        unavailable = d.reopen(self.project, 'proposal.json', revision=rev, compare_to='f' * len(rev))
+        self.assertEqual(unavailable['prepared_target']['reason'], 'comparison-not-checked')
+
+    def test_exact_target_refuses_tampering_and_non_step_definitions(self):
+        self.target_fixture()
+        for target in ('next', 'benchmarks/next', 'steps/../next', 'steps/next.json', 'steps/other'):
+            with self.subTest(target=target), self.assertRaises(d.Refused):
+                d.preview(**(self.selection | {'target': target}))
+        self.write('steps/wrong.json', self.step | {'kind': 'recipe'})
+        self.write('steps/archived.json', self.step | {'earlier_work': {'rebuild': 'no', 'reason': 'Archive'}})
+        bad = self.commit('Commit non-target definitions')
+        for target in ('steps/wrong', 'steps/archived'):
+            with self.subTest(target=target), self.assertRaisesRegex(d.Refused, 'invalid-target-definition'):
+                d.preview(**(self.selection | {'target': target, 'revision': bad}))
+        self.saved()
+        self.proposal['target']['definition']['sha256'] = 'f' * 64
+        self.write('notes/proposal.json', self.proposal)
+        tampered = self.commit('Tamper with target digest')
+        result = d.reopen(self.project, 'proposal.json', revision=tampered)
+        self.assertEqual(result['original']['reason'], 'pin-mismatch')
+        self.assertEqual(result['prepared_target']['reason'], 'original-not-checked')
+        self.proposal['target']['reference'] = 'steps/archived'
+        self.write('notes/proposal.json', self.proposal)
+        wrong = self.commit('Tamper with proposed target reference')
+        with self.assertRaisesRegex(d.Refused, 'target-pin-mismatch'):
+            d.reopen(self.project, 'proposal.json', revision=wrong)
+
+    def test_target_omission_preserves_legacy_record_and_result(self):
+        rev = self.saved()
+        result = d.reopen(self.project, 'proposal.json', revision=rev)
+        self.assertNotIn('target', result['proposal'])
+        self.assertNotIn('prepared_target', result)
+
     def test_full_sha256_only_on_sha256_repository(self):
         original = self.repo
         self.repo = self.root / 'sha256'
