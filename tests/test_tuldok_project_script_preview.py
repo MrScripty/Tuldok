@@ -12,7 +12,7 @@ from types import ModuleType, SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from tuldok_project import check, folder, scripts, v1
+from tuldok_project import check, dependencies, documents, folder, scripts, v1
 from tuldok_project.__main__ import _parser, _read_script_preview, _script, main
 
 
@@ -147,6 +147,51 @@ class ScriptPreviewTests(unittest.TestCase):
                 self.assertEqual((cli.returncode, cli.stdout, cli.stderr, api.returncode, api.stderr),
                                  (1, '', message + '\n', 1, ''))
                 self.assertEqual(json.loads(api.stdout), {'code': 'invalid', 'problems': []})
+        self.assertEqual(self.inventory(), before)
+
+    def test_interpreter_exit_options_never_imply_a_local_source(self):
+        v1.initialize(self.root / 'project', 'Review ordinary Python argv')
+        (self.root / '-V').write_text('raise AssertionError("Never execute")')
+        before = self.inventory()
+        cli_flags = self.preview[:10]
+
+        for flag in ('-V', '-VV', '-BvV', '-h', '-?', '--version',
+                     '--help', '--help-env', '--help-xoptions', '--help-all'):
+            with self.subTest(option=flag):
+                command = ['python', flag, 'fit.py', '{output}', '{env.DATA}']
+                review = self.guarded('cli', ['sources', '.', '--', *command])
+                self.assertEqual((review.returncode, review.stdout, review.stderr),
+                                 (1, '', 'Choose a local Python script or -m module.\n'))
+                refused = self.guarded('cli', [*cli_flags, *command])
+                self.assertEqual((refused.returncode, refused.stdout, refused.stderr),
+                                 (1, '', 'Choose a local Python script or -m module.\n'))
+                self.assertEqual(list(dependencies.command_files(command, self.root)), [])
+                self.assertEqual(documents.local_arguments(command), [])
+        for command in (['python', '--help', '-m', 'fit'], ['python', '--version', 'fit.py']):
+            with self.subTest(command=command):
+                api = self.guarded('api', dict(self.selection, command=command, for_save=True))
+                self.assertEqual((api.returncode, api.stderr, json.loads(api.stdout)),
+                                 (1, '', {'code': 'invalid', 'problems': []}))
+                with self.assertRaises(v1.Error) as refused:
+                    v1.sources(self.root, command)
+                self.assertEqual(refused.exception.code, 'invalid')
+
+        for command, source in (
+                (['python', 'fit.py', '--version', '-h', '-V', '--help-env', '', '{output}'], 'fit.py'),
+                (['python', '-Bmfit', '--help-all', '-V', ''], 'fit.py'),
+                (['python', '--', '-V', '--help', '', '{output}'], '-V'),
+                (['python', '-Wignore:V', '-X', 'V', 'fit.py', '-VV'], 'fit.py')):
+            with self.subTest(command=command):
+                args = [*cli_flags[:2], '--for-save', *cli_flags[2:], *command]
+                local = self.guarded('cli', args)
+                api = self.guarded('api', dict(self.selection, command=command, for_save=True))
+                self.assertEqual((local.returncode, local.stderr, api.returncode, api.stderr), (0, '', 0, ''))
+                draft = json.loads(local.stdout)
+                self.assertEqual(draft, json.loads(api.stdout))
+                self.assertEqual(draft['definition']['run']['command'], command)
+                self.assertEqual(draft['definition']['run']['sources'], [source])
+                self.assertEqual(list(dependencies.command_files(command, self.root)), [source])
+                self.assertEqual(v1.sources(self.root, command)['sources'], [source])
         self.assertEqual(self.inventory(), before)
 
     def test_python3_source_review_has_actionable_managed_preview_refusal(self):

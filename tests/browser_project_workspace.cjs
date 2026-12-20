@@ -166,7 +166,7 @@ async function decisionJourney(expected, activityBefore, folder, before) {
   const noLinked = /No historical comparison report is linked\. The selected-file check is not a measurement/;
   assert.match(await text(), noLinked);
   await inspectHandoff(['Project path in Git: project', 'Proposal name: '+expected.name,
-    'Proposal revision: '+expected.revision]);
+    'Proposal note (relative to notes/): '+expected.name+'.json', 'Proposal revision: '+expected.revision]);
   assert.deepEqual(calls(), ['decision_proposal_index', 'decision_review_proposal']);
   await click('Preview proposed target');
   await until(async () => (await text()).includes('Nothing was requested, approved or launched.'), 'plan information', 120);
@@ -263,7 +263,7 @@ async function decisionJourney(expected, activityBefore, folder, before) {
   assert.deepEqual(same.rows, ['Selected input: code: '+expected.selected_file+
     ' Kept file check: Changed Open file check: Unchanged Different Git blobs were reported.']);
   await inspectHandoff(['Project path in Git: project', 'Proposal name: '+expected.alternate.name,
-    'Proposal revision: '+expected.revision,
+    'Proposal note (relative to notes/): '+expected.alternate.name+'.json', 'Proposal revision: '+expected.revision,
     'Compared revision: '+expected.basis]);
   const sameNoteCalls = [...comparisonCalls,'decision_review_proposal'];
   assert.deepEqual(calls(), sameNoteCalls, 'The same-note comparison adds only the one explicit inspect read.');

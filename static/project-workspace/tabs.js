@@ -584,20 +584,26 @@
     const cols = [['Subject']].concat(d.group ? [[d.group]] : []).concat(d.metrics.map(m => [m.title + units(m), 'n']));
     const t = h('table', 'tv cmpgrid'); t.appendChild(headRow(cols)); const tb = h('tbody');
     for (const r of d.rows) {
-      const s = view.byName.get(r.subject), key = s ? s.key : 'subject:' + r.subject;
+      // The subject flag is not a per-row binding. Do not take these scores to the current recipe.
+      const lacksProducerEvidence = unbound.has(r.subject);
+      const s = lacksProducerEvidence ? null : view.byName.get(r.subject);
+      const key = s ? s.key : 'subject:' + r.subject;
       const group = d.group ? d.group + '=' + r.group : '';
       const choose = metric => o.inspect(key, metric, group, d.statistic);
-      const tr = h('tr', 'rowbtn' + (key === o.sel && group === o.group ? ' is-sel' : ''));
-      tr.dataset.key = 'cmpgrid-' + key + '-' + r.group;
-      tr.addEventListener('click', () => choose(d.metric.id));
+      const tr = h('tr', lacksProducerEvidence ? null : 'rowbtn' + (key === o.sel && group === o.group ? ' is-sel' : ''));
+      if (!lacksProducerEvidence) {
+        tr.dataset.key = 'cmpgrid-' + key + '-' + r.group;
+        tr.addEventListener('click', () => choose(d.metric.id));
+      }
       const name = h('td');
-      const lacksProducerEvidence = unbound.has(r.subject);
-      name.appendChild(button('linkish', s && !lacksProducerEvidence ? s.full : r.title));
-      if (lacksProducerEvidence) name.appendChild(h('span', 'small muted', ' · Some summaries for this subject lack producer evidence.'));
+      if (lacksProducerEvidence) {
+        name.append(h('span', null, r.title), h('span', 'small muted', ' · Some summaries for this subject lack producer evidence.'));
+      } else name.appendChild(button('linkish', s ? s.full : r.title));
       tr.appendChild(name);
       if (d.group) tr.appendChild(h('td', 'small faint', r.group));
       for (const m of d.metrics) {
-        const v = r.values[m.id], td = metricCell(m, v, () => choose(m.id));
+        const v = r.values[m.id];
+        const td = lacksProducerEvidence ? h('td', 'n', fmt(v)) : metricCell(m, v, () => choose(m.id));
         if (v != null && v === best[m.id]) { td.classList.add('best'); td.title = 'Best of the column, ' + better(m); }
         tr.appendChild(td);
       }

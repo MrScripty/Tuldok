@@ -310,8 +310,8 @@ def python_entry(args):
     for index, word in words:
         if word == '--':
             index, word = next(words, (index, ''))
-        elif word == '-':
-            return None
+        elif word in ('-', '--version', '--help', '--help-env', '--help-xoptions', '--help-all'):
+            return None  # These interpreter options do not reach a subsequent script or module.
         elif word == '--check-hash-based-pycs':
             next(words, None)
             continue
@@ -321,7 +321,7 @@ def python_entry(args):
             # Combined and attached forms include -Bmfoo, -Bm foo and -Xdev.
             for i, flag in enumerate(word[1:], 2):
                 flags.add(flag)
-                if flag == 'c':
+                if flag in 'ch?V':
                     return None
                 if flag in 'mWX':
                     argument = word[i:]

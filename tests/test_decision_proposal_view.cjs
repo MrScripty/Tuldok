@@ -34,9 +34,10 @@ const referenceField = value => handoff(value)?.children[2].children[0];
 const reference = referenceField(handoffEligible);
 assert.equal(reference.readOnly,true);
 assert.equal(reference.tagName,'textarea');
-assert.equal(reference.rows,4);
+assert.equal(reference.rows,5);
 assert.equal(referenceField(handoffEligible).value,[
-  "Project path in Git: studies/étude's space", 'Proposal name: review', 'Proposal revision: '+'b'.repeat(40),
+  "Project path in Git: studies/étude's space", 'Proposal name: review', 'Proposal note (relative to notes/): review.json',
+  'Proposal revision: '+'b'.repeat(40),
   'Compared revision: '+'c'.repeat(40),
 ].join('\n'));
 assert.match(handoff(handoffEligible).text,/Share pinned proposal.*for review only, not approval or authorization to run.*Pinned proposal reference/);
@@ -50,11 +51,13 @@ const scoped = value => ({...handoffEligible,proposal:{...record.proposal,projec
 assert.match(referenceField(scoped('.')).value,/^Project path in Git: \.\n/);
 assert.match(referenceField(scoped('second')).value,/^Project path in Git: second\nProposal name: review\n/);
 assert.equal(referenceField({...handoffEligible,proposal:record.proposal}).value,
-  ['Proposal name: review','Proposal revision: '+'b'.repeat(40),'Compared revision: '+'c'.repeat(40)].join('\n'));
+  ['Proposal name: review','Proposal note (relative to notes/): review.json',
+    'Proposal revision: '+'b'.repeat(40),'Compared revision: '+'c'.repeat(40)].join('\n'));
 for (const path of ['',null,17,'/private/root','C:/private/root','C:\\private\\root','../second','a/../b','a/./b',
   'a//b','a/','a\\other','a\nforged','a\tb','a\u2028b','a\u202eb','\ud800','s'.repeat(513)])
   assert.equal(handoff(scoped(path)),undefined,path);
-const noExtra = "Project path in Git: studies/étude's space\nProposal name: review\nProposal revision: "+'b'.repeat(40);
+const noExtra = "Project path in Git: studies/étude's space\nProposal name: review\n" +
+  'Proposal note (relative to notes/): review.json\nProposal revision: '+'b'.repeat(40);
 for (const comparison of [
   null,{state:'checked',revision:'b'.repeat(40)},{state:'checked',revision:'b'.repeat(64)},
   {state:'checked',revision:'c'.repeat(40)+'\n'},{state:'partial',revision:'c'.repeat(40)},
@@ -62,11 +65,11 @@ for (const comparison of [
   {state:'checked',revision:{untrusted:'text'}},
 ]) {
   const field = referenceField({...handoffEligible,comparison});
-  assert.equal(field.rows,3);
+  assert.equal(field.rows,4);
   assert.equal(field.value,noExtra);
 }
 for (const source of [
-  {path:'notes/../review.json'},{path:'notes/δοκιμή.json'},{path:'notes/<script>.json'},
+  {path:'notes/../review.json'},{path:'notes/archive/review.json'},{path:'notes/δοκιμή.json'},{path:'notes/<script>.json'},
   {path:'notes/review.json\n'},{path:'notes/review\n.json'},{path:'/private/path.json'},
   {path:'other/review.json'},{path:'notes/Review.json'}, {path:'notes/'+'r'.repeat(81)+'.json'},
   {revision:'HEAD'},{revision:'b'.repeat(39)},{revision:'b'.repeat(40)+'\n'},

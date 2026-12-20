@@ -154,10 +154,18 @@ class DecisionProposalSurface(unittest.TestCase):
             item['favor_range'] = bounds
         fixture.write('notes/rule.json', rule)
         basis = fixture.commit('Commit the literal arithmetic range inputs')
-        selections = fixture.selection | {'revision': basis}
-        fixture.write('notes/linked.json', v1.preview_decision_proposal(**selections, comparison_report='notes/prior.json'))
-        fixture.write('notes/unlinked.json', v1.preview_decision_proposal(**selections))
-        revision = fixture.commit('Commit two different report selections')
+        # A regular evidence citation to the same exact bytes does not select an
+        # aggregate comparator. Only the explicit report input enables arithmetic.
+        selections = fixture.selection | {'revision': basis,
+            'evidence': [{'scope': 'project', 'path': 'notes/prior.json'}]}
+        linked = v1.preview_decision_proposal(**selections, comparison_report='notes/prior.json')
+        unlinked = v1.preview_decision_proposal(**selections)
+        self.assertEqual(linked['evidence'], unlinked['evidence'])
+        for key in ('blob', 'sha256'):
+            self.assertEqual(linked['evidence'][0][key], linked['comparison_report'][key])
+        fixture.write('notes/linked.json', linked)
+        fixture.write('notes/unlinked.json', unlinked)
+        revision = fixture.commit('Commit the same report citation with and without an explicit comparator')
         project = str(fixture.project)
         single = ('decision-proposal', 'open', project, 'linked.json', '--revision', revision)
         batch = ('decision-proposal', 'open-many', project, 'linked.json', 'absent.json', 'unlinked.json',
@@ -180,9 +188,21 @@ class DecisionProposalSurface(unittest.TestCase):
                 self.assertEqual(rows[1], {'note': notes[1], 'error': {'code': 'missing-proposal'}})
                 self.assertEqual(rows[2]['result']['absolute_summary_membership'], {
                     'state': 'unavailable', 'reason': 'no-linked-report', 'side': side, 'scientific_verification': False})
+                status, brief, stderr = self.invoke(batch + flag + ('--brief',))
+                self.assertEqual((status, stderr), (0, ''))
+                self.assertFalse(brief['scientific_verification'])
+                matched, _, cited_only = brief['choices']
+                self.assertEqual(matched['citations'], cited_only['citations'])
+                self.assertEqual(matched['report_check']['state'], 'checked')
+                self.assertEqual(matched['absolute_summary_membership'], {
+                    'state': 'arithmetic-membership', 'contains_value': [side == 'candidate', side == 'baseline']})
+                self.assertNotIn('report', cited_only)
+                self.assertEqual(cited_only['absolute_summary_membership'], {
+                    'state': 'unavailable', 'reason': 'no-linked-report'})
                 membership = opened.pop('absolute_summary_membership')
                 self.assertEqual(membership['endpoint']['side'], side)
                 self.assertEqual(membership['value'], expected)
+                self.assertEqual(membership['scope_validation'], 'not-performed')
                 self.assertFalse(membership['scientific_verification'])
                 self.assertEqual(opened, legacy)
         self.assertEqual(fixture.git('status', '--porcelain'), '')

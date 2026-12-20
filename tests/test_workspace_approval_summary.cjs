@@ -178,31 +178,48 @@ const comparisonChart = window.LabScreens.comparisonChartFixture(
   {sel:null,group:'',inspect:(...args)=>visited.push(args)});
 const chartRows = comparisonChart.children[1].children[0].children[0].children[1].children;
 assert.equal(chartRows.length,2);
-assert.equal(chartRows[0].children[0].buttons[0].text,'fit-a');
+assert.equal(chartRows[0].children[0].children[0].text,'fit-a');
+assert.match(chartRows[0].children[0].text,/Some summaries for this subject lack producer evidence/);
 assert.doesNotMatch(comparisonChart.text,/Replacement recipe B/);
 assert.equal(chartRows[1].children[0].text,'Managed fit A');
 for (const row of chartRows) {
   assert.equal(row.children[1].text,'2');
   assert.equal(row.children[1].title,'Best of the column, lower is better');
 }
+function inertComparisonRow(row) {
+  assert.deepEqual(row.buttons,[]);
+  assert.equal(row.listeners.click,undefined);
+  assert.equal(row.dataset.key,undefined);
+  assert.doesNotMatch(row.className || '',/rowbtn|is-sel/);
+}
+function activateBound(row, metricIndex) {
+  assert.equal(row.children[0].buttons[0].type,'button');
+  const metricControl = row.children[metricIndex].buttons[0];
+  assert.equal(metricControl.type,'button');
+  row.listeners.click();
+  metricControl.listeners.click({stopPropagation(){}});
+}
 assert.deepEqual(visited,[]);
-for (const row of chartRows) row.listeners.click();
-assert.deepEqual(visited,[['recipes/fit-b','error','','median'],['recipes/fit-a','error','','median']]);
+inertComparisonRow(chartRows[0]);
+activateBound(chartRows[1],1);
+assert.deepEqual(visited,[['recipes/fit-a','error','','median'],['recipes/fit-a','error','','median']]);
 
-// A legacy count-zero row can mark a subject unbound even if only its other,
-// producer-bound group is drawn. The notice must not classify that group as historical.
+// An undrawn legacy count-zero group marks the subject unbound while another
+// group's score can still be displayed. The payload has no per-row binding.
 const groupedChart = window.LabScreens.comparisonChartFixture(
   {reference:'charts/grouped-score-compare',title:'Grouped errors',
     data:{...chartData,group:'region',rows:chartData.rows.map(row => ({...row,group:'north'}))}},
-  chartView,{sel:null,group:'',inspect:(...args)=>visited.push(args)});
+  chartView,{sel:'recipes/fit-b',group:'region=north',inspect:(...args)=>visited.push(args)});
 const groupedRows = groupedChart.children[1].children[0].children[0].children[1].children;
-assert.equal(groupedRows[0].children[0].buttons[0].text,'fit-a');
+assert.equal(groupedRows[0].children[0].children[0].text,'fit-a');
 assert.match(groupedRows[0].children[0].text,/Some summaries for this subject lack producer evidence/);
 assert.doesNotMatch(groupedChart.text,/Historical|Replacement recipe B/);
 assert.equal(groupedRows[0].children[1].text,'north');
 assert.equal(groupedRows[0].children[2].text,'2');
 assert.equal(groupedRows[1].children[0].text,'Managed fit A');
-assert.match(chartRows[0].children[0].text,/Some summaries for this subject lack producer evidence/);
+inertComparisonRow(groupedRows[0]);
+activateBound(groupedRows[1],2);
+assert.deepEqual(visited.slice(2),[['recipes/fit-a','error','region=north','median'],['recipes/fit-a','error','region=north','median']]);
 
 const study = {name:'score',title:'Exact score'};
 const assessed = {metrics:[],objectives:[],reproduction:'matched'};

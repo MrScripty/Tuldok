@@ -139,12 +139,14 @@ window.TuldokDecisionProposal = (() => {
         !path.endsWith('.json') || typeof revision !== 'string' || !isRevision(revision) ||
         typeof blob !== 'string' || blob.length !== revision.length || !isRevision(blob) ||
         typeof digest !== 'string' || digest.length !== 64 || !isRevision(digest)) return null;
-    const name = path.slice(6, -5);
+    const note = path.slice(6);
+    const name = note.slice(0, -5);
     if (!NAME.test(name) || name !== name.trim()) return null;
     const compared = comparison?.revision;
     const distinctCheck = comparison?.state === 'checked' && typeof compared === 'string' &&
       compared.length === revision.length && compared !== revision && isRevision(compared);
-    const text = ['Proposal name: ' + name, 'Proposal revision: ' + revision];
+    const text = ['Proposal name: ' + name, 'Proposal note (relative to notes/): ' + note,
+      'Proposal revision: ' + revision];
     const projectPath = proposal?.project?.path;
     if (projectPath !== undefined) {
       if (!shareableProjectPath(projectPath)) return null;
