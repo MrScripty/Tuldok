@@ -84,6 +84,43 @@ These are local read-only calls, not managed workspace operations or approval.
 A recheck establishes agreement with committed summaries, not a scientific
 finding. [Arguments, refusal codes and missing-history recovery](contracts/script-v1.md#read-saved-evidence-without-a-database).
 
+## Choose the route before the next run
+
+Use the [configured profile and owner approval](#connect-before-requesting-work)
+for these managed routes. Both keep ordinary code; choose based on what you
+need to learn, not a different standard of evidence.
+
+1. **Uncertain whether the code or idea works?** Start with
+   [`tu trial`, then `tu vary`](#get-a-validation-result). Inspect failures
+   and cases before committing. These runs use working files. Keep them as
+   exploratory observations; do not relabel them as committed evidence.
+2. **Already ready to commit the method?** Declare without executing. For
+   the standard-library `fit.py` example below, save both commands first:
+
+   ```bash
+   tu script --stdlib --seconds 60 --output cases=cases.csv project baseline -- python fit.py '{output}'
+   tu vary project baseline scaled --append=--scale --save-only
+   ```
+
+   Review sources, arguments, packages and data identity, then commit them.
+   [Connect, review and build from Git](agent-workflows.md#review-and-run-locally-as-owner).
+   This avoids an initial scratch execution, not a required evidence check.
+   Use different names if these definitions already exist.
+3. **After a failed attempt, identify both histories.** Run
+   `tu runs project steps/NAME --json` for the newest attempt, then
+   `tu progress project RUN_ID` for that exact run's diagnostic. A named
+   table can still show an older successful product: its `source.run` and
+   cited commit identify the producer, not the latest attempt. Keep the
+   failure and baseline; a retained exploratory result that refuses review
+   is not a certified replacement. [Inspect before handing off](#hand-off-a-deterministic-comparison).
+4. **Leave a decision, not just a winning score.** Cite the actual evidence,
+   what failed, what remains unknown and one next test. For a claim about
+   new devices, scenes or people, consider the optional
+   [pinned input group check](next-test-preflight.md#use-the-original-csvs-instead-of-maintaining-duplicate-lists).
+   Zero overlap in supplied files does not establish all prior exposure,
+   independence or a fresh holdout. [Generate and review the handoff](#pass-the-comparison-to-another-researcher)
+   before sharing it; a proposed next test grants no execution approval.
+
 ## Connect before requesting work
 
 To register managed work, plan, check local run products or execute work,
