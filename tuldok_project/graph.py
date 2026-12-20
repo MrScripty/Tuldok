@@ -52,14 +52,11 @@ def uses(document):
     found = []
     run = document.get('run')
     if isinstance(run, dict):
-        inputs = run.get('inputs')
-        if isinstance(inputs, dict):
-            for name, value in inputs.items():
-                if isinstance(value, str):
-                    found.append(Use(f'input:{name}', documents.pointer('run', 'inputs', name), value))
-                elif isinstance(value, dict) and isinstance(value.get('from'), str):
-                    output = value.get('output') if isinstance(value.get('output'), str) else None
-                    found.append(Use(f'input:{name}', documents.pointer('run', 'inputs', name, 'from'), value['from'], output))
+        for name, target, output, object_form in documents.run_input_entries(document):
+            if isinstance(target, str):
+                field = ('from',) if object_form else ()
+                pointer = documents.pointer('run', 'inputs', name, *field)
+                found.append(Use(f'input:{name}', pointer, target, output if isinstance(output, str) else None))
         if isinstance(run.get('environment'), str):
             found.append(Use('environment', '/run/environment', run['environment']))
         tasks = run.get('annotations')

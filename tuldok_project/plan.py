@@ -127,16 +127,8 @@ def causes(definitions, edges_from, reference):
 
 def _inputs(document):
     """{name: {reference, output}} for the run's inputs, in document order."""
-    inputs = _run(document).get('inputs')
-    if not isinstance(inputs, dict):
-        return {}
-    found = {}
-    for name, value in inputs.items():
-        if isinstance(value, str):
-            found[name] = {'reference': value, 'output': None}
-        elif isinstance(value, dict):
-            found[name] = {'reference': value.get('from'), 'output': value.get('output')}
-    return found
+    return {name: {'reference': reference, 'output': output}
+            for name, reference, output, _ in documents.run_input_entries(document)}
 
 
 def _tasks(run):

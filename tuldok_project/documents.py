@@ -232,6 +232,22 @@ def pointer(*parts):
     return ''.join('/' + str(part).replace('~', '~0').replace('/', '~1') for part in parts)
 
 
+def run_input_entries(document):
+    """Yield (name, target, output, object_form) in declaration order, without validating.
+
+    Preserve invalid object fields for diagnostics. In particular, an invalid named
+    output must not turn into the valid whole-product shorthand for execution.
+    """
+    run = document.get('run') if isinstance(document, dict) else None
+    inputs = run.get('inputs') if isinstance(run, dict) else None
+    if isinstance(inputs, dict):
+        for name, value in inputs.items():
+            if isinstance(value, str):
+                yield name, value, None, False
+            elif isinstance(value, dict):
+                yield name, value.get('from'), value.get('output'), True
+
+
 # ------------------------------------------------------------- paths (2.6)
 
 def relative_path_problem(value):
