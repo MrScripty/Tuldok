@@ -94,6 +94,37 @@ class ScriptPreviewTests(unittest.TestCase):
         self.assertFalse((self.root / 'project').exists())
         self.assertEqual(v1.capabilities()['script_preview']['result_keys'], list(draft))
 
+    def test_python3_source_review_has_actionable_managed_preview_refusal(self):
+        v1.initialize(self.root / 'project', 'Python adoption')
+        command = ['python3', *self.command[1:]]
+        reviewed = self.guarded('cli', ['sources', '.', '--', *command])
+        self.assertEqual((reviewed.returncode, reviewed.stderr), (0, ''))
+        review = self.root / 'sources.json'
+        review.write_text(reviewed.stdout)
+        before = self.inventory()
+        flags = ['script', '--preview', '--for-save', '--stdlib', '--sources-from', review.name,
+                 '--output', 'cases=cases.csv', 'project', 'baseline', '--']
+        refused = self.guarded('cli', [*flags, *command])
+        self.assertEqual((refused.returncode, refused.stdout), (1, ''))
+        self.assertEqual(refused.stderr.splitlines(), [
+            'Supply an argument array beginning with python.',
+            'Source review accepts python3 without choosing an interpreter. For this managed preview, '
+            'use python as the first argument and keep the script and its arguments unchanged.',
+        ])
+        api = self.guarded('api', dict(self.selection, command=command))
+        self.assertEqual((api.returncode, api.stderr, json.loads(api.stdout)),
+                         (1, '', {'code': 'invalid', 'problems': []}))
+        normalized = self.guarded('cli', [*flags, *self.command])
+        self.assertEqual((normalized.returncode, normalized.stderr), (0, ''))
+        self.assertEqual(json.loads(normalized.stdout)['definition']['run']['command'], self.command)
+        unsupported = self.guarded('cli', [*flags, 'python3.12', *self.command[1:]])
+        self.assertEqual((unsupported.returncode, unsupported.stdout, unsupported.stderr),
+                         (1, '', 'Supply an argument array beginning with python.\n'))
+        unrelated = self.guarded('cli', [*flags[:-3], 'project', 'INVALID', '--', *command])
+        self.assertEqual((unrelated.returncode, unrelated.stdout, unrelated.stderr),
+                         (1, '', 'Use a short lowercase script and environment name.\n'))
+        self.assertEqual(self.inventory(), before)
+
     def test_nested_resolved_adjacent_config_moves_from_source_review_to_saveable_preview(self):
         tools = self.root / 'src' / 'rowtask'
         tools.mkdir(parents=True)

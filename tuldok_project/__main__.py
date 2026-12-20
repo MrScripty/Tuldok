@@ -3273,6 +3273,11 @@ def main(argv=None):
             return 2
         except ProjectError as exc:
             print(str(exc), file=sys.stderr)
+            if (arguments.argv[:1] == ['python3'] and exc.code == 'invalid'
+                    and str(exc) == 'Supply an argument array beginning with python.'):
+                print('Source review accepts python3 without choosing an interpreter. For this managed preview, '
+                      'use python as the first argument and keep the script and its arguments unchanged.',
+                      file=sys.stderr)
             for problem in exc.problems:
                 print(_problem_line(problem), file=sys.stderr)
             return 1
