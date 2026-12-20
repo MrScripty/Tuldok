@@ -2055,9 +2055,10 @@ def _read_decision(arguments):
         print('Use --check CHECKSUM with --view [--offset N] or --followup.', file=sys.stderr)
         return 2
     try:
-        if arguments.summary and arguments.note is None:
+        if arguments.summary:
             from . import receipt_review
-            record = receipt_review.discover(*v1._checkout(arguments.folder), include_handoff=True, handoff_hint=True)
+            record = receipt_review.discover(*v1._checkout(arguments.folder), note=arguments.note,
+                                             include_handoff=arguments.note is None, summary_hints=True)
         else:
             record = v1.read_decision(arguments.folder, note=arguments.note)
     except v1.Error as exc:
@@ -2100,6 +2101,13 @@ def _decision_summary(folder, record):
             print(key.replace('_', ' ').capitalize(), json.dumps(study[key]))
         for target, cited in study['cited_runs'].items():
             print('Cited run', json.dumps(target), cited['run'], 'at', cited['commit'])
+        if problem := record.get('study_citation_problem'):
+            print('Validation citation problem: ' + problem)
+            print('Restore the original receipt before checking evidence or replaying this study.')
+            print('With a private profile, inspect local run history (metadata only; no verification or build):')
+            print(shlex.join(['tu', 'saved-case', folder, '--note', record['path'], '--check', study['checksum'],
+                              '--history', '--text']))
+            return
         for line in study.get('input_advice', ()):
             print(line)
         if view := study.get('view'):

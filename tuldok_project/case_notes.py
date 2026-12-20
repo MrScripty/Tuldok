@@ -164,7 +164,7 @@ def read_saved(directory, note, *, required=False):
 
 
 def saved_record(project_id, *, path, text, project=None, expected=None, followup=None, view=False, offset=0,
-                 history=False, from_plans=None, against_plans=None):
+                 history=False, from_plans=None, against_plans=None, summary_hint=False):
     saved, blocks = replay.read_handoff(project_id, text, _FENCE, _FOLLOWUP, _LINK)
     if study := blocks.get(STUDY_FENCE):
         if followup is not None:
@@ -180,7 +180,14 @@ def saved_record(project_id, *, path, text, project=None, expected=None, followu
                 return dict(path=path, decision=None, study=study)
             study['comparison'] = replay.inspect_selected(project, from_plans, lambda plans: inspect_study(
                 project, saved, study, view=view, offset=offset, from_plans=plans))
-        return dict(path=path, decision=None, study=study)
+        result = dict(path=path, decision=None, study=study)
+        if summary_hint and project is None:
+            # Keep the unchecked note and history selector even when replay cannot use its citations.
+            try:
+                replay.validate_citations(saved)
+            except ProjectError as exc:
+                result['study_citation_problem'] = str(exc)
+        return result
     if history or from_plans is not None:
         raise ProjectError('Choose a saved validation study for build history.', 'invalid')
     if view:

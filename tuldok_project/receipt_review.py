@@ -8,15 +8,15 @@ from . import case_notes, documents, folder, operations, replay, scripts, snapsh
 from .errors import ProjectError
 
 
-def discover(directory, project_id, *, note=None, include_handoff=False, handoff_hint=False):
+def discover(directory, project_id, *, note=None, include_handoff=False, summary_hints=False):
     """Prefer a saved decision. Only a missing default can fall back to the Git handoff."""
     if include_handoff and note is not None:
         raise ProjectError('Choose a named study or discover the default with its handoff.', 'invalid')
     found = case_notes.read_saved(directory, note)
     if found is not None:
-        return case_notes.saved_record(project_id, **found)
+        return case_notes.saved_record(project_id, **found, summary_hint=summary_hints)
     result = dict(path=case_notes.SAVED_PATH, decision=None)
-    if include_handoff and (handoff := _handoff(directory, project_id, hint=handoff_hint)):
+    if include_handoff and (handoff := _handoff(directory, project_id, hint=summary_hints)):
         result['handoff'] = handoff
     return result
 

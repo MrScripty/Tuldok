@@ -214,6 +214,58 @@ class OfflineNotes(unittest.TestCase):
         default, _ = self.decision()
         self.assertEqual(default['study'], named['study'])
 
+    def test_summary_preserves_study_history_but_does_not_suggest_an_unreplayable_receipt(self):
+        from test_tuldok_project_offline_receipt import GUARD as receipt_guard
+
+        project_id = 'a' * 32
+        saved, blocks = replay.read_handoff(project_id, self.note.read_text())
+        selection = {key: blocks[case_notes.STUDY_FENCE][key] for key in (
+            'question', 'outcome', 'evidence', 'limitation', 'next_experiment')}
+        source = saved['runs']['steps/score']
+        validation = ['steps/score', 'steps/control']
+        runs = {**saved['runs'], 'steps/control': dict(source, run='e' * 32)}
+        default = self.notes / case_notes.SAVED_PATH
+        for label, chosen, problem in (
+                ('complete', runs, None),
+                ('missing', saved['runs'], 'Missing target citations.'),
+                ('unselected', {**runs, 'steps/other': source}, 'Check the receipt targets and output names.')):
+            bound = dict(saved, validation=validation, runs=chosen)
+            text = '\n'.join([*case_notes.study_intro(bound, selection, 'project', {}, self.note.name),
+                              replay.block(replay.FENCE, bound)])
+            for selector, note in ((self.note.name, self.note), ('-', default)):
+                with self.subTest(case=label, note=selector):
+                    note.write_text(text)
+                    before = self.inventory()
+                    raw, _ = self.decision(selector)
+                    self.assertEqual(raw['study']['state'], 'unchecked')
+                    self.assertEqual(raw['study']['validation'], validation)
+                    self.assertNotIn('study_citation_problem', raw)
+                    # The reader still has the exact source and forensic-history selector.
+                    self.assertEqual(note.read_text(), text)
+                    summary = self.invoke('summary-cli', selector)
+                    self.assertEqual((summary.returncode, summary.stderr), (0, ''))
+                    self.assertIn('author interpretation unchecked', summary.stdout)
+                    self.assertIn('Review an appropriate control.', summary.stdout)
+                    env = {k: v for k, v in os.environ.items() if not k.startswith('TULDOK_')}
+                    env.update(PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE='1')
+                    named = subprocess.run([sys.executable, '-B', '-c', receipt_guard, 'cli',
+                                            str(self.project), str(note), '--json'],
+                                           cwd=self.root, env=env, capture_output=True, text=True, timeout=30)
+                    commands = [shlex.split(line) for line in summary.stdout.splitlines() if line.startswith('tu ')]
+                    if problem:
+                        self.assertEqual((named.returncode, named.stdout, named.stderr.strip()), (1, '', problem))
+                        self.assertIn('Validation citation problem: ' + problem, summary.stdout)
+                        self.assertIn('metadata only', summary.stdout)
+                        self.assertNotIn('Preview validation only', summary.stdout)
+                        self.assertEqual(commands, [['tu', 'saved-case', str(self.project), '--note', note.name,
+                                                     '--check', raw['study']['checksum'], '--history', '--text']])
+                    else:
+                        self.assertEqual((named.returncode, named.stderr), (0, ''))
+                        self.assertIn('Preview validation only', summary.stdout)
+                        self.assertTrue(any(command[:2] == ['tu', 'resume'] for command in commands))
+                        self.assertNotIn('Validation citation problem:', summary.stdout)
+                    self.assertEqual(self.inventory(), before)
+
     def test_note_refusals_preserve_paths_limits_and_utf8_rules(self):
         (self.notes / 'linked.md').symlink_to(self.note)
         (self.notes / 'linked-dir').symlink_to(self.notes)
