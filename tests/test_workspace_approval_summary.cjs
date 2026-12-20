@@ -17,6 +17,8 @@ class Node {
   getAttribute(key) { return this.attributes?.[key]; }
   removeAttribute(key) { if (this.attributes) delete this.attributes[key]; }
   addEventListener(type, callback) { this.listeners[type] = callback; }
+  querySelector() { return null; }
+  querySelectorAll() { return []; }
   get text() { return [this.textContent, ...this.children.map(node => node.text)].join(' ').trim(); }
   get buttons() { return this.tagName === 'BUTTON' ? [this] : this.children.flatMap(node => node.buttons); }
 }
@@ -27,7 +29,7 @@ const editor = {kind:'agent', scopes:['inspect','edit']};
 let identity = owner;
 const document = {
   createElement:tag => new Node(tag), createElementNS:(_,tag) => new Node(tag), createTextNode:text => new Node('#text',text),
-  createDocumentFragment:() => new Node('#document'),
+  createDocumentFragment:() => new Node('#document'), querySelectorAll:() => [],
 };
 const window = {TuldokAuth:{identity:() => identity, fetch:() => assert.fail('A summary or its navigation must not send a request.')},
   LabTree:{build:() => ({nodes:[],byId:new Map()})}};
@@ -365,4 +367,104 @@ async function coldAssessment() {
   assert.match(cards((await open()).box)[0].text,/Criteria registered.*No summary/);
   console.log('Cold Overview distinguishes unread, missed and empty assessment states without new reads.');
 }
-pendingPreview().then(stopRequested).then(coldAssessment).catch(error => { console.error(error); process.exitCode = 1; });
+async function savedStepPlan() {
+  const P = window.TuldokProject, S = window.LabScreens, A = window.LabActions;
+  const ref = 'steps/gpu-one', fixture = path.join(__dirname,'fixtures/tuldok_project/buildable/project',ref+'.json');
+  const text = fs.readFileSync(fixture,'utf8'), document = JSON.parse(text);
+  const definition = {reference:ref,text,document,kind:'step',state:'not-built',unsaved:false,removed:false,title:document.title};
+  const editorFile = path.join(__dirname,'../static/project-workspace/editor.js');
+  window.LabTree.mark = () => new Node('span');
+  window.LabAuthor = {parseDefinition:JSON.parse};
+  vm.runInContext(fs.readFileSync(editorFile,'utf8'),context,{filename:editorFile});
+  const E = window.LabEditor, routes = [], reads = [], plans = [];
+  // These are only exact read results. No production source/data or operation is read or changed.
+  let found = definition;
+  P.read = async (operation,args) => {
+    reads.push([operation,args?.reference]);
+    if (operation === 'definition') return found;
+    if (operation === 'definitions') return {definitions:[found]};
+    assert.fail('Unexpected default read: '+operation);
+  };
+  const names = 'DATASET_INPUT', note = 'A matching private local input is required. Supply an absolute path locally.';
+  P.call = async (operation,args) => {
+    assert.equal(operation,'plan');
+    plans.push(JSON.parse(JSON.stringify(args)));
+    return {targets:[ref],buildable:true,counts:{build:1,built:0,'set-up':0,blocked:0},
+      blocked_targets:[],notes:[],steps:[{reference:ref,number:1,kind:'step',action:'build',
+        command:['python','hold.py','{env.'+names+'}'],local_inputs:{[names]:'file:'+'a'.repeat(64)},resources:{}}],
+      request_problem:note,wall_unknown:1,disk_unknown:1,gpu_steps:0};
+  };
+  S.parts.putInPlace = (aside,node)=>{aside.replaceChildren(node);return {found:true,inside:false};};
+  S.parts.putDrawer = (aside,node)=>aside.replaceChildren(node);
+  const labels = node=>node.buttons.filter(button=>!button.hidden).map(button=>button.textContent);
+  const find = (node,match)=>match(node) ? node : node.children.map(n=>find(n,match)).find(Boolean);
+  const role = {kind:'agent',scopes:['inspect','edit','execute']};
+  const viewer = {kind:'agent',scopes:['inspect','execute']};
+  let state = {status:{...opening.status},map:{byId:new Map()}};
+  const actions = {select:id=>routes.push(['definition',id]),openBenchmark:name=>assert.fail(name),go:(...args)=>routes.push(args)};
+  async function open(record, auth, status = opening.status, key = ref) {
+    found = record; identity = auth; state={...state,status};
+    const panel = new Node('aside'), args=reads.length;
+    assert.ok(E.owns('edit:'+key,state));
+    assert.equal(E.drawer(panel,'edit:'+key,actions,state,'overview'),true);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(reads.slice(args),[['definition',key],['definitions',undefined]]);
+    return panel;
+  }
+  identity = role;
+  const list = new Node('div');
+  E.definitionList(list,[definition],'',actions);
+  find(list,n=>n.dataset.ref===ref).listeners.click();
+  assert.deepEqual(routes,[['definition','edit:'+ref]]);
+  for (const auth of [inspector,viewer]) { identity=auth; assert.equal(E.owns('edit:'+ref,state),false); }
+  const panel=await open(definition,role), review=find(panel,n=>n.textContent==='Review step plan');
+  assert.ok(review);
+  assert.doesNotMatch(panel.text,/DATASET_INPUT|absolute path|file:[a-f0-9]{64}/);
+  assert.equal(plans.length,0);
+  review.listeners.click();
+  assert.deepEqual(routes.at(-1),['train','plan:'+ref]);
+  assert.equal(plans.length,0,'Click only transitions to the preexisting plan view.');
+  const previewDrawer = new Node('aside');
+  A.planView(previewDrawer,routes.at(-1)[1],actions.go);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(plans,[{targets:[ref],every:false}]);
+  assert.match(previewDrawer.text,/local build required.*matching private local input is required.*Local input DATASET_INPUT/);
+  assert.doesNotMatch(previewDrawer.text,/Request build|Ask the owner for this build|Approve/);
+  assert.ok(!labels(previewDrawer).includes('Request build'));
+  const withCommand = command => {
+    const modified = {...document,run:{...document.run,command}};
+    return {...definition,document:modified,text:JSON.stringify(modified)};
+  };
+  const emptyArg = await open(withCommand([...document.run.command,'--label','']),role);
+  const emptyArgReview = find(emptyArg,n=>n.textContent==='Review step plan');
+  assert.ok(emptyArgReview,'An empty application argument is valid ordinary Python argv.');
+  emptyArgReview.listeners.click();
+  assert.deepEqual(routes.at(-1),['train','plan:'+ref]);
+  assert.equal(plans.length,1,'The editor still only routes; it never asks for work.');
+  for (const status of [
+    null,{...opening.status,unsaved:[ref]}, {...opening.status,changed:[ref]},
+    {...opening.status,removed:[ref]}, {...opening.status,missing:[ref]},
+    {...opening.status,irregular:[ref+'.json']},
+  ]) assert.ok(!labels(await open(definition,role,status)).includes('Review step plan'));
+  for (const record of [
+    {...definition,unsaved:true},{...definition,removed:true},{...definition,unsaved:undefined},
+    {...definition,text:'{invalid'}, {...definition,reference:'steps/a-different-target'},
+    withCommand([123]), withCommand(['python','','--label','']),
+    withCommand(['python3','hold.py','--label','']),
+    withCommand([...document.run.command,'--label',42]),
+    withCommand([...document.run.command,'--label','bad\0value']),
+  ]) assert.ok(!labels(await open(record,role)).includes('Review step plan'));
+  assert.ok(!labels(await open(definition,editor)).includes('Review step plan'));
+  const clean = await open(definition,role,{...opening.status,changed:['steps/unrelated']});
+  const currentReview = find(clean,n=>n.textContent==='Review step plan');
+  assert.ok(currentReview);
+  const orphans = routes.length;
+  find(clean,n=>n.tagName==='TEXTAREA').value = text+' ';
+  find(clean,n=>n.tagName==='TEXTAREA').listeners.input();
+  currentReview.listeners.click();
+  assert.equal(routes.length,orphans,'An obsolete control opened before a typed edit must not navigate.');
+  assert.equal(plans.length,1);
+  console.log('Saved ordinary step opens its exact existing plan; private input still blocks any browser request.');
+}
+pendingPreview().then(stopRequested).then(coldAssessment).then(savedStepPlan)
+  .catch(error => { console.error(error); process.exitCode = 1; });
