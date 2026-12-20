@@ -15,7 +15,7 @@ from tuldok_project import replay, v1
 
 ROOT = Path(__file__).resolve().parents[1]
 GUARD = r'''
-import importlib.abc, json, socket, subprocess, sys
+import importlib.abc, json, os, socket, subprocess, sys
 attempts = []
 class UnavailableDriver(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
@@ -39,7 +39,11 @@ allowed = {'rev-parse', 'status', 'ls-tree', 'cat-file', 'rev-list', 'ls-files',
 def local_git_only(command, *args, **kwargs):
     assert isinstance(command, list) and len(command) > 3 and command[:1] == ['git'], command
     assert command[1] == '-C' and not kwargs.get('shell'), command
-    assert command[3] in allowed or (command[3:8] == ['-c', 'user.name=Tuldok', '-c',
+    clock = (command[3:8] == ['log', '-1', '--no-walk', '--no-show-signature', '--format=%ct%x00%cr']
+             and len(command) == 10 and command[-1] == '--')
+    archive = command[3:9] == ['-c', 'core.attributesFile=' + os.devnull, '-c',
+                                'core.abbrev=no', 'archive', '--format=tar']
+    assert command[3] in allowed or clock or archive or (command[3:8] == ['-c', 'user.name=Tuldok', '-c',
             'user.email=snapshot@example.invalid', 'commit-tree']), command
     return popen(command, *args, **kwargs)
 subprocess.Popen = local_git_only
@@ -50,6 +54,178 @@ assert not any(n == 'psycopg' or n.startswith('psycopg.') for n in sys.modules)
 assert not {'tuldok_project.store', 'tuldok_project.builds', 'tuldok_project.sweeps'} & sys.modules.keys()
 sys.exit(status)
 '''
+
+
+class OrdinaryProposalExport(unittest.TestCase):
+    """Compose public offline declarations, manual Git authoring and a clean bundle handoff."""
+
+    def test_reviewed_ordinary_draft_reopens_only_when_original_history_travels(self):
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        root = Path(workspace.name)
+        source = root / 'author'
+        source.mkdir()
+        project = source / 'project'
+        project_arg = 'project'
+        ready = ['python', 'fit.py', '{output}']
+        original = (ROOT / 'examples/first-trial/fit.py').read_bytes()
+        (source / 'fit.py').write_bytes(original)
+        env = {k: v for k, v in os.environ.items() if not k.startswith(('TULDOK_', 'PG', 'GIT_'))}
+        env.update(PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE='1', GIT_CONFIG_NOSYSTEM='1',
+                   GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT='0', GIT_ALLOW_PROTOCOL='file')
+
+        def cli(*args, cwd=source, status=0, expect_stderr=False):
+            result = subprocess.run([sys.executable, '-B', '-c', GUARD, json.dumps(list(map(str, args)))],
+                                    cwd=cwd, env=env, text=True, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+            self.assertEqual(bool(result.stderr), expect_stderr)
+            return result.stdout
+
+        def git(*args, cwd=source, status=0):
+            result = subprocess.run(['git', '-C', str(cwd), '-c', 'user.name=Offline fixture',
+                                     '-c', 'user.email=fixture@example.invalid', '-c', 'core.hooksPath=/dev/null',
+                                     *map(str, args)], env=env, text=True, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, status, result.stderr)
+            return result.stdout.strip()
+
+        def inventory(directory):
+            return {p.relative_to(directory).as_posix(): p.read_bytes() for p in directory.rglob('*')
+                    if p.is_file() and '.git' not in p.relative_to(directory).parts}
+
+        def write(destination, document):
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text(json.dumps(document, indent=2) + '\n', encoding='utf-8')
+
+        git('init', '-q', '--initial-branch=main')
+        self.assertEqual(json.loads(cli('sources', '.', '--', *ready))['sources'], ['fit.py'])
+        cli('new', project_arg, '--name', 'Ordinary Python handoff', '--code-root', '..', '--json')
+        manifest_path = project / 'tuldok.json'
+        write(manifest_path, json.loads(manifest_path.read_bytes()) | {'code_paths': ['fit.py']})
+        before = inventory(source)
+        options = ['script', '--preview', '--for-save', '--stdlib', '--python', '3.12', '--seconds', '60',
+                   '--output', 'cases=cases.csv']
+        control = json.loads(cli(*options, project_arg, 'baseline', '--', *ready))
+        # A second independent declaration is not tu vary and is not evidence of an executed run.
+        candidate = json.loads(cli(*options, project_arg, 'scaled', '--', *ready, '--scale'))
+        self.assertEqual(inventory(source), before)
+        for draft, argv in ((control, ready), (candidate, [*ready, '--scale'])):
+            self.assertEqual(draft['state'], 'declaration-only')
+            self.assertEqual(draft['definition']['run']['command'], argv)
+            self.assertTrue(any('Nothing was saved or run.' in note for note in draft['notes']))
+            self.assertFalse({'run', 'receipt', 'approval', 'result', 'request_id'} & draft.keys())
+
+        # A person can author generic Git project files; this is not a claim that
+        # the configured create-only save/variant path works without its store.
+        for draft in (control, candidate):
+            write(project / (draft['target'] + '.json'), draft['definition'])
+        environment = json.loads((ROOT / 'examples/agent-reading-study/project/environments/cpu.json').read_text())
+        self.assertEqual({k: environment[k] for k in ('python', 'packages')}, control['environment_request'])
+        write(project / 'environments/cpu.json', environment)
+        question = 'Does training-range scaling help on independent cases?'
+        write(project / 'notes/rule.json', {
+            'format': 'tuldok_next_test_v1', 'question': question,
+            'sampling': {'state': 'unknown', 'reason': 'No evaluation was executed in this fixture.'},
+            'endpoint': {'metric': 'accuracy', 'statistic': 'mean', 'units': 'fraction',
+                         'scope': 'an independently collected validation set'},
+            'held_fixed': ['code', 'training cases'], 'changed': ['training-range scaling'],
+            'explanations': [
+                {'explanation': 'Scaling helps', 'prediction': 'Accuracy increases', 'favor_range': [0.05, 1]},
+                {'explanation': 'Scaling hurts', 'prediction': 'Accuracy decreases', 'favor_range': [-1, -0.05]},
+            ],
+            'inconclusive': 'No observations, or a difference between the declared bounds.',
+        })
+        rationale = 'No model was run. Review the fixed teaching fixture before collecting independent validation.'
+        (project / 'notes/baseline-plan.md').write_text(rationale + '\n', encoding='utf-8')
+        cli('check', project_arg, '--json')
+        git('add', '.')
+        git('commit', '-qm', 'Author inert control, candidate and planned decision rule')
+        basis = git('rev-parse', 'HEAD')
+        preview = json.loads(cli(
+            'decision-proposal', 'preview', project_arg, '--revision', basis, '--question', question,
+            '--rationale', rationale, '--next-test', 'Collect new validation cases before comparing predictions.',
+            '--rule', 'notes/rule.json', '--target', 'steps/scaled',
+            '--evidence', 'project', 'notes/baseline-plan.md', '--input', 'code', 'fit.py',
+        ))
+        self.assertFalse((project / 'notes/next-test.json').exists())
+        write(project / 'notes/next-test.json', preview)
+        git('add', 'project/notes/next-test.json')
+        git('commit', '-qm', 'Keep the authored next test and original Git citations')
+        delivery = git('rev-parse', 'HEAD')
+        original_files = inventory(source)
+        self.assertFalse((project / 'results').exists())
+        self.assertEqual((source / 'fit.py').read_bytes(), original)
+
+        # The ordinary configured operations still refuse; no fake database or
+        # result receipt is supplied to make these commands appear to succeed.
+        self.assertEqual(cli('vary', project_arg, 'baseline', 'other', '--preview', '--append=--scale',
+                             status=2, expect_stderr=True), '')
+        self.assertEqual(json.loads(cli('decision-proposal', 'plan', project_arg, 'next-test',
+                                       '--revision', delivery, status=1)),
+                         {'error': {'code': 'profile-required'}})
+
+        for snapshot in (False, True):
+            with self.subTest(snapshot=snapshot):
+                review = json.loads(cli('preview-export', project_arg, '--json',
+                                        *(['--snapshot'] if snapshot else [])))
+                self.assertEqual(review['revision'], delivery)
+                self.assertEqual(review['current_only'], snapshot)
+                self.assertIn('project/notes/next-test.json', review['inventory'])
+                self.assertEqual(review['comparisons'], [])  # This is not a replay receipt.
+                review_path = root / 'review.json'
+                write(review_path, review)
+                bundle = root / f'study-{snapshot}.bundle'
+                exported = json.loads(cli('export', project_arg, bundle, '--review', review_path, '--json'))
+                self.assertTrue(exported['exported'])
+                self.assertFalse(exported['published'])
+                recipient = root / f'fresh-{snapshot}'
+                git('clone', '-q', bundle, recipient)
+                git('remote', 'remove', 'origin', cwd=recipient)
+                tip = git('rev-parse', 'HEAD', cwd=recipient)
+                self.assertEqual(inventory(recipient), original_files)
+                self.assertEqual(git('rev-parse', 'HEAD^{tree}', cwd=recipient), git('rev-parse', 'HEAD^{tree}'))
+                self.assertEqual(git('remote', cwd=recipient), '')
+                listed = json.loads(cli('decision-proposal', 'list', project_arg, '--revision', tip, cwd=recipient))
+                self.assertEqual(listed['state'], 'authored-unchecked')
+                self.assertFalse(listed['scientific_verification'])
+                [selection] = listed['proposals']
+                self.assertEqual((selection['note'], selection['question']), ('next-test.json', question))
+
+                def reopen(*more):
+                    return json.loads(cli('decision-proposal', 'open', project_arg, selection['note'],
+                                          '--revision', tip, *more, cwd=recipient))
+
+                reopened = reopen()
+                self.assertEqual(reopened['proposal_source']['blob'], selection['blob'])
+                self.assertEqual(reopened['proposal']['rationale'], rationale)
+                self.assertFalse(reopened['scientific_verification'])
+                if snapshot:
+                    self.assertNotEqual(tip, delivery)
+                    git('rev-parse', '--quiet', '--verify', basis + '^{commit}', cwd=recipient, status=1)
+                    self.assertEqual(reopened['original'], {
+                        'revision': basis, 'state': 'unavailable', 'reason': 'unknown-commit'})
+                    self.assertEqual(reopened['prepared_target']['state'], 'blocked')
+                    self.assertEqual(reopened['prepared_target']['reason'], 'original-not-checked')
+                else:
+                    self.assertEqual(tip, delivery)
+                    self.assertEqual(reopened['original']['state'], 'checked')
+                    self.assertEqual(reopened['prepared_target']['state'], 'ready-for-preview')
+                    self.assertEqual(reopened['prepared_target']['reference'], 'steps/scaled')
+                    self.assertTrue(all(row['state'] == 'unchanged' for row in reopened['comparison']['files']))
+                    (recipient / 'fit.py').write_bytes(original + b'\n# Later authored source change; not executed.\n')
+                    git('add', 'fit.py', cwd=recipient)
+                    git('commit', '-qm', 'Propose a distinct source change without changing the original',
+                        cwd=recipient)
+                    later = git('rev-parse', 'HEAD', cwd=recipient)
+                    changed = reopen('--compare-to', later)
+                    self.assertEqual(changed['original']['state'], 'checked')
+                    self.assertEqual(changed['prepared_target']['reason'], 'selected-files-changed')
+                    self.assertEqual([row['state'] for row in changed['comparison']['files'] if row['kind'] == 'input'],
+                                     ['changed'])
+                    self.assertFalse(changed['scientific_verification'])
+                    self.assertEqual(reopen(), reopened)
+                self.assertEqual(git('status', '--porcelain', cwd=recipient), '')
+        self.assertEqual(inventory(source), original_files)
+        self.assertEqual(git('status', '--porcelain'), '')
 
 
 class ExportCLI(unittest.TestCase):

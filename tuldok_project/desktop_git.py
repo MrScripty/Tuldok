@@ -175,11 +175,13 @@ def review_export(directory, *, current_only=False):
     from . import export_evidence
     inventory = {}
     top, prefix, revision, read, warnings, base = _check_export(directory, inventory)
-    saved_reports = []
+    saved_reports, proposal_bases = [], []
     comparisons, incomplete = export_evidence.review(top, read.project.document['id'], inventory,
-                                                     prefix, base, warnings, saved_reports=saved_reports)
+                                                     prefix, base, warnings, saved_reports=saved_reports,
+                                                     proposal_bases=proposal_bases)
     cited = {run['commit'] for row in comparisons for run in row['runs'].values()}
     cited.update(row['revision'] for row in saved_reports)
+    cited.update(row['revision'] for row in proposal_bases)
     uncited = []
     for file in read.results:
         commits = {row.commit for row in results.read_results(file.raw.decode('utf-8'))}
@@ -209,6 +211,13 @@ def review_export(directory, *, current_only=False):
                        if source == 'unavailable' else 'Git history carries the pinned revision; recheck the report separately.')
         warnings.append(f"Saved comparison {export_evidence.display(row['path'])} cites {row['revision']} "
                         f"· revision {source}. {consequence} Citation metadata only; report and values unchecked.")
+    for row in proposal_bases:
+        source = 'omitted' if current_only else 'unavailable' if row['revision'] in absent else 'included'
+        remedy = ('Choose Git history to carry the proposal basis.' if current_only
+                  else 'Supply the missing source history before reopening the proposal.' if source == 'unavailable'
+                  else 'Reopen the proposal separately to check the cited files.')
+        warnings.append(f"Decision proposal {export_evidence.display(row['path'])} cites {row['revision']} "
+                        f"· basis revision {source}. {remedy} Citation metadata only; proposal and evidence unchecked.")
     evidence = export_evidence.lines(comparisons, incomplete)
     text = _inventory(prefix, inventory, evidence, warnings, current_only)
     return dict(revision=revision, current_only=current_only, warnings=warnings, inventory=text,

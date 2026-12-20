@@ -1334,7 +1334,8 @@ def _plan(project, arguments):
         if arguments.save_review is not None:
             import shlex
             print('To recheck and confirm this selection locally, run')
-            print(shlex.join(['tu', 'build', arguments.folder, '--review', arguments.save_review]))
+            print(shlex.join(['tu', 'build', _positional_path(arguments.folder),
+                              '--review', _positional_path(arguments.save_review)]))
     return 0
 
 
@@ -1929,7 +1930,8 @@ def _comparison(arguments, dsn):
             if arguments.save_review is not None:
                 import shlex
                 print('Private review saved. To build later, add any required --env options to this command.')
-                print(shlex.join(['tu', 'check-trials', arguments.folder, '--review', arguments.save_review, '--build']))
+                print(shlex.join(['tu', 'check-trials', _positional_path(arguments.folder),
+                                  '--review', _positional_path(arguments.save_review), '--build']))
             for note in result['notes']:
                 print(note)
             for original in result['trials']:
@@ -2938,7 +2940,7 @@ def _trial(arguments, options):
         print('Exploratory only. Commit the project manifest, definitions and reviewed code. Keep local data private.')
         print('To change this command in a new trial, see tu vary --help.')
         print('For validation, preview the committed comparison. Add --control RUN_ID for a separate control.')
-        print(shlex.join(['tu', 'check-trials', arguments.folder, answer['run']]))
+        print(shlex.join(['tu', 'check-trials', _positional_path(arguments.folder), answer['run']]))
         return 0
     print(f'Saved {answer["target"]}. Review runs before retrying the saved step with build --scratch.',
           file=sys.stderr)
