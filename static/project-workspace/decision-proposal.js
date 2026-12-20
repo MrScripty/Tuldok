@@ -250,15 +250,26 @@ window.TuldokDecisionProposal = (() => {
     const read = el('button', 'Reopen proposal', 'btn sm'); read.type = 'submit'; form.append(read);
     const status = el('p', '', 'note'); status.setAttribute('role', 'status'); const content = el('div');
     const comparison = el('section', null, 'decision-review proposal-comparison');
+    const comparisonStatus = el('p', '', 'note'); comparisonStatus.setAttribute('role', 'status');
+    let comparisonControl;
+    function focusAfterComparison(...preferred) {
+      const enabled = preferred.find(control => control && !control.disabled);
+      (enabled || name).focus();
+    }
     function paintComparison() {
+      comparisonControl = null;
       comparison.replaceChildren(); comparison.hidden = !state.anchor && !comparisonIdentity(state.value);
       if (!isCurrent() || comparison.hidden) return;
       comparison.append(el('h3', 'Compare proposals'));
       if (state.anchor) {
         const clear = el('button', 'Clear kept proposal', 'btn sm'); clear.type = 'button';
         clear.addEventListener('click', () => {
-          if (isCurrent() && state.paintComparison === paintComparison) { delete state.anchor; paintComparison(); }
+          if (!isCurrent() || state.paintComparison !== paintComparison) return;
+          delete state.anchor; paintComparison();
+          comparisonStatus.textContent = 'Kept proposal cleared.';
+          focusAfterComparison(comparisonControl, read);
         });
+        comparisonControl = clear;
         comparison.append(labeled('Kept note', state.anchor.proposal_source.path, 'decision-reference'),
           clear, renderComparison(state.anchor, state.value));
       } else {
@@ -267,7 +278,10 @@ window.TuldokDecisionProposal = (() => {
         keep.addEventListener('click', () => {
           if (!isCurrent() || state.paintComparison !== paintComparison || state.value !== open || state.anchor) return;
           state.anchor = open; paintComparison();
+          comparisonStatus.textContent = 'Proposal kept. Find or open another proposal to compare.';
+          focusAfterComparison(find, read);
         });
+        comparisonControl = keep;
         comparison.append(el('p', 'Keep this proposal visible while you open another. The comparison is not saved.', 'note'), keep);
       }
     }
@@ -429,7 +443,7 @@ window.TuldokDecisionProposal = (() => {
       }
     });
     discover.append(find, found, listing);
-    root.append(form, status, content, discover, comparison); return root;
+    root.append(form, status, content, discover, comparisonStatus, comparison); return root;
   }
   return { mount, render };
 })();

@@ -99,7 +99,8 @@ def list_proposals(directory, *, revision, expected_project=None):
             continue
         if authored['project'] != identity:
             continue
-        entries.append({'name': name, 'path': f'{folder.NOTES}/{name}.json', 'blob': blob,
+        note = f'{name}.json'
+        entries.append({'name': name, 'path': f'{folder.NOTES}/{note}', 'note': note, 'blob': blob,
                         'question': _excerpt(authored['question']), 'next_test': _excerpt(authored['next_test']),
                         'preview_truncated': any(len(authored[key]) > _PREVIEW_CHARS
                                                  for key in ('question', 'next_test'))})

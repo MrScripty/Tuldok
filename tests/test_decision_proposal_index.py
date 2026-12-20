@@ -2,6 +2,7 @@
 from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
+import subprocess
 from unittest.mock import patch
 import unittest
 
@@ -45,7 +46,7 @@ class DecisionProposalIndexTests(unittest.TestCase):
         first, second = result['proposals']
         self.assertEqual(len(first['question']), index._PREVIEW_CHARS)
         self.assertTrue(first['preview_truncated'])
-        self.assertEqual(second, {'name': 'zeta', 'path': 'notes/zeta.json',
+        self.assertEqual(second, {'name': 'zeta', 'path': 'notes/zeta.json', 'note': 'zeta.json',
                                   'blob': self.fixture.git('rev-parse', f'{revision}:étude/notes/zeta.json'),
                                   'question': self.proposal['question'], 'next_test': 'An authored test: café.',
                                   'preview_truncated': False})
@@ -125,6 +126,25 @@ class DecisionProposalIndexTests(unittest.TestCase):
         self.assertEqual(result['proposals'], [])
         blobs.assert_called_once()
         self.assertEqual(blobs.call_args.args[1], {})
+
+    def test_fresh_clone_opens_selected_row_without_rewriting_a_path(self):
+        self.fixture.target_fixture()
+        self.fixture.write('notes/next-experiment.json', v1.preview_decision_proposal(**self.fixture.selection))
+        revision = self.fixture.commit('Commit a proposal for the next agent')
+        clone = self.fixture.root / 'fresh'
+        subprocess.run(['git', 'clone', '-q', self.fixture.repo.as_uri(), str(clone)], check=True)
+        project = clone / self.project.name
+        listed = v1.list_decision_proposals(project, revision=revision)
+        selected, = listed['proposals']
+        self.assertEqual(listed['state'], 'authored-unchecked')
+        opened = v1.open_decision_proposal(project, selected['note'], revision=listed['revision'])
+        self.assertEqual(selected['name'], 'next-experiment')
+        self.assertEqual(selected['path'], 'notes/next-experiment.json')
+        self.assertEqual(opened['proposal_source']['blob'], selected['blob'])
+        self.assertEqual(opened['proposal']['rationale'], self.fixture.selection['rationale'])
+        self.assertEqual(opened['prepared_target']['reference'], 'steps/next')
+        self.assertEqual(opened['prepared_target']['state'], 'ready-for-preview')
+        self.assertFalse(opened['scientific_verification'])
 
 
 if __name__ == '__main__':

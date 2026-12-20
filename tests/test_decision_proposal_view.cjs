@@ -1,13 +1,18 @@
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm'), path = require('node:path');
+let activeElement;
 class Node {
   constructor(tag) { this.tagName = tag; this.children = []; this.listeners = {}; this.textContent = ''; this.value = ''; }
   append(...nodes) { this.children.push(...nodes); }
   setAttribute() {}
-  focus() { this.focused = true; }
+  focus() { if (!this.disabled) { this.focused = true; activeElement = this; } }
   get childElementCount() { return this.children.length; }
   addEventListener(type, fun) { this.listeners[type] = fun; }
-  replaceChildren(...nodes) { this.children = nodes; }
+  contains(node) { return this === node || this.children.some(child => child.contains(node)); }
+  replaceChildren(...nodes) {
+    if (this.children.some(child => child.contains(activeElement))) activeElement = undefined;
+    this.children = nodes;
+  }
   get text() { return this.textContent + this.children.map(n => n.text).join(' '); }
 }
 const context = { window: {}, document: { createElement: tag => new Node(tag), createTextNode: text => Object.assign(new Node('#text'), {textContent: text}) } };
@@ -191,10 +196,15 @@ async function main() {
       bucket, () => pairState === bucket);
   };
   let pair = pairMount(), comparison = pair.children.at(-1);
-  comparison.children[2].listeners.click();
+  const keep = comparison.children[2];
+  keep.focus(); keep.listeners.click();
+  assert.equal(activeElement, pair.children[5].children[0], 'Keeping moves focus to the existing finder.');
+  assert.match(pair.children.at(-2).text,/Proposal kept/);
   assert.equal(pairCalls.length,0); assert.equal(pairState.anchor,a);
   assert.match(comparison.text,/This is the kept proposal/);
+  const focused = activeElement;
   pair=pairMount(); comparison=pair.children.at(-1);
+  assert.equal(activeElement,focused,'A background remount never moves focus.');
   assert.match(comparison.text,/notes\/alpha.json/,'The exact anchor survives an Overview redraw.');
   async function reopenAs(value) {
     const form = pair.children[2];
@@ -235,7 +245,10 @@ async function main() {
   const other = {...b, proposal:{...b.proposal, project:{id:'2'.repeat(32),path:'project'}}};
   await reopenAs(other); assert.match(comparison.text,/not be matched to the same project/);
   assert.doesNotMatch(comparison.text,/Different exact file pin|Next for beta/);
-  comparison.children[2].listeners.click();
+  const clear = comparison.children[2];
+  clear.focus(); clear.listeners.click();
+  assert.equal(activeElement,comparison.children[2],'Clearing focuses the replacement Keep button.');
+  assert.match(pair.children.at(-2).text,/Kept proposal cleared/);
   assert.equal(pairState.anchor,undefined); assert.equal(pairState.value,other);
   const beforeRollover = comparison.children[2], retiredPair = pairState;
   pairState = {}; pair = pairMount();
@@ -261,6 +274,31 @@ async function main() {
   pairState = {}; pair = pairMount();
   pairReplies[6](b); await ending;
   assert.equal(endedState.value,undefined); assert.equal(pair.children.at(-1).hidden,true);
+  pairState = {anchor:a}; pair=pairMount();
+  const clearingOnlyAnchor = pair.children.at(-1).children[2];
+  clearingOnlyAnchor.focus(); clearingOnlyAnchor.listeners.click();
+  assert.equal(activeElement,pair.children[2].children[3],'Without an open note, Clear focuses Reopen instead.');
+  assert.equal(pair.children.at(-1).hidden,true);
+  assert.equal(pairCalls.length,7,'Keep and Clear never call the service.');
+  pairState = {anchor:a}; pair=pairMount();
+  const whileReopening = startPair(b);
+  assert.equal(pair.children[2].children[3].disabled,true);
+  const clearWhileReading = pair.children.at(-1).children[2];
+  clearWhileReading.focus(); clearWhileReading.listeners.click();
+  assert.equal(activeElement,pair.children[2].children[0].children[0],
+    'Clear during Reopen focuses the always-enabled name input, not the disabled submit button.');
+  assert.equal(pairState.anchor,undefined);
+  assert.equal(pairCalls.length,8);
+  pairReplies[7](b); await whileReopening;
+  assert.equal(activeElement,pair.children[2].children[0].children[0],
+    'Completion does not move keyboard focus again.');
+  // Simultaneously unavailable preferred controls must not strand focus.
+  pair.children[5].children[0].disabled=true;
+  pair.children[2].children[3].disabled=true;
+  const keepWhileBusy=pair.children.at(-1).children[2];
+  keepWhileBusy.focus(); keepWhileBusy.listeners.click();
+  assert.equal(activeElement,pair.children[2].children[0].children[0]);
+  assert.equal(pairCalls.length,8);
   const link = pin('notes/prior-report.json','c');
   const linkedCases = [
     {state:'unavailable',reason:'unknown-commit',description:/lacks the report’s historical Git revision/},
