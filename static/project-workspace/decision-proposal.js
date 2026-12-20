@@ -196,6 +196,7 @@ window.TuldokDecisionProposal = (() => {
         typeof source.blob !== 'string' || !isRevision(source.blob)) return null;
     return { project, source };
   }
+  const pinKey = (kind, pin) => JSON.stringify([kind, pin.scope, pin.path]);
   function selectedPins(value) {
     if (value.original?.state !== 'checked') return null;
     const {rule, evidence, inputs, target, comparison_report} = value.proposal;
@@ -208,15 +209,61 @@ window.TuldokDecisionProposal = (() => {
       if (!pin || !['project', 'code'].includes(pin.scope) || typeof pin.path !== 'string' ||
           typeof pin.repository_path !== 'string' || typeof pin.blob !== 'string' || !isRevision(pin.blob) ||
           typeof pin.sha256 !== 'string' || pin.sha256.length !== 64 || !isRevision(pin.sha256)) return null;
-      indexed.set(JSON.stringify([kind, pin.scope, pin.path]), {kind, ...pin});
+      indexed.set(pinKey(kind, pin), {kind, ...pin});
     }
     return indexed.size === pins.length ? indexed : null;
   }
+  function checkedFiles(value, pins) {
+    const check = value.comparison;
+    if (!pins || check?.state !== 'checked' || typeof check.revision !== 'string' ||
+        !isRevision(check.revision) || !Array.isArray(check.files) || check.files.length !== pins.size) return null;
+    const files = new Map();
+    for (const row of check.files) {
+      if (!row || typeof row.kind !== 'string' || typeof row.path !== 'string' ||
+          !['unchanged', 'changed', 'missing'].includes(row.state)) return null;
+      const key = pinKey(row.kind, row), pin = pins.get(key);
+      if (!pin || files.has(key) || pin.blob !== row.original_blob ||
+          (row.state === 'missing' ? row.current_blob !== null : typeof row.current_blob !== 'string' ||
+           !isRevision(row.current_blob) || row.current_blob.length !== pin.blob.length) ||
+          (row.state === 'unchanged' && row.current_blob !== pin.blob)) return null;
+      files.set(key, row);
+    }
+    return files;
+  }
+  function renderSameProposalChecks(panel, anchor, candidate, left, right) {
+    const a = anchor.comparison?.revision, b = candidate.comparison?.revision;
+    const digest = left.source.sha256;
+    if (a === b || typeof digest !== 'string' || digest.length !== 64 ||
+        !isRevision(digest) || digest !== right.source.sha256) return false;
+    const keptPins = selectedPins(anchor), openPins = selectedPins(candidate);
+    const kept = checkedFiles(anchor, keptPins), open = checkedFiles(candidate, openPins);
+    if (!kept || !open || keptPins.size !== openPins.size) return false;
+    const changes = el('ul', null, 'proposal-files');
+    for (const [key, pin] of keptPins) {
+      const other = openPins.get(key);
+      if (!other || pin.repository_path !== other.repository_path || pin.sha256 !== other.sha256 ||
+          pin.blob !== other.blob) return false;
+      const prior = kept.get(key), next = open.get(key);
+      if (prior.state === next.state && prior.current_blob === next.current_blob) continue;
+      const row = el('li'); row.append(labeled(KINDS[pin.kind], pin.scope + ': ' + pin.path, 'decision-reference'),
+        labeled('Kept file check', FILES[prior.state]), labeled('Open file check', FILES[next.state]));
+      if (prior.current_blob && next.current_blob && prior.current_blob !== next.current_blob)
+        row.append(el('p', 'Different Git blobs were reported.', 'note'));
+      changes.append(row);
+    }
+    panel.append(el('p', 'Same authored proposal; separate selected-file checks.'),
+      labeled('Kept check revision', a, 'decision-reference'), labeled('Open check revision', b, 'decision-reference'),
+      changes.childElementCount ? changes : el('p', 'No difference was reported in these selected file statuses or Git blobs.', 'note'),
+      el('p', 'Only selected committed file checks are compared here. Not a scientific comparison or approval.', 'decision-scope'));
+    return true;
+  }
+  const COMPARE_GUIDE = 'Reopen this note with a different Git revision in Compare to another commit, or open a different committed proposal.';
+
   function renderComparison(anchor, candidate) {
     const panel = el('div', null, 'decision-result');
     const left = comparisonIdentity(anchor), right = comparisonIdentity(candidate);
     if (!left || !right) {
-      panel.append(el('p', 'Reopen a different committed proposal to compare it with the kept proposal.', 'note'));
+      panel.append(el('p', COMPARE_GUIDE, 'note'));
       return panel;
     }
     if (left.project.id !== right.project.id || left.project.path !== right.project.path) {
@@ -225,7 +272,8 @@ window.TuldokDecisionProposal = (() => {
     }
     if (left.source.path === right.source.path && left.source.revision === right.source.revision &&
         left.source.blob === right.source.blob) {
-      panel.append(el('p', 'This is the kept proposal. Reopen a different committed proposal to compare.', 'note'));
+      if (!renderSameProposalChecks(panel, anchor, candidate, left, right))
+        panel.append(el('p', 'This is the kept proposal. Comparing file checks requires different Git revisions and complete results. ' + COMPARE_GUIDE, 'note'));
       return panel;
     }
     function side(label, value, identity) {
@@ -326,11 +374,11 @@ window.TuldokDecisionProposal = (() => {
         keep.addEventListener('click', () => {
           if (!isCurrent() || state.paintComparison !== paintComparison || state.value !== open || state.anchor) return;
           state.anchor = open; paintComparison();
-          comparisonStatus.textContent = 'Proposal kept. Find or open another proposal to compare.';
+          comparisonStatus.textContent = 'Proposal kept. ' + COMPARE_GUIDE;
           focusAfterComparison(find, read);
         });
         comparisonControl = keep;
-        comparison.append(el('p', 'Keep this proposal visible while you open another. The comparison is not saved.', 'note'), keep);
+        comparison.append(el('p', 'Keep this proposal visible for comparison. ' + COMPARE_GUIDE + ' The comparison is not saved.', 'note'), keep);
       }
     }
     state.paintComparison = paintComparison;

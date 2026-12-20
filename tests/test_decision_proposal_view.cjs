@@ -211,7 +211,7 @@ async function main() {
     form.children[0].children[0].value = value.proposal_source.path.slice(6,-5);
     form.children[1].children[0].value = value.proposal_source.revision;
     const pending = form.listeners.submit(submit);
-    assert.match(comparison.text,/Reopen a different/);
+    assert.match(comparison.text,/Reopen this note with a different Git revision/);
     pairReplies.at(-1)(value); await pending;
   }
   function startPair(value) {
@@ -320,6 +320,81 @@ async function main() {
     assert.doesNotMatch(open.text,description);
     assert.match(comparison.text,/Identical original pins:\s*2/);
     assert.match(comparison.text,/File identity does not establish whether a linked report was rechecked/);
+  }
+  // The note stays fixed while the optional comparison commit changes.
+  const sameName = 'same-note', selectedPath = 'notes/selected.csv';
+  const selectedPins = [
+    ['rule', pin('notes/rule.json','1')],
+    ['evidence', pin('notes/evidence.json','2')],
+    ['input', pin(selectedPath,'3')],
+    ['input', pin(selectedPath,'4','code','code/' + selectedPath)],
+    ['target', pin('steps/same.json','5')],
+  ];
+  const basis = 'a'.repeat(40), noteRevision = 'b'.repeat(40);
+  const firstCheck = 'c'.repeat(40), nextCheck = 'd'.repeat(40);
+  const sameNote = proposal(sameName,'b',{basis_revision:basis,rule:selectedPins[0][1],
+    evidence:[selectedPins[1][1]],inputs:[selectedPins[2][1],selectedPins[3][1]],
+    target:{reference:'steps/same',definition:selectedPins[4][1]}});
+  sameNote.original.revision = basis;
+  sameNote.proposal_source.sha256 = '6'.repeat(64);
+  function checkAt(revision, status = 'unchanged', codeBlob = selectedPins[3][1].blob) {
+    const files = selectedPins.map(([kind,p]) => ({kind,path:p.path,scope:p.scope,
+      state:'unchanged',original_blob:p.blob,current_blob:p.blob}));
+    files[3] = {...files[3],state:status,current_blob:codeBlob};
+    return {...sameNote,comparison:{state:'checked',revision,files}};
+  }
+  const olderCheck = checkAt(firstCheck), newerCheck = checkAt(nextCheck,'changed','7'.repeat(40));
+  const readChecks = [];
+  const prior = {value:olderCheck,name:sameName,revision:noteRevision,compare_to:firstCheck};
+  const paired = view.mount((name,args) => {
+    readChecks.push([name,args]); return newerCheck;
+  },prior);
+  const sameReview = paired.children.at(-1);
+  const discoverable = /Reopen this note with a different Git revision in Compare to another commit, or open a different committed proposal/;
+  assert.match(sameReview.text, discoverable);
+  sameReview.children[2].listeners.click();
+  assert.match(paired.children.at(-2).text,/Proposal kept/);
+  assert.match(paired.children.at(-2).text, discoverable);
+  assert.match(sameReview.text,/This is the kept proposal. Comparing file checks requires different Git revisions and complete results/);
+  assert.match(sameReview.text, discoverable);
+  const compareField = paired.children[2].children[2].children[0];
+  compareField.value = nextCheck; compareField.listeners.input();
+  await paired.children[2].listeners.submit(submit);
+  assert.deepEqual(JSON.parse(JSON.stringify(readChecks)), [
+    ['decision_review_proposal',{name:sameName,revision:noteRevision,compare_to:nextCheck}],
+  ]);
+  assert.equal(prior.anchor,olderCheck);
+  for (const label of ['Same authored proposal; separate selected-file checks.', 'Kept check revision:', firstCheck,
+    'Open check revision:', nextCheck, 'code: '+selectedPath, 'Kept file check:  Unchanged',
+    'Open file check:  Changed', 'Not a scientific comparison or approval.'])
+    assert.ok(sameReview.text.includes(label), label);
+  assert.doesNotMatch(sameReview.text,/This is the kept proposal|Identical original pins|project: notes\/selected\.csv/);
+  const samePair = (kept, open) => view.mount(() => assert.fail('Comparing must not call the service'),
+    {anchor:kept,value:open}).children.at(-1).text;
+  const laterChange = checkAt('e'.repeat(40),'changed','8'.repeat(40));
+  const differentBytes = samePair(newerCheck,laterChange);
+  assert.match(differentBytes,/Kept file check: +Changed/);
+  assert.match(differentBytes,/Open file check: +Changed/);
+  assert.match(differentBytes,/Different Git blobs were reported/);
+  assert.match(samePair(olderCheck,checkAt(nextCheck)),/No difference was reported in these selected file statuses or Git blobs/);
+  assert.match(samePair(olderCheck,checkAt(nextCheck,'missing',null)),/Open file check: +Missing/);
+  for (const bad of [olderCheck,
+    {...newerCheck,comparison:undefined},
+    {...newerCheck,comparison:{...newerCheck.comparison,revision:'invalid'}},
+    {...newerCheck,comparison:{...newerCheck.comparison,state:'unavailable',files:[]}},
+    {...newerCheck,comparison:{...newerCheck.comparison,files:newerCheck.comparison.files.slice(1)}},
+    {...newerCheck,comparison:{...newerCheck.comparison,files:newerCheck.comparison.files.map((row,i) =>
+      i === 3 ? {...row,original_blob:'8'.repeat(40)} : row)}},
+    {...newerCheck,comparison:{...newerCheck.comparison,files:newerCheck.comparison.files.map((row,i) =>
+      i === 3 ? {...row,scope:'project'} : row)}},
+    {...newerCheck,comparison:{...newerCheck.comparison,files:newerCheck.comparison.files.map((row,i) =>
+      i === 3 ? {...row,state:'missing'} : row)}},
+    {...newerCheck,proposal_source:{...newerCheck.proposal_source,sha256:undefined}},
+  ]) {
+    const text = samePair(olderCheck,bad);
+    assert.match(text,/This is the kept proposal. Comparing file checks requires different Git revisions and complete results/);
+    assert.match(text, discoverable);
+    assert.doesNotMatch(text,/Same authored proposal; separate selected-file checks|Kept file check/);
   }
   console.log('Decision proposal view: all assertions passed');
 }
