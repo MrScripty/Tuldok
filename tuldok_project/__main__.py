@@ -156,12 +156,17 @@ def _parser():
         'case-context', help='inspect Git-authored case declarations and methods citations without a database',
         description=case_context.__doc__))
     saved = commands.add_parser('compare-saved-evidence',
-                                help='compare committed benchmark summaries without opening the project database')
+                                help='compare committed benchmark summaries without opening the project database',
+                                epilog='For notes/prior.json, use: tu compare-saved-evidence PROJECT '
+                                       '--from-review-note prior.json FULL_NOTE_COMMIT --compact')
     saved.add_argument('folder', help='the project folder holding tuldok.json')
     selection = saved.add_mutually_exclusive_group(required=True)
     selection.add_argument('--revision', help='the full Git commit to read')
     selection.add_argument('--check-review', metavar='FILE',
                            help='recompute and verify a previously saved JSON report')
+    selection.add_argument('--from-review-note', nargs=2, metavar=('NOTES_RELATIVE_PATH', 'NOTE_COMMIT'),
+                           help='verify a comparison stored under the project notes directory at this full local Git '
+                                'commit. The report separately identifies its own evidence commit.')
     for side in ('baseline', 'candidate'):
         saved.add_argument(f'--{side}-benchmark', help=f'{side} benchmark name')
         saved.add_argument(f'--{side}-subject', help=f'exact {side} subject name')
@@ -3379,14 +3384,16 @@ def main(argv=None):
         selected = dict(metric=arguments.metric, baseline_benchmark=arguments.baseline_benchmark,
                         baseline_subject=arguments.baseline_subject, candidate_benchmark=arguments.candidate_benchmark,
                         candidate_subject=arguments.candidate_subject)
-        if arguments.coverage and (arguments.check_review is not None or arguments.metrics is not None
-                                   or arguments.save_review is not None):
+        pinned = arguments.from_review_note
+        if arguments.coverage and (arguments.check_review is not None or pinned is not None
+                                   or arguments.metrics is not None or arguments.save_review is not None):
             print('Use --coverage with one --metric and --revision; do not save or recheck it as a report.',
                   file=sys.stderr)
             return 2
-        if arguments.check_review is not None:
+        if arguments.check_review is not None or pinned is not None:
             if any(value is not None for value in (*selected.values(), arguments.metrics, arguments.save_review)):
-                print('Use --check-review without manual selectors or --save-review.', file=sys.stderr)
+                option = '--from-review-note' if pinned is not None else '--check-review'
+                print(f'Use {option} without manual selectors or --save-review.', file=sys.stderr)
                 return 2
         elif arguments.metrics is not None:
             if any(value is None for key, value in selected.items() if key != 'metric') or arguments.save_review:
@@ -3398,6 +3405,8 @@ def main(argv=None):
         try:
             if arguments.check_review is not None:
                 result = saved_comparison.check_review(arguments.folder, arguments.check_review)
+            elif pinned is not None:
+                result = saved_comparison.check_review_note(arguments.folder, *pinned)
             elif arguments.metrics is not None:
                 del selected['metric']
                 result = saved_comparison.compare_many(arguments.folder, revision=arguments.revision,
@@ -3409,6 +3418,14 @@ def main(argv=None):
                 if arguments.save_review is not None:
                     _write_comparison(arguments.save_review, result, label='saved evidence comparison')
         except (ValueError, OSError, snapshot.SnapshotError, UsageError) as exc:
+            if pinned is not None:
+                message = saved_comparison_refusal.refusal(exc)
+                if arguments.json or arguments.compact:
+                    _json(message)
+                reason = message['error']
+                print(f"Committed review refused ({reason['code']}). Next action: {reason['next_action']}.",
+                      file=sys.stderr)
+                return 1
             if arguments.coverage:
                 _json(saved_comparison_refusal.refusal(exc))
                 return 1

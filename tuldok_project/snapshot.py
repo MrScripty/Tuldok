@@ -689,17 +689,20 @@ class CommitFiles:
 
 # --------------------------------------------------------- changed_since
 
-def require_commit(code_root, commit):
-    """Refuse comparisons without an accessible original Git revision."""
-    if not isinstance(commit, str) or not _COMMIT.match(commit):
+def require_commit(code_root, commit, *, exact=False):
+    """Refuse absent revisions. Exact mode also refuses aliases and Git abbreviations."""
+    matches = _COMMIT.fullmatch if exact else _COMMIT.match
+    if not isinstance(commit, str) or not matches(commit):
         raise SnapshotError(f'{commit!r} is not a full commit id.', 'invalid')
     try:
-        _git(code_root, f'find commit {commit}', 'rev-parse', '--verify', '--quiet', '--end-of-options',
-             f'{commit}^{{commit}}')
+        resolved = _git(code_root, f'find commit {commit}', 'rev-parse', '--verify', '--quiet', '--end-of-options',
+                        f'{commit}^{{commit}}')
     except SnapshotError:
         raise SnapshotError(f'The repository of {code_root} no longer has commit {commit} (a rebase or clean-up '
                             f'may have removed it), so Tuldok cannot tell what changed since it.',
                             'unknown-commit') from None
+    if exact and resolved.strip() != commit.encode('ascii'):
+        raise SnapshotError('Choose the full object ID of the exact commit.', 'invalid')
 
 
 def changed_since(code_root, commit):
