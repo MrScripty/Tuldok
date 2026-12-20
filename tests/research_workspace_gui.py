@@ -212,7 +212,7 @@ class Journey:
         assert terminal in self.aside.locator('header').inner_text(), result
 
     def inspect(self, name):
-        self.tap('Inspect results')
+        self.tap('Inspect current benchmark')
         self.assessment.wait_for()
         heading = self.assessment.locator('h3').inner_text()
         assert 'Local measurements match' in heading, self.assessment.inner_text()
@@ -509,7 +509,7 @@ class Journey:
             self.connect(name)
         self.build(name)
         with self.task('trace'):
-            self.tap('Inspect results')
+            self.tap('Inspect current benchmark')
             self.assessment.wait_for()
             assert '234 statistics' in self.assessment.inner_text()
             self.tap('Shear grid time point', point)

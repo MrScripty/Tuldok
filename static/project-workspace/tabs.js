@@ -3257,7 +3257,10 @@
         ins.appendChild(button('btn primary', 'Return to case and check evidence', () => recheckCase(opened, act)));
       }
       if (r.state === 'succeeded' && !r.every && r.targets.length === 1 && r.targets[0].startsWith('benchmarks/')) {
-        ins.appendChild(button('btn primary', 'Inspect results', () => act.openBenchmark(nameOfRef(r.targets[0]))));
+        const current = h('div');
+        current.append(button('btn primary', 'Inspect current benchmark', () => act.openBenchmark(nameOfRef(r.targets[0]))),
+          h('p', 'note', 'This view may include later runs.'));
+        ins.appendChild(current);
       }
       if (r.state === 'declined' && r.problem) ins.appendChild(h('p', 'reason', 'Declined: ' + r.problem));
       if (waiting) A.pendingReview(ins, r.id);

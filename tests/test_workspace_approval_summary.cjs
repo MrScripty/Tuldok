@@ -621,5 +621,69 @@ async function declinedActivityRoute() {
   assert.equal(aside.buttons.filter(button=>!button.hidden).length,0);
   console.log('Activity opens exact declined requests without background reads or approval controls.');
 }
-pendingPreview().then(stopRequested).then(coldAssessment).then(savedStepPlan).then(checkedProducerLinks).then(declinedActivityRoute)
+async function currentBenchmarkRoute() {
+  const P = window.TuldokProject, S = window.LabScreens;
+  const ref = 'benchmarks/score', id = 'a'.repeat(32), commit = 'f'.repeat(40);
+  const requestRuns = ['b'.repeat(32),'c'.repeat(32)], currentRuns = ['d'.repeat(32),'e'.repeat(32)];
+  const fixture = JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/tuldok_project/buildable/project',ref+'.json'),'utf8'));
+  const receipt = {id,state:'succeeded',targets:[ref],every:false,scratch:false,decided_at:'2026-12-20T16:00:00Z',
+    covers:{commit,steps:[]},runs:requestRuns.map((run,i)=>({id:run,reference:ref,subject:fixture.subjects[i].name,state:'succeeded'}))};
+  let answer = receipt;
+  const reads=[], routes=[], noChange=()=>assert.fail('The transition must not write or stage work.');
+  const actions={openBenchmark:(...args)=>routes.push(args),go:noChange,keepUI:noChange,setUI:noChange};
+  const metric=fixture.metrics[0], subjects=fixture.subjects.map(s=>({...s,key:'subject:'+s.name}));
+  const source=run=>({run,reference:ref,commit,environment:'environments/test-python',sources:['score.py'],inputs:{}});
+  const row={case:'case-2',group:'region=east',value:6,baseline:2};
+  P.call = noChange;
+  P.read = async (name,args) => {
+    reads.push([name,args && JSON.parse(JSON.stringify(args))]);
+    if (name==='build_request') { assert.equal(args.request,id); return answer; }
+    if (name==='inspect_cases') return {rows:[row],selected:row.case,selected_group:row.group,offset:0,total:1,rules:[],trace:[],
+      summary:{median:6,min:6,p10:6,p90:6,max:6,count:1,unavailable:0},lineage:[source(currentRuns[0])],
+      comparison:{counts:{higher:1,lower:0,equal:0,missing:0},lineage:[source(currentRuns[1])],trace:[]}};
+    return {environments:{environments:[]},runs:{runs:[]},build_requests:{requests:[answer]}}[name] ?? assert.fail(name);
+  };
+  const idle=()=>new Promise(ok=>setImmediate(ok));
+  const name='Inspect current benchmark', note='This view may include later runs.';
+  async function train(value) {
+    identity = inspector; answer=value;
+    const main=new Node('main'), aside=new Node('aside'), before=reads.length;
+    main._view='train'; aside.parentElement=new Node('section');
+    S.train(main,aside,{sel:{train:'request:'+id},ui:{}},actions,{map:{byId:new Map()}});
+    await idle();
+    assert.deepEqual(reads.slice(before),[['runs',undefined],['build_requests',undefined],
+      ['environments',undefined],['build_request',{request:id}]]);
+    return aside;
+  }
+  const aside = await train(receipt), open = aside.buttons.find(button=>button.textContent===name);
+  assert.ok(open); assert.ok(aside.text.includes(note));
+  assert.ok(!aside.buttons.some(button=>button.textContent==='Inspect results'));
+  const before=reads.length; open.listeners.click();
+  assert.deepEqual(routes,[['score']]);
+  assert.equal(reads.length,before,'The click selects the same current benchmark, with no extra data passed or fetched.');
+  // This is the existing case component after ordinary subject/control selection, not a new read or pinned chart.
+  context.Option = function(text,value) { return Object.assign(new Node('option',text),{value}); };
+  Node.prototype.add = Node.prototype.appendChild;
+  Node.prototype.remove = function(){};
+  const append = Node.prototype.append;
+  Node.prototype.append = function(...nodes) { return append.call(this,...nodes.map(node=>typeof node==='string'?new Node('#text',node):node)); };
+  const view={name:routes[0][0],subjects,metrics:fixture.metrics};
+  const panel=window.LabCases.section(view,subjects[0],{inspection:{benchmark:view.name,subject:'fit-a',baseline:'zero'}},actions);
+  await idle();
+  assert.deepEqual(reads.slice(before),[['inspect_cases',{benchmark:'score',subject:'fit-a',metric:metric.id,
+    group:'',offset:0,baseline:'zero'}]]);
+  assert.ok(panel.text.includes('Local run '+currentRuns[0]));
+  assert.ok(panel.buttons.some(button=>button.dataset.key==='cases:baseline:run:'+currentRuns[1]));
+  assert.match(panel.text,/case-2 region=east 2 6 4 Regressed/);
+  assert.ok(requestRuns.every(run=>!panel.text.includes(run)));
+  for (const value of [{...receipt,state:'declined'},{...receipt,every:true},
+    {...receipt,targets:['steps/no-chart']},{...receipt,targets:[ref,'benchmarks/other']}]) {
+    const skipped=await train(value);
+    assert.ok(!skipped.text.includes(note));
+    assert.ok(!skipped.buttons.some(button=>button.textContent===name));
+  }
+  console.log('Train labels the existing checkout benchmark as current, not as the completed request’s evidence.');
+}
+pendingPreview().then(stopRequested).then(coldAssessment).then(savedStepPlan).then(checkedProducerLinks)
+  .then(declinedActivityRoute).then(currentBenchmarkRoute)
   .catch(error => { console.error(error); process.exitCode = 1; });
