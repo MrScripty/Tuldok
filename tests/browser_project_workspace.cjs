@@ -14,15 +14,18 @@
 // it draws no control (spec-w3.md section 1); browser_project_workspace_actions.cjs checks the controls. Nothing may
 // be asked of the project that changes it: its activity log gains nothing while the page is open and the fixture
 // copy is unchanged byte for byte.
-//   node tests/browser_project_workspace.cjs [--lab-root <project folder>]
+// --decision-proposal-only uses the same real host, browser and authenticated Overview on an unrun fixture.
+//   node tests/browser_project_workspace.cjs [--lab-root <project folder> | --decision-proposal-only]
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto');
 const { spawn, execFileSync } = require('node:child_process'), { once } = require('node:events');
 const { authenticatedFixture } = require('./auth_helpers.cjs'), { waitForDebugger } = require('./browser_startup.cjs'), { cdpSession } = require('./browser_cdp_session.cjs'), { qaDirectory, screenshotOptions } = require('./qa_artifacts.cjs');
 
 const root = path.resolve(__dirname, '..');
 const argv = process.argv.slice(2), labAt = argv.indexOf('--lab-root');
+const decisionOnly = argv.includes('--decision-proposal-only');
 const labRoot = labAt >= 0 ? path.resolve(argv[labAt + 1] || '') : null;
 if (labAt >= 0) assert.ok(argv[labAt + 1] && fs.existsSync(path.join(labRoot, 'tuldok.json')), '--lab-root names a project folder (it holds tuldok.json)');
+assert.ok(!decisionOnly || !labRoot, 'Decision acceptance runs only on its disposable fixture');
 assert.ok(process.env.TULDOK_DATABASE_URL, 'TULDOK_DATABASE_URL must name a disposable PostgreSQL cluster');
 const venv = path.join(root, '.venv', 'bin');
 if (fs.existsSync(path.join(venv, 'python'))) process.env.PATH = venv + path.delimiter + process.env.PATH;   // auth_helpers runs python3
@@ -31,8 +34,9 @@ const WIDTH = 1440, HEIGHT = 900;
 const TABS = ['map', 'data', 'train', 'benchmarks', 'analysis', 'overview'];
 
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'tuldok-workspace-browser-'));
-const report = qaDirectory(root, labRoot ? 'project-workspace-lab' : 'project-workspace');
+const report = qaDirectory(root, decisionOnly ? 'decision-proposal-actual' : labRoot ? 'project-workspace-lab' : 'project-workspace');
 const children = [], checks = [], errors = [], failedRequests = [], bounds = [];
+const decisionRequests = [], decisionAssets = new Map();
 let server, serverErrors = '', origin, auth, socket, session, send, evaluate;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(fn, label, tries = 300) { for (let i = 0; i < tries; i++) { const value = await fn(); if (value) return value; await pause(100); } throw Error('Timed out: ' + label); }
@@ -76,6 +80,66 @@ async function api(name, body = {}) {
   const value = await response.json(); assert.equal(response.status, 200, JSON.stringify(value)); return value;
 }
 
+async function decisionJourney(expected, activityBefore, folder, before) {
+  const css = '#main .decision-proposal';
+  const control = text => `[...document.querySelectorAll(${JSON.stringify(css + ' button')})].find(b => b.textContent === ${JSON.stringify(text)})`;
+  async function click(text) {
+    const point = await until(() => evaluate(`(() => { const b = ${control(text)}; if (!b || b.disabled) return null;
+      b.scrollIntoView({block:'center'}); const r = b.getBoundingClientRect();
+      return {x:r.left+r.width/2,y:r.top+r.height/2}; })()`), text, 120);
+    await mouse(point.x, point.y, true);
+  }
+  const text = () => evaluate(`document.querySelector('${css}')?.innerText || ''`);
+  const calls = () => decisionRequests.map(request => request.operation);
+  await send('Page.navigate', {url:origin+'/?theme=light#overview'});
+  await until(() => evaluate(`!!(${control('Find committed proposals')}) && typeof window.TuldokDecisionReview?.mount === 'function'`),
+              'authenticated Overview decision cards', 120);
+  assert.deepEqual(await evaluate('TuldokAuth.identity().scopes'), ['inspect']);
+  assert.deepEqual(calls(), [], 'Loading Overview must not discover, reopen or preview on its own.');
+  for (const [file, mime] of [['decision-review.css','text/css'], ['decision-review.js','text/javascript'],
+                              ['decision-proposal.js','text/javascript']]) {
+    assert.deepEqual(decisionAssets.get('/project-workspace/'+file), {status:200,mime},
+      'The real app must serve ' + file + ' to its Overview page.');
+  }
+  await click('Find committed proposals');
+  await until(async () => (await text()).includes('Authored previews only'), 'authored committed index', 120);
+  assert.match(await text(), new RegExp(expected.revision));
+  assert.ok((await text()).includes(expected.question));
+  assert.deepEqual(calls(), ['decision_proposal_index']);
+  await click('Select ' + expected.name);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('${css} form input')].map(input => input.value)`),
+    [expected.name, expected.revision, '']);
+  assert.deepEqual(calls(), ['decision_proposal_index'], 'Selecting must not reopen the proposal or plan it.');
+  await click('Reopen proposal');
+  await until(async () => (await text()).includes('Proposal reopened.'), 'verified original Git proposal', 120);
+  assert.match(await text(), new RegExp(expected.basis));
+  assert.match(await text(), /Original evidence: Checked/);
+  assert.deepEqual(calls(), ['decision_proposal_index', 'decision_review_proposal']);
+  await click('Preview proposed target');
+  await until(async () => (await text()).includes('Nothing was requested, approved or launched.'), 'plan information', 120);
+  assert.ok((await text()).includes('Preview of '+expected.target));
+  assert.match(await text(), /Work is blocked or setup is needed/);
+  assert.deepEqual(calls(), ['decision_proposal_index','decision_review_proposal','decision_proposal_plan']);
+  assert.deepEqual(decisionRequests.map(request => request.body), [{}, {name:expected.name,revision:expected.revision},
+    {name:expected.name,revision:expected.revision}]);
+  for (const request of decisionRequests) {
+    assert.equal(request.method, 'POST');
+    assert.match(request.contract, new RegExp('^project\\.'+request.operation+'/1/[a-f0-9]{64}$'));
+  }
+  assert.deepEqual((await api('runs')).runs, [], 'No run may be started in this acceptance fixture.');
+  assert.deepEqual((await api('build_requests')).requests, [], 'No build request may be created in this fixture.');
+  assert.equal(activityBefore, 0, 'The fixture must start without project mutations.');
+  assert.equal((await api('activity')).total, activityBefore, 'No project mutations may be recorded.');
+  assert.deepEqual(snapshot(folder), before, 'The served project remains unchanged.');
+  assert.deepEqual(errors, [], 'No browser script error.');
+  assert.deepEqual(failedRequests, [], 'No app route failed.');
+  await inspect('actual decision proposal');
+  await evaluate(`[...document.querySelectorAll('${css} h3')].find(h => h.textContent.startsWith('Preview of '))?.scrollIntoView({block:'center'})`);
+  await shot('overview-proposal-preview');
+  check('Actual authenticated Overview serves decision assets, finds, selects, reopens and previews one exact proposal without a run or request.');
+  fs.writeFileSync(path.join(report,'receipt.json'), JSON.stringify({status:'pass',scope:'Actual browser and project-folder HTTP; unrun fixture, no training or scientific claim',
+    checks,bounds,revision:expected.revision,requests:decisionRequests},null,2)+'\n');
+}
 async function shot(name) {
   await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
   fs.writeFileSync(path.join(report, name + '.jpg'), Buffer.from((await send('Page.captureScreenshot', screenshotOptions)).data, 'base64'));
@@ -250,8 +314,14 @@ async function otherTabs(map) {
 }
 
 (async () => {
-  let folder;
-  if (labRoot) folder = labRoot;
+  let folder, proposal;
+  if (decisionOnly) {
+    const fixture = path.join(temporary, 'fixture');
+    proposal = JSON.parse(execFileSync(python, ['tests/browser_decision_proposal_fixture.py', fixture], {
+      cwd: root, env: {...process.env, PYTHONPATH:root, PYTHONDONTWRITEBYTECODE:'1'}, encoding:'utf8'
+    }));
+    folder = path.join(fixture, 'project');
+  } else if (labRoot) folder = labRoot;
   else {
     fs.cpSync(path.join(root, 'tests', 'fixtures', 'tuldok_project', 'minimal'), path.join(temporary, 'fixture'), { recursive: true });
     folder = path.join(temporary, 'fixture', 'project');
@@ -266,7 +336,7 @@ async function otherTabs(map) {
   }
   const home = path.join(temporary, 'home'), catalog = path.join(temporary, 'catalog'); fs.mkdirSync(home);
   owned = [folder, catalog]; dropOwned(folder, catalog);
-  if (!labRoot) {   // runs, products, a failed run, per-case values and a request awaiting approval, before Tuldok starts
+  if (!labRoot && !decisionOnly) {   // runs, products, a failed run, per-case values and a request awaiting approval, before Tuldok starts
     const cli = (...args) => execFileSync(python, ['-m', 'tuldok_project', ...args], { cwd: root, env: { ...process.env, TULDOK_PROJECT_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] }).toString();
     cli('connect', folder, 'test-python', python);
     cli('build', folder, 'datasets/numbers', 'recipes/fit-a', 'benchmarks/score', '--yes');
@@ -282,17 +352,31 @@ assert service.Service(sys.argv[1]).call('request_build', {'targets': ['recipes/
   let output = '';
   server = launch(python, ['-u', 'app.py', '--port', '0', '--data', catalog, '--project-folder', folder], { cwd: root, env: { ...process.env, TULDOK_PROJECT_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', chunk => { output += chunk; }); server.stderr.on('data', chunk => { serverErrors += chunk; });
-  const port = await until(() => { if (server.exitCode !== null) throw Error('Tuldok exited: ' + serverErrors); return output.match(/127\.0\.0\.1:(\d+)/)?.[1]; }, 'Tuldok start-up', 1800);
+  const port = await until(() => { if (server.exitCode !== null) throw Error('Tuldok exited: ' + serverErrors); return output.match(/127\.0\.0\.1:(\d+)/)?.[1]; }, 'Tuldok start-up', decisionOnly ? 600 : 1800);
   origin = 'http://127.0.0.1:' + port;
   auth = authenticatedFixture(); await auth.register(origin, catalog, root);
-  const map = await api('map'), summary = await api('summary'), activityBefore = (await api('activity')).total;
-  check('Tuldok serves ' + summary.name + ' with ' + map.models.length + ' models, ' + map.groups.length + ' groups, ' + map.edges.filter(e => e.kind === 'derived').length + ' derivations, ' + map.comparisons.length + ' comparisons and ' + map.models.filter(m => m.value != null).length + ' track values');
+  const activityBefore = (await api('activity')).total;
+  const map = decisionOnly ? null : await api('map'), summary = decisionOnly ? null : await api('summary');
+  if (!decisionOnly) check('Tuldok serves ' + summary.name + ' with ' + map.models.length + ' models, ' + map.groups.length + ' groups, ' + map.edges.filter(e => e.kind === 'derived').length + ' derivations, ' + map.comparisons.length + ' comparisons and ' + map.models.filter(m => m.value != null).length + ' track values');
 
   const browser = launch(findBrowser(), ['--headless', '--no-sandbox', '--disable-gpu', '--no-first-run', '--hide-scrollbars', '--remote-debugging-port=0', `--window-size=${WIDTH},${HEIGHT}`, '--user-data-dir=' + path.join(temporary, 'browser'), 'about:blank'], { stdio: 'ignore', env: { ...process.env, XDG_CONFIG_HOME: temporary, XDG_CACHE_HOME: temporary } });
   const debugPort = await waitForDebugger(browser, path.join(temporary, 'browser', 'DevToolsActivePort'));
   const target = (await (await fetch('http://127.0.0.1:' + debugPort + '/json')).json()).find(item => item.type === 'page');
   socket = new WebSocket(target.webSocketDebuggerUrl); await once(socket, 'open');
   session = cdpSession(socket, { timeoutMs: 60000, onEvent: event => {
+    if (decisionOnly && event.method === 'Network.responseReceived') {
+      const response = event.params.response, pathname = new URL(response.url).pathname;
+      if (/^\/project-workspace\/decision-(?:review\.(?:css|js)|proposal\.js)$/.test(pathname)) {
+        decisionAssets.set(pathname,{status:response.status,mime:response.mimeType});
+      }
+    }
+    if (decisionOnly && event.method === 'Network.requestWillBeSent') {
+      const request = event.params.request, pathname = new URL(request.url).pathname;
+      const operation = pathname.match(/^\/api\/project\/(decision_[a-z_]+)$/)?.[1];
+      if (operation) decisionRequests.push({operation,method:request.method,
+        contract:Object.entries(request.headers).find(([name])=>name.toLowerCase()==='tuldok-operation-contract')?.[1],
+        body:JSON.parse(request.postData || '{}')});
+    }
     if (event.method === 'Runtime.exceptionThrown') errors.push(event.params.exceptionDetails.exception?.description || event.params.exceptionDetails.text);
     if (event.method === 'Runtime.consoleAPICalled' && event.params.type === 'error') errors.push(event.params.args.map(a => a.value ?? a.description).join(' '));
     if (event.method === 'Log.entryAdded' && event.params.entry.level === 'error') errors.push(event.params.entry.text + ' ' + (event.params.entry.url || ''));
@@ -308,6 +392,8 @@ assert service.Service(sys.argv[1]).call('request_build', {'targets': ['recipes/
   const issued = await auth.fetch(origin + '/api/access/credentials', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: 'A read-only browser check', scopes: ['inspect'], ttl_seconds: 3600 }) });
   const inspector = await issued.json(); assert.equal(issued.status, 201, JSON.stringify(inspector));
   assert.notEqual((await send('Network.setCookie', { name: 'tuldok_session', value: inspector.token, url: origin + '/', httpOnly: true, sameSite: 'Strict', path: '/' })).success, false);
+
+  if (decisionOnly) { await decisionJourney(proposal, activityBefore, folder, before); return; }
 
   for (const theme of ['light', 'dark']) {
     await open(theme, 'map');

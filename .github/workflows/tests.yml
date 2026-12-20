@@ -373,11 +373,12 @@ jobs:
         env:
           PYTHON: python
           BROWSER: /usr/bin/google-chrome
-      - name: Verify Decision Review renderer at laptop and desktop sizes
+      - name: Verify decision renderers and authenticated proposal discovery, reopen and preview
         run: |
           node tests/test_decision_review_view.cjs
           node tests/test_decision_proposal_view.cjs
           node tests/browser_decision_review_component.cjs
+          node tests/browser_project_workspace.cjs --decision-proposal-only
         env:
           BROWSER: /usr/bin/google-chrome
           LD_PRELOAD: ${{ github.workspace }}/build/qa/workspace-offline.so
