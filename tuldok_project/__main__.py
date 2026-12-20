@@ -96,6 +96,11 @@ def _parser():
     proposal = commands.add_parser(
         'decision-proposal', help='preview or reopen a portable proposal with exact Git evidence; never approve work')
     proposal_commands = proposal.add_subparsers(dest='proposal_action', required=True)
+    list_proposals = proposal_commands.add_parser(
+        'list', help='list bounded authored proposals at one committed revision; no checks or execution')
+    list_proposals.add_argument('folder', help='the project folder holding tuldok.json')
+    list_proposals.add_argument('--revision', required=True, help='full local Git commit to inspect')
+
     preview = proposal_commands.add_parser('preview', help='print a proposed note; no files are written')
     preview.add_argument('folder', help='the project folder holding tuldok.json')
     preview.add_argument('--revision', required=True, help='full local Git commit for the rule and declared files')
@@ -3066,12 +3071,17 @@ def _decision_proposal(arguments):
                 **({'target': arguments.target} if arguments.target is not None else {}))
         elif arguments.proposal_action == 'plan':
             result = _proposal_plan(arguments)
+        elif arguments.proposal_action == 'list':
+            result = v1.list_decision_proposals(arguments.folder, revision=arguments.revision)
         else:
             result = v1.open_decision_proposal(arguments.folder, arguments.note, revision=arguments.revision,
                                                compare_to=arguments.compare_to)
     except v1.Error as exc:
         # Do not echo authored text, paths or lower-level diagnostic details on refusal.
-        print(json.dumps({'error': {'code': exc.code}}, ensure_ascii=True))
+        error = {'code': exc.code}
+        if arguments.proposal_action == 'list':
+            error['next_action'] = str(exc)  # Fixed public v1 message, never the Git diagnostic.
+        print(json.dumps({'error': error}, ensure_ascii=True))
         return 1
     print(json.dumps(result, ensure_ascii=True, allow_nan=False, indent=2))
     return 0

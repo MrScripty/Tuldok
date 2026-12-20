@@ -48,7 +48,7 @@ class Table(unittest.TestCase):
 
     def test_every_operation_is_declared_once(self):
         names = [operation.name for operation in operations.OPERATIONS]
-        self.assertEqual(len(names), 117)
+        self.assertEqual(len(names), 118)
         proposal_plan = operations.by_name('decision_proposal_plan')
         self.assertEqual(proposal_plan.who, 'inspect')
         self.assertIs(proposal_plan.mutation, False)
@@ -260,6 +260,7 @@ class Reads(ServiceCase):
             'environment': {'reference': 'environments/test-python'}, 'runs': {'limit': 2},
             'decision_review': {'reference': 'steps/gpu-one'},
             'decision_review_proposal': {'name': 'read-coverage-proposal', 'revision': proposal_revision},
+            'decision_proposal_index': {},
             'decision_proposal_plan': {'name': 'read-coverage-proposal', 'revision': proposal_revision},
             'run': {'run': run_id}, 'progress': {'run': run_id[:8]}, 'products': {}, 'activity': {},
             'map': {}, 'note': {'path': 'missing.md'}, 'recipe_results': {'recipe': 'recipes/fit-a'},
@@ -351,6 +352,11 @@ class Reads(ServiceCase):
                 self.assertTrue(set(operation.result) <= set(result), set(operation.result) - set(result))
                 if operation.name == 'decision_review':
                     self.assertEqual(result['retained']['state'], 'recorded')
+                if operation.name == 'decision_proposal_index':
+                    self.assertEqual((result['state'], result['revision']), ('authored-unchecked', proposal_revision))
+                    self.assertIs(result['scientific_verification'], False)
+                    self.assertIn('read-coverage-proposal', {row['name'] for row in result['proposals']})
+                    self.assertEqual(self.refused(operation.name, {}, actor=agent('edit')).code, 'forbidden')
                 if operation.name == 'decision_review_proposal':
                     self.assertEqual((result['original']['state'], result['comparison']['state']), ('checked', 'checked'))
                     self.assertEqual(result['proposal_source']['revision'], proposal_revision)

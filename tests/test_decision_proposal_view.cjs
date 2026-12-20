@@ -4,6 +4,8 @@ class Node {
   constructor(tag) { this.tagName = tag; this.children = []; this.listeners = {}; this.textContent = ''; this.value = ''; }
   append(...nodes) { this.children.push(...nodes); }
   setAttribute() {}
+  focus() { this.focused = true; }
+  get childElementCount() { return this.children.length; }
   addEventListener(type, fun) { this.listeners[type] = fun; }
   replaceChildren(...nodes) { this.children = nodes; }
   get text() { return this.textContent + this.children.map(n => n.text).join(' '); }
@@ -79,6 +81,60 @@ async function main() {
   readPlan=previewButton.listeners.click(); binding.current=false; finishPlan(planResult); await readPlan;
   assert.equal(planOutput.children.length,0);
   await previewButton.listeners.click(); assert.equal(planCalls.length,3);
+  const index = {format:'tuldok_decision_proposal_index_v1', revision:'3'.repeat(64), state:'authored-unchecked',
+    scientific_verification:false, truncated:true, proposals:[
+      {name:'use-this',question:'<strong>Authored</strong>',preview_truncated:true},
+      {name:'../outside',question:'Invalid selector.'}]};
+  const indexCalls = [], indexReplies = []; let indexState = {};
+  const finder = () => {
+    const bucket = indexState;
+    return view.mount((...args) => {
+      indexCalls.push(args); return new Promise(resolve => indexReplies.push(resolve));
+    }, bucket, () => indexState === bucket);
+  };
+  function mountedIndex() {
+    const [iForm, iStatus, , iBox] = finder().children.slice(2);
+    const [find, fstatus, list] = iBox.children;
+    return {iForm, iStatus, find, fstatus, list};
+  }
+  let first = mountedIndex();
+  assert.equal(indexCalls.length,0); assert.equal(first.find.type,'button');
+  let readIndex = first.find.listeners.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(indexCalls[0])), ['decision_proposal_index', {}]);
+  let live = mountedIndex();
+  assert.equal(live.find.disabled,true); assert.match(live.fstatus.text,/Reading proposals/);
+  await live.find.listeners.click(); assert.equal(indexCalls.length,1);
+  indexReplies[0]({...index, scientific_verification:true}); await readIndex;
+  assert.match(live.fstatus.text,/response cannot be displayed/); assert.equal(live.list.children.length,0);
+  assert.match(first.fstatus.text,/Reading proposals/);
+  readIndex = live.find.listeners.click(); first = live; live = mountedIndex();
+  indexReplies[1](index); await readIndex;
+  assert.match(live.fstatus.text,/Authored previews only/);
+  assert.match(live.list.text,/Some committed notes were not checked/);
+  assert.match(live.list.text,/<strong>Authored<\/strong>/);
+  assert.doesNotMatch(live.list.text,/Invalid selector/);
+  assert.equal(first.list.children.length,0);
+  live.iForm.children[2].children[0].value = 'a'.repeat(40);
+  live.list.children.at(-1).children[0].children[1].listeners.click();
+  assert.equal(indexCalls.length,2); assert.match(live.iStatus.text,/Reopen to check/);
+  assert.equal(live.iForm.children[3].focused,true);
+  const reopening = live.iForm.listeners.submit(submit);
+  assert.deepEqual(JSON.parse(JSON.stringify(indexCalls[2])), ['decision_review_proposal',
+    {name:'use-this',revision:index.revision}]);
+  indexReplies[2]({...record, proposal_source:{revision:index.revision,path:'notes/use-this.json'}}); await reopening;
+  const selected = indexState.value;
+  const latest = {...index, revision:'4'.repeat(64), proposals:[{name:'new-note',question:'New note'}]};
+  readIndex = live.find.listeners.click();
+  indexReplies[3](latest); await readIndex;
+  assert.match(live.list.text,/New note/); assert.doesNotMatch(live.list.text,/Authored<\/strong>/);
+  assert.equal(indexState.value,selected); assert.equal(indexState.revision,index.revision);
+  const retiredIndex = indexState, retiredCard = live, retiredLookup = live.find.listeners.click();
+  indexState = {}; live = mountedIndex(); const currentLookup = live.find.listeners.click();
+  indexReplies[5](latest); await currentLookup;
+  indexReplies[4](index); await retiredLookup;
+  assert.equal(retiredIndex.index,undefined); assert.equal(retiredCard.list.children.length,0);
+  assert.equal(indexState.index,latest); assert.match(live.list.text,/New note/);
+  await retiredCard.find.listeners.click(); assert.equal(indexCalls.length,6);
   console.log('Decision proposal view: all assertions passed');
 }
 main().catch(error => {console.error(error);process.exitCode=1;});

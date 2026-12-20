@@ -154,7 +154,7 @@ SERVING_CALLS = ('served', 'serve_session', 'serve_start', 'serve_approve', 'ser
 OUTSIDE_LOCK = ANNOTATION_READS + COMPARING_READS + SERVING_CALLS + (
     'keep_annotation', 'endpoint', 'set_endpoint', 'find_endpoints', 'suggestion_models', 'suggest_annotation',
     'embeddings', 'set_embedder', 'wait_build', 'output_table', 'output_figure', 'saved_case', 'experiment_notes', 'case_followup',
-    'decision_review_proposal')
+    'decision_review_proposal', 'decision_proposal_index')
 POLL_SECONDS = 1.0          # how often the worker looks for a queued request
 CLOSE_SECONDS = 30.0        # how long close() waits for the worker
 WORKER_LOCK = 'build-requests.lock'
@@ -845,6 +845,27 @@ class Service:
                 'steps_omitted': max(0, len(made['steps']) - len(steps)),
                 'notice': 'Planning information only. No work was requested or approved. Declared limits and stored '
                           'estimates are shown separately; unknown costs are not zero and reuse does not prove science.'}
+
+    def _decision_proposal_index(self, arguments, actor):
+        from . import decision_proposal, decision_proposal_index
+        try:
+            head = snapshot.ProjectDocuments(self.folder)
+            index = decision_proposal_index.list_proposals(self.folder, revision=head.commit,
+                                                           expected_project=self.project_id)
+            if (os.path.normpath(os.path.join(head.top, head.prefix)) != self.folder
+                    or index['project'] != {'id': self.project_id, 'path': head.prefix or '.'}
+                    or index['revision'] != head.commit):
+                raise store.ProjectError('The committed project location changed.', 'stale')
+            current = snapshot.ProjectDocuments(self.folder)
+            if (current.top, current.prefix, current.commit) != (head.top, head.prefix, head.commit):
+                raise store.ProjectError('The project changed during discovery. Find committed proposals again.', 'stale')
+            return index
+        except (decision_proposal.Refused, snapshot.SnapshotError) as error:
+            raise store.ProjectError('Proposal discovery unavailable. Check the current committed project.',
+                                     error.code) from None
+        except OSError:
+            raise store.ProjectError('Proposal discovery unavailable. Check the current committed project.',
+                                     'unavailable') from None
 
     def _decision_review_proposal(self, arguments, actor):
         from . import decision_proposal

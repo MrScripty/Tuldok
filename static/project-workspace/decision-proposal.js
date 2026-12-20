@@ -86,7 +86,7 @@ window.TuldokDecisionProposal = (() => {
   }
   function mount(call, state = {}, isCurrent = () => true) {
     const root = el('section', null, 'decision-review decision-proposal');
-    root.append(el('h2', 'Decision proposal'), el('p', 'Reopen a proposal already committed with your project. Paste its Git revision so a later edit cannot silently replace it.', 'note'));
+    root.append(el('h2', 'Decision proposal'), el('p', 'Find proposals committed with this project, or enter a name and full Git revision to reopen an older proposal.', 'note'));
     const form = el('form', null, 'proposal-selection');
     function field(label, key, length, example) {
       const node = el('label', label); const input = el('input'); input.type = 'text'; input.maxLength = length;
@@ -163,7 +163,71 @@ window.TuldokDecisionProposal = (() => {
         if (mine === epoch && isCurrent()) status.textContent = 'Proposal unavailable. ' + (REASONS[error.code] || 'Check the name, committed revisions, and project.');
       } finally { if (mine === epoch && isCurrent()) read.disabled = false; }
     });
-    root.append(form, status, content); return root;
+    const discover = el('section', null, 'decision-review');
+    const find = el('button', 'Find committed proposals', 'btn sm'); find.type = 'button';
+    const found = el('p', '', 'note'); found.setAttribute('role', 'status'); const listing = el('div');
+    function paintIndex(index) {
+      const rows = el('ul', null, 'proposal-files');
+      for (const item of index.proposals) {
+        if (!item || typeof item.name !== 'string' || item.name !== item.name.trim() ||
+            !NAME.test(item.name) || typeof item.question !== 'string') continue;
+        const row = el('li');
+        const use = el('button', 'Select ' + item.name, 'btn sm'); use.type = 'button';
+        row.append(labeled('Authored question', item.question, 'decision-authored'), use);
+        if (item.preview_truncated) row.append(el('p', 'Preview shortened. Reopen for the full proposal.', 'note'));
+        use.addEventListener('click', () => {
+          if (!isCurrent() || state.paintDiscovery !== paintDiscovery || state.index !== index) return;
+          Object.assign(state, {name: item.name, revision: index.revision, compare_to: ''});
+          name.value = state.name; revision.value = state.revision; compare.value = '';
+          invalidate();
+          status.textContent = 'Proposal selected. Reopen to check its evidence.';
+          read.focus();
+        });
+        rows.append(row);
+      }
+      found.textContent = rows.childElementCount ?
+        'Authored previews only. Reopen a proposal to check its evidence.' :
+        'No proposal was found in the committed notes checked.';
+      listing.replaceChildren(labeled('Git revision read', index.revision, 'decision-reference'));
+      if (index.truncated) listing.append(el('p', 'Results are limited. Some committed notes were not checked.', 'note'));
+      if (rows.childElementCount) listing.append(rows);
+    }
+    function paintDiscovery() {
+      if (!isCurrent()) return;
+      find.disabled = !!state.lookup;
+      if (state.index) paintIndex(state.index);
+      else { listing.replaceChildren(); found.textContent = state.discoveryMessage || ''; }
+    }
+    state.paintDiscovery = paintDiscovery;
+    paintDiscovery();
+    find.addEventListener('click', async () => {
+      if (!isCurrent() || state.paintDiscovery !== paintDiscovery || state.lookup) return;
+      const lookup = {}; state.lookup = lookup; delete state.index;
+      state.discoveryMessage = 'Reading proposals at the current Git commit…';
+      paintDiscovery();
+      try {
+        const index = await call('decision_proposal_index', {});
+        if (!isCurrent() || state.lookup !== lookup) return;
+        if (index?.format !== 'tuldok_decision_proposal_index_v1' || index.state !== 'authored-unchecked' ||
+            index.scientific_verification !== false || typeof index.revision !== 'string' ||
+            !isRevision(index.revision) || !Array.isArray(index.proposals)) {
+          state.discoveryMessage = 'Proposal discovery unavailable: the response cannot be displayed.';
+          return;
+        }
+        state.index = index; delete state.discoveryMessage;
+      } catch (error) {
+        if (isCurrent() && state.lookup === lookup) state.discoveryMessage = 'Proposal discovery unavailable. ' +
+          (REASONS[error.code] || 'Check the current committed project.');
+      } finally {
+        if (isCurrent() && state.lookup === lookup) {
+          delete state.lookup;
+          // Overview can replace the whole card during polling; paint only its latest mount.
+          state.paintDiscovery();
+        }
+      }
+    });
+    discover.append(find, found, listing);
+    root.append(form, status, content, discover); return root;
   }
   return { mount, render };
 })();
