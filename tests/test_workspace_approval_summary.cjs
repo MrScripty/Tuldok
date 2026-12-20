@@ -744,6 +744,65 @@ async function currentBenchmarkRoute() {
   }
   console.log('Train labels the existing checkout benchmark as current, not as the completed request’s evidence.');
 }
+async function modelComparisonIntervals() {
+  const P = window.TuldokProject, S = window.LabScreens;
+  const recipes = ['recipes/cm-b','recipes/cm-c'];
+  window.LabTree.build = () => ({byId:new Map(recipes.map(id => [id,{id,title:id,kind:'refinement'}]))});
+  window.LabTree.nameOf = m => m.title;
+  window.LabInside = {drawing:{}};
+  window.LabFields = {parts:{keptCases:async () => ({none:true})}};
+  const source = path.join(__dirname,'../static/project-workspace/compare.js');
+  vm.runInContext(fs.readFileSync(source,'utf8'),context,{filename:source});
+  const flatten = node => [node,...node.children.flatMap(flatten)];
+  const point = (low,high) => ({value:2,count:12,low,high});
+  async function render(points, notSeparated) {
+    const reads = [], main = new Node('main');
+    P.call = () => assert.fail('Compare must not send operations.');
+    P.read = async (name,args) => {
+      reads.push([name,JSON.parse(JSON.stringify(args))]);
+      return {statistic:'median',resamples:2000,seed:20261119,differs:[],same:0,more:0,benchmarks:[{
+        benchmark:'cmp-bench',title:'Compare bench',
+        metrics:[{id:'err',title:'Error',better:'lower'}],
+        models:points.map((v,i)=>({subject:recipes[i].slice(8),values:{err:v}})),
+        frontiers:[{chart:'charts/cmp-tradeoff',title:'Error against time',models:recipes.map((_,i) => ({
+          on:true,not_separated_from:notSeparated ? [recipes[1-i].slice(8)] : [],
+        }))}],
+      }]};
+    };
+    let painting;
+    S.paint = (host,load,build) => { painting = load().then(value=>build(host,value)); };
+    S.compare(main,new Node('aside'),{cmp:recipes,ui:{},sel:{}},{},{map:{}});
+    await painting;
+    assert.deepEqual(reads,[['model_compare',{recipes,statistic:'median'}]]);
+    const nodes = flatten(main), cells = nodes.find(node=>node.dataset.metric==='err').children.slice(1);
+    return {heading:nodes.find(node=>node.textContent==='Compare bench').text,cells,
+      frontier:nodes.find(node=>node.dataset.chart==='charts/cmp-tradeoff').children.slice(1).map(node=>node.text)};
+  }
+  const empty = await render([point(null,null),point(null,null)],false);
+  assert.equal(empty.heading,'Compare bench median · No intervals available from local per-case values');
+  assert.deepEqual(empty.cells.map(cell=>[cell.text,cell.dataset.value,cell.dataset.low,cell.dataset.high]),
+    [['2 12 cases','2',undefined,undefined],['2 12 cases','2',undefined,undefined]]);
+  assert.deepEqual(empty.frontier,['on the frontier','on the frontier']);
+  const absent = await render([point(null,null),{...point(2,2),value:null}],false);
+  assert.equal(absent.heading,empty.heading,'Bounds on a metric with no displayed value do not support the header.');
+  assert.equal(absent.cells[1].text,'—');
+  for (const missing of [point(null,null),point(2,null),point(2,Infinity),point(2,'2'),point(3,2)]) {
+    const mixed = await render([point(2,2),missing],false);
+    assert.match(mixed.heading,/95 % interval from 2,000 resamples/);
+    assert.deepEqual(mixed.cells.map(cell=>[cell.dataset.value,cell.dataset.low,cell.dataset.high]),
+      [['2','2','2'],['2',undefined,undefined]]);
+    assert.doesNotMatch(mixed.cells[0].text,/Interval unavailable/);
+    assert.match(mixed.cells[1].text,/Interval unavailable/);
+    assert.deepEqual(mixed.frontier,['on the frontier','on the frontier']);
+  }
+  const full = await render([point(2,2),point(2,2)],true);
+  assert.match(full.heading,/95 % interval from 2,000 resamples/);
+  assert.deepEqual(full.cells.map(cell=>[cell.dataset.value,cell.dataset.low,cell.dataset.high]),
+    [['2','2','2'],['2','2','2']]);
+  assert.ok(full.cells.every(cell=>!cell.text.includes('Interval unavailable')));
+  assert.deepEqual(full.frontier,['on the frontier, not separated from cm-c','on the frontier, not separated from cm-b']);
+  console.log('Compare distinguishes unavailable bounds from identical intervals without changing the frontier evidence.');
+}
 pendingPreview().then(stopRequested).then(coldAssessment).then(savedStepPlan).then(checkedProducerLinks)
-  .then(declinedActivityRoute).then(currentBenchmarkRoute)
+  .then(declinedActivityRoute).then(currentBenchmarkRoute).then(modelComparisonIntervals)
   .catch(error => { console.error(error); process.exitCode = 1; });
