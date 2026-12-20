@@ -101,6 +101,7 @@ def _parser():
                     '  tu decision-proposal list PROJECT --revision FULL_COMMIT\n'
                     '  tu decision-proposal open-many PROJECT NOTE [NOTE ...] --revision FULL_COMMIT --compact\n'
                     'Use the returned revision and the note value from each chosen row (one to four).\n'
+                    'For a short handoff with shared evidence, use --brief on open-many.\n'
                     'To read the numbers from a linked saved comparison, recheck its named report file:\n'
                     '  tu compare-saved-evidence PROJECT --check-review FILE --compact\n'
                     'A checked report is not scientific verification or approval.',
@@ -131,8 +132,8 @@ def _parser():
     reopen.add_argument('--compare-to', help='optional full local Git commit to check for relevant changes')
     reopen_many = proposal_commands.add_parser(
         'open-many', help='recheck up to four explicitly named committed proposals, in selection order',
-        description='Print one JSON array in the supplied order. Check each row for a result or error; '
-                    'a successful command does not mean all notes rechecked.')
+        description='Print one JSON array in the supplied order, or a compact handoff object with --brief. '
+                    'Check each choice for a refusal; a successful command does not mean all notes rechecked.')
     reopen_many.add_argument('folder', help='the project folder holding tuldok.json')
     reopen_many.add_argument('notes', nargs='+', metavar='NOTE', help='one to four exact paths relative to notes/')
     reopen_many.add_argument('--revision', required=True, help='full local Git commit holding the proposals')
@@ -141,6 +142,8 @@ def _parser():
         review.add_argument('--absolute-summary-side', metavar='{baseline,candidate}',
                             help='optional frozen summary for arithmetic range membership, not scientific evidence')
     reopen_many.add_argument('--compact', action='store_true', help='emit the same JSON values without indentation')
+    reopen_many.add_argument('--brief', action='store_true',
+                             help='emit one compact handoff object with shared evidence; --compact is optional')
     proposal_plan = proposal_commands.add_parser(
         'plan', help='preview one pinned proposal target in the configured workspace; never request work')
     proposal_plan.add_argument('folder', help='the project folder holding tuldok.json')
@@ -3147,6 +3150,7 @@ def _proposal_plan(arguments):
 def _decision_proposal(arguments):
     from . import v1
 
+    compact = arguments.proposal_action == 'open-many' and (arguments.compact or arguments.brief)
     try:
         if arguments.proposal_action == 'preview':
             result = v1.preview_decision_proposal(
@@ -3166,7 +3170,14 @@ def _decision_proposal(arguments):
             if arguments.absolute_summary_side is not None:
                 options['absolute_summary_side'] = arguments.absolute_summary_side
             if arguments.proposal_action == 'open-many':
-                result = v1.open_decision_proposals(arguments.folder, arguments.notes, **options)
+                if arguments.brief:
+                    from . import decision_proposal
+                    try:
+                        result = decision_proposal.reopen_many(arguments.folder, arguments.notes, brief=True, **options)
+                    except decision_proposal.Refused as exc:
+                        raise v1.Error('Proposal briefing could not be rechecked.', exc.code) from None
+                else:
+                    result = v1.open_decision_proposals(arguments.folder, arguments.notes, **options)
             else:
                 result = v1.open_decision_proposal(arguments.folder, arguments.note, **options)
     except v1.Error as exc:
@@ -3174,12 +3185,12 @@ def _decision_proposal(arguments):
         error = {'code': exc.code}
         if arguments.proposal_action == 'list':
             error['next_action'] = str(exc)  # Fixed public v1 message, never the Git diagnostic.
-        if arguments.proposal_action == 'open-many' and arguments.compact:
+        if compact:
             _compact_json({'error': error}, ensure_ascii=True, allow_nan=False, default=None)
         else:
             print(json.dumps({'error': error}, ensure_ascii=True))
         return 1
-    if arguments.proposal_action == 'open-many' and arguments.compact:
+    if compact:
         _compact_json(result, ensure_ascii=True, allow_nan=False, default=None)
     else:
         print(json.dumps(result, ensure_ascii=True, allow_nan=False, indent=2))

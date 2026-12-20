@@ -192,7 +192,7 @@ class _ReopenProofs:
         return self.reports[key]
 
 
-def _report_check(directory, raw, pin, identity, *, rule=None, proofs=None, absolute_summary=None):
+def _report_check(directory, raw, pin, identity, *, rule=None, proofs=None, absolute_summary=None, capture=None):
     # Inspect selectors only to enforce project custody before the existing
     # report verifier reads benchmarks, summaries or recipes from history.
     try:
@@ -236,6 +236,8 @@ def _report_check(directory, raw, pin, identity, *, rule=None, proofs=None, abso
         except range_projection.Refused as error:
             projection = _unprojected(side, error.code,
                                       unavailable=error.code == 'summary-value-unavailable')
+    if capture is not None:
+        capture['verified_report'] = verified
     return result, (deepcopy(projection) if proofs is not None else projection)
 
 
@@ -314,7 +316,7 @@ def _unready(error):
     return {'state': 'unavailable' if error.code in _UNAVAILABLE else 'refused', 'reason': error.code}
 
 
-def _original(directory, proposal, proofs, absolute_summary_side):
+def _original(directory, proposal, proofs, absolute_summary_side, capture=None):
     revision = proposal['basis_revision']
     report = projection = None
     try:
@@ -334,7 +336,7 @@ def _original(directory, proposal, proofs, absolute_summary_side):
                 try:
                     explicit = (absolute_summary_side, proposal['rule']) if absolute_summary_side is not None else None
                     report, projection = _report_check(directory, raw, pin, identity, rule=rule, proofs=proofs,
-                                                       absolute_summary=explicit)
+                                                       absolute_summary=explicit, capture=capture)
                 except Refused as error:
                     report = _unready(error)
     except Refused as error:
@@ -345,6 +347,8 @@ def _original(directory, proposal, proofs, absolute_summary_side):
     output = {'revision': revision, 'state': 'checked', 'rule_check': rule_check}
     if report is not None:
         output['comparison_report'] = report
+    if capture is not None:
+        capture['checked_rule'] = rule
     return output, projection
 
 
@@ -420,7 +424,7 @@ def _note_path(note):
     return path
 
 
-def _reopen(directory, note, revision, compare_to, expected_project, proofs, absolute_summary_side):
+def _reopen(directory, note, revision, compare_to, expected_project, proofs, absolute_summary_side, capture=None):
     note = _note_path(note)
     if compare_to is not None and not _is(compare_to, _COMMIT):
         raise Refused('invalid-revision')
@@ -436,7 +440,7 @@ def _reopen(directory, note, revision, compare_to, expected_project, proofs, abs
     if proposal['project'] != identity:
         raise Refused('project-mismatch')
     source = {'revision': revision, 'path': path, 'blob': blob, 'sha256': hashlib.sha256(raw).hexdigest()}
-    original, projection = _original(directory, proposal, proofs, absolute_summary_side)
+    original, projection = _original(directory, proposal, proofs, absolute_summary_side, capture)
     comparison = (_comparison(directory, at, proposal, proofs) if original['state'] == 'checked'
                   else {'revision': at, 'state': 'not-checked', 'files': []})
     result = {'format': CHECK_FORMAT, 'proposal': proposal, 'proposal_source': source, 'original': original,
@@ -459,12 +463,14 @@ def _unprojected(side, reason, *, unavailable=True):
             'side': side, 'scientific_verification': False}
 
 
-def reopen_many(directory, notes, *, revision, compare_to=None, expected_project=None, absolute_summary_side=None):
+def reopen_many(directory, notes, *, revision, compare_to=None, expected_project=None, absolute_summary_side=None,
+                brief=False):
     """Reopen one to four explicit notes at common immutable revisions, in order.
 
     Selector and note failures are isolated per row, except duplicate selections
     and an invalid shared revision, which refuse the call. Never reuse a refused
     proof or perform a normal workspace/current-state check in this Git-only read.
+    An explicit brief is a bounded display of those same checked inputs only.
     """
     _absolute_summary_side(absolute_summary_side)
     if not isinstance(notes, (list, tuple)) or not 1 <= len(notes) <= MAX_BATCH_NOTES:
@@ -483,17 +489,31 @@ def reopen_many(directory, notes, *, revision, compare_to=None, expected_project
             seen.add(note)
             selected.append((note, None))
 
+    if brief:
+        from .decision_brief import Brief, TooLarge
+        brief_view = Brief(revision, compare_to, absolute_summary_side)
+    else:
+        brief_view = None
     proofs = _ReopenProofs(directory)
     rows = []
     for note, error in selected:
         row = {'note': note}
+        capture = {} if brief_view is not None else None
         if error is None:
             try:
                 row['result'] = _reopen(directory, note, revision, compare_to, expected_project, proofs,
-                                        absolute_summary_side)
+                                        absolute_summary_side, capture)
             except Refused as refused:
                 error = refused.code
         if error is not None:
             row['error'] = {'code': error}
-        rows.append(row)
+        if brief_view is not None:
+            brief_view.add(row, capture)
+        else:
+            rows.append(row)
+    if brief_view is not None:
+        try:
+            return brief_view.finish()
+        except TooLarge:
+            raise Refused('brief-too-large') from None
     return rows

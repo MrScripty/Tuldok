@@ -62,6 +62,7 @@ class DecisionProposalSurface(unittest.TestCase):
         self.assertLess(group.index(batch), group.index(recheck + ' --compact'))
         self.assertIn('returned revision and the note value from each chosen row', group)
         self.assertIn('not scientific verification or approval', group)
+        self.assertIn('use --brief on open-many', group)
 
     def test_preview_passes_only_declared_selectors_and_keeps_utf8_json(self):
         with patch.object(v1, 'preview_decision_proposal', return_value={'question': 'café'}) as preview:
@@ -111,6 +112,36 @@ class DecisionProposalSurface(unittest.TestCase):
             with self.subTest(args=args), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as found:
                 cli.main(args)
             self.assertEqual(found.exception.code, 2)
+
+    def test_explicit_brief_uses_exact_offline_reader_and_is_always_compact_ascii(self):
+        brief = {'format': 'tuldok_decision_proposal_brief_v1', 'revision': REV, 'compare_to': NEW,
+                 'scientific_verification': False,
+                 'choices': [{'note': 'decision.json', 'rationale': 'Recheck café'},
+                             {'note': 'missing.json', 'error': {'code': 'missing-proposal'}}],
+                 'rules': [], 'reports': [], 'notice': 'No scientific verification.'}
+        reopen = Mock(return_value=brief)
+        core = types.SimpleNamespace(reopen_many=reopen)
+        scope = BATCH + ('--brief', '--absolute-summary-side', 'candidate')
+        expected = (json.dumps(brief, ensure_ascii=True, separators=(',', ':')) + '\n').encode('ascii')
+        with patch.object(tuldok_project, 'decision_proposal', core, create=True), patch.object(
+                v1, 'open_decision_proposals', side_effect=AssertionError('must not fetch the full batch')):
+            self.assertEqual(self.invoke_raw(scope), (0, expected, ''))
+            reopen.assert_called_once_with('project', ['decision.json', 'missing.json'], brief=True,
+                                           revision=REV, compare_to=NEW, absolute_summary_side='candidate')
+            self.assertEqual(self.invoke_raw(scope + ('--compact',)), (0, expected, ''))
+
+    def test_brief_refusal_uses_existing_cli_error_without_diagnostic_or_partial_output(self):
+        class Refused(ValueError):
+            code = 'brief-too-large'
+
+        core = types.SimpleNamespace(Refused=Refused, reopen_many=Mock(
+            side_effect=Refused('/private/authored-content.json')))
+        with patch.object(tuldok_project, 'decision_proposal', core, create=True):
+            self.assertEqual(self.invoke_raw(BATCH + ('--brief',)), (1, b'{"error":{"code":"brief-too-large"}}\n', ''))
+        for args in (PREVIEW, OPEN, PLAN):
+            with self.subTest(command=args[1]), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as denied:
+                cli.main(args + ('--brief',))
+            self.assertEqual(denied.exception.code, 2)
 
     def test_optional_arithmetic_through_exact_offline_cli_and_v1(self):
         fixture = proposal_fixture.DecisionProposalTests()
