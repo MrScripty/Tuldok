@@ -1,4 +1,4 @@
-from contextlib import nullcontext, redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from copy import deepcopy
 import hashlib
 from io import StringIO
@@ -8,12 +8,12 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from tuldok_project import folder, scripts, v1
-from tuldok_project.__main__ import _parser, _read_script_preview, _script
+from tuldok_project import check, folder, scripts, v1
+from tuldok_project.__main__ import _parser, _read_script_preview, _script, main
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -617,6 +617,107 @@ class ScriptPreviewTests(unittest.TestCase):
             self.assertEqual(created, before)
         self.assertEqual(store.open_project.call_count, 2)
         self.assertFalse((root / 'steps').exists())  # The configured store seam, never an alternate file writer.
+
+    def test_vary_without_saved_wall_limit_explains_create_only_recovery(self):
+        root = self.root / 'project'
+        v1.initialize(root, 'Research')
+        manifest = folder.read_project_file(root)
+        profiles = {'project': manifest, 'folder': str(root), 'code_root': '..'}
+        records = {}
+
+        def record(target):
+            if target not in records:
+                raise v1.Error('Does not exist.', 'not-found')
+            text = records[target]
+            return {'text': text, 'document': json.loads(text), 'unsaved': False, 'removed': False}
+
+        def create(additions):
+            if records.keys() & additions.keys():
+                raise v1.Error('Already exists.', 'exists')
+            records.update(additions)
+
+        project = SimpleNamespace(project_id=manifest['id'], _state=lambda: profiles,
+                                  definition_record=record, create_definitions=create,
+                                  save=lambda: {}, preview_creation=Mock())
+        provider = ModuleType('tuldok_project.store')
+        provider.ProjectError = v1.Error
+        provider.open_project = lambda *_a, **_k: nullcontext(project)
+        opts = dict(self.selection, directory=root, for_save=True)
+        baseline = v1.preview_script(**dict(opts, seconds=None))
+        generic = 'Choose a Python step with an environment, named outputs and a wall limit.'
+        message = ('This baseline has no wall limit. Keep it unchanged. Save a new baseline with '
+                   'the same command and inputs and an explicit wall limit, then vary the new name. '
+                   'If you created the original with tu script, use --seconds N when saving the new one.')
+        client = ModuleType('psycopg')
+        client.Error = type('NoDatabase', (Exception,), {})
+        metadata = ModuleType('metadata')
+        metadata.StorageError = type('NoProfile', (Exception,), {})
+
+        def refusal(expected):
+            before = dict(records)
+            with self.assertRaises(v1.Error) as raised:
+                v1.preview_variant(root, 'baseline', 'scaled', append=['--scale'])
+            self.assertEqual((raised.exception.code, str(raised.exception), raised.exception.problems),
+                             ('invalid', expected, []))
+            self.assertEqual(records, before)
+            project.preview_creation.assert_not_called()
+
+        with patch('tuldok_project.store', provider, create=True), \
+                patch.dict(sys.modules, {'tuldok_project.store': provider, 'psycopg': client, 'metadata': metadata}):
+            v1.save_script_preview(root, baseline)
+            refusal(message)
+            with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
+                code = main(['vary', str(root), 'baseline', 'scaled', '--preview', '--append=--scale',
+                             '--database-url', 'test-profile'])
+            self.assertEqual((code, out.getvalue(), err.getvalue()), (1, '', message + '\n'))
+            original = records['steps/baseline']
+            settings_step = json.loads(original)
+            settings_step['run']['settings'] = {'fold': 3}
+            settings_step['run']['command'].extend(['--settings', '{settings}'])
+            text = json.dumps(settings_step)
+            definition = folder.Definition('steps/baseline.json', text.encode(), '', None,
+                                           settings_step, 'step', 'baseline')
+            problems = []
+            check.check_definition(definition, (), lambda *values: problems.append(values))
+            self.assertFalse(problems)
+            records['steps/baseline'] = text
+            refusal(message)
+            with self.assertRaises(v1.Error) as script_refusal:
+                v1.preview_script(**dict(opts, name='not-a-settings-copy', command=settings_step['run']['command']))
+            self.assertIn('/run/command/' + str(len(settings_step['run']['command']) - 1),
+                          [problem.pointer for problem in script_refusal.exception.problems])
+            self.assertEqual(records['steps/baseline'], text)
+            cpu = records['environments/cpu']
+            for mutate in (
+                    lambda run: run.pop('outputs'),
+                    lambda run: run.pop('environment'),
+                    lambda run: run.update(environment='environments/missing'),
+                    lambda run: run.update(command=['python', '-m']),
+                    lambda run: run.update(command=['python', '/outside/fit.py']),
+                    lambda run: run['resources'].update(wall_hours=0),
+                    lambda run: run['resources'].update(gpu=True)):
+                with self.subTest(change=mutate):
+                    step = json.loads(original)
+                    mutate(step['run'])
+                    records['steps/baseline'] = json.dumps(step)
+                    refusal(generic)
+            records['steps/baseline'] = original
+            records['environments/cpu'] = json.dumps(dict(json.loads(cpu), device='gpu'))
+            refusal(generic)
+            records['environments/cpu'] = cpu
+
+            with self.assertRaises(v1.Error) as duplicate:
+                v1.save_script_preview(root, v1.preview_script(**opts))
+            self.assertEqual(duplicate.exception.code, 'exists')
+            control = v1.preview_script(**dict(opts, name='bounded-control'))
+            v1.save_script_preview(root, control)
+            proposal = v1.preview_variant(root, 'bounded-control', 'scaled', append=['--scale'])
+            project.preview_creation.assert_called_once_with('steps/scaled', proposal['text'])
+            self.assertNotIn('steps/scaled', records)
+            v1.save_variant(root, proposal=proposal)
+            self.assertEqual(records['steps/baseline'], original)
+            self.assertEqual(json.loads(records['steps/bounded-control']), control['definition'])
+            self.assertEqual(json.loads(records['steps/scaled'])['run']['command'], [*self.command, '--scale'])
 
     def test_retargeting_tampering_and_stale_private_files_refuse_before_store(self):
         root = self.root / 'project'
