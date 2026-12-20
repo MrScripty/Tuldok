@@ -127,6 +127,7 @@ def _parser():
     reopen_many.add_argument('notes', nargs='+', metavar='NOTE', help='one to four exact paths relative to notes/')
     reopen_many.add_argument('--revision', required=True, help='full local Git commit holding the proposals')
     reopen_many.add_argument('--compare-to', help='optional full local Git commit to check for relevant changes')
+    reopen_many.add_argument('--compact', action='store_true', help='emit the same JSON values without indentation')
     proposal_plan = proposal_commands.add_parser(
         'plan', help='preview one pinned proposal target in the configured workspace; never request work')
     proposal_plan.add_argument('folder', help='the project folder holding tuldok.json')
@@ -580,6 +581,11 @@ def _columns(rows):
 def _json(value):
     json.dump(value, sys.stdout, indent=2, ensure_ascii=False, default=str)
     sys.stdout.write('\n')
+
+
+def _compact_json(value, *, ensure_ascii=False, allow_nan=True, default=str):
+    # Finish serialization before writing so an invalid value cannot leave a partial JSON response.
+    print(json.dumps(value, ensure_ascii=ensure_ascii, allow_nan=allow_nan, separators=(',', ':'), default=default))
 
 
 def _problem_line(problem):
@@ -3096,9 +3102,15 @@ def _decision_proposal(arguments):
         error = {'code': exc.code}
         if arguments.proposal_action == 'list':
             error['next_action'] = str(exc)  # Fixed public v1 message, never the Git diagnostic.
-        print(json.dumps({'error': error}, ensure_ascii=True))
+        if arguments.proposal_action == 'open-many' and arguments.compact:
+            _compact_json({'error': error}, ensure_ascii=True, allow_nan=False, default=None)
+        else:
+            print(json.dumps({'error': error}, ensure_ascii=True))
         return 1
-    print(json.dumps(result, ensure_ascii=True, allow_nan=False, indent=2))
+    if arguments.proposal_action == 'open-many' and arguments.compact:
+        _compact_json(result, ensure_ascii=True, allow_nan=False, default=None)
+    else:
+        print(json.dumps(result, ensure_ascii=True, allow_nan=False, indent=2))
     return 0
 
 
@@ -3169,8 +3181,7 @@ def main(argv=None):
             print(str(exc), file=sys.stderr)
             return 1
         if arguments.compact:
-            json.dump(result, sys.stdout, ensure_ascii=False, separators=(',', ':'), default=str)
-            sys.stdout.write('\n')
+            _compact_json(result)
         else:
             _json(result)
         return 0

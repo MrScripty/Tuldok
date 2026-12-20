@@ -26,7 +26,7 @@ PLAN = ('decision-proposal', 'plan', 'project', 'decision', '--revision', REV)
 
 
 class DecisionProposalSurface(unittest.TestCase):
-    def invoke(self, args):
+    def invoke_raw(self, args):
         # An ASCII-only destination is sufficient to represent every returned JSON.
         raw = io.BytesIO()
         out = io.TextIOWrapper(raw, encoding='ascii', errors='strict')
@@ -35,7 +35,11 @@ class DecisionProposalSurface(unittest.TestCase):
                 cli, '_database_command', side_effect=AssertionError('opened managed surface')):
             status = cli.main(args)
         out.flush()
-        return status, json.loads(raw.getvalue()), stderr.getvalue()
+        return status, raw.getvalue(), stderr.getvalue()
+
+    def invoke(self, args):
+        status, raw, stderr = self.invoke_raw(args)
+        return status, json.loads(raw), stderr
 
     def test_preview_passes_only_declared_selectors_and_keeps_utf8_json(self):
         with patch.object(v1, 'preview_decision_proposal', return_value={'question': 'café'}) as preview:
@@ -85,6 +89,34 @@ class DecisionProposalSurface(unittest.TestCase):
             with self.subTest(args=args), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as found:
                 cli.main(args)
             self.assertEqual(found.exception.code, 2)
+
+    def test_batch_compact_preserves_every_value_and_ascii_safety(self):
+        report = [{'note': 'decision.json', 'result': {'rationale': 'Recheck café\nusing 🔬', 'state': 'changed'}},
+                  {'note': 'missing.json', 'error': {'code': 'missing-proposal'}}]
+        with patch.object(v1, 'open_decision_proposals', return_value=report):
+            status, normal, stderr = self.invoke_raw(BATCH)
+            self.assertEqual((status, stderr), (0, ''))
+            self.assertEqual(normal, (json.dumps(report, indent=2, ensure_ascii=True) + '\n').encode('ascii'))
+            status, compact, stderr = self.invoke_raw(BATCH + ('--compact',))
+            self.assertEqual((status, stderr), (0, ''))
+            self.assertEqual(compact, (json.dumps(report, ensure_ascii=True, separators=(',', ':')) + '\n').encode('ascii'))
+            self.assertEqual(json.loads(compact), json.loads(normal))
+            self.assertLess(len(compact), len(normal))
+        with patch.object(v1, 'open_decision_proposals', side_effect=v1.Error('private', 'duplicate-selection')):
+            self.assertEqual(self.invoke_raw(BATCH + ('--compact',)),
+                             (1, b'{"error":{"code":"duplicate-selection"}}\n', ''))
+
+    def test_batch_bad_internal_value_does_not_emit_partial_json(self):
+        for value, error in ((float('nan'), ValueError), (object(), TypeError)):
+            for args in (BATCH, BATCH + ('--compact',)):
+                stdout = io.StringIO()
+                report = [{'note': 'first.json', 'result': {'value': 'valid first row'}},
+                          {'note': 'second.json', 'result': {'value': value}}]
+                with self.subTest(error=error, args=args), patch.object(
+                        v1, 'open_decision_proposals', return_value=report), redirect_stdout(stdout):
+                    with self.assertRaises(error):
+                        cli.main(args)
+                self.assertEqual(stdout.getvalue(), '')
 
     def test_invalid_or_missing_selections_are_usage_errors(self):
         for args in (PREVIEW[:-6], OPEN + ('--build',), OPEN + ('--approve',),
