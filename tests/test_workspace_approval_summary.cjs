@@ -3,9 +3,13 @@
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 
 class Node {
-  constructor(tag, text = '') { this.tagName = tag.toUpperCase(); this.textContent = text; this.children = []; this.listeners = {}; this.dataset = {}; }
+  constructor(tag, text = '') {
+    this.tagName = tag.toUpperCase(); this.textContent = text; this.children = []; this.listeners = {}; this.dataset = {};
+    this.classList = {add() {}, contains() { return false; }}; this.style = {};
+  }
   appendChild(node) { this.children.push(node); return node; }
-  setAttribute() {}
+  get firstChild() { return this.children[0]; }
+  get childElementCount() { return this.children.length; }
   append(...nodes) { this.children.push(...nodes); }
   replaceChildren(...nodes) { this.children = nodes; }
   setAttribute(key, value) { (this.attributes ||= {})[key] = value; }
@@ -22,9 +26,11 @@ const editor = {kind:'agent', scopes:['inspect','edit']};
 let identity = owner;
 const document = {
   createElement:tag => new Node(tag), createElementNS:(_,tag) => new Node(tag), createTextNode:text => new Node('#text',text),
+  createDocumentFragment:() => new Node('#document'),
 };
-const window = {TuldokAuth:{identity:() => identity, fetch:() => assert.fail('A summary or its navigation must not send a request.')}};
-const context = vm.createContext({document,window});
+const window = {TuldokAuth:{identity:() => identity, fetch:() => assert.fail('A summary or its navigation must not send a request.')},
+  LabTree:{build:() => ({nodes:[],byId:new Map()})}};
+const context = vm.createContext({document,window,innerWidth:1000,getComputedStyle:()=>({paddingLeft:'20'}),console});
 for (const file of ['charts.js','adapter.js','actions.js','screens.js']) {
   const source = path.join(__dirname,'../static/project-workspace',file);
   vm.runInContext(fs.readFileSync(source,'utf8'),context,{filename:source});
@@ -181,4 +187,45 @@ async function pendingPreview() {
   ]) assert.doesNotMatch(await open(blocked),advisory);
   console.log('Pending Train preview distinguishes confirmed request coverage from the later checkout check.');
 }
-pendingPreview().catch(error => { console.error(error); process.exitCode = 1; });
+// The actual Train list and drawer see the same existing inspect receipt. No mutation control is used.
+async function stopRequested() {
+  const id = 'e'.repeat(32), key = 'request:'+id, P = window.TuldokProject;
+  const operator = {kind:'agent',scopes:['inspect','cancel']};
+  const readers = [];
+  let request;
+  P.read = async (operation,args) => {
+    readers.push([operation,args && JSON.parse(JSON.stringify(args))]);
+    if (operation === 'build_request') return request;
+    if (operation === 'build_requests') return {requests:[request]};
+    if (operation === 'runs') return {runs:[]};
+    if (operation === 'environments') return {environments:[]};
+    assert.fail('Unexpected request: '+operation);
+  };
+  P.call = async () => assert.fail('Rendering stop status must not call a mutation.');
+  const find = (node, match) => match(node) ? node : node.children.map(child => find(child,match)).find(Boolean);
+  async function train(state, cancel_requested, role, label) {
+    identity = role;
+    request = {id,state,cancel_requested,targets:['steps/first'],every:false,scratch:false,
+      requested_by:{kind:'agent'},runs:[]};
+    const expectedCalls = readers.length, main = new Node('main'), drawer = new Node('aside');
+    main._view = 'train'; drawer.parentElement = new Node('section');
+    const navigate = () => assert.fail('Rendering must not navigate');
+    window.LabScreens.train(main,drawer,{sel:{train:key},ui:{}},{go:navigate,select:navigate},{map:{}});
+    await new Promise(resolve => setImmediate(resolve));
+    const row = find(main,n=>n.dataset.key === 'open-'+key), header = drawer.children[0].children[0];
+    const rowState = row.children[0], detailState = header.children[2].children[0];
+    assert.equal(rowState.text,label);
+    assert.equal(detailState.text,label);
+    if (state === 'running') assert.equal(rowState.className,detailState.className);
+    const controls = drawer.buttons.filter(button=>!button.hidden).map(button=>button.textContent);
+    assert.deepEqual(controls,role===operator && ['running','queued'].includes(state) ? ['Cancel'] : []);
+    assert.deepEqual(readers.slice(expectedCalls),[['runs',undefined],['build_requests',undefined],
+      ['environments',undefined],['build_request',{request:id}]]);
+  }
+  await train('running',true,operator,'Stop requested');
+  await train('running',true,inspector,'Stop requested');
+  for (const flag of [false,undefined,'true',1,null]) await train('running',flag,operator,'running');
+  for (const state of ['failed','cancelled','succeeded','expired','queued']) await train(state,true,operator,state);
+  console.log('Train shows the recorded cancellation request without claiming terminal status or changing controls.');
+}
+pendingPreview().then(stopRequested).catch(error => { console.error(error); process.exitCode = 1; });

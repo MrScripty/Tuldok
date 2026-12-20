@@ -799,7 +799,9 @@
   const RUN_TONE = { succeeded: 'good', adopted: 'good', running: 'pending', queued: 'pending', failed: 'serious', 'timed-out': 'serious', 'over-disk': 'serious', unknown: 'warn', cancelled: 'neutral' };
   const REQUEST_TONE = { 'awaiting-approval': 'pending', queued: 'pending', running: 'pending', succeeded: 'good', failed: 'serious', cancelled: 'neutral', declined: 'neutral', expired: 'neutral' };
   const runState = st => S.stateEl(RUN_TONE[st] || 'neutral', st === 'timed-out' ? 'ran out of time' : st === 'over-disk' ? 'over its disk budget' : st);
-  const requestState = st => S.stateEl(REQUEST_TONE[st] || 'neutral', st === 'awaiting-approval' ? 'awaiting approval' : st);
+  const requestState = ({ state, cancel_requested }) => S.stateEl(REQUEST_TONE[state] || 'neutral',
+    state === 'running' && cancel_requested === true ? 'Stop requested' :
+      state === 'awaiting-approval' ? 'awaiting approval' : state);
   const who = r => r && (r.label || r.kind) || 'someone';
   const covering = r => r.every ? 'everything buildable' : (r.targets || []).join(', ') || 'nothing named';
   // A CSV read belongs to its run. Column changes stay local until the researcher asks for a comparison.
@@ -2993,7 +2995,7 @@
         const ul = h('ul', 'rows');
         for (const r of requests) {
           const li = h('li'), key = 'request:' + r.id, b = button('row request'); b.setAttribute('aria-pressed', String(key === sel)); b.dataset.key = 'open-' + key;
-          b.appendChild(requestState(r.state)); const t = h('span'); t.appendChild(h('span', 'title', 'A build of ' + covering(r))); t.appendChild(h('span', 'sub', 'asked by ' + who(r.requested_by) + (r.scratch ? ' · from the code as it is' : '') + (r.problem ? ' · ' + r.problem : ''))); b.appendChild(t);
+          b.appendChild(requestState(r)); const t = h('span'); t.appendChild(h('span', 'title', 'A build of ' + covering(r))); t.appendChild(h('span', 'sub', 'asked by ' + who(r.requested_by) + (r.scratch ? ' · from the code as it is' : '') + (r.problem ? ' · ' + r.problem : ''))); b.appendChild(t);
           b.appendChild(h('span', 'sub num', time(r.requested_at)));
           b.addEventListener('click', () => act.select(key === sel ? null : key)); li.appendChild(b); ul.appendChild(li);
         }
@@ -3249,7 +3251,7 @@
     const id = key.slice(8);
     drawer(aside, key, () => P.read('build_request', { request: id }), (ins, r) => {
       const hd = h('header'); hd.appendChild(h('span', 'kicker', 'build request ' + r.id)); hd.appendChild(h('h2', null, 'A build of ' + covering(r)));
-      const meta = h('div', 'ins-meta'); meta.appendChild(requestState(r.state)); hd.appendChild(meta); ins.appendChild(hd);
+      const meta = h('div', 'ins-meta'); meta.appendChild(requestState(r)); hd.appendChild(meta); ins.appendChild(hd);
       const waiting = r.state === 'awaiting-approval', cancellable = waiting || P.active(r.state);
       if (opened?.request === key && !cancellable) {
         ins.appendChild(button('btn primary', 'Return to case and check evidence', () => recheckCase(opened, act)));
