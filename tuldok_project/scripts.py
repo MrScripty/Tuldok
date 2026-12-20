@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import sys
 from typing import TypedDict
 
@@ -51,6 +52,11 @@ def declare(name, command, *, outputs, sources=(), inputs=None, environment='cpu
             title=None, study=None, local_inputs=None):
     """Construct a portable definition without opening a workspace or executing code."""
     if not documents.is_name(name) or not documents.is_name(environment):
+        if (documents.is_name(name) and isinstance(environment, str)
+                and re.fullmatch(r'[A-Z_][A-Z0-9_]*', environment.partition('=')[0])
+                and '=' in environment):
+            raise ProjectError('--environment selects a declared environment by name, not NAME=VALUE. '
+                               'For non-secret runtime variables, use run.env in a full step definition.', 'invalid')
         raise ProjectError('Use a short lowercase script and environment name.', 'invalid')
     require_portable_command(command)
     try:

@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import sys
 import types
 import unittest
 from unittest.mock import patch
@@ -95,6 +96,74 @@ class DecisionSurface(unittest.TestCase):
                 v1.Project.__new__(v1.Project).decision_review('steps/x')
         self.assertEqual(found.exception.code, 'stale')
         self.assertNotIn('secret', str(found.exception))
+
+    def test_missing_output_recovers_metadata_without_replacing_pinned_run_ids(self):
+        reference, retained, latest, commit = 'steps/candidate', 'a' * 32, 'b' * 32, 'c' * 40
+        outputs = {'cases': {'role': 'file', 'path': '/private/cases.csv'}}
+        rows = {'products': [{'reference': reference, 'run_id': retained, 'commit': commit,
+                              'scratch': False, 'adopted': False, 'outputs': outputs}],
+                'runs': [{'reference': reference, 'id': latest, 'commit': commit, 'state': 'failed', 'exit_status': 1}]}
+        before = json.dumps(rows, sort_keys=True)
+        calls = []
+        observed = [('products', {'reference': reference}), ('runs', {'reference': reference, 'limit': 1})]
+
+        class ReadOnlyFixture:
+            decision_review = v1.Project.decision_review
+
+            def __init__(self, folder, *, dsn):
+                if (folder, dsn) != ('project', 'inert-only'):
+                    raise AssertionError('unexpected profile')
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def call(self, operation, **arguments):
+                calls.append((operation, arguments))
+                return {operation: rows[operation]}
+
+        selected = 'unrecorded-secret-name'
+        with self.assertRaises(v1.Error) as sdk:
+            ReadOnlyFixture('project', dsn='inert-only').decision_review(
+                reference, output=selected, expected_producer=retained, expected_latest=latest)
+        message = ('No retained file output matches that selection. Check the recorded output name, '
+                   'or omit the output selector to review run metadata.')
+        self.assertEqual((sdk.exception.code, str(sdk.exception)), ('output-not-found', message))
+        self.assertEqual((sdk.exception.problems, sdk.exception.references, sdk.exception.files), ([], [], []))
+        self.assertEqual(calls, observed)
+
+        def invoke(*options, latest_id=latest):
+            calls.clear()
+            stdout, stderr = io.StringIO(), io.StringIO()
+            argv = ['decision-review', 'project', reference, '--database-url', 'inert-only',
+                    '--expected-producer', retained, '--expected-latest', latest_id, *options]
+            with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                status = cli.main(argv)
+            return status, stdout.getvalue(), stderr.getvalue()
+
+        inert_modules = {'psycopg': types.SimpleNamespace(Error=RuntimeError),
+                         'metadata': types.SimpleNamespace(StorageError=RuntimeError),
+                         'tuldok_project.store': types.SimpleNamespace(ProjectError=v1.Error)}
+        with patch.dict(sys.modules, inert_modules), patch.object(v1, 'Project', ReadOnlyFixture):
+            for mode in ((), ('--json',)):
+                self.assertEqual(invoke(*mode, '--output', selected), (1, '', message + '\n'))
+                self.assertEqual(calls, observed)
+            self.assertEqual(invoke('--json', latest_id='f' * 32),
+                             (1, '', 'Decision review refused. Inspect the selected reference and expected run IDs.\n'))
+            self.assertEqual(calls, observed)
+
+            status, stdout, stderr = invoke('--json')
+            self.assertEqual((status, stderr), (0, ''))
+            outcome = json.loads(stdout)
+            self.assertEqual((outcome['relation'], outcome['retained']['output']), ('different-attempt', None))
+            self.assertEqual(outcome['retained']['producer']['run'], retained)
+            self.assertEqual((outcome['latest_attempt']['run'], outcome['latest_attempt']['state']), (latest, 'failed'))
+            self.assertFalse(outcome['scientific_verification'])
+            self.assertEqual(calls, observed + observed)
+            self.assertNotIn('/private/', stdout)
+        self.assertEqual(json.dumps(rows, sort_keys=True), before)
 
 
 if __name__ == '__main__':

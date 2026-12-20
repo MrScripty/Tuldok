@@ -585,6 +585,38 @@ class ScriptPreviewTests(unittest.TestCase):
         self.assertIn('project references', draft['notes'][-1])
         self.assertFalse((self.root / 'project').exists())
 
+    def test_script_rejects_assignment_in_environment_name_without_echoing_values(self):
+        v1.initialize(self.root / 'project', 'Existing profile')
+        before = self.inventory()
+        message = ('--environment selects a declared environment by name, not NAME=VALUE. '
+                   'For non-secret runtime variables, use run.env in a full step definition.')
+        assignment = 'MODE=private value with spaces'
+        for flag in ('--env', '--environment', '--env=' + assignment):
+            with self.subTest(flag=flag):
+                option = [flag] if flag.startswith('--env=') else [flag, assignment]
+                result = self.guarded('cli', [*self.preview[:2], *option, *self.preview[2:]])
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (1, '', message + '\n'))
+        with self.assertRaises(v1.Error) as sdk:
+            v1.preview_script(**dict(self.selection, environment=assignment))
+        self.assertEqual((sdk.exception.code, str(sdk.exception), sdk.exception.problems,
+                          sdk.exception.references, sdk.exception.files), ('invalid', message, [], [], []))
+        self.assertNotIn(assignment, str(sdk.exception))
+        self.assertNotIn('private value', str(sdk.exception))
+        for invalid in ('not a name', 'bad.name/=', '=blank'):
+            with self.subTest(environment=invalid):
+                result = self.guarded('cli', [*self.preview[:2], '--environment', invalid, *self.preview[2:]])
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (1, '', 'Use a short lowercase script and environment name.\n'))
+        command = [*self.command, '--env', 'MODE=application-argument']
+        for flag in ('--env', '--environment'):
+            result = self.guarded('cli', [*self.preview[:2], flag, 'cpu', *self.preview[2:10], *command])
+            self.assertEqual((result.returncode, result.stderr), (0, ''))
+            draft = json.loads(result.stdout)
+            self.assertEqual(draft['definition']['run']['command'], command)
+            self.assertEqual(draft['environment'], 'environments/cpu')
+            self.assertNotIn('MODE', draft['definition']['run']['env'])
+        self.assertEqual(self.inventory(), before)
+
     def test_configured_command_still_uses_existing_save_api(self):
         args = _parser().parse_args([option for option in self.preview if option != '--preview'])
         with patch.object(v1, 'script', return_value={'saved': True}) as saved, \

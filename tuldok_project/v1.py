@@ -704,6 +704,9 @@ class Project:
                                         next_step=next_step, expected_producer=expected_producer,
                                         expected_latest=expected_latest)
         except decision_review.Refused as exc:
+            if exc.code == 'output-not-found':
+                raise Error('No retained file output matches that selection. Check the recorded output name, '
+                            'or omit the output selector to review run metadata.', exc.code) from None
             raise Error('Decision review refused. Inspect the selected reference and expected run IDs.',
                         exc.code) from None
 
