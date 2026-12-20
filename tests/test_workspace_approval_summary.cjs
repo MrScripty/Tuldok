@@ -6,6 +6,11 @@ class Node {
   constructor(tag, text = '') { this.tagName = tag.toUpperCase(); this.textContent = text; this.children = []; this.listeners = {}; this.dataset = {}; }
   appendChild(node) { this.children.push(node); return node; }
   setAttribute() {}
+  append(...nodes) { this.children.push(...nodes); }
+  replaceChildren(...nodes) { this.children = nodes; }
+  setAttribute(key, value) { (this.attributes ||= {})[key] = value; }
+  getAttribute(key) { return this.attributes?.[key]; }
+  removeAttribute(key) { if (this.attributes) delete this.attributes[key]; }
   addEventListener(type, callback) { this.listeners[type] = callback; }
   get text() { return [this.textContent, ...this.children.map(node => node.text)].join(' ').trim(); }
   get buttons() { return this.tagName === 'BUTTON' ? [this] : this.children.flatMap(node => node.buttons); }
@@ -109,3 +114,71 @@ assert.deepEqual(labels(renderAssessment(false)),[]);
 assert.deepEqual(labels(renderAssessment(true,{...assessed,reproduction:'pending'})),[]);
 assert.deepEqual(ordinary(),['Save']);
 console.log('Assessed Git summary publication is owner-only; ordinary Save remains available to an editor.');
+
+// Run the actual Train preview click handler. Only its existing inspect read is allowed.
+async function pendingPreview() {
+  const id = 'a'.repeat(32), commit = 'b'.repeat(40);
+  const counts = {build:1};
+  const plan = {counts,notes:[],steps:[{kind:'step',action:'build',number:1,reference:'steps/first'}],
+    gpu_steps:0,disk_unknown:1,wall_unknown:1};
+  const pending = {id,state:'awaiting-approval',scratch:false,covers:{commit,scratch:false},preview:plan,preview_problem:null};
+  const advisory = /This preview does not confirm that the selected code paths are clean[.] Tuldok checks them before starting a committed build/;
+  const log = [];
+  let reply;
+  window.TuldokProject.call = async (operation,args) => {
+    assert.equal(operation,'build_request');
+    log.push(JSON.parse(JSON.stringify(args)));
+    return reply;
+  };
+  async function open(response, role = inspector) {
+    identity = role; reply = response;
+    const before = log.length, container = new Node('aside');
+    window.LabActions.pendingReview(container,id);
+    assert.equal(log.length,before);
+    const [button,panel] = container.children; button.isConnected = true;
+    assert.ok(panel.hidden);
+    await button.listeners.click();
+    assert.equal(panel.hidden,false);
+    assert.deepEqual(log.slice(before), [role===owner ?
+      {request:id,preview:true,include_experiment:true} : {request:id,preview:true}]);
+    const shown = panel.text;
+    await button.listeners.click(); // Collapse is local.
+    assert.ok(panel.hidden);
+    assert.equal(log.length,before+1);
+    return shown;
+  }
+  const mixed = {...plan, notes:['Use a separate worktree.'], steps:[
+    {kind:'environment',action:'set-up',number:1,reference:'environments/python'},
+    ...plan.steps,
+    {kind:'step',action:'built',number:3,reference:'steps/baseline'},
+  ]};
+  for (const [answer, role] of [
+    [pending,inspector],
+    [{...pending,covers:{...pending.covers,commit:'c'.repeat(64)},preview:mixed},owner],
+  ]) {
+    const shown = await open(answer,role);
+    assert.match(shown,/This plan matches the request. Tuldok checks again at approval/);
+    assert.match(shown,advisory);
+    assert.doesNotMatch(shown,/checkout (?:is clean|has passed)|queued|approved|launched/i);
+  }
+  for (const blocked of [
+    {...pending,state:'queued'}, {...pending,state:'succeeded'}, {...pending,id:'d'.repeat(32)},
+    {...pending,preview:null,preview_problem:'The original plan changed after review.'},
+    {...pending,preview_problem:'Stale'}, {...pending,scratch:true}, {...pending,scratch:undefined},
+    {...pending,covers:{commit,scratch:true}}, {...pending,covers:{commit}}, {...pending,covers:null},
+    {...pending,covers:{commit:null,scratch:false}}, {...pending,covers:{commit:commit+'\n',scratch:false}},
+    ...[undefined,false,0,''].map(preview_problem => ({...pending,preview_problem})),
+    ...[true,false,0,'false',null].map(scratch => ({...pending,preview:{...plan,scratch}})),
+    {...pending,preview:{...plan,counts:{build:0,built:1}}},
+    {...pending,preview:{...plan,counts:{build:'1'}}}, {...pending,preview:{...plan,counts:{build:0.5}}},
+    {...pending,preview:{...plan,notes:undefined}}, {...pending,preview:{...plan,notes:[27]}},
+    {...pending,preview:{...plan,steps:undefined}}, {...pending,preview:{...plan,steps:[]}},
+    {...pending,preview:{...plan,steps:[{...plan.steps[0],action:'built'}]}},
+    {...pending,preview:{...plan,steps:[...plan.steps,null]}},
+    {...pending,preview:{...plan,steps:[...plan.steps,{action:'unknown'}]}},
+    {...pending,preview:{...plan,steps:[...plan.steps,{...plan.steps[0],action:['built']}]}},
+    {...pending,preview:{...plan,steps:[...plan.steps,...plan.steps]}},
+  ]) assert.doesNotMatch(await open(blocked),advisory);
+  console.log('Pending Train preview distinguishes confirmed request coverage from the later checkout check.');
+}
+pendingPreview().catch(error => { console.error(error); process.exitCode = 1; });

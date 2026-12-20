@@ -2333,6 +2333,44 @@ def _request_status(arguments, dsn):
     return 0
 
 
+def _pending_committed_preview(shown):
+    """Whether this existing review needs the human-only checkout scope note."""
+    import re
+
+    if (shown['state'] != 'awaiting-approval' or shown.get('ended') is True
+            or shown.get('scratch') is not False or shown.get('preview_problem', False) is not None):
+        return False
+    covers, preview = shown.get('covers'), shown.get('preview')
+    if (not isinstance(covers, dict) or covers.get('scratch') is not False
+            or not isinstance(preview, dict) or preview.get('scratch', False) is not False):
+        return False
+    revision, counts = covers.get('commit'), preview.get('counts')
+    count = counts.get('build') if isinstance(counts, dict) else None
+    if (type(count) is not int or count <= 0 or not isinstance(revision, str)
+            or re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', revision) is None):
+        return False
+    notes, steps, covered = preview.get('notes'), preview.get('steps'), covers.get('steps')
+    if (not isinstance(notes, list) or not all(isinstance(note, str) for note in notes)
+            or not isinstance(steps, list) or not all(isinstance(step, dict) for step in steps)
+            or not isinstance(covered, list) or not all(isinstance(step, dict) for step in covered)):
+        return False
+    from .plan import ACTIONS
+
+    if set(counts) != set(ACTIONS) or any(type(value) is not int or value < 0 for value in counts.values()):
+        return False
+    actual = dict.fromkeys(ACTIONS, 0)
+    seen, planned = set(), []
+    for step in steps:
+        action, reference = step.get('action'), step.get('reference')
+        if action not in ACTIONS or not documents.parse_reference(reference) or reference in seen:
+            return False
+        seen.add(reference)
+        actual[action] += 1
+        if action == 'build':
+            planned.append(reference)
+    return actual == counts and planned == [step.get('reference') for step in covered]
+
+
 def _request(arguments, dsn):
     from . import v1
 
@@ -2349,6 +2387,9 @@ def _request(arguments, dsn):
         return 0
     print(shown['id'], shown['state'], _request_targets(shown))
     _print_request_preview(shown)
+    if (arguments.preview or arguments.experiment) and _pending_committed_preview(shown):
+        print('This preview does not confirm that the selected code paths are clean. '
+              'Tuldok checks them before starting a committed build.')
     if experiment := shown.get('experiment'):
         print('Committed experiment at', experiment['commit'], '· review imports separately')
         if 'problem' in experiment:

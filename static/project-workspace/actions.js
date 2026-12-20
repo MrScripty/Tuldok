@@ -488,6 +488,18 @@ window.LabActions = (() => {
         if (!check.isConnected) return;
         if (answer.preview) {
           panel.appendChild(h('p', 'note', 'This plan matches the request. Tuldok checks again at approval.'));
+          const { preview, covers } = answer;
+          const commit = covers?.commit, build = preview.counts?.build;
+          if (answer.id === id && answer.state === 'awaiting-approval' && answer.preview_problem === null &&
+              answer.scratch === false && covers?.scratch === false && !Object.hasOwn(preview, 'scratch') &&
+              typeof commit === 'string' && (commit.length === 40 || commit.length === 64) && !/[^a-f0-9]/.test(commit) &&
+              Number.isSafeInteger(build) && build > 0 &&
+              Array.isArray(preview.notes) && preview.notes.every(note => typeof note === 'string') &&
+              Array.isArray(preview.steps) && preview.steps.every(step =>
+                step && typeof step.action === 'string' && Object.hasOwn(ACTION, step.action)) &&
+              preview.steps.filter(step => step.action === 'build').length === build) {
+            panel.appendChild(h('p', 'note', 'This preview does not confirm that the selected code paths are clean. Tuldok checks them before starting a committed build.'));
+          }
           requestEvidence(panel, answer);
           appendPlanDetails(panel, answer.preview);
         } else {

@@ -132,3 +132,134 @@ class RequestStatusSurface(unittest.TestCase):
         self.assertFalse(result.stdout)
         self.assertIn('No database is set', result.stderr)
         self.assertNotIn('/synthetic/private-folder', result.stderr)
+
+
+class PendingRequestPreviewText(unittest.TestCase):
+    WARNING = ('This preview does not confirm that the selected code paths are clean. '
+               'Tuldok checks them before starting a committed build.')
+
+    def setUp(self):
+        self.target = 'steps/validate'
+        self.after = {
+            'id': ID, 'state': 'awaiting-approval', 'targets': [self.target], 'every': False,
+            'scratch': False, 'covers': {'commit': 'b' * 40, 'scratch': False,
+                                        'steps': [dict(reference=self.target, subjects=[])]},
+            'preview_problem': None, 'problem': None, 'recovery': None, 'runs': [], 'cancel_requested': False,
+            'preview': {
+                'targets': [self.target], 'every': False, 'buildable': True, 'blocked_targets': [],
+                'counts': {'build': 1, 'set-up': 0, 'blocked': 0, 'ready': 0, 'built': 0},
+                'notes': [], 'gpu_steps': 0, 'disk_gb': 0, 'disk_unknown': 1, 'wall_hours': 0, 'wall_unknown': 1,
+                'steps': [dict(number=1, action='build', kind='step', state='not-built', reference=self.target,
+                               command=['python', 'inert.py'], inputs={}, environment=None,
+                               resources={'gpu': False, 'disk_gb': None, 'wall_hours': None})],
+            },
+        }
+
+    def run_request(self, answer, *flags, render=cli._print_request_preview):
+        args = cli._parser().parse_args(['request', 'PROJECT', ID, *flags])
+        with (patch.object(v1, 'Project') as project,
+              patch.object(v1, 'review_request', return_value=answer) as owner,
+              patch.object(cli, '_print_request_preview', side_effect=render) as rendered,
+              patch.dict(sys.modules, {'tuldok_project.store': RequestStatusSurface._store_module()}),
+              redirect_stdout(io.StringIO()) as output):
+            client = project.return_value.__enter__.return_value
+            client.status.return_value = answer
+            client.wait.return_value = answer
+            self.assertEqual(cli._request(args, 'synthetic'), 0)
+        if '--experiment' in flags:
+            owner.assert_called_once_with('PROJECT', ID, dsn='synthetic')
+            project.assert_not_called()
+        elif '--wait' in flags:
+            client.wait.assert_called_once_with(ID, seconds=1)
+            client.status.assert_not_called()
+        else:
+            client.status.assert_called_once_with(ID, preview='--preview' in flags)
+            client.wait.assert_not_called()
+        if '--json' in flags:
+            rendered.assert_not_called()
+        else:
+            rendered.assert_called_once_with(answer)
+        return output.getvalue()
+
+    def test_explicit_matching_committed_human_previews_state_the_limit_before_work(self):
+        for mode, revision in (('--preview', 'b' * 40), ('--experiment', 'c' * 64)):
+            with self.subTest(mode=mode, revision_length=len(revision)):
+                answer = dict(self.after, covers=dict(self.after['covers'], commit=revision))
+                output = self.run_request(answer, mode)
+                self.assertIn('steps/validate can be built.', output)
+                self.assertLess(output.index('can be built.'), output.index(self.WARNING))
+                self.assertEqual(json.loads(self.run_request(answer, mode, '--json')), answer)
+
+    def test_sweep_with_a_ready_environment_and_a_planned_build_keeps_the_advisory(self):
+        target = 'sweeps/validate'
+        base = self.after
+        plan = base['preview']
+        sweep = dict(plan['steps'][0], reference=target, number=2, kind='sweep', recipe='recipes/candidate')
+        ready = dict(number=1, action='ready', kind='environment', state='ready',
+                     reference='environments/test-python', inputs={}, environment=None)
+        answer = dict(base, targets=[target], covers=dict(base['covers'], steps=[dict(reference=target, subjects=[])]),
+                      preview=dict(plan, targets=[target], sweep=target, steps=[ready, sweep],
+                                   counts=dict(plan['counts'], ready=1)))
+        output = self.run_request(answer, '--preview')
+        self.assertIn('sweeps/validate can be built.', ' '.join(output.split()))
+        self.assertEqual(output.count(self.WARNING), 1)
+
+    def test_renderer_failure_or_inconsistent_plan_does_not_emit_advisory(self):
+        answer = self.after
+        preview = answer['preview']
+        row = preview['steps'][0]
+        counters = preview['counts']
+        malformed = [
+            dict(preview, steps=[row, dict(row, number=2, action='surprise', reference='steps/other')]),
+            dict(preview, steps=[row, dict(row, number=2, action='ready', reference='steps/other')]),
+            dict(preview, steps=[row, dict(row, number=2, action='ready', reference=row['reference'])],
+                 counts=dict(counters, ready=1)),
+            dict(preview, counts=dict(counters, ready=True)),
+            dict(preview, counts=dict(counters, ready=1)),
+            dict(preview, counts=dict(counters, unexpected=0)),
+        ]
+        for pasted in malformed:
+            with self.subTest(preview=pasted):
+                self.assertNotIn(self.WARNING, self.run_request(dict(answer, preview=pasted), '--preview'))
+        # Keep legacy render failure behavior but never emit a stamp before rendering succeeds.
+        args = cli._parser().parse_args(['request', 'PROJECT', ID, '--preview'])
+        incomplete = dict(row)
+        incomplete.pop('command')
+        incomplete.pop('resources')
+        with patch.object(v1, 'Project') as project, redirect_stdout(io.StringIO()) as output:
+            project.return_value.__enter__.return_value.status.return_value = dict(
+                answer, preview=dict(preview, steps=[incomplete]))
+            with self.assertRaises(KeyError):
+                cli._request(args, 'synthetic')
+        self.assertNotIn(self.WARNING, output.getvalue())
+
+    def test_message_does_not_change_default_wait_and_refusal_or_claim_invalid_payload(self):
+        before = self.after
+        for mode in ((), ('--wait', '1')):
+            self.assertNotIn(self.WARNING, self.run_request(before, *mode))
+        refusal = dict(before, preview=None, preview_problem='The commit changed after review.')
+        self.assertEqual(self.run_request(refusal, '--preview'),
+                         ID + ' awaiting-approval steps/validate\nThe commit changed after review.\n')
+        invalid = [
+            dict(before, state='cancelled'),
+            dict(before, ended=True),
+            {k: v for k, v in before.items() if k != 'preview_problem'},
+            *(dict(before, preview_problem=value) for value in ('Unavailable', '', False)),
+            dict(before, scratch=True),
+            dict(before, covers=None),
+            *(dict(before, covers=dict(before['covers'], scratch=value)) for value in (True, 0, None)),
+            *(dict(before, covers=dict(before['covers'], commit=value))
+              for value in (None, 123, 'b' * 39, 'B' * 40, 'b' * 40 + '\n')),
+            *(dict(before, preview=dict(before['preview'], counts={'build': value}))
+              for value in (0, -1, True, 1.0, '1', None)),
+            dict(before, preview=dict(before['preview'], counts=None)),
+            *(dict(before, preview=dict(before['preview'], scratch=value)) for value in (True, 0, None, 'false')),
+            *(dict(before, preview=dict(before['preview'], notes=value)) for value in ('notes', [0], None)),
+            *(dict(before, preview=dict(before['preview'], steps=value)) for value in ([], None, [0])),
+            dict(before, preview=dict(before['preview'], counts={'build': 2})),
+            dict(before, preview=dict(before['preview'], steps=[dict(action='built', reference=self.target)])),
+            dict(before, covers=dict(before['covers'], steps=[dict(reference='steps/unselected', subjects=[])])),
+        ]
+        for answer in invalid:
+            with self.subTest(answer=answer):
+                self.assertNotIn(self.WARNING, self.run_request(answer, '--preview', render=lambda _: None))
