@@ -153,8 +153,11 @@ def _edits(project, run, replace, drop, append, outputs, script=None, module=Non
         edits[old] = '{output}/' + path
     for word in edits:
         if args.count(word) != 1:
-            raise ProjectError(f'Expected one exact application argument {word!r}. '
-                               'For other changes declare a new trial.', 'invalid')
+            advice = 'For other changes declare a new trial.'
+            if benchmark:
+                advice = ('Inspect the saved evaluator command, then preview the benchmark variant again '
+                          'with an edit matching exactly one current argument.')
+            raise ProjectError(f'Expected one exact application argument {word!r}. {advice}', 'invalid')
     edited = (edits.get(word, word) for word in args)
     updated = command[:first] + [word for word in edited if word is not None]
     updated.extend(append)

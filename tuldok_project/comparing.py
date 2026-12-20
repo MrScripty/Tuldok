@@ -404,6 +404,10 @@ def model_compare(gathered, statistic_name='median'):
         frontiers = []
         for chart in bench['charts']:
             points = {point['subject']: point for series in chart.get('series', []) for point in series['points']}
+            # Historical charts may draw unbound subjects. Do not carry their
+            # influence on dominance or neighbours into a current model comparison.
+            if any(subject in points for subject in chart.get('unbound', ())):
+                continue
             pairs = _frontier_pairs(chart, bench['held'], touching=mine)
             rows = []
             for column in columns:
