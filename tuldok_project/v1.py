@@ -172,6 +172,19 @@ def compare_saved_evidence(directory, *, revision, baseline_benchmark, baseline_
                                  metric=metric)
 
 
+def compare_saved_evidence_coverage(directory, *, revision, baseline_benchmark, baseline_subject,
+                                    candidate_benchmark, candidate_subject, metric) -> dict:
+    """Explain one metric's planned and reported counts at an exact local Git revision.
+
+    This separate view is not a saved comparison, pairing, scientific verification or approval.
+    """
+    from . import saved_comparison
+    return _read_offline_evidence(saved_comparison.compare_coverage, directory, revision=revision,
+                                 baseline_benchmark=baseline_benchmark, baseline_subject=baseline_subject,
+                                 candidate_benchmark=candidate_benchmark, candidate_subject=candidate_subject,
+                                 metric=metric)
+
+
 def compare_saved_evidence_many(directory, *, revision, baseline_benchmark, baseline_subject,
                                 candidate_benchmark, candidate_subject, metrics) -> list[dict]:
     """Read ordered unchanged reports for one to sixteen explicit metrics, atomically.
@@ -513,6 +526,13 @@ def _offline_evidence_capabilities(actions):
                 'result_format': result_format, 'result_keys': list(result_keys)}
     comparison_keys = ['format', 'revision', 'project_path', 'manifest', 'metric',
                        'baseline', 'candidate', 'factors', 'pairing']
+    selectors = ['directory', 'revision', 'baseline_benchmark', 'baseline_subject',
+                 'candidate_benchmark', 'candidate_subject', 'metric']
+    coverage = operation('compare_saved_evidence_coverage', 'tu compare-saved-evidence --coverage', selectors,
+                         'tuldok_saved_comparison_coverage_v1',
+                         ['format', 'revision', 'project_path', 'manifest', 'pairing', 'scientific_verification',
+                          'metric', 'scope', 'declaration_basis', 'sampling_unit', 'case_identity_coverage',
+                          'fit_scope', 'baseline', 'candidate'])
     batch = operation('compare_saved_evidence_many', 'tu compare-saved-evidence --metrics',
                       ['directory', 'revision', 'baseline_benchmark', 'baseline_subject',
                        'candidate_benchmark', 'candidate_subject', 'metrics'],
@@ -528,9 +548,8 @@ def _offline_evidence_capabilities(actions):
             'scientific_verification': False, 'error_type': 'v1.Error', 'next_actions': actions,
             'compare_saved_evidence_many': batch,
             'compare_saved_evidence': operation('compare_saved_evidence', 'tu compare-saved-evidence',
-                ['directory', 'revision', 'baseline_benchmark', 'baseline_subject',
-                 'candidate_benchmark', 'candidate_subject', 'metric'],
-                'tuldok_saved_comparison_v1', comparison_keys),
+                selectors, 'tuldok_saved_comparison_v1', comparison_keys),
+            'compare_saved_evidence_coverage': coverage,
             'check_saved_evidence': operation('check_saved_evidence', 'tu compare-saved-evidence --check-review',
                 ['directory', 'path'], 'tuldok_saved_comparison_v1', comparison_keys),
             'read_case_context': operation('read_case_context', 'tu case-context',

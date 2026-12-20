@@ -9,6 +9,7 @@ from . import documents, folder, results, snapshot
 _METRIC = re.compile(r'[a-z][a-z0-9_]{0,63}')
 _MISSING = object()
 REPORT_FORMAT = 'tuldok_saved_comparison_v1'
+COVERAGE_FORMAT = 'tuldok_saved_comparison_coverage_v1'
 _MAX_CHANGED_KEYS = 12
 _MAX_EXACT_JSON_INTEGER = 2**53 - 1
 MAX_METRICS = 16
@@ -161,6 +162,30 @@ def compare(directory, *, revision, baseline_benchmark, baseline_subject, candid
                                 candidate_subject=candidate_subject, metric=metric).report(metric)
 
 
+def compare_coverage(directory, *, revision, baseline_benchmark, baseline_subject,
+                     candidate_benchmark, candidate_subject, metric):
+    """Read planned and reported counts separately, without altering the saved report."""
+    comparison = _selected_comparison(directory, revision=revision, baseline_benchmark=baseline_benchmark,
+                                      baseline_subject=baseline_subject, candidate_benchmark=candidate_benchmark,
+                                      candidate_subject=candidate_subject, metric=metric)
+    report = comparison.report(metric)
+    coverage = comparison.declared_coverage(report)
+    for role, name in zip(('baseline', 'candidate'), comparison.names):
+        side = report[role]
+        definition, _ = comparison.parsed[name]
+        coverage[role].update(
+            benchmark=side['benchmark'], subject=side['subject'],
+            declared_planned_cases=_bounded_count(definition.get('cases', {}).get('count'), minimum=0),
+            evidence={key: side['evidence'][key] for key in ('definition', 'summary')},
+        )
+    return dict(format=COVERAGE_FORMAT, revision=report['revision'], project_path=report['project_path'],
+                manifest=report['manifest'], pairing=report['pairing'], scientific_verification=False, **coverage)
+
+
+def _bounded_count(value, *, minimum):
+    return value if type(value) is int and minimum <= value <= _MAX_EXACT_JSON_INTEGER else None
+
+
 def _selected_comparison(directory, *, revision, baseline_benchmark, baseline_subject,
                          candidate_benchmark, candidate_subject, metric):
     names = _selection(baseline_benchmark, baseline_subject, candidate_benchmark, candidate_subject)
@@ -254,8 +279,9 @@ class _Comparison:
             expected, declaration = results.declared_tolerance_observations(document, metric)
             measured, unavailable = (report[role]['summary'][key] for key in ('count', 'unavailable'))
             # Do not interpret rounded floats or nonportable integers.
-            if type(expected) is not int or not 0 < expected <= _MAX_EXACT_JSON_INTEGER:
-                expected, declaration = None, None
+            expected = _bounded_count(expected, minimum=1)
+            if expected is None:
+                declaration = None
             measured = measured if measured <= _MAX_EXACT_JSON_INTEGER else None
             unavailable = unavailable if unavailable <= _MAX_EXACT_JSON_INTEGER else None
             # Including reported unavailable observations accounts for them without calling them measured.

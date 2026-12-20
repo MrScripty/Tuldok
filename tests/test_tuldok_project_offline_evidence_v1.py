@@ -1,4 +1,6 @@
 """Public local evidence wrappers share the existing guarded CLI readers and refusals."""
+from contextlib import redirect_stderr, redirect_stdout
+import io
 import json
 import os
 from pathlib import Path
@@ -9,7 +11,8 @@ import unittest
 from unittest.mock import patch
 
 import test_tuldok_project_saved_comparison as fixtures
-from tuldok_project import case_context, saved_comparison, snapshot, v1
+from tuldok_project import case_context, results, saved_comparison, snapshot, v1
+from tuldok_project.__main__ import main
 
 ROOT = Path(__file__).resolve().parents[1]
 GUARD = r'''
@@ -58,6 +61,8 @@ else:
         arguments = ['case-context', directory]
     else:
         arguments = ['compare-saved-evidence', directory, '--json']
+        if operation == 'compare_saved_evidence_coverage':
+            arguments.append('--coverage')
     for key, value in selection.items():
         arguments += ['--check-review' if key == 'path' else '--' + key.replace('_', '-')]
         arguments += value if isinstance(value, list) else [value]
@@ -119,6 +124,136 @@ class PublicOfflineEvidence(unittest.TestCase):
         self.assertEqual(report, [saved_comparison.compare(self.project, **self.selection)])
         self.paired('compare_saved_evidence_many', dict(selection, metrics=['cost', 'missing']), 'not-found')
         self.paired('compare_saved_evidence_many', dict(selection, metrics=['cost', 'cost']), 'invalid')
+
+    def test_guarded_coverage_separates_planned_expected_and_reported_counts(self):
+        before = self.review.read_bytes()
+        d = self.fixture
+        for name, planned, override in [('short', 9, None), ('long', 12, 9)]:
+            document = d.definition(name)
+            document['cases']['count'] = planned
+            document['summary'] = {'statistics': ['median']}
+            rule = {'absolute': 0, 'relative': 0}
+            if override is not None:
+                rule['observations'] = override
+            document['assessment'] = {'tolerances': {'cost': rule}}
+            d.write(f'benchmarks/{name}.json', document)
+        for name, measured, unavailable in [('short', 9, 0), ('long', 1, 1)]:
+            row = results.SummaryRow('fit', 'cost', '', measured, unavailable, *[2.0] * 6, '', '2026-10-26')
+            d.write(f'results/{name}.csv', results.write_results([row]))
+        selected = dict(self.selection, revision=d.commit())
+        direct = self.paired('compare_saved_evidence_coverage', selected)
+        old = v1.compare_saved_evidence(self.project, **selected)
+        rechecked, internal = saved_comparison.check_review_bytes(
+            self.project, json.dumps(old).encode(), include_coverage=True)
+        self.assertEqual(rechecked, old)
+        self.assertEqual(self.review.read_bytes(), before)
+        self.assertEqual(self.paired('check_saved_evidence', {'path': str(self.review)}), json.loads(before))
+        self.assertEqual(direct['format'], 'tuldok_saved_comparison_coverage_v1')
+        self.assertFalse(direct['scientific_verification'])
+        self.assertEqual(direct['fit_scope'], 'not-checked')
+        self.assertEqual(direct['pairing']['state'], 'unavailable')
+        self.assertEqual(direct['sampling_unit'], 'unknown')
+        self.assertEqual(direct['case_identity_coverage'], 'not-checked')
+        for name, values in [('baseline', (9, 9, 'cases.count', 9, 0, 0)),
+                             ('candidate', (12, 9, 'assessment.tolerances.observations', 1, 1, -7))]:
+            side = direct[name]
+            self.assertEqual(tuple(side[k] for k in ('declared_planned_cases', 'declared_expected_observations',
+                                                    'declaration', 'measured_observations',
+                                                    'reported_unavailable_observations',
+                                                    'reported_minus_expected_observations')), values)
+            self.assertEqual({key: side[key] for key in internal[name]}, internal[name])
+            self.assertEqual(side['evidence'], {k: old[name]['evidence'][k] for k in ('definition', 'summary')})
+
+    def test_coverage_has_no_extra_git_calls_or_default_contract_changes(self):
+        with patch.object(snapshot, '_git', wraps=snapshot._git) as git:
+            report = v1.compare_saved_evidence(self.project, **self.selection)
+            ordinary_git = git.call_args_list.copy()
+            git.reset_mock()
+            coverage = v1.compare_saved_evidence_coverage(self.project, **self.selection)
+            self.assertEqual(git.call_args_list, ordinary_git)
+        self.assertEqual(coverage['candidate']['declared_planned_cases'], 64)
+        self.assertEqual(coverage['candidate']['measured_observations'], 64)
+        self.assertIsNone(coverage['candidate']['declared_expected_observations'])
+        self.assertIsNone(coverage['candidate']['reported_minus_expected_observations'])
+        self.assertEqual(coverage['candidate']['state'], 'unknown')
+        self.assertNotIn('declared_planned_cases', report['candidate'])
+        advertised = v1.capabilities()['offline_evidence']['compare_saved_evidence_coverage']
+        self.assertEqual(advertised['result_keys'], list(coverage))
+        self.assertEqual(advertised['result_format'], coverage['format'])
+
+    def test_legacy_compact_prefixes_still_select_only_the_legacy_report(self):
+        report = v1.compare_saved_evidence(self.project, **self.selection)
+        arguments = ['compare-saved-evidence', str(self.project)]
+        for key, value in self.selection.items():
+            arguments.extend(['--' + key.replace('_', '-'), value])
+        compact = json.dumps(report, ensure_ascii=False, separators=(',', ':')) + '\n'
+        for spelling in ('--co', '--com', '--compact'):
+            with self.subTest(spelling=spelling), redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(main([*arguments, spelling]), 0)
+                self.assertEqual(out.getvalue(), compact)
+        for spelling in ('--c', '--ca'):
+            with self.subTest(spelling=spelling), redirect_stdout(io.StringIO()) as out, \
+                    redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as caught:
+                main([*arguments, spelling])
+            self.assertEqual(caught.exception.code, 2)
+            self.assertIn(f'ambiguous option: {spelling} could match', err.getvalue())
+            self.assertEqual(out.getvalue(), '')
+        with redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit) as caught:
+            main(['compare-saved-evidence', '--help'])
+        self.assertEqual(caught.exception.code, 0)
+        self.assertNotIn('--co ', out.getvalue())
+
+    def test_coverage_preserves_declared_zero_cases_but_not_as_a_denominator(self):
+        d = self.fixture
+        for name, explicit_zero in [('short', True), ('long', False)]:
+            definition = d.definition(name)
+            if explicit_zero:
+                definition['cases']['count'] = 0
+            else:
+                del definition['cases']
+            definition['summary'] = {'statistics': ['median']}
+            definition['assessment'] = {'tolerances': {'cost': {'absolute': 0, 'relative': 0}}}
+            d.write(f'benchmarks/{name}.json', definition)
+        selected = dict(self.selection, revision=d.commit())
+        direct = self.paired('compare_saved_evidence_coverage', selected)
+        self.assertEqual(direct['baseline']['declared_planned_cases'], 0)
+        self.assertIsNone(direct['candidate']['declared_planned_cases'])
+        for arm in ('baseline', 'candidate'):
+            self.assertEqual(direct[arm]['state'], 'unknown')
+            self.assertIsNone(direct[arm]['declared_expected_observations'])
+            self.assertIsNone(direct[arm]['reported_minus_expected_observations'])
+
+    def test_coverage_refuses_conflicting_modes_before_git_and_hides_error_text(self):
+        ordinary = ['compare-saved-evidence', str(self.project)]
+        selected = ['--revision', self.selection['revision'], '--baseline-benchmark', 'short',
+                    '--baseline-subject', 'fit', '--candidate-benchmark', 'long', '--candidate-subject', 'fit']
+        with patch.object(snapshot, '_git', side_effect=AssertionError('Git ran')):
+            for flags in (['--check-review', str(self.review)], [*selected, '--metrics', 'cost'],
+                          [*selected, '--metric', 'cost', '--save-review', 'not-saved.json']):
+                with self.subTest(flags=flags), redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()):
+                    self.assertEqual(main([*ordinary, '--coverage', *flags]), 2)
+                    self.assertEqual(out.getvalue(), '')
+        with patch.object(saved_comparison, 'compare_coverage', side_effect=snapshot.SnapshotError(
+                'private store path secret', 'stale')), redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(main([*ordinary, '--coverage', *selected, '--metric', 'cost']), 1)
+        self.assertEqual(json.loads(out.getvalue())['error']['code'], 'stale')
+        self.assertEqual(err.getvalue(), '')
+        self.paired('compare_saved_evidence_coverage', dict(self.selection, revision='0' * 40), 'unknown-commit')
+        self.paired('compare_saved_evidence_coverage', dict(self.selection, metric='missing'), 'not-found')
+        self.fixture.write('results/long.csv', results.write_results([
+            self.fixture.row(2.0, producer='recipes/short')]))
+        self.paired('compare_saved_evidence_coverage', dict(self.selection, revision=self.fixture.commit()), 'stale')
+
+    def test_saved_report_check_refuses_the_distinct_coverage_view(self):
+        original = self.review.read_bytes()
+        coverage = v1.compare_saved_evidence_coverage(self.project, **self.selection)
+        self.review.write_text(json.dumps(coverage))
+        # Wrong format is rejected before any Git read, so use the SDK here.
+        with patch.object(snapshot, '_git', side_effect=AssertionError('Git ran')):
+            with self.assertRaises(v1.Error) as refused:
+                v1.check_saved_evidence(self.project, self.review)
+        self.assertEqual(refused.exception.code, 'invalid')
+        self.review.write_bytes(original)
 
     def test_guarded_unknown_revision_and_stale_refusals(self):
         self.paired('compare_saved_evidence', dict(self.selection, revision='0' * 40), 'unknown-commit')

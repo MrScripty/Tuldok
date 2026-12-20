@@ -169,7 +169,12 @@ def _parser():
     metric_selection.add_argument('--metric', help='exact metric name')
     metric_selection.add_argument('--metrics', nargs='+', metavar='METRIC',
                                   help='one to sixteen explicit metrics; return ordered unchanged reports')
+    saved.add_argument('--coverage', action='store_true',
+                       help='read planned, assessment-expected, measured and unavailable counts for one metric '
+                            'at an exact revision, not a saved report')
     saved.add_argument('--compact', action='store_true', help='emit the same JSON values without indentation')
+    # --co abbreviated --compact before --coverage made that spelling ambiguous.
+    saved.add_argument('--co', dest='compact', action='store_true', help=argparse.SUPPRESS)
     saved.add_argument('--json', action='store_true', help='emit machine-readable JSON (the default)')
     saved.add_argument('--save-review', metavar='NEW_FILE',
                        help='save the comparison as JSON, refusing any existing destination')
@@ -3316,6 +3321,11 @@ def main(argv=None):
         selected = dict(metric=arguments.metric, baseline_benchmark=arguments.baseline_benchmark,
                         baseline_subject=arguments.baseline_subject, candidate_benchmark=arguments.candidate_benchmark,
                         candidate_subject=arguments.candidate_subject)
+        if arguments.coverage and (arguments.check_review is not None or arguments.metrics is not None
+                                   or arguments.save_review is not None):
+            print('Use --coverage with one --metric and --revision; do not save or recheck it as a report.',
+                  file=sys.stderr)
+            return 2
         if arguments.check_review is not None:
             if any(value is not None for value in (*selected.values(), arguments.metrics, arguments.save_review)):
                 print('Use --check-review without manual selectors or --save-review.', file=sys.stderr)
@@ -3334,11 +3344,16 @@ def main(argv=None):
                 del selected['metric']
                 result = saved_comparison.compare_many(arguments.folder, revision=arguments.revision,
                                                        metrics=arguments.metrics, **selected)
+            elif arguments.coverage:
+                result = saved_comparison.compare_coverage(arguments.folder, revision=arguments.revision, **selected)
             else:
                 result = saved_comparison.compare(arguments.folder, revision=arguments.revision, **selected)
                 if arguments.save_review is not None:
                     _write_comparison(arguments.save_review, result, label='saved evidence comparison')
         except (ValueError, OSError, snapshot.SnapshotError, UsageError) as exc:
+            if arguments.coverage:
+                _json(saved_comparison_refusal.refusal(exc))
+                return 1
             if arguments.json or arguments.compact:
                 original = exc.__context__ if isinstance(exc, UsageError) else None
                 _json(saved_comparison_refusal.refusal(original if isinstance(original, OSError) else exc))
