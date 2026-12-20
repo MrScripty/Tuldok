@@ -9,3 +9,9 @@
 .decision-result pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
 .decision-review :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 @media(max-width: 800px) { .decision-grid { grid-template-columns: 1fr; gap: 4px; } .decision-review { padding: 12px; } }
+.proposal-selection { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; max-width: 760px; }
+.proposal-selection label { display: grid; gap: 4px; }
+.proposal-selection input { width: 100%; min-height: 36px; box-sizing: border-box; font: inherit; }
+.proposal-selection button { justify-self: start; }
+.decision-reference, .decision-authored { overflow-wrap: anywhere; }
+.proposal-files { padding-left: 22px; }

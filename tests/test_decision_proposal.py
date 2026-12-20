@@ -1,0 +1,233 @@
+"""Exact portable bytes, not a connected run or asserted finding."""
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from test_next_test_decision_rule import valid
+from tuldok_project import decision_proposal as d, snapshot
+
+
+class DecisionProposalTests(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.repo = self.root / 'repo'
+        self.repo.mkdir()
+        self.project = self.repo / 'étude'
+        self.project.mkdir()
+        self.git('init', '-q')
+        self.id = 'a' * 32
+        self.manifest = {'format': 'tuldok_project_v1', 'id': self.id, 'name': 'Toy',
+                         'code_root': '..', 'code_paths': ['source/input.csv']}
+        self.write('tuldok.json', self.manifest)
+        self.write('notes/rule.json', valid())
+        self.write('notes/evidence.json', {'human': 'No outcome.'})
+        self.write('notes/other.md', 'Unrelated')
+        self.write('../source/input.csv', 'group,label\na,2\nb,3\n')
+        self.base = self.commit('pin sources')
+        self.selection = dict(directory=self.project, revision=self.base, question='What changed?',
+                              rationale='A group correction may change the interpretation.',
+                              next_test='Inspect the changed group on an independent sample.',
+                              rule='notes/rule.json', evidence=[dict(scope='project', path='notes/evidence.json')],
+                              inputs=[dict(scope='code', path='source/input.csv')])
+
+    def git(self, *args):
+        return subprocess.check_output(['git', '-C', str(self.repo), '-c', 'user.name=Fixture',
+                                        '-c', 'user.email=fixture@example.invalid', *args], text=True).strip()
+
+    def write(self, path, value):
+        path = self.project / path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(value, bytes):
+            path.write_bytes(value)
+        else:
+            path.write_text(value if isinstance(value, str) else json.dumps(value), encoding='utf-8')
+
+    def commit(self, label):
+        self.git('add', '--all')
+        self.git('commit', '-qm', label)
+        return self.git('rev-parse', 'HEAD')
+
+    def saved(self):
+        self.proposal = d.preview(**self.selection)
+        self.write('notes/proposal.json', self.proposal)
+        return self.commit('author and commit a proposal')
+
+    def test_full_sha256_only_on_sha256_repository(self):
+        original = self.repo
+        self.repo = self.root / 'sha256'
+        subprocess.run(['git', 'init', '-q', '--object-format=sha256', str(self.repo)], check=True)
+        self.project = self.repo / 'étude'
+        for path in ('étude/tuldok.json', 'étude/notes/rule.json', 'étude/notes/evidence.json',
+                     'source/input.csv'):
+            dst = self.repo / path
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes((original / path).read_bytes())
+        self.base = self.commit('pin SHA-256 sources')
+        self.assertEqual(len(self.base), 64)
+        self.selection.update(directory=self.project, revision=self.base)
+        with self.assertRaisesRegex(d.Refused, 'invalid-revision'):
+            d.preview(**(self.selection | {'revision': self.base[:40]}))
+        rev = self.saved()
+        with self.assertRaisesRegex(d.Refused, 'invalid-revision'):
+            d.reopen(self.project, 'proposal.json', revision=rev[:40])
+        checked = d.reopen(self.project, 'proposal.json', revision=rev, compare_to=self.base)
+        self.assertEqual(checked['original']['state'], 'checked')
+        self.assertEqual(checked['comparison']['state'], 'checked')
+        partial = d.reopen(self.project, 'proposal.json', revision=rev, compare_to=self.base[:40])
+        self.assertEqual(partial['comparison']['reason'], 'invalid-revision')
+
+    def test_preview_and_reopen_are_exact_scoped_and_never_write(self):
+        before = self.git('status', '--porcelain')
+        expected = d.preview(**self.selection)
+        self.assertFalse((self.project / 'notes/proposal.json').exists())
+        self.assertEqual(self.git('status', '--porcelain'), before)
+        rev = self.saved()
+        calls = []
+        real = snapshot._git
+
+        def only_reads(directory, purpose, *args, **kw):
+            calls.append(args[0]); self.assertIn(args[0], ('rev-parse', 'cat-file', 'ls-tree'))
+            return real(directory, purpose, *args, **kw)
+
+        with patch.object(snapshot, '_git', side_effect=only_reads):
+            output = d.reopen(self.project, 'proposal.json', revision=rev, expected_project=self.id)
+        self.assertTrue(calls)
+        self.assertEqual(output['proposal'], expected)
+        self.assertEqual(output['proposal_source']['blob'], self.git('rev-parse', f'{rev}:étude/notes/proposal.json'))
+        self.assertEqual(output['proposal']['inputs'][0]['blob'], self.git('rev-parse', f'{self.base}:source/input.csv'))
+        self.assertEqual(output['proposal']['inputs'][0]['sha256'], hashlib.sha256((self.repo/'source/input.csv').read_bytes()).hexdigest())
+        self.assertEqual(output['original']['state'], 'checked')
+        self.assertEqual(output['comparison']['state'], 'checked')
+        self.assertEqual([v['state'] for v in output['comparison']['files']], ['unchanged']*3)
+        self.assertFalse(output['scientific_verification'])
+        self.assertNotIn(str(self.root), json.dumps(output))
+        self.assertEqual(self.git('status', '--porcelain'), before)
+
+    def test_historical_proposal_ignores_dirty_and_unrelated_then_finds_relevant_delta(self):
+        rev = self.saved()
+        original = d.reopen(self.project, 'proposal.json', revision=rev)
+        self.write('../source/input.csv', 'draft')
+        dirty = d.reopen(self.project, 'proposal.json', revision=rev)
+        self.assertEqual(dirty, original)
+        self.git('restore', 'source/input.csv')
+        self.write('notes/other.md', 'Edited unrelated note')
+        unrelated = self.commit('unrelated edit')
+        after_note = d.reopen(self.project, 'proposal.json', revision=rev, compare_to=unrelated)
+        self.assertEqual(original['comparison']['files'], after_note['comparison']['files'])
+        self.write('../source/input.csv', 'group,label\na,2\na,3\n')
+        (self.project/'notes/evidence.json').unlink()
+        fresh = self.commit('correct relevant input, remove obsolete evidence')
+        changed = d.reopen(self.project, 'proposal.json', revision=rev, compare_to=fresh)
+        self.assertEqual(changed['original'], original['original'])
+        self.assertEqual(changed['proposal_source'], original['proposal_source'])
+        self.assertEqual([v['state'] for v in changed['comparison']['files']], ['unchanged','missing','changed'])
+        self.assertEqual(changed['comparison']['files'][2]['current_blob'], self.git('rev-parse', f'{fresh}:source/input.csv'))
+
+    def test_shallow_missing_basis_and_recovery(self):
+        rev = self.saved()
+        clone = self.root/'clone'
+        subprocess.run(['git', 'clone', '-q', '--depth=1', self.repo.as_uri(), str(clone)], check=True)
+        path = clone/'étude'
+        shallow = d.reopen(path, 'proposal.json', revision=rev)
+        self.assertEqual(shallow['original'], {'revision': self.base, 'state': 'unavailable', 'reason': 'unknown-commit'})
+        self.assertEqual(shallow['comparison']['state'], 'not-checked')
+        subprocess.run(['git','-C',str(clone),'fetch','-q','--unshallow','origin'], check=True)
+        self.assertEqual(d.reopen(path, 'proposal.json', revision=rev), d.reopen(self.project, 'proposal.json', revision=rev))
+
+    def test_tampered_pin_and_unauthorized_project_refuse(self):
+        self.saved()
+        self.proposal['inputs'][0]['sha256'] = 'b' * 64
+        self.write('notes/proposal.json', self.proposal)
+        wrong = self.commit('modify pin without source change')
+        result = d.reopen(self.project, 'proposal.json', revision=wrong)
+        self.assertEqual(result['original']['reason'], 'pin-mismatch')
+        self.assertEqual(result['comparison']['state'], 'not-checked')
+        with patch.object(d, '_decode', side_effect=AssertionError('read wrong project')):
+            with self.assertRaisesRegex(d.Refused, 'project-mismatch'):
+                d.reopen(self.project, 'proposal.json', revision=wrong, expected_project='b'*32)
+
+    def test_bound_selectors_and_strict_authored_document(self):
+        self.write('../sibling/private.csv', 'SIBLING')
+        self.write('notes/linked.json', '{}')
+        (self.project/'notes/alias').symlink_to('../notes/linked.json')
+        revision = self.commit('unselected files')
+        for options, reason in (
+            ({'inputs': [{'scope': 'code', 'path': 'sibling/private.csv'}]}, 'external-source-not-listed'),
+            ({'inputs': [{'scope': 'project', 'path': '../sibling/private.csv'}]}, 'invalid-path'),
+            ({'inputs': [{'scope': 'project', 'path': 'notes/alias'}]}, 'missing-regular-file'),
+            ({'inputs': self.selection['inputs'] * 2}, 'duplicate-selection'),
+            ({'question': 'bad\udcff'}, 'invalid-authored-text'),
+            ({'revision': 'HEAD'}, 'invalid-revision'),
+        ):
+            with self.subTest(reason=reason):
+                with self.assertRaisesRegex(d.Refused, reason):
+                    d.preview(**(self.selection | {'revision': revision} | options))
+        rev = self.saved()
+        for note in ('../tuldok.json','/tmp/user.json','proposal\u202e.json'):
+            with self.assertRaisesRegex(d.Refused, 'invalid-path'):
+                d.reopen(self.project, note, revision=rev)
+        self.write('notes/proposal.json', b'{"format":"invalid","format":"duplicate"}')
+        with self.assertRaisesRegex(d.Refused, 'invalid-proposal'):
+            d.reopen(self.project, 'proposal.json', revision=self.commit('damaged note'))
+
+    def test_ascii_preview_respects_same_size_cap_as_reopen(self):
+        with self.assertRaisesRegex(d.Refused, 'proposal-too-large'):
+            d.preview(**(self.selection | {key: '😀' * 2000 for key in ('question', 'rationale', 'next_test')}))
+        sized = d.preview(**(self.selection | {'question': '😀' * 2000}))
+        raw = (json.dumps(sized, ensure_ascii=True, indent=2, allow_nan=False) + '\n').encode('ascii')
+        self.write('notes/proposal.json', raw)
+        rev = self.commit('save near-bounded ASCII preview')
+        self.assertEqual(d.reopen(self.project, 'proposal.json', revision=rev)['proposal'], sized)
+
+    def test_resolved_repository_paths_share_the_roundtrip_cap(self):
+        # Parts are valid on disk and selections themselves fit the cap. An
+        # absolute project-prefix/code-root join must still fit the pin schema.
+        deep = '/'.join(('a' * 180, 'b' * 180))
+        local = '/'.join(('notes', 'c' * 180, 'evidence.json'))
+        prefix = self.project.parent / deep / self.project.name
+        for path in ('tuldok.json', 'notes/rule.json'):
+            dst = prefix / path
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes((self.project / path).read_bytes())
+        dst = prefix / local
+        dst.parent.mkdir(parents=True)
+        dst.write_text('evidence')
+        deep_revision = self.commit('deep but supported Git paths')
+        self.assertLessEqual(len(local), 512)
+        self.assertGreater(len(dst.relative_to(self.repo).as_posix()), 512)
+        with self.assertRaisesRegex(d.Refused, 'invalid-path'):
+            d.preview(**(self.selection | {'directory': prefix, 'revision': deep_revision,
+                                           'evidence': [{'scope': 'project', 'path': local}]}))
+
+        proposal_revision = self.saved()
+        shifted = self.repo / deep / ('d' * 180) / 'source/input.csv'
+        shifted.parent.mkdir(parents=True)
+        shifted.write_bytes((self.repo / 'source/input.csv').read_bytes())
+        self.write('tuldok.json', self.manifest | {'code_root': '../' + deep + '/' + 'd' * 180})
+        comparison_revision = self.commit('shift code root past portable pin limit')
+        result = d.reopen(self.project, 'proposal.json', revision=proposal_revision,
+                          compare_to=comparison_revision)
+        self.assertEqual(result['original']['state'], 'checked')
+        self.assertEqual(result['comparison']['state'], 'partial')
+        self.assertEqual(result['comparison']['files'][2]['reason'], 'invalid-path')
+        self.assertIsNone(result['comparison']['files'][2]['current_blob'])
+
+    def test_prior_scope_is_not_authorization_for_new_commit(self):
+        rev = self.saved()
+        self.write('tuldok.json', self.manifest | {'code_paths': ['source']})
+        no_allowlist = self.commit('remove exact file permission')
+        result = d.reopen(self.project, 'proposal.json', revision=rev, compare_to=no_allowlist)
+        self.assertEqual(result['original']['state'], 'checked')
+        self.assertEqual(result['comparison']['state'], 'partial')
+        self.assertEqual(result['comparison']['files'][2]['reason'], 'external-source-not-listed')
+        self.write('tuldok.json', self.manifest | {'id': 'b'*32})
+        other = self.commit('change project identity')
+        result = d.reopen(self.project, 'proposal.json', revision=rev, compare_to=other)
+        self.assertEqual(result['comparison']['reason'], 'project-mismatch')
+        self.assertEqual(result['comparison']['files'], [])

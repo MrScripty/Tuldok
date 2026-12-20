@@ -862,8 +862,14 @@ def make_handler(dataset, observer=None):
                                '/static/vendor/ubuntu-sans/UbuntuSansMono[wght].ttf': ('vendor/ubuntu-sans/UbuntuSansMono[wght].ttf', 'font/ttf'),
                                '/static/vendor/ubuntu-sans/UbuntuSansMono-Italic[wght].ttf': ('vendor/ubuntu-sans/UbuntuSansMono-Italic[wght].ttf', 'font/ttf'),
                                '/static/vendor/ubuntu-sans/LICENCE.txt': ('vendor/ubuntu-sans/LICENCE.txt', 'text/plain')})
-                if getattr(dataset, 'project_folder_mode', False) and path in ('/', '/workspaces', '/workbench'):
-                    path = '/project-workspace'
+                if getattr(dataset, 'project_folder_mode', False):
+                    assets.update({
+                        '/project-workspace/decision-review.css': ('project-workspace/decision-review.css', 'text/css'),
+                        '/project-workspace/decision-review.js': ('project-workspace/decision-review.js', 'text/javascript'),
+                        '/project-workspace/decision-proposal.js': ('project-workspace/decision-proposal.js', 'text/javascript'),
+                    })
+                    if path in ('/', '/workspaces', '/workbench'):
+                        path = '/project-workspace'
                 if path in assets:
                     name, kind = assets[path]
                     return self.reply((ROOT / 'static' / name).read_bytes(), content_type=kind + '; charset=utf-8')

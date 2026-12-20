@@ -93,6 +93,24 @@ def _parser():
     export.add_argument('--review', required=True, metavar='FILE',
                         help='the complete preview-export --json output, after local review of inventory and warnings')
     export.add_argument('--json', action='store_true', help='print the saved local destination and reviewed scope')
+    proposal = commands.add_parser(
+        'decision-proposal', help='preview or reopen a portable proposal with exact Git evidence; never approve work')
+    proposal_commands = proposal.add_subparsers(dest='proposal_action', required=True)
+    preview = proposal_commands.add_parser('preview', help='print a proposed note; no files are written')
+    preview.add_argument('folder', help='the project folder holding tuldok.json')
+    preview.add_argument('--revision', required=True, help='full local Git commit for the rule and declared files')
+    preview.add_argument('--question', required=True, help='share-safe authored research question')
+    preview.add_argument('--rationale', required=True, help='share-safe authored reason for the next test')
+    preview.add_argument('--next-test', required=True, help='share-safe authored proposal, not a command to run')
+    preview.add_argument('--rule', required=True, help='project-relative decision-rule JSON path')
+    for option in ('evidence', 'input'):
+        preview.add_argument('--' + option, action='append', nargs=2, required=True, metavar=('SCOPE', 'PATH'),
+                             help='repeat as needed; scope is project or code; use a path relative to that scope')
+    reopen = proposal_commands.add_parser('open', help='recheck an explicitly named committed proposal')
+    reopen.add_argument('folder', help='the project folder holding tuldok.json')
+    reopen.add_argument('note', help='proposal path relative to the project notes directory')
+    reopen.add_argument('--revision', required=True, help='full local Git commit holding the proposal')
+    reopen.add_argument('--compare-to', help='optional full local Git commit to check for relevant changes')
     from . import case_context
     case_context.configure_parser(commands.add_parser(
         'case-context', help='inspect Git-authored case declarations and methods citations without a database',
@@ -3004,8 +3022,31 @@ def _print_experiment(arguments, item):
     return 0
 
 
+def _decision_proposal(arguments):
+    from . import v1
+
+    try:
+        if arguments.proposal_action == 'preview':
+            result = v1.preview_decision_proposal(
+                arguments.folder, revision=arguments.revision, question=arguments.question,
+                rationale=arguments.rationale, next_test=arguments.next_test, rule=arguments.rule,
+                evidence=[{'scope': scope, 'path': path} for scope, path in arguments.evidence],
+                inputs=[{'scope': scope, 'path': path} for scope, path in arguments.input])
+        else:
+            result = v1.open_decision_proposal(arguments.folder, arguments.note, revision=arguments.revision,
+                                               compare_to=arguments.compare_to)
+    except v1.Error as exc:
+        # Do not echo authored text, paths or lower-level diagnostic details on refusal.
+        print(json.dumps({'error': {'code': exc.code}}, ensure_ascii=True))
+        return 1
+    print(json.dumps(result, ensure_ascii=True, allow_nan=False, indent=2))
+    return 0
+
+
 def main(argv=None):
     arguments = _parser().parse_args(argv)  # exits with status 2 on a usage error
+    if arguments.command == 'decision-proposal':
+        return _decision_proposal(arguments)
     if arguments.command == 'case-context':
         from . import case_context
         return case_context.run(arguments)

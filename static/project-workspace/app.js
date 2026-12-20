@@ -326,7 +326,10 @@
     window.addEventListener('hashchange', () => { parse(); render(); });
     window.addEventListener('focus', () => { if (data.summary || failed) reread('focus'); });
     // Who may use a control comes from the session: draw the controls again when it changes.
-    window.addEventListener('tuldok-session', () => {
+    function sessionChanged() {
+      // Replace protected state, not just its values: in-flight reads belong to the old session.
+      state.ui.decisionReview = {};
+      state.ui.decisionProposal = {};
       delete state.ui.savedDecision;
       delete state.ui.openedCase;
       delete state.ui.previousReport;
@@ -350,7 +353,9 @@
         if (data.map) act.redraw();
         else { strip(); render(); }
       }
-    });
+    }
+    window.addEventListener('tuldok-session', sessionChanged);
+    window.addEventListener('tuldok-session-ended', sessionChanged);
     { const q = new URLSearchParams(location.search); state.benchmark = q.get('benchmark') || null; state.cmp = (q.get('cmp') || '').split(',').filter(Boolean).slice(0, COMPARE_MOST); for (const k of ADDRESSED) if (q.get(k)) state.ui[k] = q.get(k); }
     // The tab bar, once (spec-w4 R5): render() sets which link is current.
     for (const [id, label] of TABS) { const a = document.createElement('a'); a.href = '#' + id; a.textContent = label; a.dataset.tab = id; $('tabs').appendChild(a); }

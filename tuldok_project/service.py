@@ -153,7 +153,8 @@ SERVING_CALLS = ('served', 'serve_session', 'serve_start', 'serve_approve', 'ser
                  'serve_values')
 OUTSIDE_LOCK = ANNOTATION_READS + COMPARING_READS + SERVING_CALLS + (
     'keep_annotation', 'endpoint', 'set_endpoint', 'find_endpoints', 'suggestion_models', 'suggest_annotation',
-    'embeddings', 'set_embedder', 'wait_build', 'output_table', 'output_figure', 'saved_case', 'experiment_notes', 'case_followup')
+    'embeddings', 'set_embedder', 'wait_build', 'output_table', 'output_figure', 'saved_case', 'experiment_notes', 'case_followup',
+    'decision_review_proposal')
 POLL_SECONDS = 1.0          # how often the worker looks for a queued request
 CLOSE_SECONDS = 30.0        # how long close() waits for the worker
 WORKER_LOCK = 'build-requests.lock'
@@ -737,6 +738,17 @@ class Service:
                 return decision_review.read_project(project, **arguments)
             except decision_review.Refused as error:
                 raise store.ProjectError("Decision review unavailable. Re-read the exact target.", error.code) from None
+
+    def _decision_review_proposal(self, arguments, actor):
+        from . import decision_proposal
+        try:
+            return decision_proposal.reopen(self.folder, arguments['name'] + '.json',
+                                            revision=arguments['revision'],
+                                            compare_to=arguments.get('compare_to'),
+                                            expected_project=self.project_id)
+        except decision_proposal.Refused as error:
+            raise store.ProjectError('Decision proposal unavailable. Check its name and committed revision.',
+                                     error.code) from None
 
     def _runs(self, arguments, actor):
         with self._open() as project:

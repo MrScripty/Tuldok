@@ -1,0 +1,269 @@
+"""An authored decision proposal in Git, not an approval or a finding.
+
+Preview never saves. Reopen reads only explicitly selected committed files;
+working edits, unrelated notes, local profiles and runs are outside the view.
+"""
+from decimal import Decimal, InvalidOperation
+import hashlib
+import json
+import re
+
+from . import decision_rule, documents, folder, group_membership, saved_comparison, snapshot
+
+FORMAT = 'tuldok_decision_proposal_v1'
+CHECK_FORMAT = 'tuldok_decision_proposal_check_v1'
+NOTE_LIMIT = 64 * 1024
+SOURCE_LIMIT = 1024 * 1024
+MAX_SELECTIONS = 8
+_TEXT_LIMIT = 2000
+_COMMIT = re.compile(r'(?:[a-f0-9]{40}|[a-f0-9]{64})')
+_SHA256 = re.compile(r'[a-f0-9]{64}')
+_PROJECT_ID = re.compile(r'[a-f0-9]{32}')
+_FIELDS = {'format', 'project', 'basis_revision', 'question', 'rationale', 'next_test', 'rule', 'evidence', 'inputs'}
+_PIN_FIELDS = {'scope', 'path', 'repository_path', 'blob', 'sha256'}
+_UNAVAILABLE = {'unknown-commit', 'not-in-git', 'git-failed', 'local-git-read-failed'}
+_NOTICE = ('Checks committed file identities and a rule declaration, not evaluator consumption, '
+           'exposure, scientific validity, execution authority or approval. '
+           'Working edits and unselected files are outside this check.')
+
+
+class Refused(ValueError):
+    def __init__(self, code):
+        self.code = code
+        super().__init__(code)
+
+
+def _is(value, pattern):
+    return isinstance(value, str) and pattern.fullmatch(value) is not None
+
+
+def _shape(value, fields):
+    return isinstance(value, dict) and set(value) == fields
+
+
+def _text(value):
+    if (not isinstance(value, str) or not value.strip() or len(value) > _TEXT_LIMIT
+            or any(not c.isprintable() and c not in '\t\n' for c in value)):
+        raise Refused('invalid-authored-text')
+    return value
+
+
+def _path(value):
+    if (not isinstance(value, str) or len(value) > 512 or '\\' in value
+            or not group_membership._printable_path(value)):
+        raise Refused('invalid-path')
+    return value
+
+
+def _selection(value, *, pinned=False):
+    if (not _shape(value, _PIN_FIELDS if pinned else {'scope', 'path'})
+            or value['scope'] not in ('project', 'code')):
+        raise Refused('invalid-selection')
+    _path(value['path'])
+    if pinned:
+        _path(value['repository_path'])
+        if not _is(value['blob'], _COMMIT) or not _is(value['sha256'], _SHA256):
+            raise Refused('invalid-pin')
+    return value
+
+
+def _selections(value, *, pinned=False):
+    if not isinstance(value, (tuple, list)) or not 1 <= len(value) <= MAX_SELECTIONS:
+        raise Refused('selection-count')
+    found = [_selection(item, pinned=pinned) for item in value]
+    if len({(item['scope'], item['path']) for item in found}) != len(found):
+        raise Refused('duplicate-selection')
+    return found
+
+
+def _revision(directory, commit, expected_project=None):
+    if not _is(commit, _COMMIT):
+        raise Refused('invalid-revision')
+    try:
+        project = snapshot.ProjectDocuments(directory, commit=commit)
+        if project.prefix:
+            _path(project.prefix)
+        snapshot.require_commit(project.top, commit)
+        if snapshot._git(project.top, 'verify the proposal revision', 'cat-file', '-t', commit).strip() != b'commit':
+            raise Refused('commit-required')
+        resolved = snapshot._git(project.top, 'resolve the exact proposal revision', 'rev-parse', '--verify',
+                                 '--end-of-options', f'{commit}^{{commit}}').strip()
+        if resolved != commit.encode('ascii'):
+            raise Refused('invalid-revision')
+        path = project._local(folder.PROJECT_FILE)
+        manifest = snapshot.file_at(project.top, commit, path, folder.PROJECT_LIMIT, regular_only=True)
+        if manifest is None:
+            raise Refused('missing-project')
+        document = saved_comparison._document(manifest[1], 'project', folder.PROJECT_FILE)
+    except snapshot.SnapshotError as error:
+        raise Refused(error.code) from None
+    except OSError:
+        raise Refused('local-git-read-failed') from None
+    identity = {'id': document['id'], 'path': project.prefix or '.'}
+    if expected_project is not None and identity['id'] != expected_project:
+        raise Refused('project-mismatch')
+    return project, document, identity
+
+
+def _resolve(project, document, selection):
+    path = selection['path']
+    if selection['scope'] == 'project':
+        return _path(project._local(path))
+    try:
+        _, (resolved,) = group_membership._csv_paths(project, document, (path,))
+    except (group_membership.Refused, snapshot.SnapshotError) as error:
+        raise Refused(getattr(error, 'reason', None) or error.code) from None
+    return _path(resolved)
+
+
+def _file(project, path, limit):
+    try:
+        return snapshot.file_at(project.top, project.commit, path, limit, regular_only=True)
+    except snapshot.SnapshotError as error:
+        raise Refused(error.code) from None
+    except OSError:
+        raise Refused('local-git-read-failed') from None
+
+
+def _pin(project, document, selection, limit):
+    path = _resolve(project, document, selection)
+    found = _file(project, path, limit)
+    if found is None:
+        raise Refused('missing-regular-file')
+    blob, raw = found
+    return {'scope': selection['scope'], 'path': selection['path'],
+            'repository_path': path, 'blob': blob, 'sha256': hashlib.sha256(raw).hexdigest()}, raw
+
+
+def _rule_check(raw):
+    try:
+        documents.decode(raw)  # strict UTF-8, finite numbers, no duplicate keys
+        result = decision_rule.preflight(json.loads(raw, parse_float=Decimal))
+    except (ValueError, RecursionError, InvalidOperation):
+        raise Refused('invalid-rule') from None
+    if result['state'] != 'declared':
+        raise Refused('invalid-rule')
+    return result
+
+
+def preview(directory, *, revision, question, rationale, next_test, rule, evidence, inputs):
+    """Construct bounded note content from one explicit Git revision; do not save."""
+    question, rationale, next_test = map(_text, (question, rationale, next_test))
+    rule = {'scope': 'project', 'path': _path(rule)}
+    evidence, inputs = _selections(evidence), _selections(inputs)
+    project, document, identity = _revision(directory, revision)
+    rule_pin, raw = _pin(project, document, rule, decision_rule.LIMIT)
+    _rule_check(raw)
+    proposal = {'format': FORMAT, 'project': identity, 'basis_revision': revision,
+                'question': question, 'rationale': rationale, 'next_test': next_test, 'rule': rule_pin,
+                'evidence': [_pin(project, document, item, SOURCE_LIMIT)[0] for item in evidence],
+                'inputs': [_pin(project, document, item, SOURCE_LIMIT)[0] for item in inputs]}
+    # The normal ASCII JSON CLI preview must be saveable under the reopen cap.
+    if len(json.dumps(proposal, ensure_ascii=True, indent=2, allow_nan=False)) + 1 > NOTE_LIMIT:
+        raise Refused('proposal-too-large')
+    return proposal
+
+
+def _decode(raw):
+    try:
+        note = documents.decode(raw)
+    except (ValueError, RecursionError):
+        raise Refused('invalid-proposal') from None
+    if (not _shape(note, _FIELDS) or note['format'] != FORMAT
+            or not _shape(note['project'], {'id', 'path'}) or not _is(note['project']['id'], _PROJECT_ID)
+            or not _is(note['basis_revision'], _COMMIT)):
+        raise Refused('invalid-proposal')
+    if note['project']['path'] != '.':
+        _path(note['project']['path'])
+    for word in ('question', 'rationale', 'next_test'):
+        _text(note[word])
+    if _selection(note['rule'], pinned=True)['scope'] != 'project':
+        raise Refused('invalid-rule')
+    for role in ('evidence', 'inputs'):
+        _selections(note[role], pinned=True)
+    return note
+
+
+def _pins(proposal):
+    return [('rule', proposal['rule'], decision_rule.LIMIT),
+            *(('evidence', pin, SOURCE_LIMIT) for pin in proposal['evidence']),
+            *(('input', pin, SOURCE_LIMIT) for pin in proposal['inputs'])]
+
+
+def _unready(error):
+    return {'state': 'unavailable' if error.code in _UNAVAILABLE else 'refused', 'reason': error.code}
+
+
+def _original(directory, proposal):
+    revision = proposal['basis_revision']
+    try:
+        project, document, identity = _revision(directory, revision, proposal['project']['id'])
+        if identity != proposal['project']:
+            raise Refused('project-mismatch')
+        for kind, pin, limit in _pins(proposal):
+            actual, raw = _pin(project, document, pin, limit)
+            if pin != actual:
+                raise Refused('pin-mismatch')
+            if kind == 'rule':
+                rule = _rule_check(raw)
+    except Refused as error:
+        return {'revision': revision, **_unready(error)}
+    return {'revision': revision, 'state': 'checked', 'rule_check': rule}
+
+
+def _comparison(directory, revision, proposal):
+    try:
+        project, document, identity = _revision(directory, revision, proposal['project']['id'])
+        if identity != proposal['project']:
+            raise Refused('project-mismatch')
+    except Refused as error:
+        return {'revision': revision, 'files': [], **_unready(error)}
+    entries = []
+    for kind, pin, _ in _pins(proposal):
+        result = {'kind': kind, 'scope': pin['scope'], 'path': pin['path'],
+                  'original_blob': pin['blob'], 'current_blob': None}
+        try:
+            path = _resolve(project, document, pin)
+            found = _file(project, path, None)  # Compare identity, not current content.
+        except Refused as error:
+            result.update(_unready(error))
+        else:
+            if found is None:
+                result['state'] = 'missing'
+            else:
+                result['current_blob'] = found[0]
+                result['state'] = ('unchanged' if found[0] == pin['blob'] and path == pin['repository_path']
+                                   else 'changed')
+        entries.append(result)
+    state = 'checked' if all(x['state'] not in ('refused', 'unavailable') for x in entries) else 'partial'
+    return {'revision': revision, 'state': state, 'files': entries}
+
+
+def reopen(directory, note, *, revision, compare_to=None, expected_project=None):
+    """Recheck a committed proposal and compare explicitly selected committed files.
+
+    expected_project is for callers already bound to an authorized project. It
+    is checked before reading the selected note, and all basis/current reads
+    are bound to that same committed identity.
+    """
+    note = _path(note)
+    if not note.endswith('.json'):
+        raise Refused('invalid-note-path')
+    if compare_to is not None and not _is(compare_to, _COMMIT):
+        raise Refused('invalid-revision')
+    at = revision if compare_to is None else compare_to
+    project, _, identity = _revision(directory, revision, expected_project)
+    path = f'{folder.NOTES}/{note}'
+    found = _file(project, project._local(path), NOTE_LIMIT)
+    if found is None:
+        raise Refused('missing-proposal')
+    blob, raw = found
+    proposal = _decode(raw)
+    if proposal['project'] != identity:
+        raise Refused('project-mismatch')
+    source = {'revision': revision, 'path': path, 'blob': blob, 'sha256': hashlib.sha256(raw).hexdigest()}
+    original = _original(directory, proposal)
+    comparison = (_comparison(directory, at, proposal) if original['state'] == 'checked'
+                  else {'revision': at, 'state': 'not-checked', 'files': []})
+    return {'format': CHECK_FORMAT, 'proposal': proposal, 'proposal_source': source, 'original': original,
+            'comparison': comparison, 'scientific_verification': False, 'notice': _NOTICE}

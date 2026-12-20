@@ -43,7 +43,15 @@ DISCOVERY = '9c02284ed750bce31c53100d4657deaf40b519c9d17d5e3165b6b6342930b660'
 PROJECT_NAMES = {'project.' + operation.name for operation in operations.OPERATIONS}
 AGENT_SCOPES = ['inspect', 'edit', 'execute', 'cancel']
 # The files of the project workspace page and their media types (app.py serves each with '; charset=utf-8').
+DECISION_FILES = {
+    '/project-workspace/decision-review.css': 'text/css',
+    '/project-workspace/decision-review.js': 'text/javascript',
+    '/project-workspace/decision-proposal.js': 'text/javascript',
+}
+DECISION_UNLISTED = ('/static/project-workspace/decision-review.js', '/project-workspace/decision-review',
+                     '/project-workspace/decision-proposal.css', '/project-workspace/unlisted-decision.js')
 WORKSPACE_FILES = {
+    **DECISION_FILES,
     '/project-workspace/base.css': 'text/css',
     '/project-workspace/adapter.js': 'text/javascript',
     '/project-workspace/charts.js': 'text/javascript',
@@ -280,7 +288,7 @@ class Routes(Served):
                 self.assertEqual(data, (REPOSITORY / 'static' / source).read_bytes())
                 if not path.startswith('/static/vendor/'):
                     self.assertIn(path.encode(), page)
-        for path in ('/project-folder', '/project-folder.js', '/project-folder.css'):
+        for path in ('/project-folder', '/project-folder.js', '/project-folder.css', *DECISION_UNLISTED):
             status, value = self.http(path)
             self.assertEqual((status, value), (404, {'error': 'Not found.'}))
         for name in ('project-folder.html', 'project-folder.js', 'project-folder.css'):
@@ -776,6 +784,14 @@ class CatalogMode(unittest.TestCase):
                     with urlopen(request, timeout=30) as response:
                         listed = json.loads(response.read())
                     self.assertFalse([item for item in listed['operations'] if item['id'].startswith('project.')])
+                    for path in (*DECISION_FILES, *DECISION_UNLISTED):
+                        with self.subTest(path=path):
+                            with self.assertRaises(HTTPError) as unserved:
+                                urlopen(Request(f'http://127.0.0.1:{server.server_port}' + path,
+                                                headers={'Authorization': 'Bearer ' + owner.token}), timeout=30)
+                            self.assertEqual(unserved.exception.code, 404)
+                            with unserved.exception as response:
+                                self.assertEqual(json.loads(response.read()), {'error': 'Not found.'})
                 finally:
                     server.shutdown()
                     server.server_close()

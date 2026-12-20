@@ -48,7 +48,10 @@ class Table(unittest.TestCase):
 
     def test_every_operation_is_declared_once(self):
         names = [operation.name for operation in operations.OPERATIONS]
-        self.assertEqual(len(names), 115)
+        self.assertEqual(len(names), 116)
+        proposal = operations.by_name('decision_review_proposal')
+        self.assertEqual(proposal.who, 'inspect')
+        self.assertIs(proposal.mutation, False)
         review = operations.by_name('decision_review')
         self.assertEqual(review.who, 'inspect')
         self.assertIs(review.mutation, False)
@@ -203,6 +206,25 @@ class Reads(ServiceCase):
     """Every read operation answers with its declared keys and plain JSON."""
 
     def test_every_read(self):
+        from test_next_test_decision_rule import valid as decision_rule
+        from tuldok_project import decision_proposal, snapshot
+
+        notes = self.folder / 'notes'
+        notes.mkdir(exist_ok=True)
+        (notes / 'read-coverage-rule.json').write_text(json.dumps(decision_rule()), encoding='utf-8')
+        (notes / 'read-coverage-evidence.json').write_text('{"scope":"example only"}', encoding='utf-8')
+        self.commit('Commit the proposal rule.')
+        basis = snapshot.ProjectDocuments(self.folder).commit
+        proposal = decision_proposal.preview(
+            self.folder, revision=basis, question='What should we test next?',
+            rationale='The fixture records only a bounded example.',
+            next_test='Review the selected evidence before attempting a new run.',
+            rule='notes/read-coverage-rule.json',
+            evidence=[{'scope': 'project', 'path': 'notes/read-coverage-evidence.json'}],
+            inputs=[{'scope': 'project', 'path': 'steps/gpu-one.json'}])
+        (notes / 'read-coverage-proposal.json').write_text(json.dumps(proposal), encoding='utf-8')
+        self.commit('Commit the reviewed proposal note.')
+        proposal_revision = snapshot.ProjectDocuments(self.folder).commit
         self.build_all()
         run_id = self.runs('recipes/fit-a')[0]['id']
         self.assertTrue(self.build('steps/gpu-one')['ok'])
@@ -233,6 +255,8 @@ class Reads(ServiceCase):
             'chart': {'chart': 'score-ranking', 'svg': True, 'theme': 'dark'}, 'report': {'theme': 'dark'},
             'plan': {'targets': ['benchmarks/score']}, 'estimates': {}, 'environments': {},
             'environment': {'reference': 'environments/test-python'}, 'runs': {'limit': 2},
+            'decision_review': {'reference': 'steps/gpu-one'},
+            'decision_review_proposal': {'name': 'read-coverage-proposal', 'revision': proposal_revision},
             'run': {'run': run_id}, 'progress': {'run': run_id[:8]}, 'products': {}, 'activity': {},
             'map': {}, 'note': {'path': 'missing.md'}, 'recipe_results': {'recipe': 'recipes/fit-a'},
             'draft_branch': {'recipe': 'recipes/fit-a', 'title': 'Fit c'},
@@ -321,6 +345,15 @@ class Reads(ServiceCase):
                     continue
                 result = self.call(operation.name, arguments[operation.name], actor=agent('inspect'))
                 self.assertTrue(set(operation.result) <= set(result), set(operation.result) - set(result))
+                if operation.name == 'decision_review':
+                    self.assertEqual(result['retained']['state'], 'recorded')
+                if operation.name == 'decision_review_proposal':
+                    self.assertEqual((result['original']['state'], result['comparison']['state']), ('checked', 'checked'))
+                    self.assertEqual(result['proposal_source']['revision'], proposal_revision)
+                if operation.name in ('decision_review', 'decision_review_proposal'):
+                    self.assertIs(result['scientific_verification'], False)
+                    self.assertEqual(self.refused(operation.name, arguments[operation.name], actor=agent('edit')).code,
+                                     'forbidden')
         self.assertEqual(self.activity(), [])  # reads are not recorded
 
     def test_experiment_notes_require_owner_and_never_open_products(self):

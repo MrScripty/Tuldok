@@ -376,6 +376,7 @@ jobs:
       - name: Verify Decision Review renderer at laptop and desktop sizes
         run: |
           node tests/test_decision_review_view.cjs
+          node tests/test_decision_proposal_view.cjs
           node tests/browser_decision_review_component.cjs
         env:
           BROWSER: /usr/bin/google-chrome

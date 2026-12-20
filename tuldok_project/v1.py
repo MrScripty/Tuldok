@@ -42,6 +42,34 @@ def read_experiment_notes(directory):
     return receipt_review.experiment_notes(*_checkout(directory))
 
 
+def preview_decision_proposal(directory, *, revision, question, rationale, next_test, rule, evidence, inputs) -> dict:
+    """Return an authored, shareable proposal naming exact local Git files; never save or run it.
+
+    References in evidence and inputs use {'scope': 'project' or 'code', 'path': relative_path}.
+    This does not establish evaluator exposure, scientific validity or execution approval.
+    """
+    from . import decision_proposal
+    try:
+        return decision_proposal.preview(directory, revision=revision, question=question, rationale=rationale,
+                                         next_test=next_test, rule=rule, evidence=evidence, inputs=inputs)
+    except decision_proposal.Refused as exc:
+        raise Error('Decision proposal refused. Review the authored fields and exact local Git selections.',
+                    exc.code) from None
+
+
+def open_decision_proposal(directory, note, *, revision, compare_to=None) -> dict:
+    """Recheck a committed proposal relative to notes/; optionally compare another exact local commit.
+
+    No database, permission change, execution or Git history recovery is attempted.
+    """
+    from . import decision_proposal
+    try:
+        return decision_proposal.reopen(directory, note, revision=revision, compare_to=compare_to)
+    except decision_proposal.Refused as exc:
+        raise Error('Decision proposal could not be rechecked. Inspect the committed note and local Git history.',
+                    exc.code) from None
+
+
 def _read_offline_evidence(reader, directory, *args, **selection):
     from . import saved_comparison_refusal, snapshot
     try:
@@ -365,6 +393,11 @@ def capabilities():
     return {'version': VERSION, 'request_states': list(operations.REQUEST_STATES),
             'experiment_keys': list(Experiment.__annotations__), 'read_experiment_notes': True, 'review_request': True,
             'followup_from_study': True,
+            'decision_proposal': {'read_only': True, 'database': False,
+                                  'scientific_verification': False,
+                                  'cli': ['tu decision-proposal preview', 'tu decision-proposal open'],
+                                  'python': ['preview_decision_proposal', 'open_decision_proposal']},
+
             'decision_review': {'read_only': True, 'scientific_verification': False,
                                 'cli': 'tu decision-review',
                                 'result_format': 'tuldok_decision_review_v1',
