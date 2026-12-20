@@ -71,7 +71,7 @@ class ProjectHost:
     def capabilities(self):
         return agent_api.capabilities(self.db.dataset_id, profile='project_folder')
 
-    def dispatch(self, name, arguments):
+    def dispatch(self, name, arguments, *, contract_version=1):
         """Run project.<name> for the bound credential; return (status, result or refusal body)."""
         operation = operations.by_name(name)
         if operation is not None:
@@ -79,6 +79,9 @@ class ProjectHost:
         identity = self.access.identity()
         actor = {key: identity[key] for key in ('actor_id', 'kind', 'label', 'scopes')}
         try:
+            if name == 'decision_review':
+                # Only the app's selected contract supplies the keyword, never request JSON.
+                return 200, self.service.call(name, arguments, actor, contract_version=contract_version)
             return 200, self.service.call(name, arguments, actor)
         except store.ProjectError as error:
             return refusal(error)

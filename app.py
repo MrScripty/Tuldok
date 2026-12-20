@@ -412,7 +412,10 @@ def make_handler(dataset, observer=None):
                 raise agent_api.AgentAPIError('Send a JSON object body and no query.', 'contract_mismatch', 409)
             self._observe_dispatch(body)
             try:
-                status, result = dataset.dispatch(name, body)
+                if name == 'decision_review':
+                    status, result = dataset.dispatch(name, body, contract_version=selected[1])
+                else:
+                    status, result = dataset.dispatch(name, body)
             except (access.AccessError, CatalogBusy, CommitOutcomeUnknown, psycopg.Error):
                 raise
             except Exception as error:

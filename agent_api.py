@@ -751,6 +751,12 @@ PROJECT_FOLDER_OPERATIONS = frozenset('project.' + _row.name for _row in _projec
 _LOOKUP = {key: operation for operation in _OPERATIONS for key in (operation['operation_id'], operation['mcp_name'])}
 # Explicit locally implemented versions. No remotely supplied code or routes.
 _CONTRACTS = {op['operation_id']: {1: copy.deepcopy(op)} for op in _OPERATIONS}
+# Decision review accepts guarded run IDs only through an explicitly selected v2.
+_decision_review_v2 = _project_folder_table.by_name('decision_review', contract_version=2)
+_CONTRACTS['project.decision_review'][2] = dict(
+    copy.deepcopy(_CONTRACTS['project.decision_review'][1]),
+    inputSchema=copy.deepcopy(_decision_review_v2.arguments), description=_decision_review_v2.summary,
+)
 # Activity changes the closed output schema, so installed snapshot v1 contracts
 # retain their exact identity and wire projection.
 for _name in ('project_snapshots.get','project_snapshots.open'):

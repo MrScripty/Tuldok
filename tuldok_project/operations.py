@@ -25,7 +25,7 @@ its arguments and the result keys that are always present. service.py checks
 calls against it and agent_api.py publishes it; neither restates it. This
 module imports only the standard library.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 WHO = ('inspect', 'edit', 'cancel', 'request', 'owner')
 TABLE_PAGE_SIZE = 20
@@ -765,11 +765,23 @@ OPERATIONS = (
 )
 
 _BY_NAME = {operation.name: operation for operation in OPERATIONS}
+_DECISION_REVIEW = _BY_NAME['decision_review']
+_DECISION_REVIEW_V2 = replace(
+    _DECISION_REVIEW,
+    summary=_DECISION_REVIEW.summary + ' Optionally check the full retained producer and latest attempt run IDs.',
+    arguments={**_DECISION_REVIEW.arguments, 'properties': {
+        **_DECISION_REVIEW.arguments['properties'], 'expected_producer': _PRODUCER, 'expected_latest': _PRODUCER,
+    }},
+)
 
 
-def by_name(name):
-    """The Operation called name (without the project. prefix), or None when there is none."""
-    return _BY_NAME.get(name)
+def by_name(name, *, contract_version=1):
+    """Return the operation for its exact wire version, keeping unversioned callers on v1."""
+    if contract_version == 1:
+        return _BY_NAME.get(name)
+    if name == 'decision_review' and contract_version == 2:
+        return _DECISION_REVIEW_V2
+    return None
 
 
 def error_status(code):

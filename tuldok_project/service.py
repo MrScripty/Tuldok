@@ -382,14 +382,14 @@ class Service:
 
     # ---------------------------------------------------------------- calls
 
-    def call(self, name, arguments, actor):
+    def call(self, name, arguments, actor, *, contract_version=1):
         """Run the operation name (without the project. prefix) for actor; return its JSON-plain result.
 
         Raises ProjectError: not-found for an unknown operation, forbidden when
         actor does not satisfy its who rule, invalid (one problem per schema
         error) for arguments that do not match, or the operation's own refusal.
         """
-        operation = operations.by_name(name)
+        operation = operations.by_name(name, contract_version=contract_version)
         if operation is None:
             raise store.ProjectError(f'There is no operation project.{name}.', 'not-found')
         if not _allowed(operation.who, actor):

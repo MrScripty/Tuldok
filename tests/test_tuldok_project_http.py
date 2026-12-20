@@ -9,6 +9,7 @@ with app.make_handler on port 0. The owner signs in as the app's tests do
 (auth_helpers.ExplicitOwnerFixture) and issues agent credentials. Builds run
 the fixture's stand-in scripts; no GPU is used.
 """
+from contextlib import nullcontext
 import hashlib
 from http.server import ThreadingHTTPServer
 import json
@@ -107,7 +108,10 @@ class Contracts(unittest.TestCase):
         published = {item['id']: item['contracts'] for item in value['operations']}
         for operation in operations.OPERATIONS:
             with self.subTest(operation.name):
-                [contract] = published['project.' + operation.name]
+                versions = published['project.' + operation.name]
+                self.assertEqual([contract['version'] for contract in versions],
+                                 [1, 2] if operation.name == 'decision_review' else [1])
+                contract = versions[0]
                 self.assertEqual(contract['input_schema'], operation.arguments)
                 self.assertEqual(contract['authority'], 'owner' if operation.who == 'owner' else 'agent')
                 self.assertEqual(contract['effects'], 'mutation' if operation.mutation else 'read')
@@ -118,7 +122,8 @@ class Contracts(unittest.TestCase):
                 published_operation = agent_api.operation('project.' + operation.name)
                 self.assertEqual((published_operation['method'], published_operation['path']),
                                  ('POST', '/api/project/' + operation.name))
-                self.assertEqual(published_operation['description'], operation.summary)
+                self.assertEqual(published_operation['description'],
+                                 operations.by_name(operation.name, contract_version=versions[-1]['version']).summary)
                 self.assertEqual(agent_api.operation(published_operation['mcp_name'])['operation_id'],
                                  'project.' + operation.name)
 
@@ -197,6 +202,59 @@ class Routes(Served):
         status, value = self.call('summary')
         self.assertEqual(status, 200, value)
         self.assertEqual(value['folder'], os.path.realpath(self.folder))
+
+    def test_negotiated_decision_review_rechecks_the_exact_interrupted_attempt_read_only(self):
+        from access import AccessError
+        from tuldok_project import builds
+        from test_decision_review import L, P, REF, product, run
+
+        name, path = 'project.decision_review', '/api/project/decision_review'
+        old, new = (agent_api.selected_header(name, version) for version in (1, 2))
+        base = {'reference': REF, 'output': 'cases'}
+        pins = dict(base, expected_latest=L, expected_producer=P)
+        token = self.reader['token']
+        client = agent_api.AgentClient(self.base_url, token, self.catalog_id)
+        self.assertEqual(client.selected_contracts()[name], 2)
+        with (mock.patch.object(self.host.service, '_open', return_value=nullcontext(object())) as opened,
+              mock.patch.object(builds, 'products', return_value=[product()]) as retained,
+              mock.patch.object(builds, 'runs', return_value=[run(state='cancelled')]) as attempts,
+              mock.patch.object(self.host.service, '_record_activity',
+                                side_effect=AssertionError('An inspect operation must not record work'))):
+            self.assertEqual(self.http(path, pins, token)[0], 409)
+            for invalid in (pins, dict(base, contract_version=2)):
+                status, result = self.http(path, invalid, token, contract=old)
+                self.assertEqual((status, result['code']), (400, 'invalid'))
+            status, result = self.http(path, pins, 'invalid-test-credential', contract=new)
+            self.assertEqual((status, result['code']), (401, 'unauthenticated'))
+            with (mock.patch.object(self.host.access, 'require',
+                                    side_effect=AccessError('Permission denied.')) as scope,
+                  mock.patch.object(self.host.service, 'call', wraps=self.host.service.call) as dispatch):
+                status, result = self.http(path, pins, token, contract=new)
+                self.assertEqual((status, result['code']), (403, 'forbidden'))
+                scope.assert_called_once_with('inspect', name)
+                dispatch.assert_not_called()
+            opened.assert_not_called()
+            retained.assert_not_called()
+            attempts.assert_not_called()
+            identity = dict(actor_id='a' * 32, kind='agent', label='Reader', scopes=['inspect'])
+            with (mock.patch.object(self.host.access, 'require'),
+                  mock.patch.object(self.host.access, 'identity', return_value=identity)):
+                status, result = self.host.dispatch('decision_review', pins)
+                self.assertEqual((status, result['code']), (400, 'invalid'))
+            opened.assert_not_called()
+
+            current = client.call('project_decision_review', pins)
+            self.assertEqual(current['status'], 200)
+            reread = current['result']
+            self.assertEqual(reread['latest_attempt']['state'], 'cancelled')
+            self.assertEqual(reread['retained']['producer']['run'], P)
+            self.assertFalse(reread['scientific_verification'])
+            self.assertEqual((200, reread), self.http(path, base, token, contract=old))
+            self.assertEqual((200, reread), self.http(path, base, token, contract=new))
+            for stale in (dict(pins, expected_latest=P), dict(pins, expected_producer=L)):
+                refused = client.call(name, stale)
+                self.assertEqual((refused['status'], refused['result']['code']), (409, 'stale'))
+                self.assertNotIn('/private/secret', str(refused))
 
     def test_an_unknown_operation(self):
         status, value = self.http('/api/project/nothing', {}, contract='project.nothing/1/' + 'a' * 64)
