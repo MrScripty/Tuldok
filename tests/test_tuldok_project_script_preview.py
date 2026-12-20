@@ -896,6 +896,55 @@ class ScriptPreviewTests(unittest.TestCase):
                 self.assertIn('bounded regular JSON', denied.stderr)
                 self.assertNotIn('secret-note', denied.stderr)
 
+    def test_renamed_reviewed_script_requires_a_new_exact_preview_before_store(self):
+        root = self.root / 'project'
+        manifest = v1.initialize(root, 'Rename ordinary code')
+        original = self.root / 'fit.py'
+        replacement = self.root / 'renamed fit.py'
+        argv = ['script', '--preview', '--for-save', '--stdlib', '--seconds', '90', '--output',
+                'cases=cases.csv', 'project', 'baseline', '--']
+        old_cli = self.guarded('cli', [*argv, *self.command])
+        self.assertEqual((old_cli.returncode, old_cli.stderr), (0, ''))
+        reviewed = json.loads(old_cli.stdout)
+        self.assertEqual(reviewed['definition']['run']['command'], self.command)
+        original.rename(replacement)
+        before = self.inventory()
+
+        store = SimpleNamespace(open_project=Mock(side_effect=AssertionError('no store before replay checks')))
+        with patch('tuldok_project.store', store, create=True):
+            with self.assertRaises(v1.Error) as absent:
+                v1.save_script_preview(root, reviewed)
+            self.assertEqual(absent.exception.code, 'invalid')  # Unresolved regular source, not a classification guess.
+            store.open_project.assert_not_called()
+
+            # Rewriting the command in a previously reviewed envelope is not a new preview.
+            retargeted = deepcopy(reviewed)
+            command = [*self.command]
+            command[2] = replacement.name
+            retargeted['definition']['run']['command'] = command
+            retargeted['definition']['run']['sources'] = [replacement.name]
+            with self.assertRaises(v1.Error) as changed:
+                v1.save_script_preview(root, retargeted)
+            self.assertEqual(changed.exception.code, 'stale')
+            store.open_project.assert_not_called()
+
+        new_cli = self.guarded('cli', [*argv, *command])
+        new_sdk = self.guarded('api', dict(self.selection, command=command, for_save=True))
+        self.assertEqual((new_cli.returncode, new_cli.stderr, new_sdk.returncode, new_sdk.stderr),
+                         (0, '', 0, ''))
+        current = json.loads(new_cli.stdout)
+        self.assertEqual(current, json.loads(new_sdk.stdout))
+        self.assertEqual(current['target'], 'steps/baseline')
+        self.assertEqual(current['save_identity']['project'], manifest['id'])
+        self.assertNotEqual(current['save_identity'], reviewed['save_identity'])
+        expected = deepcopy(reviewed['definition'])
+        expected['run']['command'] = command
+        expected['run']['sources'] = [replacement.name]
+        self.assertEqual(current['definition'], expected)
+        self.assertEqual(current['environment_request'], reviewed['environment_request'])
+        self.assertEqual(self.inventory(), before)
+        self.assertFalse((root / 'steps').exists())
+
     def test_save_refuses_current_entry_resolution_drift(self):
         root = self.root / 'project'
         v1.initialize(root, 'Research')

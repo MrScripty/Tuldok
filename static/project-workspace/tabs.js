@@ -579,7 +579,7 @@
   /** A comparison chart: every metric per subject, the best of each column marked. */
   function comparisonTable(d, view, o) {
     if (!d.rows.length) return h('p', 'empty', 'No subject has a value for this chart yet.');
-    const best = {};
+    const best = {}, unbound = new Set(Array.isArray(d.unbound) ? d.unbound : []);
     for (const m of d.metrics) { const xs = d.rows.map(r => r.values[m.id]).filter(v => v != null); if (xs.length && m.better !== 'none') best[m.id] = m.better === 'higher' ? Math.max(...xs) : Math.min(...xs); }
     const cols = [['Subject']].concat(d.group ? [[d.group]] : []).concat(d.metrics.map(m => [m.title + units(m), 'n']));
     const t = h('table', 'tv cmpgrid'); t.appendChild(headRow(cols)); const tb = h('tbody');
@@ -591,7 +591,9 @@
       tr.dataset.key = 'cmpgrid-' + key + '-' + r.group;
       tr.addEventListener('click', () => choose(d.metric.id));
       const name = h('td');
-      name.appendChild(button('linkish', s ? s.full : r.title));
+      const lacksProducerEvidence = unbound.has(r.subject);
+      name.appendChild(button('linkish', s && !lacksProducerEvidence ? s.full : r.title));
+      if (lacksProducerEvidence) name.appendChild(h('span', 'small muted', ' · Some summaries for this subject lack producer evidence.'));
       tr.appendChild(name);
       if (d.group) tr.appendChild(h('td', 'small faint', r.group));
       for (const m of d.metrics) {

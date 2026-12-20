@@ -159,8 +159,51 @@ console.log('Needs you routes matching visible summaries to their distinct exact
 const tabs = path.join(__dirname,'../static/project-workspace/tabs.js');
 const tabsSource = fs.readFileSync(tabs,'utf8'), exposeFixture = '  S.paint = paint;';
 assert.ok(tabsSource.includes(exposeFixture));
-vm.runInContext(tabsSource.replace(exposeFixture, '  S.assessmentFixture = assessmentSection;\n' + exposeFixture),
+vm.runInContext(tabsSource.replace(exposeFixture, '  S.assessmentFixture = assessmentSection; S.comparisonChartFixture = chartSection;\n' + exposeFixture),
   context,{filename:tabs});
+// Existing chart response: the server has stripped the legacy producer's recipe and title.
+const errorMetric = {id:'error',title:'Absolute error',better:'lower'};
+const chartData = {form:'comparison',statistic:'median',subject_count:2,missing:[],group:null,
+  metric:errorMetric,metrics:[errorMetric],unbound:['fit-a'],rows:[
+    {subject:'fit-a',title:'fit-a',recipe:null,group:'',values:{error:2}},
+    {subject:'fit-managed',title:'Managed fit',recipe:'recipes/fit-a',group:'',values:{error:2}},
+  ]};
+const chartView = {byName:new Map([
+  ['fit-a',{key:'recipes/fit-b',full:'Replacement recipe B'}],
+  ['fit-managed',{key:'recipes/fit-a',full:'Managed fit A'}],
+])};
+const visited = [];
+const comparisonChart = window.LabScreens.comparisonChartFixture(
+  {reference:'charts/score-compare',title:'Compare errors',data:chartData},chartView,
+  {sel:null,group:'',inspect:(...args)=>visited.push(args)});
+const chartRows = comparisonChart.children[1].children[0].children[0].children[1].children;
+assert.equal(chartRows.length,2);
+assert.equal(chartRows[0].children[0].buttons[0].text,'fit-a');
+assert.doesNotMatch(comparisonChart.text,/Replacement recipe B/);
+assert.equal(chartRows[1].children[0].text,'Managed fit A');
+for (const row of chartRows) {
+  assert.equal(row.children[1].text,'2');
+  assert.equal(row.children[1].title,'Best of the column, lower is better');
+}
+assert.deepEqual(visited,[]);
+for (const row of chartRows) row.listeners.click();
+assert.deepEqual(visited,[['recipes/fit-b','error','','median'],['recipes/fit-a','error','','median']]);
+
+// A legacy count-zero row can mark a subject unbound even if only its other,
+// producer-bound group is drawn. The notice must not classify that group as historical.
+const groupedChart = window.LabScreens.comparisonChartFixture(
+  {reference:'charts/grouped-score-compare',title:'Grouped errors',
+    data:{...chartData,group:'region',rows:chartData.rows.map(row => ({...row,group:'north'}))}},
+  chartView,{sel:null,group:'',inspect:(...args)=>visited.push(args)});
+const groupedRows = groupedChart.children[1].children[0].children[0].children[1].children;
+assert.equal(groupedRows[0].children[0].buttons[0].text,'fit-a');
+assert.match(groupedRows[0].children[0].text,/Some summaries for this subject lack producer evidence/);
+assert.doesNotMatch(groupedChart.text,/Historical|Replacement recipe B/);
+assert.equal(groupedRows[0].children[1].text,'north');
+assert.equal(groupedRows[0].children[2].text,'2');
+assert.equal(groupedRows[1].children[0].text,'Managed fit A');
+assert.match(chartRows[0].children[0].text,/Some summaries for this subject lack producer evidence/);
+
 const study = {name:'score',title:'Exact score'};
 const assessed = {metrics:[],objectives:[],reproduction:'matched'};
 const renderAssessment = (differs = true, report = assessed) => window.LabScreens.assessmentFixture(study,differs,report);
