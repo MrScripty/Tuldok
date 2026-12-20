@@ -50,7 +50,9 @@ try:
     elif mode == 'decision-api':
         result = v1.read_decision(directory, note=name, include_handoff=sys.argv[4] == 'git')
     else:
-        if mode == 'note-cli':
+        if mode == 'argv-cli':
+            argv = json.loads(sys.argv[5])
+        elif mode == 'note-cli':
             argv = ['note', directory, name, *sys.argv[5:]]
         else:
             argv = ['saved-case', directory] + (['--note', name] if name is not None else [])
@@ -492,6 +494,47 @@ class OfflineNotes(unittest.TestCase):
         failed = self.invoke('decision-api', git=True, project=nested)
         self.assertEqual((failed.returncode, failed.stderr), (0, ''))
         self.assertNotIn('handoff', json.loads(failed.stdout))
+
+    def test_summary_resume_hints_round_trip_option_like_project_paths(self):
+        receipt_name = "reader's receipt.md"
+        (self.root / receipt_name).write_text(study())
+
+        def cli(*argv, git=False):
+            return self.invoke('argv-cli', git=git, extra=(json.dumps(argv),))
+
+        def resume_lines(result):
+            self.assertEqual((result.returncode, result.stderr), (0, ''))
+            return [line for line in result.stdout.splitlines() if line.startswith('tu resume ')]
+
+        previous = self.project
+        for name, prefix in (("reader's project", ''), ("-study's-case", './')):
+            with self.subTest(name=name):
+                selected = self.root / name
+                previous.rename(selected)
+                previous = selected
+                before = self.inventory()
+                project = prefix + name
+                commands = resume_lines(cli('saved-case', '--summary', '--', name, git=True))
+                self.assertEqual(commands, [shlex.join(argv) for argv in (
+                    ['tu', 'resume', project, 'RECEIPT', '--summary'], ['tu', 'resume', project, 'RECEIPT'],
+                )])
+                summary, ordinary = [shlex.split(line)[1:] for line in commands]
+                summary[2] = ordinary[2] = receipt_name
+                unchecked = cli(*summary)
+                self.assertEqual((unchecked.returncode, unchecked.stderr), (0, ''))
+                self.assertIn('No plan or comparison was run.', unchecked.stdout)
+                preview = cli(*ordinary)
+                self.assertEqual((preview.returncode, preview.stdout), (2, ''))
+                self.assertIn('No plan or comparison was run.', preview.stderr)
+                self.assertIn('No database is set', preview.stderr)
+
+                named, = resume_lines(cli('saved-case', '--summary', '--note', self.note.name, '--', name))
+                self.assertEqual(named, shlex.join(['tu', 'resume', project, project + '/notes/' + self.note.name]))
+                preview = cli(*shlex.split(named)[1:])
+                self.assertEqual((preview.returncode, preview.stdout), (2, ''))
+                self.assertIn('No plan or comparison was run.', preview.stderr)
+                self.assertIn('No database is set', preview.stderr)
+                self.assertEqual(self.inventory(), before)
 
     def test_summary_points_to_committed_proposals_without_replacing_a_saved_study(self):
         from test_decision_proposal import DecisionProposalTests

@@ -1771,6 +1771,11 @@ def _replay_table(arguments):
     return table
 
 
+def _resume_command(folder, receipt):
+    # A relative ./ protects an option-like operand without moving later flags.
+    return ['tu', 'resume'] + ['./' + path if path.startswith('-') else path for path in (folder, receipt)]
+
+
 def _receipt_preview(arguments, *, final=False, stream=None):
     import shlex
 
@@ -1778,8 +1783,7 @@ def _receipt_preview(arguments, *, final=False, stream=None):
     if not all(path.isprintable() for path in paths):
         print('Use printable paths for a copyable preview.', file=stream)
         return
-    command = ['tu', 'resume']
-    command.extend('./' + path if path.startswith('-') else path for path in paths)
+    command = _resume_command(*paths)
     if final:
         print('For authorized replication of the frozen result, preview all declared targets.', file=stream)
         command.append('--include-final')
@@ -2110,7 +2114,7 @@ def _decision_summary(folder, record):
         print('Check this decision as JSON, or use a preview below.')
         print(shlex.join(command))
 
-    preview = ['tu', 'resume', folder, os.path.join(folder, 'notes', record['path'])]
+    preview = _resume_command(folder, os.path.join(folder, 'notes', record['path']))
     if study := record.get('study'):
         print('Validation study · author interpretation unchecked')
         for key in STUDY_NOTE['required']:
@@ -2169,9 +2173,9 @@ def _decision_summary(folder, record):
     if note is None:
         print('No saved validation decision. Check the delivery commit for replay instructions such as REPLAY.md.')
         print('Replace RECEIPT with the file for your question. To read citations without a database, use')
-        print(shlex.join(['tu', 'resume', folder, 'RECEIPT', '--summary']))
+        print(shlex.join([*_resume_command(folder, 'RECEIPT'), '--summary']))
         print('With a private profile, preview validation only with')
-        print(shlex.join(['tu', 'resume', folder, 'RECEIPT']))
+        print(shlex.join(_resume_command(folder, 'RECEIPT')))
         print('If the author shared proposals instead, list committed proposals at the exact delivery Git commit:')
         print(shlex.join(['tu', 'decision-proposal', 'list', '--revision', 'FULL_COMMIT', '--', folder]))
         return
