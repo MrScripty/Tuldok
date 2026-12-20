@@ -25,10 +25,7 @@ def _code_root(revision, raw, project_id):
     project = documents.decode(raw)
     if documents.schema_problems('project', project) or project['id'] != project_id:
         return None
-    root = posixpath.normpath(posixpath.join(revision.prefix, project.get('code_root', '.')))
-    if root.startswith(('/', '../')) or root == '..' or not root.isprintable() or '\\' in root:
-        return None
-    return '' if root == '.' else root
+    return snapshot.committed_code_root(revision.prefix, project.get('code_root', '.'))
 
 
 def followup_from_study(directory, project_id, receipt, from_study, check=None):

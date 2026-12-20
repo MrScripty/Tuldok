@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from functools import cached_property, lru_cache, partial
 import hashlib
 import os
+import posixpath
 import re
 import shutil
 import stat
@@ -739,6 +740,14 @@ def files_at(directory, commit, limits, *, regular_only=False):
     _repository(directory)
     for entry in _file_entries(directory, commit, limits, regular_only=regular_only):
         yield _read_entry(directory, entry)
+
+
+def committed_code_root(prefix, declaration):
+    """Resolve a declared Git-relative route lexically; never follow a working-tree or Git link."""
+    root = posixpath.normpath(posixpath.join(prefix, declaration))
+    if root.startswith(('/', '../')) or root == '..' or not root.isprintable() or '\\' in root:
+        return None
+    return '' if root == '.' else root
 
 
 class ProjectDocuments:

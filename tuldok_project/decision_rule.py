@@ -131,7 +131,7 @@ def preflight(rule, *, comparison=None):
             'issues': issues, 'comparison_evidence': evidence}
 
 
-def read(directory, path, *, comparison_path=None, membership=None):
+def read(directory, path, *, comparison_path=None, membership=None, csv_membership=None):
     """Read a rule and any explicitly selected saved comparison and group evidence."""
     raw = folder.read(None, path, LIMIT)
     documents.decode(raw)  # Existing strict UTF-8, finite numeric and duplicate-key validation.
@@ -144,13 +144,18 @@ def read(directory, path, *, comparison_path=None, membership=None):
                   if comparison_path is not None else None)
     result = preflight(rule, comparison=comparison)
     result["rule_sha256"] = hashlib.sha256(raw).hexdigest()
-    if membership is not None and result['state'] == 'declared':
-        if not isinstance(membership, (tuple, list)) or len(membership) != 3:
+    selection = membership if csv_membership is None else csv_membership
+    if membership is not None and csv_membership is not None:
+        raise group_membership.Refused('explicit-selection-required')
+    if selection is not None and result['state'] == 'declared':
+        size = 3 if csv_membership is None else 5
+        if not isinstance(selection, (tuple, list)) or len(selection) != size:
             raise group_membership.Refused('explicit-selection-required')
         if result['sampling'] != 'declared':
             raise group_membership.Refused('declared-unit-required')
         result['group_membership'] = group_membership.inspect(
-            directory, *membership, unit=rule['sampling']['unit'], comparison=comparison)
+            directory, *selection[:3], unit=rule['sampling']['unit'], comparison=comparison,
+            csv_source=selection[3:] if csv_membership is not None else None)
         if result['group_membership']['state'] == 'overlap':
             result['state'] = 'conflicting'
             result['issues'].append({'field': '/sampling', 'kind': 'group-overlap'})
@@ -159,14 +164,18 @@ def read(directory, path, *, comparison_path=None, membership=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('project', help='project folder; used for --comparison or --group-membership')
+    parser.add_argument('project', help='project folder for optional comparison or group checks')
     parser.add_argument('rule', help='regular UTF-8 next-test JSON file')
     parser.add_argument('--comparison', help='optional saved comparison to recheck, never a path read from the rule')
-    parser.add_argument('--group-membership', nargs=3, metavar=('REVISION', 'CALIBRATION', 'EVALUATION'),
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument('--group-membership', nargs=3, metavar=('REVISION', 'CALIBRATION', 'EVALUATION'),
                         help='check exact group IDs in two project-relative regular manifests at a full Git commit')
+    inputs.add_argument('--group-csv', nargs=5, metavar=('REVISION', 'CALIBRATION', 'EVALUATION', 'COLUMN', 'NAMESPACE'),
+                        help='check one exact group column in two pinned code-root CSVs without sidecars')
     args = parser.parse_args(argv)
     try:
-        result = read(args.project, args.rule, comparison_path=args.comparison, membership=args.group_membership)
+        result = read(args.project, args.rule, comparison_path=args.comparison, membership=args.group_membership,
+                      csv_membership=args.group_csv)
     except group_membership.Refused as error:
         print(json.dumps({'error': {'code': 'group-membership-refused', 'reason': error.reason}}))
         return 1
@@ -174,7 +183,8 @@ def main(argv=None):
         print(json.dumps({'error': {'code': 'next-test-refused'}}))
         return 1
     # Membership includes Git paths; keep its JSON usable with restrictive stdout encodings.
-    print(json.dumps(result, ensure_ascii=args.group_membership is not None, indent=2, allow_nan=False))
+    group_selected = args.group_membership is not None or args.group_csv is not None
+    print(json.dumps(result, ensure_ascii=group_selected, indent=2, allow_nan=False))
     return 0 if result['state'] == 'declared' else 1
 
 

@@ -207,3 +207,38 @@ between those declarations and the evaluator's actual inputs. The helper
 cannot verify authors' coverage, entity aliases, producer exposure, new-data
 separation or scientific validity. Do not use a matching check to approve
 builds or promote a finding automatically.
+
+### Use the original CSVs instead of maintaining duplicate lists
+
+If the two committed inputs already contain a stable, shareable group-ID
+column, use the CSV alternative instead of transcribing two membership lists:
+
+```sh
+python -m tuldok_project.decision_rule PROJECT RULE.json \
+  --group-csv FULL_COMMIT data/calibration.csv data/panel.csv device_id device-register
+```
+
+The last two arguments are the exact header column and one shared ID
+namespace, explicitly asserted by the caller. The rule still declares
+the sampling unit. Use two distinct, normal paths relative to the
+**committed** project's code root. A source outside the project folder
+itself must be named as an exact file in committed `code_paths`; merely
+pointing the code root at the repository, or listing a broad directory,
+does not permit those reads. All sources must be regular Git files in the
+same repository and commit. The check reads no working-tree source; it
+does not follow links or run the evaluator.
+
+Use UTF-8 comma-separated files with a header, unique nonblank column
+names, consistent row widths, and valid group IDs as defined above.
+Each file is limited to 256 KiB, 256 columns, 32,768 data rows and 4,096
+distinct IDs. Repeated rows or multiple observations per ID count towards
+the row total, not additional groups. Groups are not case-folded or
+trimmed. Blank or malformed data refuses rather than reporting no overlap.
+
+The output cites the original CSV blobs and shows total rows and distinct
+groups, without returning any raw IDs. No matches means
+`disjoint-in-supplied-inputs` with `coverage: supplied-rows-only`. The check
+does not establish that these are all exposed groups, that an evaluator
+used these files or this column, or that a project has a fresh holdout.
+Use the membership-file alternative if grouping requires project-specific
+transformations or includes exposures not recorded in the source CSVs.
