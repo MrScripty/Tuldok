@@ -1771,9 +1771,13 @@ def _replay_table(arguments):
     return table
 
 
-def _resume_command(folder, receipt):
+def _positional_path(path):
     # A relative ./ protects an option-like operand without moving later flags.
-    return ['tu', 'resume'] + ['./' + path if path.startswith('-') else path for path in (folder, receipt)]
+    return './' + path if path.startswith('-') else path
+
+
+def _resume_command(folder, receipt):
+    return ['tu', 'resume', _positional_path(folder), _positional_path(receipt)]
 
 
 def _receipt_preview(arguments, *, final=False, stream=None):
@@ -2144,8 +2148,8 @@ def _decision_summary(folder, record):
         if record['path'] != SAVED_PATH:
             case = os.path.join(folder, 'notes', SAVED_PATH)
             print('If this answers the saved case, draft a separate copy for review.')
-            print(shlex.join(['tu', 'case-followup', folder, case, '--from-study', record['path'],
-                              '--check', study['checksum']]))
+            print(shlex.join(['tu', 'case-followup', _positional_path(folder), _positional_path(case),
+                              '--from-study', record['path'], '--check', study['checksum']]))
         print('Preview validation only ·', ', '.join(study['validation']))
         print(shlex.join(preview))
         return

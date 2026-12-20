@@ -1,4 +1,5 @@
 """Existing note reading and unchecked decision discovery without a database driver."""
+import hashlib
 import importlib.util
 import json
 import os
@@ -105,11 +106,11 @@ class OfflineNotes(unittest.TestCase):
         self.note = self.notes / 'finding.md'
         self.note.write_text(study())
 
-    def invoke(self, mode, name='-', *, git=False, extra=(), project=None, text=True):
+    def invoke(self, mode, name='-', *, git=False, extra=(), project=None, text=True, cwd=None):
         env = {k: v for k, v in os.environ.items() if not k.startswith('TULDOK_')}
         env.update(PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE='1')
         r = subprocess.run([sys.executable, '-B', '-c', GUARD, mode, str(project or self.project),
-                            name, 'git' if git else 'no-process', *extra], cwd=self.root,
+                            name, 'git' if git else 'no-process', *extra], cwd=cwd or self.root,
                            env=env, text=text, capture_output=True)
         self.assertNotIn('Traceback' if text else b'Traceback', r.stderr)
         return r
@@ -535,6 +536,57 @@ class OfflineNotes(unittest.TestCase):
                 self.assertIn('No plan or comparison was run.', preview.stderr)
                 self.assertIn('No database is set', preview.stderr)
                 self.assertEqual(self.inventory(), before)
+
+    def test_named_study_followup_hint_pastes_from_an_option_like_checkout(self):
+        manifest = self.project / folder.PROJECT_FILE
+        fields = json.loads(manifest.read_text())
+        fields.pop('code_root')
+        manifest.write_text(json.dumps(fields))
+        project_id = fields['id']
+        study_bytes = self.note.read_bytes()
+        saved, blocks = replay.read_handoff(project_id, study_bytes)
+        study_check = blocks[case_notes.STUDY_FENCE]['checksum']
+        selection = dict(output='result', control='result', case='01', key='id', truth='truth',
+                         prediction='prediction', baseline='baseline', reasoning='Inert example.',
+                         limitation='Not measured.', next_experiment='Review the named study.')
+        observation = dict(outcome='both_correct', paired=1, unpaired=0, baseline_errors=0, selected_errors=0)
+        case = case_notes._entry(saved, dict(selection=selection, observation=observation))
+        initial = '\n'.join([replay.block(case_notes._FENCE, case), replay.block(replay.FENCE, saved)])
+        (self.notes / case_notes.SAVED_PATH).write_text(initial)
+        self.pin_notes()
+
+        previous = self.project
+        with tempfile.TemporaryDirectory() as recipients:
+            for i, (name, prefix) in enumerate((("reader's project", ''), ("-study's-case", './'))):
+                with self.subTest(name=name):
+                    selected = self.root / name
+                    previous.rename(selected)
+                    previous = selected
+                    self.git('add', '-A')
+                    self.git('commit', '-qm', 'Keep the same notes at the selected folder')
+                    clone = Path(recipients) / str(i)
+                    subprocess.run(['git', 'clone', '-q', '--no-local', str(self.root), str(clone)], check=True)
+                    subprocess.run(['git', '-C', str(clone), 'remote', 'remove', 'origin'], check=True)
+
+                    def cli(*args):
+                        return self.invoke('argv-cli', git=True, extra=(json.dumps(args),), cwd=clone)
+
+                    shown = cli('saved-case', '--summary', '--note', self.note.name, '--', name)
+                    self.assertEqual((shown.returncode, shown.stderr), (0, ''))
+                    line, = [line for line in shown.stdout.splitlines() if line.startswith('tu case-followup ')]
+                    case_path = f'{name}/notes/{case_notes.SAVED_PATH}'
+                    self.assertEqual(line, shlex.join(['tu', 'case-followup', prefix + name, prefix + case_path,
+                                                       '--from-study', self.note.name, '--check', study_check]))
+                    working_study = clone / name / 'notes' / self.note.name
+                    working_study.write_text('Working edit; the draft must cite the committed study.')
+                    draft = cli(*shlex.split(line)[1:])
+                    self.assertEqual((draft.returncode, draft.stderr), (0, ''))
+                    record, _ = case_notes.recorded(project_id, draft.stdout)
+                    [linked] = record['followups']
+                    self.assertEqual(linked['comparison'], dict(path=f'notes/{self.note.name}',
+                                                               sha256=hashlib.sha256(study_bytes).hexdigest()))
+                    self.assertEqual((clone / case_path).read_text(), initial)
+                    self.assertEqual(working_study.read_text(), 'Working edit; the draft must cite the committed study.')
 
     def test_summary_points_to_committed_proposals_without_replacing_a_saved_study(self):
         from test_decision_proposal import DecisionProposalTests
