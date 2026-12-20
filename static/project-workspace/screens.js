@@ -463,7 +463,27 @@ window.LabScreens = (() => {
       });
       fill(act2, a, (b, a) => {
         if (!a.items.length) { b.appendChild(h('p', 'empty', 'Nothing has been asked of this project through Tuldok yet.')); return; }
-        const ul = h('ul', 'rows'); for (const it of a.items) { const li = h('li'); const r = h('div', 'row ov-act'); r.appendChild(h('span', 'sub num', time(it.at))); const t = h('span'); t.appendChild(h('span', 'title', it.operation + (it.target ? ' · ' + it.target : ''))); t.appendChild(h('span', 'sub', [(it.actor && (it.actor.label || it.actor.kind)) || '', it.detail].filter(Boolean).join(' · '))); r.appendChild(t); r.appendChild(stateEl(it.outcome === 'done' ? 'good' : 'serious', it.outcome)); li.appendChild(r); ul.appendChild(li); }
+        const ul = h('ul', 'rows');
+        for (const it of a.items) {
+          const li = h('li'), r = h('div', 'row ov-act'), t = h('span'), id = it.target;
+          r.appendChild(h('span', 'sub num', time(it.at)));
+          t.append(h('span', 'title', it.operation + (id ? ' · ' + id : '')),
+            h('span', 'sub', [(it.actor && (it.actor.label || it.actor.kind)) || '', it.detail].filter(Boolean).join(' · ')));
+          // Activity may record the caller's ID prefix; only a full ID identifies an exact receipt.
+          if (it.operation === 'decline_build' && it.outcome === 'done' && typeof id === 'string' &&
+              /^[a-f0-9]{32}(?![\s\S])/.test(id) && window.LabActions.may('inspect')) {
+            const open = h('button', 'btn sm ghost', 'Review declined request');
+            open.type = 'button';
+            open.dataset.key = 'activity-decline:' + id;
+            open.setAttribute('aria-label', 'Review declined request ' + id);
+            open.addEventListener('click', () => {
+              if (window.LabActions.may('inspect')) act.go('train', 'request:' + id);
+            });
+            t.appendChild(open);
+          }
+          r.append(t, stateEl(it.outcome === 'done' ? 'good' : 'serious', it.outcome));
+          li.appendChild(r); ul.appendChild(li);
+        }
         b.appendChild(ul); if (a.total > a.items.length) b.appendChild(h('p', 'note', (a.total - a.items.length) + ' earlier entries are not shown.'));
       });
       if (E) E.decorate(frag);

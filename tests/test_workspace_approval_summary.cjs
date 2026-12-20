@@ -551,5 +551,75 @@ async function checkedProducerLinks() {
   ]) assert.equal((await open(pin,value,role)).links.length,0);
   console.log('Exact assessment examples link only their checked producers and retain the source evidence.');
 }
-pendingPreview().then(stopRequested).then(coldAssessment).then(savedStepPlan).then(checkedProducerLinks)
+async function declinedActivityRoute() {
+  const P = window.TuldokProject, S = window.LabScreens;
+  const a = 'a'.repeat(31)+'1', b = 'a'.repeat(31)+'2', at = '2026-12-20T16:00:00Z';
+  const actor = {kind:'owner',label:'Fixture reviewer'}, asked = {kind:'agent',label:'Fixture agent'};
+  const reason = 'Keep the control separate from the new evaluation.';
+  const ref = 'benchmarks/score', reads = [], routes = [];
+  const row = {operation:'decline_build',target:a,outcome:'done',actor,at,detail:''};
+  const declined = id => ({id,state:'declined',targets:[ref],every:false,scratch:false,
+    requested_at:at,decided_at:at,requested_by:asked,decided_by:actor,problem:reason,runs:[]});
+  const items = [row,{...row,target:b},{...row,target:a.slice(0,8)},
+    {...row,target:null},{...row,target:a+'\n'},{...row,target:a.toUpperCase()},
+    {...row,target:['a']},{...row,target:'https://example.invalid/request'},
+    {...row,target:undefined},{...row,target:'[redacted]'},
+    {...row,outcome:'stale'},{...row,outcome:'not-found'},{...row,outcome:undefined},
+    {...row,operation:'approve_build'},{...row,operation:'request_build'}];
+  const data = {map:{byId:new Map()},summary:{kinds:{}},needs:[],standing:{tone:'good'},readAt:'fixture'};
+  const acts = {go:(...route)=>routes.push(route),select:()=>assert.fail('Use exact Train request navigation')};
+  const find = (node,match) => match(node) ? node : node.children.map(n=>find(n,match)).find(Boolean);
+  let painting, readId;
+  S.paint = (node,load,build) => { painting=load().then(answer=>build(node,answer)); };
+  S.savedDecision = () => new Node('section');
+  P.peek = () => undefined;
+  P.read = async (name,args) => {
+    reads.push([name,args && JSON.parse(JSON.stringify(args))]);
+    if (name==='build_request') {
+      assert.equal(args.request,readId);
+      return declined(args.request);
+    }
+    return {definitions:{definitions:[]},environments:{environments:[]},activity:{items,total:items.length},
+      results_overview:{benchmarks:[]},runs:{runs:[]},build_requests:{requests:[declined(a),declined(b)]}}[name]
+      ?? assert.fail('Unexpected read '+name);
+  };
+  P.call = () => assert.fail('Viewing recorded declines does not send operations.');
+  async function overview(role) {
+    identity = role;
+    const before = reads.length, main = new Node('main'), aside = new Node('aside');
+    S.overview(main,aside,{sel:{},ui:{}},acts,data);
+    await painting;
+    assert.deepEqual(reads.slice(before),[['definitions',undefined],['environments',undefined],
+      ['activity',{limit:12}],['results_overview',undefined]]);
+    return find(main,n=>n.className==='ov-history');
+  }
+  const history = await overview(inspector);
+  assert.match(history.text,new RegExp('decline_build · '+a+' Fixture reviewer'));
+  assert.match(history.text,/done/);
+  assert.doesNotMatch(history.text,/benchmarks\/score|Keep the control|Scientific/i);
+  assert.deepEqual(history.buttons.map(button=>[button.type,button.textContent,button.getAttribute('aria-label')]),[
+    ['button','Review declined request','Review declined request '+a],
+    ['button','Review declined request','Review declined request '+b],
+  ]);
+  const before = reads.length;
+  history.buttons[1].listeners.click();
+  assert.deepEqual(routes,[['train','request:'+b]]);
+  assert.equal(reads.length,before,'Click only navigates to existing Train; no history prefetch.');
+  identity = null;
+  history.buttons[0].listeners.click();
+  assert.equal(routes.length,1,'An obsolete control must recheck current inspect access.');
+  assert.equal((await overview(identity)).buttons.length,0);
+  identity = inspector; readId=b;
+  const main = new Node('main'), aside = new Node('aside');
+  main._view='train'; aside.parentElement = new Node('section');
+  S.train(main,aside,{sel:{train:routes[0][1]},ui:{}},acts,data);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(reads.slice(-4),[['runs',undefined],['build_requests',undefined],
+    ['environments',undefined],['build_request',{request:b}]]);
+  assert.match(aside.text,new RegExp('build request '+b+' A build of '+ref+' declined Declined: '+reason));
+  assert.match(aside.text,/Decided by Fixture reviewer.*No recorded runs/);
+  assert.equal(aside.buttons.filter(button=>!button.hidden).length,0);
+  console.log('Activity opens exact declined requests without background reads or approval controls.');
+}
+pendingPreview().then(stopRequested).then(coldAssessment).then(savedStepPlan).then(checkedProducerLinks).then(declinedActivityRoute)
   .catch(error => { console.error(error); process.exitCode = 1; });
