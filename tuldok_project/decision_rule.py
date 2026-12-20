@@ -5,7 +5,7 @@ from decimal import Decimal, InvalidOperation
 import json
 import sys
 
-from . import documents, folder, saved_comparison, snapshot
+from . import documents, folder, group_membership, saved_comparison, snapshot
 
 FORMAT = 'tuldok_next_test_v1'
 LIMIT = 64 * 1024
@@ -131,8 +131,8 @@ def preflight(rule, *, comparison=None):
             'issues': issues, 'comparison_evidence': evidence}
 
 
-def read(directory, path, *, comparison_path=None):
-    """Read only caller-selected declarations and, optionally, recheck saved Git evidence."""
+def read(directory, path, *, comparison_path=None, membership=None):
+    """Read a rule and any explicitly selected saved comparison and group evidence."""
     raw = folder.read(None, path, LIMIT)
     documents.decode(raw)  # Existing strict UTF-8, finite numeric and duplicate-key validation.
     # Preserve numeric distinctions smaller than binary-float precision for range checks.
@@ -144,21 +144,37 @@ def read(directory, path, *, comparison_path=None):
                   if comparison_path is not None else None)
     result = preflight(rule, comparison=comparison)
     result["rule_sha256"] = hashlib.sha256(raw).hexdigest()
+    if membership is not None and result['state'] == 'declared':
+        if not isinstance(membership, (tuple, list)) or len(membership) != 3:
+            raise group_membership.Refused('explicit-selection-required')
+        if result['sampling'] != 'declared':
+            raise group_membership.Refused('declared-unit-required')
+        result['group_membership'] = group_membership.inspect(
+            directory, *membership, unit=rule['sampling']['unit'], comparison=comparison)
+        if result['group_membership']['state'] == 'overlap':
+            result['state'] = 'conflicting'
+            result['issues'].append({'field': '/sampling', 'kind': 'group-overlap'})
     return result
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('project', help='project folder; used only to recheck --comparison')
+    parser.add_argument('project', help='project folder; used for --comparison or --group-membership')
     parser.add_argument('rule', help='regular UTF-8 next-test JSON file')
     parser.add_argument('--comparison', help='optional saved comparison to recheck, never a path read from the rule')
+    parser.add_argument('--group-membership', nargs=3, metavar=('REVISION', 'CALIBRATION', 'EVALUATION'),
+                        help='check exact group IDs in two project-relative regular manifests at a full Git commit')
     args = parser.parse_args(argv)
     try:
-        result = read(args.project, args.rule, comparison_path=args.comparison)
+        result = read(args.project, args.rule, comparison_path=args.comparison, membership=args.group_membership)
+    except group_membership.Refused as error:
+        print(json.dumps({'error': {'code': 'group-membership-refused', 'reason': error.reason}}))
+        return 1
     except (ValueError, OSError, RecursionError, folder.Unsafe, snapshot.SnapshotError):
         print(json.dumps({'error': {'code': 'next-test-refused'}}))
         return 1
-    print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
+    # Membership includes Git paths; keep its JSON usable with restrictive stdout encodings.
+    print(json.dumps(result, ensure_ascii=args.group_membership is not None, indent=2, allow_nan=False))
     return 0 if result['state'] == 'declared' else 1
 
 

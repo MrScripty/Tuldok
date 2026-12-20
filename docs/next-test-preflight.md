@@ -148,3 +148,62 @@ preregistration remains unknown: digests do not establish that the rule was
 written before anyone saw results. `scientific_verification` stays false.
 No hypothesis is accepted, project promoted, approval granted, job requested,
 training started or file written.
+
+## Optional: check explicit group membership
+
+When the question requires new independent groups, check the **declared**
+calibration/development exposure and evaluation group IDs at one exact,
+already available Git revision:
+
+```sh
+python -m tuldok_project.decision_rule PROJECT NEXT_TEST.json \
+  --group-membership FULL_COMMIT notes/membership/calibration.json notes/membership/evaluation.json
+```
+
+Name both files explicitly. Paths are printable UTF-8, at most 512 characters
+and relative to the project folder at that commit. The project's path inside
+the repository must also be printable UTF-8; an unsupported project path
+refuses this check as `invalid-project-path`. Neither the rule nor the working
+copy can redirect these reads. Each file must be a committed regular JSON
+file (up to 256 KiB). Use an existing folder such as `notes/`; do not create
+an unrecognized top-level project directory. For example:
+
+```json
+{
+  "format": "tuldok_group_membership_v1",
+  "role": "calibration",
+  "namespace": "example-device-register",
+  "unit": "device",
+  "coverage": "declared-complete",
+  "groups": ["device-01", "device-02"]
+}
+```
+
+The other file uses `"role": "evaluation"`. Both must declare the exact same
+ID namespace and the same `unit` as the rule's declared sampling unit. Include
+every relevant exposed group, not just the original training set if later
+calibration or selection used other groups. List each group once, irrespective
+of how many repeated rows it contains. There must be 1–4,096 unique IDs per
+file. Namespace, unit and IDs are case-sensitive: 1–128 ASCII characters,
+starting with a letter or digit; subsequent characters may also include
+`_`, `-`, `.` and `:`. Use a stable shareable ID scheme; do not commit private
+identifiers to make this check work.
+
+Missing files, unsafe paths, missing or not-explicitly-complete coverage,
+unknown sampling unit and different namespaces refuse instead of yielding a
+negative-overlap result. These return `group-membership-refused` plus a short
+reason such as `unknown-commit`, `namespace-mismatch` or
+`coverage-not-declared-complete`. Fix the cited input rather than relabeling
+unknown coverage. On an otherwise valid rule, overlap emits
+`group_membership.state: overlap`, marks the rule check `conflicting` and
+exits 1. A successful check reports `disjoint-in-supplied-manifests`, not
+verified independence or holdout. Read the counts with their exact commit,
+project-relative paths and blob citations; raw group IDs are not printed.
+The normal rule check without this option is unchanged.
+
+Pair with `--comparison` only when the saved comparison is pinned to the
+same project revision. This enforces a common Git source, **not** a binding
+between those declarations and the evaluator's actual inputs. The helper
+cannot verify authors' coverage, entity aliases, producer exposure, new-data
+separation or scientific validity. Do not use a matching check to approve
+builds or promote a finding automatically.
