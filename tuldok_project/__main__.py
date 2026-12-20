@@ -173,26 +173,29 @@ def _parser():
     database.add_argument('--database-url', help=f'the Postgres database; default ${DATABASE_VARIABLE}')
 
     ordinary = argparse.ArgumentParser(add_help=False, parents=[database])
-    ordinary.add_argument('--environment', default='cpu', help='environment name, defaults to cpu')
+    ordinary.add_argument('--environment', help='environment name, defaults to cpu')
     ordinary.add_argument('--source', action='append', default=[], help='additional relative source path')
     ordinary.add_argument('--sources-from', metavar='FILE',
                           help='reuse reviewed JSON from sources . -- python fit.py, plus any --source paths')
     ordinary.add_argument('--input', action='append', default=[], metavar='NAME=REFERENCE:OUTPUT')
-    ordinary.add_argument('--output', action='append', required=True, metavar='NAME=PATH')
     ordinary.add_argument('--seconds', type=int, help='wall limit for this step')
-    ordinary.add_argument('name', help='new step name')
-    ordinary.add_argument('argv', nargs='+', help='after -- give python, script and arguments')
 
     script = commands.add_parser('script', parents=[ordinary],
                                  help='save a CPU Python command as a new step or benchmark. See docs/agent-quickstart.md',
-                                 epilog='For another panel with the same evaluator, see tu vary --help.')
+                                 epilog='Save an unchanged --preview --for-save result with PROJECT --from-preview FILE. '
+                                        'For another panel with the same evaluator, see tu vary --help.')
+    script.add_argument('--output', action='append', metavar='NAME=PATH')
+    script.add_argument('name', nargs='?', help='new step name (omit with --from-preview)')
+    script.add_argument('argv', nargs='*', help='after -- give python, script and arguments')
     script.add_argument('--preview', action='store_true', help='print a checked declaration without saving or running it')
+    script.add_argument('--for-save', action='store_true', help='bind a preview to an initialized project for later save')
+    script.add_argument('--from-preview', metavar='FILE', help='save an exact project-bound declaration without running it')
     script.add_argument('--local-input', action='append', default=[], metavar='NAME=PIN',
                         help='declare a pinned data argument such as {env.DATA} with its file: or tree: digest')
     script.add_argument('--pin-local-file', action='append', default=[], nargs=2,
                         metavar=('NAME', 'PROJECT_RELATIVE_FILE'),
-                        help='preview only: pin one explicitly selected regular file (up to 16 MiB) '
-                             'under the code root for a whole {env.NAME} argument; do not retain its path')
+                        help='preview: pin a regular file under the code root (up to 16 MiB); --from-preview: reselect '
+                             'the same file contents by name. The private path is not retained.')
     script.add_argument('--title', help='display name or research question')
     script.add_argument('--study', metavar='FILE', help='benchmark fields as JSON, or - for stdin. Declare --output results=PATH')
     pins = script.add_mutually_exclusive_group()
@@ -203,6 +206,9 @@ def _parser():
                                 help='save and try a local Python step. To change a saved command see vary',
                                 epilog='Example: trial --cpu "$CPU" --use numpy --output cases=cases.csv project '
                                        'control -- python fit.py {output}/cases.csv')
+    trial.add_argument('--output', action='append', required=True, metavar='NAME=PATH')
+    trial.add_argument('name', help='new step name')
+    trial.add_argument('argv', nargs='+', help='after -- give python, script and arguments')
     trial.add_argument('--cpu', help='absolute path of a trusted local Python interpreter')
     installed = trial.add_mutually_exclusive_group()
     installed.add_argument('--stdlib', action='store_true', help='declare Python with no third-party package requirements')
@@ -2803,6 +2809,13 @@ def _read_object(path, label, *, regular=False):
         raise UsageError(f'Cannot read the {label}. {exc}') from None
 
 
+def _read_script_preview(path):
+    try:
+        return _read_object(path, 'saveable script preview', regular=True)
+    except UsageError:
+        raise UsageError('Cannot read the saveable script preview. Supply bounded regular JSON or standard input.') from None
+
+
 def _script(arguments, dsn):
     from . import v1
 
@@ -2845,6 +2858,11 @@ def _script(arguments, dsn):
             return 0
         return _trial(arguments, options)
 
+    if arguments.command == 'script' and arguments.from_preview is not None:
+        local_files = _script_local_files(arguments.pin_local_file)
+        preview = arguments.saved_preview
+        _json(v1.save_script_preview(arguments.folder, preview, local_files=local_files, dsn=dsn))
+        return 0
     inputs = {key: value.split(':', 1) for key, value in pairs(arguments.input).items()}
     preview = arguments.command == 'script' and arguments.preview
     paths = []
@@ -2853,7 +2871,8 @@ def _script(arguments, dsn):
         paths = review.get('sources') if isinstance(review, dict) else None
         if not isinstance(paths, list) or not all(isinstance(path, str) for path in paths):
             raise UsageError('Use a reviewed JSON object with a sources array of paths.')
-    options = dict(environment=arguments.environment, sources=paths + arguments.source,
+    environment = 'cpu' if arguments.environment is None else arguments.environment
+    options = dict(environment=environment, sources=paths + arguments.source,
                    outputs=pairs(arguments.output), inputs=inputs)
     if arguments.command == 'trial':
         return _trial(arguments, dict(options, dsn=dsn))
@@ -2862,14 +2881,36 @@ def _script(arguments, dsn):
                    study=_read_object(arguments.study, 'study', regular=preview),
                    local_inputs=pairs(arguments.local_input) or None)
     if preview:
-        local_files = dict(arguments.pin_local_file)
-        if len(local_files) != len(arguments.pin_local_file):
-            raise UsageError('Use --pin-local-file only once for each name.')
         _json(v1.preview_script(arguments.folder, arguments.name, arguments.argv,
-                                local_files=local_files, **options))
+                                local_files=_script_local_files(arguments.pin_local_file),
+                                for_save=arguments.for_save, **options))
     else:
         _json(v1.script(arguments.folder, arguments.name, arguments.argv, dsn=dsn, **options))
     return 0
+
+
+def _script_local_files(selected):
+    files = dict(selected)
+    if len(files) != len(selected):
+        raise UsageError('Use --pin-local-file only once for each name.')
+    return files
+
+
+def _script_options(arguments):
+    if arguments.from_preview is not None:
+        if (arguments.preview or arguments.for_save or arguments.name is not None or arguments.argv
+                or arguments.local_input or arguments.input or arguments.output or arguments.source
+                or arguments.package or arguments.stdlib
+                or any(getattr(arguments, key) is not None for key in (
+                    'environment', 'seconds', 'title', 'study', 'python', 'sources_from'))):
+            raise UsageError('Use --from-preview without a name, command or declaration overrides.')
+        _script_local_files(arguments.pin_local_file)
+    elif arguments.for_save and not arguments.preview:
+        raise UsageError('Use --for-save only with script --preview. Nothing was saved or run.')
+    elif arguments.pin_local_file and not arguments.preview:
+        raise UsageError('Use --pin-local-file only with script --preview or --from-preview; nothing was saved or run.')
+    elif arguments.name is None or not arguments.output or not arguments.argv:
+        raise UsageError('Declare a name, at least one --output and a Python command, or use --from-preview.')
 
 
 def _receipt_only(arguments):
@@ -3097,9 +3138,14 @@ def main(argv=None):
     arguments = _parser().parse_args(argv)  # exits with status 2 on a usage error
     if arguments.command == 'decision-proposal':
         return _decision_proposal(arguments)
-    if arguments.command == 'script' and arguments.pin_local_file and not arguments.preview:
-        print('Use --pin-local-file only with script --preview; nothing was saved or run.', file=sys.stderr)
-        return 2
+    if arguments.command == 'script':
+        try:
+            _script_options(arguments)
+            if arguments.from_preview is not None:
+                arguments.saved_preview = _read_script_preview(arguments.from_preview)
+        except UsageError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
     if arguments.command == 'script' and arguments.preview:
         from .errors import ProjectError
 

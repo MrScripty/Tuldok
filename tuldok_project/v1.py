@@ -2,7 +2,7 @@
 import json
 import os
 from pathlib import Path
-from typing import Callable, TypedDict
+from typing import Callable, Literal, TypedDict, overload
 
 from . import folder, scripts
 from .errors import ProjectError as Error
@@ -218,16 +218,40 @@ class ScriptPreview(TypedDict):
     notes: list[str]
 
 
+class ScriptSaveIdentity(TypedDict):
+    format: str
+    project: str
+    manifest_sha256: str
+    declaration_sha256: str
+
+
+class SaveableScriptPreview(ScriptPreview):
+    save_identity: ScriptSaveIdentity
+
+
+@overload
 def preview_script(directory, name, command, *, outputs, sources=(), inputs=None, environment='cpu',
                    packages=None, python=None, seconds=None, title=None, study=None,
-                   local_inputs=None, local_files=None) -> ScriptPreview:
+                   local_inputs=None, local_files=None, for_save: Literal[True]) -> SaveableScriptPreview: ...
+
+
+@overload
+def preview_script(directory, name, command, *, outputs, sources=(), inputs=None, environment='cpu',
+                   packages=None, python=None, seconds=None, title=None, study=None,
+                   local_inputs=None, local_files=None, for_save: bool = False) -> ScriptPreview: ...
+
+
+def preview_script(directory, name, command, *, outputs, sources=(), inputs=None, environment='cpu',
+                   packages=None, python=None, seconds=None, title=None, study=None,
+                   local_inputs=None, local_files=None, for_save=False) -> ScriptPreview:
     """Inspect a declaration without creating a project, opening a store or running code.
 
     Checks one definition and its local entry/source paths. Optional local_files
     maps whole {env.NAME} arguments to selected code-root-relative regular
     files; only their content pins enter the declaration. Do not supply a
     separate local_inputs pin for the same name. This is not a plan, environment
-    check, dependency check across definitions or approval.
+    check, dependency check across definitions or approval. for_save=True adds a
+    declaration identity for the existing project; it does not certify source contents.
     """
     # Reserve the same position as manually declared pins. Only the preview
     # fills it, after canonical validation and the bounded content reads.
@@ -236,7 +260,30 @@ def preview_script(directory, name, command, *, outputs, sources=(), inputs=None
     target, definition = scripts.declare(name, command, outputs=outputs, sources=sources, inputs=inputs,
                                          environment=environment, seconds=seconds, title=title, study=study,
                                          local_inputs=local_inputs)
-    return scripts.preview(directory, target, definition, packages=packages, python=python, local_files=local_files)
+    return scripts.preview(directory, target, definition, packages=packages, python=python, local_files=local_files,
+                           for_save=for_save)
+
+
+def save_script_preview(directory, preview, *, local_files=None, dsn=None):
+    """Save an exact declaration from preview_script(for_save=True) as a new definition, never run it.
+
+    The configured project store still checks references, conflicts and environment compatibility.
+    Reselect each pinned file locally; no private path is stored. Retry after success refuses replacement.
+    """
+    try:
+        root = Path(directory).resolve()
+    except (OSError, TypeError, ValueError, RuntimeError):
+        raise Error('Choose an initialized project with a readable folder.', 'invalid') from None
+    manifest, target, definition, request = scripts.reopen_preview(root, preview, local_files)
+    from . import store
+    with store.open_project(root, dsn=dsn) as project:
+        state = project._state()
+        if (project.project_id != manifest['id'] or not state or state['folder'] != str(root)
+                or state['code_root'] != manifest.get('code_root', '.') or state['project'] != manifest
+                or folder.read_project_file(root) != manifest):
+            raise Error('The project binding changed. Review a fresh preview before saving.', 'stale')
+        draft = scripts.stage(project, target, definition, exact_sources=True, **request)
+        return {**draft, 'saved': project.save()}
 
 
 def script(directory, name, command, *, outputs, sources=(), inputs=None, environment='cpu',
@@ -443,7 +490,14 @@ def capabilities():
             'offline_evidence': _offline_evidence_capabilities(saved_comparison_refusal.actions()),
             'script_preview': {'python': 'preview_script', 'cli': 'tu script --preview',
                                'requires_database': False, 'mutation': False, 'executes_project_code': False,
-                               'result_keys': list(ScriptPreview.__annotations__)},
+                               'result_keys': list(ScriptPreview.__annotations__),
+                               'saveable': {'preview_cli': 'tu script --preview --for-save',
+                                            'preview_python': 'preview_script(for_save=True)',
+                                            'format': scripts.SAVE_IDENTITY_FORMAT,
+                                            'result_keys': [*ScriptPreview.__annotations__, 'save_identity'],
+                                            'save_cli': 'tu script PROJECT --from-preview FILE',
+                                            'save_python': 'save_script_preview',
+                                            'requires_database_for_save': True, 'create_only': True}},
             'local_trial': {'stdlib': True, 'save_variant': True, 'variant_script': True, 'variant_module': True,
                             'variant_metadata': True, 'variant_keys': list(Variant.__annotations__),
                             'variant_review_keys': list(VariantReview.__annotations__),

@@ -1,4 +1,5 @@
 """Declare CPU commands once for local saves and delegated project edits."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,8 @@ from . import dependencies, documents, folder, operations, snapshot
 from .errors import ProjectError
 
 EXPERIMENT_PREFIX = 'exp_'
+SAVE_IDENTITY_FORMAT = 'tuldok_script_save_identity_v1'
+_PREVIEW_FIELDS = {'state', 'target', 'environment', 'definition', 'environment_request', 'notes'}
 SOURCE_ADVICE = 'Review imports, data checks and package pins. Only entry points are added automatically.'
 
 
@@ -174,14 +177,14 @@ def _prepare_preview_file_selection(definition, local_files):
     run['local_inputs'] = {**manual, **dict.fromkeys(local_files, 'file:' + '0' * 64)}
 
 
-def preview(directory, target, definition, *, packages=None, python=None, local_files=None):
+def preview(directory, target, definition, *, packages=None, python=None, local_files=None, for_save=False):
     """Check an inert declaration without staging it or validating project-wide references."""
     from . import source_review
 
     try:
         root = Path(directory).absolute()
         manifest = folder.read_project_file(root)
-        if manifest is None and os.path.lexists(root / folder.PROJECT_FILE):
+        if manifest is None and (for_save or os.path.lexists(root / folder.PROJECT_FILE)):
             raise ProjectError('Choose a project with a valid tuldok.json manifest.', 'invalid')
         code_root = (root / manifest.get('code_root', '.') if manifest else root.parent).resolve(strict=True)
         if not code_root.is_dir():
@@ -202,7 +205,7 @@ def preview(directory, target, definition, *, packages=None, python=None, local_
         _prepare_preview_file_selection(definition, local_files)
     definition = _static_definition(target, definition, code_root=str(code_root))
     runtime = definition['run']['environment']
-    if packages is not None:
+    if packages is not None or for_save:
         require_packages(packages)
     if python is not None and (not isinstance(python, str) or not python):
         raise ProjectError('Specify the requested Python version as major.minor.', 'invalid')
@@ -216,14 +219,108 @@ def preview(directory, target, definition, *, packages=None, python=None, local_
             definition['run']['local_inputs'][name] = pin_project_file(code_root, relative)
         notes.append('Selected files were read from the working code root; only their content pins were included. '
                      'Supply matching local input paths separately if you later request execution.')
-    return {'state': 'declaration-only', 'target': target, 'environment': runtime,
-            'definition': definition, 'environment_request': {
-                'python': requested['python'], 'packages': None if packages is None else requested['packages']},
-            'notes': [*notes, 'Nothing was saved or run. Git, project references, existing environments, '
-                              'installed packages, reuse and approvals were not checked.']}
+    answer = {'state': 'declaration-only', 'target': target, 'environment': runtime,
+              'definition': definition, 'environment_request': {
+                  'python': requested['python'], 'packages': None if packages is None else requested['packages']},
+              'notes': [*notes, 'Nothing was saved or run. Git, project references, existing environments, '
+                                'installed packages, reuse and approvals were not checked.']}
+    if for_save:
+        if any(not pin.startswith('file:') for pin in definition['run'].get('local_inputs', {}).values()):
+            raise ProjectError('Saveable previews support bounded local file pins, not tree pins.', 'invalid')
+        answer['notes'].append('The save identity binds the declaration and project, not source bytes or approval. '
+                               'Reselect each pinned file explicitly before saving.')
+        answer['save_identity'] = _save_identity(manifest, answer)
+        _text(answer)
+    return answer
 
 
-def stage(project, target, definition, *, packages=None, python=None):
+def _digest(value):
+    data = json.dumps(value, ensure_ascii=True, allow_nan=False, sort_keys=True, separators=(',', ':'))
+    return hashlib.sha256(data.encode('ascii')).hexdigest()
+
+
+def _save_identity(manifest, draft):
+    binding = {'format': SAVE_IDENTITY_FORMAT, 'project': manifest['id'], 'manifest_sha256': _digest(manifest)}
+    return {**binding, 'declaration_sha256': _digest({**binding, **{
+        key: draft[key] for key in ('target', 'environment', 'definition', 'environment_request')}})}
+
+
+def reopen_preview(directory, draft, local_files):
+    """Recheck an untrusted declaration receipt before opening the ordinary project store."""
+    invalid = 'Supply the original saveable script preview from this project. Preview again to review changes.'
+    if (type(draft) is not dict or draft.keys() != _PREVIEW_FIELDS | {'save_identity'}
+            or draft['state'] != 'declaration-only' or not isinstance(draft['notes'], list)
+            or not all(isinstance(note, str) for note in draft['notes'])):
+        raise ProjectError(invalid, 'invalid')
+    # Take a bounded independent copy. Nothing in the receipt starts a process or supplies a private path.
+    draft = documents.decode(_text(draft))
+    root = Path(directory)
+    try:
+        manifest = folder.read_project_file(root)
+    except (ValueError, RecursionError):
+        manifest = None
+    if manifest is None:
+        raise ProjectError('Choose an initialized project with a valid tuldok.json.', 'invalid')
+    if draft['save_identity'] != _save_identity(manifest, draft):
+        raise ProjectError('The preview declaration or project binding changed. Preview again before saving.', 'stale')
+    reference = documents.parse_reference(draft['target'])
+    env = documents.parse_reference(draft['environment'])
+    request = draft['environment_request']
+    if (reference is None or reference[0] not in ('steps', 'benchmarks') or env is None
+            or env[0] != 'environments' or type(request) is not dict or request.keys() != {'python', 'packages'}
+            or not isinstance(request['python'], str) or not request['python'] or not isinstance(request['packages'], dict)):
+        raise ProjectError(invalid, 'invalid')
+    definition = _static_definition(draft['target'], draft['definition'])
+    run = definition.get('run')
+    if not isinstance(run, dict):
+        raise ProjectError(invalid, 'invalid')
+    command = run.get('command')
+    require_portable_command(command)
+    if not run.get('sources') or any('\0' in word for word in command):
+        raise ProjectError(invalid, 'invalid')
+    # Reconstruct the ordinary declaration, refusing extra runtime capabilities even with a recomputed digest.
+    try:
+        resources = run['resources']
+        seconds = round(resources['wall_hours'] * 3600) if 'wall_hours' in resources else None
+        study = {key: definition[key] for key in operations.STUDY_FIELDS if key in definition}
+        _, made = declare(reference[1], run['command'], outputs={k: v['path'] for k, v in run['outputs'].items()},
+                          sources=run['sources'], inputs={k: (v['from'], v['output'])
+                                                         for k, v in run.get('inputs', {}).items()},
+                          environment=env[1], seconds=seconds, title=definition['title'],
+                          study=study if reference[0] == 'benchmarks' else None, local_inputs=run.get('local_inputs'))
+    except (KeyError, TypeError, OverflowError, ValueError):
+        raise ProjectError(invalid, 'invalid') from None
+    if _digest(definition) != _digest(made):
+        raise ProjectError(invalid, 'invalid')
+    _static_definition(draft['environment'], _new_environment(draft['environment'], **request))
+    pins = run.get('local_inputs', {})
+    selection = {} if local_files is None else local_files
+    if (type(selection) is not dict or selection.keys() != pins.keys()
+            or not all(isinstance(path, str) for path in selection.values())
+            or any(not pin.startswith('file:') for pin in pins.values())):
+        raise ProjectError('Reselect every pinned file by name; saveable previews do not accept tree pins.', 'invalid')
+    try:
+        code = (root / manifest.get('code_root', '.')).resolve(strict=True)
+    except (OSError, ValueError, RuntimeError):
+        raise ProjectError('The project code root changed. Review a fresh preview.', 'stale') from None
+    # Recheck entry and sources without reading code contents. Normal execution owns source-byte and reuse checks.
+    entry = documents.python_entry(run['command'][1:])
+    if entry is None:
+        raise ProjectError(invalid, 'invalid')
+    from . import source_review
+    entries, = source_review.local_entries(code, {}, entry)
+    if list(dict.fromkeys([*entries, *run['sources']])) != run['sources']:
+        raise ProjectError('The local Python entry sources changed. Review a fresh preview.', 'stale')
+    _static_definition(draft['target'], definition, code_root=str(code))
+    if selection:
+        from . import local_inputs
+        for name, pin in pins.items():
+            if local_inputs.pin_project_file(code, selection[name]) != pin:
+                raise ProjectError('A selected local file differs from its pinned contents. Preview again.', 'stale')
+    return manifest, draft['target'], definition, request
+
+
+def stage(project, target, definition, *, packages=None, python=None, exact_sources=False):
     """Use the ordinary create-only transaction and checker. Saving remains the caller's decision."""
     run = definition['run']
     runtime = run['environment']
@@ -234,7 +331,9 @@ def stage(project, target, definition, *, packages=None, python=None):
         paths = list(dict.fromkeys([*dependencies.command_files(run['command'], str(code)), *run.get('sources', [])]))
     except snapshot.SnapshotError as exc:
         raise ProjectError(str(exc), exc.code) from exc
-    if paths:
+    if exact_sources and paths != run['sources']:
+        raise ProjectError('The local Python entry sources changed. Review a fresh preview.', 'stale')
+    if paths and not exact_sources:
         run['sources'] = paths
     additions[target] = definition
     project.create_definitions({ref: _text(doc) for ref, doc in additions.items()})

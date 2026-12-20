@@ -1,4 +1,5 @@
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
+from copy import deepcopy
 import hashlib
 from io import StringIO
 import json
@@ -7,11 +8,12 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from tuldok_project import v1
-from tuldok_project.__main__ import _parser, _script
+from tuldok_project import folder, scripts, v1
+from tuldok_project.__main__ import _parser, _read_script_preview, _script
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -279,3 +281,136 @@ class ScriptPreviewTests(unittest.TestCase):
         self.assertEqual(saved.call_args.args, ('project', 'baseline', self.command))
         self.assertEqual(saved.call_args.kwargs['dsn'], 'existing-dsn')
         self.assertEqual(saved.call_args.kwargs['packages'], {})
+
+    def test_saveable_identity_is_opt_in_bounded_to_one_initialized_project(self):
+        args = [*self.preview[:2], '--for-save', *self.preview[2:]]
+        self.assertEqual(self.guarded('cli', args).returncode, 1)
+        self.assertFalse((self.root / 'project').exists())
+        v1.initialize(self.root / 'project', 'Research')
+        before = self.inventory()
+        cli = self.guarded('cli', args)
+        api = self.guarded('api', dict(self.selection, for_save=True))
+        self.assertEqual((cli.returncode, cli.stderr, api.returncode, api.stderr), (0, '', 0, ''))
+        receipt = json.loads(cli.stdout)
+        self.assertEqual(receipt, json.loads(api.stdout))
+        ordinary = json.loads(self.guarded('cli', self.preview).stdout)
+        self.assertNotIn('save_identity', ordinary)
+        self.assertEqual(ordinary['definition'], receipt['definition'])
+        self.assertEqual(receipt['save_identity']['project'], folder.read_project_file(self.root / 'project')['id'])
+        missing_packages = self.guarded('cli', [word for word in args if word != '--stdlib'])
+        self.assertEqual(missing_packages.returncode, 1, missing_packages.stderr)
+        self.assertIn('--stdlib', missing_packages.stderr)
+        self.assertEqual(self.inventory(), before)
+
+    def test_save_route_uses_exact_existing_stage_and_never_runs(self):
+        root = self.root / 'project'
+        v1.initialize(root, 'Research')
+        fixture = self.root / 'machine-private.csv'
+        fixture.write_text('secret sample\n')
+        chosen = dict(self.selection, directory=root, for_save=True, command=[*self.command, '{env.DATA}'],
+                      local_files={'DATA': fixture.name}, python='3.11')
+        receipt = v1.preview_script(**chosen)
+        self.assertNotIn(fixture.name, json.dumps(receipt))
+        candidate = self.root / 'draft.json'
+        candidate.write_text(json.dumps(receipt))
+        args = _parser().parse_args(['script', str(root), '--from-preview', str(candidate),
+                                     '--pin-local-file', 'DATA', fixture.name])
+        args.saved_preview = _read_script_preview(candidate)
+        manifest = folder.read_project_file(root)
+        profile = SimpleNamespace(project_id=manifest['id'], _state=lambda: {
+            'project': manifest, 'folder': str(root), 'code_root': '..'})
+        created = {}
+
+        def definitions(additions):
+            if created.keys() & additions.keys():
+                raise v1.Error('Already exists.', 'exists')
+            created.update(additions)
+
+        def read_environment(_):
+            if receipt['environment'] in created:
+                return {'document': json.loads(created[receipt['environment']])}
+            raise v1.Error('No environment.', 'not-found')
+
+        profile.definition_record = read_environment
+        profile.create_definitions = definitions
+        profile.save = lambda: {'written': list(created)}
+        store = SimpleNamespace(open_project=Mock(return_value=nullcontext(profile)))
+        with patch('tuldok_project.store', store, create=True), redirect_stdout(StringIO()) as stdout:
+            self.assertEqual(_script(args, 'explicit-profile'), 0)
+            self.assertEqual(json.loads(stdout.getvalue())['definition'], receipt['definition'])
+            self.assertEqual(json.loads(created['steps/baseline']), receipt['definition'])
+            self.assertEqual(json.loads(created['environments/cpu'])['python'], '3.11')
+            self.assertEqual(json.loads(created['environments/cpu'])['packages'], {})
+            before = dict(created)
+            with self.assertRaises(v1.Error) as repeated:
+                v1.save_script_preview(root, receipt, local_files={'DATA': fixture.name}, dsn='explicit-profile')
+            self.assertEqual(repeated.exception.code, 'exists')
+            self.assertEqual(created, before)
+        self.assertEqual(store.open_project.call_count, 2)
+        self.assertFalse((root / 'steps').exists())  # The configured store seam, never an alternate file writer.
+
+    def test_retargeting_tampering_and_stale_private_files_refuse_before_store(self):
+        root = self.root / 'project'
+        other = self.root / 'other'
+        v1.initialize(root, 'Research')
+        v1.initialize(other, 'Another project')
+        fixture = self.root / 'private.csv'
+        fixture.write_text('one\n')
+        chosen = dict(self.selection, directory=root, for_save=True, command=[*self.command, '{env.DATA}'],
+                      local_files={'DATA': fixture.name})
+        receipt = v1.preview_script(**chosen)
+        legacy = v1.preview_script(**dict(chosen, for_save=False))
+        changed_target = deepcopy(receipt)
+        changed_target['target'] = 'steps/replaced'
+        forged = deepcopy(receipt)
+        forged['definition']['run']['env']['PYTHONPATH'] = '../unexpected'
+        forged['save_identity'] = scripts._save_identity(folder.read_project_file(root), forged)
+        fixture.write_text('changed\n')
+        for directory, draft, local_files, code in [
+                (other, receipt, {'DATA': fixture.name}, 'stale'),
+                (root, changed_target, {'DATA': fixture.name}, 'stale'),
+                (root, forged, {'DATA': fixture.name}, 'invalid'),
+                (root, legacy, {'DATA': fixture.name}, 'invalid'),
+                (root, receipt, {}, 'invalid'),
+                (root, receipt, {'DATA': fixture.name}, 'stale')]:
+            with self.subTest(code=code, directory=directory), self.assertRaises(v1.Error) as failure:
+                v1.save_script_preview(directory, draft, local_files=local_files)
+            self.assertEqual(failure.exception.code, code)
+            self.assertNotIn(fixture.name, str(failure.exception))
+        self.assertFalse((root / 'steps').exists())
+
+    def test_save_cli_rejects_overrides_before_database_lookup(self):
+        base = ['script', 'project', '--from-preview', 'draft-do-not-read.json']
+        for options in (['--environment', 'cpu'], ['--output', 'cases=other.csv'], ['--sources-from', '-'],
+                        ['--local-input', 'DATA=file:wrong'], ['--preview'], ['--for-save'], ['--stdlib'],
+                        ['--title', 'changed'], ['--yes']):
+            with self.subTest(options=options):
+                denied = self.guarded('cli', [*base, *options])
+                self.assertEqual(denied.returncode, 2, denied.stderr)
+                self.assertNotIn('No database', denied.stderr)
+
+    def test_save_cli_refuses_untrusted_receipt_file_before_database_lookup(self):
+        (self.root / 'bad.json').write_text('{"secret-note":1,"secret-note":2}')
+        (self.root / 'large.json').write_text(' ' * (folder.DEFINITION_LIMIT + 1))
+        (self.root / 'linked.json').symlink_to('bad.json')
+        os.mkfifo(self.root / 'pipe.json')
+        for path in ('bad.json', 'large.json', 'linked.json', 'pipe.json'):
+            with self.subTest(path=path):
+                denied = self.guarded('cli', ['script', 'project', '--from-preview', path])
+                self.assertEqual(denied.returncode, 2, denied.stderr)
+                self.assertIn('bounded regular JSON', denied.stderr)
+                self.assertNotIn('secret-note', denied.stderr)
+
+    def test_save_refuses_current_entry_resolution_drift(self):
+        root = self.root / 'project'
+        v1.initialize(root, 'Research')
+        (self.root / 'fit').mkdir()
+        receipt = v1.preview_script(**dict(self.selection, directory=root, for_save=True,
+                                          command=['python', '-m', 'fit', '{output}']))
+        self.assertEqual(receipt['definition']['run']['sources'], ['fit.py'])
+        for path in ('__init__.py', '__main__.py'):
+            (self.root / 'fit' / path).write_text('raise AssertionError("Never execute")')
+        with self.assertRaises(v1.Error) as denied:
+            v1.save_script_preview(root, receipt)
+        self.assertEqual(denied.exception.code, 'stale')
+        self.assertFalse((root / 'steps').exists())
