@@ -261,6 +261,28 @@ async function main() {
   pairState = {}; pair = pairMount();
   pairReplies[6](b); await ending;
   assert.equal(endedState.value,undefined); assert.equal(pair.children.at(-1).hidden,true);
+  const link = pin('notes/prior-report.json','c');
+  const linkedCases = [
+    {state:'unavailable',reason:'unknown-commit',description:/lacks the report’s historical Git revision/},
+    {state:'refused',reason:'stale',description:/differs from its committed evidence/}
+  ];
+  for (const {state,reason,description} of linkedCases) {
+    const left = {...a, proposal:{...a.proposal,comparison_report:link},
+      original:{state:'checked',comparison_report:{state,reason}},
+      comparison:{...a.comparison,files:[{kind:'comparison-report',path:link.path,state:'unchanged'}]},
+      prepared_target:{state:'blocked',reason:'comparison-report-not-checked'}};
+    const right = {...b, proposal:{...b.proposal,comparison_report:link},
+      original:{state:'checked',comparison_report:{state:'checked',revision:'f'.repeat(40)}}};
+    pairState = {anchor:left,value:right}; pair=pairMount();
+    comparison=pair.children.at(-1);
+    const [kept, open] = comparison.children.at(-1).children[0].children;
+    assert.match(kept.text,description);
+    assert.doesNotMatch(kept.text,/Rechecked against its own historical/);
+    assert.match(open.text,/Rechecked against its own historical/);
+    assert.doesNotMatch(open.text,description);
+    assert.match(comparison.text,/Identical original pins:\s*2/);
+    assert.match(comparison.text,/File identity does not establish whether a linked report was rechecked/);
+  }
   console.log('Decision proposal view: all assertions passed');
 }
 main().catch(error => {console.error(error);process.exitCode=1;});

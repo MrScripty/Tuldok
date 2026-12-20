@@ -25,6 +25,28 @@ window.TuldokDecisionProposal = (() => {
     return node;
   }
   function stateText(state) { return STATES[state] || 'Unavailable'; }
+  function renderLinkedReport(value) {
+    const pin = value.proposal.comparison_report;
+    if (!pin) return null;
+    const report = value.original?.comparison_report;
+    const linked = el('section'); linked.append(el('h4', 'Linked historical comparison'),
+      labeled('Committed report', pin.path, 'decision-reference'));
+    if (report?.state === 'checked') {
+      linked.append(el('p', 'Rechecked against its own historical Git evidence. This does not verify a current result or a scientific conclusion.'),
+        labeled('Historical evidence revision', report.revision, 'decision-reference'));
+    } else {
+      const reasons = { 'unknown-commit': 'This checkout lacks the report’s historical Git revision.',
+        stale: 'The report differs from its committed evidence.',
+        'comparison-project-mismatch': 'The report selects evidence from a different project.',
+        'comparison-provenance-mismatch': 'The report’s manifest citation does not match its committed evidence.',
+        'invalid-comparison-report': 'The linked file is not a usable saved comparison.' };
+      linked.append(labeled('Report check', report ? stateText(report.state) : 'Not checked'),
+        el('p', reasons[report?.reason] || 'The historical report could not be rechecked. This is separate from checking the selected file identities.', 'note'));
+      if (value.prepared_target?.reason === 'comparison-report-not-checked')
+        linked.append(el('p', 'A plan cannot be previewed from this proposal until its linked report can be rechecked.', 'note'));
+    }
+    return linked;
+  }
   function render(value) {
     const box = el('div', null, 'decision-result');
     if (value?.format !== 'tuldok_decision_proposal_check_v1' || value.scientific_verification !== false || !value.proposal) {
@@ -39,26 +61,8 @@ window.TuldokDecisionProposal = (() => {
       labeled('Original evidence', stateText(original?.state)));
     if (original?.reason) plan.append(labeled('Reason', REASONS[original.reason] || original.reason));
     if (proposal.target?.reference) plan.append(labeled('Proposed target', proposal.target.reference, 'decision-reference'));
-    if (proposal.comparison_report) {
-      const report = original?.comparison_report;
-      const linked = el('section'); linked.append(el('h4', 'Linked historical comparison'),
-        labeled('Committed report', proposal.comparison_report.path, 'decision-reference'));
-      if (report?.state === 'checked') {
-        linked.append(el('p', 'Rechecked against its own historical Git evidence. This does not verify a current result or a scientific conclusion.'),
-          labeled('Historical evidence revision', report.revision, 'decision-reference'));
-      } else {
-        const reasons = { 'unknown-commit': 'This checkout lacks the report’s historical Git revision.',
-          stale: 'The report differs from its committed evidence.',
-          'comparison-project-mismatch': 'The report selects evidence from a different project.',
-          'comparison-provenance-mismatch': 'The report’s manifest citation does not match its committed evidence.',
-          'invalid-comparison-report': 'The linked file is not a usable saved comparison.' };
-        linked.append(labeled('Report check', report ? stateText(report.state) : 'Not checked'),
-          el('p', reasons[report?.reason] || 'The historical report could not be rechecked. This is separate from checking the selected file identities.', 'note'));
-        if (value.prepared_target?.reason === 'comparison-report-not-checked')
-          linked.append(el('p', 'A plan cannot be previewed from this proposal until its linked report can be rechecked.', 'note'));
-      }
-      plan.append(linked);
-    }
+    const linked = renderLinkedReport(value);
+    if (linked) plan.append(linked);
     const change = el('section'); change.append(el('h3', 'Selected changes'),
       labeled('Status', stateText(comparison?.state)), labeled('Compared revision', comparison?.revision, 'decision-reference'));
     if (comparison?.reason) change.append(labeled('Reason', REASONS[comparison.reason] || comparison.reason));
@@ -162,6 +166,8 @@ window.TuldokDecisionProposal = (() => {
       const why = el('details');
       why.append(el('summary', 'Authored rationale'), el('p', value.proposal.rationale || 'Not available', 'decision-authored'));
       section.append(why);
+      const linked = renderLinkedReport(value);
+      if (linked) section.append(linked);
       if (value.prepared_target) {
         const ready = value.prepared_target.state === 'ready-for-preview';
         section.append(labeled('At that revision', ready ? 'Ready to review a preview' :
@@ -195,6 +201,9 @@ window.TuldokDecisionProposal = (() => {
       differences.append(li);
     }
     panel.append(labeled('Identical original pins', String(unchanged)));
+    if (anchor.proposal.comparison_report || candidate.proposal.comparison_report) {
+      panel.append(el('p', 'File identity does not establish whether a linked report was rechecked. See each proposal’s report check above.', 'note'));
+    }
     if (differences.childElementCount) panel.append(differences);
     else panel.append(el('p', 'No differences in these checked, selected Git pins. This does not compare findings.', 'note'));
     return panel;
