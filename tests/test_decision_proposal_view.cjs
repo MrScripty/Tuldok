@@ -27,6 +27,43 @@ const text = view.render(record).text;
 for (const word of ['Original plan', 'Author’s reasoning', 'Changed', 'Unchanged', 'rows.csv', 'notes/review.json', 'not scientific verification', '<b>Author text</b>', 'Not approved or launched']) assert.ok(text.includes(word), word);
 assert.match(view.render({...record,scientific_verification:true}).text,/unavailable/);
 assert.match(view.render({...record,comparison:{state:'not-checked',files:[]}}).text,/does not mean that nothing changed/);
+const handoffEligible = {...record, proposal_source:{...record.proposal_source, blob:'d'.repeat(40),sha256:'e'.repeat(64)}};
+const handoff = value => view.render(value).children.find(node => node.className === 'proposal-handoff');
+const referenceField = value => handoff(value)?.children[2].children[0];
+const reference = referenceField(handoffEligible);
+assert.equal(reference.readOnly,true);
+assert.equal(reference.tagName,'textarea');
+assert.equal(reference.rows,3);
+assert.equal(referenceField(handoffEligible).value,[
+  'Proposal name: review', 'Proposal revision: '+'b'.repeat(40), 'Compared revision: '+'c'.repeat(40),
+].join('\n'));
+assert.match(handoff(handoffEligible).text,/Share pinned proposal.*for review only, not approval or authorization to run.*Pinned proposal reference/);
+assert.equal(referenceField(handoffEligible).listeners.click,undefined);
+assert.doesNotMatch(reference.value,/Authored|Proposed test|Check the corrected file|^tu /);
+const exact64 = handoffEligible.proposal_source.revision.repeat(2).slice(0,64);
+assert.match(referenceField({...handoffEligible,proposal_source:{...handoffEligible.proposal_source,revision:exact64,blob:'6'.repeat(64)},
+  comparison:{...handoffEligible.comparison,revision:'7'.repeat(64)}}).value,/Compared revision: 7{64}$/);
+const noExtra = 'Proposal name: review\nProposal revision: '+'b'.repeat(40);
+for (const comparison of [
+  null,{state:'checked',revision:'b'.repeat(40)},{state:'checked',revision:'b'.repeat(64)},
+  {state:'checked',revision:'c'.repeat(40)+'\n'},{state:'partial',revision:'c'.repeat(40)},
+  {state:'unavailable',revision:'c'.repeat(40)},{state:'refused',revision:'c'.repeat(40)},
+  {state:'checked',revision:{untrusted:'text'}},
+]) {
+  const field = referenceField({...handoffEligible,comparison});
+  assert.equal(field.rows,2);
+  assert.equal(field.value,noExtra);
+}
+for (const source of [
+  {path:'notes/../review.json'},{path:'notes/δοκιμή.json'},{path:'notes/<script>.json'},
+  {path:'notes/review.json\n'},{path:'notes/review\n.json'},{path:'/private/path.json'},
+  {path:'other/review.json'},{path:'notes/Review.json'}, {path:'notes/'+'r'.repeat(81)+'.json'},
+  {revision:'HEAD'},{revision:'b'.repeat(39)},{revision:'b'.repeat(40)+'\n'},
+  {blob:'d'.repeat(64)},{blob:'d'.repeat(40)+'\n'},{sha256:'e'.repeat(40)},{sha256:{}},
+]) assert.equal(handoff({...handoffEligible,proposal_source:{...handoffEligible.proposal_source,...source}}),undefined);
+for (const original of [{state:'unavailable'}, {state:'refused'}, {state:'not-checked'}, null])
+  assert.equal(handoff({...handoffEligible,original}),undefined);
+assert.equal(handoff({...handoffEligible,scientific_verification:true}),undefined);
 const submit = { preventDefault() {} };
 async function main() {
   const saved = {}, calls = []; let finish;

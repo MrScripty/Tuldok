@@ -111,6 +111,23 @@ async function decisionJourney(expected, activityBefore, folder, before) {
   }
   const text = () => evaluate(`document.querySelector('${css}')?.innerText || ''`);
   const calls = () => decisionRequests.map(request => request.operation);
+  async function inspectHandoff(expectedReference) {
+    const selector = css + ' > div > .decision-result > .proposal-handoff';
+    const control = selector + ' > summary';
+    assert.equal(await evaluate('document.querySelector(' + JSON.stringify(selector) + ').open'),false);
+    await press(control);
+    const shown = await evaluate(`(() => {
+      const box = document.querySelector('${selector}'), field = box.querySelector('textarea');
+      return {open:box.open, readonly:field.readOnly, label:field.labels[0].textContent,
+        note:box.querySelector('p').innerText, value:field.value};
+    })()`);
+    assert.equal(shown.open,true);
+    assert.equal(shown.readonly,true);
+    assert.equal(shown.label,'Pinned proposal reference');
+    assert.match(shown.note,/for review only, not approval or authorization to run/);
+    assert.equal(shown.value,expectedReference.join('\n'));
+    await press(control);
+  }
   await send('Page.navigate', {url:origin+'/?theme=light#overview'});
   await until(() => evaluate(`!!(${control('Find committed proposals')}) && typeof window.TuldokDecisionReview?.mount === 'function'`),
               'authenticated Overview decision cards', 120);
@@ -148,6 +165,7 @@ async function decisionJourney(expected, activityBefore, folder, before) {
   assert.ok(!(await text()).includes(expected.historical), 'The first proposal has no linked historical report.');
   const noLinked = /No historical comparison report is linked\. The selected-file check is not a measurement/;
   assert.match(await text(), noLinked);
+  await inspectHandoff(['Proposal name: '+expected.name, 'Proposal revision: '+expected.revision]);
   assert.deepEqual(calls(), ['decision_proposal_index', 'decision_review_proposal']);
   await click('Preview proposed target');
   await until(async () => (await text()).includes('Nothing was requested, approved or launched.'), 'plan information', 120);
@@ -243,6 +261,8 @@ async function decisionJourney(expected, activityBefore, folder, before) {
   assert.doesNotMatch(same.shown,/Identical original pins|Preview of/);
   assert.deepEqual(same.rows, ['Selected input: code: '+expected.selected_file+
     ' Kept file check: Changed Open file check: Unchanged Different Git blobs were reported.']);
+  await inspectHandoff(['Proposal name: '+expected.alternate.name, 'Proposal revision: '+expected.revision,
+    'Compared revision: '+expected.basis]);
   const sameNoteCalls = [...comparisonCalls,'decision_review_proposal'];
   assert.deepEqual(calls(), sameNoteCalls, 'The same-note comparison adds only the one explicit inspect read.');
   check('Actual Overview compares complete selected-file checks of the same proposal at two exact Git revisions.');

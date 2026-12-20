@@ -126,6 +126,30 @@ window.TuldokDecisionProposal = (() => {
     }
     return linked;
   }
+  function handoffReference({ proposal_source: source, original, comparison }) {
+    const path = source?.path, revision = source?.revision, blob = source?.blob, digest = source?.sha256;
+    if (original?.state !== 'checked' || typeof path !== 'string' || !path.startsWith('notes/') ||
+        !path.endsWith('.json') || typeof revision !== 'string' || !isRevision(revision) ||
+        typeof blob !== 'string' || blob.length !== revision.length || !isRevision(blob) ||
+        typeof digest !== 'string' || digest.length !== 64 || !isRevision(digest)) return null;
+    const name = path.slice(6, -5);
+    if (!NAME.test(name) || name !== name.trim()) return null;
+    const compared = comparison?.revision;
+    const distinctCheck = comparison?.state === 'checked' && typeof compared === 'string' &&
+      compared.length === revision.length && compared !== revision && isRevision(compared);
+    const text = ['Proposal name: ' + name, 'Proposal revision: ' + revision];
+    if (distinctCheck) text.push('Compared revision: ' + compared);
+    const details = el('details', null, 'proposal-handoff');
+    details.append(el('summary', 'Share pinned proposal'),
+      el('p', 'Share this reference with someone who already has access to the same Git project. It is for review only, not approval or authorization to run.', 'note'));
+    const label = el('label', 'Pinned proposal reference');
+    const field = el('textarea');
+    field.rows = text.length;
+    field.readOnly = true;
+    field.value = text.join('\n');
+    label.append(field); details.append(label);
+    return details;
+  }
   function render(value) {
     const box = el('div', null, 'decision-result');
     if (value?.format !== 'tuldok_decision_proposal_check_v1' || value.scientific_verification !== false || !value.proposal) {
@@ -164,6 +188,8 @@ window.TuldokDecisionProposal = (() => {
       labeled('Rationale', proposal.rationale, 'decision-authored'), labeled('Proposed test', proposal.next_test, 'decision-authored'),
       el('p', 'Author supplied. Not approved or launched by this view.', 'note'));
     box.append(authored);
+    const handoff = handoffReference(value);
+    if (handoff) box.append(handoff);
     const details = el('details'); details.append(el('summary', 'Exact Git citations and limits'),
       el('p', value.notice || 'Only selected committed files were considered.'),
       el('pre', JSON.stringify(value, (key, item) => {
