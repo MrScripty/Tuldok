@@ -177,6 +177,26 @@ def _prepare_preview_file_selection(definition, local_files):
     run['local_inputs'] = {**manual, **dict.fromkeys(local_files, 'file:' + '0' * 64)}
 
 
+def _source_selection_advice(manifest, sources):
+    """Name only validated declared sources certainly outside the explicit selection."""
+    try:
+        paths = snapshot._validated(manifest.get('code_paths'))
+    except snapshot.SnapshotError:
+        return None  # The normal project checker owns malformed selections.
+    if paths is None:
+        return None
+    # A declared directory can have selected children. Only report disjoint paths;
+    # Git attributes, links and archive contents are beyond this spelling check.
+    excluded = [source for source in sources if not any(
+        source == path or source.startswith(path + '/') or path.startswith(source + '/') for path in paths)]
+    if not excluded:
+        return None
+    shown = ', '.join(json.dumps(path) for path in excluded[:3])
+    if len(excluded) > 3:
+        shown += f' and {len(excluded) - 3} more'
+    return f'Declared sources outside code_paths: {shown}. Review the selection in tuldok.json before building.'
+
+
 def preview(directory, target, definition, *, packages=None, python=None, local_files=None, for_save=False):
     """Check an inert declaration without staging it or validating project-wide references."""
     from . import source_review
@@ -230,7 +250,11 @@ def preview(directory, target, definition, *, packages=None, python=None, local_
         answer['notes'].append('The save identity binds the declaration and project, not source bytes or approval. '
                                'Reselect each pinned file explicitly before saving.')
         answer['save_identity'] = _save_identity(manifest, answer)
-        _text(answer)
+    receipt_size = len(_text(answer)) if for_save else 0
+    advice = _source_selection_advice(manifest, definition['run']['sources']) if manifest else None
+    # Do not make a previously saveable receipt too large just to add advice.
+    if advice is not None and receipt_size + len(json.dumps(advice)) + len(',\n    ') <= folder.DEFINITION_LIMIT:
+        answer['notes'].append(advice)
     return answer
 
 

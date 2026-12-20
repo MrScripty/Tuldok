@@ -200,6 +200,55 @@ class ScriptPreviewTests(unittest.TestCase):
                 self.assertNotIn(fixture.name, refused.stderr)
         self.assertEqual(self.inventory(), before)
 
+    def test_preview_warns_when_explicit_code_selection_excludes_a_declared_source(self):
+        code = self.root / 'actual'
+        code.mkdir()
+        tools = code / 'tools'
+        tools.mkdir()
+        (tools / 'fit.py').write_text('raise AssertionError("Do not execute")\\n')
+        (tools / 'config.json').write_text('{}')
+        (tools / 'fit.py.backup').write_text('Not an entry or declared source')
+        (code / 'private.csv').write_text('Synthetic private source')
+        project = self.root / 'project'
+        v1.initialize(project, 'Selected sources', code_root='../actual')
+        manifest_path = project / folder.PROJECT_FILE
+        manifest = json.loads(manifest_path.read_bytes())
+        argv = ['script', '--preview', '--for-save', '--stdlib', '--output', 'cases=cases.csv',
+                '--source', 'tools/config.json', '--pin-local-file', 'DATA', 'private.csv', 'project',
+                'baseline', '--', 'python', 'tools/fit.py', '{env.DATA}', '{output}/cases.csv']
+        expected = ('Declared sources outside code_paths: "tools/config.json". '
+                    'Review the selection in tuldok.json before building.')
+        for selection, warning in (
+                (None, None), (['tools'], None),
+                (['tools/fit.py', 'tools/config.json'], None),
+                (['tools/fit.py', 'tools/fit.py.backup'], expected),
+                (['tools/fit.py.backup'], expected.replace('"tools/config.json"', '"tools/fit.py", "tools/config.json"'))):
+            with self.subTest(selection=selection):
+                selected = dict(manifest, code_paths=selection) if selection is not None else manifest
+                manifest_path.write_text(json.dumps(selected))
+                before = self.inventory()
+                result = self.guarded('cli', argv)
+                self.assertEqual((result.returncode, result.stderr), (0, ''))
+                preview = json.loads(result.stdout)
+                self.assertEqual(preview['state'], 'declaration-only')
+                self.assertEqual(preview['definition']['run']['sources'], ['tools/fit.py', 'tools/config.json'])
+                self.assertNotIn('private.csv', result.stdout)
+                self.assertEqual(self.inventory(), before)
+                advisories = [note for note in preview['notes'] if 'outside code_paths:' in note]
+                self.assertEqual(advisories, [warning] if warning else [])
+                if warning:
+                    stripped = {**preview, 'notes': [note for note in preview['notes'] if note != warning]}
+                    self.assertEqual(scripts.reopen_preview(project, preview, {'DATA': 'private.csv'}),
+                                     scripts.reopen_preview(project, stripped, {'DATA': 'private.csv'}))
+
+    def test_source_selection_advice_bounds_names(self):
+        sources = ['check.py', 'data/leading.json', 'data/other.json', 'data/omit-one.json', 'data/omit-two.json']
+        warning = scripts._source_selection_advice({'code_paths': ['check.py']}, sources)
+        self.assertIn('"data/leading.json", "data/other.json", "data/omit-one.json" and 1 more', warning)
+        self.assertNotIn('data/omit-two.json', warning)
+        self.assertIsNone(scripts._source_selection_advice({'code_paths': ['../bad']}, sources))
+        self.assertIsNone(scripts._source_selection_advice({'code_paths': ['data/leading.json']}, ['data']))
+
     def test_existing_manifest_locates_code_and_retains_suggestions(self):
         code = self.root / 'actual'
         (code / 'task').mkdir(parents=True)
