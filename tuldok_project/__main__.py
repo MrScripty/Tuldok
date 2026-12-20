@@ -44,7 +44,7 @@ import time
 
 from . import documents, folder as folder_reader, results as results_format
 from .operations import CHANGES, STUDY_NOTE, TABLE_PAGE_SIZE
-from .check import check_folder
+from .check import check_folder, missing_code_path_message
 
 DATABASE_VARIABLE = 'TULDOK_DATABASE_URL'
 KINDS = tuple(sorted(documents.KINDS.values()))
@@ -3032,11 +3032,35 @@ def _script(arguments, dsn):
                    study=_read_object(arguments.study, 'study', regular=preview),
                    local_inputs=pairs(arguments.local_input) or None)
     if preview:
+        return _script_preview(arguments, options, paths)
+    _json(v1.script(arguments.folder, arguments.name, arguments.argv, dsn=dsn, **options))
+    return 0
+
+
+def _script_preview(arguments, options, reviewed_sources):
+    from . import v1
+
+    try:
         _json(v1.preview_script(arguments.folder, arguments.name, arguments.argv,
                                 local_files=_script_local_files(arguments.pin_local_file),
                                 for_save=arguments.for_save, **options))
-    else:
-        _json(v1.script(arguments.folder, arguments.name, arguments.argv, dsn=dsn, **options))
+    except v1.Error as exc:
+        print(str(exc), file=sys.stderr)
+        if (arguments.argv[:1] == ['python3'] and exc.code == 'invalid'
+                and str(exc) == 'Supply an argument array beginning with python.'):
+            print('Source review accepts python3 without choosing an interpreter. For this managed preview, '
+                  'use python as the first argument and keep the script and its arguments unchanged.',
+                  file=sys.stderr)
+        for problem in exc.problems:
+            print(_problem_line(problem), file=sys.stderr)
+        if exc.code == 'invalid' and reviewed_sources:
+            missing = {missing_code_path_message(path) for path in reviewed_sources}
+            if any(problem.severity == 'error' and problem.pointer.startswith('/run/sources/')
+                   and problem.message in missing for problem in exc.problems):
+                print('From the project code root (see code_root in tuldok.json if configured), '
+                      'rerun tu sources . -- <same command>, review the new list, and retry with --sources-from.',
+                      file=sys.stderr)
+        return 1
     return 0
 
 
@@ -3347,8 +3371,6 @@ def main(argv=None):
             print(str(exc), file=sys.stderr)
             return 2
     if arguments.command == 'script' and arguments.preview:
-        from .errors import ProjectError
-
         if arguments.database_url is not None:
             print('Preview without --database-url; a declaration does not open a database.', file=sys.stderr)
             return 2
@@ -3360,16 +3382,6 @@ def main(argv=None):
         except UsageError as exc:
             print(str(exc), file=sys.stderr)
             return 2
-        except ProjectError as exc:
-            print(str(exc), file=sys.stderr)
-            if (arguments.argv[:1] == ['python3'] and exc.code == 'invalid'
-                    and str(exc) == 'Supply an argument array beginning with python.'):
-                print('Source review accepts python3 without choosing an interpreter. For this managed preview, '
-                      'use python as the first argument and keep the script and its arguments unchanged.',
-                      file=sys.stderr)
-            for problem in exc.problems:
-                print(_problem_line(problem), file=sys.stderr)
-            return 1
     if arguments.command == 'case-context':
         from . import case_context
         return case_context.run(arguments)

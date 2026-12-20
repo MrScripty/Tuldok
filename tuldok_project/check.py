@@ -607,6 +607,10 @@ def check_project_code_paths(project, code_root, add):
         _check_code_path(value, code_root, folder_reader.PROJECT_FILE, pointer, 'error', add)
 
 
+def missing_code_path_message(value):
+    return f'The path {value!r} does not exist under the code root; fix the path or add the file.'
+
+
 def _check_code_path(value, code_root, path, pointer, missing, add):
     """Report one path relative to the code root: its form, then (unless code_root is None) where it leads."""
     wrong = documents.relative_path_problem(value)
@@ -619,7 +623,7 @@ def _check_code_path(value, code_root, path, pointer, missing, add):
     if resolved != code_root and not resolved.startswith(code_root + os.sep):
         add('error', path, pointer, f'The path {value!r} leads outside the code root through a symbolic link; point at a file inside it.')
     elif not os.path.exists(resolved):
-        add(missing, path, pointer, f'The path {value!r} does not exist under the code root; fix the path or add the file.')
+        add(missing, path, pointer, missing_code_path_message(value))
 
 
 # ----------------------------------------------------------- across files

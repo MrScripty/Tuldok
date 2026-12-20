@@ -68,11 +68,11 @@ class ScriptPreviewTests(unittest.TestCase):
         self.selection = dict(directory='project', name='baseline', command=self.command,
                               outputs={'cases': 'cases.csv'}, packages={}, seconds=90)
 
-    def guarded(self, mode, arguments):
+    def guarded(self, mode, arguments, *, input=None):
         env = dict(os.environ, PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE='1',
                    TULDOK_DATABASE_URL='must not be read', DATA='must not be read', NEEDS_PIN='must not be read')
         return subprocess.run([sys.executable, '-B', '-c', GUARD, mode, json.dumps(arguments)],
-                              cwd=self.root, env=env, capture_output=True, text=True)
+                              cwd=self.root, env=env, input=input, capture_output=True, text=True)
 
     def inventory(self):
         return {p.relative_to(self.root).as_posix(): None if p.is_dir() else p.read_bytes()
@@ -178,6 +178,65 @@ class ScriptPreviewTests(unittest.TestCase):
         unrelated = self.guarded('cli', [*flags[:-3], 'project', 'INVALID', '--', *command])
         self.assertEqual((unrelated.returncode, unrelated.stdout, unrelated.stderr),
                          (1, '', 'Use a short lowercase script and environment name.\n'))
+        self.assertEqual(self.inventory(), before)
+
+    def test_missing_reviewed_sources_recover_from_configured_code_root(self):
+        code = self.root / 'research-code'
+        nested = code / 'study'
+        nested.mkdir(parents=True)
+        (nested / 'fit.py').write_text('import loss_helper\nraise AssertionError("Do not execute")\n')
+        (nested / 'loss_helper.py').write_text('raise AssertionError("Do not import")\n')
+        v1.initialize(self.root / 'project', 'Ordinary nested research', code_root='../research-code')
+        tail = ['project', 'baseline', '--', 'python', 'study/fit.py', '{output}']
+        options = ['script', '--preview', '--for-save', '--stdlib', '--output', 'cases=cases.csv']
+        advice = ('From the project code root (see code_root in tuldok.json if configured), '
+                  'rerun tu sources . -- <same command>, review the new list, and retry with --sources-from.')
+
+        def capture(name, result, expected):
+            self.assertEqual((result.returncode, result.stderr), (0, ''))
+            self.assertEqual(json.loads(result.stdout)['sources'], expected)
+            (self.root / name).write_text(result.stdout)
+
+        capture('nested.json', self.guarded('cli', ['sources', 'research-code/study',
+                                                     '--', 'python', 'fit.py', '{output}']),
+                ['fit.py', 'loss_helper.py'])
+        capture('root.json', self.guarded('cli', ['sources', 'research-code', '--', *tail[3:]]),
+                ['study/fit.py', 'study/loss_helper.py'])
+        (code / 'outside.py').symlink_to(self.root / 'fit.py')
+        (self.root / 'unsafe.json').write_text(json.dumps({'sources': ['outside.py', '../fit.py']}))
+        before = self.inventory()
+
+        refused = self.guarded('cli', [*options, '--sources-from', 'nested.json', *tail])
+        self.assertEqual((refused.returncode, refused.stdout), (1, ''))
+        api = self.guarded('api', dict(self.selection, command=tail[3:],
+                                       sources=['fit.py', 'loss_helper.py'], for_save=True))
+        result = json.loads(api.stdout)
+        self.assertEqual((api.returncode, api.stderr, result['code']), (1, '', 'invalid'))
+        self.assertEqual([p['pointer'] for p in result['problems']], ['/run/sources/1', '/run/sources/2'])
+        self.assertEqual(refused.stderr.splitlines(), [
+            'Review the command declaration.',
+            *[f"{p['severity']}  {p['path']}  {p['pointer']}  {p['message']}" for p in result['problems']],
+            advice,
+        ])
+        with_stdin = self.guarded('cli', [*options, '--sources-from', '-', *tail],
+                                  input=(self.root / 'nested.json').read_text())
+        self.assertEqual((with_stdin.returncode, with_stdin.stdout, with_stdin.stderr),
+                         (refused.returncode, refused.stdout, refused.stderr))
+        recovered = self.guarded('cli', [*options, '--sources-from', 'root.json', *tail])
+        self.assertEqual((recovered.returncode, recovered.stderr), (0, ''))
+        draft = json.loads(recovered.stdout)
+        self.assertEqual(draft['definition']['run']['sources'], ['study/fit.py', 'study/loss_helper.py'])
+        self.assertEqual(draft['definition']['run']['command'], tail[3:])
+        self.assertNotIn(str(code), refused.stderr)
+
+        for extra in (['--source', 'missing.py'],
+                      ['--sources-from', 'root.json', '--source', 'missing.py'],
+                      ['--sources-from', 'unsafe.json']):
+            with self.subTest(extra=extra):
+                other = self.guarded('cli', [*options, *extra, *tail])
+                self.assertEqual((other.returncode, other.stdout), (1, ''))
+                self.assertIn('/run/sources/', other.stderr)
+                self.assertNotIn(advice, other.stderr)
         self.assertEqual(self.inventory(), before)
 
     def test_nested_resolved_adjacent_config_moves_from_source_review_to_saveable_preview(self):
