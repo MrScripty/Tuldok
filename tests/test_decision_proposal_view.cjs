@@ -123,9 +123,16 @@ async function main() {
   changingPlans[3].resolve(planResult); await retiredPlan;
   assert.equal(selectionState.planValue,undefined);
   assert.equal(selectionCard.children[4].children.length,0);
+  const question = '<strong>Authored</strong>';
+  const shortTest = 'Inspect unavailable observations.';
+  const fullExcerpt = '🧪'.repeat(239) + '…';
   const index = {format:'tuldok_decision_proposal_index_v1', revision:'3'.repeat(64), state:'authored-unchecked',
     scientific_verification:false, truncated:true, proposals:[
-      {name:'use-this',question:'<strong>Authored</strong>',preview_truncated:true},
+      {name:'use-this',question,next_test:shortTest},
+      {name:'use-other',question,next_test:fullExcerpt,preview_truncated:true},
+      {name:'literal',question:'A literal example',next_test:'<img src=x>' + String.fromCharCode(10) + '<script>'},
+      {name:'unknown-test',question:'Malformed optional excerpt',next_test:{text:'Do not show this.'}},
+      {name:'long-test',question:'Overlong optional excerpt',next_test:'X'.repeat(241)},
       {name:'../outside',question:'Invalid selector.'}]};
   const indexCalls = [], indexReplies = []; let indexState = {};
   const finder = () => {
@@ -151,13 +158,26 @@ async function main() {
   assert.match(first.fstatus.text,/Reading proposals/);
   readIndex = live.find.listeners.click(); first = live; live = mountedIndex();
   indexReplies[1](index); await readIndex;
-  assert.match(live.fstatus.text,/Authored previews only/);
+  assert.match(live.fstatus.text,/Authored previews only, not approval requests/);
   assert.match(live.list.text,/Some committed notes were not checked/);
-  assert.match(live.list.text,/<strong>Authored<\/strong>/);
-  assert.doesNotMatch(live.list.text,/Invalid selector/);
+  assert.doesNotMatch(live.list.text,/Invalid selector|Do not show this|X{241}/);
   assert.equal(first.list.children.length,0);
+  const cards = live.list.children.at(-1).children, [aCard,bCard,literal,invalid,overlong] = cards;
+  assert.equal(cards.length,5);
+  assert.equal(aCard.children[0].text,bCard.children[0].text);
+  assert.match(aCard.text,/Authored next test: +Inspect unavailable observations/);
+  assert.equal(bCard.children[1].children[0].textContent,'Authored next test: ');
+  assert.equal(bCard.children[1].children[1].textContent,fullExcerpt);
+  assert.match(bCard.text,/Preview shortened/);
+  assert.equal(bCard.children[1].className,'decision-authored');
+  assert.match(literal.text,/<img src=x>[\s\S]*<script>/);
+  assert.equal(literal.children[1].children[1].tagName,'#text');
+  for (const card of [invalid,overlong]) assert.doesNotMatch(card.text,/Authored next test/);
+  assert.match(fs.readFileSync(path.join(__dirname,'../static/project-workspace/decision-review.css'),'utf8'),
+    /\.decision-reference, \.decision-authored \{ overflow-wrap: anywhere/);
+  assert.equal(indexCalls.length,2,'Excerpts use the index reply, not a new request.');
   live.iForm.children[2].children[0].value = 'a'.repeat(40);
-  live.list.children.at(-1).children[0].children[1].listeners.click();
+  aCard.children.find(node => node.tagName === 'button').listeners.click();
   assert.equal(indexCalls.length,2); assert.match(live.iStatus.text,/Reopen to check/);
   assert.equal(live.iForm.children[3].focused,true);
   const reopening = live.iForm.listeners.submit(submit);

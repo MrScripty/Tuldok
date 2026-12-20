@@ -125,6 +125,17 @@ async function decisionJourney(expected, activityBefore, folder, before) {
   await until(async () => (await text()).includes('Authored previews only'), 'authored committed index', 120);
   assert.match(await text(), new RegExp(expected.revision));
   assert.ok((await text()).includes(expected.question));
+  const finderRows = await evaluate(`[...document.querySelectorAll('${css} > section:not(.proposal-comparison) > div > .proposal-files > li')].map(row =>
+    ({label: row.querySelector('button')?.textContent, text: row.innerText, wrap:
+      getComputedStyle([...row.querySelectorAll('p.decision-authored')].find(p =>
+        p.firstElementChild?.textContent === 'Authored next test: ')).overflowWrap}))`);
+  assert.equal(finderRows.length, 2);
+  for (const entry of [expected,expected.alternate]) {
+    const row = finderRows.find(row => row.label === 'Select ' + entry.name);
+    assert.ok(row?.text.includes('Authored next test: ' + entry.next_test));
+    assert.equal(row.wrap,'anywhere','The authored test wraps rather than forcing a wide finder row.');
+  }
+  assert.match(await text(), /Authored previews only, not approval requests/);
   assert.deepEqual(calls(), ['decision_proposal_index']);
   await click('Select ' + expected.name);
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('${css} form input')].map(input => input.value)`),
@@ -199,7 +210,8 @@ async function decisionJourney(expected, activityBefore, folder, before) {
     desktop:{width:WIDTH,height:HEIGHT},check});
   await click('Clear kept proposal');
   await until(async () => !(await comparisonText()).includes('Kept proposal'), 'clear the kept proposal', 120);
-  assert.ok((await text()).includes(expected.alternate.next_test), 'The open alternative stays visible after clearing.');
+  assert.ok((await evaluate(`document.querySelector('${css} > div > .decision-result')?.innerText || ''`))
+    .includes(expected.alternate.next_test), 'The open alternative stays visible after clearing.');
   assert.deepEqual(calls(), comparisonCalls, 'Clearing sends no request.');
   await inspect('actual decision proposal');
   assert.deepEqual(errors, [], 'No browser script error before sign-out.');

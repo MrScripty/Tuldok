@@ -509,7 +509,11 @@ window.TuldokDecisionProposal = (() => {
             !NAME.test(item.name) || typeof item.question !== 'string') continue;
         const row = el('li');
         const use = el('button', 'Select ' + item.name, 'btn sm'); use.type = 'button';
-        row.append(labeled('Authored question', item.question, 'decision-authored'), use);
+        row.append(labeled('Authored question', item.question, 'decision-authored'));
+        const next = item.next_test;
+        if (typeof next === 'string' && next.length <= 480 && [...next].length <= 240 && next.trim())
+          row.append(labeled('Authored next test', next, 'decision-authored'));
+        row.append(use);
         if (item.preview_truncated) row.append(el('p', 'Preview shortened. Reopen for the full proposal.', 'note'));
         use.addEventListener('click', () => {
           if (!isCurrent() || state.paintDiscovery !== paintDiscovery || state.index !== index) return;
@@ -521,7 +525,7 @@ window.TuldokDecisionProposal = (() => {
         rows.append(row);
       }
       found.textContent = rows.childElementCount ?
-        'Authored previews only. Reopen a proposal to check its evidence.' :
+        'Authored previews only, not approval requests. Reopen a proposal to check its evidence.' :
         'No proposal was found in the committed notes checked.';
       listing.replaceChildren(labeled('Git revision read', index.revision, 'decision-reference'));
       if (index.truncated) listing.append(el('p', 'Results are limited. Some committed notes were not checked.', 'note'));
