@@ -443,6 +443,30 @@ async function main() {
     assert.match(comparison.text,/Identical original pins:\s*2/);
     assert.match(comparison.text,/File identity does not establish whether a linked report was rechecked/);
   }
+  const reportEvidenceGuide = /Some selected comparison evidence could not be found at the report’s recorded Git revision\. Check its benchmark, subject, and metric selections against the committed evidence\./;
+  const missingReportEvidence = {...a, proposal:{...a.proposal,comparison_report:link},
+    original:{state:'checked',comparison_report:{state:'refused',reason:'not-found'}},
+    comparison:{...a.comparison,files:[{kind:'comparison-report',scope:link.scope,path:link.path,state:'unchanged',
+      original_blob:link.blob,current_blob:link.blob}]},
+    prepared_target:{state:'blocked',reason:'comparison-report-not-checked'}};
+  const refusedReport = view.render(missingReportEvidence).text;
+  assert.match(refusedReport,/Linked historical comparison.*Report check: +Refused/);
+  assert.match(refusedReport,reportEvidenceGuide);
+  assert.match(refusedReport,/A plan cannot be previewed from this proposal until its linked report can be rechecked/);
+  assert.doesNotMatch(refusedReport,/Missing historical revision|wider ordinary plan/);
+  for (const report of [{state:'unavailable',reason:'not-found'}, {state:'refused',reason:'stale'}]) {
+    assert.doesNotMatch(view.render({...missingReportEvidence,
+      original:{state:'checked',comparison_report:report}}).text,reportEvidenceGuide);
+  }
+  assert.doesNotMatch(view.render({...missingReportEvidence,proposal:a.proposal}).text,reportEvidenceGuide);
+  const deletedLater = {...missingReportEvidence,
+    original:{state:'checked',comparison_report:{state:'checked',revision:'e'.repeat(40)}},
+    comparison:{...missingReportEvidence.comparison,files:[{...missingReportEvidence.comparison.files[0],
+      state:'missing',current_blob:null}]},
+    prepared_target:{state:'blocked',reason:'selected-files-changed'}};
+  const historicalStillChecked = view.render(deletedLater).text;
+  assert.match(historicalStillChecked,/Rechecked against its own historical Git evidence.*File check: +Missing/);
+  assert.doesNotMatch(historicalStillChecked,reportEvidenceGuide);
   // The note stays fixed while the optional comparison commit changes.
   const sameName = 'same-note', selectedPath = 'notes/selected.csv';
   const selectedPins = [

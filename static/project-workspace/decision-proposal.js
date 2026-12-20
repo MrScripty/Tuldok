@@ -107,7 +107,16 @@ window.TuldokDecisionProposal = (() => {
       linked.append(el('p', boundary + ' This does not verify a current result or a scientific conclusion.'),
         labeled('Historical evidence revision', report.revision, 'decision-reference'));
       const counts = renderHistoricalCounts(coverage);
-      if (counts) linked.append(counts);
+      if (counts) {
+        const ruleCheck = value.original.rule_check, rule = value.proposal.rule, target = value.proposal.target?.reference;
+        if (value.original.state === 'checked' && ruleCheck?.format === 'tuldok_next_test_check_v1' &&
+            ruleCheck.state === 'declared' && rule?.scope === 'project' && typeof rule.path === 'string' && rule.path.trim() &&
+            typeof target === 'string' && target.startsWith('steps/') && target.length > 'steps/'.length) {
+          counts.append(el('p', 'This check does not evaluate the authored rule’s ranges or its conditions for an inconclusive result. ' +
+            'Review the pinned rule before interpreting this historical check.', 'note'));
+        }
+        linked.append(counts);
+      }
       const endpoint = renderEndpointAlignment(report.rule_endpoint_alignment);
       if (endpoint) linked.append(endpoint);
     } else {
@@ -116,8 +125,12 @@ window.TuldokDecisionProposal = (() => {
         'comparison-project-mismatch': 'The report selects evidence from a different project.',
         'comparison-provenance-mismatch': 'The report’s manifest citation does not match its committed evidence.',
         'invalid-comparison-report': 'The linked file is not a usable saved comparison.' };
+      const explanation = report?.state === 'refused' && report.reason === 'not-found'
+        ? 'Some selected comparison evidence could not be found at the report’s recorded Git revision. ' +
+          'Check its benchmark, subject, and metric selections against the committed evidence.'
+        : reasons[report?.reason] || 'The historical report could not be rechecked. This is separate from checking the selected file identities.';
       linked.append(labeled('Report check', report ? stateText(report.state) : 'Not checked'),
-        el('p', reasons[report?.reason] || 'The historical report could not be rechecked. This is separate from checking the selected file identities.', 'note'));
+        el('p', explanation, 'note'));
       const revision = missingHistoricalRevision(report);
       if (revision) linked.append(labeled('Missing historical revision', revision, 'decision-reference'),
         el('p', 'Use an authorized checkout containing this Git revision, then recheck the linked report.', 'note'));

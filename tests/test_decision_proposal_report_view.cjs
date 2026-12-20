@@ -203,4 +203,34 @@ assert.match(endpoints({rule_endpoint_alignment:{...endpoint,state:'unknown',met
   /could not all be compared/);
 assert.doesNotMatch(endpoints({state:'refused',reason:'stale',rule_endpoint_alignment:endpoint}).text,/Declared endpoint check/);
 assert.doesNotMatch(endpoints({rule_endpoint_alignment:{...endpoint,scope:'another-check'}}).text,/Declared endpoint check/);
+const ruleGuide = 'This check does not evaluate the authored rule’s ranges or its conditions for an inconclusive result. ' +
+  'Review the pinned rule before interpreting this historical check.';
+const ruleAndCounts = {
+  ...v, proposal:{...v.proposal, rule:{scope:'project',path:'notes/next-test.json'}, target:{reference:'steps/next'}},
+  original:{...v.original, rule_check:{format:'tuldok_next_test_check_v1',state:'declared',scientific_verification:false},
+    comparison_report:{...v.original.comparison_report,coverage:countEvidence}},
+};
+const withRule = render(ruleAndCounts).children[1].children[0].text;
+assert.ok(withRule.includes('Historical observation counts') && withRule.includes(ruleGuide));
+assert.match(withRule,/does not verify a current result or a scientific conclusion/);
+const uncheckedCounts = {state:'unknown',measured_observations:null,reported_unavailable_observations:null};
+const withoutNumbers = render({...ruleAndCounts, original:{...ruleAndCounts.original,
+  comparison_report:{...ruleAndCounts.original.comparison_report,
+    coverage:{...countEvidence,baseline:uncheckedCounts,candidate:uncheckedCounts}}}}).children[1].children[0].text;
+assert.match(withoutNumbers,/Baseline: +unknown measured; unknown reported unavailable.*Candidate: +unknown measured; unknown reported unavailable/);
+assert.ok(withoutNumbers.includes(ruleGuide));
+for (const fallback of [
+  {...ruleAndCounts, original:{...ruleAndCounts.original,comparison_report:v.original.comparison_report}},
+  {...ruleAndCounts, original:{...ruleAndCounts.original,comparison_report:{...ruleAndCounts.original.comparison_report,state:'refused',reason:'not-found'}}},
+  {...ruleAndCounts, original:{...ruleAndCounts.original,comparison_report:missingReport}},
+  {...ruleAndCounts, original:{...ruleAndCounts.original,comparison_report:undefined}},
+  {...ruleAndCounts, original:{...ruleAndCounts.original,state:'unavailable'}},
+  {...ruleAndCounts, original:{...ruleAndCounts.original,rule_check:undefined}},
+  {...ruleAndCounts, original:{...ruleAndCounts.original,rule_check:{state:'declared'}}},
+  {...ruleAndCounts, original:{...ruleAndCounts.original,rule_check:{...ruleAndCounts.original.rule_check,state:'missing'}}},
+  {...ruleAndCounts, proposal:{...ruleAndCounts.proposal,comparison_report:undefined}},
+  {...ruleAndCounts, proposal:{...ruleAndCounts.proposal,rule:undefined}},
+  {...ruleAndCounts, proposal:{...ruleAndCounts.proposal,target:undefined}},
+  {...ruleAndCounts, proposal:{...ruleAndCounts.proposal,target:{reference:'steps/'}}},
+]) assert.ok(!render(fallback).text.includes(ruleGuide));
 console.log('Decision proposal linked historical report renderer passed');
