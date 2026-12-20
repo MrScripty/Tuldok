@@ -24,8 +24,9 @@ const v = {format:'tuldok_decision_proposal_check_v1', scientific_verification:f
   comparison:{state:'checked',revision:'b'.repeat(40),files:[{kind:'comparison-report',path:'notes/prior.json',state:'unchanged'}]}};
 const rendered = render(v);
 const [plan, selected] = rendered.children[1].children;
-assert.match(plan.text,/Original evidence: +Checked/);
+assert.match(plan.text,/Original selected-file check: +Checked/);
 assert.match(plan.text,/Linked historical comparison/);
+assert.doesNotMatch(plan.text,/Original evidence:|No historical comparison report is linked/);
 assert.match(plan.text,/Rechecked against its own historical Git evidence/);
 assert.match(plan.text,/Historical evidence revision: +e{40}/);
 assert.match(plan.text,/does not verify a current result or a scientific conclusion/);
@@ -40,10 +41,10 @@ for (const [state, reason, description] of [
   const blocked = render({...v, original:{state:'checked',comparison_report:{state,reason}},
     prepared_target:{state:'blocked',reason:'comparison-report-not-checked'}});
   const [history, source] = blocked.children[1].children;
-  assert.match(history.text,/Original evidence: +Checked/);
+  assert.match(history.text,/Original selected-file check: +Checked/);
   assert.match(history.text,description);
   assert.match(history.text,/plan cannot be previewed/);
-  assert.doesNotMatch(history.text,/Rechecked against/);
+  assert.doesNotMatch(history.text,/Rechecked against|No historical comparison report is linked/);
   assert.match(source.text,/File check: +Unchanged/);
 }
 const inert = render({...v, proposal:{...v.proposal,comparison_report:{path:'notes/<script>.json'}}, original:{state:'checked'}});
@@ -52,7 +53,11 @@ assert.match(inert.text,/notes\/<script>\.json/);
 const tags = node => [node.tagName, ...node.children.flatMap(tags)];
 assert.ok(!tags(inert).includes('script'));
 const legacy = render({...v, proposal:{...v.proposal,comparison_report:undefined},original:{state:'checked'}});
-assert.doesNotMatch(legacy.children[1].children[0].text,/Linked historical comparison|Report check/);
+const unlinked = legacy.children[1].children[0];
+const noLinked = /No historical comparison report is linked. The selected-file check is not a measurement/;
+assert.match(unlinked.text,/Original selected-file check: +Checked/);
+assert.match(unlinked.text,noLinked);
+assert.doesNotMatch(unlinked.text,/Linked historical comparison|Report check|No measured observations were reported/);
 const missingRevision = '1f'.repeat(20);
 const missingReport = {state:'unavailable',reason:'unknown-commit',attempted_revision:missingRevision,
   next_action:'use-authorized-checkout-containing-revision'};
@@ -123,7 +128,23 @@ assert.match(counts.text,/Declared expected observations: +100.*Reported count d
 assert.match(counts.text,/Candidate: +0 measured; 64 reported unavailable.*Declared expected observations: +64/);
 assert.match(counts.text,/The reported total matches the declaration, but 64 observations were reported unavailable, not measured.*No measured observations were reported/);
 assert.match(counts.text,/Matching a count does not validate.*independence were not checked/);
+assert.doesNotMatch(counts.text,noLinked);
 const aggregateCoverage = {...countEvidence, case_identity_coverage:'not-checked', fit_scope:'not-checked'};
+const measuredReport = {...v.original.comparison_report,
+  coverage:{...aggregateCoverage,candidate:{...countEvidence.baseline,measured_observations:8}}};
+const authored = eligible('authored','a',undefined);
+delete authored.proposal.comparison_report;
+delete authored.original.comparison_report;
+const mixed = mount(() => {throw Error('Rendering either proposal must not read more data');}, {
+  anchor:authored, value:eligible('measured','b',measuredReport),
+}).children.at(-1);
+const [authoredSide, measuredSide] = mixed.children[3].children[0].children;
+assert.match(authoredSide.text,/Original selected-file check: +Checked/);
+assert.match(authoredSide.text,noLinked);
+assert.doesNotMatch(authoredSide.text,/Historical observation counts|No measured observations were reported/);
+assert.match(measuredSide.text,/Original selected-file check: +Checked.*Historical observation counts.*Candidate: +8 measured; 1 reported unavailable/);
+assert.doesNotMatch(measuredSide.text,noLinked);
+assert.match(mixed.text,/No scientific ranking, currentness claim, or approval/);
 const historyView = (coverage, report = v.original.comparison_report) =>
   render(proposalReport({...report, coverage})).children[1].children[0].text;
 const aggregateLimit = /does not establish that both settings scored the same cases or that the evaluation was held out/;

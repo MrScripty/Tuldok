@@ -133,8 +133,10 @@ async function decisionJourney(expected, activityBefore, folder, before) {
   await click('Reopen proposal');
   await until(async () => (await text()).includes('Proposal reopened.'), 'verified original Git proposal', 120);
   assert.match(await text(), new RegExp(expected.basis));
-  assert.match(await text(), /Original evidence: Checked/);
+  assert.match(await text(), /Original selected-file check: Checked/);
   assert.ok(!(await text()).includes(expected.historical), 'The first proposal has no linked historical report.');
+  const noLinked = /No historical comparison report is linked\. The selected-file check is not a measurement/;
+  assert.match(await text(), noLinked);
   assert.deepEqual(calls(), ['decision_proposal_index', 'decision_review_proposal']);
   await click('Preview proposed target');
   await until(async () => (await text()).includes('Nothing was requested, approved or launched.'), 'plan information', 120);
@@ -177,11 +179,13 @@ async function decisionJourney(expected, activityBefore, folder, before) {
       'The exact missing historical revision and recovery are visible without expanding a detail.');
     assert.doesNotMatch(shown,/Rechecked against its own historical Git evidence/);
   }
-  assert.match(recovery.original,/Original evidence: Checked/);
+  assert.match(recovery.original,/Original selected-file check: Checked/);
   assert.match(recovery.original,/A plan cannot be previewed/);
   assert.match(recovery.open,/At that revision: Preview blocked/);
   assert.ok(!recovery.kept.includes(expected.historical) && !recovery.kept.includes(advice),
     'Recovery belongs only to the proposal with unavailable history.');
+  assert.match(recovery.kept,noLinked);
+  assert.doesNotMatch(recovery.open,noLinked);
   assert.deepEqual(recovery.selected.filter(row => row.includes(expected.selected_file)), [
     'Selected input: project: ' + expected.selected_file + ' File check: Unchanged',
     'Selected input: code: ' + expected.selected_file + ' File check: Changed',

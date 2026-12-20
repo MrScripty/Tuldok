@@ -93,7 +93,7 @@ window.TuldokDecisionProposal = (() => {
   }
   function renderLinkedReport(value) {
     const pin = value.proposal.comparison_report;
-    if (!pin) return null;
+    if (!pin) return el('p', 'No historical comparison report is linked. The selected-file check is not a measurement.', 'note');
     const report = value.original?.comparison_report;
     const linked = el('section'); linked.append(el('h4', 'Linked historical comparison'),
       labeled('Committed report', pin.path, 'decision-reference'));
@@ -137,7 +137,7 @@ window.TuldokDecisionProposal = (() => {
     const plan = el('section'); plan.append(el('h3', 'Original plan'),
       labeled('Question', proposal.question), labeled('Proposal revision', source?.revision, 'decision-reference'),
       labeled('Proposal note', source?.path, 'decision-reference'), labeled('Basis revision', proposal.basis_revision, 'decision-reference'),
-      labeled('Original evidence', stateText(original?.state)));
+      labeled('Original selected-file check', stateText(original?.state)));
     if (original?.reason) plan.append(labeled('Reason', REASONS[original.reason] || original.reason));
     if (proposal.target?.reference) plan.append(labeled('Proposed target', proposal.target.reference, 'decision-reference'));
     const linked = renderLinkedReport(value);
@@ -296,7 +296,7 @@ window.TuldokDecisionProposal = (() => {
         labeled('Basis revision', value.proposal.basis_revision, 'decision-reference'),
         labeled('Authored next test', value.proposal.next_test, 'decision-authored'),
         labeled('Proposed target', value.proposal.target?.reference || 'None named', 'decision-reference'),
-        labeled('Original selection check', stateText(value.original?.state)),
+        labeled('Original selected-file check', stateText(value.original?.state)),
         labeled('Separate file check', stateText(value.comparison?.state)),
         labeled('Separate check revision', value.comparison?.revision, 'decision-reference'));
       const why = el('details');
