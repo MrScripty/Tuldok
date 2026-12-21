@@ -288,7 +288,7 @@ window.LabCases = (() => {
     }
     return target;
   }
-  function section(view, subject, ui, act) {
+  function section(view, subject, ui, act, fromObjective = false) {
     const panel = h('section', 'case-inspection'), head = h('div', 'filters');
     const choice = ui.inspection?.benchmark === view.name && ui.inspection.subject === subject.name ? ui.inspection : {};
     const metric = view.metrics.find(m => m.id === choice.metric) || view.metrics[0];
@@ -297,11 +297,20 @@ window.LabCases = (() => {
     const baseline = view.subjects.find(s => s.name === choice.baseline && s !== subject);
     if (baseline) args.baseline = baseline.name;
     const statistic = choice.statistic || 'median';
-    const change = (offset, row, name = metric.id, group = args.group) =>
-      act.setUI('inspection', {...args, statistic, offset, case:row?.case, case_group:row?.group, metric:name, group});
+    const objective = fromObjective ? choice.currentObjective : null;
+    const key = objective ? 'subject:' + subject.name : subject.key;
+    const actor = objective ? window.TuldokAuth?.identity() : null;
+    let currentChoice = choice;
+    const current = () => !objective || (ui.inspection === currentChoice && actor === window.TuldokAuth?.identity() &&
+      window.LabActions?.may('inspect'));
+    const active = () => current() && (!objective || panel.isConnected);
+    const scope = () => ({...args, statistic, ...(objective && {currentObjective:objective})});
+    const change = (offset, row, name = metric.id, group = args.group) => {
+      if (active()) act.setUI('inspection', {...scope(), offset, case:row?.case, case_group:row?.group, metric:name, group});
+    };
     if (choice.case != null) Object.assign(args, {case:choice.case, case_group:choice.case_group});
     const origin = ui.fromCase;
-    const returning = origin?.returning && origin.inspection === choice && origin.key === subject.key &&
+    const returning = origin?.returning && origin.inspection === choice && origin.key === key &&
       origin.producers?.subject ? origin : null;
     const scopeChanged = returning && (choice.metric !== args.metric || choice.baseline !== args.baseline);
     const stillReturning = () => ui.fromCase === returning && ui.inspection === choice && window.LabActions?.may('inspect') &&
@@ -322,7 +331,9 @@ window.LabCases = (() => {
       if (other !== subject) compare.add(new Option(other.title + ' · ' + other.name, other.name));
     }
     compare.value = baseline?.name || '';
-    compare.addEventListener('change', () => act.setUI('inspection', {...args, statistic, baseline:compare.value}));
+    compare.addEventListener('change', () => {
+      if (active()) act.setUI('inspection', {...scope(), baseline:compare.value});
+    });
     head.append(h('h3', null, 'Inspect cases · ' + subject.title), select);
     if (view.subjects.length > 1) head.appendChild(compare);
     head.appendChild(h('strong', null, args.group || 'All groups'));
@@ -345,9 +356,10 @@ window.LabCases = (() => {
         act.keepUI('fromCase', null);
         if (scopeChanged) {
           act.keepUI('focusCase', true);
-          act.setUI('inspection', {...args, statistic, offset:0, case:undefined, case_group:undefined});
+          act.setUI('inspection', {...scope(), offset:0, case:undefined, case_group:undefined});
         } else {
-          act.keepUI('inspection', {...args, statistic});
+          currentChoice = scope();
+          act.keepUI('inspection', currentChoice);
           message.remove();
           reveal.remove();
           display(data, false);
@@ -362,7 +374,7 @@ window.LabCases = (() => {
       pending.remove();
       pause();
     } else P.read('inspect_cases', args).then(data => {
-      if (returning && !stillReturning()) return;
+      if (!current() || (returning && !stillReturning())) return;
       pending.remove();
       const row = data.rows.find(r => r.case === data.selected && r.group === data.selected_group);
       const actual = caseProducers(data, args.benchmark, row, baseline);
@@ -375,7 +387,7 @@ window.LabCases = (() => {
       }
       display(data);
     }).catch(error => {
-      if (returning && !stillReturning()) return;
+      if (!current() || (returning && !stillReturning())) return;
       pending.remove();
       panel.appendChild(h('p', 'failure', error.message));
       arrive();
@@ -437,16 +449,18 @@ window.LabCases = (() => {
         }
       }
       const route = (run, side) => {
-        act.keepUI('fromCase', {run, key: subject.key, actor: window.TuldokAuth?.identity(),
+        if (!active()) return;
+        act.keepUI('fromCase', {run, key, actor: window.TuldokAuth?.identity(),
           producers: caseProducers(data, args.benchmark, selected, baseline),
           sourceSide: openedCaseSource(data, run, side) ? side : null,
-          inspection: {...args, statistic, source: {run, side}, case: data.selected, case_group: data.selected_group}});
+          inspection: {...scope(), source: {run, side}, case: data.selected, case_group: data.selected_group}});
         act.go('train', 'run:' + run);
       };
       provenance(body, data, route);
       grid.append(list, body);
       panel.appendChild(grid);
       const pairs = comparison(panel, data, subject, baseline, metric, row => {
+        if (!active()) return;
         act.keepUI('focusCase', true);
         change(data.offset, row);
       }, route);

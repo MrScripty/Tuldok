@@ -168,17 +168,34 @@
   // ---- Benchmarks: the screen -------------------------------------------------
   function benchmarks(main, aside, state, act, data) {
     const sel = state.sel.benchmarks || null, ui = state.ui;
+    const intent = ui.inspection;
+    const fromObjective = !!intent?.currentObjective && sel === 'subject:' + intent.subject &&
+      intent.benchmark === state.benchmark;
+    const objectiveScope = fromObjective && intent.metric === intent.currentObjective.metric &&
+      (intent.baseline || '') === intent.currentObjective.baseline;
     const reading = (async () => {
-      const list = await benchmarkList(), b = pickBenchmark(list, state.benchmark);
+      const list = await benchmarkList(), b = fromObjective ? list.find(item => item.benchmark === intent.benchmark)
+        : pickBenchmark(list, state.benchmark);
       if (!b) return { list, view: null, picked: b };
       const view = await benchmarkView(b.benchmark, data.map);
       const stat = STATISTICS.includes(ui.stat) ? ui.stat : view.defaultStat;
-      return { list, view, picked: b, stat };
+      let objectiveSubject = null;
+      if (fromObjective) {
+        const subjects = view.subjects.filter(s => s.name === intent.subject);
+        if (subjects.length === 1 && view.metrics.filter(m => m.id === intent.metric).length === 1 &&
+            (!intent.baseline || (intent.baseline !== intent.subject &&
+              view.subjects.filter(s => s.name === intent.baseline).length === 1))) objectiveSubject = subjects[0];
+      }
+      return { list, view, picked: b, stat, objectiveSubject };
     })();
     if (main._benchmark !== state.benchmark) main._painted = null;
     main._benchmark = state.benchmark;
-    paint(main, () => reading, (frag, { list, view, picked, stat }, width) => {
-      if (!view) { frag.appendChild(h('p', 'empty', 'This project defines no benchmark.')); return; }
+    paint(main, () => reading, (frag, { list, view, picked, stat, objectiveSubject }, width) => {
+      if (!view) {
+        frag.appendChild(h('p', 'empty', fromObjective ? 'This objective’s benchmark is not available in the current project.'
+          : 'This project defines no benchmark.'));
+        return;
+      }
       const cmp = state.cmp.filter(k => view.byKey.has(k));
       const generation = main._paint, benchmark = view.name;
       const current = () => main._paint === generation && main._view === 'benchmarks/';
@@ -268,16 +285,22 @@
       };
       // Charts, by their form.
       if (!view.charts.length) frag.appendChild(h('p', 'empty bench-note', 'No chart is defined for this benchmark; every value is in the table below.'));
-      const pickedSubject = view.byKey.get(sel);
-      if (!pickedSubject && view.subjects.length) frag.appendChild(h('p', 'small muted', 'Select a point or table row to inspect individual cases and their source runs.'));
+      const pickedSubject = fromObjective ? objectiveSubject : view.byKey.get(sel);
+      const displaySelection = pickedSubject?.key || sel;
+      if (fromObjective && !pickedSubject) frag.appendChild(h('p', 'note', 'The selected subject, metric or control is not available in the current benchmark.'));
+      else if (!pickedSubject && view.subjects.length) frag.appendChild(h('p', 'small muted', 'Select a point or table row to inspect individual cases and their source runs.'));
       for (const c of view.charts) {
         frag.appendChild(section('chart', { chart: c.reference }, 'Loading ' + c.title + '…',
           result => chartSection({ ...c, data: result.data }, view, {
-            width, sel, inspect, group: ui.inspection?.group || '', show,
+            width, sel: displaySelection, inspect, group: ui.inspection?.group || '', show,
             frontierOnly: !!ui.frontierOnly, tables: !!ui.chartTables, ivs
           })));
       }
-      if (pickedSubject && view.metrics.length) frag.appendChild(window.LabCases.section(view, pickedSubject, ui, act));
+      if (pickedSubject && view.metrics.length) {
+        if (fromObjective) frag.appendChild(h('p', 'note', (objectiveScope ? 'Current cases for this objective.' :
+          'Current cases with your selected metric or control.') + ' The checked study is unchanged.'));
+        frag.appendChild(window.LabCases.section(view, pickedSubject, ui, act, fromObjective));
+      }
       if (ivs.available) {
         const frontier = view.charts.some(c => c.form === 'tradeoff')
           ? ' A dashed ring means the comparison did not establish a difference from a neighbor on both metrics.' : '';
@@ -292,8 +315,8 @@
       // The compare set.
       if (cmp.length) frag.appendChild(compareSection(view, cmp, stat, act));
       // Every subject.
-      frag.appendChild(subjectTable(view, state, act, stat, sel, cmp, ivs, inspect));
-      if (view.evidence) frag.appendChild(benchmarkEvidence(view, act, view.byKey.get(sel)?.name));
+      frag.appendChild(subjectTable(view, state, act, stat, displaySelection, cmp, ivs, inspect));
+      if (view.evidence) frag.appendChild(benchmarkEvidence(view, act, pickedSubject?.name));
       if (window.LabParallel) window.LabParallel.apply(frag, view, state);
       // Bootstrap resampling shares the project reader. Queue it last and
       // avoid redrawing a refused assessment or starting it after navigation.
@@ -311,7 +334,7 @@
       return preview;
     });
     if (!sel) return closeDrawer(aside);
-    benchmarkDrawer(aside, sel, state, act, reading);
+    benchmarkDrawer(aside, sel, state, act, reading, fromObjective);
     return true;
   }
   function statisticTable(view, metrics) {
@@ -341,7 +364,7 @@
   }
 
   const expandedObjectives = new WeakSet();
-  function showObjectives(box, report, view, controlAction) {
+  function showObjectives(box, report, view, {controlAction, currentCasesAction} = {}) {
     for (const [i, row] of report.objectives.entries()) {
       const rule = row.rule, line = h('div', 'objective'), info = h('div');
       info.appendChild(h('strong', null, rule.title));
@@ -384,13 +407,18 @@
         control.dataset.key = 'objective-control:' + report.benchmark + ':' + i;
         info.appendChild(control);
       }
+      const currentCases = currentCasesAction?.(report.benchmark, row);
+      if (currentCases) {
+        currentCases.dataset.key = 'objective-current-cases:' + report.benchmark + ':' + i;
+        info.appendChild(currentCases);
+      }
       const score = objectiveScore(row);
       line.append(info, score);
       box.appendChild(line);
     }
   }
 
-  function assessmentSection(view, changed, report, controlAction) {
+  function assessmentSection(view, changed, report, objectiveActions) {
     const box = h('section', 'assessment');
     box.setAttribute('aria-label', 'Research assessment');
     const heading = h('h3', null, S.parts.summaryLabel(report, true) || 'Research objectives');
@@ -420,7 +448,7 @@
       if (unchecked.length) box.appendChild(h('p', 'small', 'Outside the statistical comparison · ' +
         unchecked.map(m => m.title).join(', ')));
     }
-    showObjectives(box, report, view, controlAction);
+    showObjectives(box, report, view, objectiveActions);
     if (changed) {
       const difference = report.reproduction === 'matched'
         ? 'The registered statistics agree within tolerance. The files can still differ in timestamps, source revisions or untested metrics.'
@@ -435,11 +463,11 @@
     return box;
   }
   /** The plot and drawer must describe the same subject, even for two arguments of one recipe. */
-  function benchmarkDrawer(aside, sel, state, act, reading) {
+  function benchmarkDrawer(aside, sel, state, act, reading, fromObjective) {
     const key = 'benchmark:' + (state.benchmark || '') + ':' + (state.ui.stat || '') + ':' + sel;
     const where = sel.startsWith('subject:') ? 'subject' : 'benchmarks';
-    drawer(aside, key, () => reading, (ins, {view, stat}) => {
-      const s = view?.byKey.get(sel);
+    drawer(aside, key, () => reading, (ins, {view, stat, objectiveSubject}) => {
+      const s = fromObjective ? objectiveSubject : view?.byKey.get(sel);
       if (!s) { ins.appendChild(h('p', 'empty', 'Choose a subject in this benchmark.')); return; }
       const hd = h('header');
       hd.append(h('span', 'kicker', 'benchmark subject · ' + s.name), h('h2', null, s.title));
@@ -2810,7 +2838,7 @@
     return section;
   }
 
-  function comparisonEvidence(note, changePage, openBenchmark, history, {controlAction, sharedRunAction} = {}) {
+  function comparisonEvidence(note, changePage, openBenchmark, history, {controlAction, currentCasesAction, sharedRunAction} = {}) {
     const { citation, state, plan, files, assessments, from_plans: plans } = note.comparison;
     const evidence = citation || note.comparison;
     const report = citation ? note.followups[citation.followup - 1] : note;
@@ -2862,7 +2890,7 @@
       const studies = h('div', 'report-studies');
       for (const result of assessments) {
         const view = evidence.studies[result.benchmark], study = h('section');
-        study.append(h('h3', null, view.title), assessmentSection(view, false, result, controlAction));
+        study.append(h('h3', null, view.title), assessmentSection(view, false, result, {controlAction, currentCasesAction}));
         if (openBenchmark && state !== 'needs-build') study.appendChild(button('btn sm', 'Inspect ' + view.name, () => openBenchmark(view.name)));
         studies.appendChild(study);
       }
@@ -3045,32 +3073,56 @@
   }
 
   const recordedRunID = value => typeof value === 'string' && /^[a-f0-9]{32}(?![\s\S])/.test(value);
+  const objectiveName = value => typeof value === 'string' && /^[a-z0-9][a-z0-9._-]{0,119}(?![\s\S])/.test(value);
 
-  function recordedObjectiveRuns(compared, benchmark, { status, rule, examples }) {
-    const name = value => typeof value === 'string' && /^[a-z0-9][a-z0-9._-]{0,119}(?![\s\S])/.test(value);
-    if (status !== 'incomplete' || !name(benchmark) || !name(rule?.baseline) || !name(rule.subject) ||
-        rule.baseline === rule.subject || !Array.isArray(examples) || !examples.some(e => Number.isFinite(e?.value) && e.target === null) ||
-        compared.citation || compared.from_plans !== undefined || compared.state !== 'matched' ||
+  function checkedObjectiveTarget(compared, benchmark) {
+    if (!objectiveName(benchmark) || compared.citation || compared.from_plans !== undefined || compared.state !== 'matched' ||
         compared.coverage?.validation !== 'matched' || compared.receipt_check?.all_files_matched !== true) return null;
     const target = 'benchmarks/' + benchmark;
-    if (!Array.isArray(compared.validation) || !compared.validation.includes(target) || !Array.isArray(compared.files)) return null;
-    const cited = subject => {
-      const pin = compared.runs?.[target + '#' + subject];
-      if (!recordedRunID(pin?.run) ||
-          typeof pin.commit !== 'string' || !/^[a-f0-9]{40}(?:[a-f0-9]{24})?(?![\s\S])/.test(pin.commit) ||
-          !pin.files || typeof pin.files !== 'object' || Array.isArray(pin.files)) return null;
-      const files = compared.files.filter(f => f?.target === target && f.subject === subject);
-      if (files.length !== Object.keys(pin.files).length || new Set(files.map(f => f.name)).size !== files.length ||
-          files.filter(f => f.comparison === 'observations').length !== 1) return null;
-      return files.every(f => name(f.name) && Object.hasOwn(pin.files, f.name) &&
-        typeof f.sha256 === 'string' && /^[a-f0-9]{64}(?![\s\S])/.test(f.sha256) &&
-        f.sha256 === pin.files[f.name] && f.expected === f.sha256 && f.state === 'matched' &&
-        f.producer === 'cited-run' && f.run === pin.run && f.commit === pin.commit && f.original?.source === 'receipt' &&
-        f.original.run === pin.run && f.original.commit === pin.commit) ? pin.run : null;
-    };
+    return Array.isArray(compared.validation) && compared.validation.includes(target) && Array.isArray(compared.files) ? target : null;
+  }
+
+  function citedObjectiveRun(compared, target, subject) {
+    const pin = compared.runs?.[target + '#' + subject];
+    if (!recordedRunID(pin?.run) ||
+        typeof pin.commit !== 'string' || !/^[a-f0-9]{40}(?:[a-f0-9]{24})?(?![\s\S])/.test(pin.commit) ||
+        !pin.files || typeof pin.files !== 'object' || Array.isArray(pin.files)) return null;
+    const files = compared.files.filter(f => f?.target === target && f.subject === subject);
+    if (files.length !== Object.keys(pin.files).length || new Set(files.map(f => f.name)).size !== files.length ||
+        files.filter(f => f.comparison === 'observations').length !== 1) return null;
+    return files.every(f => objectiveName(f.name) && Object.hasOwn(pin.files, f.name) &&
+      typeof f.sha256 === 'string' && /^[a-f0-9]{64}(?![\s\S])/.test(f.sha256) &&
+      f.sha256 === pin.files[f.name] && f.expected === f.sha256 && f.state === 'matched' &&
+      f.producer === 'cited-run' && f.run === pin.run && f.commit === pin.commit && f.original?.source === 'receipt' &&
+      f.original.run === pin.run && f.original.commit === pin.commit) ? pin.run : null;
+  }
+
+  function recordedObjectiveRuns(compared, benchmark, { status, rule, examples }) {
+    if (status !== 'incomplete' || !objectiveName(rule?.baseline) || !objectiveName(rule.subject) ||
+        rule.baseline === rule.subject || !Array.isArray(examples) || !examples.some(e => Number.isFinite(e?.value) && e.target === null)) return null;
+    const target = checkedObjectiveTarget(compared, benchmark);
+    if (!target) return null;
     // These are the receipt's runs for the objective's two subjects, not proof of a case pair.
-    const selected = cited(rule.subject), control = cited(rule.baseline);
+    const selected = citedObjectiveRun(compared, target, rule.subject), control = citedObjectiveRun(compared, target, rule.baseline);
     return selected && control && selected !== control ? {selected, control} : null;
+  }
+
+  function currentObjectiveIntent(compared, benchmark, {status, rule, examples, cases, passed, misses}) {
+    if (status !== 'missed' || !Array.isArray(examples) || !examples.length || !Number.isSafeInteger(misses) ||
+        misses <= examples.length || !Number.isSafeInteger(cases) || !Number.isSafeInteger(passed) || passed < 0 ||
+        cases - passed !== misses || !objectiveName(rule?.subject) || !objectiveName(rule.metric) ||
+        (rule.baseline !== undefined && (!objectiveName(rule.baseline) || rule.baseline === rule.subject))) return null;
+    const target = checkedObjectiveTarget(compared, benchmark);
+    const metrics = compared.studies?.[benchmark]?.metrics;
+    if (!target || !Array.isArray(metrics) || metrics.filter(m => m?.id === rule.metric).length !== 1) return null;
+    const selected = citedObjectiveRun(compared, target, rule.subject);
+    if (!selected) return null;
+    if (rule.baseline) {
+      const control = citedObjectiveRun(compared, target, rule.baseline);
+      if (!control || control === selected) return null;
+    }
+    return {benchmark, subject:rule.subject, metric:rule.metric, ...(rule.baseline && {baseline:rule.baseline}),
+      currentObjective:{metric:rule.metric, baseline:rule.baseline || ''}};
   }
 
   function directSharedInput(input, pairs, shared) {
@@ -3119,6 +3171,16 @@
       controlAction: row => {
         const pair = pairs.get(row);
         return pair && inspectRun(pair.control, 'Inspect recorded control run', row.rule.title + ' · ' + row.rule.baseline);
+      },
+      currentCasesAction: (benchmark, row) => {
+        const intent = active() && currentObjectiveIntent(note.comparison, benchmark, row);
+        if (!intent) return null;
+        const open = button('btn sm', 'Inspect current cases for this objective', () => {
+          if (!open.isConnected || !active()) return;
+          act.keepUI('inspection', {...intent});
+          act.openBenchmark(benchmark, 'subject:' + intent.subject);
+        });
+        return open;
       },
       sharedRunAction: input => {
         if (!pairs.size || !directSharedInput(input, pairs, note.comparison.shared_inputs.shared)) return null;

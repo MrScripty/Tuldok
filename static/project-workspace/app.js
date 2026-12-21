@@ -35,6 +35,9 @@
     if (state.ui.fromCancelledPlan && (state.screen !== 'train' || id !== state.ui.fromCancelledPlan.plan)) {
       delete state.ui.fromCancelledPlan;
     }
+    const objective = state.ui.inspection;
+    if (objective?.currentObjective && !(state.screen === 'benchmarks' && id === 'subject:' + objective.subject &&
+        state.benchmark === objective.benchmark)) delete state.ui.inspection;
     const fromCase = state.ui.fromCase;
     if (fromCase && !(fromCase.returning ? state.screen === 'benchmarks' && id === fromCase.key
       : state.screen === 'train' && id === 'run:' + fromCase.run)) delete state.ui.fromCase;
@@ -73,8 +76,13 @@
       go('benchmarks', subject);
     },
     setBenchmark: name => {
-      if (name !== state.benchmark) delete state.ui.fromCase;
-      state.benchmark = name; address(); render();
+      const leavingObjective = name !== state.benchmark && !!state.ui.inspection?.currentObjective;
+      if (name !== state.benchmark) {
+        delete state.ui.fromCase;
+        if (leavingObjective) delete state.ui.inspection;
+      }
+      state.benchmark = name; address();
+      if (leavingObjective) go('benchmarks'); else render();
     },
     toggleCompare: id => { const i = state.cmp.indexOf(id); if (i >= 0) state.cmp.splice(i, 1); else if (state.cmp.length < COMPARE_MOST) state.cmp.push(id); address(); render(); },
     clearCompare: () => { state.cmp = []; address(); render(); },
@@ -348,6 +356,7 @@
       delete state.ui.historicalStudy;
       delete state.ui.fromCancelledPlan;
       delete state.ui.fromCase;
+      if (state.ui.inspection?.currentObjective) delete state.ui.inspection;
       delete state.ui.openedCase;
       delete state.ui.previousReport;
       delete state.ui.experimentNotes;

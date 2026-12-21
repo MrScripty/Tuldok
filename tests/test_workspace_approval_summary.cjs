@@ -971,6 +971,83 @@ async function savedStepPlan() {
   assert.deepEqual(labels(fill(ready,editor)),[]);
   console.log('Saved ordinary step opens its exact existing plan; private input still blocks any browser request.');
 }
+async function exploratoryRecoveryPreview() {
+  const P=window.TuldokProject, S=window.LabScreens, A=window.LabActions;
+  const priorCall = P.call, priorDrawer = S.parts.putDrawer, previous=identity;
+  const refs=['steps/score','benchmarks/score'], ordinary=ref=>({
+    targets:[ref],every:false,buildable:true,blocked_targets:[],
+    counts:{build:0,built:1,ready:0,'set-up':0,blocked:0},
+    steps:[{reference:ref,kind:ref.startsWith('steps/')?'step':'benchmark',number:1,
+      action:'built',state:'built',scratch:true,adopted:false}],
+    notes:[],gpu_steps:0,disk_gb:0,disk_unknown:0,wall_hours:0,wall_unknown:0,
+  });
+  const recovery = ref => ({...ordinary(ref), recover:true,
+    counts:{build:1,built:0,ready:0,'set-up':0,blocked:0},
+    steps:[{...ordinary(ref).steps[0],action:'build',state:'out-of-date',scratch:false,
+      command:['python','score.py'],resources:{disk_gb:4,wall_hours:2}}],
+    disk_gb:4,wall_hours:2,review:'preview-only',
+  });
+  const calls=[],routes=[],tick=()=>new Promise(resolve=>setImmediate(resolve));
+  let answer;
+  P.call=async (operation,args)=>{
+    assert.equal(operation,'plan','No request operation can be called from the new control.');
+    calls.push(JSON.parse(JSON.stringify(args))); return typeof answer==='function' ? answer(args) : answer;
+  };
+  S.parts.putDrawer=(aside,node)=>{
+    aside.replaceChildren(node);
+    for (const control of aside.buttons) control.isConnected=true;
+  };
+  const drawer=(ref,plan=ordinary(ref),{actor=inspector,selection='plan:'+ref,fromCancelled=false,into}={})=>{
+    identity=actor; answer=plan;
+    const aside=into || new Node('aside');
+    A.planView(aside,selection,(...args)=>routes.push(args),undefined,fromCancelled);
+    return tick().then(()=>aside);
+  };
+  const compare=aside=>aside.buttons.find(button=>button.dataset.key==='plan-compare-recovery');
+  try {
+    for (const ref of refs) {
+      const shown = await drawer(ref);
+      const action=compare(shown);
+      assert.ok(action); assert.equal(action.type,'button');
+      assert.match(shown.text,/0 steps to build.*1 built already.*reuses an exploratory result without new work/);
+      assert.deepEqual(calls.at(-1),{targets:[ref],every:false});
+      const before=calls.length;
+      action.listeners.click();
+      assert.equal(calls.length,before,'Only navigation, not another plan until the destination opens.');
+      assert.deepEqual(routes.at(-1),['train','plan:recover:'+ref]);
+      const recovered=await drawer(ref,recovery(ref),{selection:routes.at(-1)[1]});
+      assert.deepEqual(calls.at(-1),{targets:[ref],every:false,recover:true});
+      assert.match(recovered.text,/1 step to build.*Time declared for 1 of 1 steps · 2.0 h/);
+      assert.equal(compare(recovered),undefined);
+    }
+    const ref=refs[0], base=ordinary(ref), step=base.steps[0];
+    const adopted={...base,steps:[{...step,scratch:false,adopted:true}]};
+    assert.ok(compare(await drawer(ref,adopted)));
+    for (const plan of [
+      {...base,scratch:true},{...base,scratch:'false'},{...base,recover:true},
+      {...base,targets:[ref,'steps/other']},{...base,targets:['steps/other']},{...base,every:true},
+      {...base,buildable:false},{...base,request_problem:'Local binding not checked'},
+      {...base,blocked_targets:['steps/other']},{...base,counts:{...base.counts,built:2}},
+      {...base,steps:[step,step]},{...base,steps:[{...step,scratch:'true'}]},
+      {...base,steps:[{...step,scratch:false,adopted:false}]},
+      {...base,steps:[{...step,scratch:true,adopted:true}]},
+      {...base,steps:[{...step,scratch:false},{...step,reference:'steps/dependency'}],
+        counts:{...base.counts,built:2}},
+    ]) assert.equal(compare(await drawer(ref,plan)),undefined);
+    for (const selection of ['plan:*','plan:eligible','plan:'+ref+',steps/other','plan:recover:'+ref]) {
+      assert.equal(compare(await drawer(ref,base,{selection})),undefined);
+    }
+    assert.equal(compare(await drawer(ref,base,{fromCancelled:true})),undefined);
+    assert.equal(compare(await drawer(ref,base,{actor:null})),undefined);
+    const live=await drawer(ref), orphan=compare(live), before=routes.length;
+    identity={...inspector}; orphan.listeners.click();
+    identity=inspector; orphan.isConnected=false; orphan.listeners.click(); orphan.isConnected=true;
+    await drawer(ref,base,{selection:'plan:steps/other',into:live});
+    orphan.listeners.click();
+    assert.equal(routes.length,before,'Changed actor, detached control, and different drawer turn all retire the route.');
+  } finally { P.call=priorCall; S.parts.putDrawer=priorDrawer; identity=previous; }
+  console.log('Zero-work exploratory reuse can preview an exact committed rebuild without requesting it.');
+}
 async function checkedProducerLinks() {
   const P = window.TuldokProject, caseFile = path.join(__dirname,'../static/project-workspace/cases.js');
   vm.runInContext(fs.readFileSync(caseFile,'utf8'),context,{filename:caseFile});
@@ -1341,6 +1418,218 @@ async function currentBenchmarkRoute() {
   }
   console.log('Train labels the existing checkout benchmark as current, not as the completed request’s evidence.');
 }
+async function truncatedObjectiveRoute() {
+  const P = window.TuldokProject, S = window.LabScreens, ref = 'benchmarks/score', subject = 'fit-a', control = 'zero';
+  const fixture = JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/tuldok_project/buildable/project/benchmarks/score.json'),'utf8'));
+  const digest='f'.repeat(64), commit='c'.repeat(40), metric='error';
+  const files = [subject,control].map((name,i)=>{
+    const run = String(i+1).repeat(32);
+    return {target:ref,subject:name,run,commit,name:'results',state:'matched',producer:'cited-run',comparison:'observations',
+      expected:digest,sha256:digest,original:{source:'receipt',run,commit}};
+  });
+  const runs = Object.fromEntries(files.map(f=>[ref+'#'+f.subject,{run:f.run,commit,files:{results:digest}}]));
+  const rule = {title:'Review the missed threshold',subject,metric,baseline:control,at_most:2};
+  const objective = {rule,status:'missed',cases:16,passed:3,misses:13,examples:Array.from({length:10},(_,i)=>
+    ({case:String(i+3),value:i+3,target:2,selection:{benchmark:'score',subject,metric,baseline:control,
+      run:files[0].run,baseline_run:files[1].run,case:String(i+3),case_group:''}}))};
+  const assessment = {benchmark:'score',reproduction:'undeclared',metrics:[],objectives:[objective]};
+  const compared = {state:'matched',validation:[ref],coverage:{validation:'matched'},receipt_check:{all_files_matched:true},files,runs,
+    assessments:[assessment],studies:{score:{name:'score',title:fixture.title,metrics:fixture.metrics}},plan:{steps:[],counts:{build:0}}};
+  const note = {question:'Where are the remaining misses?',outcome:'Reported result.',limitation:'Sample only.',evidence:'Checked case examples.',
+    next_experiment:'Inspect the remaining measurements.',comparison:compared};
+  const opened = {read:Promise.resolve(note)}, priorOrigin = {run:'e'.repeat(32)}, reads=[], routes=[];
+  const workspace = {screen:'train',sel:{},ui:{openedCase:opened,fromCase:priorOrigin}};
+  const forbidden = () => assert.fail('Opening a current inspection must not request work or recheck the study.');
+  const act = {go:forbidden,select:forbidden,setUI:forbidden,keepUI:(key,val)=>{workspace.ui[key]=val;},
+    openBenchmark:(...args)=>routes.push(args)};
+  const actions = node => node.buttons.filter(b=>b.text==='Inspect current cases for this objective');
+  const render = (changes={})=>S.checkedReportFixture({...note,comparison:{...compared,...changes}},opened,act,forbidden,null,workspace);
+  identity=inspector;
+  P.read=P.call=forbidden;
+  const initial = render();
+  assert.match(initial.text,/Inspect 10 of 13 misses.*3\/16 passed · 13 missed/);
+  const open = only(actions(initial),()=>true); open.isConnected=true;
+  const oldRead = opened.read;
+  opened.read=Promise.resolve(); open.listeners.click(); opened.read=oldRead;
+  identity={...inspector}; open.listeners.click(); identity=inspector;
+  assert.deepEqual(routes,[]);
+  open.listeners.click();
+  assert.deepEqual(routes,[['score','subject:fit-a']]);
+  const objectiveIntent = {benchmark:'score',subject,metric,baseline:control,currentObjective:{metric,baseline:control}};
+  assert.deepEqual(JSON.parse(JSON.stringify(workspace.ui.inspection)),objectiveIntent);
+  assert.equal(workspace.ui.openedCase,opened);
+  assert.equal(workspace.ui.fromCase,priorOrigin,'The shortcut does not change a prior case origin itself.');
+  assert.equal(objective.misses,13);
+  for (const changes of [
+    {runs:{}}, {from_plans:['a'.repeat(32)]}, {files:[files[0]]},
+    {assessments:[{...assessment,objectives:[{...objective,misses:10,passed:6}]}]},
+    {assessments:[{...assessment,objectives:[{...objective,rule:{...rule,metric:'missing'}}]}],
+      studies:{score:{...compared.studies.score,metrics:[...fixture.metrics,{id:'missing',title:'Absent metric'} ,{id:'missing',title:'Ambiguous metric'}]}}},
+  ]) assert.deepEqual(actions(render(changes)),[]);
+  const absolute = render({assessments:[{...assessment,objectives:[{...objective,rule:{title:rule.title,subject,metric,at_most:2}}]}]});
+  const absoluteOpen = only(actions(absolute),()=>true);absoluteOpen.isConnected=true;absoluteOpen.listeners.click();
+  assert.equal(workspace.ui.inspection.baseline,undefined,'No baseline is inferred for an absolute objective.');
+
+  // The actual Benchmarks route resolves an explicit subject, never a recipe alias or a default metric/control.
+  workspace.ui.inspection = objectiveIntent;
+  workspace.screen='benchmarks'; workspace.benchmark='score'; workspace.sel.benchmarks='subject:fit-a';
+  workspace.cmp=[];
+  const treeNames = [window.LabTree.refName,window.LabTree.nameOf];
+  window.LabTree.refName = window.LabTree.nameOf = model=>model.title;
+  const model={id:'recipes/fit-a',title:'Fit A',kind:'refinement'};
+  const map={byId:new Map([[model.id,model]])};
+  P.peek = name=>name==='intervals'?null:undefined;
+  try {
+    for (const [doc,exists,expected] of [
+      [{...fixture,metrics:[...fixture.metrics].reverse()},true,true],
+      [{...fixture,subjects:[...fixture.subjects,{...fixture.subjects[0],name:'alias'}]},true,true],
+      [{...fixture,subjects:[fixture.subjects[0]]},true,false],
+      [{...fixture,subjects:[fixture.subjects[1]]},true,false],
+      [{...fixture,subjects:[...fixture.subjects,fixture.subjects[0]]},true,false],
+      [{...fixture,metrics:fixture.metrics.filter(m=>m.id!==metric)},true,false],
+      [fixture,false,false],
+    ]) {
+      const before=reads.length;
+      P.read=async (op,args)=>{
+        reads.push([op,args&&JSON.parse(JSON.stringify(args))]);
+        if(op==='definitions') return {definitions:[]};
+        if(op==='results_overview') return {benchmarks:[{benchmark:exists?'score':'other',subjects_with_results:1}]};
+        if(op==='results') return {document:doc,rows:[],total:0,historical_subjects:[]};
+        if(op==='inspect_cases') return new Promise(()=>{});
+        return forbidden();
+      };
+      const main=new Node('main'),aside=new Node('aside');main._view='benchmarks/';main.clientWidth=930;aside.parentElement=new Node('section');
+      S.benchmarks(main,aside,workspace,act,{map});
+      await new Promise(resolve=>setImmediate(resolve));
+      const scoped=reads.slice(before).filter(([op])=>op==='inspect_cases');
+      assert.deepEqual(scoped,expected?[['inspect_cases',{benchmark:'score',subject,metric,group:'',offset:0,baseline:control}]]:[]);
+      if (!exists) assert.ok(!reads.slice(before).some(([op])=>op==='results'),'Do not fall back to another benchmark.');
+      assert.match(main.text,expected?/Current cases for this objective. The checked study is unchanged/:/not available in the current/);
+      assert.doesNotMatch(main.text,/13 misses/);
+    }
+
+    // Exercise the normal hash, redraw and control callbacks after the first response,
+    // with a unique recipe key different from the saved objective's literal subject key.
+    const main = new Node('main'), aside = new Node('aside'), elements = new Map([['main',main],['aside',aside]]);
+    main.clientWidth=930; aside.parentElement=new Node('section');
+    const listeners = {}, loc = {hash:'#train', search:'', pathname:'/project'};
+    const shellWindow = {TuldokProject:{map:()=>new Promise(()=>{})}, LabActions:{connect(){}},
+      LabScreens:{...S,theme:{init(){}},overview:()=>false}, addEventListener:(event,fn)=>{listeners[event]=fn;}};
+    const appDocument = {querySelector:()=>null, getElementById:key=>{
+      if (!elements.has(key)) elements.set(key,new Node('div'));
+      const el=elements.get(key); el.classList.remove=()=>{}; return el;
+    }};
+    const app=path.join(__dirname,'../static/project-workspace/app.js');
+    const source=fs.readFileSync(app,'utf8'), hook="    window.addEventListener('tuldok-session-ended', sessionChanged);";
+    assert.ok(source.includes(hook));
+    vm.runInNewContext(source.replace(hook,hook+'\n    data.map = fixtureMap; window.fixture = { state, parse, render, act }; return;'),
+      {window:shellWindow,document:appDocument,location:loc,history:{replaceState(){}},URLSearchParams,fixtureMap:map},{filename:app});
+    const shell=shellWindow.fixture, idle=()=>new Promise(resolve=>setImmediate(resolve));
+    const mount=async()=>{ shell.parse(); shell.render(); await idle(); };
+    const byKey=key=>only(flatPlot(main),node=>node.dataset.key===key);
+    const queries=()=>reads.filter(([name])=>name==='inspect_cases').slice(queryStart).map(([,args])=>args);
+    const queryStart=reads.filter(([name])=>name==='inspect_cases').length;
+    const staleRead=()=>assert.fail('No check or workload is needed for this transition.');
+    const runFile = run => ({run,reference:ref,commit,sources:[],inputs:{}});
+    const chosenRun=files[0].run, previousControl=files[1].run;
+    const caseId = i => 'current-' + String(i).padStart(2,'0');
+    const extraControl = {...fixture.subjects[1],name:'another-control'};
+    let currentDoc = {...fixture,subjects:[...fixture.subjects,extraControl]};
+    P.call=async(op,args)=>{
+      assert.equal(op,'progress','The existing explicit Train run inspector is the only call.');
+      assert.equal(args.run,chosenRun); return {run:{state:'succeeded'}};
+    };
+    P.read=async(op,args)=>{
+      reads.push([op,args&&JSON.parse(JSON.stringify(args))]);
+      if (op==='definitions') return {definitions:[]};
+      if (op==='results_overview') return {benchmarks:['score','other'].map(benchmark=>({benchmark,subjects_with_results:1}))};
+      if (op==='results') return {document:currentDoc,rows:[],total:0,historical_subjects:[]};
+      if (op==='run') return {id:args.run,reference:ref,state:'succeeded',subject};
+      if (op==='inspect_cases') {
+        assert.equal(args.benchmark,'score'); assert.equal(args.subject,subject);
+        const rows=Array.from({length:Math.min(50,51-args.offset)},(_,i)=>({case:caseId(args.offset+i),group:'',value:9,baseline:6}));
+        return {offset:args.offset,total:51,rows,selected:args.case,selected_group:args.case_group,rules:[],trace:[],
+          summary:{count:51,unavailable:0,min:9,p10:9,median:9,p90:9,max:9},lineage:[runFile(chosenRun)],
+          ...(args.baseline && {comparison:{counts:{higher:51,lower:0,equal:0,missing:0},lineage:[runFile(previousControl)],trace:[]}})};
+      }
+      return {runs:{runs:[]},build_requests:{requests:[]},environments:{environments:[]}}[op] ?? staleRead();
+    };
+    const visit=async()=>{
+      loc.hash='#train'; shell.parse();
+      shell.state.ui.openedCase=opened;
+      const initial= S.checkedReportFixture(note,opened,shell.act,staleRead,null,shell.state);
+      const cta=only(actions(initial),()=>true); cta.isConnected=true;
+      const prior=queries().length;
+      cta.listeners.click();
+      assert.equal(queries().length,prior,'No case read before visiting the explicit route.');
+      assert.equal(loc.hash,'#benchmarks/subject%3Afit-a');
+      await mount();
+    };
+    const scope={benchmark:'score',subject,metric,group:'',offset:0,baseline:control};
+    await visit();
+    assert.deepEqual(queries(),[scope]);
+    assert.match(main.text,/Current cases for this objective.*current-00/);
+    const oldControl=byKey('cases:row:0'), panel=only(flatPlot(main),node=>node.className==='case-inspection');
+    panel.isConnected=true;
+    identity={...inspector}; oldControl.listeners.click(); await idle(); identity=inspector;
+    assert.deepEqual(queries(),[scope],'Superseded actor cannot act on an old current-case control.');
+    oldControl.listeners.click(); await idle();
+    assert.deepEqual(queries().at(-1),{...scope,case:caseId(0),case_group:''});
+    assert.equal(byKey('cases:row:0').getAttribute('aria-pressed'),'true');
+
+    const operate = async (key,event='click',value)=>{
+      only(flatPlot(main),node=>node.className==='case-inspection').isConnected=true;
+      const control=byKey('cases:'+key);
+      if (value!==undefined) control.value=value;
+      control.listeners[event](); await idle();
+    };
+    await operate('subject:run:'+chosenRun);
+    assert.equal(loc.hash,'#train/run%3A'+chosenRun);
+    await mount();
+    assert.equal(shell.state.ui.inspection,undefined,'The current selector is parked only in its explicit run origin.');
+    assert.equal(shell.state.ui.fromCase.key,'subject:fit-a');
+    only(aside.buttons,b=>b.text==='Back to case · '+caseId(0)).listeners.click();
+    await mount();
+    assert.deepEqual(queries().at(-1),{...scope,case:caseId(0),case_group:''});
+    assert.equal(byKey('cases:row:0').getAttribute('aria-pressed'),'true');
+    await operate('next');
+    assert.deepEqual(queries().at(-1),{...scope,offset:50});
+    assert.match(main.text,/current-50/);
+    await operate('previous');
+    assert.deepEqual(queries().at(-1),scope);
+    await operate('metric','change','seconds');
+    assert.deepEqual(queries().at(-1),{...scope,metric:'seconds'});
+    assert.match(main.text,/Current cases with your selected metric or control. The checked study is unchanged/);
+    assert.doesNotMatch(main.text,/Current cases for this objective/);
+    await operate('baseline','change','another-control');
+    assert.deepEqual(queries().at(-1),{...scope,metric:'seconds',baseline:'another-control'});
+
+    // Ordinary departure does not keep the special selector for a direct URL or an old control.
+    const before=queries().length;
+    shell.act.go('overview'); await mount();
+    assert.equal(shell.state.ui.inspection,undefined);
+    oldControl.listeners.click();
+    shell.act.go('benchmarks','subject:fit-a'); await mount();
+    assert.equal(queries().length,before);
+    assert.doesNotMatch(main.text,/Current cases for this objective|Inspect cases · Fit a/);
+    await visit();
+    assert.deepEqual(queries().at(-1),scope);
+    assert.equal(queries().length,before+1);
+    listeners['tuldok-session-ended']();
+    assert.equal(shell.state.ui.inspection,undefined);
+    await mount(); assert.equal(queries().length,before+1);
+    await visit();
+    shell.act.setBenchmark('other'); await mount();
+    assert.equal(shell.state.ui.inspection,undefined);
+    assert.equal(loc.hash,'#benchmarks');
+    assert.equal(queries().length,before+2);
+    assert.equal(objective.misses,13);
+  } finally {
+    [window.LabTree.refName,window.LabTree.nameOf] = treeNames;
+  }
+  console.log('Truncated objective cases keep the exact subject through current controls and explicit Back, without changing the checked study.');
+}
+
 async function pairedProducerProvenance() {
   const P = window.TuldokProject, cases = window.LabCases;
   const fixture = path.join(__dirname,'fixtures/tuldok_project/buildable/project/benchmarks/score.json');
@@ -2544,7 +2833,8 @@ async function proposalStepEditorWiring() {
   window.LabAuthor = author;
   console.log('Proposal editor and Decision Review run handoffs use existing navigation and scopes.');
 }
-pendingPreview().then(stopRequested).then(cancelledPlanReturn).then(coldAssessment).then(savedStepPlan).then(checkedProducerLinks)
+pendingPreview().then(stopRequested).then(cancelledPlanReturn).then(coldAssessment).then(savedStepPlan).then(exploratoryRecoveryPreview).then(checkedProducerLinks)
   .then(objectivePartialMeasurements)
-  .then(declinedActivityRoute).then(terminalRequestCoverage).then(currentBenchmarkRoute).then(pairedProducerProvenance).then(caseReturnContinuity).then(inspectExactPredictionRow).then(modelComparisonIntervals).then(frontierRingExplanation)
+  .then(declinedActivityRoute).then(terminalRequestCoverage).then(currentBenchmarkRoute).then(truncatedObjectiveRoute)
+  .then(pairedProducerProvenance).then(caseReturnContinuity).then(inspectExactPredictionRow).then(modelComparisonIntervals).then(frontierRingExplanation)
   .then(allSubjectsMeasuredHeading).then(verifyCitedBuilds).then(openCheckedHistoricalStudy).then(historicalSelectionReturn).then(historicalControlCaseFocus).then(checkPriorLinkedFollowup).then(proposalStepEditorWiring).catch(error => { console.error(error); process.exitCode = 1; });

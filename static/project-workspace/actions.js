@@ -295,9 +295,31 @@ window.LabActions = (() => {
    * again for the plan on screen (aside._again), it stays until the new one
    * is built off the page and put in its place in one step.
    */
+  function exploratoryRecoveryTarget(plan, scope) {
+    if (scope.every !== false || scope.eligible || scope.scratch || scope.recover ||
+        plan.every !== false || (plan.scratch !== undefined && plan.scratch !== false) ||
+        (plan.recover !== undefined && plan.recover !== false) || plan.request_problem || plan.buildable !== true ||
+        plan.counts?.build !== 0 || plan.counts['set-up'] !== 0 || plan.counts.blocked !== 0 ||
+        !Array.isArray(plan.blocked_targets) || plan.blocked_targets.length ||
+        !Array.isArray(plan.targets) || plan.targets.length !== 1 || scope.targets.length !== 1 ||
+        !Array.isArray(plan.steps)) return null;
+    const ref = scope.targets[0];
+    if (typeof ref !== 'string' || !/^(steps|benchmarks)\/[a-z0-9][a-z0-9._-]{0,119}(?![\s\S])/.test(ref) ||
+        plan.targets[0] !== ref) return null;
+    const targets = plan.steps.filter(step => step?.reference === ref);
+    const row = targets[0];
+    const built = plan.steps.filter(step => step?.action === 'built').length;
+    if (targets.length !== 1 || row.action !== 'built' || row.kind !== (ref.startsWith('steps/') ? 'step' : 'benchmark') ||
+        row.state !== 'built' || typeof row.scratch !== 'boolean' || typeof row.adopted !== 'boolean' ||
+        row.scratch === row.adopted || plan.steps.some(step => !['built','ready'].includes(step?.action)) ||
+        built !== plan.counts.built || plan.steps.length - built !== plan.counts.ready) return null;
+    return ref;
+  }
+
   function planView(aside, sel, go, back, fromCancelledRequest = false) {
     if (aside._for === sel && !aside._again) return;
     const S = window.LabScreens, same = aside._for === sel && !!aside.firstChild, mine = S.parts.turn(aside), live = () => aside._turn === mine && aside._for === sel;
+    const actor = identity();
     aside._for = sel;
     const every = sel === 'plan:*', eligible = sel === 'plan:eligible';
     const recover = sel.startsWith('plan:recover:');
@@ -318,6 +340,18 @@ window.LabActions = (() => {
           planView(aside, sel, go, back, fromCancelledRequest);
         }
       });
+      const target = !fromCancelledRequest && typeof go === 'function' && actor === identity() && may('inspect') &&
+        exploratoryRecoveryTarget(plan, scope);
+      if (target) {
+        const compare = btn('btn sm ghost', 'Review committed rebuild', 'plan-compare-recovery');
+        compare.addEventListener('click', () => {
+          if (compare.isConnected && live() && actor === identity() && may('inspect') &&
+              !slot(key).text.scratch) go('train', 'plan:recover:' + target);
+        });
+        ins.append(h('p', 'note', 'This plan reuses an exploratory result without new work. ' +
+          'Review a committed rebuild separately to see what would need to run and its cost.'),
+          compare);
+      }
       S.parts.putDrawer(aside, ins);
     }, error => {
       if (!live()) return;
