@@ -4132,7 +4132,7 @@ The manifest is strict JSON, at most 16 MiB:
 | `products` | 1 to 5000 entries; a reference appears once |
 | `reference` | a dataset, recipe or step of the project, not removed |
 | `note` | optional, 1 to 400 characters; kept as the run's problem text, where a run's remark is shown |
-| `files` | 1 to 200 entries. Each key is a relative path in normal form where the file goes in the product. When the definition declares outputs, the key is the `path` of one of them or a path under one; when it declares none, its product is the directory as a whole (what a step that uses it as an input is given) and any relative path is accepted. No key may have another under it. Each value is the absolute path of an existing regular file this user can read; a link is refused |
+| `files` | 1 to 1024 entries. Each key is a relative path in normal form where the file goes in the product. When the definition declares outputs, the key is the `path` of one of them or a path under one; when it declares none, its product is the directory as a whole (what a step that uses it as an input is given) and any relative path is accepted. No key may have another under it. Each value is the absolute path of an existing regular file this user can read; a link is refused |
 
 Unknown fields are refused. Every entry is checked before anything is
 adopted: one refused entry stops the command, every problem is printed, and

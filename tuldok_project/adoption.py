@@ -12,6 +12,7 @@ another filesystem, or always with copy), under a temporary name renamed into
 place, then records a run in state adopted and its product, current. Nothing
 is ever written to a source file. Record the content digest at adoption. Adoption is a command-line action only.
 """
+from bisect import bisect_left
 import errno
 import os
 import shutil
@@ -25,7 +26,7 @@ from . import builds, documents, integrity, local
 FORMAT = 'tuldok_adoption_v1'
 MANIFEST_LIMIT = 16 * 1024 * 1024
 ENTRY_LIMIT = 5000
-FILE_LIMIT = 200
+FILE_LIMIT = 1024
 NOTE_CHARACTERS = 400
 ADOPTABLE = ('datasets', 'recipes', 'steps')
 _TOP_FIELDS = ('format', 'products')
@@ -84,7 +85,9 @@ def _check_files(files, declared, where, problems):
         if declared and not any(_under(key, output['path']) for output in declared.values()):
             problems.append(f'{where}: {key} is not a declared output of the definition, nor under one.')
             continue
-        if any(other != key and _under(other, key) for other in keys):
+        # Descendants form a contiguous range even when e.g. "a-1" sorts between "a" and "a/b".
+        child = bisect_left(keys, key + '/')
+        if child < len(keys) and keys[child].startswith(key + '/'):
             problems.append(f'{where}: {key} is a file, so nothing can be under it.')
             continue
         if not isinstance(source, str) or not os.path.isabs(source) or '\x00' in source:
