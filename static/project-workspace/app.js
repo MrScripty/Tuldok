@@ -31,6 +31,7 @@
       if (saved?.handoffCard) saved.away = true;
       else delete state.ui.savedDecision;
     }
+    if (state.screen !== 'train' || id !== 'history-study') delete state.ui.historicalStudy;
     if (id) state.sel[state.screen] = id; else delete state.sel[state.screen];
   }
   function go(screen, id) {
@@ -176,9 +177,9 @@
       return;
     }
     const wasMap = main.classList.contains('map');
-    const table = state.screen === 'train' && state.sel.train?.startsWith('table:');
+    const trainRead = state.screen === 'train' && (state.sel.train === 'history-study' || state.sel.train?.startsWith('table:'));
     const report = state.screen === 'overview' && state.sel.overview === 'report';
-    const view = state.screen + '/' + (table ? state.sel.train : report ? 'report' : '');
+    const view = state.screen + '/' + (trainRead ? state.sel.train : report ? 'report' : '');
     main.className = state.screen === 'map' ? 'map' : 'content';
     if (state.screen !== 'map' && wasMap) main._tree = null;
     if (main._view !== view) { main.scrollTop = 0; main.scrollLeft = 0; main._view = view; }   // a new screen starts at its top
@@ -331,6 +332,7 @@
       state.ui.decisionReview = {};
       state.ui.decisionProposal = {};
       delete state.ui.savedDecision;
+      delete state.ui.historicalStudy;
       delete state.ui.openedCase;
       delete state.ui.previousReport;
       delete state.ui.experimentNotes;

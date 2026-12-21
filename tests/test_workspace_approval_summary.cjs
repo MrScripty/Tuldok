@@ -1205,13 +1205,158 @@ async function verifyCitedBuilds() {
     else delete Node.prototype.focus;
   }
 }
+async function openCheckedHistoricalStudy() {
+  // The case-notes displaced-products fixture has one old regression and two paired cases;
+  // use its selected/control shape, with an additional page to exercise scope retention.
+  const P=window.TuldokProject, S=window.LabScreens;
+  const id=c=>c.repeat(32), check='a'.repeat(64), plan=id('b'), newer=id('c'), commit='d'.repeat(40);
+  const refs=['steps/gpu-two','steps/gpu-one'], roles=['e','f'];
+  const columns={key:'id',truth:'label',prediction:'new',baseline:'old'};
+  const view={target:'gpu-two',output:'times',outcome:'regressed',compare:{target:'gpu-one',output:'times',...columns}};
+  const study={checksum:check,validation:refs,view,question:'Better?',outcome:'One loss.',evidence:'Review the control.',
+    limitation:'Two cases.',next_experiment:'Check a new sample.',
+    cited_runs:Object.fromEntries(refs.map((ref,i)=>[ref,{run:id(roles[i]),commit}]))};
+  const files=refs.map((target,i)=>({target,subject:'',run:id(roles[i]),name:'times',commit,sha256:'1'.repeat(64),
+    state:'matched',producer:'cited-run',comparison:'bytes',original:{source:'receipt',run:id(roles[i]),commit}}));
+  const [source, baseline]=files.map(f=>({reference:f.target,run:f.run,output:f.name,file_sha256:f.sha256,current:false}));
+  function note(offset=0, selected=[plan]) {
+    const table={source,baseline,columns:['case','reference','baseline','prediction','outcome'],
+      summary:{columns,matched:22,selected_errors:21,baseline_errors:1,selected_rate:21/22,baseline_rate:1/22},
+      counts:{improved:1,regressed:21,both_correct:0,both_wrong:0,unpaired:0},
+      rows:offset ? [['21','label','label','changed','regressed']] : Array.from({length:20},(_,i)=>
+        [String(i+1).padStart(2,'0'),'label','label','changed','regressed']),
+      previous:offset ? 0 : null,next:offset ? null : 20,offset,total:21};
+    return {...study,comparison:{state:'matched',plan:{steps:[],counts:{build:0}},files,assessments:[],
+      from_plans:selected,validation:refs,table}};
+  }
+  const plans=[{plan_id:plan,commit,finished_at:'2026-12-20T15:00:00Z',
+    runs:files.map(f=>({reference:f.target,subject:'',run:f.run,producer:'cited-run',current:false}))}];
+  const value={study,path:'validation-case.md'}, saved={owner:false,value,read:Promise.resolve(value)};
+  const state={screen:'overview',sel:{},ui:{savedDecision:saved}}, reads=[], routes=[];
+  let settle;
+  const act={go:(name,sel)=>{routes.push([name,sel]);state.screen=name;state.sel[name]=sel;},
+    keepUI:(key,val)=>{state.ui[key]=val;}};
+  P.read=()=>assert.fail('This history-only Train path must not read current runs, requests or plans.');
+  P.call=async (op,args)=>{
+    assert.equal(op,'saved_case','Only inspect the existing saved study.');
+    reads.push(JSON.parse(JSON.stringify(args)));
+    if (args.history) return {validation:refs,history:plans};
+    if (!args.from_plans) return {study:{...study,comparison:{state:'needs-build'}}};
+    if (args.offset !== undefined) return new Promise(resolve=>{settle=resolve;});
+    return {study:note()};
+  };
+  const idle=()=>new Promise(resolve=>setImmediate(resolve));
+  const savedProperties=['isConnected','focus','lastChild'].map(key=>[key,Object.getOwnPropertyDescriptor(Node.prototype,key)]);
+  Node.prototype.isConnected=true; Node.prototype.focus=function(){};
+  Object.defineProperty(Node.prototype,'lastChild',{configurable:true,get(){return this.children.at(-1);}});
+  try {
+    identity=inspector;
+    const root=savedDecisionScreen(state,act), panel=only(flatPlot(root),n=>n.className==='study-history');
+    const find=(root,key)=>root.buttons.find(n=>n.dataset.key===key);
+    const openKey='open-checked-historical-study';
+    panel.open=true; panel.listeners.toggle(); await idle();
+    assert.equal(find(panel,openKey),undefined);
+    find(panel,'history-verify-cited').listeners.click(); await idle();
+    const open=find(panel,openKey);
+    assert.match(panel.text,/Selected evidence.*The local outputs match the receipt/);
+    assert.ok(open,'The checked historical study can continue without a current check.');
+    assert.deepEqual(reads,[{check,history:true},{check,from_plans:[plan],view:true}]);
+    identity=null; open.listeners.click(); identity=inspector;
+    assert.deepEqual(routes,[],'A revoked inspector cannot reopen a carried check.');
+    open.listeners.click();
+    assert.equal(reads.length,2,'Opening the routed result does not check the receipt again.');
+    assert.deepEqual(routes,[['train','history-study']]);
+    const originalScope={...state.ui.historicalStudy};
+    const route = state.sel.train;
+    const mount=async()=>{
+      const main = new Node('main'); main._view='train/'+route;
+      assert.equal(S.train(main,new Node('aside'),state,act,{}),false);
+      await idle(); return main;
+    };
+    let main=await mount();
+    assert.equal(reads.length,2);
+    assert.match(main.text,/Checked historical study.*Selected evidence.*01 label label changed regressed.*Check a new sample/);
+    assert.deepEqual(main.buttons.map(b=>b.text),['Back to Overview','Next rows']);
+    const oldNext=find(main,'csv-next'); oldNext.listeners.click(); oldNext.listeners.click();
+    assert.deepEqual(reads.at(-1),{check,from_plans:[plan],view:true,offset:20});
+    assert.equal(reads.length,3,'An already superseded paging control does not send a duplicate check.');
+    for (const node of flatPlot(main)) node.isConnected=false;
+    main=await mount();
+    assert.match(main.text,/Reading the selected historical page/);
+    assert.equal(reads.length,3,'Remount subscribes to the same historical read.');
+    settle({study:note(20)}); await idle();
+    assert.match(main.text,/21 label label changed regressed/);
+    find(main,'csv-prev').listeners.click();
+    assert.deepEqual(reads.at(-1),{check,from_plans:[plan],view:true,offset:0});
+    const different=note(0,[newer]);
+    different.comparison.table.rows[0][3]='newer-prediction';
+    settle({study:different}); await idle();
+    assert.match(main.text,/Could not check that page against the selected historical plans/);
+    assert.doesNotMatch(main.text,/newer-prediction|outputs match the receipt/);
+    assert.deepEqual(main.buttons.map(b=>b.text),['Back to Overview']);
+    delete state.ui.historicalStudy;
+    assert.match((await mount()).text,/Verify the historical selection on Overview/);
+    assert.equal(reads.length,4,'The route alone never resolves a note or a run.');
+
+    // Run the shell's actual session events and hash selection in a controlled DOM;
+    // replace startup only so that there is no map or service access.
+    const app=path.join(__dirname,'../static/project-workspace/app.js');
+    const appSource=fs.readFileSync(app,'utf8');
+    const hook="    window.addEventListener('tuldok-session-ended', sessionChanged);";
+    assert.ok(appSource.includes(hook));
+    const listeners={}, elements=new Map(), location={hash:'#train/history-study'};
+    const appWindow={
+      TuldokProject:{map:()=>new Promise(()=>{})}, LabActions:{connect() {}},
+      LabScreens:{theme:{init() {}},icon:()=>new Node('svg')},
+      addEventListener:(event,callback)=>{listeners[event]=callback;},
+    };
+    const appDocument={querySelector:()=>null,getElementById:key=>{
+      if (!elements.has(key)) elements.set(key,new Node('div'));
+      return elements.get(key);
+    }};
+    vm.runInNewContext(appSource.replace(hook,hook+'\n    data.map = {}; window.fixture = { state, parse }; return;'),
+      {window:appWindow,document:appDocument,location},{filename:app});
+    const shell=appWindow.fixture;
+    shell.state.ui=state.ui; shell.parse();
+    state.ui.historicalStudy=originalScope;
+    main=await mount();
+    find(main,'csv-next').listeners.click();
+    assert.deepEqual(reads.at(-1),{check,from_plans:[plan],view:true,offset:20});
+    identity={...inspector}; // A new session with the same inspect scope is still a new session.
+    listeners['tuldok-session']();
+    assert.equal(state.ui.historicalStudy,undefined);
+    const clean=await mount();
+    settle({study:note(20)}); await idle();
+    assert.match(clean.text,/Verify the historical selection on Overview/);
+    assert.doesNotMatch(clean.text,/outputs match the receipt|21 label label changed/);
+    assert.equal(reads.length,5,'New session and direct fragment never prefetch evidence.');
+    for (const event of ['tuldok-session-ended','hashchange']) {
+      shell.state.ui.historicalStudy={};
+      if (event==='hashchange') location.hash='#overview';
+      if (event==='hashchange') shell.parse(); else listeners[event]();
+      assert.equal(state.ui.historicalStudy,undefined,'Leaving or signing out retires the historical result.');
+    }
+    panel.open=false; open.listeners.click();
+    assert.equal(routes.length,1,'A closed or superseded history control is inert.');
+    only(root.buttons,b=>b.text==='Check validation study and show rows').listeners.click(); await idle();
+    assert.deepEqual(reads.at(-1),{check,view:true},'The ordinary current-study route still checks current products.');
+    assert.equal((await state.ui.openedCase.read).comparison.state,'needs-build');
+    console.log('Historical Train reads the already checked study, preserves exact paging scope, and never enters current actions.');
+  } finally {
+    for (const [key,descriptor] of savedProperties) {
+      if (descriptor) Object.defineProperty(Node.prototype,key,descriptor);
+      else delete Node.prototype[key];
+    }
+  }
+}
 async function proposalStepEditorWiring() {
   const S = window.LabScreens, P = window.TuldokProject;
-  const state = {sel:{},ui:{}}, selected = [], reads = [];
-  let mount, painting;
+  const state = {sel:{},ui:{}}, selected = [], routes = [], reads = [], originChanges = [];
+  let mount, reviewMount, painting;
   const author = window.LabAuthor;
   window.LabAuthor = null; // Omit the unrelated study authoring panel.
   window.TuldokDecisionProposal = {mount: (...args) => { mount=args; return new Node('section'); }};
+  window.TuldokDecisionReview = {mount: (...args) => { reviewMount=args; return new Node('section'); }};
   P.call = () => assert.fail('Overview only navigates; it must not request or plan work.');
   P.read = async name => {
     reads.push(name);
@@ -1220,9 +1365,10 @@ async function proposalStepEditorWiring() {
   };
   S.paint = (node,load,build) => { painting=load().then(data=>build(node,data)); };
   S.savedDecision = () => new Node('section');
-  const act = {select:id=>selected.push(id),go:()=>assert.fail('Use the existing Overview editor')};
+  const act = {select:id=>selected.push(id),go:(...args)=>routes.push(args),
+    keepUI:(key,value)=>{originChanges.push([key,value]); state.ui[key]=value;}};
   async function draw(actor) {
-    identity = actor; mount = null;
+    identity = actor; mount = reviewMount = null;
     S.overview(new Node('main'),new Node('aside'),state,act,
       {map:{byId:new Map()},summary:{kinds:{}},standing:{tone:'good'},needs:[]});
     await painting;
@@ -1241,15 +1387,42 @@ async function proposalStepEditorWiring() {
     assert.equal(drawResult[3].allowed(),false);
   }
   assert.ok((await draw({kind:'agent',scopes:['inspect','edit','execute']}))[3].allowed());
+  await draw(inspector);
+  const [, callReview, reviewBucket, reviewCurrent, openRun] = reviewMount;
+  const run = 'a'.repeat(31)+'1';
+  assert.equal(callReview,P.call);
+  assert.equal(reviewBucket,state.ui.decisionReview);
+  const readBefore = reads.length;
+  assert.ok(reviewCurrent());
+  const formerCase={run,inspection:{case:'old-case',benchmark:'benchmarks/earlier'}};
+  const unrelated={...formerCase,run:'b'.repeat(32)};
+  state.ui.fromCase=unrelated;
+  openRun(run);
+  assert.equal(state.ui.fromCase,unrelated,'Do not alter another run’s case origin.');
+  assert.deepEqual(originChanges,[]);
+  state.ui.fromCase=formerCase;
+  openRun(run);
+  assert.deepEqual(routes,[['train','run:'+run],['train','run:'+run]]);
+  assert.deepEqual(selected,['edit:steps/exact']);
+  assert.deepEqual(originChanges,[['fromCase',null]]);
+  assert.equal(state.ui.fromCase,null,'A Decision Review jump must not inherit Back to case for the same ID.');
+  assert.equal(reads.length,readBefore,'Opening an exact run only navigates; the destination owns its reads.');
   assert.equal(await draw(null),null);
+  assert.equal(reviewMount,null);
+  assert.equal(reviewCurrent(),false);
+  state.ui.fromCase=formerCase;
+  openRun(run);
+  assert.equal(state.ui.fromCase,formerCase,'A retired inspection must not consume another route’s origin.');
+  assert.equal(routes.length,2);
   assert.equal(current(),false);
   state.ui.decisionProposal = {};
   identity = owner;
   assert.equal(current(),false,'Replacing the session bucket retires the previous editor shortcut.');
   delete window.TuldokDecisionProposal;
+  delete window.TuldokDecisionReview;
   window.LabAuthor = author;
-  console.log('Proposal editor handoff uses existing Overview selection and edit/request scopes.');
+  console.log('Proposal editor and Decision Review run handoffs use existing navigation and scopes.');
 }
 pendingPreview().then(stopRequested).then(coldAssessment).then(savedStepPlan).then(checkedProducerLinks)
   .then(declinedActivityRoute).then(currentBenchmarkRoute).then(modelComparisonIntervals).then(frontierRingExplanation)
-  .then(allSubjectsMeasuredHeading).then(verifyCitedBuilds).then(proposalStepEditorWiring).catch(error => { console.error(error); process.exitCode = 1; });
+  .then(allSubjectsMeasuredHeading).then(verifyCitedBuilds).then(openCheckedHistoricalStudy).then(proposalStepEditorWiring).catch(error => { console.error(error); process.exitCode = 1; });

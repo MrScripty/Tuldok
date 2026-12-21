@@ -9,7 +9,36 @@ window.TuldokDecisionReview = (() => {
     for (const key of ['run', 'commit', 'content_sha256']) if (value?.[key]) { dl.append(el('dt', key === 'run' ? 'Run' : key === 'commit' ? revisionLabel : 'Product digest'), el('dd', value[key])); }
     if (!dl.children.length) box.append(el('p', 'No producer citation is available.', 'note')); else box.append(dl);
   }
-  function render(value) {
+  const isRun = value => typeof value === 'string' && value.length === 32 && !/[^a-f0-9]/.test(value);
+  const isCommit = value => value === null || (typeof value === 'string' && value.length === 40 && !/[^a-f0-9]/.test(value));
+  const runStates = new Set(['queued', 'running', 'succeeded', 'failed', 'timed-out', 'over-disk', 'cancelled', 'unknown', 'adopted']);
+  function runLinks(value, retained, producer, attempt, open, kept, latest) {
+    const previous = retained.state === 'recorded' && isRun(producer?.run) && isCommit(producer.commit) &&
+      typeof producer.scratch === 'boolean' && typeof producer.adopted === 'boolean';
+    const present = isRun(attempt.run) && isCommit(attempt.commit) && runStates.has(attempt.state);
+    function add(card, title, key, id) {
+      const button = el('button', title, 'btn sm ghost');
+      button.type = 'button';
+      button.dataset.key = 'decision-review-' + key;
+      button.setAttribute('aria-label', title + ': ' + id);
+      button.addEventListener('click', () => { if (button.isConnected) open(id); });
+      card.append(button);
+    }
+    if (!present) return;
+    if (value.relation === 'retained-is-latest' && previous && attempt.same_as_producer === true &&
+        attempt.run === producer.run && attempt.commit === producer.commit &&
+        attempt.state === (producer.adopted ? 'adopted' : 'succeeded')) {
+      add(kept, 'Open retained run', 'retained-run', producer.run);
+    } else if (value.relation === 'different-attempt' && previous && attempt.same_as_producer === false &&
+               attempt.run !== producer.run) {
+      add(kept, 'Open retained run', 'retained-run', producer.run);
+      add(latest, 'Open latest attempt', 'latest-run', attempt.run);
+    } else if (value.relation === 'no-product' && retained.state === 'absent' && producer === null &&
+               attempt.same_as_producer === false) {
+      add(latest, 'Open latest attempt', 'latest-run', attempt.run);
+    }
+  }
+  function render(value, openRun) {
     const box = el('div', null, 'decision-result');
     if (!value || value.format !== 'tuldok_decision_review_v1' || value.scientific_verification !== false) { box.append(el('p', 'Decision review is unavailable: unsupported response.', 'failure')); return box; }
     box.append(el('p', 'Recorded metadata only. Output bytes were not verified. Re-read before acting.', 'decision-scope'));
@@ -28,6 +57,7 @@ window.TuldokDecisionReview = (() => {
       typeof producer?.run === 'string' && producer.run === attempt.run && producer.commit === attempt.commit;
     citations(latest, attempt, sameProducer && typeof producer.scratch === 'boolean' ? revisionLabel : 'Recorded revision');
     if (attempt.exit_status != null) latest.append(el('p', 'Exit status: ' + words(attempt.exit_status)));
+    if (openRun) runLinks(value, retained, producer, attempt, openRun, kept, latest);
     grid.append(kept, latest); box.append(grid);
     const relation = { 'retained-is-latest': 'The retained result comes from the latest attempt.', 'different-attempt': 'The latest attempt and the retained producer are different. Do not treat one as evidence for the other.', 'no-product': 'There is no retained product for this target.', unknown: 'The relationship between product and attempt could not be established.' };
     box.append(el('p', relation[value.relation] || 'Product/attempt relationship is unavailable.', 'decision-relation'));
@@ -44,7 +74,7 @@ window.TuldokDecisionReview = (() => {
     for (const item of Array.isArray(value.limits) ? value.limits : []) limits.append(el('li', typeof item === 'string' ? item : JSON.stringify(item)));
     more.append(el('p', value.notice || 'No scientific verification or execution approval.'), limits, el('pre', JSON.stringify(value, null, 2))); box.append(more); return box;
   }
-  function mount(definitions, call, state = {}, isCurrent = () => true) {
+  function mount(definitions, call, state = {}, isCurrent = () => true, openRun) {
     const root = el('section', null, 'decision-review'); root.append(el('h2', 'Decision review'), el('p', 'Read the retained result and latest attempt together before deciding what to try next.', 'note'));
     const choices = definitions.filter(d => !d.removed && d.kind === 'step');
     if (!choices.length) { root.append(el('p', 'Declare a step or model to review its attempts. No run is needed to create a definition.', 'empty')); return root; }
@@ -60,9 +90,12 @@ window.TuldokDecisionReview = (() => {
     function showPending(pending) {
       read.disabled = true; say('Reading current evidence…'); content.replaceChildren();
       // An Overview remount keeps the pending read, not the prior result or the detached card.
-      pending.finish = (message, result) => {
+      pending.finish = function (message, value) {
         if (!isCurrent()) return;
-        if (result) content.replaceChildren(result);
+        if (arguments.length > 1) content.replaceChildren(render(value, openRun && value?.reference === state.reference ? id => {
+          if (isCurrent() && !state.pendingRead && !state.stale && state.value === value &&
+              state.reference === value.reference) openRun(id);
+        } : null));
         say(message); read.disabled = false;
       };
     }
@@ -79,7 +112,7 @@ window.TuldokDecisionReview = (() => {
         const value = await call('decision_review', { reference, ...(proposed.trim() ? { next_step: proposed } : {}) });
         if (!current()) return;
         delete state.stale; state.value = value;
-        pending.finish('Read completed. No work was launched.', render(value));
+        pending.finish('Read completed. No work was launched.', value);
       } catch (error) {
         if (!current()) return;
         if (error.code === 'stale') {

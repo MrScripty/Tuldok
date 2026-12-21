@@ -1656,7 +1656,7 @@
     return covered.size === cited.size && selected.length <= 50 ? selected : null;
   }
 
-  function studyHistory(study, saved) {
+  function studyHistory(study, saved, act) {
     const panel = h('details', 'study-history'), toggle = h('summary', null, 'Browse local builds');
     const listing = h('div'), result = h('div');
     toggle.dataset.key = 'study-history';
@@ -1755,13 +1755,27 @@
           const args = { check, from_plans: [...selected] };
           if (against) args.against_plans = [...against];
           else if (study.view) Object.assign(args, { view: true, offset });
-          history.readCheck = P.call('saved_case', args);
+          history.readCheck = { args, actor: window.TuldokAuth?.identity(), read: P.call('saved_case', args) };
           showCheck(true);
         }
         function showCheck(focus) {
-          const owner = { read: history.readCheck };
-          noteResult(result, owner, 'Checking selected evidence…', answer => {
-            result.replaceChildren(answer.study.pair ? pairedEvidence(answer.study) : comparisonEvidence(answer.study, verifyPage));
+          const record = history.readCheck;
+          noteResult(result, record, 'Checking selected evidence…', answer => {
+            const currentActor = () => A.may('inspect') && record.actor === window.TuldokAuth?.identity();
+            if (!currentActor()) { result.replaceChildren(); return; }
+            const note = answer.study;
+            const box = note.pair ? pairedEvidence(note) : comparisonEvidence(note, verifyPage);
+            if (matchedHistoricalStudy(note, record.args)) {
+              const open = button('btn sm', 'Open checked study in Train', () => {
+                if (!open.isConnected || !panel.open || saved.history !== history || history.readCheck !== record ||
+                    saved.value?.study?.checksum !== check || !currentActor()) return;
+                act.keepUI('historicalStudy', { args: record.args, actor: record.actor, read: Promise.resolve(note) });
+                act.go('train', 'history-study');
+              });
+              open.dataset.key = 'open-checked-historical-study';
+              box.appendChild(open);
+            }
+            result.replaceChildren(box);
             if (focus) (result.querySelector('.saved-rows [role="status"]') || result).focus();
           }, verify);
         }
@@ -2273,7 +2287,7 @@
       }
       if (study) {
         const card = studyCard(study, path, () => inspect());
-        card.appendChild(studyHistory(study, saved));
+        card.appendChild(studyHistory(study, saved, act));
         box.appendChild(card);
         return;
       }
@@ -3030,8 +3044,57 @@
     return box;
   }
 
+  function matchedHistoricalStudy(note, args) {
+    const compared = note?.comparison, plans = args.from_plans;
+    return !args.against_plans && note && note.checksum === args.check && !note.pair && !compared?.citation &&
+      compared?.state === 'matched' && Array.isArray(compared.from_plans) && Array.isArray(plans) && plans.length > 0 &&
+      compared.from_plans.length === plans.length && plans.every((id, i) => compared.from_plans[i] === id) &&
+      (args.view ? compared.table?.offset === (args.offset ?? 0) : !compared.table);
+  }
+
+  // The historical result is only a read. Do not enter the current Train report or request paths.
+  function historicalStudy(main, state, act) {
+    const scope = state.ui.historicalStudy;
+    const active = () => scope && state.sel.train === 'history-study' && state.screen === 'train' &&
+      state.ui.historicalStudy === scope && A.may('inspect') && scope.actor === window.TuldokAuth?.identity();
+    paint(main, () => Promise.resolve(), frag => {
+      frag.append(h('h2', null, 'Checked historical study'), button('btn sm ghost', 'Back to Overview', () => act.go('overview')));
+      if (!active()) {
+        frag.appendChild(h('p', 'note', 'Verify the historical selection on Overview before opening it here.'));
+        return;
+      }
+      const body = h('section');
+      body.setAttribute('role', 'status');
+      frag.appendChild(body);
+      function display() {
+        const shown = scope.read;
+        noteResult(body, scope, 'Reading the selected historical page…', note => {
+          if (!active()) { body.textContent = ''; return; }
+          if (!note) {
+            body.replaceChildren(h('p', 'note', 'Could not check that page against the selected historical plans. Verify again from Overview.'));
+            return;
+          }
+          body.replaceChildren(comparisonEvidence(note, offset => {
+            if (!active() || !body.isConnected || scope.read !== shown || scope.args.view !== true ||
+                !Number.isSafeInteger(offset) || offset < 0) return;
+            const args = { ...scope.args, offset };
+            scope.read = P.call('saved_case', args).then(answer => matchedHistoricalStudy(answer?.study, args) ? answer.study : null,
+              () => null);
+            display();
+          }), h('p', 'small', 'Proposed next experiment · author interpretation unchecked'),
+          h('p', 'decision-text', note.next_experiment));
+        });
+      }
+      display();
+    });
+  }
+
   function train(main, aside, state, act, data) {
     const sel = state.sel.train || null;
+    if (sel === 'history-study') {
+      historicalStudy(main, state, act);
+      return closeDrawer(aside);
+    }
     if (sel?.startsWith('table:')) {
       outputTable(main, sel, state, act);
       return closeDrawer(aside);

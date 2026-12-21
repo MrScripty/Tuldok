@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 class Node {
- constructor(tag){this.tagName=tag;this.children=[];this.attributes={};this.listeners={};this.textContent='';this.value='';}
+ constructor(tag){this.tagName=tag;this.children=[];this.attributes={};this.listeners={};this.textContent='';this.value='';this.isConnected=true;this.dataset={};}
  append(...nodes){this.children.push(...nodes)}
  setAttribute(k,v){this.attributes[k]=v}
  addEventListener(k,v){this.listeners[k]=v}
@@ -114,5 +114,74 @@ for (const [value,label] of [[scratch,'Recorded Git HEAD'],[committed,'Source re
  const retired=opened.children.slice(2); retired[0].value='steps/test'; const authPending=retired[2].listeners.click();
  live={}; allow=false; resolve(record); await authPending; assert.equal(old.value,undefined); assert.equal(retired[4].children.length,0);
  await retired[2].listeners.click(); assert.equal(checkCount,1);
+ {
+  // A retained producer may predate Train's latest 100 while a newer attempt is running.
+  const id='a'.repeat(31)+'1', later='a'.repeat(31)+'2', ref='steps/test';
+  const runView={...record,reference:ref,retained:{...record.retained,producer:{
+    run:id,commit:producer.commit,scratch:false,adopted:false}},
+    latest_attempt:{run:later,commit:record.latest_attempt.commit,state:'running',exit_status:null,same_as_producer:false}};
+  const nav=[], sent=[];
+  let visible=true;
+  const make=(load=async()=>runView, contextState={})=>view.mount(choices,(op,args)=>{
+    sent.push([op,args]); return load();
+  },contextState,()=>visible,run=>nav.push(['train','run:'+run])).children.slice(2);
+  const buttons=card=>card[4].children[0]?.children[1]?.children.flatMap(section=>
+    section.children.filter(node=>node.tagName==='button'))||[];
+  async function readRuns(value=runView) {
+    const c=make(async()=>value);
+    c[0].value=ref;
+    assert.equal(buttons(c).length,0);
+    await c[2].listeners.click();
+    return c;
+  }
+  const routeState={};
+  const liveReview=make(undefined,routeState);
+  liveReview[0].value=ref;
+  assert.deepEqual(sent,[]);
+  await liveReview[2].listeners.click();
+  const [old,attempt]=buttons(liveReview);
+  assert.deepEqual(buttons(liveReview).map(b=>[b.type,b.textContent,b.attributes['aria-label']]),[
+    ['button','Open retained run','Open retained run: '+id],
+    ['button','Open latest attempt','Open latest attempt: '+later],
+  ]);
+  assert.deepEqual(nav,[]);
+  old.listeners.click(); attempt.listeners.click();
+  assert.deepEqual(nav,[['train','run:'+id],['train','run:'+later]]);
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)),[['decision_review',{reference:ref}]]);
+  visible=false; old.listeners.click(); visible=true;
+  attempt.isConnected=false; attempt.listeners.click();
+  assert.equal(nav.length,2,'No navigation after a lost session or removed control.');
+  const cached=make(undefined,routeState);
+  assert.match(cached[3].text,/Previously read evidence/);
+  assert.equal(buttons(cached).length,0,'A cached read does not arm navigation.');
+  assert.equal(sent.length,1);
+  cached[0].value='steps/other'; cached[0].listeners.change();
+  old.listeners.click(); assert.equal(nav.length,2,'Changing the target retires the prior control.');
+
+  const same={...runView,relation:'retained-is-latest',latest_attempt:{run:id,commit:producer.commit,
+    state:'succeeded',exit_status:0,same_as_producer:true}};
+  assert.deepEqual(buttons(await readRuns(same)).map(b=>b.textContent),['Open retained run']);
+  const absent={...runView,relation:'no-product',retained:{state:'absent',producer:null,output:null}};
+  assert.deepEqual(buttons(await readRuns(absent)).map(b=>b.textContent),['Open latest attempt']);
+  for (const response of [
+    {...runView,reference:'steps/other'},
+    {...runView,scientific_verification:true},
+    {...runView,retained:{...runView.retained,producer:{...runView.retained.producer,run:{value:id}}}},
+    {...runView,latest_attempt:{...runView.latest_attempt,run:later+'\n'}},
+    {...runView,latest_attempt:{...runView.latest_attempt,run:id}},
+    {...runView,latest_attempt:{...runView.latest_attempt,state:'pending'}},
+    {...same,latest_attempt:{...same.latest_attempt,commit:'e'.repeat(40)}},
+    {...absent,latest_attempt:{...absent.latest_attempt,run:null,state:'absent'}},
+    null,
+  ]) assert.equal(buttons(await readRuns(response)).length,0);
+  let replace;
+  const inFlight=make(()=>new Promise(resolve=>{replace=resolve;}));
+  inFlight[0].value=ref;
+  const olderRead=inFlight[2].listeners.click();
+  inFlight[0].value='steps/other'; inFlight[0].listeners.change();
+  replace(runView); await olderRead;
+  assert.equal(buttons(inFlight).length,0);
+  assert.equal(nav.length,2);
+ }
  console.log('Decision Review view: all assertions passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

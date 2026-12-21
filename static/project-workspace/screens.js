@@ -419,8 +419,13 @@ window.LabScreens = (() => {
       if (window.LabActions.may('inspect')) {
         if (window.TuldokDecisionReview && d.v) {
           const review = state.ui.decisionReview || (state.ui.decisionReview = {});
-          frag.appendChild(window.TuldokDecisionReview.mount(d.v.definitions, P.call, review,
-            () => state.ui.decisionReview === review && window.LabActions.may('inspect')));
+          const activeReview = () => state.ui.decisionReview === review && window.LabActions.may('inspect');
+          frag.appendChild(window.TuldokDecisionReview.mount(d.v.definitions, P.call, review, activeReview, run => {
+            if (!activeReview()) return;
+            // The exact run may also be the destination of an earlier case visit.
+            if (state.ui.fromCase?.run === run) act.keepUI('fromCase', null);
+            act.go('train', 'run:' + run);
+          }));
         }
         if (window.TuldokDecisionProposal) {
           const proposal = state.ui.decisionProposal || (state.ui.decisionProposal = {});
