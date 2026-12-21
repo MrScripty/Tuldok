@@ -776,7 +776,7 @@ async function currentBenchmarkRoute() {
   const fixture = JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/tuldok_project/buildable/project',ref+'.json'),'utf8'));
   const receipt = {id,state:'succeeded',targets:[ref],every:false,scratch:false,decided_at:'2026-12-20T16:00:00Z',
     covers:{commit,steps:[]},runs:requestRuns.map((run,i)=>({id:run,reference:ref,subject:fixture.subjects[i].name,state:'succeeded'}))};
-  let answer = receipt;
+  let answer = receipt, emptyPage;
   const reads=[], routes=[], noChange=()=>assert.fail('The transition must not write or stage work.');
   const actions={openBenchmark:(...args)=>routes.push(args),go:noChange,keepUI:noChange,setUI:noChange};
   const metric=fixture.metrics[0], subjects=fixture.subjects.map(s=>({...s,key:'subject:'+s.name}));
@@ -786,6 +786,10 @@ async function currentBenchmarkRoute() {
   P.read = async (name,args) => {
     reads.push([name,args && JSON.parse(JSON.stringify(args))]);
     if (name==='build_request') { assert.equal(args.request,id); return answer; }
+    if (name==='inspect_cases' && emptyPage) {
+      if (emptyPage instanceof Error) throw emptyPage;
+      return emptyPage;
+    }
     if (name==='inspect_cases') return {rows:[row],selected:row.case,selected_group:row.group,offset:0,total:1,rules:[],trace:[],
       summary:{median:6,min:6,p10:6,p90:6,max:6,count:1,unavailable:0},lineage:[source(currentRuns[0])],
       comparison:{counts:{higher:1,lower:0,equal:0,missing:0},lineage:[source(currentRuns[1])],trace:[]}};
@@ -824,6 +828,56 @@ async function currentBenchmarkRoute() {
   assert.ok(panel.buttons.some(button=>button.dataset.key==='cases:baseline:run:'+currentRuns[1]));
   assert.match(panel.text,/case-2 region=east 2 6 4 Regressed/);
   assert.ok(requestRuns.every(run=>!panel.text.includes(run)));
+  // A previously valid next page can disappear when a current producer has fewer rows.
+  const summary = {count:8,unavailable:1};
+  const empty = {group:'',offset:50,total:0,rows:[],summary,reason:'No measurements on this page. Return to the first page or rebuild the benchmark.'};
+  const scope = {benchmark:'score',subject:'fit-a',metric:metric.id,baseline:'zero',group:'',offset:50};
+  const ui = {inspection:{...scope}}, callsBefore=reads.length, updates=[];
+  const pageActions = {...actions,setUI:(key,value)=>{updates.push([key,value]);ui[key]=value;}};
+  async function page(reply, selection = scope) {
+    emptyPage=reply;
+    ui.inspection={...selection};
+    const shown=window.LabCases.section(view,subjects[0],ui,pageActions);
+    await idle();
+    return shown;
+  }
+  const control = (box,key) => box.buttons.find(b=>b.dataset.key==='cases:'+key);
+  const beyond = await page(empty);
+  assert.ok(control(beyond,'first'));
+  assert.equal(control(beyond,'plan'),undefined);
+  assert.match(beyond.text,/No measurements on this page/);
+  assert.doesNotMatch(beyond.text,/rebuild/i);
+  control(beyond,'first').listeners.click();
+  assert.deepEqual(reads.slice(callsBefore),[['inspect_cases',scope]],'The control only selects the first page.');
+  assert.equal(updates[0][0],'inspection');
+  const recovered = await page(null,ui.inspection);
+  assert.deepEqual(reads.slice(callsBefore),[['inspect_cases',scope],['inspect_cases',{...scope,offset:0}]]);
+  assert.match(recovered.text,/case-2/);
+  assert.ok(recovered.text.includes('Local run '+currentRuns[0]));
+  assert.ok(recovered.buttons.some(button=>button.dataset.key==='cases:baseline:run:'+currentRuns[1]));
+  const boundary = await page({...empty,offset:9},{...scope,offset:9});
+  assert.ok(control(boundary,'first'));
+  assert.equal(control(boundary,'plan'),undefined,'Unavailable rows contribute to the recorded page range.');
+  for (const [reply,selector] of [
+    [{...empty,summary:null,reason:'No current measurements.'},scope],
+    [{...empty,summary:{count:0,unavailable:9}},scope],
+    [{...empty,summary:{count:'8',unavailable:1}},scope],
+    [{...empty,summary:{count:8,unavailable:-1}},scope],
+    [{...empty,summary:{count:48,unavailable:3}},scope],
+    [{...empty,summary:{count:Number.MAX_SAFE_INTEGER,unavailable:1}},scope],
+    [{...empty,offset:0},scope],
+    [{...empty,group:'region=another'},scope],
+    [{...empty,total:1},scope],
+    [{...empty,offset:0},{...scope,offset:0}],
+  ]) {
+    const unproven = await page(reply,selector);
+    assert.ok(control(unproven,'plan'),'Keep the existing recovery for absent or unproven evidence.');
+  }
+  const refused = await page(Object.assign(new Error('The checked measurements are no longer current.'),{code:'stale'}));
+  assert.match(refused.text,/no longer current/);
+  assert.equal(control(refused,'first'),undefined);
+  assert.equal(control(refused,'plan'),undefined);
+  emptyPage=null;
   for (const value of [{...receipt,state:'declined'},{...receipt,every:true},
     {...receipt,targets:['steps/no-chart']},{...receipt,targets:[ref,'benchmarks/other']}]) {
     const skipped=await train(value);

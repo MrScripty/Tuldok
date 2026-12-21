@@ -43,6 +43,34 @@ class CaseContextTests(unittest.TestCase):
         self.assertEqual(ctx['cases']['declaration']['split'], 'heldout')
         self.assertEqual(report['sampling']['independent_unit'], 'unknown')
 
+    def test_locates_repository_once_for_definitions_and_optional_metadata(self):
+        for has_cards in (False, True):
+            with self.subTest(has_cards=has_cards):
+                if has_cards:
+                    self.define(card='notes/evaluation.md')
+                    self.f.write('notes/evaluation.md', 'Not read by context.')
+                    recipe = self.f.project / 'recipes/short.json'
+                    self.f.write('recipes/short.json', {
+                        **json.loads(recipe.read_text()), 'card': 'notes/method.md'})
+                    self.f.write('notes/method.md', 'Not read by context.')
+                    self.f.revision = self.f.commit()
+                with (patch.object(snapshot, '_repository', wraps=snapshot._repository) as locate,
+                      patch.object(snapshot, '_read_blob', wraps=snapshot._read_blob) as blobs):
+                    report = self.context()
+                locate.assert_called_once()
+                # The same three bounded document bodies; cards contribute only Git metadata.
+                self.assertEqual(blobs.call_count, 3)
+                for kind, path in [('benchmark_context', 'notes/evaluation.md'),
+                                   ('recipe_context', 'notes/method.md')]:
+                    card = report[kind]['card']
+                    if has_cards:
+                        self.assertEqual(card, {'state': 'available', 'reference': path, 'content_returned': False,
+                                               'source': {'path': path, 'blob': self.f.git(
+                                                   'rev-parse', f'{self.f.revision}:nested/study/{path}')}})
+                    else:
+                        self.assertEqual(card, {'state': 'absent'})
+                self.assertFalse(report['scientific_verification'])
+
     def test_nested_episodes_and_huge_card_are_cited_without_reading(self):
         self.define(description='10 environments, 5 episodes each; not 50 independent environments.',
                     card='notes/method.md', cases={'count': 50})

@@ -27,7 +27,7 @@ def inspect(directory, *, revision, benchmark, subject):
 
     def read(paths):
         selected = {committed._local(p): size for p, size in paths.items()}
-        return dict(zip(paths, snapshot.files_at(committed.top, revision, selected, regular_only=True)))
+        return dict(zip(paths, committed.read_regular(selected)))
 
     path = f'benchmarks/{name}.json'
     files = read({folder.PROJECT_FILE: folder.PROJECT_LIMIT, path: folder.DEFINITION_LIMIT})

@@ -351,14 +351,27 @@ window.LabCases = (() => {
       arrive();
     });
     function display(data, restore = true) {
-      if (data.reason) panel.appendChild(h('p', 'note', data.reason));
       if (!data.rows.length) {
+        const {count, unavailable} = data.summary || {};
+        const reported = Number.isSafeInteger(count) && Number.isSafeInteger(unavailable) ? count + unavailable : null;
+        // A current summary can establish that the requested page is past its
+        // recorded range. Recheck the first page, not a wider build.
+        if (Number.isSafeInteger(args.offset) && args.offset > 0 && data.offset === args.offset &&
+            data.group === args.group && data.total === 0 && Number.isSafeInteger(count) && count > 0 &&
+            Number.isSafeInteger(unavailable) && unavailable >= 0 && Number.isSafeInteger(reported) &&
+            args.offset >= reported) {
+          panel.append(h('p', 'note', 'No measurements on this page.'), action('First page', 'first', () => change(0)));
+          arrive();
+          return;
+        }
+        if (data.reason) panel.appendChild(h('p', 'note', data.reason));
         const plan = action('Review committed rebuild', 'plan', () => act.go('train', 'plan:recover:benchmarks/' + view.name));
         panel.appendChild(plan);
         arrive();
         if (args.offset) panel.appendChild(action('First page', 'first', () => change(0)));
         return;
       }
+      if (data.reason) panel.appendChild(h('p', 'note', data.reason));
       panel.appendChild(measurementSource(data, args, ui.openedCase?.studyCheck?.comparison));
       const summary = data.summary;
       const stats = [...new Set([statistic, 'min', 'p10', 'median', 'p90', 'max'])];
