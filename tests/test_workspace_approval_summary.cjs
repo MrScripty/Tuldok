@@ -954,21 +954,41 @@ async function frontierRingExplanation() {
   const P = window.TuldokProject, S = window.LabScreens;
   const benchmark = 'cmp-bench', reference = 'charts/cmp-tradeoff';
   const metrics = [{id:'err',title:'Error',better:'lower'},{id:'ms',title:'Time',units:'ms',better:'lower'}];
-  const subjects = ['cm-b','cm-c'].map(name=>({name,title:name}));
-  const points = subjects.map(({name},i)=>({subject:name,title:name,x:[2,2.02][i],value:[0.4,0.39][i],frontier:true}));
-  const data = {chart:reference,title:'Error against time',form:'tradeoff',statistic:'median',group:null,
+  const subjects = [{name:'a',title:'Subject A'},{name:'b',title:'Subject B'}];
+  const points = [{subject:'b',title:'Subject B',x:2,value:5,count:5,frontier:true},
+    {subject:'a',title:'Subject A',x:10,value:0,count:5,frontier:true}];
+  const chart = {chart:reference,title:'Error against time',form:'tradeoff',statistic:'median',group:null,
     metric:metrics[0],metric_x:metrics[1],series:[{group:'',points}],subject_count:2,missing:[]};
   const rows = points.flatMap(p=>[
-    {subject:p.subject,metric:'err',median:p.value,count:p.subject==='cm-c'?8:12,origin:'values'},
-    {subject:p.subject,metric:'ms',median:p.x,count:12,origin:'values'},
+    {subject:p.subject,metric:'err',median:p.value,count:p.count,origin:'values'},
+    {subject:p.subject,metric:'ms',median:p.x,count:p.count,origin:'values'},
   ]);
+  const subjectPair = ['b','a']; // Existing backend orders frontier points by x.
+  // A=(10,0), B=(2,5) on the chart, but B−A over shared entries is x=+1, y=−1.
+  // An axis can have different measurement keys; the display must not apply these directions to the dots.
+  const pairedY = {low:-1,high:-1,paired:true,count:2,significant:true};
+  const pairedX = {low:1,high:1,paired:true,count:2,significant:true};
+  const unpairedX = {low:-9,high:2,paired:false,count:4,significant:false};
+  const options = [
+    {pair:{metric:pairedY,metric_x:pairedX,separated:true}, rings:0,
+      context:['difference on both metrics','Error: paired, 2 shared measurements','Time: paired, 2 shared measurements']},
+    {pair:{metric:pairedY,metric_x:unpairedX,separated:false}, rings:2,
+      context:['difference not established on both metrics','Error: paired, 2 shared measurements','Time: unpaired, smaller sample: 4 measurements']},
+    {pair:{metric:pairedY,metric_x:null,separated:null}, rings:0,
+      context:['comparison unavailable on one or both metrics','Error: paired, 2 shared measurements','Time: comparison unavailable']},
+    {pair:{metric:{...pairedY,count:4,significant:false},metric_x:pairedX,separated:false}, rings:2,
+      context:['difference not established on both metrics','Error: paired, 4 shared measurements','Time: paired, 2 shared measurements']},
+    {pair:{metric:pairedY,metric_x:pairedX,separated:true}, unbound:['a'], rings:0},
+    {pair:{metric:pairedY,metric_x:pairedX,separated:true}, group:'cohort', rings:0},
+    {pair:{metric:pairedY,metric_x:unpairedX,separated:false}, scope:{statistic:'p90'}, rings:0},
+    {pair:{metric:pairedY,metric_x:unpairedX,separated:false}, scope:{metric_x:metrics[0]}, rings:0},
+    {pair:{metric:pairedY,metric_x:unpairedX,separated:false}, scope:{metric:metrics[1]}, rings:0},
+    {pair:{metric:pairedY,metric_x:unpairedX,separated:false}, scope:{grouped:true}, rings:0},
+    {pair:{metric:pairedY,metric_x:unpairedX,separated:false}, legacy:true, rings:2},
+  ];
   P.call = () => assert.fail('Reading the Benchmarks tab must not request work.');
-  // The existing fixture can establish a time difference without doing so on
-  // error. A missing error contrast is unknown, not a second kind of ring.
-  for (const [error,separated,expected] of [
-    [{low:-0.0175,high:0.01875,paired:true,count:8,significant:false}, false,2],
-    [null,null,0],
-  ]) {
+  for (const {pair,context,rings,unbound,group,scope,legacy} of options) {
+    const data = {...chart,unbound,group:group || null,series:[{group:group ? 'seen' : '',points}]};
     const main=new Node('main');
     main.clientWidth=930;main._view='benchmarks/';
     const reads=[];
@@ -982,10 +1002,10 @@ async function frontierRingExplanation() {
       if (op==='results') return {document:{title:'Compare bench',metrics,subjects},rows,total:rows.length,historical_subjects:[]};
       assert.fail(op);
     };
+    const frontier = {chart:reference,pairs:[{subjects:subjectPair,...pair}]};
+    if (!legacy) Object.assign(frontier,{metric:data.metric,metric_x:data.metric_x,statistic:data.statistic,grouped:false},scope);
     P.peek = op => op==='chart' ? {data} : op==='intervals' ? {
-      resamples:2000,seed:20261119,intervals:[{subject:'cm-b',metric:'ms',median:[1.98,2.02]}],
-      frontiers:[{chart:reference,pairs:[{subjects:['cm-b','cm-c'],metric:error,
-        metric_x:{low:-0.04,high:-0.00125,paired:true,count:12,significant:true},separated}]}],
+      resamples:2000,seed:20261119,intervals:[{subject:'b',metric:'ms',median:[1.98,2.02]}],frontiers:[frontier],
     } : undefined;
     S.benchmarks(main,new Node('aside'),{sel:{},ui:{},cmp:[],benchmark},{},{map:{byId:new Map()}});
     await new Promise(resolve=>setImmediate(resolve));
@@ -994,7 +1014,40 @@ async function frontierRingExplanation() {
     assert.match(footer.text,/95% percentile bootstrap intervals use 2,000 resamples/);
     assert.match(footer.text,/A dashed ring means the comparison did not establish a difference from a neighbor on both metrics\./);
     assert.doesNotMatch(footer.text,/indistinguishable|equivalent/);
-    assert.equal(nodes.filter(node=>node.getAttribute('class')==='nsig').length,expected);
+    assert.equal(nodes.filter(node=>node.getAttribute('class')==='nsig').length,rings);
+    const panel = only(nodes,node=>node.dataset.series===(group ? 'seen' : ''));
+    const svg = only(panel.children,node=>node.tagName==='SVG');
+    panel.getBoundingClientRect = svg.getBoundingClientRect = () => ({left:0,top:0,width:700,height:340});
+    svg.viewBox = {baseVal:{width:700,height:340}};
+    for (const [id,title,y,x,other] of [['a','Subject A','0','10','Subject B'],['b','Subject B','5','2','Subject A']]) {
+      const hit = only(flatPlot(svg),node=>node.getAttribute('data-id')==='subject:'+id);
+      for (const event of ['pointerenter','focus']) {
+        hit.listeners[event]();
+        const tip = panel._tip.node;
+        assert.equal(tip.hidden,false);
+        const tipText = tip.text.replace(/ +/g, ' ');
+        assert.ok(tipText.includes(y+' Error (plotted)'),tip.text);
+        assert.ok(tipText.includes(x+' Time (ms) (plotted)'),tip.text);
+        assert.match(tip.text,/5 measured Error values/);
+        if (context) {
+          assert.ok(tip.text.includes(title));
+          assert.ok(tip.text.includes('Plotted values summarize each subject in this chart.'));
+          assert.ok(tip.text.includes('Resampling can use a different set of measurements for each metric.'));
+          assert.ok(tip.text.includes('Resampling vs '+other+': '+context[0]));
+          for (const label of context.slice(1)) assert.ok(tip.text.includes(label));
+          assert.doesNotMatch(tip.text,/not told apart from/);
+        } else {
+          assert.doesNotMatch(tip.text,/Resampling vs|shared measurements|smaller sample/);
+          if (legacy) assert.match(tip.text,/not told apart from [ab]/);
+          else assert.doesNotMatch(tip.text,/not told apart from/);
+        }
+        assert.doesNotMatch(tip.text,/independence|equivalence|significantly better/);
+        hit.listeners[event==='focus'?'blur':'pointerleave']();
+        assert.equal(tip.hidden,true);
+      }
+      assert.equal(hit.getAttribute('role'),unbound?.includes(id)?'img':'button');
+      assert.equal(hit.getAttribute('tabindex'),0);
+    }
     assert.deepEqual(reads.sort(),['definitions','definitions','definitions','results','results_overview']);
   }
 }

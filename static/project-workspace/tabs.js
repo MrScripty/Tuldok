@@ -479,6 +479,20 @@
     return { available, frontiers, of: (subject, metric, stat) => { const r = by.get(subject + '\u0000' + metric); return r && r[stat] ? r[stat] : null; } };
   }
   const noProducer = 'Some summaries for this subject lack producer evidence.';
+  function frontierPairRows(pair, neighbor, chart) {
+    const population = sample => {
+      if (!(Number.isSafeInteger(sample?.count) && sample.count >= 2)) return null;
+      if (sample.paired === true) return 'paired, ' + plural(sample.count, 'shared measurement');
+      if (sample.paired === false) return 'unpaired, smaller sample: ' + plural(sample.count, 'measurement');
+      return null;
+    };
+    const y = population(pair.metric), x = population(pair.metric_x);
+    const outcome = pair.separated == null || !y || !x ? 'comparison unavailable on one or both metrics'
+      : pair.separated ? 'difference on both metrics' : 'difference not established on both metrics';
+    return [{ l: 'Resampling vs ' + neighbor + ': ' + outcome },
+      { l: chart.metric.title + ': ' + (y || 'comparison unavailable') },
+      { l: chart.metric_x.title + ': ' + (x || 'comparison unavailable') }];
+  }
   /** One chart: its heading and population in words, the drawing by form (a panel per group value), and its table when asked. */
   function chartSection(c, view, o) {
     const sec = h('section', 'bench-chart'); sec.dataset.chart = c.reference;
@@ -497,10 +511,12 @@
         kind: s ? s.kind : 'other', dim: s ? !o.show(s) : false, selectable, notice: unbound.has(p.subject) ? noProducer : null };
     };
     const tipRows = (p, extra) => () => {
-      const s = subjectOf(p);
-      return [{ b: s ? s.full : p.title }, { v: fmt(p.value), l: d.metric.title + units(d.metric) }]
+      const s = subjectOf(p), tradeoff = d.form === 'tradeoff';
+      const metricLabel = d.metric.title + units(d.metric) + (tradeoff ? ' (plotted)' : '');
+      return [{ b: s ? s.full : p.title }, { v: fmt(p.value), l: metricLabel }]
         .concat(extra || []).concat([{ v: unbound.has(p.subject) ? noProducer : s && s.model ? P.kindLabel(s.kind) : 'not a model of the map',
-          l: p.count != null ? '· ' + plural(p.count, 'case') : '' }]);
+          l: p.count == null ? '' : tradeoff ? '· ' + plural(p.count, 'measured ' + d.metric.title + ' value')
+            : '· ' + plural(p.count, 'case') }]);
     };
     const panels = series.length > 1 || d.group;
     if (d.form === 'comparison') { sec.appendChild(comparisonTable(d, view, o)); return sec; }
@@ -514,10 +530,28 @@
       if (!s.points.length) { sec.appendChild(h('p', 'empty', 'No subject has a value here.')); continue; }
       sec.appendChild(host);
       if (d.form === 'tradeoff') {
-        const front = !d.group && o.ivs.frontiers.get(c.reference), apart = p => front ? front.pairs
-          .filter(q => q.separated === false && q.subjects.includes(p.subject) && !q.subjects.some(name => unbound.has(name)))
-          .map(q => q.subjects.find(x => x !== p.subject)) : [];
-        const pts = s.points.map(p => { const away = p.frontier ? apart(p) : []; return { ...point(p), x: p.x, y: p.value, frontier: p.frontier, nsig: away.length > 0, rows: tipRows(p, [{ v: fmt(p.x), l: d.metric_x.title + units(d.metric_x) }, { l: p.frontier ? 'on the frontier' + (away.length ? ', not told apart from ' + away.join(', ') : '') : '' }]) }; });
+        const front = !d.group && o.ivs.frontiers.get(c.reference);
+        // An explicitly different chart scope cannot support this ring or detail; retain older payloads with no scope.
+        const mismatched = front?.grouped === true || (STATISTICS.includes(front?.statistic) && front.statistic !== d.statistic)
+          || (typeof front?.metric?.id === 'string' && front.metric.id !== d.metric.id)
+          || (typeof front?.metric_x?.id === 'string' && front.metric_x.id !== d.metric_x.id);
+        const pairs = !mismatched && Array.isArray(front?.pairs) ? front.pairs.filter(q => Array.isArray(q?.subjects)
+          && q.subjects.length === 2 && q.subjects[0] !== q.subjects[1] && !q.subjects.some(name => unbound.has(name))) : [];
+        const canDescribe = front?.grouped === false && front.statistic === d.statistic
+          && front.metric?.id === d.metric.id && front.metric_x?.id === d.metric_x.id;
+        const drawn = new Map(s.points.filter(p => p.frontier && subjectOf(p)?.key).map(p => [p.subject, subjectOf(p)]));
+        const pts = s.points.map(p => {
+          const touching = p.frontier ? pairs.filter(q => q.subjects.includes(p.subject)) : [];
+          const other = q => q.subjects.find(name => name !== p.subject);
+          const described = canDescribe && drawn.has(p.subject)
+            ? touching.filter(q => [true, false, null].includes(q.separated) && drawn.has(other(q))).slice(0, 2) : [];
+          const details = described.flatMap(q => frontierPairRows(q, drawn.get(other(q)).full, d));
+          const legacyAway = touching.filter(q => q.separated === false && !described.includes(q)).map(other);
+          const rows = [{ v: fmt(p.x), l: d.metric_x.title + units(d.metric_x) + ' (plotted)' }];
+          if (p.frontier) rows.push({ l: 'on the frontier' + (legacyAway.length ? ', not told apart from ' + legacyAway.join(', ') : '') });
+          if (details.length) rows.push({ l: 'Plotted values summarize each subject in this chart. Resampling can use a different set of measurements for each metric.' }, ...details);
+          return { ...point(p), x: p.x, y: p.value, frontier: p.frontier, nsig: touching.some(q => q.separated === false), rows: tipRows(p, rows) };
+        });
         C.scatter(host, pts, { width: o.width, height: 340, xTitle: d.metric_x.title + units(d.metric_x), yTitle: d.metric.title + units(d.metric), xName: d.metric_x.title, yName: d.metric.title, xBetter: d.metric_x.better, yBetter: d.metric.better, selected, onSelect, dimOff: o.frontierOnly });
         if (s.points.length <= 6) {
           const choices = h('div', 'point-choices');
