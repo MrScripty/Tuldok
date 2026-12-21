@@ -1010,7 +1010,7 @@ async function allSubjectsMeasuredHeading() {
   const rows = fs.readFileSync(path.join(fixture,'project/results/rollout.csv'),'utf8').trim().split('\n').slice(1)
     .map(line=>line.split(',')).filter(([, , group])=>!group).map(([subject,metric,,count,,,median])=>
       ({subject,metric,count:Number(count),median:Number(median),origin:'values'}));
-  const reads=[], updates=[], state={sel:{},ui:{},cmp:[],benchmark:'rollout'};
+  const reads=[], updates=[], routes=[], state={sel:{},ui:{},cmp:[],benchmark:'rollout'};
   const main=new Node('main'), aside=new Node('aside');
   main.clientWidth=930; main._view='benchmarks/'; aside.parentElement=new Node('section');
   identity=inspector;
@@ -1025,7 +1025,8 @@ async function allSubjectsMeasuredHeading() {
     assert.fail(op);
   };
   const act={setUI:(key,value)=>{updates.push([key,value.key,value.dir]);state.ui[key]=value;},
-    keepUI:(key,value)=>{state.ui[key]=value;},select:key=>{state.sel.benchmarks=key;}};
+    keepUI:(key,value)=>{state.ui[key]=value;},select:key=>{state.sel.benchmarks=key;},
+    toggleCompare:key=>{state.cmp.push(key);},go:(...args)=>routes.push(args)};
   async function render() {
     S.benchmarks(main,aside,state,act,{map:{byId:new Map()}});
     await new Promise(resolve=>setImmediate(resolve));
@@ -1042,6 +1043,24 @@ async function allSubjectsMeasuredHeading() {
   const initial=await render();
   assert.deepEqual(initial.rows.map(row=>row.dataset.subject),['stepper-k2','early-fit','stepper-k1']);
   assert.deepEqual(initial.counts,['8','4','8']);
+  for (const name of ['stepper-k1','early-fit']) {
+    const row=only(initial.rows,n=>n.dataset.subject===name);
+    const compare=only(flatPlot(row),n=>n.dataset.key==='cmp-subject:'+name);
+    compare.listeners.click({stopPropagation() {}});
+  }
+  const beforeInline=reads.length;
+  await render();
+  const inline=only(flatPlot(main),n=>n.className==='bench-cmp');
+  const table=only(flatPlot(inline),n=>n.tagName==='TABLE');
+  assert.deepEqual(table.children[0].children[0].children.map(n=>n.text),['','Stepper k1','Early fit (fit-0042)']);
+  assert.deepEqual(table.children[1].children.slice(-2).map(row=>row.children.map(n=>n.text)),
+    [['Max measured per metric','8','4'],['Per-case values here','yes','yes']]);
+  assert.deepEqual(reads.slice(beforeInline).map(([op])=>op).sort(),
+    ['definitions','definitions','definitions','results','results_overview']);
+  const beforeOpen=reads.length;
+  only(inline.buttons,n=>n.dataset.key==='bench-open-compare').listeners.click();
+  assert.deepEqual(routes,[['compare']]);
+  assert.equal(reads.length,beforeOpen);
   initial.header.listeners.click();
   const ascending=await render();
   assert.equal(ascending.header.parentNode.getAttribute('aria-sort'),'ascending');

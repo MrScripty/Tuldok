@@ -650,7 +650,7 @@
       });
       tb.appendChild(tr);
     }
-    const cr = h('tr'); cr.appendChild(h('td', null, 'Cases')); list.forEach(s => cr.appendChild(h('td', 'n', s.count == null ? '—' : String(s.count)))); tb.appendChild(cr);
+    const cr = h('tr'); cr.appendChild(h('td', null, 'Max measured per metric')); list.forEach(s => cr.appendChild(h('td', 'n', s.count == null ? '—' : String(s.count)))); tb.appendChild(cr);
     const vr = h('tr'); vr.appendChild(h('td', null, 'Per-case values here')); list.forEach(s => vr.appendChild(h('td', 'n', s.perCase ? 'yes' : 'no'))); tb.appendChild(vr);
     t.appendChild(tb); sec.appendChild(wrapTable(t));
     sec.appendChild(h('p', 'small faint bench-desc', 'The change is from ' + base.full + '; it is coloured only for metrics with a better direction.'));
