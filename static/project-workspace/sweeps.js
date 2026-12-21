@@ -23,6 +23,7 @@
   const RUN_TONE = { running: 'pending', finished: 'good', cancelled: 'neutral', failed: 'serious' };
   const ENDED = { schedule: 'its schedule was done', trials: 'its trials were spent', minutes: 'its minutes were spent', cancelled: 'it was cancelled', failed: 'it failed' };
   const STATE_WORD = { 'not-built': 'not run yet', running: 'running', built: 'finished', failed: 'failed' };
+  const stateWord = item => item.state === 'not-built' && item.run ? 'previously run' : STATE_WORD[item.state] || item.state;
   const REFRESH_MS = 500;   // S.tick asks nothing when the drawing of this reading has just asked
   const button = (cls, text, onClick, key) => { const b = h('button', cls, text); b.type = 'button'; if (key) b.dataset.key = key; if (onClick) b.addEventListener('click', onClick); return b; };
   const shown = v => v === null || v === undefined ? '—' : typeof v === 'number' ? fmt(v) : typeof v === 'string' ? v : JSON.stringify(v);
@@ -35,7 +36,7 @@
   const sweepOf = reference => P.call('sweep', { sweep: reference });
 
   // Keep the editable definition in the heading and approval controls. Trial displays
-  // use the selected run's own objectives and the observed parameter paths.
+  // use the selected run's objectives and parameter paths.
   function trialView(answer) {
     if (!answer.run) return answer;
     return {...answer, objectives: answer.run.objectives || answer.objectives,
@@ -79,7 +80,7 @@
     const bar = h('div', 'filters');
     if (list.length) {
       const s = h('select'); s.setAttribute('aria-label', 'Sweep'); s.dataset.key = 'sweep';
-      for (const item of list) { const o = h('option', null, item.title + ' · ' + (STATE_WORD[item.state] || item.state)); o.value = item.reference; o.selected = answer && item.reference === answer.reference; s.appendChild(o); }
+      for (const item of list) { const o = h('option', null, item.title + ' · ' + stateWord(item)); o.value = item.reference; o.selected = answer && item.reference === answer.reference; s.appendChild(o); }
       s.addEventListener('change', () => act.setUI('sweep', s.value));
       bar.appendChild(s);
     }
@@ -88,11 +89,19 @@
     if (!answer) return box;
     box.appendChild(sect(answer.title, answer.reference));
     const what = h('p', 'small muted sw-what');
-    what.appendChild(document.createTextNode('Current definition varies '));
-    const link = button('linkish mono', answer.recipe, () => act.go('map', answer.recipe), 'sweep-recipe'); link.title = 'Open the recipe on the Map'; what.appendChild(link);
-    what.appendChild(document.createTextNode(': ' + answer.parameters.map(p => p.path + ' ' + rangeWords(p)).join('; ') + '. ' + strategyWords(answer.strategy) + ' Objectives: ' + objectiveWords(answer.objectives) + '.'));
-    parts.definitionBudget = document.createTextNode(definitionBudget(answer.budget));
-    what.appendChild(parts.definitionBudget);
+    what.appendChild(document.createTextNode('Current definition for '));
+    let recipe = answer.recipe;
+    const link = button('linkish mono', recipe, () => act.go('map', recipe), 'sweep-recipe');
+    link.title = 'Open the recipe on the Map';
+    what.appendChild(link);
+    const details = document.createTextNode('');
+    what.appendChild(details);
+    parts.definition = current => {
+      if (recipe !== current.recipe) { recipe = current.recipe; link.textContent = recipe; }
+      setText(details, ' varies ' + parameterWords(current.parameters) + '. ' + strategyWords(current.strategy) +
+        ' Objectives are ' + objectiveWords(current.objectives) + '.' + definitionBudget(current.budget));
+    };
+    parts.definition(answer);
     box.appendChild(what);
     if (answer.description) box.appendChild(h('p', 'small faint sw-what', answer.description));
     return box;
@@ -100,6 +109,7 @@
   const definitionBudget = budget => ' Current definition budget: ' + plural(budget.trials, 'trial') +
     (budget.minutes ? ', ' + budget.minutes + ' min' : '') + ', one at a time.';
   const rangeWords = p => p.values ? 'in ' + p.values.map(shown).join(', ') : 'from ' + fmt(p.low) + ' to ' + fmt(p.high) + (p.scale === 'log' ? ' (log)' : '') + (p.integer ? ', whole numbers' : '') + (p.count ? ', ' + p.count + ' points' : '');
+  const parameterWords = items => items.map(p => p.path + ' ' + rangeWords(p)).join(', ');
   function strategyWords(s) {
     if (s.kind === 'grid') return 'Every point of the grid, in order.';
     if (s.kind === 'random') return 'Random draws (seed ' + s.seed + ').';
@@ -143,7 +153,7 @@
     { const [dd, t] = text('mono'); p.running = t; row('Running', dd); }
     { const [dd, t] = text(); p.best = t; row('Best so far', dd); }
     sec.appendChild(dl);
-    p.recorded = h('p', 'small');
+    p.recorded = h('p', 'small sw-what');
     sec.appendChild(p.recorded);
     p.state = sec;
     return sec;
@@ -157,12 +167,15 @@
     setText(p.chipText, run ? run.state : (a.request ? a.request.state.replace('-', ' ') : 'not run yet'));
     setText(p.runText, run ? ' · started ' + S.parts.time(run.started_at) + (run.finished_at ? ', ended: ' + (ENDED[run.ended] || run.ended) : ' · ' + minutes(run.seconds) + ' so far') + (run.problem ? ' · ' + run.problem : '') + (a.changed ? ' · the sweep has changed since' : '') : a.request ? ' · a build request ' + a.request.state.replace('-', ' ') : ' · ask for a build of the sweep: Plan sweep');
     setText(p.counts, TRIAL_STATES.map(s => (counts[s] || 0) + ' ' + s).join(' · '));
-    setText(p.definitionBudget, definitionBudget(a.budget));
     // The wire budget belongs to the current definition, not a run of a different definition.
     const historical = !!run && a.changed !== false;
     p.recorded.hidden = !historical || !run.objectives;
-    if (!p.recorded.hidden) p.recorded.textContent = 'Recorded run of ' + run.recipe + '. ' +
-      strategyWords(run.strategy) + ' Objectives: ' + objectiveWords(run.objectives) + '.';
+    if (!p.recorded.hidden) {
+      const space = run.parameters ? ' varied ' + parameterWords(run.parameters) + '.' : '. Original search space unavailable.';
+      const description = 'The recorded run of ' + run.recipe + space + ' ' +
+        strategyWords(run.strategy) + ' Objectives were ' + objectiveWords(run.objectives) + '.';
+      if (p.recorded.textContent !== description) p.recorded.textContent = description;
+    }
     const used = run ? run.trials : 0, spent = run ? run.seconds : 0;
     const trialMeter = p.trialsMeter, minutesMeter = p.minutesMeter;
     for (const meter of [trialMeter, minutesMeter]) meter.track.hidden = historical;
@@ -308,14 +321,16 @@
     if (!v || !v.main.isConnected || v.busy) return;
     v.busy = true;
     try {
-      const answer = trialView(await sweepOf(v.reference));
+      const current = await sweepOf(v.reference);
       if (live !== v) return;
+      v.parts.definition(current);
+      const answer = trialView(current);
       const columns = a => JSON.stringify([a.run?.id, a.parameters.map(p => p.path), a.objectives]);
       const rebuild = columns(answer) !== columns(v.answer);
       v.at = Date.now(); v.answer = answer;
       if (act) v.act = act;
       setState(v); fillControls(v);
-      const option = v.main.querySelector('select[data-key="sweep"] option:checked'), word = option && option.textContent.replace(/ · [^·]*$/, ' · ' + (STATE_WORD[answer.state] || answer.state));
+      const option = v.main.querySelector('select[data-key="sweep"] option:checked'), word = option && option.textContent.replace(/ · [^·]*$/, ' · ' + stateWord(answer));
       if (option && option.textContent !== word) option.textContent = word;
       if (rebuild) putInPlace(v.parts.table, trialTable(v), document.getElementById('main'));
       else for (const trial of answer.trials) { if (v.parts.rows.has(trial.number)) setRow(v, trial); else v.parts.tbody.appendChild(trialRow(v, trial)); }

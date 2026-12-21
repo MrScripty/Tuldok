@@ -3003,11 +3003,17 @@ async function sweepHistoricalBudget() {
   };
   const archived=await open(base);
   assert.deepEqual(calls,[['sweeps'],['sweep',base.reference]]);
+  assert.match(text(archived.children[0]),/Grid · previously run/);
   assert.match(text(archived.children[0]),/Current definition budget: 4 trials, 10 min/);
   assert.match(text(meter(archived)),/ended: its trials were spent/);
   isHistorical(archived);
   const edited=await open({...base,objectives:[{metric:'score',better:'higher'}],best:{number:2,value:0.2},
-    run:{...base.run,objectives:base.objectives,strategy:base.strategy,recipe:base.recipe,budget:{trials:2}}});
+    run:{...base.run,objectives:base.objectives,strategy:base.strategy,recipe:base.recipe,budget:{trials:2},
+      parameters:[{path:'width',values:[4,8,16]},{path:'rate',low:1,high:10,scale:'log'}]}});
+  assert.match(text(meter(edited)),/width in 4, 8, 16.*rate from 1 to 10 \(log\)/);
+  const legacy=await open({...base,run:{...base.run,objectives:base.objectives,strategy:base.strategy,
+    recipe:base.recipe,parameters:null}});
+  assert.match(text(meter(legacy)),/Original search space unavailable/);
   assert.match(text(meter(edited)),/Best so far Trial 2 · loss 0.2/);
   assert.match(text(meter(edited)),/loss .*lower is better/);
   assert.doesNotMatch(text(meter(edited)),/score|2 of 4/);
@@ -3022,6 +3028,7 @@ async function sweepHistoricalBudget() {
   assert.match(text(meter(same)),/Budget, trials 2 of 4.*Budget, time 2.0 min of 10.0 min/);
   assert.deepEqual(tracks(same).map(track=>[track.hidden,track.children[0].style.width]),[[false,'50%'],[false,'20%']]);
   const future=await open({...base,run:null,changed:false,budget:{trials:4}});
+  assert.match(text(future.children[0]),/Grid · not run yet/);
   assert.match(text(meter(future)),/0 of 4.*0 s, no limit/);
 
   const active={...base,state:'running',changed:false,
