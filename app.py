@@ -831,6 +831,8 @@ def make_handler(dataset, observer=None):
                     '/workspaces-data.css': ('workspaces-data.css', 'text/css'),
                 })
                 assets.update({'/project-workspace': ('project-workspace.html', 'text/html'),
+                               '/project-workspace/volumes.html': ('project-workspace/volumes.html', 'text/html'),
+                               '/project-workspace/volumes.js': ('project-workspace/volumes.js', 'text/javascript'),
                                '/project-workspace/base.css': ('project-workspace/base.css', 'text/css'),
                                '/project-workspace/compare.css': ('project-workspace/compare.css', 'text/css'),
                                '/project-workspace/compare.js': ('project-workspace/compare.js', 'text/javascript'),

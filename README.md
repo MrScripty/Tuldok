@@ -44,6 +44,8 @@ against GPU time](https://github.com/MrScripty/rheon-surrogate-lab/blob/main/doc
 pick a model and read its training notes. That comparison helps decide
 which models to test in a longer simulation.
 
+Follow [recorded producers and inspect a synchronized 3D replay](docs/paired-volumes.md) from the project workspace or the command line.
+
 ## Run locally
 
 The supported setup is Linux or WSL2 with Python 3.10+ and PostgreSQL 16–18 installed locally. PostgreSQL 17.11 is the tested migration version. Put PostgreSQL's tools on `PATH`, then run from this checkout:
