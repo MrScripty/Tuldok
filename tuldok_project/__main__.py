@@ -512,6 +512,8 @@ def _parser():
     listing_products = add('products', [reading], 'list the current products')
     listing_products.add_argument('reference', nargs='?', help=listing_help)
     showing_run = add('run', [reading], 'show one run: its row, its outputs and its last progress event')
+    showing_run.add_argument('--lineage', action='store_true',
+                             help='follow named inputs to their original committed producer runs')
     showing_run.add_argument('run', help='a run id, or at least its first six characters')
     watching = add('progress', [reading], "show a run's last progress event and the end of its logs")
     watching.add_argument('run', help='a run id, or at least its first six characters')
@@ -1559,6 +1561,9 @@ def _single_run(arguments, dsn):
             done = builds.cancel(project, arguments.run)
         else:
             row = builds.run_details(project, arguments.run)
+            if arguments.command == 'run' and arguments.lineage:
+                from .run_lineage import recorded_lineage
+                row['lineage'] = recorded_lineage(project, row)
     if arguments.command == 'cancel':
         if arguments.json:
             _json(done)
@@ -1574,6 +1579,18 @@ def _single_run(arguments, dsn):
             _json({**row, 'event': found['event']})
         else:
             _show_run(row, found['event'])
+            if arguments.lineage:
+                lineage = row['lineage']
+                if lineage['state'] != 'complete':
+                    print(lineage['description'])
+                else:
+                    print('Recorded Git producers')
+                    table = [('run', 'reference', 'commit', 'input name → producer / output')]
+                    for run in lineage['runs']:
+                        uses = ', '.join(f'{name} → {edge["run_id"]} / {edge["output"] or "-"}'
+                                         for name, edge in sorted(run['inputs'].items()))
+                        table.append((run['run'], run['reference'], run['commit'], uses or '-'))
+                    _columns(table)
         return 0
     shown = {**builds.run_summary(row), **found}
     if arguments.json:

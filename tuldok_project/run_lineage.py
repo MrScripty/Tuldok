@@ -65,7 +65,7 @@ class _Chain:
 
 
 def _read_missing(project, ids):
-    """Only the displaced side may need additional records. Never read those products."""
+    """Fetch recorded Git producers without reading their products."""
     rows = project._execute("""SELECT id, reference, subject, commit, definition, inputs FROM {schema}.runs
                                WHERE id = ANY(%s) AND state = 'succeeded' AND NOT scratch""", (sorted(ids),))
     for run, ref, subject, commit, raw, inputs in rows:
@@ -79,6 +79,31 @@ def _read_missing(project, ids):
             yield run, dict(reference=ref, subject=subject, commit=commit, inputs=inputs)
 
 
+def _walk(project, records, chains, *, historical=False):
+    active = chains
+    while active:
+        if historical:
+            missing = {run for chain in active for run in chain.pending if run not in records}
+            if missing:
+                records.update(dict.fromkeys(missing))
+                records.update(_read_missing(project, missing))
+        for chain in active:
+            chain.advance(records)
+        active = [chain for chain in active if chain.pending and chain.state != 'unavailable']
+
+
+def recorded_lineage(project, row):
+    """Follow exact run IDs even when a newer product now occupies a reference."""
+    chain = _Chain(row['id'], row['reference'], row['subject'], row['commit'])
+    records = {}
+    _walk(project, records, [chain], historical=True)
+    if chain.state != 'complete':
+        return dict(state=chain.state, description=_MESSAGES[chain.state], runs=[])
+    return dict(state='complete', runs=[
+        dict(run=key, depth=depth, **records[key]) for key, depth in chain.depth.items()
+    ])
+
+
 class Lineage:
     def __init__(self, inspection):
         self.project = inspection.project
@@ -90,22 +115,10 @@ class Lineage:
         self.records.update((p['run_id'], p) for p in inspection.products.values()
                             if p['state'] == 'succeeded' and p['commit'] and not p['scratch'])
 
-    def _walk(self, chains, *, historical=False):
-        active = chains
-        while active:
-            if historical:
-                missing = {run for chain in active for run in chain.pending if run not in self.records}
-                if missing:
-                    self.records.update(dict.fromkeys(missing))
-                    self.records.update(_read_missing(self.project, missing))
-            for chain in active:
-                chain.advance(self.records)
-            active = [chain for chain in active if chain.pending and chain.state != 'unavailable']
-
     def describe(self, run, reference, subject):
         """Case inspection displays source settings only for the inspected products."""
         chain = _Chain(run, reference, subject)
-        self._walk([chain])
+        _walk(self.project, self.records, [chain])
         if chain.state == 'unavailable':
             return [], False
         rows = []
@@ -123,7 +136,7 @@ class Lineage:
     def receipt(self, files):
         """Use the same selected chains for overlap and for any displaced citations."""
         selected = {f['run']: _Chain(f['run'], f['target'], f['subject'], f['commit']) for f in files}
-        self._walk(list(selected.values()))
+        _walk(self.project, self.records, list(selected.values()))
         result = {}
         if len(selected) > 1:
             inputs = self._shared_inputs(selected.values())
@@ -136,7 +149,7 @@ class Lineage:
                 cited = _Chain(original['run'], item['target'], item['subject'], original['commit'])
                 pairs.append((selected[item['run']], cited))
         if pairs:
-            self._walk([right for left, right in pairs if left.state == 'complete'], historical=True)
+            _walk(self.project, self.records, [right for left, right in pairs if left.state == 'complete'], historical=True)
             result['input_history'] = [self._receipt_comparison(left, right) for left, right in pairs]
         return result
 
@@ -170,7 +183,7 @@ class Lineage:
     def between(self, first, second):
         """Compare two inspected runs directly, even if the receipt cites a third run."""
         chains = [_Chain(f['run'], f['target'], f['subject'], f['commit']) for f in (first, second)]
-        self._walk(chains)
+        _walk(self.project, self.records, chains)
         return self._comparison(*chains, 'first_run', 'second_run', 'first_depth', 'second_depth')
 
     def _comparison(self, left, right, left_run, right_run, left_depth, right_depth):
