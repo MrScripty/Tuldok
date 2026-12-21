@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from tuldok_project import replay
+from tuldok_project import case_notes, replay
 
 ROOT = Path(__file__).resolve().parents[1]
 GUARD = r'''
@@ -141,6 +141,69 @@ class OfflineExport(unittest.TestCase):
                 self.assertIn('Unchecked count', result['inventory'])
                 self.assertNotIn(str(self.root), result['inventory'])
                 self.assertEqual(self.git('status', '--porcelain').stdout, '')
+
+    def test_recorded_historical_file_prerequisites_are_disclosed_without_names_or_checks(self):
+        guidance = ('Committed replay receipts record local file or directory prerequisites. This preview did not '
+                    'check those historical requirements; review the receipts before replay.')
+        study = dict(question='What changed?', outcome='Unchecked', evidence='Read the receipt',
+                     limitation='Recorded only', next_experiment='Review the original sources')
+
+        def note(filename, prerequisites, project=None):
+            receipt = dict(self.receipt, final=[], runs={
+                'benchmarks/validation#spatial': self.receipt['runs']['benchmarks/validation#spatial']})
+            receipt.pop('counts')
+            if project:
+                receipt['project'] = project
+            text = '\n'.join([*case_notes.study_intro(receipt, study, 'project', prerequisites, filename),
+                              '', replay.block(replay.FENCE, receipt)])
+            (self.root / filename).write_text(text)
+
+        note('no-input.md', {})
+        note('author.md', {'AUTHOR_SUPPLIED': 'author'})
+        note('foreign.md', {'PRIVATE_NAME': 'file'}, 'b' * 32)
+        note('invalid.md', {'PRIVATE_NAME': 'file'})
+        invalid = self.root / 'invalid.md'
+        invalid.write_text(invalid.read_text().replace('"file"', '"damaged"'))
+        self.commit('Keep no-input, author-only, and invalid historical receipts')
+        before, _ = self.preview()
+        self.assertNotIn(guidance, before['warnings'])
+        self.assertIn('AUTHOR_SUPPLIED', '\n'.join(before['warnings']))
+        self.assertNotIn('PRIVATE_NAME', json.dumps(before))
+
+        note('bound-file.md', {'ORIGINAL_FILE': 'file'})
+        self.commit('Record a local file requirement in one historical receipt')
+        file_only, _ = self.preview()
+        self.assertEqual(file_only['warnings'].count(guidance), 1)
+        self.assertNotIn('ORIGINAL_FILE', json.dumps(file_only))
+
+        (self.root / 'bound-file.md').unlink()
+        note('multiple.md', {'MIXED_INPUT': 'multiple'})
+        self.commit('Record a mixed historical requirement instead')
+        mixed_only, _ = self.preview()
+        self.assertEqual(mixed_only['warnings'].count(guidance), 1)
+
+        (self.root / 'multiple.md').unlink()
+        note('bound-tree.md', {'ORIGINAL_TREE': 'tree'})
+        self.commit('Record one historical directory requirement instead')
+        tree_only, _ = self.preview()
+        self.assertEqual(tree_only['warnings'].count(guidance), 1)
+
+        note('bound-file.md', {'ORIGINAL_FILE': 'file'})
+        note('multiple.md', {'MIXED_INPUT': 'multiple'})
+        self.commit('Retain all recorded historical requirement kinds')
+        for scope in ('history', 'snapshot'):
+            with self.subTest(scope=scope):
+                result, _ = self.preview(scope)
+                self.assertEqual(result['warnings'].count(guidance), 1)
+                self.assertEqual(result['inventory'].count(guidance), 1)
+                self.assertEqual(set(result), set(before))
+                self.assertEqual(result['incomplete'], before['incomplete'])
+                self.assertEqual({row['path'] for row in result['comparisons']},
+                                 {'HANDOFF.md', 'no-input.md', 'author.md', 'bound-file.md',
+                                  'bound-tree.md', 'multiple.md'})
+                self.assertIn('AUTHOR_SUPPLIED', '\n'.join(result['warnings']))
+                for name in ('PRIVATE_NAME', 'ORIGINAL_FILE', 'ORIGINAL_TREE', 'MIXED_INPUT'):
+                    self.assertNotIn(name, json.dumps(result))
 
     def test_disputed_table_and_link_are_not_promoted_to_accepted_receipts(self):
         (self.root / 'disputed.md').write_text(self.note.read_text().replace('| 29/32 |', '| 28/32 |'))

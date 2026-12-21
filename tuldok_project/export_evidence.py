@@ -100,6 +100,7 @@ def review(top, project_id, inventory, prefix, code_root, warnings, *, saved_rep
                 proposals[blob] = _proposal_basis(document, raw, project_id, prefix)
 
     comparisons = []
+    historical_local_inputs = False
     for path, (blob, _) in candidates.items():
         if proposal_bases is not None and proposal_path(path) and (basis := proposals.get(blob)) is not None:
             proposal_bases.append(dict(path=path, **basis))
@@ -120,6 +121,8 @@ def review(top, project_id, inventory, prefix, code_root, warnings, *, saved_rep
             if kind == 'author':
                 warnings.append(f'{display(path)} needs local input {name}. Tuldok has no digest for this author '
                                 'requirement. Check the project instructions and supply it separately.')
+            elif kind in ('file', 'tree', 'multiple'):
+                historical_local_inputs = True
         for ref in record.studies:
             target = os.path.join(prefix, 'notes', ref['note'])
             try:
@@ -145,6 +148,9 @@ def review(top, project_id, inventory, prefix, code_root, warnings, *, saved_rep
                 warnings.append(f'Check follow-up {number} in {display(path)}. {exc}')
                 incomplete = True
         comparisons.append(dict(path=path, **receipt_review.describe(record.saved, record.digest)))
+    if historical_local_inputs:
+        warnings.append('Committed replay receipts record local file or directory prerequisites. This preview did not '
+                        'check those historical requirements; review the receipts before replay.')
     return comparisons, incomplete
 
 
