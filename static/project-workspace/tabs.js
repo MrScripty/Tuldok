@@ -871,9 +871,11 @@
   function outputTable(main, id, state, act) {
     const [, run, ...rest] = id.split(':'), output = rest.join(':');
     const ui = state.ui.outputTable?.id === id ? state.ui.outputTable : { id };
+    const actor = window.TuldokAuth?.identity();
     const change = patch => {
-      const current = state.ui.outputTable;
-      act.setUI('outputTable', { ...(current?.id === id ? current : ui), ...patch });
+      const current = state.ui.outputTable, next = { ...(current?.id === id ? current : ui), ...patch };
+      delete next.exactCase;
+      act.setUI('outputTable', next);
     };
     const request = { run, output, offset: ui.offset || 0 };
     if (ui.compare) request.compare = ui.compare;
@@ -884,13 +886,19 @@
     paint(main, async () => {
       try {
         const [page, list] = await Promise.all([
-          readOutputTable(request, ui.evidence), ui.evidence ? null : P.read('products')
+          readOutputTable(request, ui.evidence, ui.exactCase?.pair), ui.evidence ? null : P.read('products')
         ]);
+        if (ui.exactCase && (!committedPredictionPair(page) || !Array.isArray(page.rows) ||
+            page.rows.length !== 1 || page.total !== 1 || !measuredDisagreement(page.rows[0]) ||
+            page.rows[0].some((value, i) => value !== ui.exactCase.row[i]))) {
+          throw new Error('The selected case no longer matches the displayed comparison. Open the comparison again.');
+        }
         const choices = ui.evidence?.choices || list.products.flatMap(product =>
           (product.csv_outputs || []).map(output => ({ run: product.run_id, output, reference: product.reference })));
         return { page, choices };
       } catch (error) { return { error }; }
     }, (frag, { page, choices, error }) => {
+      if (ui.exactCase && (!A.may('inspect') || actor !== window.TuldokAuth?.identity())) return;
       const top = h('div', 'filters');
       if (ui.evidence) {
         top.appendChild(button('btn sm primary', 'Back to ' + ui.evidence.kind, () => act.go(ui.evidence.screen)));
@@ -904,6 +912,7 @@
       }
       const a = page.source, b = page.baseline;
       const title = h('h2', null, a.reference + ' · ' + a.output);
+      if (ui.exactCase) title.appendChild(document.createTextNode(' · case ' + ui.exactCase.row[0]));
       const sources = h('div', 'filters');
       for (const source of b ? [a, b] : [a]) {
         const label = (source === a ? 'Selected' : 'Baseline') + ' · ' + source.reference + ' · ' + source.output
@@ -957,9 +966,32 @@
       frag.appendChild(results);
       const eligible = counts && [a, b].every(s => s.current && !s.scratch && !s.adopted);
       if (eligible && !ui.case) studyHandoff(frag, page, ui, state.drafts);
-      frag.appendChild(outputRows(page));
+      const canInspect = !ui.case && !ui.evidence && A.may('inspect') && actor === window.TuldokAuth?.identity() &&
+        committedPredictionPair(page) && a.run === run && a.output === output;
+      const generation = main._paint, currentView = main._view;
+      const displayed = canInspect ? {...predictionPairView(page), pair: pairKey(page)} : null;
+      const inspect = displayed && ((row, button) => {
+        if (!button.isConnected || main._paint !== generation || main._view !== currentView ||
+            state.sel.train !== id || (state.screen && state.screen !== 'train') ||
+            !A.may('inspect') || actor !== window.TuldokAuth?.identity()) return;
+        act.setUI('outputTable', {
+          id, compare: displayed.compare, offset: 0, case: row[0],
+          exactCase: {pair: displayed.pair, row}
+        });
+      });
+      frag.appendChild(outputRows(page, inspect));
       if (counts && !eligible) {
         frag.appendChild(h('p', 'note csv-explain', 'A handoff needs current files built from Git. Choose one run per step and check the trial, or open the committed runs.'));
+      } else if (ui.exactCase) {
+        const draft = button('btn sm', 'Draft a validation note', () => {
+          if (!draft.isConnected || main._paint !== generation || main._view !== currentView ||
+              state.sel.train !== id || (state.screen && state.screen !== 'train') ||
+              !A.may('inspect') || actor !== window.TuldokAuth?.identity()) return;
+          const editor = draftCaseNote(page, state);
+          draft.replaceWith(editor);
+          editor.querySelector('textarea')?.focus();
+        });
+        frag.appendChild(draft);
       } else if (counts && ui.case && page.rows.length && page.rows[0].at(-1) !== 'unpaired') {
         frag.appendChild(draftCaseNote(page, state));
       } else if (counts) {
@@ -1147,14 +1179,24 @@
     } else frag.appendChild(h('p', 'note', 'No shared case IDs. Check the selected columns and split before comparing error rates.'));
   }
 
-  function outputRows(page) {
+  function outputRows(page, inspect) {
     const table = h('table', 'tv csv-table');
     table.setAttribute('aria-label', page.counts ? 'Paired predictions' : 'Output preview');
     table.appendChild(headRow(page.columns.map(value => [value, null])));
     const body = h('tbody');
     for (const row of page.rows) {
       const tr = h('tr');
-      for (const value of row) tr.appendChild(h('td', null, value === null ? '—' : value));
+      for (const [j, value] of row.entries()) {
+        const td = h('td', null, value === null ? '—' : value);
+        if (j === 0 && inspect && measuredDisagreement(row)) {
+          const selected = [...row];
+          const open = button('btn sm', 'Inspect case ' + value, () => inspect(selected, open));
+          open.dataset.key = 'inspect-csv-case:' + value;
+          td.textContent = '';
+          td.appendChild(open);
+        }
+        tr.appendChild(td);
+      }
       if (page.counts) {
         tr.lastChild.textContent = row.at(-1).replace('_', ' ');
         tr.lastChild.className = row.at(-1);
@@ -1196,6 +1238,27 @@
 
   function pairKey(page) {
     return JSON.stringify([predictionPairView(page), page.source.file_sha256, page.baseline.file_sha256]);
+  }
+
+  function committedPredictionPair(page) {
+    const fullRun = value => typeof value === 'string' && /^[a-f0-9]{32}(?![\s\S])/.test(value);
+    const fileHash = value => typeof value === 'string' && /^[a-f0-9]{64}(?![\s\S])/.test(value);
+    const gitCommit = value => typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})(?![\s\S])/.test(value);
+    if (!page?.counts || ![page.source, page.baseline].every(file =>
+      file?.current === true && file.scratch === false && file.adopted === false && fullRun(file.run) &&
+      gitCommit(file.commit) && fileHash(file.file_sha256) && typeof file.output === 'string' && file.output &&
+      Array.isArray(file.columns))) return false;
+    const cols = page.summary?.columns;
+    if (!cols || !['key', 'truth', 'prediction', 'baseline'].every(key =>
+      typeof cols[key] === 'string' && cols[key] && cols[key].length <= 200)) return false;
+    return [cols.key, cols.truth, cols.prediction].every(column => page.source.columns.includes(column)) &&
+      [cols.key, cols.truth, cols.baseline].every(column => page.baseline.columns.includes(column));
+  }
+
+  function measuredDisagreement(row) {
+    return Array.isArray(row) && row.length === 5 &&
+      row.slice(0, 4).every(value => typeof value === 'string' && value.trim()) &&
+      (row[4] === 'improved' || row[4] === 'regressed');
   }
 
   function studyHandoff(frag, page, ui, drafts) {

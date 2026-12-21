@@ -970,6 +970,117 @@ async function caseReturnContinuity() {
   }
   console.log('Returning from Train never substitutes a newer case producer until the researcher chooses the current measurements.');
 }
+async function inspectExactPredictionRow() {
+  const P=window.TuldokProject, S=window.LabScreens;
+  const descriptors=['isConnected','focus','lastChild','parentElement'].map(key=>
+    [key,Object.getOwnPropertyDescriptor(Node.prototype,key)]);
+  Node.prototype.isConnected=true;
+  Node.prototype.focus=function(){};
+  Object.defineProperty(Node.prototype,'lastChild',{configurable:true,get(){return this.children.at(-1);}});
+  Object.defineProperty(Node.prototype,'parentElement',{configurable:true,get(){return this.parentNode;},
+    set(value){this.parentNode=value;}});
+  const run='d'.repeat(32), control='e'.repeat(32), output='times', id='table:'+run+':'+output;
+  const compare={run:control,output,key:'id',truth:'label',prediction:'new',baseline:'old'};
+  const sources=[run,control].map((id,i)=>({run:id,output,reference:i?'steps/gpu-one':'steps/gpu-two',
+    columns:i?['id','label','old']:['id','label','new'],current:true,scratch:false,adopted:false,
+    commit:(i?'c':'b').repeat(40),file_sha256:(i?'b':'a').repeat(64)}));
+  const [source,baseline]=sources;
+  // Same case/predictions as the existing displaced-products case-note scenario.
+  const row=['01','A','A','B','regressed'], gain=['02','B','A','B','improved'];
+  const page={source,baseline,columns:['case','reference','baseline','prediction','outcome'],
+    summary:{columns:{key:'id',truth:'label',prediction:'new',baseline:'old'},matched:3,selected_errors:1,
+      baseline_errors:1,selected_rate:1/3,baseline_rate:1/3},
+    counts:{improved:1,regressed:1,both_correct:1,both_wrong:0,unpaired:1},
+    rows:[row,gain,['03','B','B','B','both_correct'],['04','B','B',null,'unpaired']],total:4,previous:null,next:null,offset:0};
+  const idle=()=>new Promise(ok=>setImmediate(ok));
+  const controlName='Inspect case 01';
+  try {
+    for (const {label,initial=page,later,eligible=true,refused=false} of [
+      {label:'exact regression remains',later:{...page,rows:[row],total:1}},
+      {label:'files replaced',later:{...page,rows:[row],total:1,baseline:{...baseline,file_sha256:'f'.repeat(64)}},refused:true},
+      {label:'run no longer current',later:{...page,rows:[row],total:1,source:{...source,current:false}},refused:true},
+      {label:'no matching case',later:{...page,rows:[],total:0},refused:true},
+      {label:'different outcome or values',later:{...page,rows:[['01','A','A','A','both_correct']],total:1},refused:true},
+      {label:'column mapping changed',later:{...page,rows:[row],total:1,
+        summary:{...page.summary,columns:{...page.summary.columns,key:'label'}}},refused:true},
+      {label:'source in working files',initial:{...page,source:{...source,scratch:true}},eligible:false},
+      {label:'adopted baseline',initial:{...page,baseline:{...baseline,adopted:true}},eligible:false},
+      {label:'no committed identity',initial:{...page,baseline:{...baseline,commit:''}},eligible:false},
+      {label:'unverified output digest',initial:{...page,source:{...source,file_sha256:null}},eligible:false},
+    ]) {
+      identity=inspector;
+      const calls=[], visits=[], state={screen:'train',sel:{train:id},ui:{outputTable:{id,compare}},drafts:{}};
+      P.call=async (op,args)=>{
+        assert.equal(op,'output_table','No note, approval, or action beyond reading the comparison.');
+        calls.push(JSON.parse(JSON.stringify(args)));
+        return args.case?later:initial;
+      };
+      P.read=async op=>{
+        assert.equal(op,'products');
+        return {products:sources.map(file=>({run_id:file.run,csv_outputs:[file.output],reference:file.reference}))};
+      };
+      const main=new Node('main'); main._view='train/'+id;
+      const act={keepUI:(key,value)=>{state.ui[key]=value;},setUI:(key,value)=>{visits.push(key);state.ui[key]=value;},
+        select:()=>assert.fail('No run or write navigation.')};
+      async function render() {
+        S.train(main,new Node('aside'),state,act,{});
+        await idle();
+      }
+      await render();
+      const buttons=()=>main.buttons.filter(n=>n.textContent.startsWith('Inspect case '));
+      assert.deepEqual(buttons().map(n=>n.textContent),eligible?[controlName,'Inspect case 02']:[],label);
+      assert.match(main.text,/01 .*A A B regressed/,label);
+      assert.equal(calls.length,1,label);
+      assert.deepEqual(state.drafts,{},label);
+      if(!eligible) continue;
+
+      const stale=buttons()[0];
+      await render(); // A background redraw supersedes the old generation.
+      stale.listeners.click();
+      assert.deepEqual(visits,[],label);
+      const selected=buttons()[0];
+      selected.isConnected=false; selected.listeners.click(); selected.isConnected=true;
+      const original=state.screen;
+      state.screen='overview'; selected.listeners.click(); state.screen=original;
+      identity=owner; selected.listeners.click(); identity=inspector;
+      assert.deepEqual(visits,[],label);
+
+      selected.listeners.click();
+      assert.deepEqual(visits,['outputTable'],label);
+      assert.equal(calls.length,2,'Click does not eagerly prefetch.');
+      await render();
+      assert.deepEqual(calls.at(-1),{run,output,compare,offset:0,case:'01'},label);
+      assert.equal(calls.length,3,label);
+      assert.deepEqual(state.drafts,{},label);
+      assert.deepEqual(buttons(),[],label);
+      if(refused) {
+        assert.match(main.text,/Open the comparison again/,label);
+        assert.doesNotMatch(main.text,/Handoff · case 01|01 A A B/,label);
+      } else {
+        assert.match(main.text,/case 01.*01 A A B regressed/,label);
+        assert.doesNotMatch(main.text,/Handoff · case 01|Preview validation note/,label);
+        const author=only(main.buttons,n=>n.textContent==='Draft a validation note');
+        author.replaceWith=value=>{
+          const children=author.parentNode.children;
+          children.splice(children.indexOf(author),1,value);
+        };
+        author.listeners.click();
+        assert.match(main.text,/Handoff · case 01.*Preview validation note/,label);
+        assert.equal(calls.length,3,'Explicitly drafting opens only the local editor; preview remains a separate choice.');
+        const find=only(flatPlot(main),n=>n.className==='csv-find');
+        find.children[0].value='02';
+        find.listeners.submit({preventDefault(){}});
+        assert.equal(state.ui.outputTable.case,'02');
+        assert.equal(state.ui.outputTable.exactCase,undefined,'An ordinary selection retires the exact row check.');
+      }
+    }
+  } finally {
+    for(const [key,value] of descriptors) {
+      if(value) Object.defineProperty(Node.prototype,key,value); else delete Node.prototype[key];
+    }
+  }
+  console.log('Paired CSV rows open and recheck only the inspected disagreement without typing its ID or staging a note.');
+}
 async function modelComparisonIntervals() {
   const P = window.TuldokProject, S = window.LabScreens;
   const recipes = ['recipes/cm-b','recipes/cm-c'];
@@ -1689,5 +1800,5 @@ async function proposalStepEditorWiring() {
   console.log('Proposal editor and Decision Review run handoffs use existing navigation and scopes.');
 }
 pendingPreview().then(stopRequested).then(coldAssessment).then(savedStepPlan).then(checkedProducerLinks)
-  .then(declinedActivityRoute).then(currentBenchmarkRoute).then(caseReturnContinuity).then(modelComparisonIntervals).then(frontierRingExplanation)
+  .then(declinedActivityRoute).then(currentBenchmarkRoute).then(caseReturnContinuity).then(inspectExactPredictionRow).then(modelComparisonIntervals).then(frontierRingExplanation)
   .then(allSubjectsMeasuredHeading).then(verifyCitedBuilds).then(openCheckedHistoricalStudy).then(checkPriorLinkedFollowup).then(proposalStepEditorWiring).catch(error => { console.error(error); process.exitCode = 1; });
