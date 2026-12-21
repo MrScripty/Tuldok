@@ -12,7 +12,7 @@ class Node {
 const context={window:{},document:{createElement:t=>new Node(t)}};
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/project-workspace/decision-review.js'),'utf8'),context);
 const view=context.window.TuldokDecisionReview;
-const record={format:'tuldok_decision_review_v1',scientific_verification:false,retained:{state:'recorded',producer:{run:'a'.repeat(32),commit:'b'.repeat(40)},output:{name:'cases',verification:'not-read'}},latest_attempt:{state:'failed',run:'c'.repeat(32),commit:'d'.repeat(40),exit_status:1},relation:'different-attempt',input_check:{state:'not-requested'},proposed_next_step:{state:'authored',text:'<img src=x onerror=alert(1)>'},notice:'Metadata only'};
+const record={format:'tuldok_decision_review_v1',scientific_verification:false,reference:'steps/test',retained:{state:'recorded',producer:{run:'a'.repeat(32),commit:'b'.repeat(40)},output:{name:'cases',verification:'not-read'}},latest_attempt:{state:'failed',run:'c'.repeat(32),commit:'d'.repeat(40),exit_status:1},relation:'different-attempt',input_check:{state:'not-requested'},proposed_next_step:{state:'authored',text:'<img src=x onerror=alert(1)>'},notice:'Metadata only'};
 let box=view.render(record);assert.match(box.text,/Output bytes were not verified/);assert.match(box.text,/latest attempt and the retained producer are different/);assert.match(box.text,/No input check/);assert.match(box.text,/Author-proposed/);assert.match(box.text,/<img/);assert.ok(!JSON.stringify(box).includes('innerHTML'));
 assert.match(view.render({...record,scientific_verification:true}).text,/unsupported response/);
 assert.match(view.mount([],()=>{}).text,/Declare a step/);
@@ -128,7 +128,7 @@ for (const latest of [{same_as_producer:false},{same_as_producer:'true'},{run:'e
  let failOld;
  const olderView=view.mount(choices,()=>new Promise((_,reject)=>{failOld=reject;}),raced).children.slice(2);
  const late=olderView[2].listeners.click();
- const currentView=view.mount(choices,async()=>newer,raced).children.slice(2);
+ const currentView=view.mount(choices,async()=>({...newer,reference:'steps/other'}),raced).children.slice(2);
  currentView[0].value='steps/other';currentView[0].listeners.change();
  await currentView[2].listeners.click();
  failOld(stale);await late;
@@ -333,6 +333,76 @@ for (const latest of [{same_as_producer:false},{same_as_producer:'true'},{run:'e
   assert.equal(transport2.calls.length,obsoleteCalls);
   input(copy,'latest').isConnected=false; choose(copy,'latest',c);
   assert.equal(draft.expected_latest,b);
+ }
+ {
+  const ref='steps/test', a='1'.repeat(32), b='2'.repeat(32);
+  const checked={...record, reference:ref, retained:{...record.retained,producer:{...record.retained.producer,run:a,scratch:false,adopted:true}},
+    latest_attempt:{...record.latest_attempt,run:b,state:'failed',same_as_producer:false},proposed_next_step:{state:'authored',text:'Earlier agent note'}};
+  const draft={reference:ref,expected_producer:a,expected_latest:b,next:checked.proposed_next_step.text};
+  const calls=[],navigation=[];
+  let scope=true, reply=async () => checked;
+  const draw=()=>view.mount([{kind:'step',reference:ref},{kind:'step',reference:'steps/other'}],(op,args)=>{
+    calls.push([op,args]);return reply();
+  },draft,()=>true,id=>navigation.push(id),async()=>true,()=>scope);
+  const at=(card,tag)=>card.children.find(node=>node.tagName===tag);
+  const body=card=>card.children.at(-1);
+  const actions=card=>body(card).children[0]?.children[1]?.children.flatMap(section=>
+     section.children.filter(child=>child.tagName==='button')) || [];
+  const type=(card,text)=>{ const field=at(card,'textarea'); field.value=text; field.listeners.input(); };
+  const prior=card=>{
+    assert.match(body(card).text,new RegExp('Retained at last read.*Run '+a));
+    assert.match(body(card).text,new RegExp('Latest attempt at last read failed.*Run '+b));
+    assert.match(body(card).text,/Previously read metadata, not checked again for this draft/);
+    assert.doesNotMatch(body(card).text,/Earlier agent note|Input evidence|Limits and exact response|Proposed next step/);
+    assert.deepEqual(actions(card),[]);
+  };
+  let card=draw(); await Promise.resolve();
+  await at(card,'button').listeners.click();
+  const [oldRetained,oldFailed]=actions(card);
+  assert.ok(oldRetained && oldFailed);
+  assert.match(body(card).text,/Earlier agent note/);
+  type(card,'Check a corrected split before retrying.');
+  prior(card);
+  assert.equal(draft.value,checked,'Preserve the already observed metadata, not another snapshot.');
+  assert.equal(draft.expected_latest,b);
+  assert.equal(calls.length,1);
+  oldRetained.listeners.click(); oldFailed.listeners.click();
+  assert.deepEqual(navigation,[],'Even retained old node references are inert after typing.');
+  const old=card;
+  card=draw(); await Promise.resolve();
+  prior(card);
+  assert.equal(at(card,'textarea').value,'Check a corrected split before retrying.');
+  type(old,'Retired mount typed');
+  assert.equal(draft.next,'Check a corrected split before retrying.');
+  scope=false; type(card,'Different actor typed');
+  assert.equal(draft.next,'Check a corrected split before retrying.');
+  assert.equal(body(draw()).children.length,0,'A previous actor or other route cannot display the cached metadata.');
+  scope=true; card=draw(); await Promise.resolve();
+  assert.equal(calls.length,1,'Drafting and remounting do not read at all.');
+  let release; reply=()=>new Promise(resolve=>{release=resolve;});
+  const pending=at(card,'button').listeners.click();
+  assert.equal(body(card).children.length,0,'Explicit reread clears previous metadata.');
+  assert.equal(draft.value,undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1))),['decision_review',{reference:ref,
+    next_step:'Check a corrected split before retrying.',expected_producer:a,expected_latest:b}]);
+  type(card,'A different edit while the newer read waits.');
+  release(checked); await pending;
+  assert.equal(body(card).children.length,0,'Old pending response cannot become drafting context after an edit.');
+  reply=async()=>{throw {code:'stale'};};
+  await at(card,'button').listeners.click();
+  type(card,'Current evidence still stale.');
+  assert.equal(body(card).children.length,0);
+  assert.match(card.text,/Review is stale/);
+  reply=async()=>checked;
+  await at(card,'button').listeners.click();
+  const pinField=at(card,'details').children.flatMap(node=>node.children)
+    .find(node=>node.dataset.key==='decision-review-expected_latest');
+  pinField.value='3'.repeat(32); pinField.listeners.input();
+  type(card,'Changed pin, old evidence unavailable.');
+  assert.equal(body(card).children.length,0);
+  const selector=at(card,'select'); selector.value='steps/other'; selector.listeners.change();
+  type(card,'Different target.');
+  assert.equal(body(card).children.length,0);
  }
  console.log('Decision Review view: all assertions passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

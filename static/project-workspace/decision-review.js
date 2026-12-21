@@ -38,12 +38,14 @@ window.TuldokDecisionReview = (() => {
       add(latest, 'Open latest attempt', 'latest-run', attempt.run);
     }
   }
-  function render(value, openRun) {
+  function render(value, openRun, prior = false) {
     const box = el('div', null, 'decision-result');
     if (!value || value.format !== 'tuldok_decision_review_v1' || value.scientific_verification !== false) { box.append(el('p', 'Decision review is unavailable: unsupported response.', 'failure')); return box; }
-    box.append(el('p', 'Recorded metadata only. Output bytes were not verified. Re-read before acting.', 'decision-scope'));
+    box.append(el('p', prior ?
+      'Previously read metadata, not checked again for this draft. Output bytes were not verified.' :
+      'Recorded metadata only. Output bytes were not verified. Re-read before acting.', 'decision-scope'));
     const grid = el('div', null, 'decision-grid');
-    const kept = el('section'); kept.append(el('h3', 'What is retained'));
+    const kept = el('section'); kept.append(el('h3', prior ? 'Retained at last read' : 'What is retained'));
     const retained = value.retained || {}, producer = retained.producer;
     const workingTree = producer?.scratch === true;
     const adopted = retained.state === 'recorded' && isRun(producer?.run) && isCommit(producer.commit) &&
@@ -54,14 +56,15 @@ window.TuldokDecisionReview = (() => {
     if (adopted) kept.append(el('p', 'Adopted product. Supplied externally, not built by Tuldok in this workspace.', 'note'));
     citations(kept, producer, revisionLabel);
     if (retained.output) kept.append(el('p', 'Output: ' + words(retained.output.name) + ' · bytes not read by this review'));
-    const latest = el('section'); latest.append(el('h3', 'Latest attempt'));
+    const latest = el('section'); latest.append(el('h3', prior ? 'Latest attempt at last read' : 'Latest attempt'));
     const attempt = value.latest_attempt || {}; latest.append(el('p', words(attempt.state)));
     const sameProducer = value.relation === 'retained-is-latest' && attempt.same_as_producer === true &&
       typeof producer?.run === 'string' && producer.run === attempt.run && producer.commit === attempt.commit;
     citations(latest, attempt, sameProducer && typeof producer.scratch === 'boolean' ? revisionLabel : 'Recorded revision');
     if (attempt.exit_status != null) latest.append(el('p', 'Exit status: ' + words(attempt.exit_status)));
-    if (openRun) runLinks(value, retained, producer, attempt, openRun, kept, latest);
+    if (!prior && openRun) runLinks(value, retained, producer, attempt, openRun, kept, latest);
     grid.append(kept, latest); box.append(grid);
+    if (prior) return box;
     const relation = { 'retained-is-latest': 'The retained result comes from the latest attempt.', 'different-attempt': 'The latest attempt and the retained producer are different. Do not treat one as evidence for the other.', 'no-product': 'There is no retained product for this target.', unknown: 'The relationship between product and attempt could not be established.' };
     const relationship = adopted && sameProducer && attempt.state === 'adopted'
       ? 'The latest record is the adoption of the retained product, not a build.'
@@ -90,11 +93,21 @@ window.TuldokDecisionReview = (() => {
     const next = el('textarea'); next.maxLength = 2000; next.rows = 2; next.value = state.next || ''; next.setAttribute('aria-label', 'Proposed next step (author supplied, not approved)'); next.placeholder = 'Optional: proposed next step. This does not approve or launch work.';
     const read = el('button', 'Read decision', 'btn sm'); read.type = 'button';
     const status = el('p', '', 'note'); status.setAttribute('role', 'status'); const content = el('div');
-    let guardsAvailable = false, guardControls, guardBox;
+    let guardsAvailable = false, guardControls, guardBox, mayOpenRun = false;
     const guardMount = {};
     state.guardMount = guardMount;
-    const activeGuardMount = () => isCurrent() && state.guardMount === guardMount;
-    const mayUseGuard = node => activeGuardMount() && node.isConnected && guardScope();
+    const activeMount = () => isCurrent() && state.guardMount === guardMount;
+    const mayUse = node => activeMount() && node.isConnected && guardScope();
+    function showPrior() {
+      content.replaceChildren();
+      if (activeMount() && guardScope() && !state.pendingRead && !state.stale &&
+          state.value?.reference === state.reference && state.value?.format === 'tuldok_decision_review_v1' &&
+          state.value.scientific_verification === false && select.value === state.reference) {
+        content.append(render(state.value, null, true));
+        return true;
+      }
+      return false;
+    }
     const guardUnavailable = 'This workspace does not offer exact run checks. Clear the supplied IDs to read the latest evidence instead.';
     function readGuards() {
       return Object.fromEntries(['expected_producer', 'expected_latest'].filter(key => state[key])
@@ -112,7 +125,8 @@ window.TuldokDecisionReview = (() => {
           field.type = 'text'; field.autocomplete = 'off'; field.spellcheck = false;
           field.dataset.key = 'decision-review-' + key; field.value = state[key] ?? ''; field.disabled = !!state.pendingRead;
           field.addEventListener('input', () => {
-            if (!mayUseGuard(field) || state.pendingRead) return;
+            if (!mayUse(field) || state.pendingRead) return;
+            mayOpenRun = false;
             state[key] = field.value; delete state.value;
             content.replaceChildren(); say('Run check changed. Read again to check the supplied IDs.');
           });
@@ -121,7 +135,7 @@ window.TuldokDecisionReview = (() => {
       root.insertBefore(box, read);
     }
     const enableGuards = allow => {
-      if (!activeGuardMount()) return;
+      if (!activeMount()) return;
       guardsAvailable = allow === true;
       if (guardsAvailable || Object.keys(readGuards()).length) {
         showRunGuards();
@@ -132,31 +146,35 @@ window.TuldokDecisionReview = (() => {
       status.textContent = state.stale ? staleReview + (message ? ' ' + message : '') : message;
     };
     function showPending(pending) {
+      mayOpenRun = false;
       read.disabled = true; for (const field of guardControls || []) field.disabled = true;
       say('Reading current evidence…'); content.replaceChildren();
       // An Overview remount keeps the pending read, not the prior result or the detached card.
       pending.finish = function (message, value) {
         if (!isCurrent()) return;
-        if (arguments.length > 1) content.replaceChildren(render(value, openRun && value?.reference === state.reference ? id => {
-          if (isCurrent() && !state.pendingRead && !state.stale && state.value === value &&
-              state.reference === value.reference) openRun(id);
-        } : null));
+        if (arguments.length > 1) {
+          mayOpenRun = true;
+          content.replaceChildren(render(value, openRun && value?.reference === state.reference ? id => {
+            if (mayOpenRun && mayUse(content) && !state.pendingRead && !state.stale && state.value === value &&
+                state.reference === value.reference) openRun(id);
+          } : null));
+        }
         say(message); read.disabled = false; for (const field of guardControls || []) field.disabled = false;
       };
     }
     if (state.pendingRead) showPending(state.pendingRead);
     else if (state.stale) say();
-    else if (state.value) { content.append(render(state.value)); say('Previously read evidence. Read again before acting.'); }
+    else if (showPrior()) say('Previously read evidence. Read again before acting.');
     read.addEventListener('click', async () => {
       if (read.disabled || !isCurrent()) return;
       const expected = readGuards();
-      if (Object.keys(expected).length && !mayUseGuard(read)) return;
+      if (Object.keys(expected).length && !mayUse(read)) return;
       if (Object.values(expected).some(id => !isRun(id))) {
         say('Use full lowercase 32-character run IDs, or leave the fields empty.'); return;
       }
       if (Object.keys(expected).length && !guardsAvailable) { say(guardUnavailable); return; }
       const reference = select.value, proposed = next.value, pending = {};
-      state.reference = reference; state.next = proposed; state.pendingRead = pending;
+      state.reference = reference; state.next = proposed; state.pendingRead = pending; delete state.value;
       const current = () => state.pendingRead === pending && state.reference === reference && isCurrent();
       showPending(pending);
       try {
@@ -183,13 +201,19 @@ window.TuldokDecisionReview = (() => {
       }
     });
     select.addEventListener('change', () => {
+      if (!mayUse(select)) return;
+      mayOpenRun = false;
       state.reference = select.value; delete state.pendingRead; delete state.stale; delete state.value;
       content.replaceChildren(); say('Selection changed. Read again to see current evidence.'); read.disabled = false;
       for (const field of guardControls || []) field.disabled = false;
     });
     next.addEventListener('input', () => {
-      state.next = next.value; delete state.pendingRead; delete state.value; content.replaceChildren();
-      say('Proposal changed. Read again to include it; no work is launched.'); read.disabled = false;
+      if (!mayUse(next)) return;
+      mayOpenRun = false;
+      state.next = next.value; delete state.pendingRead;
+      const prior = showPrior();
+      say(prior ? 'Draft changed. Read again to check the evidence and include this draft.' :
+        'Proposal changed. Read again to include it; no work is launched.'); read.disabled = false;
       for (const field of guardControls || []) field.disabled = false;
     });
     root.append(select, next, read, status, content);
