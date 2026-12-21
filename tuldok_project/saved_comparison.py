@@ -168,7 +168,10 @@ def compare_coverage(directory, *, revision, baseline_benchmark, baseline_subjec
     comparison = _selected_comparison(directory, revision=revision, baseline_benchmark=baseline_benchmark,
                                       baseline_subject=baseline_subject, candidate_benchmark=candidate_benchmark,
                                       candidate_subject=candidate_subject, metric=metric)
-    report = comparison.report(metric)
+    return _coverage_response(comparison, comparison.report(metric))
+
+
+def _coverage_response(comparison, report):
     coverage = comparison.declared_coverage(report)
     for role, name in zip(('baseline', 'candidate'), comparison.names):
         side = report[role]
@@ -363,8 +366,8 @@ def check_review(directory, path):
     return check_review_bytes(directory, raw)
 
 
-def check_review_note(directory, path, revision):
-    """Recheck bytes of one explicitly named, immutable note belonging to the same project."""
+def check_review_note(directory, path, revision, *, coverage=False):
+    """Recheck one immutable same-project note, optionally returning just its count context."""
     if documents.relative_path_problem(path):
         raise snapshot.SnapshotError('Choose a path relative to the project notes directory.', 'invalid')
     try:
@@ -378,10 +381,12 @@ def check_review_note(directory, path, revision):
     if files is None:
         raise snapshot.SnapshotError('No regular note and project manifest at the selected revision.', 'not-found')
     manifest = _document(next(files), 'project', folder.PROJECT_FILE)
-    return check_review_bytes(directory, next(files), note_project=(selected.top, selected.prefix, manifest['id']))
+    return check_review_bytes(directory, next(files), note_project=(selected.top, selected.prefix, manifest['id']),
+                              _coverage_view=coverage)
 
 
-def check_review_bytes(directory, raw, *, include_coverage=False, note_project=None, _historical=None):
+def check_review_bytes(directory, raw, *, include_coverage=False, note_project=None, _historical=None,
+                       _coverage_view=False):
     """Recheck captured bytes; opt in to separate (report, count context), never persisted."""
     try:
         if not isinstance(raw, bytes) or len(raw) > folder.DEFINITION_LIMIT:
@@ -406,4 +411,6 @@ def check_review_bytes(directory, raw, *, include_coverage=False, note_project=N
     if _exact_value(result) != expected:
         raise snapshot.SnapshotError('Saved comparison differs from the committed evidence. Review the file and selected project.',
                                      'stale')
+    if _coverage_view:
+        return _coverage_response(comparison, result)
     return (result, comparison.declared_coverage(result)) if include_coverage else result

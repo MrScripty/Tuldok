@@ -182,7 +182,7 @@ def _parser():
                                   help='one to sixteen explicit metrics; return ordered unchanged reports')
     saved.add_argument('--coverage', action='store_true',
                        help='read planned, assessment-expected, measured and unavailable counts for one metric '
-                            'at an exact revision, not a saved report')
+                            'with --revision or a checked --from-review-note; output is not a saved report')
     saved.add_argument('--compact', action='store_true', help='emit the same JSON values without indentation')
     # --co abbreviated --compact before --coverage made that spelling ambiguous.
     saved.add_argument('--co', dest='compact', action='store_true', help=argparse.SUPPRESS)
@@ -3472,8 +3472,9 @@ def main(argv=None):
                         baseline_subject=arguments.baseline_subject, candidate_benchmark=arguments.candidate_benchmark,
                         candidate_subject=arguments.candidate_subject)
         pinned = arguments.from_review_note
-        if arguments.coverage and (arguments.check_review is not None or pinned is not None
-                                   or arguments.metrics is not None or arguments.save_review is not None):
+        if arguments.coverage and pinned is None and (arguments.check_review is not None
+                                                      or arguments.metrics is not None
+                                                      or arguments.save_review is not None):
             print('Use --coverage with one --metric and --revision; do not save or recheck it as a report.',
                   file=sys.stderr)
             return 2
@@ -3493,7 +3494,8 @@ def main(argv=None):
             if arguments.check_review is not None:
                 result = saved_comparison.check_review(arguments.folder, arguments.check_review)
             elif pinned is not None:
-                result = saved_comparison.check_review_note(arguments.folder, *pinned)
+                options = {'coverage': True} if arguments.coverage else {}
+                result = saved_comparison.check_review_note(arguments.folder, *pinned, **options)
             elif arguments.metrics is not None:
                 del selected['metric']
                 result = saved_comparison.compare_many(arguments.folder, revision=arguments.revision,

@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from tuldok_project import results, snapshot
 from tuldok_project.__main__ import main
 import test_tuldok_project_saved_comparison as git_fixture
 
@@ -116,6 +117,67 @@ class SavedEvidenceCLITests(unittest.TestCase):
         note.write_bytes(bytes_)
         self.assertEqual(self.invoke([*argv, '--check-review', str(note), '--compact']), output)
 
+    def test_pinned_coverage_reuses_checked_note_and_matches_exact_selectors(self):
+        fixture = git_fixture.SavedComparisonTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        for name, planned, measured, unavailable in [('short', 0, 10, 0), ('long', 11, 8, 2)]:
+            definition = fixture.definition(name)
+            definition['cases']['count'] = planned
+            definition['summary'] = {'statistics': ['median']}
+            if name == 'long':
+                definition['assessment'] = {'tolerances': {'cost': {
+                    'absolute': 0, 'relative': 0, 'observations': 10}}}
+            fixture.write(f'benchmarks/{name}.json', definition)
+            row = results.SummaryRow('fit', 'cost', '', measured, unavailable, *[2.0] * 6, '', '2026-10-26')
+            fixture.write(f'results/{name}.csv', results.write_results([row]))
+        basis = fixture.commit()
+        report = fixture.compare(revision=basis)
+        fixture.write('notes/reports/prior.json', report)
+        invalid = {**report, 'candidate': {**report['candidate'], 'summary': {
+            **report['candidate']['summary'], 'count': 10}}}
+        fixture.write('notes/reports/stale.json', invalid)
+        revision = fixture.commit()
+        fixture.git('checkout', '--detach', basis)
+        argv = ['compare-saved-evidence', str(fixture.project), '--compact']
+        pinned = [*argv, '--from-review-note', 'reports/prior.json', revision]
+        selected = [*argv, '--revision', basis, '--baseline-benchmark', 'short', '--baseline-subject', 'fit',
+                    '--candidate-benchmark', 'long', '--candidate-subject', 'fit', '--metric', 'cost', '--coverage']
+        with patch.object(snapshot, '_git', wraps=snapshot._git) as git:
+            plain = self.invoke(pinned)
+            read_trace = git.call_args_list.copy()
+            self.assertTrue(read_trace)
+            git.reset_mock()
+            coverage = self.invoke([*pinned, '--coverage'])
+            self.assertEqual(git.call_args_list, read_trace)
+        self.assertEqual((plain[0], json.loads(plain[1]), plain[2]), (0, report, ''))
+        self.assertEqual(coverage, self.invoke(selected))
+        self.assertEqual((coverage[0], coverage[2]), (0, ''))
+        counts = json.loads(coverage[1])
+        self.assertEqual(counts['format'], git_fixture.saved_comparison.COVERAGE_FORMAT)
+        self.assertEqual(counts['revision'], basis)
+        self.assertNotEqual(counts['revision'], revision)
+        self.assertFalse(counts['scientific_verification'])
+        self.assertEqual(counts['fit_scope'], 'not-checked')
+        self.assertEqual(counts['case_identity_coverage'], 'not-checked')
+        self.assertEqual(counts['pairing']['state'], 'unavailable')
+        baseline, candidate = counts['baseline'], counts['candidate']
+        self.assertEqual(baseline['declared_planned_cases'], 0)
+        self.assertEqual(baseline['measured_observations'], 10)
+        self.assertIsNone(baseline['declared_expected_observations'])
+        self.assertIsNone(baseline['reported_minus_expected_observations'])
+        self.assertEqual(tuple(candidate[key] for key in (
+            'declared_planned_cases', 'declared_expected_observations', 'declaration', 'measured_observations',
+            'reported_unavailable_observations', 'reported_minus_expected_observations')),
+            (11, 10, 'assessment.tolerances.observations', 8, 2, 0))
+        stale = [*argv, '--from-review-note', 'reports/stale.json', revision]
+        failure = self.invoke([*stale, '--coverage'])
+        self.assertEqual(failure, self.invoke(stale))
+        self.assertEqual(failure[0], 1)
+        self.assertEqual(json.loads(failure[1])['error']['code'], 'stale')
+        self.assertFalse((fixture.project / 'notes').exists())
+        self.assertEqual(fixture.git('status', '--porcelain'), '')
+
     def test_pinned_review_refuses_untrusted_paths_nonexact_revisions_and_reassigned_projects(self):
         fixture = git_fixture.SavedComparisonTests()
         fixture.setUp()
@@ -141,16 +203,20 @@ class SavedEvidenceCLITests(unittest.TestCase):
                                    ('prior.json', 'f' * len(valid), 'unknown-commit'),
                                    ('prior.json', reassigned, 'stale')]:
             with self.subTest(file=file, commit=commit):
-                returned, stdout, stderr = self.invoke([*argv, file, commit, '--json'])
+                command = [*argv, file, commit, '--json']
+                returned, stdout, stderr = self.invoke(command)
                 self.assertEqual(returned, 1)
                 self.assertEqual(json.loads(stdout)['error']['code'], code)
                 self.assertNotIn('PRIVATE', stdout + stderr)
                 self.assertNotIn(str(fixture.repository), stdout + stderr)
+                self.assertEqual(self.invoke([*command, '--coverage']), (returned, stdout, stderr))
         for flags in (['--revision', valid], ['--check-review', 'elsewhere.json'], ['--metrics', 'loss'],
-                      ['--metric', 'loss'], ['--save-review', 'new.json'], ['--coverage']):
-            with self.subTest(flags=flags), patch('tuldok_project.saved_comparison.check_review_note',
-                                                 side_effect=AssertionError('read before usage check')):
-                self.assertEqual(self.invoke([*argv, 'prior.json', valid, *flags])[0], 2)
+                      ['--metric', 'loss'], ['--save-review', 'new.json'], ['--baseline-subject', 'fit']):
+            with self.subTest(flags=flags), patch.object(snapshot, '_git',
+                                                         side_effect=AssertionError('read before usage check')):
+                original = [*argv, 'prior.json', valid, *flags]
+                self.assertEqual(self.invoke(original)[0], 2)
+                self.assertEqual(self.invoke([*original, '--coverage'])[:2], (2, ''))
 
     def test_pinned_review_rejects_a_sha256_abbreviation_and_accepts_full_sha256_revision(self):
         fixture = git_fixture.SavedComparisonTests()
