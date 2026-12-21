@@ -1,5 +1,5 @@
 """Wiring of the local proposal interface; no managed profile or project writes."""
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 import io
 import json
 import shlex
@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 
 import test_decision_proposal as proposal_fixture
 import tuldok_project
-from tuldok_project import __main__ as cli, v1
+from tuldok_project import __main__ as cli, snapshot, v1
 
 
 REV = 'a' * 40
@@ -36,10 +36,10 @@ class DecisionProposalSurface(unittest.TestCase):
         self.assertEqual(finished.exception.code, 0)
         return stdout.getvalue()
 
-    def invoke_raw(self, args):
+    def invoke_raw(self, args, *, encoding='ascii'):
         # An ASCII-only destination is sufficient to represent every returned JSON.
         raw = io.BytesIO()
-        out = io.TextIOWrapper(raw, encoding='ascii', errors='strict')
+        out = io.TextIOWrapper(raw, encoding=encoding, errors='strict')
         stderr = io.StringIO()
         with redirect_stdout(out), redirect_stderr(stderr), patch.object(
                 cli, '_database_command', side_effect=AssertionError('opened managed surface')):
@@ -74,6 +74,60 @@ class DecisionProposalSurface(unittest.TestCase):
         self.assertIn('returned revision and the note value from each chosen row', group)
         self.assertIn('not scientific verification or approval', group)
         self.assertIn('use --brief on open-many', group)
+
+    def test_empty_experiment_notes_suggest_exact_proposals_without_reading_them(self):
+        fixture = proposal_fixture.DecisionProposalTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        name = "-study name; $x " + chr(34) + chr(39)
+        selected = fixture.repo / name
+        fixture.project.rename(selected)
+        fixture.project = selected
+        fixture.selection.update(directory=selected)
+        fixture.target_fixture()
+        revision = fixture.saved()
+        args = ['experiment-notes', '--', name]
+        with chdir(fixture.repo), patch.object(snapshot, '_git', wraps=snapshot._git) as git, patch.object(
+                v1, 'list_decision_proposals', side_effect=AssertionError('opened before explicit follow-up')):
+            status, data, error = self.invoke(['experiment-notes', '--json', '--', name])
+            original_trace = git.call_args_list.copy()
+            self.assertTrue(original_trace)
+            git.reset_mock()
+            outcome, summary, stderr = self.invoke_raw(args, encoding='utf-8')
+            self.assertEqual(git.call_args_list, original_trace)
+        self.assertEqual((status, data, error), (0, {
+            'commit': revision, 'state': 'unchecked', 'notes': [], 'omitted': 0}, ''))
+        self.assertEqual((outcome, stderr), (0, ''))
+        self.assertIn(b'If the author shared proposals', summary)
+        command = shlex.split(summary.decode().splitlines()[-1])
+        self.assertEqual(command, ['tu', 'decision-proposal', 'list', '--revision', revision, '--', name])
+        with chdir(fixture.repo):
+            status, found, error = self.invoke(command[1:])
+        self.assertEqual((status, error, found['revision']), (0, '', revision))
+        self.assertEqual([row['note'] for row in found['proposals']], ['proposal.json'])
+        self.assertEqual(fixture.git('status', '--porcelain'), '')
+
+    def test_experiment_notes_hint_not_used_for_other_results(self):
+        for result, path in (
+                ({'notes': [], 'omitted': 1, 'commit': REV}, 'project'),
+                ({'notes': [], 'omitted': 0, 'commit': 'not-a-commit'}, 'project'),
+                ({'notes': [], 'omitted': 0, 'commit': REV}, 'project\nother-line'),
+                ({'notes': [{'path': 'README.md', 'targets': [], 'text': 'A report.'}],
+                  'omitted': 0, 'commit': REV}, 'project')):
+            with self.subTest(result=result, path=path), patch.object(v1, 'read_experiment_notes', return_value=result):
+                status, output, error = self.invoke_raw(['experiment-notes', path], encoding='utf-8')
+                self.assertEqual((status, error), (0, ''))
+                self.assertNotIn(b'tu decision-proposal list', output)
+        result = {'notes': [], 'omitted': 0, 'commit': REV}
+        with patch.object(v1, 'read_experiment_notes', return_value=result):
+            status, output, error = self.invoke_raw(['experiment-notes', 'study-Ω'], encoding='iso8859-1')
+            self.assertEqual((status, error), (0, ''))
+            self.assertNotIn(b'tu decision-proposal list', output)
+            status, output, error = self.invoke_raw(['experiment-notes', 'study-Ω'], encoding='utf-8')
+            self.assertEqual((status, error), (0, ''))
+            self.assertEqual(shlex.split(output.decode().splitlines()[-1])[-1], 'study-Ω')
+        with patch.object(v1, 'read_experiment_notes', side_effect=v1.Error('No manifest.', 'invalid')):
+            self.assertEqual(self.invoke_raw(['experiment-notes', 'not-a-project']), (1, b'', 'No manifest.\n'))
 
     def test_cold_recipient_follows_pinned_report_help_not_the_working_file(self):
         fixture = proposal_fixture.DecisionProposalTests()

@@ -75,6 +75,74 @@ class DecisionSurface(unittest.TestCase):
             self.assertEqual(json.loads(out), v1.check_saved_evidence(folder, path))
         self.assertEqual(fixture.git('status', '--porcelain'), '')
 
+    def test_cli_bare_name_is_an_exact_step_alias_without_a_lookup(self):
+        reference = 'steps/candidate.v2_3-final'
+        retained, latest, commit = 'a' * 32, 'b' * 32, 'c' * 40
+        selected = {
+            'products': [dict(reference=reference, run_id=retained, commit=commit, scratch=False, adopted=False)],
+            'runs': [dict(reference=reference, id=latest, state='failed', commit=commit, exit_status=1)],
+        }
+        reads = []
+
+        class Fixture:
+            decision_review = v1.Project.decision_review
+
+            def __init__(self, folder, *, dsn):
+                if (folder, dsn) != ('local-project', 'inert'):
+                    raise AssertionError('unexpected profile')
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def call(self, operation, **arguments):
+                reads.append((operation, arguments))
+                return {operation: selected[operation] if arguments['reference'] == reference else []}
+
+        def invoke(target, *options):
+            out, err = io.StringIO(), io.StringIO()
+            reads.clear()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                status = cli.main(['decision-review', 'local-project', target, '--database-url', 'inert', *options])
+            return (status, out.getvalue(), err.getvalue()), list(reads)
+
+        def calls_for(ref):
+            return [('products', {'reference': ref}), ('runs', {'reference': ref, 'limit': 1})]
+
+        sdk = Fixture('local-project', dsn='inert')
+        with self.assertRaises(v1.Error) as refused:
+            sdk.decision_review(reference.split('/')[1])
+        self.assertEqual(refused.exception.code, 'invalid-reference')
+        self.assertFalse(reads)
+
+        modules = {'psycopg': types.SimpleNamespace(Error=RuntimeError),
+                   'metadata': types.SimpleNamespace(StorageError=RuntimeError),
+                   'tuldok_project.store': types.SimpleNamespace(ProjectError=v1.Error)}
+        with patch.dict(sys.modules, modules), patch.object(v1, 'Project', Fixture):
+            pins = ('--expected-producer', retained, '--expected-latest', latest)
+            for mode in ((), ('--json',)):
+                full, explicit = invoke(reference, *mode, *pins)
+                bare, observed = invoke(reference.split('/')[1], *mode, *pins)
+                self.assertEqual(bare, full)
+                self.assertEqual((bare[0], bare[2]), (0, ''))
+                self.assertEqual(observed, explicit)
+                self.assertEqual(observed, calls_for(reference) * 2)
+            absent = 'm' * 120
+            output, absent_reads = invoke(absent, '--json')
+            self.assertEqual((output, absent_reads), invoke('steps/' + absent, '--json'))
+            self.assertEqual((output[0], json.loads(output[1])['relation']), (0, 'no-product'))
+            self.assertEqual(absent_reads, calls_for('steps/' + absent) * 2)
+            output, stale_reads = invoke(reference.split('/')[1], '--expected-latest', 'd' * 32, '--json')
+            self.assertEqual((output[0], output[1]), (1, ''))
+            self.assertEqual(stale_reads, calls_for(reference))
+            for invalid in ('benchmarks/candidate', './candidate', 'Candidate', 'candidate\n', 'n' * 121):
+                with self.subTest(reference=invalid):
+                    output, seen = invoke(invalid, '--json')
+                    self.assertEqual((output[0], output[1]), (1, ''))
+                    self.assertFalse(seen)
+
     def test_cli_forwards_only_explicit_selectors(self):
         result = {'format': 'tuldok_decision_review_v1', 'relation': 'newer-attempt',
                   'retained': {'state': 'retained'}, 'latest_attempt': {'state': 'failed'},

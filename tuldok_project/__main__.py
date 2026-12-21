@@ -474,7 +474,7 @@ def _parser():
     decision = add('decision-review', [database],
                    'read retained evidence and the latest attempt together; never run or approve work')
     decision.add_argument('--json', action='store_true', help='print the complete read-only review as JSON')
-    decision.add_argument('reference', help='step reference or unique name')
+    decision.add_argument('reference', help='steps/NAME, or bare NAME for that exact step')
     decision.add_argument('--output', help='optional named output to cite')
     decision.add_argument('--next-step', help='authored proposal, not an approved or verified recommendation')
     decision.add_argument('--expected-producer', help='optional full producer run ID to guard against changed selection')
@@ -638,20 +638,23 @@ def _compact_json(value, *, ensure_ascii=False, allow_nan=True, default=str):
     print(json.dumps(value, ensure_ascii=ensure_ascii, allow_nan=allow_nan, separators=(',', ':'), default=default))
 
 
+def _stdout_exact(text):
+    # Commands must preserve the literal path just as pinned evidence must preserve its text.
+    encoding = getattr(sys.stdout, 'encoding', None)
+    try:
+        return not encoding or text.encode(encoding).decode(encoding) == text
+    except UnicodeError:
+        return False
+
+
 def _pinned_report_json(value, *, compact):
     # The pinned reader already bounds and rechecks the saved report. Preflight the
     # complete JSON before writing; a streamed dump could leave a partial response.
     style = {'separators': (',', ':')} if compact else {'indent': 2}
     rendered = json.dumps(value, ensure_ascii=False, default=str, **style) + '\n'
-    encoding = getattr(sys.stdout, 'encoding', None)
-    if encoding:
-        try:
-            lossless = rendered.encode(encoding).decode(encoding) == rendered
-        except UnicodeError:
-            lossless = False
-        if not lossless:
-            # Some codecs alias code points or replace errors; neither preserves the report.
-            rendered = json.dumps(value, ensure_ascii=True, default=str, **style) + '\n'
+    if not _stdout_exact(rendered):
+        # Some codecs alias code points or replace errors; neither preserves the report.
+        rendered = json.dumps(value, ensure_ascii=True, default=str, **style) + '\n'
     sys.stdout.write(rendered)
 
 
@@ -3182,9 +3185,12 @@ def _decision_review(arguments, dsn):
                             ('csv_membership', arguments.group_csv)):
             if value is not None:
                 check[name] = value
+    reference = arguments.reference
+    if documents.is_name(reference):
+        reference = documents.reference('steps', reference)
     with v1.Project(arguments.folder, dsn=dsn) as client:
         result = client.decision_review(
-            arguments.reference, output=arguments.output, input_check=check,
+            reference, output=arguments.output, input_check=check,
             next_step=arguments.next_step, expected_producer=arguments.expected_producer,
             expected_latest=arguments.expected_latest)
     if arguments.json:
@@ -3557,6 +3563,16 @@ def main(argv=None):
         print('Experiment notes · author reports unchecked · Git', result['commit'])
         if not result['notes']:
             print('No committed experiment reports found for this project.')
+            if not result['omitted'] and arguments.folder.isprintable():
+                import re
+                import shlex
+                revision = result['commit']
+                if re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', revision):
+                    command = shlex.join(['tu', 'decision-proposal', 'list', '--revision', revision,
+                                          '--', arguments.folder])
+                    if _stdout_exact(command):
+                        print('If the author shared proposals, list them separately at this same Git commit:')
+                        print(command)
         for note in result['notes']:
             print(note['path'], '·', ', '.join(note['targets']))
             if 'study' in note:
