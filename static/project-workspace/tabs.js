@@ -1776,7 +1776,22 @@
     return covered.size === cited.size && selected.length <= 50 ? selected : null;
   }
 
-  function studyHistory(study, saved, act) {
+  function fullHistorySelection(ids) {
+    return Array.isArray(ids) && ids.length > 0 && ids.length <= 50 && new Set(ids).size === ids.length &&
+      ids.every(id => typeof id === 'string' && id.length === 32 && !/[^a-f0-9]/.test(id));
+  }
+
+  function restoreHistorySelection(intent, plans, validation, study, current) {
+    if (!intent || !current() || !A.may('inspect') || intent.actor !== window.TuldokAuth?.identity() ||
+        intent.check !== study.checksum || !fullHistorySelection(intent.plans) || !Array.isArray(plans) ||
+        !Array.isArray(validation) || !Array.isArray(study.validation) ||
+        validation.length !== study.validation.length || study.validation.some(ref => !validation.includes(ref))) return [];
+    const inventory = new Map();
+    for (const row of plans) inventory.set(row.plan_id, (inventory.get(row.plan_id) || 0) + 1);
+    return intent.plans.every(id => inventory.get(id) === 1) ? intent.plans : [];
+  }
+
+  function studyHistory(study, saved, act, current) {
     const panel = h('details', 'study-history'), toggle = h('summary', null, 'Browse local builds');
     const listing = h('div'), result = h('div');
     toggle.dataset.key = 'study-history';
@@ -1784,7 +1799,19 @@
     result.tabIndex = -1;
     const check = study.checksum;
     function list() {
-      saved.history = { read: P.call('saved_case', { check, history: true }), selected: new Set() };
+      const intent = saved.historySelection;
+      delete saved.historySelection;
+      const history = { selected: new Set() };
+      history.read = P.call('saved_case', { check, history: true }).then(answer => {
+        if (saved.history === history) {
+          for (const id of restoreHistorySelection(intent, answer.history, answer.validation, study, current)) {
+            history.selected.add(id);
+          }
+          history.restorePending = history.selected.size > 0;
+        }
+        return answer;
+      });
+      saved.history = history;
       display();
     }
     function display() {
@@ -1833,6 +1860,9 @@
               else selection.delete(plan.plan_id);
               update();
               delete history.readCheck;
+              history.restored?.remove();
+              history.restorePending = false;
+              history.restored = null;
               turn(result);
               result.replaceChildren();
             });
@@ -1866,12 +1896,20 @@
         if (against) group.appendChild(choices('Second', against));
         const hint = against ? 'Choose one build per target and subject on each side. Check one selection to inspect saved rows.'
           : 'Build records only. Verification checks the selected files against this study without running a build.';
-        listing.append(h('p', 'small muted', hint), group, verify, ...(verifyCited ? [verifyCited] : []), mode);
+        listing.appendChild(h('p', 'small muted', hint));
+        if (history.restorePending) {
+          history.restored = h('p', 'small muted', 'Previous build selection, not yet verified here.');
+          listing.appendChild(history.restored);
+        }
+        listing.append(group, verify, ...(verifyCited ? [verifyCited] : []), mode);
         if (history.focusMode) {
           delete history.focusMode;
           (group.querySelector('fieldset:last-child input') || mode).focus();
         }
         function verifyPage(offset) {
+          history.restored?.remove();
+          history.restorePending = false;
+          history.restored = null;
           const args = { check, from_plans: [...selected] };
           if (against) args.against_plans = [...against];
           else if (study.view) Object.assign(args, { view: true, offset });
@@ -2373,7 +2411,10 @@
     box.setAttribute('aria-live', 'polite');
     const owner = A.may('owner');
     const previous = state.ui.savedDecision;
+    const historyActor = window.TuldokAuth?.identity();
     const saved = previous?.owner === owner && !previous.away ? previous : { owner };
+    const current = () => state.screen === 'overview' && !state.sel?.overview && state.ui.savedDecision === saved &&
+      historyActor === window.TuldokAuth?.identity();
     if (!saved.read) {
       saved.read = P.call('saved_case', owner ? { include_handoff: true } : {}).then(value => {
         // A return still reads the current Git note. Restore the owner's local selection
@@ -2381,6 +2422,10 @@
         const prior = previous?.value?.handoff;
         if (owner && previous?.owner && prior?.commit && prior.text && value.handoff?.commit === prior.commit
             && value.handoff.text === prior.text) saved.handoffCard = previous.handoffCard;
+        const intent = saved.historySelection;
+        if (intent && (!current() || intent.actor !== historyActor || value.study?.checksum !== intent.check)) {
+          delete saved.historySelection;
+        }
         return saved.value = value;
       }, error => saved.value = { error });
       act.keepUI('savedDecision', saved);
@@ -2407,7 +2452,7 @@
       }
       if (study) {
         const card = studyCard(study, path, () => inspect());
-        card.appendChild(studyHistory(study, saved, act));
+        card.appendChild(studyHistory(study, saved, act, current));
         box.appendChild(card);
         return;
       }
@@ -3223,7 +3268,15 @@
     const active = () => scope && state.sel.train === 'history-study' && state.screen === 'train' &&
       state.ui.historicalStudy === scope && A.may('inspect') && scope.actor === window.TuldokAuth?.identity();
     paint(main, () => Promise.resolve(), frag => {
-      frag.append(h('h2', null, 'Checked historical study'), button('btn sm ghost', 'Back to Overview', () => act.go('overview')));
+      let intent;
+      const back = button('btn sm ghost', 'Back to Overview', () => {
+        if (back.isConnected && active() && intent && intent.read === scope.read) {
+          const {check, plans} = intent;
+          act.keepUI('savedDecision', {owner:A.may('owner'),historySelection:{check,plans,actor:scope.actor}});
+        }
+        act.go('overview');
+      });
+      frag.append(h('h2', null, 'Checked historical study'), back);
       if (!active()) {
         frag.appendChild(h('p', 'note', 'Verify the historical selection on Overview before opening it here.'));
         return;
@@ -3239,6 +3292,9 @@
             body.replaceChildren(h('p', 'note', 'Could not check that page against the selected historical plans. Verify again from Overview.'));
             return;
           }
+          const { check, from_plans: plans } = scope.args;
+          const renderArgs = scope.args.view === true ? {...scope.args, offset:note.comparison?.table?.offset} : scope.args;
+          if (fullHistorySelection(plans) && matchedHistoricalStudy(note, renderArgs)) intent = {check,plans:[...plans],read:shown};
           const columns = scope.args.view === true ? checkedHistoricalCaseIndex(note) : null;
           const history = columns && { columns, active:() => active() && body.isConnected && scope.read === shown };
           body.replaceChildren(comparisonEvidence(note, offset => {
@@ -3626,9 +3682,29 @@
       }
       ins.appendChild(su.dl);
       const steps = (r.covers && r.covers.steps) || [];
+      const historical = r.state === 'declined' || r.state === 'cancelled';
       const ul = h('ul', 'links');
-      for (const s of steps) { const m = data.map.byId.get(s.reference), li = h('li'); const b = button(null, m ? Tree.nameOf(m) : s.reference, m ? () => act.select(m.id) : null); if (!m) b.disabled = true; if (s.subjects && s.subjects.length) b.appendChild(h('span', 'why', 'subjects: ' + s.subjects.join(', '))); li.appendChild(b); ul.appendChild(li); }
-      ins.appendChild(block('What it covers · ' + plural(steps.length, 'step'), steps.length ? ul : h('p', 'note', 'Nothing.')));
+      for (const s of steps) {
+        const m = data.map.byId.get(s.reference), li = h('li');
+        const label = historical ? h('span', 'mono', s.reference)
+          : button(null, m ? Tree.nameOf(m) : s.reference, m ? () => act.select(m.id) : null);
+        if (!historical && !m) label.disabled = true;
+        if (s.subjects && s.subjects.length) label.appendChild(h('span', 'why', 'subjects: ' + s.subjects.join(', ')));
+        li.appendChild(label);
+        if (historical && m && A.may('inspect')) {
+          const current = button('btn sm ghost', 'Open current workspace view', () => {
+            if (aside._for === key && A.may('inspect')) act.select(m.id);
+          });
+          current.setAttribute('aria-label', 'Open current workspace view of ' + s.reference);
+          li.appendChild(current);
+        }
+        ul.appendChild(li);
+      }
+      const coverage = block((historical ? 'What it covered · ' : 'What it covers · ') + plural(steps.length, 'step'),
+        steps.length ? ul : h('p', 'note', 'Nothing.'));
+      if (historical && steps.length) coverage.appendChild(h('p', 'note',
+        'Historical definition contents are not shown.'));
+      ins.appendChild(coverage);
       if (r.covers && r.covers.definitions) {
         const definitions = h('details');
         const label = waiting ? 'Awaiting review' : r.state === 'declined' ? 'Declined' :

@@ -17,6 +17,7 @@ class Node {
   get childElementCount() { return this.children.length; }
   hasChildNodes() { return !!this.textContent || this.children.length > 0; }
   append(...nodes) { this.children.push(...nodes); }
+  prepend(...nodes) { this.children.unshift(...nodes); }
   insertBefore(node, before) { this.children.splice(this.children.indexOf(before),1,node); }
   replaceChildren(...nodes) { this.children = nodes; }
   setAttribute(key, value) { (this.attributes ||= {})[key] = value; }
@@ -860,6 +861,105 @@ async function declinedActivityRoute() {
   assert.match(aside.text,/Decided by Fixture reviewer.*No recorded runs/);
   assert.equal(aside.buttons.filter(button=>!button.hidden).length,0);
   console.log('Activity opens exact declined requests without background reads or approval controls.');
+}
+async function terminalRequestCoverage() {
+  const P = window.TuldokProject, S = window.LabScreens, Tree = window.LabTree;
+  const ref = 'recipes/fit-one', missing = 'steps/old-control';
+  const laterTitle = 'Renamed fit from later checkout', at = '2026-12-20T16:00:00Z';
+  const id = 'd'.repeat(32), stopped = 'e'.repeat(32), current = 'f'.repeat(32);
+  const pin = 'a'.repeat(40), step = {reference:ref,subjects:[]};
+  const actor = {kind:'agent',label:'Fixture agent'};
+  const ownerActor = {kind:'owner',label:'Fixture reviewer'};
+  const base = {id,targets:[ref],every:false,scratch:false,requested_by:actor,requested_at:at,
+    covers:{commit:pin,steps:[step,{reference:missing,subjects:[]}],definitions:{[ref]:'b'.repeat(64),[missing]:'c'.repeat(64)}},
+    decided_at:at,decided_by:ownerActor,runs:[],result:[]};
+  const declined = {...base,state:'declined',finished_at:at,
+    problem:'The request was declined because the commit and recipes/fit-one changed after review.'};
+  const cancelledBeforeStart = {...base,state:'cancelled',decided_at:null,decided_by:null,finished_at:at,
+    problem:'Cancelled by Fixture agent.',recovery:{message:'The request was cancelled. No run was recorded.',run:null}};
+  const stoppedRun = {id:stopped,reference:ref,subject:'',state:'cancelled',queued_at:at,started_at:at,finished_at:at};
+  const cancelledDuringRun = {...base,state:'cancelled',cancel_requested:true,started_at:at,finished_at:at,runs:[stoppedRun],
+    problem:'It was cancelled while it ran.',
+    recovery:{message:'Work stopped. Review the log and check which completed products can be reused.',run:stopped}};
+  const stopping = {...base,state:'running',cancel_requested:true,started_at:at,
+    runs:[{...stoppedRun,state:'running',finished_at:null}]};
+  const approved = {...base,state:'queued'};
+  const succeeded = {...base,state:'succeeded',started_at:at,finished_at:at,
+    runs:[{...stoppedRun,id:current,state:'succeeded'}]};
+  const data = {map:{byId:new Map([[ref,{id:ref,title:laterTitle,kind:'recipe'}]])}};
+  const previousName = Tree.nameOf;
+  Tree.nameOf = model => model.title;
+  const reads=[], selected=[], stay=()=>assert.fail('Only the existing selection route is allowed');
+  const actions={select:key=>selected.push(key),go:stay,openBenchmark:stay,keepUI:()=>{}};
+  let answer;
+  P.read = async (name,args) => {
+    reads.push([name,args && JSON.parse(JSON.stringify(args))]);
+    return {runs:{runs:[]},build_requests:{requests:[]},environments:{environments:[]},build_request:answer}[name]
+      ?? assert.fail('Unexpected read '+name);
+  };
+  P.call = stay;
+  const render = async (receipt,role=inspector) => {
+    identity = role;
+    answer = receipt;
+    const before = reads.length;
+    const main = new Node('main'), aside = new Node('aside');
+    aside.parentElement = new Node('section');
+    main._view = 'train';
+    S.train(main,aside,{sel:{train:'request:'+id},ui:{}},actions,data);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(reads.slice(before),[['runs',undefined],['build_requests',undefined],
+      ['environments',undefined],['build_request',{request:id}]]);
+    return aside;
+  };
+  try {
+    for (const receipt of [declined,cancelledBeforeStart,cancelledDuringRun]) {
+      const aside = await render(receipt);
+      assert.match(aside.text,/What it covered · 2 steps.*recipes\/fit-one.*steps\/old-control/);
+      assert.match(aside.text,/Historical definition contents are not shown/);
+      assert.ok(aside.text.includes('commit '+pin));
+      assert.doesNotMatch(aside.text,new RegExp(laterTitle+'|'+current));
+      const coverageList = node => node.className==='links' ? node : node.children.map(coverageList).find(Boolean);
+      const stepRefs = coverageList(aside).children
+        .map(li=>[li.children[0].tagName,li.children[0].textContent]);
+      assert.deepEqual(stepRefs,[['SPAN',ref],['SPAN',missing]],'Show the original refs as text, not as routes');
+      const currentLinks = aside.buttons.filter(b=>b.textContent==='Open current workspace view');
+      assert.deepEqual(currentLinks.map(b=>b.getAttribute('aria-label')),['Open current workspace view of '+ref]);
+      assert.ok(!aside.buttons.some(b=>b.textContent===missing),'Missing current targets are plain recorded references');
+      const before = reads.length, n = selected.length;
+      currentLinks[0].listeners.click();
+      assert.deepEqual(selected.slice(n),[ref]);
+      assert.equal(reads.length,before,'Only navigation, no current or historical data is prefetched');
+      identity = {kind:'agent',scopes:['edit']};
+      currentLinks[0].listeners.click();
+      identity = inspector;
+      aside._for = 'request:'+'b'.repeat(32);
+      currentLinks[0].listeners.click();
+      assert.equal(selected.length,n+1,'Retired or unauthorized links are inert');
+      const inspect = aside.buttons.find(b=>b.textContent==='Inspect run');
+      if (receipt===declined) assert.match(aside.text,/Declined:.*changed after review.*No recorded runs/);
+      if (receipt===cancelledBeforeStart) assert.match(aside.text,/The request was cancelled. No run was recorded.*No recorded runs/);
+      if (receipt===cancelledDuringRun) {
+        assert.match(aside.text,/It was cancelled while it ran/);
+        assert.ok(inspect);
+        inspect.listeners.click();
+        assert.equal(selected.at(-1),'run:'+stopped,'Retain the exact stopped run route separately');
+      } else assert.equal(inspect,undefined);
+    }
+    for (const receipt of [approved,succeeded,stopping]) {
+      const aside = await render(receipt,{kind:'owner',scopes:['inspect','edit','approve-execution','cancel']});
+      assert.match(aside.text,new RegExp('What it covers · 2 steps.*'+laterTitle));
+      assert.doesNotMatch(aside.text,/Historical definition contents|Open current workspace view/);
+      const open = aside.buttons.find(b=>b.textContent===laterTitle);
+      assert.ok(open);
+      open.listeners.click();
+      assert.equal(selected.at(-1),ref,'Unchanged ordinary definition route');
+      if (receipt===stopping) {
+        assert.match(aside.text,/build request .* Stop requested .* Its runs .* running/);
+        assert.ok(aside.buttons.some(b=>b.textContent==='Cancel' && !b.hidden));
+      }
+    }
+  } finally { Tree.nameOf = previousName; }
+  console.log('Declined and cancelled receipts keep recorded refs separate from optional current views and exact stopped runs.');
 }
 async function currentBenchmarkRoute() {
   const P = window.TuldokProject, S = window.LabScreens;
@@ -1797,6 +1897,94 @@ async function openCheckedHistoricalStudy() {
     }
   }
 }
+async function historicalSelectionReturn() {
+  const P=window.TuldokProject, S=window.LabScreens;
+  const descriptors=['isConnected','focus','lastChild','append','remove'].map(key=>
+    [key,Object.getOwnPropertyDescriptor(Node.prototype,key)]);
+  Node.prototype.isConnected=true; Node.prototype.focus=function(){};
+  Node.prototype.remove=function(){
+    const siblings=this.parentNode?.children;
+    const index=siblings?.indexOf(this)??-1;
+    if(index!==-1)siblings.splice(index,1);
+  };
+  Object.defineProperty(Node.prototype,'lastChild',{configurable:true,get(){return this.children.at(-1);}});
+  const append=Node.prototype.append;
+  Node.prototype.append=function(...items){
+    append.call(this,...items.map(item=>typeof item==='string'?new Node('#text',item):item));
+  };
+  const code=fs.readFileSync(path.join(__dirname,'../static/project-workspace/app.js'),'utf8');
+  const route=code.slice(code.indexOf('  function parse()'),code.indexOf('  function go('));
+  const makeParse=vm.runInNewContext('(state,location,TABS)=>{'+route+';return parse;}');
+  const id=c=>c.repeat(32), first=id('b'), second=id('c'), unrelated=id('d'), check='e'.repeat(64), commit='f'.repeat(40);
+  const validation=['steps/control','steps/candidate'];
+  const study={checksum:check,validation,question:'Did it repeat?',outcome:'Look at both.',
+    evidence:'Pinned inputs.',limitation:'Validation only.',next_experiment:'Add a holdout.',
+    cited_runs:{'steps/control':{run:id('1'),commit},'steps/candidate':{run:id('2'),commit}}};
+  const build=(plan_id,reference,run,producer)=>({plan_id,commit,finished_at:'2026-12-20T12:00:00Z',
+    runs:[{reference,run,subject:'',current:false,producer}]});
+  const inventory=[build(unrelated,validation[0],id('1'),'cited-run'),build(first,validation[0],id('3'),'different-run'),
+    build(second,validation[1],id('2'),'cited-run')];
+  const files=[inventory[1],inventory[2]].map(({runs:[r]})=>({target:r.reference,run:r.run,subject:'',name:'times',commit,
+    sha256:'1'.repeat(64),state:'matched',producer:r.producer,comparison:'bytes',original:{source:'receipt',run:r.run,commit}}));
+  const note={...study,comparison:{state:'matched',from_plans:[second,first],plan:{steps:[],counts:{build:0}},files,assessments:[]}};
+  const idle=()=>new Promise(ok=>setImmediate(ok));
+  try {
+    for (const mode of ['same','missing','ambiguous','new note','other session','other route']) {
+      identity=inspector;
+      const location={hash:'#train/history-study'};
+      const args={check,from_plans:[second,first]};
+      const state={screen:'train',sel:{train:'history-study'},ui:{
+        historicalStudy:{args,actor:inspector,read:Promise.resolve(note)}}};
+      const parse=makeParse(state,location,[['overview'],['train'],['benchmarks']]);
+      const act={keepUI:(k,v)=>{state.ui[k]=v;},go:(screen,key)=>{location.hash='#'+screen+(key?'/'+key:'');parse();}};
+      const reads=[];
+      const shownStudy=mode==='new note'?{...study,checksum:'9'.repeat(64)}:study;
+      const plans=mode==='missing'?inventory.slice(0,2):mode==='ambiguous'?[...inventory,inventory[2]]:inventory;
+      P.read=()=>assert.fail('Do not prefetch current products or schedules.');
+      P.call=async (op,args)=>{
+        assert.equal(op,'saved_case');
+        reads.push(JSON.parse(JSON.stringify(args)));
+        if(args.history) return {history:plans,validation};
+        if(args.from_plans) return {study:note};
+        return {study:shownStudy,path:'validation-case.md'};
+      };
+      const train=new Node('main'); train._view='train/history-study';
+      S.train(train,new Node('aside'),state,act,{});
+      await idle();
+      only(train.buttons,n=>n.textContent==='Back to Overview').listeners.click();
+      assert.equal(state.ui.historicalStudy,undefined);
+      assert.deepEqual(JSON.parse(JSON.stringify(state.ui.savedDecision)),
+        {owner:false,historySelection:{check,plans:[second,first],actor:inspector}},mode);
+      if(mode==='other route'){act.go('benchmarks');act.go('overview');}
+      if(mode==='other session') identity={...inspector};
+      const overview=savedDecisionScreen(state,act);
+      await idle();
+      assert.deepEqual(reads,[{}],mode);
+      const panel=only(flatPlot(overview),n=>n.className==='study-history');
+      assert.equal(panel.open,false);
+      panel.open=true;panel.listeners.toggle();await idle();
+      const choices=()=>flatPlot(panel).filter(n=>n.type==='checkbox'&&n.checked).map(n=>n.dataset.key);
+      const verify=()=>only(panel.buttons,n=>n.dataset.key==='history-verify');
+      assert.deepEqual(reads,[{},{check:shownStudy.checksum,history:true}],mode);
+      assert.deepEqual(choices(),mode==='same'?['history-'+first,'history-'+second]:[],mode);
+      assert.equal(verify().disabled,mode!=='same',mode);
+      assert.equal(panel.text.includes('Previous build selection, not yet verified here.'),mode==='same',mode);
+      if(mode==='same'){
+        verify().listeners.click();await idle();
+        assert.deepEqual(reads.at(-1),{check,from_plans:[second,first]},'Retain selection order only after explicit verification.');
+        assert.doesNotMatch(panel.text,/Previous build selection, not yet verified here/);
+        only(panel.buttons,n=>n.textContent==='Refresh build list').listeners.click();await idle();
+        assert.deepEqual(choices(),[],'Refresh does not replay a consumed selection hint.');
+        assert.equal(verify().disabled,true);
+      }
+    }
+  } finally {
+    for(const [key,value] of descriptors) {
+      if(value) Object.defineProperty(Node.prototype,key,value); else delete Node.prototype[key];
+    }
+  }
+  console.log('Historical Train returns only exact plan intent; fresh matching builds are unchecked until explicitly verified.');
+}
 async function historicalControlCaseFocus() {
   const P=window.TuldokProject, S=window.LabScreens;
   const id=c=>c.repeat(32), plan=id('b'), check='a'.repeat(64), commit='d'.repeat(40);
@@ -2025,5 +2213,5 @@ async function proposalStepEditorWiring() {
 }
 pendingPreview().then(stopRequested).then(coldAssessment).then(savedStepPlan).then(checkedProducerLinks)
   .then(objectivePartialMeasurements)
-  .then(declinedActivityRoute).then(currentBenchmarkRoute).then(caseReturnContinuity).then(inspectExactPredictionRow).then(modelComparisonIntervals).then(frontierRingExplanation)
-  .then(allSubjectsMeasuredHeading).then(verifyCitedBuilds).then(openCheckedHistoricalStudy).then(historicalControlCaseFocus).then(checkPriorLinkedFollowup).then(proposalStepEditorWiring).catch(error => { console.error(error); process.exitCode = 1; });
+  .then(declinedActivityRoute).then(terminalRequestCoverage).then(currentBenchmarkRoute).then(caseReturnContinuity).then(inspectExactPredictionRow).then(modelComparisonIntervals).then(frontierRingExplanation)
+  .then(allSubjectsMeasuredHeading).then(verifyCitedBuilds).then(openCheckedHistoricalStudy).then(historicalSelectionReturn).then(historicalControlCaseFocus).then(checkPriorLinkedFollowup).then(proposalStepEditorWiring).catch(error => { console.error(error); process.exitCode = 1; });
