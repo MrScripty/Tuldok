@@ -425,7 +425,10 @@ window.LabScreens = (() => {
         if (window.TuldokDecisionProposal) {
           const proposal = state.ui.decisionProposal || (state.ui.decisionProposal = {});
           frag.appendChild(window.TuldokDecisionProposal.mount(P.call, proposal,
-            () => state.ui.decisionProposal === proposal && window.LabActions.may('inspect')));
+            () => state.ui.decisionProposal === proposal && window.LabActions.may('inspect'), {
+              allowed: () => !!E && window.LabActions.may('edit') && window.LabActions.may('request'),
+              open: ref => act.select('edit:' + ref),
+            }));
         }
       }
       const row = h('div', 'ov-row');

@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm'), path = require('node:path');
 let activeElement;
 class Node {
-  constructor(tag) { this.tagName = tag; this.children = []; this.listeners = {}; this.textContent = ''; this.value = ''; }
+  constructor(tag) { this.tagName = tag; this.children = []; this.listeners = {}; this.textContent = ''; this.value = ''; this.dataset = {}; this.isConnected = true; }
   append(...nodes) { this.children.push(...nodes); }
   setAttribute() {}
   focus() { if (!this.disabled) { this.focused = true; activeElement = this; } }
@@ -646,6 +646,86 @@ async function main() {
     ['decision_proposal_plan',{name:sameName,revision:noteRevision}],
     ['decision_proposal_plan',{name:sameName,revision:noteRevision}],
   ]);
+  {
+    // Two independently authored same-title steps. A kept alternative cannot drive the shortcut.
+    const name = 'steer', liveCommit = '4'.repeat(40), pinnedCommit = '5'.repeat(40);
+    const step = 'steps/selected', alternative = 'steps/alternative';
+    const source = {path:'notes/steer.json',revision:pinnedCommit,blob:'6'.repeat(40),sha256:'7'.repeat(64)};
+    const selected = {...record, proposal:{...record.proposal, question:'Same title', target:{reference:step}},
+      proposal_source:source, comparison:{state:'checked',revision:pinnedCommit,files:[]},
+      prepared_target:{state:'ready-for-preview',reference:step,reason:null,revision:pinnedCommit}};
+    const kept = {...selected, proposal:{...selected.proposal,target:{reference:alternative}},
+      proposal_source:{...source,path:'notes/other.json',blob:'8'.repeat(40)}};
+    const ready = {...planResult, target:step, proposal_source:source, planning_revision:liveCommit, state:'ready',
+      counts:{build:1,blocked:0,'set-up':0,ready:1,built:0},
+      steps:[{reference:'environments/cpu',action:'ready'},{reference:step,action:'build'}]};
+    const targetOf = card => planOutputOf(planOf(card)).children[0]?.children
+      .find(n => n.dataset.key === 'decision-proposal-current-step');
+    let allowed = true, activeCard = true;
+    const routes = [], exact = [];
+    const options = {allowed: () => allowed, open: ref => routes.push(ref)};
+    async function planCard(reply, open = selected, access = options) {
+      const card = view.mount(async (...args) => {
+        exact.push(args);
+        if (reply instanceof Error) throw reply;
+        return reply;
+      }, {name,revision:pinnedCommit,value:open,anchor:kept}, () => activeCard, access);
+      assert.equal(targetOf(card),undefined, 'Opening a checked note does not arm navigation.');
+      await planButton(planOf(card)).listeners.click();
+      return card;
+    }
+    const exactCard = await planCard(ready);
+    const shortcut = targetOf(exactCard);
+    assert.equal(shortcut.textContent,'Open current step editor');
+    assert.equal(shortcut.type,'button');
+    assert.match(exactCard.text,/separate review.*does not carry over this Git check or start a plan/);
+    assert.deepEqual(routes,[]);
+    assert.deepEqual(JSON.parse(JSON.stringify(exact)), [['decision_proposal_plan',{name,revision:pinnedCommit}]]);
+    shortcut.listeners.click();
+    assert.deepEqual(routes,[step]);
+    assert.equal(exact.length,1,'A shortcut only selects the definition; it performs no plan/read/mutation itself.');
+    allowed = false; shortcut.listeners.click();
+    assert.equal(targetOf(await planCard(ready)),undefined);
+    allowed = true; activeCard = false; shortcut.listeners.click();
+    activeCard = true; shortcut.isConnected = false; shortcut.listeners.click();
+    assert.deepEqual(routes,[step],'Revoked, replaced-session, and detached controls are inert.');
+    const obsoleteCard = await planCard(ready);
+    const obsolete = targetOf(obsoleteCard);
+    const input = obsoleteCard.children[2].children[0].children[0];
+    input.value = 'other'; input.listeners.input();
+    obsolete.listeners.click();
+    assert.deepEqual(routes,[step],'Reopening or changing the name retires the old control.');
+    let settle;
+    const late = view.mount(() => new Promise(resolve => { settle = resolve; }),
+      {name,revision:pinnedCommit,value:selected,anchor:kept}, () => true, options);
+    const waiting = planButton(planOf(late)).listeners.click();
+    const lateName = late.children[2].children[0].children[0];
+    lateName.value = 'other'; lateName.listeners.input();
+    settle(ready); await waiting;
+    assert.ok(!late.text.includes('Open current step editor'),'A late previous result cannot arm the editor link.');
+
+    for (const response of [
+      Object.assign(Error('detail withheld'),{code:'dirty'}),
+      Object.assign(Error('detail withheld'),{code:'selected-files-changed'}),
+      Object.assign(Error('detail withheld'),{code:'stale'}),
+      {...ready,state:'blocked',notice:'Review pinned private files on the authorized machine.'},
+      {...ready,counts:{...ready.counts,build:0,built:1},steps:[{reference:step,action:'built'}]},
+      {...ready,target:alternative},
+      {...ready,proposal_source:{...source,path:'notes/other.json'}},
+      {...ready,proposal_source:{...source,sha256:'9'.repeat(64)}},
+      {...ready,planning_revision:'HEAD'},
+      {...ready,steps_omitted:1},
+      {...ready,steps:[...ready.steps,{reference:alternative,action:'build'}]},
+    ]) assert.equal(targetOf(await planCard(response)),undefined);
+    for (const reference of ['steps/a\n','steps/a,b','recipes/a','steps/a/other']) {
+      const wrong = {...selected,proposal:{...selected.proposal,target:{reference}},
+        prepared_target:{...selected.prepared_target,reference}};
+      assert.equal(targetOf(await planCard({...ready,target:reference,steps:[{reference,action:'build'}]},wrong)),undefined);
+    }
+    assert.equal(targetOf(await planCard(ready, {...selected,prepared_target:{
+      ...selected.prepared_target,state:'blocked',reason:'selected-files-changed'}})),undefined);
+    assert.deepEqual(routes,[step]);
+  }
   console.log('Decision proposal view: all assertions passed');
 }
 main().catch(error => {console.error(error);process.exitCode=1;});

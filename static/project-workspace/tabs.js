@@ -1610,6 +1610,52 @@
     'no-citation': 'No citation for this target and subject'
   };
 
+  // A plan selects all its runs for the validation targets, not only its cited rows.
+  function citedHistoryPlans(study, plans, validation) {
+    const hex = (value, size) => typeof value === 'string' && value.length === size && !/[^0-9a-f]/.test(value);
+    const revision = value => hex(value, 40) || hex(value, 64);
+    const target = /^(steps|benchmarks)\/[a-z0-9][a-z0-9._-]{0,119}(?![\s\S])/;
+    const subject = /^[a-z0-9][a-z0-9._-]{0,119}(?![\s\S])/;
+    if (!hex(study.checksum, 64) || !Array.isArray(study.validation) || !Array.isArray(validation) ||
+        !validation.length || validation.length !== study.validation.length ||
+        !validation.every((ref, i) => typeof ref === 'string' && target.test(ref) && ref === study.validation[i])) return null;
+    const targets = new Set(validation), citations = study.cited_runs;
+    if (targets.size !== validation.length || !citations || typeof citations !== 'object' || Array.isArray(citations)) return null;
+    const cited = new Map(Object.entries(citations)), citedTargets = new Set(), citedRuns = new Set();
+    for (const [key, row] of cited) {
+      const [ref, name, extra] = key.split('#');
+      if (!targets.has(ref) || extra !== undefined || (ref.startsWith('benchmarks/') ? !name || !subject.test(name) : name !== undefined) ||
+          !hex(row?.run, 32) || !revision(row?.commit) || citedRuns.has(row.run)) return null;
+      citedTargets.add(ref);
+      citedRuns.add(row.run);
+    }
+    if (citedTargets.size !== targets.size) return null;
+    const covered = new Set(), planIds = new Set(), selected = [];
+    for (const plan of plans) {
+      if (!hex(plan?.plan_id, 32) || planIds.has(plan.plan_id) || !revision(plan.commit) ||
+          !Array.isArray(plan.runs) || !plan.runs.length) return null;
+      planIds.add(plan.plan_id);
+      let count = 0;
+      for (const row of plan.runs) {
+        if (!targets.has(row?.reference) || !hex(row.run, 32) || (row.reference.startsWith('benchmarks/')
+          ? typeof row.subject !== 'string' || !subject.test(row.subject) : row.subject !== '')) return null;
+        if (!citedRuns.has(row.run) && row.producer !== 'cited-run') continue;
+        const key = row.subject ? row.reference + '#' + row.subject : row.reference;
+        const original = cited.get(key);
+        if (original?.run !== row.run || original.commit !== plan.commit || row.producer !== 'cited-run' ||
+            typeof row.current !== 'boolean' || covered.has(key)) return null;
+        covered.add(key);
+        count += 1;
+      }
+      if (count) {
+        if (count !== plan.runs.length) return null;
+        selected.push(plan.plan_id);
+      }
+    }
+    // The same bound as the existing from_plans history selector.
+    return covered.size === cited.size && selected.length <= 50 ? selected : null;
+  }
+
   function studyHistory(study, saved) {
     const panel = h('details', 'study-history'), toggle = h('summary', null, 'Browse local builds');
     const listing = h('div'), result = h('div');
@@ -1634,8 +1680,22 @@
         const against = history.against;
         const verify = button('btn sm primary', against ? 'Compare selections' : 'Verify selected builds', () => verifyPage());
         verify.dataset.key = 'history-verify';
+        const inputs = new Map();
+        const cited = !against && A.may('inspect') ? citedHistoryPlans(study, plans, validation) : null;
+        const verifyCited = cited && button('btn sm', 'Verify cited builds', () => {
+          if (!verifyCited.isConnected || !panel.open || saved.history !== history || saved.value?.study?.checksum !== check ||
+              history.against || selected.size || !A.may('inspect')) return;
+          for (const id of cited) {
+            selected.add(id);
+            inputs.get(id).checked = true;
+          }
+          update();
+          verifyPage();
+        });
+        if (verifyCited) verifyCited.dataset.key = 'history-verify-cited';
         function update() {
           verify.disabled = !selected.size || !!(against && !against.size);
+          if (verifyCited) verifyCited.disabled = !!selected.size;
         }
         update();
         function choices(side, selection) {
@@ -1647,6 +1707,7 @@
             input.type = 'checkbox';
             input.dataset.key = 'history-' + side + plan.plan_id;
             input.checked = selection.has(plan.plan_id);
+            if (verifyCited) inputs.set(plan.plan_id, input);
             input.addEventListener('change', () => {
               if (input.checked) selection.add(plan.plan_id);
               else selection.delete(plan.plan_id);
@@ -1685,7 +1746,7 @@
         if (against) group.appendChild(choices('Second', against));
         const hint = against ? 'Choose one build per target and subject on each side. Check one selection to inspect saved rows.'
           : 'Build records only. Verification checks the selected files against this study without running a build.';
-        listing.append(h('p', 'small muted', hint), group, verify, mode);
+        listing.append(h('p', 'small muted', hint), group, verify, ...(verifyCited ? [verifyCited] : []), mode);
         if (history.focusMode) {
           delete history.focusMode;
           (group.querySelector('fieldset:last-child input') || mode).focus();

@@ -2,6 +2,8 @@
 from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
+import shlex
+import subprocess
 import sys
 import types
 import unittest
@@ -27,6 +29,13 @@ PLAN = ('decision-proposal', 'plan', 'project', 'decision', '--revision', REV)
 
 
 class DecisionProposalSurface(unittest.TestCase):
+    def help_text(self, *args):
+        stdout = io.StringIO()
+        with redirect_stdout(stdout), self.assertRaises(SystemExit) as finished:
+            cli.main((*args, '--help'))
+        self.assertEqual(finished.exception.code, 0)
+        return stdout.getvalue()
+
     def invoke_raw(self, args):
         # An ASCII-only destination is sufficient to represent every returned JSON.
         raw = io.BytesIO()
@@ -43,26 +52,96 @@ class DecisionProposalSurface(unittest.TestCase):
         return status, json.loads(raw), stderr
 
     def test_help_distinguishes_git_proposals_saved_comparisons_and_replay(self):
-        def help_text(*args):
-            stdout = io.StringIO()
-            with redirect_stdout(stdout), self.assertRaises(SystemExit) as finished:
-                cli.main((*args, '--help'))
-            self.assertEqual(finished.exception.code, 0)
-            return stdout.getvalue()
-
         listing = 'tu decision-proposal list PROJECT --revision FULL_COMMIT'
         recheck = 'tu compare-saved-evidence PROJECT --check-review FILE'
-        top = help_text()
+        top = self.help_text()
         self.assertLess(top.index(listing), top.index(recheck))
         self.assertLess(top.index(recheck), top.index('Saved validation case: tu saved-case PROJECT --summary'))
         self.assertIn('Named replay receipt: tu resume PROJECT RECEIPT --summary', top)
-        group = help_text('decision-proposal')
+        group = self.help_text('decision-proposal')
         batch = 'tu decision-proposal open-many PROJECT NOTE [NOTE ...] --revision FULL_COMMIT --compact'
+        pinned = ('tu compare-saved-evidence PROJECT --from-review-note '
+                  'REPORT_NOTE FULL_BASIS_COMMIT --compact')
         self.assertLess(group.index(listing), group.index(batch))
-        self.assertLess(group.index(batch), group.index(recheck + ' --compact'))
+        self.assertLess(group.index(batch), group.index(pinned))
+        self.assertNotIn(recheck, group)
+        self.assertIn('linked comparison stored under notes/', group)
+        self.assertIn('proposal.comparison_report.path without the leading notes/', group)
+        self.assertIn('proposal.basis_revision for FULL_BASIS_COMMIT', group)
+        self.assertIn('not necessarily the proposal delivery or --compare-to commit', group)
+        self.assertIn('names its evidence commit separately', group)
+        self.assertIn('--check-review only for a separately supplied report file', group)
         self.assertIn('returned revision and the note value from each chosen row', group)
         self.assertIn('not scientific verification or approval', group)
         self.assertIn('use --brief on open-many', group)
+
+    def test_cold_recipient_follows_pinned_report_help_not_the_working_file(self):
+        fixture = proposal_fixture.DecisionProposalTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        expected, edited = fixture.report_fixture()
+        evidence = expected['revision']
+        link = 'notes/reports/prior.json'
+        fixture.write(link, expected)
+        basis = fixture.commit('Archive the original report under a nested note path')
+        fixture.selection.update(revision=basis, comparison_report=link)
+        delivery = fixture.saved()
+        fixture.write(link, edited)
+        current = fixture.commit('Keep an edited comparison apart from the original archived report')
+        self.assertEqual(len({basis, evidence, delivery, current}), 4)
+
+        recipient = fixture.root / 'recipient'
+        fixture.git('clone', '-q', '--no-hardlinks', str(fixture.repo), str(recipient))
+
+        def recipient_git(*args):
+            return subprocess.check_output(['git', '-C', str(recipient), *args], text=True).strip()
+
+        recipient_git('remote', 'remove', 'origin')
+        self.assertEqual((recipient_git('remote'), recipient_git('rev-parse', 'HEAD')), ('', current))
+        project = str(recipient / fixture.project.name)
+        working = recipient / fixture.project.name / link
+        working.write_text(json.dumps({**edited, 'working-copy-only': True}), encoding='utf-8')
+        before = working.read_bytes(), recipient_git('status', '--porcelain')
+        self.assertTrue(before[1])
+
+        status, reopened, stderr = self.invoke((
+            'decision-proposal', 'open', project, 'proposal.json', '--revision', delivery, '--compare-to', current))
+        self.assertEqual((status, stderr), (0, ''))
+        authored = reopened['proposal']
+        self.assertEqual(authored['comparison_report']['path'], link)
+        self.assertEqual(authored['basis_revision'], basis)
+        self.assertEqual(reopened['proposal_source']['revision'], delivery)
+        self.assertEqual(reopened['comparison']['revision'], current)
+        self.assertEqual(reopened['original']['comparison_report']['state'], 'checked')
+        self.assertEqual(reopened['original']['comparison_report']['revision'], evidence)
+        self.assertFalse(reopened['scientific_verification'])
+        status, brief, stderr = self.invoke((
+            'decision-proposal', 'open-many', project, 'proposal.json', '--revision', delivery,
+            '--compare-to', current, '--brief'))
+        self.assertEqual((status, stderr), (0, ''))
+        [choice] = brief['choices']
+        report = brief['reports'][choice['report']]
+        self.assertEqual((report['source']['path'], report['source']['revision']), (link, basis))
+        self.assertEqual(report['revision'], evidence)
+
+        command = next(line.strip() for line in self.help_text('decision-proposal').splitlines()
+                       if line.lstrip().startswith('tu compare-saved-evidence'))
+        selectors = {'PROJECT': project, 'REPORT_NOTE': authored['comparison_report']['path'].removeprefix('notes/'),
+                     'FULL_BASIS_COMMIT': authored['basis_revision']}
+        argv = tuple(selectors.get(word, word) for word in shlex.split(command)[1:])
+        def recheck(flags):
+            # The existing comparison interface emits UTF-8; proposal JSON above is ASCII-safe.
+            with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err, patch.object(
+                    cli, '_database_command', side_effect=AssertionError('opened managed surface')):
+                status = cli.main(flags)
+            return status, json.loads(out.getvalue()), err.getvalue()
+
+        self.assertEqual(recheck(argv), (0, expected, ''))
+        status, refused, _ = recheck(tuple(current if arg == basis else arg for arg in argv))
+        self.assertEqual((status, refused['error']['code']), (1, 'stale'))
+        status, refused, _ = recheck(('compare-saved-evidence', project, '--check-review', str(working), '--compact'))
+        self.assertEqual((status, refused['error']['code']), (1, 'stale'))
+        self.assertEqual((working.read_bytes(), recipient_git('status', '--porcelain')), before)
 
     def test_preview_passes_only_declared_selectors_and_keeps_utf8_json(self):
         with patch.object(v1, 'preview_decision_proposal', return_value={'question': 'café'}) as preview:

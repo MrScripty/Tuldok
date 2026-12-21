@@ -259,6 +259,24 @@ window.TuldokDecisionProposal = (() => {
     if (value.steps_omitted) panel.append(el('p', `${value.steps_omitted} additional plan entries not shown.`));
     panel.append(el('p', value.notice, 'note')); return panel;
   }
+  function savedStepReference(value, preview, name) {
+    const ref = value.proposal?.target?.reference, pinned = value.prepared_target;
+    const source = value.proposal_source, shown = preview?.proposal_source, counts = preview?.counts;
+    if (typeof ref !== 'string' || !/^steps\/[a-z0-9][a-z0-9._-]{0,119}(?![\s\S])/.test(ref) ||
+        value.original?.state !== 'checked' || value.comparison?.state !== 'checked' ||
+        pinned?.state !== 'ready-for-preview' || pinned.reference !== ref || pinned.reason !== null ||
+        pinned.revision !== value.comparison.revision || preview?.target !== ref ||
+        source?.path !== 'notes/' + name + '.json' || shown?.path !== source.path ||
+        shown.revision !== source.revision || shown.blob !== source.blob ||
+        typeof source.sha256 !== 'string' || source.sha256.length !== 64 || !isRevision(source.sha256) ||
+        shown.sha256 !== source.sha256 || typeof preview.planning_revision !== 'string' ||
+        !isRevision(preview.planning_revision) ||
+        preview.format !== 'tuldok_decision_proposal_plan_v1' || preview.state !== 'ready' ||
+        counts?.build !== 1 || counts.blocked !== 0 || counts['set-up'] !== 0 ||
+        preview.steps_omitted !== 0 || !Array.isArray(preview.steps)) return null;
+    const builds = preview.steps.filter(step => step?.action === 'build');
+    return builds.length === 1 && builds[0].reference === ref ? ref : null;
+  }
   function comparisonIdentity(value) {
     const source = value?.proposal_source, project = value?.proposal?.project;
     if (value?.format !== 'tuldok_decision_proposal_check_v1' || value.scientific_verification !== false ||
@@ -402,7 +420,7 @@ window.TuldokDecisionProposal = (() => {
     else panel.append(el('p', 'No differences in these checked, selected Git pins. This does not compare findings.', 'note'));
     return panel;
   }
-  function mount(call, state = {}, isCurrent = () => true) {
+  function mount(call, state = {}, isCurrent = () => true, savedStep) {
     const root = el('section', null, 'decision-review decision-proposal');
     root.append(el('h2', 'Decision proposal'), el('p', 'Find proposals committed with this project, or enter a name and full Git revision to reopen an older proposal.', 'note'));
     const form = el('form', null, 'proposal-selection');
@@ -482,8 +500,24 @@ window.TuldokDecisionProposal = (() => {
         if (!activeSelection() || state.value !== value) return;
         button.disabled = !!state.planRead;
         message.textContent = state.planMessage || '';
-        if (state.planValue) preview.replaceChildren(renderPlan(state.planValue));
-        else preview.replaceChildren();
+        const shown = state.planValue;
+        if (!shown) { preview.replaceChildren(); return; }
+        const result = renderPlan(shown);
+        const ref = savedStep?.allowed() ? savedStepReference(value, shown, state.name) : null;
+        if (ref) {
+          const open = el('button', 'Open current step editor', 'btn sm');
+          open.type = 'button';
+          open.dataset.key = 'decision-proposal-current-step';
+          open.setAttribute('aria-label', 'Open current step editor: ' + ref);
+          open.addEventListener('click', () => {
+            if (!open.isConnected || !activeSelection() || state.paintPlan !== paintPlan ||
+                state.value !== value || state.planValue !== shown || !savedStep.allowed()) return;
+            savedStep.open(ref);
+          });
+          result.append(el('p', 'This opens the current step editor for a separate review. ' +
+            'It does not carry over this Git check or start a plan.', 'note'), open);
+        }
+        preview.replaceChildren(result);
       }
       state.paintPlan = paintPlan; paintPlan();
       button.addEventListener('click', async () => {

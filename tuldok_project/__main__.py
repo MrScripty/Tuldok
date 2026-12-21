@@ -102,8 +102,14 @@ def _parser():
                     '  tu decision-proposal open-many PROJECT NOTE [NOTE ...] --revision FULL_COMMIT --compact\n'
                     'Use the returned revision and the note value from each chosen row (one to four).\n'
                     'For a short handoff with shared evidence, use --brief on open-many.\n'
-                    'To read the numbers from a linked saved comparison, recheck its named report file:\n'
-                    '  tu compare-saved-evidence PROJECT --check-review FILE --compact\n'
+                    'For a linked comparison stored under notes/, recheck its exact committed report:\n'
+                    '  tu compare-saved-evidence PROJECT --from-review-note REPORT_NOTE FULL_BASIS_COMMIT --compact\n'
+                    'REPORT_NOTE is proposal.comparison_report.path without the leading notes/.\n'
+                    'Use proposal.basis_revision for FULL_BASIS_COMMIT. In --brief, the linked report source\n'
+                    'provides the same path and revision as source.path and source.revision.\n'
+                    'The basis holds the report, not necessarily the proposal delivery or --compare-to commit.\n'
+                    'The report names its evidence commit separately. Do not substitute the working file.\n'
+                    'Use --check-review only for a separately supplied report file.\n'
                     'A checked report is not scientific verification or approval.',
         formatter_class=argparse.RawDescriptionHelpFormatter)
     proposal_commands = proposal.add_subparsers(dest='proposal_action', required=True)

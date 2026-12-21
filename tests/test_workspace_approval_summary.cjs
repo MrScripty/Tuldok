@@ -166,6 +166,7 @@ const tabsSource = fs.readFileSync(tabs,'utf8'), exposeFixture = '  S.paint = pa
 assert.ok(tabsSource.includes(exposeFixture));
 vm.runInContext(tabsSource.replace(exposeFixture, '  S.assessmentFixture = assessmentSection; S.comparisonChartFixture = chartSection;\n' + exposeFixture),
   context,{filename:tabs});
+const savedDecisionScreen = window.LabScreens.savedDecision;
 // Existing chart response: the server has stripped the legacy producer's recipe and title.
 const errorMetric = {id:'error',title:'Absolute error',better:'lower'};
 const chartData = {form:'comparison',statistic:'median',subject_count:2,missing:[],group:null,
@@ -1080,6 +1081,175 @@ async function allSubjectsMeasuredHeading() {
   assert.match(main.text,/Inspect cases · Stepper k1/);
   console.log('Benchmarks names the maximum measured count and preserves the separate case inspection.');
 }
+async function verifyCitedBuilds() {
+  const P = window.TuldokProject;
+  const run = hex=>hex.repeat(32), commit='d'.repeat(40), check='e'.repeat(64);
+  const [trial, control] = ['steps/gpu-one','steps/gpu-two'];
+  const cited = (reference, id, subject='')=>({reference,subject,run:run(id),producer:'cited-run',current:false});
+  const plan = (id,...runs)=>({plan_id:run(id),commit,finished_at:'2026-12-20T15:00:00Z',runs});
+  const first=plan('1',cited(trial,'a')), second=plan('2',cited(control,'b'));
+  const newer=plan('3',{...cited(trial,'c'),run:run('a').slice(0,-1)+'c',producer:'different-run',current:true});
+  const history=[newer,second,first], validation=[trial,control];
+  const study={checksum:check,validation,question:'Did validation repeat?',outcome:'Review both.',
+    limitation:'Only validation.',evidence:'See the receipts.',next_experiment:'Try another case.',
+    cited_runs:{[trial]:{run:run('a'),commit},[control]:{run:run('b'),commit}}};
+  const idle=()=>new Promise(resolve=>setImmediate(resolve));
+  const nodeConnected=Object.getOwnPropertyDescriptor(Node.prototype,'isConnected');
+  const nodeFocus=Object.getOwnPropertyDescriptor(Node.prototype,'focus');
+  Node.prototype.isConnected=true;
+  Node.prototype.focus=function(){};
+  try {
+    async function open(plans=history, refs=validation, original=study) {
+      identity=inspector;
+      const value={study:original,path:'validation-case.md'}, reads=[];
+      const saved={owner:false,read:Promise.resolve(value),value};
+      let answer, reply={history:plans,validation:refs};
+      const noChange=()=>assert.fail('Verification is not a route, approval or write.');
+      P.read=noChange;
+      P.call=async (op,args)=>{
+        assert.equal(op,'saved_case');
+        reads.push(JSON.parse(JSON.stringify(args)));
+        if (args.history) return reply;
+        assert.ok(args.from_plans);
+        return new Promise((resolve,reject)=>{answer={resolve,reject};});
+      };
+      const root=savedDecisionScreen({ui:{savedDecision:saved}},{go:noChange,select:noChange,keepUI:noChange});
+      const panel=only(flatPlot(root),n=>n.className==='study-history');
+      const button=key=>panel.buttons.find(n=>n.dataset.key===key);
+      const boxes=()=>flatPlot(panel).filter(n=>n.type==='checkbox');
+      assert.equal(reads.length,0,'Do not prefetch history.');
+      panel.open=true; panel.listeners.toggle();
+      await idle();
+      assert.deepEqual(reads,[{check,history:true}]);
+      return {panel,button,boxes,reads,saved,refresh: async next=>{
+        reply=next; only(panel.buttons,n=>n.text==='Refresh build list').listeners.click(); await idle();
+      },resolve:result=>answer.resolve(result),refuse:()=>answer.reject(new Error('Cited files changed.'))};
+    }
+    const shortcut='history-verify-cited', manual='history-verify';
+    const opened=await open(), quick=opened.button(shortcut);
+    assert.ok(quick,'Exact cited history offers one explicit verification.');
+    assert.equal(quick.text,'Verify cited builds');
+    assert.equal(opened.button(manual).disabled,true);
+    assert.deepEqual(opened.boxes().map(box=>box.checked),[false,false,false]);
+    quick.listeners.click();
+    assert.deepEqual(opened.boxes().map(box=>box.checked),[false,true,true]);
+    assert.deepEqual(opened.reads,[{check,history:true},{check,from_plans:[run('2'),run('1')]}]);
+    assert.doesNotMatch(opened.panel.text,/outputs match the receipt/);
+    quick.listeners.click();
+    assert.equal(opened.reads.length,2,'No duplicate read while the check is outstanding.');
+    opened.resolve({study:{...study,comparison:{state:'matched',plan:{steps:[],counts:{build:0}},files:[],assessments:[],
+      from_plans:[run('2'),run('1')],runs:study.cited_runs}}});
+    await idle();
+    assert.match(opened.panel.text,/Selected evidence.*The local outputs match the receipt/);
+    assert.equal(opened.button(manual).disabled,false);
+
+    const score='benchmarks/score', alpha=cited(score,'a','fit-a'), beta=cited(score,'b','zero');
+    const report={...study,validation:[score],view:{outcome:'regressed'},cited_runs:{[score+'#fit-a']:{run:run('a'),commit},
+      [score+'#zero']:{run:run('b'),commit}}};
+    const samePlan=await open([plan('1',alpha,beta)],[score],report);
+    samePlan.button(shortcut).listeners.click();
+    assert.deepEqual(samePlan.reads.at(-1),{check,from_plans:[run('1')],view:true});
+    samePlan.refuse(); await idle();
+    assert.match(samePlan.panel.text,/Cited files changed/);
+    assert.doesNotMatch(samePlan.panel.text,/outputs match the receipt/);
+
+    for (const [plans, refs, original] of [
+      [[first,second,plan('4',cited(trial,'a'))],validation,study], // Duplicate producer in different plans.
+      [[first,{...second,plan_id:first.plan_id}],validation,study], // Duplicate plan identity.
+      [[first,second,plan('4',cited('steps/foreign','a'))],validation,study],
+      [[first,second],['steps/foreign',control],study],
+      [[first],validation,study],
+      [[first,{...second,commit:'f'.repeat(40)}],validation,study],
+      [[first,plan('2',{...cited(control,'b'),current:null})],validation,study],
+      [[first,plan('2',cited(control,'b'),newer.runs[0])],validation,study], // A plan pulls in the extra run too.
+      [[plan('1',alpha,{...beta,subject:'other'})],[score],report],
+      [[first,second],validation,{...study,cited_runs:{[trial]:study.cited_runs[trial]}}],
+    ]) {
+      const omitted=await open(plans,refs,original);
+      assert.equal(omitted.button(shortcut),undefined);
+      assert.ok(omitted.button(manual),'Unproven coverage retains the existing manual selection.');
+      assert.equal(omitted.reads.length,1);
+    }
+
+    const stale=await open(), old=stale.button(shortcut);
+    const [firstManual]=stale.boxes();
+    firstManual.checked=true; firstManual.listeners.change();
+    assert.equal(old.disabled,true);
+    old.listeners.click();
+    assert.equal(stale.reads.length,1,'A stale shortcut never overrides manual selection.');
+    firstManual.checked=false; firstManual.listeners.change();
+    identity=null; old.listeners.click(); identity=inspector;
+    assert.equal(stale.reads.length,1,'Click rechecks inspect access.');
+    await stale.refresh({history:[first],validation});
+    old.listeners.click();
+    assert.equal(stale.button(shortcut),undefined);
+    assert.equal(stale.reads.length,2,'Refresh supersedes an old rendered shortcut.');
+    const manualRow=stale.boxes()[0];
+    manualRow.checked=true; manualRow.listeners.change();
+    stale.button(manual).listeners.click();
+    assert.deepEqual(stale.reads.at(-1),{check,from_plans:[run('1')]});
+    const changed=await open(), beforeChange=changed.button(shortcut);
+    changed.saved.value={study:{...study,checksum:'f'.repeat(64)}};
+    beforeChange.listeners.click();
+    assert.equal(changed.reads.length,1,'A changed note cannot reuse its earlier selection.');
+    const paired=await open(), beforePair=paired.button(shortcut);
+    paired.button('history-mode').listeners.click(); await idle();
+    beforePair.listeners.click();
+    assert.equal(paired.button(shortcut),undefined);
+    assert.equal(paired.reads.length,1,'The manual two-selection mode is unchanged.');
+    console.log('Study history verifies an exact cited cover with one explicit inspect action and keeps manual fallback.');
+  } finally {
+    if (nodeConnected) Object.defineProperty(Node.prototype,'isConnected',nodeConnected);
+    else delete Node.prototype.isConnected;
+    if (nodeFocus) Object.defineProperty(Node.prototype,'focus',nodeFocus);
+    else delete Node.prototype.focus;
+  }
+}
+async function proposalStepEditorWiring() {
+  const S = window.LabScreens, P = window.TuldokProject;
+  const state = {sel:{},ui:{}}, selected = [], reads = [];
+  let mount, painting;
+  const author = window.LabAuthor;
+  window.LabAuthor = null; // Omit the unrelated study authoring panel.
+  window.TuldokDecisionProposal = {mount: (...args) => { mount=args; return new Node('section'); }};
+  P.call = () => assert.fail('Overview only navigates; it must not request or plan work.');
+  P.read = async name => {
+    reads.push(name);
+    return {definitions:{definitions:[]},environments:{environments:[]},activity:{items:[]},
+      results_overview:{benchmarks:[]}}[name] ?? assert.fail(name);
+  };
+  S.paint = (node,load,build) => { painting=load().then(data=>build(node,data)); };
+  S.savedDecision = () => new Node('section');
+  const act = {select:id=>selected.push(id),go:()=>assert.fail('Use the existing Overview editor')};
+  async function draw(actor) {
+    identity = actor; mount = null;
+    S.overview(new Node('main'),new Node('aside'),state,act,
+      {map:{byId:new Map()},summary:{kinds:{}},standing:{tone:'good'},needs:[]});
+    await painting;
+    return mount;
+  }
+  const [call, bucket, current, editorStep] = await draw(owner);
+  assert.equal(call,P.call);
+  assert.equal(bucket,state.ui.decisionProposal);
+  assert.ok(current() && editorStep.allowed());
+  assert.equal(selected.length,0);
+  editorStep.open('steps/exact');
+  assert.deepEqual(selected,['edit:steps/exact']);
+  assert.deepEqual(reads,['definitions','environments','activity','results_overview']);
+  for (const actor of [inspector, editor, {kind:'agent',scopes:['inspect','execute']}]) {
+    const drawResult = await draw(actor);
+    assert.equal(drawResult[3].allowed(),false);
+  }
+  assert.ok((await draw({kind:'agent',scopes:['inspect','edit','execute']}))[3].allowed());
+  assert.equal(await draw(null),null);
+  assert.equal(current(),false);
+  state.ui.decisionProposal = {};
+  identity = owner;
+  assert.equal(current(),false,'Replacing the session bucket retires the previous editor shortcut.');
+  delete window.TuldokDecisionProposal;
+  window.LabAuthor = author;
+  console.log('Proposal editor handoff uses existing Overview selection and edit/request scopes.');
+}
 pendingPreview().then(stopRequested).then(coldAssessment).then(savedStepPlan).then(checkedProducerLinks)
   .then(declinedActivityRoute).then(currentBenchmarkRoute).then(modelComparisonIntervals).then(frontierRingExplanation)
-  .then(allSubjectsMeasuredHeading).catch(error => { console.error(error); process.exitCode = 1; });
+  .then(allSubjectsMeasuredHeading).then(verifyCitedBuilds).then(proposalStepEditorWiring).catch(error => { console.error(error); process.exitCode = 1; });
