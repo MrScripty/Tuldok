@@ -432,6 +432,11 @@ def reopen(directory, note, *, revision, compare_to=None, expected_project=None,
     return _reopen(directory, note, revision, compare_to, expected_project, None, absolute_summary_side)
 
 
+def _reopen_for_plan(directory, note, *, revision, compare_to, expected_project):
+    """Share exact committed proposal proofs within this plan read, never live checkout state."""
+    return _reopen(directory, note, revision, compare_to, expected_project, _ReopenProofs(directory), None)
+
+
 def _absolute_summary_side(side):
     if side is not None and (not isinstance(side, str) or side not in ('baseline', 'candidate')):
         raise Refused('invalid-summary-side')

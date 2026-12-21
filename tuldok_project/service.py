@@ -749,9 +749,9 @@ class Service:
         try:
             head = current_head(self.folder)
             revision = head.commit
-            checked = decision_proposal.reopen(self.folder, arguments['name'] + '.json',
-                                               revision=arguments['revision'], compare_to=revision,
-                                               expected_project=self.project_id)
+            checked = decision_proposal._reopen_for_plan(self.folder, arguments['name'] + '.json',
+                                                         revision=arguments['revision'], compare_to=revision,
+                                                         expected_project=self.project_id)
             prepared = checked.get('prepared_target')
             if not prepared:
                 raise store.ProjectError('This proposal does not name an exact target to preview.', 'missing-target')

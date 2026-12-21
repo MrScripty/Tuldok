@@ -2,11 +2,12 @@
 import ast
 from contextlib import nullcontext
 import json
+from hashlib import sha256
 from os import path as os_path
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import jsonschema
 from tuldok_project import decision_proposal, documents, folder, local_inputs, operations, snapshot
@@ -59,7 +60,7 @@ class ProposalPlanSurface(unittest.TestCase):
                                             'revision': COMMIT, 'definition_blob': BLOB, 'definition_sha256': DIGEST},
                         'proposal_source': {'revision': NOTE, 'blob': BLOB}}
         self.proposal = SimpleNamespace(Refused=type('Refused', (Exception,), {}),
-                                        reopen=Mock(return_value=self.checked), _pins=decision_proposal._pins)
+                                        _reopen_for_plan=Mock(return_value=self.checked), _pins=decision_proposal._pins)
         self.head = SimpleNamespace(commit=COMMIT, top='/repo', prefix='project',
                                     _local=lambda name: 'project/' + name,
                                     required=Mock(side_effect=lambda *_: iter([json.dumps(self.manifest)])))
@@ -97,8 +98,8 @@ class ProposalPlanSurface(unittest.TestCase):
 
     def test_existing_planner_and_safe_projection(self):
         result = self.call()
-        self.proposal.reopen.assert_called_once_with('/repo/project', 'review.json', revision=NOTE,
-                                                     compare_to=COMMIT, expected_project=self.service.project_id)
+        self.proposal._reopen_for_plan.assert_called_once_with('/repo/project', 'review.json', revision=NOTE,
+                                                               compare_to=COMMIT, expected_project=self.service.project_id)
         self.planner.review.assert_called_once_with(self.project, [TARGET], targets_only=True)
         self.finish.assert_called_once_with(COMMIT, {TARGET:DIGEST})
         self.git.CommitFiles.assert_called_once_with('/repo', COMMIT, None)
@@ -114,6 +115,73 @@ class ProposalPlanSurface(unittest.TestCase):
             'data/cases.csv', 'project/notes/check.json', 'project/notes/rule.json', 'project/steps/recheck.json',
             'project/tuldok.json',
         ])
+
+    def test_shared_revision_plan_reuses_only_immutable_proof(self):
+        from test_decision_proposal import DecisionProposalTests
+
+        fixture = DecisionProposalTests()
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        fixture.target_fixture()
+        note = fixture.saved()
+        target = fixture.proposal['target']['reference']
+        definition = fixture.proposal['target']['definition']
+        state = {'folder': str(fixture.project), 'project': fixture.manifest,
+                 'code_root': fixture.manifest['code_root']}
+        project = SimpleNamespace(project_id=fixture.id, _state=lambda: state)
+        host = SimpleNamespace(folder=str(fixture.project), project_id=fixture.id,
+                               _open=Mock(return_value=nullcontext(project)))
+
+        # Keep real Git reads in each guard; the configured store and plan remain inert.
+        def verify(commit, hashes):
+            self.assertEqual(hashes, {target: definition['sha256']})
+            limits = {folder.PROJECT_FILE: folder.PROJECT_LIMIT, target + '.json': folder.DEFINITION_LIMIT}
+            manifest, step = snapshot.files_at(fixture.project, commit, limits)
+            self.assertEqual(documents.decode(manifest[1]), project._state()['project'])
+            self.assertEqual(sha256(step[1]).hexdigest(), hashes[target])
+
+        verification = Mock(side_effect=verify)
+        builds = SimpleNamespace(_code_root=lambda *_a, **_k: str(fixture.repo),
+                                 Inspection=lambda _project: SimpleNamespace(verify_definitions=verification))
+        planner = SimpleNamespace(review=Mock())
+        run = function(decision_proposal, planner, builds, snapshot, os_path.realpath)
+
+        # Second variant advances HEAD, retaining the original proposal and all selected bytes.
+        for distinct in (False, True):
+            if distinct:
+                fixture.write('notes/other.md', 'Unrelated edit committed after the proposal')
+                head = fixture.commit('Advance HEAD without changing selected inputs')
+            else:
+                head = note
+            made = Plan(self.made, targets=[target], steps=[{'reference': target, 'action': 'build'}])
+            made.review = {'commit': head, 'definitions': {target: definition['sha256']},
+                           'targets': [target], 'scratch': False, 'steps': [{'reference': target}], 'products': {}}
+            planner.review.return_value = made
+            responses, traces = [], []
+            legacy = SimpleNamespace(Refused=decision_proposal.Refused, _pins=decision_proposal._pins,
+                                     _reopen_for_plan=decision_proposal.reopen)
+            for proposal_reader in (legacy, decision_proposal):
+                method = (function(proposal_reader, planner, builds, snapshot, os_path.realpath)
+                          if proposal_reader is legacy else run)
+                with patch.object(snapshot, '_git', wraps=snapshot._git) as calls:
+                    checked = method(host, {'name': 'proposal', 'revision': note},
+                                     {'kind': 'agent', 'scopes': ['inspect']})
+                responses.append(checked)
+                traces.append([call.args for call in calls.call_args_list])
+            self.assertEqual(responses[0], responses[1])
+            self.assertEqual(responses[1]['planning_revision'], head)
+            self.assertNotIn('review', responses[1])
+            live = [[args for args in trace if args[2] == 'status' or 'HEAD^{commit}' in args]
+                    for trace in traces]
+            self.assertEqual(live[0], live[1])
+            self.assertEqual(sum(args[2] == 'status' for args in live[1]), 5)
+            self.assertEqual(len(live[1]), 11)
+            if distinct:
+                self.assertEqual(len(traces[1]), len(traces[0]))
+            else:
+                self.assertLessEqual(len(traces[1]) * 100, len(traces[0]) * 95)
+        self.assertEqual(verification.call_count, 4)
+        self.assertEqual(fixture.git('status', '--porcelain'), '')
 
     def test_exact_blocked_target_explains_only_required_private_inputs(self):
         step = {'action': 'build', 'reference': TARGET, 'command': ['python', '/secret/entry.py']}
