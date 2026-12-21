@@ -638,6 +638,23 @@ def _compact_json(value, *, ensure_ascii=False, allow_nan=True, default=str):
     print(json.dumps(value, ensure_ascii=ensure_ascii, allow_nan=allow_nan, separators=(',', ':'), default=default))
 
 
+def _pinned_report_json(value, *, compact):
+    # The pinned reader already bounds and rechecks the saved report. Preflight the
+    # complete JSON before writing; a streamed dump could leave a partial response.
+    style = {'separators': (',', ':')} if compact else {'indent': 2}
+    rendered = json.dumps(value, ensure_ascii=False, default=str, **style) + '\n'
+    encoding = getattr(sys.stdout, 'encoding', None)
+    if encoding:
+        try:
+            lossless = rendered.encode(encoding).decode(encoding) == rendered
+        except UnicodeError:
+            lossless = False
+        if not lossless:
+            # Some codecs alias code points or replace errors; neither preserves the report.
+            rendered = json.dumps(value, ensure_ascii=True, default=str, **style) + '\n'
+    sys.stdout.write(rendered)
+
+
 def _problem_line(problem):
     return f'{problem.severity}  {problem.path}  {problem.pointer or "-"}  {problem.message}'
 
@@ -3504,7 +3521,9 @@ def main(argv=None):
                 _json(saved_comparison_refusal.refusal(original if isinstance(original, OSError) else exc))
             print(str(exc), file=sys.stderr)
             return 1
-        if arguments.compact:
+        if pinned is not None:
+            _pinned_report_json(result, compact=arguments.compact)
+        elif arguments.compact:
             _compact_json(result)
         else:
             _json(result)

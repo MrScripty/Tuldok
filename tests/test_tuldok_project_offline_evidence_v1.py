@@ -60,7 +60,9 @@ else:
     if operation == 'read_case_context':
         arguments = ['case-context', directory]
     else:
-        arguments = ['compare-saved-evidence', directory, '--json']
+        arguments = ['compare-saved-evidence', directory]
+        style = selection.pop('output_style', 'json') if operation == 'check_saved_evidence_note' else 'json'
+        arguments.extend({'json': ['--json'], 'compact': ['--compact'], 'default': []}[style])
         if operation == 'compare_saved_evidence_coverage':
             arguments.append('--coverage')
     if operation == 'check_saved_evidence_note':
@@ -159,6 +161,66 @@ class PublicOfflineEvidence(unittest.TestCase):
                 self.assertIn(remedy, str(refused.exception))
                 self.assertNotIn(str(clone), str(refused.exception))
             self.assertEqual(note.read_text(), 'Not the delivered note.')
+
+    def test_pinned_review_stdout_reencodes_only_for_incompatible_streams(self):
+        self.pinned_review_stdout('étude', exact_encoding='iso8859-1:strict',
+                                  fallback_encodings=('ascii:strict', 'ascii:replace'), check_refusal=True)
+
+    def test_pinned_review_stdout_rejects_non_roundtrip_codec(self):
+        # cp932 encodes U+301C, but decoding the resulting bytes gives U+FF5E.
+        self.assertEqual('〜'.encode('cp932').decode('cp932'), '～')
+        self.pinned_review_stdout('study〜', fallback_encodings=('cp932:strict',))
+
+    def pinned_review_stdout(self, name, *, exact_encoding=None, fallback_encodings, check_refusal=False):
+        f = self.fixture
+        project = self.project.with_name(name)
+        self.project.rename(project)
+        f.project = project
+        evidence = f.commit()
+        report = saved_comparison.compare(project, **dict(self.selection, revision=evidence))
+        self.assertEqual(report['project_path'], f'nested/{name}')
+        note = 'prior review.json'
+        f.write('notes/' + note, report)
+        delivery = f.commit()
+        before = f.git('status', '--porcelain')
+        env = {key: value for key, value in os.environ.items() if not key.startswith('TULDOK_')}
+        env.update(PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE='1')
+
+        def call(encoding, style, revision=delivery, path=note):
+            selectors = json.dumps(dict(path=path, revision=revision, output_style=style))
+            return subprocess.run([sys.executable, '-B', '-c', GUARD, 'cli', 'check_saved_evidence_note',
+                                   str(project), selectors], cwd=project, capture_output=True,
+                                  env=dict(env, PYTHONIOENCODING=encoding))
+
+        for style, options in (('default', {'indent': 2}), ('compact', {'separators': (',', ':')})):
+            with self.subTest(style=style):
+                normal = call('utf-8:strict', style)
+                unchanged = (json.dumps(report, ensure_ascii=False, default=str, **options) + '\n')
+                self.assertEqual((normal.returncode, normal.stdout, normal.stderr),
+                                 (0, unchanged.encode('utf-8'), b''))
+                if exact_encoding:
+                    unchanged_stream = call(exact_encoding, style)
+                    self.assertEqual((unchanged_stream.returncode, unchanged_stream.stdout, unchanged_stream.stderr),
+                                     (0, unchanged.encode(exact_encoding.split(':')[0]), b''))
+                escaped = (json.dumps(report, ensure_ascii=True, default=str, **options) + '\n').encode('ascii')
+                for stdout in fallback_encodings:
+                    other = call(stdout, style)
+                    self.assertEqual((other.returncode, other.stdout, other.stderr), (0, escaped, b''))
+                    self.assertEqual(json.loads(other.stdout), json.loads(normal.stdout))
+
+                if check_refusal:
+                    absent = 'e' * len(delivery)
+                    ordinary = call('utf-8:strict', style, absent)
+                    fallback = call('ascii:strict', style, absent)
+                    self.assertEqual((ordinary.returncode, ordinary.stdout, ordinary.stderr),
+                                     (fallback.returncode, fallback.stdout, fallback.stderr))
+                    self.assertEqual(fallback.returncode, 1)
+                    self.assertIn(b'unknown-commit', fallback.stderr)
+                    if style == 'compact':
+                        self.assertEqual(json.loads(fallback.stdout)['error']['code'], 'unknown-commit')
+                    else:
+                        self.assertEqual(fallback.stdout, b'')
+        self.assertEqual(f.git('status', '--porcelain'), before)
 
     def test_guarded_batch_has_same_single_report_and_typed_refusals(self):
         selection = dict(self.selection)
