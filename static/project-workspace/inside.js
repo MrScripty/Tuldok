@@ -241,11 +241,15 @@ window.LabInside = (() => {
     if (r.volume) {
       b.classList.add('voxel-record');
       b.setAttribute('aria-label', '3D voxels ' + r.id);
+      if (r.volume.caption) {
+        b.title = r.volume.caption + ' · ' + r.id;
+        b.setAttribute('aria-label', b.title);
+      }
       th.textContent = r.volume.counts.join(' × ') + ' · ' + Number((1000*r.volume.spacing).toPrecision(4)) + ' mm';
     } else if (r.kind === 'text' && r.preview != null) th.appendChild(h('span', 'pre', r.preview.slice(0, 160)));
     else th.appendChild(glyph(r.kind));
     if (r.kind === 'image' || r.kind === 'array') b.dataset.lazy = '1';
-    const label = h('span', 'id'); label.appendChild(h('bdi', null, r.id)); b.appendChild(th); b.appendChild(label);   // cut at its start when long: the name shows
+    const label = h('span', 'id'); label.appendChild(h('bdi', null, r.volume?.caption || r.id)); b.appendChild(th); b.appendChild(label);   // cut at its start when long: the name shows
     b.addEventListener('click', () => select(c, v, r.id));
     return b;
   }
@@ -381,7 +385,7 @@ window.LabInside = (() => {
   function heading(id, line) { const hd = h('header', 'iv-head'); hd.appendChild(h('h3', 'mono', id)); if (line) hd.appendChild(h('p', 'small muted', line)); return hd; }
   async function recordView(c, v, el, got) {
     const r = got.record, k = got.content || {};
-    el.appendChild(heading(r.id, [r.volume ? '3D voxel trajectory' : WORD[r.kind], bytes(r.bytes), r.path && r.path !== r.id ? r.path : null].filter(Boolean).join(' · ')));
+    el.appendChild(heading(r.volume?.caption || r.id, [r.volume?.caption && r.id, r.volume ? '3D voxel trajectory' : WORD[r.kind], bytes(r.bytes), r.path && r.path !== r.id ? r.path : null].filter(Boolean).join(' · ')));
     const key = 'rec:' + r.id;
     if (r.volume) {
       const camera = settingsOf(v, v.run + ':' + key, () => ({

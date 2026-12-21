@@ -193,14 +193,15 @@ const touched = (r, ids) => ids.filter(id => { const c = r.counts[id]; return c.
     description: 'One record of every kind and more, for looking inside.', run: { command: ['python', 'make_specimens.py', '--out', '{output}'], environment: 'environments/test-python', sources: ['make_specimens.py'] } }, null, 2) + '\n');
   fs.writeFileSync(path.join(code, 'make_grid.py'), `import struct, sys
 from pathlib import Path
-frames = [struct.pack('<d3f', i/4, 1-i, i, 0) for i in range(2)]
-Path(sys.argv[1]).write_bytes(bytes([0, 0, 1]) + b''.join(frames))
+frames = [struct.pack('<dd6f', i/4, i/8, 1-i, i, 0, 1, 1, 1) for i in range(2)]
+Path(sys.argv[1]).write_bytes(bytes([0, 0, 1, 0, 0, 0]) + b''.join(frames))
 `);
   fs.writeFileSync(path.join(folder, 'datasets', 'voxels.json'), JSON.stringify({
     format: 'tuldok_definition_v1', kind: 'dataset', title: 'Two frames',
     run: { command: ['python', 'make_grid.py', '{output}/a.bin'], environment: 'environments/test-python', sources: ['make_grid.py'] },
     view: { files: '*.bin', kind: 'file', volume: { format: 'masked-f32le-v1', frames: 2, step_seconds: 0.25,
-      labels: ['Filled', 'Empty', 'Solid'], grids: { 'a.bin': { counts: [3, 1, 1], spacing: 0.5, frame_bytes: 20 } } } }
+      labels: ['Filled', 'Empty', 'Solid'], grids: { 'a.bin': { counts: [3, 1, 2], spacing: 0.5, frame_bytes: 40,
+        caption: 'Sliding grid', section_z: 1, periodic_x_translation: true } } } }
   }));
   const git = ['-c', 'user.name=Tuldok Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', '-C', path.join(temporary, 'fixture')];
   execFileSync('git', [...git, 'init', '-q']); execFileSync('git', [...git, 'add', '-A']); execFileSync('git', [...git, 'commit', '-q', '-m', 'The fixture.']);
@@ -264,6 +265,16 @@ Path(sys.argv[1]).write_bytes(bytes([0, 0, 1]) + b''.join(frames))
   await frame(2);
   assert.notEqual(await voxelPixels(), before);
   assert.match(await evaluate(`document.querySelector('.grid-clock output').textContent`), /0.25 s/);
+  assert.match(await evaluate(`document.querySelector('.grid-volume [role=status]').textContent`), /0.5 m³ .*Grid X shift 0.125 m/);
+  assert.match(await evaluate(`document.querySelector('.voxel-record').textContent`), /Sliding grid/);
+  const cutaway = await voxelPixels();
+  await evaluate(`(() => {
+    const depth = document.querySelector('[aria-label="Depth from back"]');
+    if (depth.value !== '1') throw Error('incorrect section depth');
+    depth.value = '2';
+    depth.dispatchEvent(new Event('input'));
+  })()`);
+  assert.notEqual(await voxelPixels(), cutaway);
   check('The 3D dataset filter opens the voxel viewer and plays the next field at its physical time');
   await load('light', 'data');
   // For a failure's report: when the main area's scroll went back to 0, and what it showed then.

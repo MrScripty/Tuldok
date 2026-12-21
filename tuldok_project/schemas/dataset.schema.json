@@ -104,6 +104,12 @@
                     "items": {"type": "integer", "minimum": 1, "maximum": 4096}
                   },
                   "spacing": {"type": "number", "exclusiveMinimum": 0},
+                  "caption": {"type": "string", "minLength": 1, "maxLength": 120},
+                  "section_z": {"type": "integer", "minimum": 1, "maximum": 4096},
+                  "periodic_x_translation": {
+                    "type": "boolean",
+                    "description": "A float64 grid displacement in metres follows each timestamp. Wrap X for world display."
+                  },
                   "frame_bytes": {"type": "integer", "minimum": 12, "maximum": 2147483647}
                 }
               }

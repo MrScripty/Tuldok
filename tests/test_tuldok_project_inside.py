@@ -715,10 +715,12 @@ class Published(unittest.TestCase):
             self.assertTrue(documents.schema_problems('dataset', {**base, 'view': {**view, **bad}}))
         volume['grids'].update({'../a.bin': grid, 'bank/x.zip!a.bin': grid, 'other.bin': grid,
                                 'bank/b.bin': {**grid, 'frame_bytes': 19},
+                                'bank/d.bin': {**grid, 'section_z': 2},
+                                'bank/e.bin': {**grid, 'periodic_x_translation': True},
                                 'bank/c.bin': {**grid, 'counts': [500, 500, 500], 'frame_bytes': 500000008}})
         found = []
         check._check_view(view, 'datasets/x.json', lambda *problem: found.append(problem))
-        self.assertEqual(len(found), 5)
+        self.assertEqual(len(found), 7)
 
     def test_check_validates_the_shape_of_view(self):
         from tuldok_project import documents

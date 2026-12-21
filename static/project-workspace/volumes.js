@@ -38,9 +38,23 @@ async function openVolume(file) {
   return {m, failure, read};
 }
 
+// Split the seam cell when a periodic grid translates by a fractional
+// number of cells. Keep the native samples intact in both visible pieces.
+function worldColumns(nx, offset) {
+  const shift = ((offset % nx) + nx) % nx;
+  const first = Math.ceil(shift);
+  const gap = first - shift;
+  const count = nx + (gap > 0 ? 1 : 0);
+  return {
+    count,
+    source: i => (i + nx - first) % nx,
+    edge: i => Math.min(nx, Math.max(0, i - gap))
+  };
+}
+
 // Orthographic projection. Traverse each axis from far to near, painting
 // only outward-facing exposed quads. Both views share the same camera.
-function drawVolume(canvas, data, counts, yaw, pitch, cutoff, solo, layers=counts?.[1]) {
+function drawVolume(canvas, data, counts, yaw, pitch, cutoff, solo, layers=counts?.[1], depth=counts?.[2], offset=0) {
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0,0,960,540);
   if (!data) return '';
@@ -50,11 +64,12 @@ function drawVolume(canvas, data, counts, yaw, pitch, cutoff, solo, layers=count
     478/(level*y+up*(Math.abs(s)*x+Math.abs(c)*z)));
   const axes = [[c,s*up], [0,-level], [-s,c*up]];
   const sign = [s<0?-1:1,1,c<0?-1:1];
-  const stride = [1,x,x*y];
-  function point(p) {
+  const columns = worldColumns(x, offset);
+  const limits = [columns.count,layers,depth];
+  function point(p, grid=false) {
     let u=480, v=270;
     for (let i=0;i<3;i++) {
-      const d=(p[i]-counts[i]/2)*scale;
+      const d=((grid && i===0 ? columns.edge(p[i]) : p[i])-counts[i]/2)*scale;
       u+=d*axes[i][0]; v+=d*axes[i][1];
     }
     return [u,v];
@@ -72,21 +87,26 @@ function drawVolume(canvas, data, counts, yaw, pitch, cutoff, solo, layers=count
   const occupied = v => v===255 || (!solo && v>=cutoff);
   let count=0, solids=0;
   const p=[0,0,0];
-  for (let k=0;k<z;k++) for (let j=0;j<layers;j++) for (let i=0;i<x;i++) {
-    p[0]=sign[0]>0?i:x-1-i; p[1]=j; p[2]=sign[2]>0?k:z-1-k;
-    const idx=p[0]+x*(p[1]+y*p[2]);
+  for (let k=0;k<depth;k++) for (let j=0;j<layers;j++) for (let i=0;i<columns.count;i++) {
+    p[0]=sign[0]>0?i:columns.count-1-i; p[1]=j; p[2]=sign[2]>0?k:depth-1-k;
+    const idx=columns.source(p[0])+x*(p[1]+y*p[2]);
     if (!occupied(data[idx])) continue;
     const colors=data[idx]===255?solid:phase;
-    if (colors===solid) solids++; else count++;
+    if (p[0]<x) {
+      if (colors===solid) solids++; else count++;
+    }
     for (let a=0;a<3;a++) {
       const next=p[a]+sign[a];
-      if (next>=0 && next<(a===1?layers:counts[a]) && occupied(data[idx+sign[a]*stride[a]])) continue;
+      if (next>=0 && next<limits[a]) {
+        const neighbor = a===0 ? columns.source(next)+x*(p[1]+y*p[2]) : idx+sign[a]*(a===1?x:x*y);
+        if (occupied(data[neighbor])) continue;
+      }
       const q=p.slice();
       if (sign[a]>0) q[a]++;
-      ctx.beginPath(); ctx.moveTo(...point(q));
-      q[(a+1)%3]++; ctx.lineTo(...point(q));
-      q[(a+2)%3]++; ctx.lineTo(...point(q));
-      q[(a+1)%3]--; ctx.lineTo(...point(q)); ctx.closePath();
+      ctx.beginPath(); ctx.moveTo(...point(q,true));
+      q[(a+1)%3]++; ctx.lineTo(...point(q,true));
+      q[(a+2)%3]++; ctx.lineTo(...point(q,true));
+      q[(a+1)%3]--; ctx.lineTo(...point(q,true)); ctx.closePath();
       ctx.fillStyle=ctx.strokeStyle=colors[a]; ctx.fill(); ctx.stroke();
     }
   }
@@ -160,7 +180,8 @@ function openGrid(spec, size, fetchRange) {
       !Number.isFinite(spacing) || spacing <= 0 || !counts.every(n => Number.isFinite(n * spacing)) ||
       !Number.isInteger(frames) || frames < 1 || frames > 10000 ||
       !Number.isFinite(dt * frames) || dt <= 0) throw Error('Invalid voxel grid or time axis.');
-  const cells = counts.reduce((a,b) => a*b), length = 8 + cells*4;
+  const header = spec.periodic_x_translation ? 16 : 8;
+  const cells = counts.reduce((a,b) => a*b), length = header + cells*4;
   if (cells > 4000000 || !Number.isInteger(stride) || stride < length ||
       !Number.isSafeInteger(size) || size !== cells + frames*stride) {
     throw Error('Missing frames or file size does not match this grid.');
@@ -181,15 +202,17 @@ function openGrid(spec, size, fetchRange) {
     const data = new DataView(await bytes(cells+index*stride, length, signal));
     const seconds = data.getFloat64(0, true);
     if (!Number.isFinite(seconds) || Math.abs(seconds-index*dt) > dt*1e-6) throw Error('Unexpected frame time.');
+    const dx = spec.periodic_x_translation ? data.getFloat64(8,true) : 0;
+    if (!Number.isFinite(dx / spacing)) throw Error('Invalid grid displacement.');
     const field = new Uint8Array(cells);
     let sum = 0;
     for (let i=0; i<cells; i++) {
-      const value = data.getFloat32(8+4*i, true);
+      const value = data.getFloat32(header+4*i, true);
       if (!(value>=0 && value<=1)) throw Error('Invalid fraction in voxel field.');
       field[i] = mask[i] ? 255 : Math.round(value*254);
       if (!mask[i]) sum += value;
     }
-    return {field, seconds, volume: sum*spacing**3};
+    return {field, seconds, dx, volume: sum*spacing**3};
   };
 }
 
@@ -231,9 +254,11 @@ function datasetVolume(el, record, url, state) {
   const controls = h('div','grid-controls');
   const orbit = slider('Orbit',-180,180,state.orbit), tilt = slider('Tilt',1,89,state.tilt);
   const cut = slider(phase+' cutoff',1,254,state.cut), limit = slider('Layers from bottom',1,m.counts[1],state.layers);
+  const section = slider('Depth from back',1,m.counts[2],state.depth ?? m.section_z ?? m.counts[2]);
+  const depth = h('output');
   const solo = h('input'); solo.type='checkbox'; solo.checked=state.solo;
   const cutoff = h('output'), layers = h('output');
-  for (const [text,input,out] of [['Orbit',orbit],['Tilt',tilt],['Cutoff',cut,cutoff],['Layers',limit,layers],['Solids only',solo]]) {
+  for (const [text,input,out] of [['Orbit',orbit],['Tilt',tilt],['Cutoff',cut,cutoff],['Layers',limit,layers],['Depth',section,depth],['Solids only',solo]]) {
     const label = h('label',null,text);
     label.appendChild(input);
     if (out) label.appendChild(out);
@@ -243,11 +268,12 @@ function datasetVolume(el, record, url, state) {
   el.appendChild(wrap);
   let sample, pending, timer, playing=false, drag;
   function paint() {
-    Object.assign(state,{orbit:+orbit.value,tilt:+tilt.value,cut:+cut.value,layers:+limit.value,solo:solo.checked});
+    Object.assign(state,{orbit:+orbit.value,tilt:+tilt.value,cut:+cut.value,layers:+limit.value,depth:+section.value,solo:solo.checked});
     cutoff.textContent=(state.cut/254).toFixed(2);
+    depth.textContent=state.depth+'/'+m.counts[2]+(state.depth<m.counts[2]?' · cutaway':'');
     layers.textContent=state.layers+'/'+m.counts[1];
     drawVolume(canvas, sample?.field, m.counts, state.orbit*Math.PI/180, state.tilt*Math.PI/180,
-      state.cut, state.solo, state.layers);
+      state.cut, state.solo, state.layers, state.depth, (sample?.dx ?? 0)/m.spacing);
   }
   function stop() {
     clearTimeout(timer);
@@ -268,7 +294,8 @@ function datasetVolume(el, record, url, state) {
       if (pending!==task) return;
       sample=next;
       showTime(); paint();
-      status.textContent='Frame '+(i+1)+' of '+m.frames+' · '+phase+' volume '+number(sample.volume)+' m³ · Drag to rotate';
+      status.textContent='Frame '+(i+1)+' of '+m.frames+' · '+phase+' volume '+number(sample.volume)+' m³ (full grid)'+
+        (m.periodic_x_translation ? ' · Grid X shift '+number(sample.dx)+' m' : '')+' · Drag to rotate';
       if (i===m.frames-1) stop();
       if (playing) timer=setTimeout(() => {
         if (!wrap.isConnected || document.hidden) { stop(); return; }
@@ -290,7 +317,7 @@ function datasetVolume(el, record, url, state) {
     time.value=(+time.value+1)%m.frames;
     seek();
   };
-  for (const control of [orbit,tilt,cut,limit,solo]) control.oninput=paint;
+  for (const control of [orbit,tilt,cut,limit,section,solo]) control.oninput=paint;
   canvas.onpointerdown=e=>{
     canvas.setPointerCapture(e.pointerId);
     drag=[e.clientX,e.clientY,+orbit.value,+tilt.value];
@@ -306,4 +333,4 @@ function datasetVolume(el, record, url, state) {
 }
 
 if (typeof document!=='undefined' && document.getElementById('jump')) mountVolumes();
-if (typeof module!=='undefined') module.exports={openVolume,openGrid,gridBytes};
+if (typeof module!=='undefined') module.exports={openVolume,openGrid,gridBytes,worldColumns};

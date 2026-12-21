@@ -151,8 +151,11 @@ def _check_view(view, path, add):
                 cells = counts[0] * counts[1] * counts[2]
                 if cells > 4_000_000:
                     add('error', path, pointer, 'Volume inspection supports up to 4,000,000 cells.')
-                if isinstance(grid.get('frame_bytes'), int) and grid['frame_bytes'] < 8 + cells * 4:
-                    add('error', path, pointer, 'Each frame must hold its timestamp and scalar field.')
+                if isinstance(grid.get('section_z'), int) and grid['section_z'] > counts[2]:
+                    add('error', path, pointer, 'The cutaway depth exceeds the Z cell count.')
+                header = 16 if grid.get('periodic_x_translation') else 8
+                if isinstance(grid.get('frame_bytes'), int) and grid['frame_bytes'] < header + cells * 4:
+                    add('error', path, pointer, 'Each frame must hold its header and scalar field.')
 
 
 # The settings of each step Tuldok provides (spec-d4.md section 6): {member: required}.

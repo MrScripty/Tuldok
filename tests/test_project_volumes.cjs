@@ -95,3 +95,31 @@ test('reject malformed or missing grid frames without displaying the wrong sampl
 test('refuse whole-file responses when a frame range was requested', async () => {
   await assert.rejects(gridBytes('data:application/octet-stream;base64,YQ==',1,0,0),/Cannot read/);
 });
+
+const {worldColumns} = require('../static/project-workspace/volumes.js');
+
+test('periodic translation wraps both the scalar and the solid with the measured grid', async () => {
+  const {spec} = grid();
+  const data = Buffer.alloc(31);
+  data[0]=1;
+  data.writeDoubleLE(0.625,11);
+  data.writeFloatLE(1,23);
+  const read=openGrid({...spec, frames:1, frame_bytes:28, periodic_x_translation:true},31,
+    async(a,b)=>Uint8Array.from(data.subarray(a,b+1)).buffer);
+  const sample=await read(0);
+  assert.equal(sample.dx,0.625);
+  const columns=worldColumns(3,sample.dx/spec.spacing);
+  assert.deepEqual([0,1,2,3].map(i=>sample.field[columns.source(i)]),[254,0,255,254]);
+  assert.deepEqual([0,1,2,3,4].map(columns.edge),[0,0.25,1.25,2.25,3]);
+  data.writeDoubleLE(NaN,11);
+  await assert.rejects(read(0), /displacement/);
+});
+
+test('the two pieces at a periodic seam never change the width of any cell', () => {
+  for (const dx of [0,1,-2,2.75,-10.125,23.5]) {
+    const grid=worldColumns(4,dx);
+    const widths=[0,0,0,0];
+    for (let i=0;i<grid.count;i++) widths[grid.source(i)]+=grid.edge(i+1)-grid.edge(i);
+    assert.deepEqual(widths,[1,1,1,1]);
+  }
+});

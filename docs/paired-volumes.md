@@ -8,7 +8,7 @@ This view follows recorded IDs even if a newer product occupies the same name. I
 
 Open **Data**, select **3D voxels only** and choose **View 3D voxels**.
 Pick a record, drag the canvas to rotate, and use **Play** or the time
-slider. **Layers** cuts away upper layers. **Solids only** hides the scalar.
+slider. **Layers** cuts away upper layers. **Depth** exposes a vertical section along Z. **Solids only** hides the scalar.
 The cutoff changes the surface, while the reported volume integrates the
 original fractions over all unmasked cells. Use **Files** to read the other
 outputs. Selecting a declared binary file there opens the same viewer.
@@ -43,6 +43,16 @@ solid and 0 elsewhere. Each frame starts with a little-endian float64
 timestamp in seconds, followed by one little-endian float32 fraction
 between 0 and 1 per cell. Both arrays use X fastest, then Y, then Z.
 Include any trailing fields in `frame_bytes`. The clock starts at zero.
+
+Optional grid fields include a human-readable `caption` and `section_z`,
+the initial number of visible layers along Z, starting at the back.
+Changing either cutaway leaves the volume measurement unchanged.
+For a grid translating along periodic X, set `periodic_x_translation`
+to true. Insert one little-endian float64 displacement in metres immediately
+after each timestamp and include those eight bytes in the frame stride.
+The viewer translates the mask and field together in world coordinates,
+splitting cells at the periodic boundary. This layout assumes rigid translation.
+
 The browser checks total length, requested ranges, mask, sampled timestamps
 and fraction bounds. It reads the mask and the selected fraction field
 on demand. It does not hash the full file. A malformed sample clears the
