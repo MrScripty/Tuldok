@@ -32,6 +32,9 @@
       else delete state.ui.savedDecision;
     }
     if (state.screen !== 'train' || id !== 'history-study') delete state.ui.historicalStudy;
+    const runtime = state.ui.runtimePlan;
+    if (runtime && (state.screen !== 'train' || id !== runtime.env ||
+        runtime.actor !== window.TuldokAuth?.identity())) delete state.ui.runtimePlan;
     if (state.ui.fromCancelledPlan && (state.screen !== 'train' || id !== state.ui.fromCancelledPlan.plan)) {
       delete state.ui.fromCancelledPlan;
     }
@@ -355,6 +358,7 @@
       delete state.ui.savedDecision;
       delete state.ui.historicalStudy;
       delete state.ui.fromCancelledPlan;
+      delete state.ui.runtimePlan;
       delete state.ui.fromCase;
       if (state.ui.inspection?.currentObjective) delete state.ui.inspection;
       delete state.ui.openedCase;

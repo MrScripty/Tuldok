@@ -2540,7 +2540,7 @@
   }
 
   function rebuildDrawer(aside, sel, state, act) {
-    const opened = state.ui.openedCase;
+    const opened = state.ui.openedCase, actor = window.TuldokAuth?.identity();
     drawer(aside, sel, () => opened?.read || Promise.resolve(null), (ins, note) => {
       const plan = note?.comparison
         ? (note.comparison.state === 'needs-build' ? note.comparison.plan : null)
@@ -2560,7 +2560,10 @@
         refreshPlan: () => { startCase(act, opened.load, opened.offset, opened.preview); act.reopen(); },
         go: (screen, id) => {
           if (state.ui.openedCase !== opened) return;
-          if (id.startsWith('env:')) act.keepUI('runtimePlan', { env: id, plan: sel, opened });
+          if (id.startsWith('env:')) {
+            if (screen !== 'train' || !canOpenPlanRuntime(state, aside, sel, actor)) return;
+            act.keepUI('runtimePlan', { env: id, plan: sel, actor, opened });
+          }
           if (id.startsWith('request:')) opened.request = id;
           act.go(screen, id);
         }
@@ -3585,8 +3588,12 @@
         state.screen === 'train' && state.sel.train === sel &&
         A.may('inspect') && from.actor === window.TuldokAuth?.identity();
       const fromRequest = canReturn();
+      const actor = window.TuldokAuth?.identity();
       A.planView(aside, sel, (screen, id) => {
-        if (id?.startsWith('env:')) act.keepUI('runtimePlan', {env: id, plan: sel});
+        if (id?.startsWith('env:')) {
+          if (screen !== 'train' || !canOpenPlanRuntime(state, aside, sel, actor)) return;
+          act.keepUI('runtimePlan', {env: id, plan: sel, actor});
+        }
         act.go(screen, id);
       }, fromRequest ? () => {
         if (aside._for !== sel || !canReturn()) return;
@@ -3599,8 +3606,7 @@
       }, fromRequest);
     }
     else if (sel.startsWith('env:')) {
-      const origin = state.ui.runtimePlan;
-      envDrawer(aside, sel, act, data, origin?.opened && origin.opened !== state.ui.openedCase ? null : origin);
+      envDrawer(aside, sel, act, state);
     }
     else if (sel.startsWith('serve:') && window.LabServing) window.LabServing.drawer(aside, sel, act);
     else if (window.LabEditor && window.LabEditor.owns(sel, data)) window.LabEditor.drawer(aside, sel, act, data, 'train');
@@ -4047,9 +4053,16 @@
     return closeDrawer(aside);
   }
 
+  function canOpenPlanRuntime(state, aside, origin, actor) {
+    return state.screen === 'train' && state.sel.train === origin && aside._for === origin &&
+      A.may('inspect') && actor === window.TuldokAuth?.identity();
+  }
+
   /** An environment: what it asks, what was found on this machine, and Check again, Connect and Disconnect. */
-  function envDrawer(aside, key, act, data, origin) {
-    const ref = key.slice(4);
+  function envDrawer(aside, key, act, state) {
+    const ref = key.slice(4), origin = state.ui.runtimePlan;
+    const canReturn = () => origin?.env === key && state.ui.runtimePlan === origin &&
+      canOpenPlanRuntime(state, aside, key, origin.actor) && (!origin.opened || state.ui.openedCase === origin.opened);
     drawer(aside, key, () => P.read('environment', { reference: ref }), (ins, e) => {
       const hd = h('header'); hd.appendChild(h('span', 'kicker', 'environment · ' + e.reference)); const t = h('h2', null, e.title); t.tabIndex = -1; hd.appendChild(t);
       const meta = h('div', 'ins-meta'); meta.appendChild(modelState(e.state)); if (e.origin) meta.appendChild(h('span', 'small faint', e.origin)); hd.appendChild(meta); ins.appendChild(hd);
@@ -4062,8 +4075,9 @@
       if (e.recorded_at) su.put('Recorded', time(e.recorded_at));
       ins.appendChild(su.dl);
       if (e.problems && e.problems.length) { const ul = h('ul', 'plain'); for (const p of e.problems) ul.appendChild(h('li', 'small warnline', typeof p === 'string' ? p : p.message || JSON.stringify(p))); ins.appendChild(block('What the check found', ul)); }
-      if (origin?.env === key) {
+      if (e.reference === ref && canReturn()) {
         const back = button('btn primary', 'Review updated plan', () => {
+          if (!back.isConnected || !canReturn()) return;
           act.keepUI('runtimePlan', null);
           if (origin.opened) recheckCase(origin.opened, act, origin.plan);
           else act.select(origin.plan);

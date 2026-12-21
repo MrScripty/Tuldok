@@ -751,6 +751,127 @@ async function cancelledPlanReturn() {
   assert.equal(button('Back to request'),undefined,'A direct or revisited plan cannot recover an unrelated receipt');
   console.log('Cancelled requests can return from a refused or ordinary plan to their exact receipt without asking for work.');
 }
+async function runtimePlanRetirement() {
+  const P=window.TuldokProject, S=window.LabScreens;
+  const priorRead=P.read, priorCall=P.call, previousIdentity=identity;
+  const ref='steps/earlier', plan='plan:'+ref, env='environments/lab-cpu', key='env:'+env;
+  const other='env:environments/other';
+  const plans=[], readEnv=[], fixtureReads=[], listeners={};
+  const route=id=>'#train/'+encodeURIComponent(id);
+  const location={hash:route(plan)};
+  const makePlan={buildable:true,targets:[ref],every:false,blocked_targets:[],notes:[],review:'validation-preview',
+    counts:{build:1,'set-up':1,blocked:0,built:0,ready:0},disk_gb:0,disk_unknown:1,wall_hours:0,wall_unknown:1,gpu_steps:0,
+    steps:[{reference:env,kind:'environment',number:1,title:'Local CPU',state:'not-set-up',action:'set-up',
+      requirements:{python:'3.12',device:'cpu',packages:{}}},
+    {reference:ref,kind:'step',number:2,state:'not-built',action:'build',resources:{},
+      command:['python','check.py'],environment:env}]};
+  let envResponse;
+  P.read=async (name,args)=>{
+    if (name==='environment') {
+      readEnv.push(args.reference);
+      return {reference:envResponse || args.reference,title:'Local CPU',state:'not-set-up',python:'3.12',device:'cpu'};
+    }
+    return {runs:{runs:[]},build_requests:{requests:[]},environments:{environments:[]}}[name] || assert.fail(name);
+  };
+  P.call=async (op,args)=>{
+    assert.equal(op,'plan','Environment return does not make a new execution request or connect anything.');
+    plans.push(JSON.parse(JSON.stringify(args))); return makePlan;
+  };
+  const main=new Node('main'), aside=new Node('aside'); main._view='train'; aside.parentElement=new Node('section');
+  const elements=new Map([['main',main],['aside',aside]]);
+  const appWindow={TuldokAuth:window.TuldokAuth,TuldokProject:{map:()=>new Promise(()=>{})},LabActions:{connect(){}},
+    LabScreens:{theme:{init(){}},icon:()=>new Node('svg')},addEventListener:(e,fn)=>{listeners[e]=fn;}};
+  const appDocument={querySelector:()=>null,getElementById:id=>{if (!elements.has(id)) elements.set(id,new Node('div'));return elements.get(id);}};
+  const file=path.join(__dirname,'../static/project-workspace/app.js');
+  const hook="    window.addEventListener('tuldok-session-ended', sessionChanged);";
+  vm.runInNewContext(fs.readFileSync(file,'utf8').replace(hook,hook+
+    '\n    data.map = {}; window.fixture = {state, parse, act}; return;'),
+    {window:appWindow,document:appDocument,location},{filename:file});
+  const {state,parse,act}=appWindow.fixture;
+  const render=async () => {
+    parse();
+    if (state.screen === 'train') S.train(main,aside,state,act,{map:{byId:new Map()}});
+    else {aside._for=null; aside.replaceChildren();}
+    await new Promise(resolve=>setImmediate(resolve));
+    for (const node of aside.buttons) node.isConnected=true;
+  };
+  const find=key=>aside.buttons.find(node=>node.dataset.key===key && !node.hidden);
+  const link=()=>find('plan-env:'+env), back=()=>find('review-runtime-plan');
+  async function enter(origin=plan) {
+    location.hash=route(origin); await render();
+    const before=[plans.length,readEnv.length];
+    const button=link(); assert.ok(button); button.listeners.click();
+    assert.deepEqual([plans.length,readEnv.length],before,'Only intentional navigation reads after the hash changes.');
+    assert.equal(location.hash,route(key)); await render();
+    assert.deepEqual(readEnv.slice(before[1]),[env]);
+    assert.ok(back()); return back();
+  }
+  try {
+    identity=inspector;
+    const first=await enter();
+    assert.equal(state.ui.runtimePlan.actor,identity);
+    assert.match(aside.text,/Return to steps\/earlier to check the work again/);
+    const reads=[plans.length,readEnv.length];
+    aside._again='control'; await render(); aside._again=null;
+    assert.ok(back(),'A re-render after an environment check retains the genuine return.');
+    assert.equal(plans.length,reads[0]); assert.equal(readEnv.length,reads[1]+1);
+    const actual=back(); actual.listeners.click(); actual.listeners.click();
+    assert.equal(location.hash,route(plan));
+    await render(); assert.deepEqual(plans.slice(reads[0]),[{targets:[ref],every:false}]);
+    assert.equal(state.ui.runtimePlan,null);
+    first.listeners.click();
+    assert.equal(location.hash,route(plan));
+
+    const abandoned=await enter();
+    location.hash='#overview'; await render();
+    assert.equal(state.ui.runtimePlan,undefined); abandoned.listeners.click();
+    assert.equal(location.hash,'#overview');
+    location.hash=route(key); await render();
+    assert.equal(back(),undefined,'An independent return to the identical environment has no stale plan origin.');
+
+    const wrong=await enter();
+    location.hash=route(other); await render();
+    assert.equal(state.ui.runtimePlan,undefined); wrong.listeners.click();
+    assert.equal(location.hash,route(other));
+    location.hash=route(key); await render(); assert.equal(back(),undefined);
+
+    const oldActor=await enter();
+    identity={...inspector}; oldActor.listeners.click();
+    assert.equal(location.hash,route(key));
+    parse(); assert.equal(state.ui.runtimePlan,undefined);
+    identity=inspector;
+    const afterSession=await enter();
+    listeners['tuldok-session']();
+    assert.equal(state.ui.runtimePlan,undefined);
+    afterSession.listeners.click(); assert.equal(location.hash,route(key));
+    await render(); assert.equal(back(),undefined);
+
+    location.hash=route(plan); await render();
+    const fromOldActor=link();
+    identity={...inspector}; fromOldActor.listeners.click();
+    assert.equal(location.hash,route(plan),'Older plan control may not mint a new origin after the actor changes.');
+    identity=inspector; envResponse='environments/other'; fromOldActor.listeners.click();
+    await render(); assert.equal(back(),undefined,'A result for another environment does not attach the return.');
+    envResponse=null;
+
+    const note={checksum:'f'.repeat(64),selection:{case:'kept-case'},rebuild:{...makePlan,recover:true}};
+    const validation='rebuild:'+note.checksum;
+    const opened={offset:20,read:Promise.resolve(note),load:offset=>{fixtureReads.push(offset);return Promise.resolve(note);}};
+    state.ui.openedCase=opened;
+    const caseBack=await enter(validation);
+    assert.match(aside.text,/Return to the validation case/);
+    assert.deepEqual(fixtureReads,[]);
+    caseBack.listeners.click(); caseBack.listeners.click();
+    assert.deepEqual(fixtureReads,[20],'Only explicit validation return rechecks the original page.');
+    assert.equal(location.hash,route(validation));
+    state.ui.openedCase=opened;
+    const obsolete=await enter(validation);
+    state.ui.openedCase={...opened};
+    obsolete.listeners.click(); assert.equal(location.hash,route(key));
+    assert.deepEqual(fixtureReads,[20]);
+  } finally {P.read=priorRead; P.call=priorCall; identity=previousIdentity;}
+  console.log('Runtime-review return remains only on its exact environment route and authorized actor.');
+}
 async function coldAssessment() {
   const S = window.LabScreens, P = window.TuldokProject, calls = [], opened = [];
   const measured = {kind:'benchmark',reference:'benchmarks/measured',title:'Measured study',
@@ -2833,7 +2954,7 @@ async function proposalStepEditorWiring() {
   window.LabAuthor = author;
   console.log('Proposal editor and Decision Review run handoffs use existing navigation and scopes.');
 }
-pendingPreview().then(stopRequested).then(cancelledPlanReturn).then(coldAssessment).then(savedStepPlan).then(exploratoryRecoveryPreview).then(checkedProducerLinks)
+pendingPreview().then(stopRequested).then(cancelledPlanReturn).then(runtimePlanRetirement).then(coldAssessment).then(savedStepPlan).then(exploratoryRecoveryPreview).then(checkedProducerLinks)
   .then(objectivePartialMeasurements)
   .then(declinedActivityRoute).then(terminalRequestCoverage).then(currentBenchmarkRoute).then(truncatedObjectiveRoute)
   .then(pairedProducerProvenance).then(caseReturnContinuity).then(inspectExactPredictionRow).then(modelComparisonIntervals).then(frontierRingExplanation)
