@@ -695,6 +695,92 @@ class ScriptPreviewTests(unittest.TestCase):
         self.assertEqual(store.open_project.call_count, 2)
         self.assertFalse((root / 'steps').exists())  # The configured store seam, never an alternate file writer.
 
+    def test_reviewed_existing_environment_python_conflict_points_to_explicit_fresh_preview(self):
+        root = self.root / 'project'
+        v1.initialize(root, 'Keep the selected runtime')
+        manifest = folder.read_project_file(root)
+        request = dict(self.selection, directory=str(root), environment='study', packages={'numpy': '2.3.5'},
+                       for_save=True)
+        receipt = v1.preview_script(**request)
+        ref = 'environments/study'
+        chosen_python = '3.11' if receipt['environment_request']['python'] != '3.11' else '3.12'
+        runtime = {'kind': 'environment', 'title': 'Existing runtime', 'format': 'tuldok_definition_v1',
+                   'device': 'cpu', 'python': chosen_python, 'packages': request['packages'].copy()}
+        record = Mock(return_value={'document': runtime})
+        definitions = Mock()
+        saved = Mock(return_value={})
+        profile = SimpleNamespace(project_id=manifest['id'], _state=lambda: {
+            'project': manifest, 'folder': str(root), 'code_root': '..',
+        }, definition_record=record, create_definitions=definitions, save=saved)
+        provider = ModuleType('tuldok_project.store')
+        provider.ProjectError = v1.Error
+        provider.open_project = Mock(return_value=nullcontext(profile))
+        driver = ModuleType('psycopg')
+        driver.Error = type('UnusedDatabaseError', (Exception,), {})
+        driver.connect = Mock(side_effect=AssertionError('no connection'))
+        metadata = ModuleType('metadata')
+        metadata.StorageError = type('UnusedProfileError', (Exception,), {})
+        path = self.root / 'reviewed.json'
+        path.write_text(json.dumps(receipt))
+        cli = ['script', str(root), '--from-preview', str(path), '--database-url', 'inert']
+        remedy = ('The environment definition’s Python version differs from this preview. Review its definition, '
+                  'then make a fresh saveable preview with explicit --python MAJOR.MINOR.')
+        generic = ref + ' differs. Select another environment or review its definition.'
+        with (patch('tuldok_project.store', provider, create=True),
+              patch.dict(sys.modules, {'tuldok_project.store': provider, 'psycopg': driver, 'metadata': metadata})):
+            cases = [(runtime, remedy),
+                     ({**runtime, 'packages': {'numpy': '2.3.6'}}, generic),
+                     ({**runtime, 'device': 'cuda'}, generic)]
+            for stored, expected in cases:
+                with self.subTest(device=stored['device'], packages=stored['packages']):
+                    record.return_value = {'document': stored}
+                    record.reset_mock()
+                    with self.assertRaises(v1.Error) as caught:
+                        v1.save_script_preview(root, receipt, dsn='inert')
+                    self.assertEqual((caught.exception.code, str(caught.exception)), ('conflict', expected))
+                    self.assertEqual((caught.exception.files, caught.exception.references, caught.exception.problems),
+                                     ([], [], []))
+                    record.assert_called_once_with(ref)
+                    record.reset_mock()
+                    with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
+                        status = main(cli)
+                    self.assertEqual((status, out.getvalue(), err.getvalue()), (1, '', expected + '\n'))
+                    record.assert_called_once_with(ref)
+                    definitions.assert_not_called()
+                    saved.assert_not_called()
+            record.return_value = {'document': runtime}
+            # Keep ordinary explicit version conflicts unchanged, and omitted versions still reuse.
+            direct = {key: value for key, value in request.items() if key != 'for_save'}
+            with self.assertRaises(v1.Error) as ordinary:
+                v1.script(**direct, python=receipt['environment_request']['python'], dsn='inert')
+            self.assertEqual((ordinary.exception.code, str(ordinary.exception)), ('conflict', generic))
+            definitions.assert_not_called()
+            saved.assert_not_called()
+            v1.script(**{**direct, 'name': 'configured-reuse'}, dsn='inert')
+            self.assertEqual(set(definitions.call_args.args[0]), {'steps/configured-reuse'})
+            definitions.reset_mock()
+            saved.reset_mock()
+            # A real public preview with the explicitly chosen version preserves argv and all pins.
+            flags = ['script', '--preview', '--for-save', '--environment', 'study', '--package', 'numpy=2.3.5',
+                     '--python', chosen_python, '--seconds', '90', '--output', 'cases=cases.csv',
+                     'project', 'baseline', '--', *self.command]
+            preview = self.guarded('cli', flags)
+            self.assertEqual((preview.returncode, preview.stderr), (0, ''))
+            revised = json.loads(preview.stdout)
+            self.assertEqual(revised, v1.preview_script(**request, python=chosen_python))
+            self.assertEqual(revised['definition'], receipt['definition'])
+            path.write_text(preview.stdout)
+            with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
+                status = main(cli)
+            self.assertEqual((status, err.getvalue()), (0, ''))
+            self.assertEqual(json.loads(out.getvalue())['definition'], receipt['definition'])
+            self.assertEqual({ref:json.loads(value) for ref,value in definitions.call_args.args[0].items()},
+                             {'steps/baseline': receipt['definition']})
+            definitions.assert_called_once()
+            saved.assert_called_once_with()
+            driver.connect.assert_not_called()
+        self.assertFalse((root / 'steps').exists())
+
     def test_vary_without_saved_wall_limit_explains_create_only_recovery(self):
         root = self.root / 'project'
         v1.initialize(root, 'Research')

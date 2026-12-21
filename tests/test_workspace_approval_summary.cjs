@@ -997,6 +997,70 @@ async function frontierRingExplanation() {
     assert.deepEqual(reads.sort(),['definitions','definitions','definitions','results','results_overview']);
   }
 }
+async function allSubjectsMeasuredHeading() {
+  const P = window.TuldokProject, S = window.LabScreens;
+  const fixture = path.join(__dirname,'fixtures/tuldok_project/minimal');
+  const json = name=>JSON.parse(fs.readFileSync(path.join(fixture,name),'utf8'));
+  const document = json('project/benchmarks/rollout.json');
+  const rmse = json('values/rollout-stepper-k1.json').values.filter(row=>row.metric==='rmse');
+  assert.equal(rmse.length,8);
+  assert.equal(new Set(rmse.map(row=>row.case)).size,document.cases.count);
+  assert.equal(document.cases.count,4);
+  // The existing results endpoint returns ungrouped summaries for this table.
+  const rows = fs.readFileSync(path.join(fixture,'project/results/rollout.csv'),'utf8').trim().split('\n').slice(1)
+    .map(line=>line.split(',')).filter(([, , group])=>!group).map(([subject,metric,,count,,,median])=>
+      ({subject,metric,count:Number(count),median:Number(median),origin:'values'}));
+  const reads=[], updates=[], state={sel:{},ui:{},cmp:[],benchmark:'rollout'};
+  const main=new Node('main'), aside=new Node('aside');
+  main.clientWidth=930; main._view='benchmarks/'; aside.parentElement=new Node('section');
+  identity=inspector;
+  P.call = () => assert.fail('Sorting or opening a stock subject must not send a mutation.');
+  P.peek = op => op==='intervals' ? null : undefined;
+  P.read = async (op,args) => {
+    reads.push([op,args && JSON.parse(JSON.stringify(args))]);
+    if (op==='results_overview') return {benchmarks:[{benchmark:'rollout',subjects_with_results:3}]};
+    if (op==='definitions') return {definitions:[{kind:'benchmark',reference:'benchmarks/rollout',title:document.title}]};
+    if (op==='results') return {document,rows,total:rows.length,historical_subjects:[]};
+    if (op==='inspect_cases') return new Promise(()=>{}); // Only the original explicit inspection read is observed.
+    assert.fail(op);
+  };
+  const act={setUI:(key,value)=>{updates.push([key,value.key,value.dir]);state.ui[key]=value;},
+    keepUI:(key,value)=>{state.ui[key]=value;},select:key=>{state.sel.benchmarks=key;}};
+  async function render() {
+    S.benchmarks(main,aside,state,act,{map:{byId:new Map()}});
+    await new Promise(resolve=>setImmediate(resolve));
+    const section = only(flatPlot(main),node=>node.className==='bench-all');
+    const table = only(flatPlot(section),node=>node.tagName==='TABLE');
+    const header = only(table.buttons,node=>node.dataset.key==='sort-count');
+    const columns = table.children[0].children[0].children;
+    const index = columns.indexOf(header.parentNode);
+    assert.equal(header.text,'Max measured per metric');
+    assert.equal(header.title,'Largest measured-value count across this subject’s metrics');
+    assert.equal(columns.at(-1).text,'Per case');
+    return {header, rows:table.children[1].children, counts:table.children[1].children.map(row=>row.children[index].text)};
+  }
+  const initial=await render();
+  assert.deepEqual(initial.rows.map(row=>row.dataset.subject),['stepper-k2','early-fit','stepper-k1']);
+  assert.deepEqual(initial.counts,['8','4','8']);
+  initial.header.listeners.click();
+  const ascending=await render();
+  assert.equal(ascending.header.parentNode.getAttribute('aria-sort'),'ascending');
+  assert.deepEqual(ascending.counts,['4','8','8']);
+  ascending.header.listeners.click();
+  const descending=await render();
+  assert.equal(descending.header.parentNode.getAttribute('aria-sort'),'descending');
+  assert.deepEqual(descending.counts,['8','8','4']);
+  assert.deepEqual(updates,[['sort','count',1],['sort','count',-1]]);
+  assert.equal(reads.filter(([name])=>name==='inspect_cases').length,0);
+  const row=only(descending.rows,n=>n.dataset.subject==='stepper-k1');
+  only(row.buttons,n=>n.dataset.key==='open-subject:stepper-k1').listeners.click({stopPropagation() {}});
+  await render();
+  assert.deepEqual(reads.filter(([name])=>name==='inspect_cases'),
+    [['inspect_cases',{benchmark:'rollout',subject:'stepper-k1',metric:'rmse',group:'',offset:0}]]);
+  assert.ok(aside.buttons.some(button=>button.text==='Inspect cases'));
+  assert.match(main.text,/Inspect cases · Stepper k1/);
+  console.log('Benchmarks names the maximum measured count and preserves the separate case inspection.');
+}
 pendingPreview().then(stopRequested).then(coldAssessment).then(savedStepPlan).then(checkedProducerLinks)
   .then(declinedActivityRoute).then(currentBenchmarkRoute).then(modelComparisonIntervals).then(frontierRingExplanation)
-  .catch(error => { console.error(error); process.exitCode = 1; });
+  .then(allSubjectsMeasuredHeading).catch(error => { console.error(error); process.exitCode = 1; });

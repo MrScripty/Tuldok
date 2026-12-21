@@ -116,7 +116,7 @@ def _new_environment(runtime, packages, python):
             'device': 'cpu', 'packages': packages}
 
 
-def _environment(project, runtime, packages, python):
+def _environment(project, runtime, packages, python, *, reviewed_preview=False):
     try:
         existing = project.definition_record(runtime)['document']
     except ProjectError as exc:
@@ -124,8 +124,12 @@ def _environment(project, runtime, packages, python):
             raise
         require_packages(packages)
         return {runtime: _new_environment(runtime, packages, python)}
-    if (existing['device'] != 'cpu' or (packages is not None and packages != existing['packages'])
-            or (python is not None and python != existing['python'])):
+    if existing['device'] != 'cpu' or (packages is not None and packages != existing['packages']):
+        raise ProjectError(f'{runtime} differs. Select another environment or review its definition.', 'conflict')
+    if python is not None and python != existing['python']:
+        if reviewed_preview:
+            raise ProjectError('The environment definition’s Python version differs from this preview. Review its definition, '
+                               'then make a fresh saveable preview with explicit --python MAJOR.MINOR.', 'conflict')
         raise ProjectError(f'{runtime} differs. Select another environment or review its definition.', 'conflict')
     return {}
 
@@ -373,7 +377,7 @@ def stage(project, target, definition, *, packages=None, python=None, exact_sour
     """Use the ordinary create-only transaction and checker. Saving remains the caller's decision."""
     run = definition['run']
     runtime = run['environment']
-    additions = _environment(project, runtime, packages, python)
+    additions = _environment(project, runtime, packages, python, reviewed_preview=exact_sources)
     state = project._state()
     code = Path(state['folder']) / state['code_root']
     try:
