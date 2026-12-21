@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from functools import cached_property, lru_cache, partial
 import hashlib
 import os
+import posixpath
 import re
 import shutil
 import stat
@@ -101,6 +102,8 @@ def _environment():
     environment = {key: value for key, value in os.environ.items() if key not in _REPOSITORY_VARIABLES}
     # Every operation, including history lookups, must read the named objects.
     environment['GIT_NO_REPLACE_OBJECTS'] = '1'
+    # Inspections and build inputs must come from bytes already available locally.
+    environment['GIT_NO_LAZY_FETCH'] = '1'
     environment['GIT_OPTIONAL_LOCKS'] = '0'
     environment['GIT_LITERAL_PATHSPECS'] = '1'
     environment['GIT_TERMINAL_PROMPT'] = '0'
@@ -686,17 +689,20 @@ class CommitFiles:
 
 # --------------------------------------------------------- changed_since
 
-def require_commit(code_root, commit):
-    """Refuse comparisons without an accessible original Git revision."""
-    if not isinstance(commit, str) or not _COMMIT.match(commit):
+def require_commit(code_root, commit, *, exact=False):
+    """Refuse absent revisions. Exact mode also refuses aliases and Git abbreviations."""
+    matches = _COMMIT.fullmatch if exact else _COMMIT.match
+    if not isinstance(commit, str) or not matches(commit):
         raise SnapshotError(f'{commit!r} is not a full commit id.', 'invalid')
     try:
-        _git(code_root, f'find commit {commit}', 'rev-parse', '--verify', '--quiet', '--end-of-options',
-             f'{commit}^{{commit}}')
+        resolved = _git(code_root, f'find commit {commit}', 'rev-parse', '--verify', '--quiet', '--end-of-options',
+                        f'{commit}^{{commit}}')
     except SnapshotError:
         raise SnapshotError(f'The repository of {code_root} no longer has commit {commit} (a rebase or clean-up '
                             f'may have removed it), so Tuldok cannot tell what changed since it.',
                             'unknown-commit') from None
+    if exact and resolved.strip() != commit.encode('ascii'):
+        raise SnapshotError('Choose the full object ID of the exact commit.', 'invalid')
 
 
 def changed_since(code_root, commit):
@@ -735,8 +741,20 @@ def files_at(directory, commit, limits, *, regular_only=False):
     """Yield file_at answers in request order. List bounded groups and read one verified blob at a time."""
     directory = os.path.abspath(os.fspath(directory))
     _repository(directory)
+    yield from _files_from_location(directory, commit, limits, regular_only=regular_only)
+
+
+def _files_from_location(directory, commit, limits, *, regular_only):
     for entry in _file_entries(directory, commit, limits, regular_only=regular_only):
         yield _read_entry(directory, entry)
+
+
+def committed_code_root(prefix, declaration):
+    """Resolve a declared Git-relative route lexically; never follow a working-tree or Git link."""
+    root = posixpath.normpath(posixpath.join(prefix, declaration))
+    if root.startswith(('/', '../')) or root == '..' or not root.isprintable() or '\\' in root:
+        return None
+    return '' if root == '.' else root
 
 
 class ProjectDocuments:
@@ -745,6 +763,12 @@ class ProjectDocuments:
     def __init__(self, directory, *, commit=None):
         self.top, self.prefix = _repository(directory)
         self.commit = head(self.top) if commit is None else commit
+
+    def read_regular(self, limits):
+        """Read normal repository-relative paths at this already located revision."""
+        if any(documents.relative_path_problem(path) for path in limits):
+            raise SnapshotError('Choose normal repository-relative paths.', 'invalid')
+        yield from _files_from_location(self.top, self.commit, limits, regular_only=True)
 
     def required(self, local, root):
         """Read in request order. No blob is needed if any required document is absent."""

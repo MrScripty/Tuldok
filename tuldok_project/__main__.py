@@ -3,7 +3,8 @@
 Owns the command-line surface of the package: parsing arguments, printing
 reports as aligned text for a person or as one JSON document, and the exit
 status (0 done, 1 refused or failed, 2 usage error). `check` reads the folder
-alone (check.check_folder). Every other command works on the folder's database
+alone (check.check_folder). `case-context` and `compare-saved-evidence` read
+committed Git evidence without a database. Other commands work on the folder's database
 copy through store.open_project: it opens the project (importing what changed
 on disk), does its one piece of work and closes the Project before exiting, so
 the project's lock is never held past the command. `results` and `values` read
@@ -29,7 +30,7 @@ back in place of its unsaved edit or removal.
 `map` prints the project's map (workspace.py): its groups with how many
 models of each kind of change they hold, the lines, the comparisons and the
 track, from the database only. `note` prints one file under notes/, read
-from the folder on disk without the database.
+from the folder on disk by default or a named Git commit, without the database.
 `requests`, `approve` and `decline` work on the build requests asked through
 the app (build_requests.py); approving and declining act as the owner, as
 the actor "command line", and write an activity row each. An approved
@@ -43,7 +44,7 @@ import time
 
 from . import documents, folder as folder_reader, results as results_format
 from .operations import CHANGES, STUDY_NOTE, TABLE_PAGE_SIZE
-from .check import check_folder
+from .check import check_folder, missing_code_path_message
 
 DATABASE_VARIABLE = 'TULDOK_DATABASE_URL'
 KINDS = tuple(sorted(documents.KINDS.values()))
@@ -60,8 +61,10 @@ class UsageError(Exception):
 # ------------------------------------------------------------- arguments
 
 def _parser():
-    discover = ('Find linked comparisons with tu saved-case PROJECT --summary. '
-                'Read a named receipt with tu resume PROJECT RECEIPT --summary.')
+    discover = ('Committed proposal handoff: tu decision-proposal list PROJECT --revision FULL_COMMIT\n'
+                'Named saved comparison: tu compare-saved-evidence PROJECT --check-review FILE\n'
+                'Saved validation case: tu saved-case PROJECT --summary\n'
+                'Named replay receipt: tu resume PROJECT RECEIPT --summary')
     parser = argparse.ArgumentParser(prog='python -m tuldok_project',
                                      description='Work with a Tuldok project folder.\n' + discover,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -86,10 +89,115 @@ def _parser():
     export.add_argument('folder', help='the project folder holding tuldok.json')
     export.add_argument('--snapshot', action='store_true', help='review just the current tree without prior history')
     export.add_argument('--json', action='store_true', help='print the complete review as JSON')
+    export = commands.add_parser('export', help='save a locally reviewed Git bundle; never push or publish')
+    export.add_argument('folder', help='the project folder holding tuldok.json')
+    export.add_argument('destination', help='a new local bundle file outside the repository')
+    export.add_argument('--review', required=True, metavar='FILE',
+                        help='the complete preview-export --json output, after local review of inventory and warnings')
+    export.add_argument('--json', action='store_true', help='print the saved local destination and reviewed scope')
+    proposal = commands.add_parser(
+        'decision-proposal', help='find, preview or reopen committed research proposals; never approve work',
+        description='Read an authored handoff without running project code or opening a database:\n'
+                    '  tu decision-proposal list PROJECT --revision FULL_COMMIT\n'
+                    '  tu decision-proposal open-many PROJECT NOTE [NOTE ...] --revision FULL_COMMIT --compact\n'
+                    'Use the returned revision and the note value from each chosen row (one to four).\n'
+                    'For a short handoff with shared evidence, use --brief on open-many.\n'
+                    'For a linked comparison stored under notes/, recheck its exact committed report:\n'
+                    '  tu compare-saved-evidence PROJECT --from-review-note REPORT_NOTE FULL_BASIS_COMMIT --compact\n'
+                    'REPORT_NOTE is proposal.comparison_report.path without the leading notes/.\n'
+                    'Use proposal.basis_revision for FULL_BASIS_COMMIT. In --brief, the linked report source\n'
+                    'provides the same path and revision as source.path and source.revision.\n'
+                    'The basis holds the report, not necessarily the proposal delivery or --compare-to commit.\n'
+                    'The report names its evidence commit separately. Do not substitute the working file.\n'
+                    'Use --check-review only for a separately supplied report file.\n'
+                    'A checked report is not scientific verification or approval.',
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    proposal_commands = proposal.add_subparsers(dest='proposal_action', required=True)
+    list_proposals = proposal_commands.add_parser(
+        'list', help='list bounded authored proposals at one committed revision; no checks or execution')
+    list_proposals.add_argument('folder', help='the project folder holding tuldok.json')
+    list_proposals.add_argument('--revision', required=True, help='full local Git commit to inspect')
+
+    preview = proposal_commands.add_parser('preview', help='print a proposed note; no files are written')
+    preview.add_argument('folder', help='the project folder holding tuldok.json')
+    preview.add_argument('--revision', required=True, help='full local Git commit for the rule and declared files')
+    preview.add_argument('--question', required=True, help='share-safe authored research question')
+    preview.add_argument('--rationale', required=True, help='share-safe authored reason for the next test')
+    preview.add_argument('--next-test', required=True, help='share-safe authored proposal, not a command to run')
+    preview.add_argument('--target', help='optional exact committed steps/NAME for a separate plan preview')
+    preview.add_argument('--rule', required=True, help='project-relative decision-rule JSON path')
+    preview.add_argument('--comparison-report',
+                         help='optional project-relative committed saved comparison to recheck against its history')
+    for option in ('evidence', 'input'):
+        preview.add_argument('--' + option, action='append', nargs=2, required=True, metavar=('SCOPE', 'PATH'),
+                             help='repeat as needed; scope is project or code; use a path relative to that scope')
+    reopen = proposal_commands.add_parser('open', help='recheck an explicitly named committed proposal')
+    reopen.add_argument('folder', help='the project folder holding tuldok.json')
+    reopen.add_argument('note', help='proposal path relative to the project notes directory')
+    reopen.add_argument('--revision', required=True, help='full local Git commit holding the proposal')
+    reopen.add_argument('--compare-to', help='optional full local Git commit to check for relevant changes')
+    reopen_many = proposal_commands.add_parser(
+        'open-many', help='recheck up to four explicitly named committed proposals, in selection order',
+        description='Print one JSON array in the supplied order, or a compact handoff object with --brief. '
+                    'Check each choice for a refusal; a successful command does not mean all notes rechecked.')
+    reopen_many.add_argument('folder', help='the project folder holding tuldok.json')
+    reopen_many.add_argument('notes', nargs='+', metavar='NOTE', help='one to four exact paths relative to notes/')
+    reopen_many.add_argument('--revision', required=True, help='full local Git commit holding the proposals')
+    reopen_many.add_argument('--compare-to', help='optional full local Git commit to check for relevant changes')
+    for review in (reopen, reopen_many):
+        review.add_argument('--absolute-summary-side', metavar='{baseline,candidate}',
+                            help='optional frozen summary for arithmetic range membership, not scientific evidence')
+    reopen_many.add_argument('--compact', action='store_true', help='emit the same JSON values without indentation')
+    reopen_many.add_argument('--brief', action='store_true',
+                             help='emit one compact handoff object with shared evidence; --compact is optional')
+    proposal_plan = proposal_commands.add_parser(
+        'plan', help='preview one pinned proposal target in the configured workspace; never request work')
+    proposal_plan.add_argument('folder', help='the project folder holding tuldok.json')
+    proposal_plan.add_argument('name', help='short note name without its .json extension')
+    proposal_plan.add_argument('--revision', required=True, help='full local Git commit holding the proposal')
+    proposal_plan.add_argument('--database-url', help=f'the Postgres database; default ${DATABASE_VARIABLE}')
+
+    from . import case_context
+    case_context.configure_parser(commands.add_parser(
+        'case-context', help='inspect Git-authored case declarations and methods citations without a database',
+        description=case_context.__doc__))
+    saved = commands.add_parser('compare-saved-evidence',
+                                help='compare committed benchmark summaries without opening the project database',
+                                epilog='For notes/prior.json, use: tu compare-saved-evidence PROJECT '
+                                       '--from-review-note prior.json FULL_NOTE_COMMIT --compact')
+    saved.add_argument('folder', help='the project folder holding tuldok.json')
+    selection = saved.add_mutually_exclusive_group(required=True)
+    selection.add_argument('--revision', help='the full Git commit to read')
+    selection.add_argument('--check-review', metavar='FILE',
+                           help='recompute and verify a previously saved JSON report')
+    selection.add_argument('--from-review-note', nargs=2, metavar=('NOTES_RELATIVE_PATH', 'NOTE_COMMIT'),
+                           help='verify a comparison stored under the project notes directory at this full local Git '
+                                'commit. The report separately identifies its own evidence commit.')
+    for side in ('baseline', 'candidate'):
+        saved.add_argument(f'--{side}-benchmark', help=f'{side} benchmark name')
+        saved.add_argument(f'--{side}-subject', help=f'exact {side} subject name')
+    metric_selection = saved.add_mutually_exclusive_group()
+    metric_selection.add_argument('--metric', help='exact metric name')
+    metric_selection.add_argument('--metrics', nargs='+', metavar='METRIC',
+                                  help='one to sixteen explicit metrics; return ordered unchanged reports')
+    saved.add_argument('--coverage', action='store_true',
+                       help='read planned, assessment-expected, measured and unavailable counts for one metric '
+                            'with --revision or a checked --from-review-note; output is not a saved report')
+    saved.add_argument('--compact', action='store_true', help='emit the same JSON values without indentation')
+    # --co abbreviated --compact before --coverage made that spelling ambiguous.
+    saved.add_argument('--co', dest='compact', action='store_true', help=argparse.SUPPRESS)
+    saved.add_argument('--json', action='store_true', help='emit machine-readable JSON (the default)')
+    saved.add_argument('--save-review', metavar='NEW_FILE',
+                       help='save the comparison as JSON, refusing any existing destination')
     note = commands.add_parser('note', help='print one file under the notes directory of a project folder',
                                description='Print one file under the notes directory of a project folder.')
     note.add_argument('folder', help='the project folder (the one holding tuldok.json)')
     note.add_argument('path', help='the path relative to notes/, for example fits/early-fit.md')
+    note.add_argument('--revision', metavar='FULL_COMMIT',
+                      help='read the committed note instead of the working copy')
+
+    note.add_argument('--lines', metavar='START:END',
+                      help='with --revision, read 1-based inclusive LF lines (at most 200 lines / 64 KiB)')
 
     notes = commands.add_parser('experiment-notes', help='read committed experiment reports without checking results')
     notes.add_argument('folder', help='the project folder holding tuldok.json')
@@ -106,28 +214,37 @@ def _parser():
 
     sources = commands.add_parser('sources', help='suggest local Python dependencies as JSON without running code')
     sources.add_argument('code_root', help='source directory, often .')
-    sources.add_argument('argv', nargs='+', help='after -- give python, script or -m module and arguments')
+    sources.add_argument('argv', nargs='+', help='after -- give python or python3, a script or -m module and arguments')
 
     database = argparse.ArgumentParser(add_help=False)
     database.add_argument('folder', help='the project folder (the one holding tuldok.json)')
     database.add_argument('--database-url', help=f'the Postgres database; default ${DATABASE_VARIABLE}')
 
     ordinary = argparse.ArgumentParser(add_help=False, parents=[database])
-    ordinary.add_argument('--environment', default='cpu', help='environment name, defaults to cpu')
+    ordinary.add_argument('--environment', help='environment name, defaults to cpu')
     ordinary.add_argument('--source', action='append', default=[], help='additional relative source path')
     ordinary.add_argument('--sources-from', metavar='FILE',
                           help='reuse reviewed JSON from sources . -- python fit.py, plus any --source paths')
     ordinary.add_argument('--input', action='append', default=[], metavar='NAME=REFERENCE:OUTPUT')
-    ordinary.add_argument('--output', action='append', required=True, metavar='NAME=PATH')
     ordinary.add_argument('--seconds', type=int, help='wall limit for this step')
-    ordinary.add_argument('name', help='new step name')
-    ordinary.add_argument('argv', nargs='+', help='after -- give python, script and arguments')
 
     script = commands.add_parser('script', parents=[ordinary],
                                  help='save a CPU Python command as a new step or benchmark. See docs/agent-quickstart.md',
-                                 epilog='For another panel with the same evaluator, see tu vary --help.')
+                                 epilog='Save an unchanged --preview --for-save result with PROJECT --from-preview FILE. '
+                                        'For another panel with the same evaluator, see tu vary --help.')
+    script.add_argument('--output', action='append', metavar='NAME=PATH')
+    script.add_argument('name', nargs='?', help='new step name (omit with --from-preview)')
+    script.add_argument('argv', nargs='*', help='after -- give python, script and arguments')
+    script.add_argument('--preview', action='store_true', help='print a checked declaration without saving or running it')
+    script.add_argument('--for-save', action='store_true', help='bind a preview to an initialized project for later save')
+    script.add_argument('--from-preview', metavar='FILE', help='save an exact project-bound declaration without running it')
     script.add_argument('--local-input', action='append', default=[], metavar='NAME=PIN',
                         help='declare a pinned data argument such as {env.DATA} with its file: or tree: digest')
+    script.add_argument('--pin-local-file', action='append', default=[], nargs=2,
+                        metavar=('NAME', 'CODE_ROOT_RELATIVE_FILE'),
+                        help='Use a regular file path relative to code_root in tuldok.json, not to the current '
+                             'directory or project folder. Preview pins up to 16 MiB; --from-preview reselects '
+                             'the same file contents by name. The private path is not retained.')
     script.add_argument('--title', help='display name or research question')
     script.add_argument('--study', metavar='FILE', help='benchmark fields as JSON, or - for stdin. Declare --output results=PATH')
     pins = script.add_mutually_exclusive_group()
@@ -138,6 +255,9 @@ def _parser():
                                 help='save and try a local Python step. To change a saved command see vary',
                                 epilog='Example: trial --cpu "$CPU" --use numpy --output cases=cases.csv project '
                                        'control -- python fit.py {output}/cases.csv')
+    trial.add_argument('--output', action='append', required=True, metavar='NAME=PATH')
+    trial.add_argument('name', help='new step name')
+    trial.add_argument('argv', nargs='+', help='after -- give python, script and arguments')
     trial.add_argument('--cpu', help='absolute path of a trusted local Python interpreter')
     installed = trial.add_mutually_exclusive_group()
     installed.add_argument('--stdlib', action='store_true', help='declare Python with no third-party package requirements')
@@ -329,8 +449,10 @@ def _parser():
     building.add_argument('--connect', metavar='ENVIRONMENT=INTERPRETER', help=connect_help)
     resume.add_argument('--followup', type=int, metavar='N', help='check only report N in a linked validation case note')
     view = resume.add_mutually_exclusive_group()
-    view.add_argument('--report', action='store_true',
-                      help='inspect a paired decision, saved study or receipt, optionally with --include-final')
+    # Register the previously unambiguous prefixes with the same action, but keep help canonical.
+    report = view.add_argument('--report', '--r', '--re', action='store_true',
+                               help='inspect a paired decision, saved study or receipt, optionally with --include-final')
+    report.option_strings[:] = ['--report']
     view.add_argument('--view', action='store_true',
                       help='require the study’s saved CSV view on a match, optionally with --offset')
     view.add_argument('--view-if-present', dest='view', action='store_const', const='if-present',
@@ -340,6 +462,8 @@ def _parser():
     resume.add_argument('--from-plan', action='append', metavar='ID',
                         help='inspect earlier local files only. Repeat for separate builds. Use plan_id from runs --json')
     resume.add_argument('--include-final', action='store_true', help='also check the frozen final comparison')
+    resume.add_argument('--require-final-match', action='store_true',
+                        help='exit nonzero unless both panels and recorded counts match (inspect with --include-final)')
     for comparison in (resume, trials):
         comparison.add_argument('--json', action='store_true', help='print inspection as one JSON document')
         comparison.add_argument('--connect', metavar='ENVIRONMENT=INTERPRETER', help=connect_help + ' (requires --build)')
@@ -347,6 +471,19 @@ def _parser():
         comparison.add_argument('--yes', action='store_true', help='confirm reviewed work without prompting (requires --build)')
         comparison.add_argument('--env', action='append', default=[], metavar='NAME=VALUE',
                                 help='local build variable (requires --build)')
+    decision = add('decision-review', [database],
+                   'read retained evidence and the latest attempt together; never run or approve work')
+    decision.add_argument('--json', action='store_true', help='print the complete read-only review as JSON')
+    decision.add_argument('reference', help='steps/NAME, or bare NAME for that exact step')
+    decision.add_argument('--output', help='optional named output to cite')
+    decision.add_argument('--next-step', help='authored proposal, not an approved or verified recommendation')
+    decision.add_argument('--expected-producer', help='optional full producer run ID to guard against changed selection')
+    decision.add_argument('--expected-latest', help='optional full latest attempt ID to guard against changed selection')
+    decision.add_argument('--rule', help='explicit next-test rule file, checked only when supplied')
+    decision.add_argument('--comparison', help='explicit saved comparison to recheck with --rule')
+    group = decision.add_mutually_exclusive_group()
+    group.add_argument('--group-membership', nargs=3, metavar=('REV', 'CALIBRATION', 'EVALUATION'))
+    group.add_argument('--group-csv', nargs=5, metavar=('REV', 'CALIBRATION', 'EVALUATION', 'COLUMN', 'NAMESPACE'))
     listing_runs = add('runs', [reading], 'list runs with their Git revisions, newest first')
     listing_help = 'full reference or unique name among current definitions'
     listing_runs.add_argument('reference', nargs='?', help=listing_help)
@@ -444,6 +581,8 @@ def _parser():
     inspection.add_argument('--preview', action='store_true', help='check a pending plan without approving it')
     inspection.add_argument('--experiment', action='store_true', help='preview with committed experiment code as local owner')
     inspection.add_argument('--wait', type=int, metavar='SECONDS', help='wait 1 to 120 seconds for a full request id')
+    inspection.add_argument('--status-only', action='store_true',
+                            help='check a full request ID without commands, paths, logs or approval details')
     request.add_argument('--json', action='store_true', help='print the full result as JSON')
     approving = add('approve', [opening], 'show what a build request covers, ask, then approve it')
     approving.add_argument('request', help='a request id, or at least its first six characters')
@@ -492,6 +631,31 @@ def _columns(rows):
 def _json(value):
     json.dump(value, sys.stdout, indent=2, ensure_ascii=False, default=str)
     sys.stdout.write('\n')
+
+
+def _compact_json(value, *, ensure_ascii=False, allow_nan=True, default=str):
+    # Finish serialization before writing so an invalid value cannot leave a partial JSON response.
+    print(json.dumps(value, ensure_ascii=ensure_ascii, allow_nan=allow_nan, separators=(',', ':'), default=default))
+
+
+def _stdout_exact(text):
+    # Commands must preserve the literal path just as pinned evidence must preserve its text.
+    encoding = getattr(sys.stdout, 'encoding', None)
+    try:
+        return not encoding or text.encode(encoding).decode(encoding) == text
+    except UnicodeError:
+        return False
+
+
+def _pinned_report_json(value, *, compact):
+    # The pinned reader already bounds and rechecks the saved report. Preflight the
+    # complete JSON before writing; a streamed dump could leave a partial response.
+    style = {'separators': (',', ':')} if compact else {'indent': 2}
+    rendered = json.dumps(value, ensure_ascii=False, default=str, **style) + '\n'
+    if not _stdout_exact(rendered):
+        # Some codecs alias code points or replace errors; neither preserves the report.
+        rendered = json.dumps(value, ensure_ascii=True, default=str, **style) + '\n'
+    sys.stdout.write(rendered)
 
 
 def _problem_line(problem):
@@ -899,12 +1063,63 @@ def _map(project, arguments):
     return 0
 
 
-def _note(arguments):
-    from . import workspace
-    from .store import ProjectError
+def _export(arguments):
+    """Reuse the reviewed export owner, binding its complete preview and scope before writing locally."""
+    from . import snapshot, v1
 
     try:
-        shown = workspace.read_note(os.path.realpath(arguments.folder), arguments.path)
+        raw = folder_reader.read(None, arguments.review, folder_reader.DEFINITION_LIMIT)
+        try:
+            reviewed = documents.decode(raw)
+        except (ValueError, RecursionError):
+            raise ValueError('Use one intact JSON report from preview-export after reviewing it.') from None
+        if (not isinstance(reviewed, dict) or type(reviewed.get('current_only')) is not bool
+                or not isinstance(reviewed.get('revision'), str)):
+            raise ValueError('Use the complete JSON from preview-export, after reviewing its inventory and warnings.')
+        current = v1.preview(arguments.folder, current_only=reviewed['current_only'])
+        if documents.canonical_value(reviewed) != documents.canonical_value(current):
+            raise ValueError('The export preview changed or is incomplete. Preview and review the delivery again.')
+        v1.export(arguments.folder, arguments.destination, reviewed=current)
+    except RecursionError:
+        print('Use one intact JSON report from preview-export after reviewing it.', file=sys.stderr)
+        return 1
+    except (ValueError, OSError, folder_reader.Unsafe, snapshot.SnapshotError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    if arguments.json:
+        _json(dict(destination=os.path.abspath(arguments.destination), revision=current['revision'],
+                   current_only=current['current_only'], exported=True, published=False))
+    else:
+        scope = 'snapshot' if current['current_only'] else 'history'
+        print(f'Saved local {scope} bundle: {os.path.abspath(arguments.destination)}')
+        print('Nothing was pushed or published. Share only after reviewing the destination and audience.')
+    return 0
+
+
+def _note(arguments):
+    from .errors import ProjectError
+
+    selected_lines = None
+    if arguments.lines is not None:
+        import re
+        if (arguments.revision is None or len(arguments.lines) > 15
+                or not re.fullmatch(r'[0-9]{1,7}:[0-9]{1,7}', arguments.lines)):
+            print('Use --lines START:END with --revision and positive ASCII line numbers.', file=sys.stderr)
+            return 1
+        selected_lines = tuple(int(n) for n in arguments.lines.split(':'))
+    if arguments.revision is not None:
+        from . import snapshot
+        try:
+            raw = folder_reader.read_committed_note(arguments.folder, arguments.path, arguments.revision,
+                                                    lines=selected_lines)
+        except (ProjectError, snapshot.SnapshotError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        sys.stdout.buffer.write(raw)
+        return 0
+
+    try:
+        shown = folder_reader.read_note(os.path.realpath(arguments.folder), arguments.path)
     except ProjectError as exc:
         print(str(exc), file=sys.stderr)
         return 1
@@ -1145,7 +1360,8 @@ def _plan(project, arguments):
         if arguments.save_review is not None:
             import shlex
             print('To recheck and confirm this selection locally, run')
-            print(shlex.join(['tu', 'build', arguments.folder, '--review', arguments.save_review]))
+            print(shlex.join(['tu', 'build', _positional_path(arguments.folder),
+                              '--review', _positional_path(arguments.save_review)]))
     return 0
 
 
@@ -1582,6 +1798,15 @@ def _replay_table(arguments):
     return table
 
 
+def _positional_path(path):
+    # A relative ./ protects an option-like operand without moving later flags.
+    return './' + path if path.startswith('-') else path
+
+
+def _resume_command(folder, receipt):
+    return ['tu', 'resume', _positional_path(folder), _positional_path(receipt)]
+
+
 def _receipt_preview(arguments, *, final=False, stream=None):
     import shlex
 
@@ -1589,8 +1814,7 @@ def _receipt_preview(arguments, *, final=False, stream=None):
     if not all(path.isprintable() for path in paths):
         print('Use printable paths for a copyable preview.', file=stream)
         return
-    command = ['tu', 'resume']
-    command.extend('./' + path if path.startswith('-') else path for path in paths)
+    command = _resume_command(*paths)
     if final:
         print('For authorized replication of the frozen result, preview all declared targets.', file=stream)
         command.append('--include-final')
@@ -1732,7 +1956,8 @@ def _comparison(arguments, dsn):
             if arguments.save_review is not None:
                 import shlex
                 print('Private review saved. To build later, add any required --env options to this command.')
-                print(shlex.join(['tu', 'check-trials', arguments.folder, '--review', arguments.save_review, '--build']))
+                print(shlex.join(['tu', 'check-trials', _positional_path(arguments.folder),
+                                  '--review', _positional_path(arguments.save_review), '--build']))
             for note in result['notes']:
                 print(note)
             for original in result['trials']:
@@ -1795,7 +2020,14 @@ def _comparison(arguments, dsn):
         if result['receipt'] is None:
             return 1
         _write_comparison(arguments.receipt, result['receipt'])
-    conflict = any(check['state'] == 'different' for check in result.get('count_checks', ()))
+    checks = result.get('count_checks', ())
+    if not trials and arguments.require_final_match:
+        coverage = result['coverage']
+        return int(not (result['state'] == 'matched' and result['final']
+                        and coverage['validation'] == coverage['final'] == 'matched'
+                        and result.get('receipt_check', {}).get('all_files_matched') is True
+                        and all(check['state'] == 'matched' for check in checks)))
+    conflict = any(check['state'] == 'different' for check in checks)
     return int(conflict or result['state'] == 'different' or (arguments.build and result['state'] != 'matched'))
 
 
@@ -1875,8 +2107,12 @@ def _read_decision(arguments):
         print('Use --check CHECKSUM with --view [--offset N] or --followup.', file=sys.stderr)
         return 2
     try:
-        record = v1.read_decision(arguments.folder, note=arguments.note,
-                                  include_handoff=arguments.summary and arguments.note is None)
+        if arguments.summary:
+            from . import receipt_review
+            record = receipt_review.discover(*v1._checkout(arguments.folder), note=arguments.note,
+                                             include_handoff=arguments.note is None, summary_hints=True)
+        else:
+            record = v1.read_decision(arguments.folder, note=arguments.note)
     except v1.Error as exc:
         print(str(exc), file=sys.stderr)
         return 1
@@ -1890,32 +2126,49 @@ def _read_decision(arguments):
 def _print_study_checks(folder, studies, *, stream=None):
     import shlex
     for study in studies:
-        command = ['tu', 'saved-case', folder, '--note', study['note'], '--check', study['check']]
+        command = ['tu', 'saved-case', _positional_path(folder), '--note', study['note'], '--check', study['check']]
         if study.get('view'):
             command.append('--view')
         print('Cited study · check separately', file=stream)
         print(shlex.join(command), file=stream)
 
 
-def _decision_summary(folder, record):
+def _decision_summary(folder, record, *, listed_commit=None):
     """Render the unchecked note alone. Only the reader can choose a comparison to inspect."""
+    import re
     import shlex
     from .case_notes import SAVED_PATH
 
     def print_check(decision):
-        command = ['tu', 'saved-case', folder, '--note', record['path'], '--check', decision['checksum']]
+        command = ['tu', 'saved-case', _positional_path(folder), '--note', record['path'], '--check', decision['checksum']]
         if decision.get('view'):
             command.append('--view')
         print('Check this decision as JSON, or use a preview below.')
         print(shlex.join(command))
 
-    preview = ['tu', 'resume', folder, os.path.join(folder, 'notes', record['path'])]
+    preview = _resume_command(folder, os.path.join(folder, 'notes', record['path']))
     if study := record.get('study'):
         print('Validation study · author interpretation unchecked')
+        if listed_commit is not None:
+            if (re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', listed_commit)
+                    and folder.isprintable() and documents.is_name(record['path'])
+                    and record['path'].endswith('.md')):
+                command = shlex.join(['tu', 'note', '--revision', listed_commit, '--', folder, record['path']])
+                if _stdout_exact(command):
+                    print('Read this exact committed study without checking results:')
+                    print(command)
+            print('The decision check and validation preview below use the working-copy study.')
         for key in STUDY_NOTE['required']:
             print(key.replace('_', ' ').capitalize(), json.dumps(study[key]))
         for target, cited in study['cited_runs'].items():
             print('Cited run', json.dumps(target), cited['run'], 'at', cited['commit'])
+        if problem := record.get('study_citation_problem'):
+            print('Validation citation problem: ' + problem)
+            print('Restore the original receipt before checking evidence or replaying this study.')
+            print('With a private profile, inspect local run history (metadata only; no verification or build):')
+            print(shlex.join(['tu', 'saved-case', _positional_path(folder), '--note', record['path'],
+                              '--check', study['checksum'], '--history', '--text']))
+            return
         for line in study.get('input_advice', ()):
             print(line)
         if view := study.get('view'):
@@ -1932,30 +2185,40 @@ def _decision_summary(folder, record):
         if record['path'] != SAVED_PATH:
             case = os.path.join(folder, 'notes', SAVED_PATH)
             print('If this answers the saved case, draft a separate copy for review.')
-            print(shlex.join(['tu', 'case-followup', folder, case, '--from-study', record['path'],
-                              '--check', study['checksum']]))
+            print(shlex.join(['tu', 'case-followup', _positional_path(folder), _positional_path(case),
+                              '--from-study', record['path'], '--check', study['checksum']]))
         print('Preview validation only ·', ', '.join(study['validation']))
         print(shlex.join(preview))
         return
     note = record['decision']
     if note is None and (handoff := record.get('handoff')):
         if 'text' in handoff:
-            print('HANDOFF.md · Git', handoff['commit'], '· author report unchecked')
+            path = handoff.get('path', 'HANDOFF.md')
+            print(path, '· Git', handoff['commit'], '· author report unchecked')
             if 'validation' in handoff:
                 print('Declared validation ·', ', '.join(handoff['validation']))
                 print('Declared final ·', ', '.join(handoff['final']) or 'none')
+            if ('path' in handoff or handoff.get('split_code_root')) and re.fullmatch(
+                    r'(?:[0-9a-f]{40}|[0-9a-f]{64})', handoff['commit']):
+                print('Read the exact committed handoff in a shell from the repository root:')
+                print('GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1 '
+                      + shlex.join(['git', '--no-pager', 'show', handoff['commit'] + ':' + path]))
+                if 'path' not in handoff:
+                    print('Use tu resume PROJECT HANDOFF.md --summary only to read a working-copy receipt.')
             print(handoff['text'][:1200])
             if len(handoff['text']) > 1200:
-                print('Read the full HANDOFF.md at this revision.')
+                print(f'Read the full {path} at this revision.')
         if 'problem' in handoff:
             print(handoff['problem'])
         return
     if note is None:
         print('No saved validation decision. Check the delivery commit for replay instructions such as REPLAY.md.')
         print('Replace RECEIPT with the file for your question. To read citations without a database, use')
-        print(shlex.join(['tu', 'resume', folder, 'RECEIPT', '--summary']))
+        print(shlex.join([*_resume_command(folder, 'RECEIPT'), '--summary']))
         print('With a private profile, preview validation only with')
-        print(shlex.join(['tu', 'resume', folder, 'RECEIPT']))
+        print(shlex.join(_resume_command(folder, 'RECEIPT')))
+        print('If the author shared proposals instead, list committed proposals at the exact delivery Git commit:')
+        print(shlex.join(['tu', 'decision-proposal', 'list', '--revision', 'FULL_COMMIT', '--', folder]))
         return
     print('Recorded by the author · unchecked.')
     print_check(note)
@@ -2113,6 +2376,67 @@ def _inspect_case(arguments, dsn):
     return 0
 
 
+def _request_status(arguments, dsn):
+    from . import build_requests, v1
+    from .store import PROJECT_ID
+
+    # Resolve the trusted local manifest only; Project construction would sync definitions.
+    _, project_id = v1._checkout(arguments.folder)
+    if not isinstance(project_id, str) or not PROJECT_ID.fullmatch(project_id):
+        raise v1.Error('Choose a project with an exact project ID in tuldok.json.', 'invalid')
+    shown = build_requests.status(project_id, arguments.request, dsn=dsn)
+    if arguments.json:
+        print(json.dumps(shown, ensure_ascii=True, allow_nan=False))
+    else:
+        print(shown['id'], shown['state'], 'in project', shown['project_id'])
+        if shown['cancel_requested']:
+            print('Cancellation requested.')
+        for run in shown['runs']:
+            print('  ', run['id'], run['state'], 'exit status',
+                  run['exit_status'] if run['exit_status'] is not None else '-')
+        if shown['runs_truncated']:
+            print('Only the newest 32 runs are shown.')
+    return 0
+
+
+def _pending_committed_preview(shown):
+    """Whether this existing review needs the human-only checkout scope note."""
+    import re
+
+    if (shown['state'] != 'awaiting-approval' or shown.get('ended') is True
+            or shown.get('scratch') is not False or shown.get('preview_problem', False) is not None):
+        return False
+    covers, preview = shown.get('covers'), shown.get('preview')
+    if (not isinstance(covers, dict) or covers.get('scratch') is not False
+            or not isinstance(preview, dict) or preview.get('scratch', False) is not False):
+        return False
+    revision, counts = covers.get('commit'), preview.get('counts')
+    count = counts.get('build') if isinstance(counts, dict) else None
+    if (type(count) is not int or count <= 0 or not isinstance(revision, str)
+            or re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', revision) is None):
+        return False
+    notes, steps, covered = preview.get('notes'), preview.get('steps'), covers.get('steps')
+    if (not isinstance(notes, list) or not all(isinstance(note, str) for note in notes)
+            or not isinstance(steps, list) or not all(isinstance(step, dict) for step in steps)
+            or not isinstance(covered, list) or not all(isinstance(step, dict) for step in covered)):
+        return False
+    from .plan import ACTIONS
+
+    if set(counts) != set(ACTIONS) or any(type(value) is not int or value < 0 for value in counts.values()):
+        return False
+    actual = dict.fromkeys(ACTIONS, 0)
+    seen, planned = set(), []
+    for step in steps:
+        action, reference = step.get('action'), step.get('reference')
+        if action not in ACTIONS or not documents.parse_reference(reference) or reference in seen:
+            return False
+        seen.add(reference)
+        actual[action] += 1
+        if action == 'build':
+            planned.append(reference)
+    return actual == counts and planned == [step.get('reference') for step in covered]
+
+
 def _request(arguments, dsn):
     from . import v1
 
@@ -2129,6 +2453,9 @@ def _request(arguments, dsn):
         return 0
     print(shown['id'], shown['state'], _request_targets(shown))
     _print_request_preview(shown)
+    if (arguments.preview or arguments.experiment) and _pending_committed_preview(shown):
+        print('This preview does not confirm that the selected code paths are clean. '
+              'Tuldok checks them before starting a committed build.')
     if experiment := shown.get('experiment'):
         print('Committed experiment at', experiment['commit'], '· review imports separately')
         if 'problem' in experiment:
@@ -2218,6 +2545,10 @@ def _approve(arguments, dsn):
         print(line)
     if shown['state'] == 'awaiting-approval' and not arguments.yes:
         _print_request_preview(shown)
+        problem = shown.get('preview_problem')
+        if 'preview' in shown and shown['preview'] is None and isinstance(problem, str) and problem.strip():
+            raise UsageError('No approval was attempted. Review a fresh plan for the recorded scope '
+                             'before deciding whether to request work.')
         print()
         sys.stdout.write('Approve this? [y/N] ')
         sys.stdout.flush()
@@ -2611,6 +2942,7 @@ def _run_store(arguments, dsn):
 
 
 def _trial(arguments, options):
+    import re
     import shlex
     from . import scripts, v1
 
@@ -2648,28 +2980,49 @@ def _trial(arguments, options):
         print('Exploratory only. Commit the project manifest, definitions and reviewed code. Keep local data private.')
         print('To change this command in a new trial, see tu vary --help.')
         print('For validation, preview the committed comparison. Add --control RUN_ID for a separate control.')
-        print(shlex.join(['tu', 'check-trials', arguments.folder, answer['run']]))
+        print(shlex.join(['tu', 'check-trials', _positional_path(arguments.folder), answer['run']]))
         return 0
+    if answer['state'] == 'declined' and answer['run'] is None:
+        print(f'Saved {answer["target"]}. No run started. Preview the saved step before asking to run it:',
+              file=sys.stderr)
+        print(shlex.join(['tu', 'plan', _positional_path(arguments.folder), answer['target'], '--scratch']),
+              file=sys.stderr)
+        return 1
+    if answer['state'] in ('timed-out', 'cancelled'):
+        run_id = answer.get('run')
+        if isinstance(run_id, str) and re.fullmatch(r'[0-9a-f]{32}', run_id):
+            print(f'Saved {answer["target"]}. Inspect the stopped run (does not start work):', file=sys.stderr)
+            print(shlex.join(['tu', 'run', _positional_path(arguments.folder), run_id]), file=sys.stderr)
+            return 1
     print(f'Saved {answer["target"]}. Review runs before retrying the saved step with build --scratch.',
           file=sys.stderr)
     return 1
 
 
-def _read_object(path, label):
+def _read_object(path, label, *, regular=False):
     if path is None:
         return None
     limit = folder_reader.DEFINITION_LIMIT
     try:
         if path == '-':
             raw = sys.stdin.buffer.read(limit + 1)
+        elif regular:
+            raw = folder_reader.read(None, path, limit)
         else:
             with open(path, 'rb') as source:
                 raw = source.read(limit + 1)
         if len(raw) > limit:
             raise UsageError(f'The {label} exceeds the project definition size limit.')
         return documents.decode(raw)
-    except (OSError, ValueError, RecursionError) as exc:
+    except (OSError, ValueError, RecursionError, folder_reader.Unsafe) as exc:
         raise UsageError(f'Cannot read the {label}. {exc}') from None
+
+
+def _read_script_preview(path):
+    try:
+        return _read_object(path, 'saveable script preview', regular=True)
+    except UsageError:
+        raise UsageError('Cannot read the saveable script preview. Supply bounded regular JSON or standard input.') from None
 
 
 def _script(arguments, dsn):
@@ -2714,22 +3067,83 @@ def _script(arguments, dsn):
             return 0
         return _trial(arguments, options)
 
+    if arguments.command == 'script' and arguments.from_preview is not None:
+        local_files = _script_local_files(arguments.pin_local_file)
+        preview = arguments.saved_preview
+        _json(v1.save_script_preview(arguments.folder, preview, local_files=local_files, dsn=dsn))
+        return 0
     inputs = {key: value.split(':', 1) for key, value in pairs(arguments.input).items()}
+    preview = arguments.command == 'script' and arguments.preview
     paths = []
     if arguments.sources_from is not None:
-        review = _read_object(arguments.sources_from, 'source review')
+        review = _read_object(arguments.sources_from, 'source review', regular=preview)
         paths = review.get('sources') if isinstance(review, dict) else None
         if not isinstance(paths, list) or not all(isinstance(path, str) for path in paths):
             raise UsageError('Use a reviewed JSON object with a sources array of paths.')
-    options = dict(environment=arguments.environment, sources=paths + arguments.source,
-                   outputs=pairs(arguments.output), inputs=inputs, dsn=dsn)
+    environment = 'cpu' if arguments.environment is None else arguments.environment
+    options = dict(environment=environment, sources=paths + arguments.source,
+                   outputs=pairs(arguments.output), inputs=inputs)
     if arguments.command == 'trial':
-        return _trial(arguments, options)
-    _json(v1.script(arguments.folder, arguments.name, arguments.argv, python=arguments.python,
-                    packages={} if arguments.stdlib else pairs(arguments.package) or None, seconds=arguments.seconds,
-                    title=arguments.title, study=_read_object(arguments.study, 'study'),
-                    local_inputs=pairs(arguments.local_input) or None, **options))
+        return _trial(arguments, dict(options, dsn=dsn))
+    options.update(python=arguments.python, packages={} if arguments.stdlib else pairs(arguments.package) or None,
+                   seconds=arguments.seconds, title=arguments.title,
+                   study=_read_object(arguments.study, 'study', regular=preview),
+                   local_inputs=pairs(arguments.local_input) or None)
+    if preview:
+        return _script_preview(arguments, options, paths)
+    _json(v1.script(arguments.folder, arguments.name, arguments.argv, dsn=dsn, **options))
     return 0
+
+
+def _script_preview(arguments, options, reviewed_sources):
+    from . import v1
+
+    try:
+        _json(v1.preview_script(arguments.folder, arguments.name, arguments.argv,
+                                local_files=_script_local_files(arguments.pin_local_file),
+                                for_save=arguments.for_save, **options))
+    except v1.Error as exc:
+        print(str(exc), file=sys.stderr)
+        if (arguments.argv[:1] == ['python3'] and exc.code == 'invalid'
+                and str(exc) == 'Supply an argument array beginning with python.'):
+            print('Source review accepts python3 without choosing an interpreter. For this managed preview, '
+                  'use python as the first argument and keep the script and its arguments unchanged.',
+                  file=sys.stderr)
+        for problem in exc.problems:
+            print(_problem_line(problem), file=sys.stderr)
+        if exc.code == 'invalid' and reviewed_sources:
+            missing = {missing_code_path_message(path) for path in reviewed_sources}
+            if any(problem.severity == 'error' and problem.pointer.startswith('/run/sources/')
+                   and problem.message in missing for problem in exc.problems):
+                print('From the project code root (see code_root in tuldok.json if configured), '
+                      'rerun tu sources . -- <same command>, review the new list, and retry with --sources-from.',
+                      file=sys.stderr)
+        return 1
+    return 0
+
+
+def _script_local_files(selected):
+    files = dict(selected)
+    if len(files) != len(selected):
+        raise UsageError('Use --pin-local-file only once for each name.')
+    return files
+
+
+def _script_options(arguments):
+    if arguments.from_preview is not None:
+        if (arguments.preview or arguments.for_save or arguments.name is not None or arguments.argv
+                or arguments.local_input or arguments.input or arguments.output or arguments.source
+                or arguments.package or arguments.stdlib
+                or any(getattr(arguments, key) is not None for key in (
+                    'environment', 'seconds', 'title', 'study', 'python', 'sources_from'))):
+            raise UsageError('Use --from-preview without a name, command or declaration overrides.')
+        _script_local_files(arguments.pin_local_file)
+    elif arguments.for_save and not arguments.preview:
+        raise UsageError('Use --for-save only with script --preview. Nothing was saved or run.')
+    elif arguments.pin_local_file and not arguments.preview:
+        raise UsageError('Use --pin-local-file only with script --preview or --from-preview; nothing was saved or run.')
+    elif arguments.name is None or not arguments.output or not arguments.argv:
+        raise UsageError('Declare a name, at least one --output and a Python command, or use --from-preview.')
 
 
 def _receipt_only(arguments):
@@ -2771,12 +3185,70 @@ def _receipt_summary(arguments, *, diagnostic=False):
     return 0
 
 
-def _database_command(arguments):
-    import psycopg
-    from metadata import StorageError
-    from .local import SettingsError
-    from .store import ProjectError
+def _decision_review(arguments, dsn):
+    from . import v1
 
+    if not arguments.rule and any((arguments.comparison, arguments.group_membership, arguments.group_csv)):
+        raise UsageError('Use --rule with an explicit comparison or group selection.')
+    check = None
+    if arguments.rule:
+        check = {'directory': arguments.folder, 'rule': arguments.rule}
+        for name, value in (('comparison_path', arguments.comparison),
+                            ('membership', arguments.group_membership),
+                            ('csv_membership', arguments.group_csv)):
+            if value is not None:
+                check[name] = value
+    reference = arguments.reference
+    if documents.is_name(reference):
+        reference = documents.reference('steps', reference)
+    with v1.Project(arguments.folder, dsn=dsn) as client:
+        result = client.decision_review(
+            reference, output=arguments.output, input_check=check,
+            next_step=arguments.next_step, expected_producer=arguments.expected_producer,
+            expected_latest=arguments.expected_latest)
+    if arguments.json:
+        # This new surface must remain machine-readable even in an ASCII-only terminal.
+        print(json.dumps(result, ensure_ascii=True, allow_nan=False))
+    else:
+        print('Decision review: read-only; scientific verification not established')
+        retained = result.get('retained', {})
+        latest = result.get('latest_attempt', {})
+        print('Retained:', retained.get('state', 'unknown'),
+              'producer', (retained.get('producer') or {}).get('run') or 'unavailable')
+        print('Latest attempt:', latest.get('state', 'unknown'), 'run', latest.get('run') or 'unavailable')
+        print('Relationship:', result.get('relation', 'unknown'))
+        input_check = result.get('input_check', {})
+        check_result = input_check.get('result') or {}
+        print('Input check:', input_check.get('state', 'not-requested'),
+              'declaration', check_result.get('state', 'not-checked'))
+        groups = check_result.get('group_membership') or {}
+        if groups:
+            print('Supplied groups:', groups.get('state', 'unknown'),
+                  'overlap', groups.get('overlap_groups', 'unknown'))
+            if input_check.get('state') == 'checked' and input_check.get('run_association') == 'not-established':
+                print('The group-overlap check covers only the supplied groups. '
+                      'Their association with either run was not established.')
+        proposal = result.get('proposed_next_step', {})
+        print('Next action:', proposal.get('state', 'absent'),
+              json.dumps(proposal.get('text', ''), ensure_ascii=True))
+        print('Use --json for revisions, citations and scoped input-check details.')
+    return 0
+
+
+def _database_command(arguments):
+    if arguments.command == 'decision-review' and arguments.comparison is not None and not arguments.rule:
+        print('To inspect the saved comparison without a database or rule:\n'
+              '  tu compare-saved-evidence PROJECT --check-review FILE\n'
+              'Use --rule only when checking an existing authored rule.', file=sys.stderr)
+        return 2
+    status_only = arguments.command == 'request' and arguments.status_only
+    if status_only:
+        import re
+        from .operations import FULL_REQUEST_ID
+
+        if not re.fullmatch(FULL_REQUEST_ID, arguments.request):
+            print('Use the full lowercase build request ID returned by submission.', file=sys.stderr)
+            return 2
     dsn = arguments.database_url or os.environ.get(DATABASE_VARIABLE)
     if not dsn:
         if arguments.command == 'resume' and not arguments.json and _receipt_only(arguments):
@@ -2784,6 +3256,35 @@ def _database_command(arguments):
         print(f'No database is set: pass --database-url or set {DATABASE_VARIABLE}.', file=sys.stderr)
         return 2
     try:
+        import psycopg
+    except ModuleNotFoundError as exc:
+        if exc.name != 'psycopg':
+            raise
+        print('The PostgreSQL Python client is not installed. Use an installed Tuldok profile; '
+              'see docs/research-projects.md.', file=sys.stderr)
+        return 2
+    from metadata import StorageError
+    from .local import SettingsError
+    from .store import ProjectError
+
+    if status_only:
+        try:
+            return _request_status(arguments, dsn)
+        except ProjectError as exc:
+            if exc.code == 'not-found':
+                print('No build request has that ID in this project store.', file=sys.stderr)
+            elif exc.code == 'invalid':
+                print('Choose a project with a valid manifest and an exact project ID.', file=sys.stderr)
+            else:
+                print('Request status is unavailable. Check the configured local project profile.', file=sys.stderr)
+            return 1
+        except (StorageError, SettingsError, psycopg.Error):
+            print('Request status is unavailable. Check the configured local project profile.', file=sys.stderr)
+            return 1
+
+    try:
+        if arguments.command == 'decision-review':
+            return _decision_review(arguments, dsn)
         if arguments.command in ('resume', 'check-trials'):
             return _comparison(arguments, dsn)
         if arguments.command in ('script', 'trial', 'vary'):
@@ -2853,8 +3354,111 @@ def _print_experiment(arguments, item):
     return 0
 
 
+def _proposal_plan(arguments):
+    from . import v1
+
+    dsn = arguments.database_url or os.environ.get(DATABASE_VARIABLE)
+    if not dsn:
+        raise v1.Error('Connect a local project profile to preview a proposal plan.', 'profile-required')
+    try:
+        import psycopg
+    except ModuleNotFoundError as exc:
+        if exc.name != 'psycopg':
+            raise
+        raise v1.Error('Use an installed Tuldok profile to preview a proposal plan.',
+                       'profile-driver-unavailable') from None
+    from metadata import StorageError
+
+    try:
+        with v1.Project(arguments.folder, dsn=dsn) as client:
+            return client.preview_decision_proposal_plan(arguments.name, revision=arguments.revision)
+    except (StorageError, psycopg.Error):
+        raise v1.Error('The configured database is unavailable for proposal planning.',
+                       'profile-unavailable') from None
+
+
+def _decision_proposal(arguments):
+    from . import v1
+
+    compact = arguments.proposal_action == 'open-many' and (arguments.compact or arguments.brief)
+    try:
+        if arguments.proposal_action == 'preview':
+            result = v1.preview_decision_proposal(
+                arguments.folder, revision=arguments.revision, question=arguments.question,
+                rationale=arguments.rationale, next_test=arguments.next_test, rule=arguments.rule,
+                evidence=[{'scope': scope, 'path': path} for scope, path in arguments.evidence],
+                inputs=[{'scope': scope, 'path': path} for scope, path in arguments.input],
+                **{key: value for key, value in (('target', arguments.target),
+                                                      ('comparison_report', arguments.comparison_report))
+                   if value is not None})
+        elif arguments.proposal_action == 'plan':
+            result = _proposal_plan(arguments)
+        elif arguments.proposal_action == 'list':
+            result = v1.list_decision_proposals(arguments.folder, revision=arguments.revision)
+        else:
+            options = {'revision': arguments.revision, 'compare_to': arguments.compare_to}
+            if arguments.absolute_summary_side is not None:
+                options['absolute_summary_side'] = arguments.absolute_summary_side
+            if arguments.proposal_action == 'open-many':
+                if arguments.brief:
+                    from . import decision_proposal
+                    try:
+                        result = decision_proposal.reopen_many(arguments.folder, arguments.notes, brief=True, **options)
+                    except decision_proposal.Refused as exc:
+                        raise v1.Error('Proposal briefing could not be rechecked.', exc.code) from None
+                else:
+                    result = v1.open_decision_proposals(arguments.folder, arguments.notes, **options)
+            else:
+                result = v1.open_decision_proposal(arguments.folder, arguments.note, **options)
+    except v1.Error as exc:
+        # Do not echo authored text, paths or lower-level diagnostic details on refusal.
+        error = {'code': exc.code}
+        if arguments.proposal_action == 'list':
+            error['next_action'] = str(exc)  # Fixed public v1 message, never the Git diagnostic.
+        if compact:
+            _compact_json({'error': error}, ensure_ascii=True, allow_nan=False, default=None)
+        else:
+            print(json.dumps({'error': error}, ensure_ascii=True))
+        return 1
+    if compact:
+        _compact_json(result, ensure_ascii=True, allow_nan=False, default=None)
+    else:
+        print(json.dumps(result, ensure_ascii=True, allow_nan=False, indent=2))
+    return 0
+
+
 def main(argv=None):
     arguments = _parser().parse_args(argv)  # exits with status 2 on a usage error
+    if arguments.command == 'decision-proposal':
+        return _decision_proposal(arguments)
+    if arguments.command == 'script':
+        try:
+            _script_options(arguments)
+            if arguments.from_preview is not None:
+                arguments.saved_preview = _read_script_preview(arguments.from_preview)
+        except UsageError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+    if arguments.command == 'script' and arguments.preview:
+        if arguments.database_url is not None:
+            print('Preview without --database-url; a declaration does not open a database.', file=sys.stderr)
+            return 2
+        if arguments.sources_from == arguments.study == '-':
+            print('Read only one preview input from standard input.', file=sys.stderr)
+            return 2
+        try:
+            return _script(arguments, None)
+        except UsageError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+    if arguments.command == 'case-context':
+        from . import case_context
+        return case_context.run(arguments)
+    if arguments.command == 'resume' and arguments.require_final_match:
+        if (not arguments.include_final or arguments.summary or arguments.build or arguments.yes or arguments.env
+                or arguments.connect is not None or arguments.followup is not None or arguments.view):
+            print('Use --require-final-match with --include-final for inspection only.', file=sys.stderr)
+            return 2
     if arguments.command == 'resume' and arguments.summary:
         if arguments.include_final or not _receipt_only(arguments):
             print('Use --summary alone or with --json. It lists all panels without checking them. '
@@ -2880,6 +3484,73 @@ def main(argv=None):
             return 2
     if arguments.command == 'saved-case' and arguments.check is None:
         return _read_decision(arguments)
+    if arguments.command == 'compare-saved-evidence':
+        from . import saved_comparison, saved_comparison_refusal, snapshot
+
+        selected = dict(metric=arguments.metric, baseline_benchmark=arguments.baseline_benchmark,
+                        baseline_subject=arguments.baseline_subject, candidate_benchmark=arguments.candidate_benchmark,
+                        candidate_subject=arguments.candidate_subject)
+        pinned = arguments.from_review_note
+        if arguments.coverage and pinned is None and (arguments.check_review is not None
+                                                      or arguments.metrics is not None
+                                                      or arguments.save_review is not None):
+            print('Use --coverage with one --metric and --revision; do not save or recheck it as a report.',
+                  file=sys.stderr)
+            return 2
+        if arguments.check_review is not None or pinned is not None:
+            if any(value is not None for value in (*selected.values(), arguments.metrics, arguments.save_review)):
+                option = '--from-review-note' if pinned is not None else '--check-review'
+                print(f'Use {option} without manual selectors or --save-review.', file=sys.stderr)
+                return 2
+        elif arguments.metrics is not None:
+            if any(value is None for key, value in selected.items() if key != 'metric') or arguments.save_review:
+                print('With --metrics, specify both benchmarks and subjects without --save-review.', file=sys.stderr)
+                return 2
+        elif any(value is None for value in selected.values()):
+            print('With --revision, specify both benchmarks and subjects and the metric.', file=sys.stderr)
+            return 2
+        try:
+            if arguments.check_review is not None:
+                result = saved_comparison.check_review(arguments.folder, arguments.check_review)
+            elif pinned is not None:
+                options = {'coverage': True} if arguments.coverage else {}
+                result = saved_comparison.check_review_note(arguments.folder, *pinned, **options)
+            elif arguments.metrics is not None:
+                del selected['metric']
+                result = saved_comparison.compare_many(arguments.folder, revision=arguments.revision,
+                                                       metrics=arguments.metrics, **selected)
+            elif arguments.coverage:
+                result = saved_comparison.compare_coverage(arguments.folder, revision=arguments.revision, **selected)
+            else:
+                result = saved_comparison.compare(arguments.folder, revision=arguments.revision, **selected)
+                if arguments.save_review is not None:
+                    _write_comparison(arguments.save_review, result, label='saved evidence comparison')
+        except (ValueError, OSError, snapshot.SnapshotError, UsageError) as exc:
+            if pinned is not None:
+                message = saved_comparison_refusal.refusal(exc)
+                if arguments.json or arguments.compact:
+                    _json(message)
+                reason = message['error']
+                print(f"Committed review refused ({reason['code']}). Next action: {reason['next_action']}.",
+                      file=sys.stderr)
+                return 1
+            if arguments.coverage:
+                _json(saved_comparison_refusal.refusal(exc))
+                return 1
+            if arguments.json or arguments.compact:
+                original = exc.__context__ if isinstance(exc, UsageError) else None
+                _json(saved_comparison_refusal.refusal(original if isinstance(original, OSError) else exc))
+            print(str(exc), file=sys.stderr)
+            return 1
+        if pinned is not None:
+            _pinned_report_json(result, compact=arguments.compact)
+        elif arguments.compact:
+            _compact_json(result)
+        else:
+            _json(result)
+        return 0
+    if arguments.command == 'export':
+        return _export(arguments)
     if arguments.command == 'preview-export':
         from . import snapshot, v1
         try:
@@ -2905,10 +3576,21 @@ def main(argv=None):
         print('Experiment notes · author reports unchecked · Git', result['commit'])
         if not result['notes']:
             print('No committed experiment reports found for this project.')
+            if not result['omitted'] and arguments.folder.isprintable():
+                import re
+                import shlex
+                revision = result['commit']
+                if re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', revision):
+                    command = shlex.join(['tu', 'decision-proposal', 'list', '--revision', revision,
+                                          '--', arguments.folder])
+                    if _stdout_exact(command):
+                        print('If the author shared proposals, list them separately at this same Git commit:')
+                        print(command)
         for note in result['notes']:
             print(note['path'], '·', ', '.join(note['targets']))
             if 'study' in note:
-                _decision_summary(arguments.folder, dict(path=os.path.basename(note['path']), study=note['study']))
+                _decision_summary(arguments.folder, dict(path=os.path.basename(note['path']), study=note['study']),
+                                  listed_commit=result['commit'])
             else:
                 print(note.get('text', note.get('problem')))
         if result['omitted']:

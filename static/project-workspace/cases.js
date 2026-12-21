@@ -7,11 +7,42 @@ window.LabCases = (() => {
   const groupLabel = row => row.group === 'id=' + row.case ? '' : row.group;
   const caseLabel = row => [row.case, groupLabel(row)].filter(Boolean).join(' · ');
 
+  const fullRun = run => typeof run === 'string' && /^[a-f0-9]{32}(?![\s\S])/.test(run);
+  const fullCommit = commit => typeof commit === 'string' && /^[a-f0-9]{40}(?:[a-f0-9]{24})?(?![\s\S])/.test(commit);
+  function pairedProducerScope(files, reference, subject, local) {
+    const unknown = 'identity could not be confirmed';
+    if (!Array.isArray(files) || !files.length) return unknown;
+    const scoped = files.filter(file => file?.target === reference && file.subject === subject);
+    if (!scoped.length && files.some(file => typeof file?.target !== 'string' || typeof file.subject !== 'string')) return unknown;
+    if (scoped.every(file => file.comparison === 'bytes')) return 'not checked in this study';
+    const checked = scoped.filter(file => file.comparison === 'observations');
+    if (checked.length !== 1 || checked[0].state !== 'matched' || !fullRun(checked[0].run) ||
+        !fullCommit(checked[0].commit) || local?.reference !== reference || !fullRun(local.run) ||
+        !fullCommit(local.commit)) return unknown;
+    if (local.run !== checked[0].run) return 'differs from the checked study';
+    return local.commit === checked[0].commit ? 'matches the checked study' : unknown;
+  }
+
   function measurementSource(data, args, comparison) {
     const run = data.lineage[0].run;
     const source = h('p', 'small measurement-source');
     source.append('Local run ', h('span', 'mono', run));
-    const checked = comparison?.state === 'matched' && comparison.files.find(file =>
+    if (comparison?.state !== 'matched') return source;
+    if (args.baseline) {
+      const reference = 'benchmarks/' + args.benchmark;
+      const labels = [
+        ['Selected producer', pairedProducerScope(comparison.files, reference, args.subject, data.lineage[0])],
+        ['Control producer', data.comparison?.reason ? 'unavailable' :
+          pairedProducerScope(comparison.files, reference, args.baseline, data.comparison?.lineage?.[0])],
+      ];
+      for (const [label, result] of labels) {
+        const text = ' · ' + label + ': ' + result;
+        if (result === 'differs from the checked study') source.appendChild(h('strong', 'reason', text));
+        else source.append(text);
+      }
+      return source;
+    }
+    const checked = comparison.files?.find(file =>
       file.target === 'benchmarks/' + args.benchmark && file.subject === args.subject &&
       file.comparison === 'observations');
     if (checked) {
@@ -20,6 +51,28 @@ window.LabCases = (() => {
         ' · Different local run. Return to Train and check the study again before using these values.'));
     }
     return source;
+  }
+
+  function openedCaseSource(data, run, side) {
+    const lineage = side === 'subject' ? data.lineage
+      : side === 'baseline' && !data.comparison?.reason ? data.comparison?.lineage : null;
+    return fullRun(run) && Array.isArray(lineage) && lineage.some(item => item?.run === run);
+  }
+
+  function caseProducers(data, benchmark, row, baseline) {
+    const producer = side => {
+      const source = side?.lineage?.[0], run = source?.run;
+      return source?.reference === 'benchmarks/' + benchmark && fullRun(run) ? run : null;
+    };
+    if (typeof data.selected !== 'string' || typeof data.selected_group !== 'string' || !Number.isFinite(row?.value)) return {};
+    const subject = producer(data);
+    if (!subject) return {};
+    const compared = data.comparison;
+    if (!baseline || row.baseline === null || (typeof compared?.reason === 'string' && compared.reason)) {
+      return {subject, baseline: null};  // The earlier case had no measured baseline.
+    }
+    const control = Number.isFinite(row.baseline) && producer(compared);
+    return control && control !== subject ? {subject, baseline: control} : {subject};
   }
 
   function action(label, key, run) {
@@ -58,7 +111,24 @@ window.LabCases = (() => {
     wrap.appendChild(table);
     body.appendChild(wrap);
   }
-  function provenance(body, data, route, side = 'subject') {
+  function pinnedProducerLinks(selection, result, row) {
+    const base = 'benchmarks/' + selection.benchmark;
+    const matches = (id, data) => typeof id === 'string' && /^[a-f0-9]{32}(?![\s\S])/.test(id) &&
+      Array.isArray(data?.lineage) && data.lineage[0]?.run === id && data.lineage[0].reference === base;
+    if (!window.LabActions?.may('inspect') || !Array.isArray(result.rows) || result.rows.length !== 1 ||
+        typeof selection.case !== 'string' || typeof selection.case_group !== 'string' ||
+        result.selected !== selection.case || result.selected_group !== selection.case_group ||
+        row.case !== selection.case || row.group !== selection.case_group ||
+        !Number.isFinite(row.value) || !matches(selection.run, result)) return {};
+    if (selection.baseline !== undefined || selection.baseline_run !== undefined || result.comparison !== undefined) {
+      if (typeof selection.baseline !== 'string' || !selection.baseline || selection.baseline === selection.subject ||
+          selection.baseline_run === selection.run || !Number.isFinite(row.baseline) ||
+          result.comparison?.reason || !matches(selection.baseline_run, result.comparison)) return {};
+      return {subject: selection.run, baseline: selection.baseline_run};
+    }
+    return {subject: selection.run};
+  }
+  function provenance(body, data, route, side = 'subject', producerRun = null) {
     const title = side === 'baseline' ? 'Baseline source' : 'Code, settings and inputs';
     const box = h('details', 'trace-source');
     box.dataset.side = side;
@@ -71,6 +141,16 @@ window.LabCases = (() => {
       box.append(source, h('p', 'mono', summary.filter(Boolean).join('\n')));
     }
     if (data.truncated) box.appendChild(h('p', 'note', 'Showing the first 64 runs. Follow the input IDs for earlier steps.'));
+    if (producerRun) {
+      const label = side === 'baseline' ? 'baseline' : 'selected';
+      const link = h('a', 'small', 'Open ' + label + ' producer run (new tab)');
+      // The existing Train route checks access again. Keep this exact evidence open here.
+      link.setAttribute('href', '#train/' + encodeURIComponent('run:' + producerRun));
+      link.setAttribute('target', '_blank');
+      link.setAttribute('rel', 'noopener');
+      link.addEventListener('click', event => { if (!window.LabActions?.may('inspect')) event.preventDefault(); });
+      box.appendChild(link);
+    }
     body.appendChild(box);
   }
   // Redraws reuse the exact assessment selection. A new report has new objects,
@@ -95,7 +175,7 @@ window.LabCases = (() => {
       body.textContent = 'Checking the producing runs…';
       try {
         const result = await P.call('inspect_cases', selection);
-        const row = result.rows[0];
+        const row = result.rows[0], links = pinnedProducerLinks(selection, result, row);
         body.replaceChildren(h('strong', null, selection.benchmark + ' · ' + caseLabel(row)));
         for (const [side, data, value] of [['subject', result, row.value], ['baseline', result.comparison, row.baseline]]) {
           if (!data) continue;
@@ -103,7 +183,7 @@ window.LabCases = (() => {
           body.appendChild(h('p', 'mono', title + ' · ' + selection.metric + ' ' + value + ' · run ' + data.lineage[0].run));
           if (data.trace.length) trace(body, data, {id:selection.metric}, null);
           else body.appendChild(h('p', 'note', data.trace_reason || data.reason));
-          provenance(body, data, null, side);
+          provenance(body, data, null, side, links[side]);
         }
       } catch (error) {
         body.replaceChildren(h('p', 'failure', error.message));
@@ -208,7 +288,7 @@ window.LabCases = (() => {
     }
     return target;
   }
-  function section(view, subject, ui, act) {
+  function section(view, subject, ui, act, fromObjective = false) {
     const panel = h('section', 'case-inspection'), head = h('div', 'filters');
     const choice = ui.inspection?.benchmark === view.name && ui.inspection.subject === subject.name ? ui.inspection : {};
     const metric = view.metrics.find(m => m.id === choice.metric) || view.metrics[0];
@@ -217,9 +297,24 @@ window.LabCases = (() => {
     const baseline = view.subjects.find(s => s.name === choice.baseline && s !== subject);
     if (baseline) args.baseline = baseline.name;
     const statistic = choice.statistic || 'median';
-    const change = (offset, row, name = metric.id, group = args.group) =>
-      act.setUI('inspection', {...args, statistic, offset, case:row?.case, case_group:row?.group, metric:name, group});
+    const objective = fromObjective ? choice.currentObjective : null;
+    const key = objective ? 'subject:' + subject.name : subject.key;
+    const actor = objective ? window.TuldokAuth?.identity() : null;
+    let currentChoice = choice;
+    const current = () => !objective || (ui.inspection === currentChoice && actor === window.TuldokAuth?.identity() &&
+      window.LabActions?.may('inspect'));
+    const active = () => current() && (!objective || panel.isConnected);
+    const scope = () => ({...args, statistic, ...(objective && {currentObjective:objective})});
+    const change = (offset, row, name = metric.id, group = args.group) => {
+      if (active()) act.setUI('inspection', {...scope(), offset, case:row?.case, case_group:row?.group, metric:name, group});
+    };
     if (choice.case != null) Object.assign(args, {case:choice.case, case_group:choice.case_group});
+    const origin = ui.fromCase;
+    const returning = origin?.returning && origin.inspection === choice && origin.key === key &&
+      origin.producers?.subject ? origin : null;
+    const scopeChanged = returning && (choice.metric !== args.metric || choice.baseline !== args.baseline);
+    const stillReturning = () => ui.fromCase === returning && ui.inspection === choice && window.LabActions?.may('inspect') &&
+      returning.actor === window.TuldokAuth?.identity();
     const select = h('select');
     select.dataset.key = 'cases:metric'; select.setAttribute('aria-label', 'Case metric');
     for (const m of view.metrics) {
@@ -236,7 +331,9 @@ window.LabCases = (() => {
       if (other !== subject) compare.add(new Option(other.title + ' · ' + other.name, other.name));
     }
     compare.value = baseline?.name || '';
-    compare.addEventListener('change', () => act.setUI('inspection', {...args, statistic, baseline:compare.value}));
+    compare.addEventListener('change', () => {
+      if (active()) act.setUI('inspection', {...scope(), baseline:compare.value});
+    });
     head.append(h('h3', null, 'Inspect cases · ' + subject.title), select);
     if (view.subjects.length > 1) head.appendChild(compare);
     head.appendChild(h('strong', null, args.group || 'All groups'));
@@ -249,16 +346,74 @@ window.LabCases = (() => {
         focus(target || head.querySelector('h3'));
       }
     };
-    P.read('inspect_cases', args).then(data => {
+    function pause(data) {
+      const reason = scopeChanged ? 'The previous metric or baseline is no longer available here.'
+        : 'Could not match the previous case to the same producing runs.';
+      const message = h('p', 'note', reason + ' Current values are hidden until you choose to inspect them.');
+      message.setAttribute('role', 'status');
+      const reveal = action('Inspect current measurements', 'current-measurements', () => {
+        if (!panel.isConnected || !stillReturning()) return;
+        act.keepUI('fromCase', null);
+        if (scopeChanged) {
+          act.keepUI('focusCase', true);
+          act.setUI('inspection', {...scope(), offset:0, case:undefined, case_group:undefined});
+        } else {
+          currentChoice = scope();
+          act.keepUI('inspection', currentChoice);
+          message.remove();
+          reveal.remove();
+          display(data, false);
+          focus(panel.querySelector('.trace-detail h4') || head.querySelector('h3'));
+        }
+      });
+      panel.append(message, reveal);
+      arrive(reveal);
+    }
+    if (returning && !stillReturning()) return panel;
+    if (scopeChanged) {
       pending.remove();
-      if (data.reason) panel.appendChild(h('p', 'note', data.reason));
+      pause();
+    } else P.read('inspect_cases', args).then(data => {
+      if (!current() || (returning && !stillReturning())) return;
+      pending.remove();
+      const row = data.rows.find(r => r.case === data.selected && r.group === data.selected_group);
+      const actual = caseProducers(data, args.benchmark, row, baseline);
+      if (returning && (data.selected !== args.case || data.selected_group !== args.case_group ||
+          actual.subject !== returning.producers.subject ||
+          ('baseline' in returning.producers && actual.baseline !== returning.producers.baseline) ||
+          (returning.sourceSide && !openedCaseSource(data, returning.run, returning.sourceSide)))) {
+        pause(data);
+        return;
+      }
+      display(data);
+    }).catch(error => {
+      if (!current() || (returning && !stillReturning())) return;
+      pending.remove();
+      panel.appendChild(h('p', 'failure', error.message));
+      arrive();
+    });
+    function display(data, restore = true) {
       if (!data.rows.length) {
+        const {count, unavailable} = data.summary || {};
+        const reported = Number.isSafeInteger(count) && Number.isSafeInteger(unavailable) ? count + unavailable : null;
+        // A current summary can establish that the requested page is past its
+        // recorded range. Recheck the first page, not a wider build.
+        if (Number.isSafeInteger(args.offset) && args.offset > 0 && data.offset === args.offset &&
+            data.group === args.group && data.total === 0 && Number.isSafeInteger(count) && count > 0 &&
+            Number.isSafeInteger(unavailable) && unavailable >= 0 && Number.isSafeInteger(reported) &&
+            args.offset >= reported) {
+          panel.append(h('p', 'note', 'No measurements on this page.'), action('First page', 'first', () => change(0)));
+          arrive();
+          return;
+        }
+        if (data.reason) panel.appendChild(h('p', 'note', data.reason));
         const plan = action('Review committed rebuild', 'plan', () => act.go('train', 'plan:recover:benchmarks/' + view.name));
         panel.appendChild(plan);
         arrive();
         if (args.offset) panel.appendChild(action('First page', 'first', () => change(0)));
         return;
       }
+      if (data.reason) panel.appendChild(h('p', 'note', data.reason));
       panel.appendChild(measurementSource(data, args, ui.openedCase?.studyCheck?.comparison));
       const summary = data.summary;
       const stats = [...new Set([statistic, 'min', 'p10', 'median', 'p90', 'max'])];
@@ -294,14 +449,18 @@ window.LabCases = (() => {
         }
       }
       const route = (run, side) => {
-        act.keepUI('fromCase', {run, key: subject.key, inspection: {...args, statistic, source: {run, side},
-          case: data.selected, case_group: data.selected_group}});
+        if (!active()) return;
+        act.keepUI('fromCase', {run, key, actor: window.TuldokAuth?.identity(),
+          producers: caseProducers(data, args.benchmark, selected, baseline),
+          sourceSide: openedCaseSource(data, run, side) ? side : null,
+          inspection: {...scope(), source: {run, side}, case: data.selected, case_group: data.selected_group}});
         act.go('train', 'run:' + run);
       };
       provenance(body, data, route);
       grid.append(list, body);
       panel.appendChild(grid);
       const pairs = comparison(panel, data, subject, baseline, metric, row => {
+        if (!active()) return;
         act.keepUI('focusCase', true);
         change(data.offset, row);
       }, route);
@@ -309,12 +468,8 @@ window.LabCases = (() => {
         const jump = action('View paired cases · ' + pairs.changes, 'pairs', () => focus(pairs.counts));
         head.appendChild(jump);
       }
-      arrive(restoreSources(panel, choice, data) || body.querySelector('h4'));
-    }).catch(error => {
-      pending.remove();
-      panel.appendChild(h('p', 'failure', error.message));
-      arrive();
-    });
+      arrive(restoreSources(panel, restore ? choice : {}, data) || body.querySelector('h4'));
+    }
     return panel;
   }
   return {section, focus, checkedCase};

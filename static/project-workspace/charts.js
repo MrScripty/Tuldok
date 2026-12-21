@@ -103,6 +103,11 @@ window.LabCharts = (() => {
   function frame(width, height, label) { const svg = el('svg', { viewBox: `0 0 ${width} ${height}`, role: 'group', 'aria-label': label }); return svg; }
   function yGrid(svg, ax, Y, L, R, W) { const grid = el('g', { class: 'grid' }), labels = el('g', { class: 'axis' }); for (const v of ax.ticks) { grid.appendChild(el('line', { x1: L, y1: Y(v), x2: W - R, y2: Y(v) })); labels.appendChild(el('text', { x: L - 8, y: Y(v) + 4, 'text-anchor': 'end' }, ax.label(v))); } svg.appendChild(grid); svg.appendChild(labels); }
   const textWidth = (text, size = 12) => text.length * size * 0.56;
+  const chartSelectable = p => p.selectable !== false;
+  const chartSelected = (p, opts) => chartSelectable(p) && p.id === opts.selected;
+  const chartRole = p => chartSelectable(p) ? 'button' : 'img';
+  const chartLabel = (p, text) => text + (p.notice ? '. ' + p.notice : '');
+  const chartAction = (p, opts) => chartSelectable(p) && opts.onSelect && (() => opts.onSelect(p.id));
 
   /**
    * A scatter of points {id, name, x, y, kind, frontier, rows} with the
@@ -125,14 +130,14 @@ window.LabCharts = (() => {
     svg.appendChild(ax);
     const front = points.filter(p => p.frontier).sort((a, b) => a.x - b.x || a.y - b.y);
     if (front.length > 1) svg.appendChild(el('path', { class: 'frontier', d: front.map((p, i) => (i ? 'L' : 'M') + X(p.x).toFixed(1) + ',' + Y(p.y).toFixed(1)).join(' ') }));
-    const order = points.slice().sort((a, b) => (a.id === opts.selected) - (b.id === opts.selected));
+    const order = points.slice().sort((a, b) => chartSelected(a, opts) - chartSelected(b, opts));
     for (const p of order) {
       const g = el('g'), cx = X(p.x), cy = Y(p.y);
-      const hit = el('circle', { cx, cy, r: 11, class: 'hit', tabindex: 0, role: 'button', 'data-id': p.id, 'aria-label': p.name + ', ' + opts.yTitle + ' ' + fmtSci(p.y) + ', ' + opts.xTitle + ' ' + fmtSci(p.x) + (p.frontier ? ', on the frontier' : '') });
+      const hit = el('circle', { cx, cy, r: 11, class: 'hit', tabindex: 0, role: chartRole(p), 'data-id': p.id, 'aria-label': chartLabel(p, p.name + ', ' + opts.yTitle + ' ' + fmtSci(p.y) + ', ' + opts.xTitle + ' ' + fmtSci(p.x) + (p.frontier ? ', on the frontier' : '')) });
       g.appendChild(hit); g.appendChild(el('circle', { cx, cy, r: 6, class: 'pt ' + p.kind + ((opts.dimOff && !p.frontier) || p.dim ? ' dim' : '') }));
       if (p.nsig) g.appendChild(el('circle', { cx, cy, r: 10, class: 'nsig' }));   // on the frontier, not told apart from a neighbour (spec-t3)
-      if (p.id === opts.selected) g.appendChild(el('circle', { cx, cy, r: 9, class: 'sel' }));
-      interactive(hit, host, svg, () => [cx, cy], p.rows, opts.onSelect && (() => opts.onSelect(p.id)));
+      if (chartSelected(p, opts)) g.appendChild(el('circle', { cx, cy, r: 9, class: 'sel' }));
+      interactive(hit, host, svg, () => [cx, cy], p.rows, chartAction(p, opts));
       svg.appendChild(g);
     }
     if (front.length) {   // name the two ends of the frontier, as the mockup does
@@ -174,10 +179,10 @@ window.LabCharts = (() => {
     }
     points.forEach((p, i) => {
       const g = el('g'), cx = X(i), cy = Y(p.y);
-      const hit = el('circle', { cx, cy, r: Math.max(6, Math.min(11, (W - L - R) / Math.max(1, n) / 2)), class: 'hit', tabindex: 0, role: 'button', 'data-id': p.id, 'aria-label': p.name + ', ' + opts.yTitle + ' ' + fmtSci(p.y) + ', best so far ' + fmtSci(p.best) });
+      const hit = el('circle', { cx, cy, r: Math.max(6, Math.min(11, (W - L - R) / Math.max(1, n) / 2)), class: 'hit', tabindex: 0, role: chartRole(p), 'data-id': p.id, 'aria-label': chartLabel(p, p.name + ', ' + opts.yTitle + ' ' + fmtSci(p.y) + ', best so far ' + fmtSci(p.best)) });
       g.appendChild(hit); g.appendChild(el('circle', { cx, cy, r: n > 80 ? 3 : 4, class: 'pt ' + p.kind + (p.dim ? ' dim' : '') }));
-      if (p.id === opts.selected) g.appendChild(el('circle', { cx, cy, r: 8, class: 'sel' }));
-      interactive(hit, host, svg, () => [cx, cy], p.rows, opts.onSelect && (() => opts.onSelect(p.id)));
+      if (chartSelected(p, opts)) g.appendChild(el('circle', { cx, cy, r: 8, class: 'sel' }));
+      interactive(hit, host, svg, () => [cx, cy], p.rows, chartAction(p, opts));
       svg.appendChild(g);
     });
     host.appendChild(svg);
@@ -195,16 +200,16 @@ window.LabCharts = (() => {
     points.forEach((p, i) => {
       const cy = T + i * RH + RH / 2, cx = X(p.y), g = el('g');
       const max = Math.floor((L - 14) / 6.6), t = p.name.length > max ? p.name.slice(0, max - 1) + '…' : p.name;
-      g.appendChild(el('text', { x: L - 10, y: cy + 4, 'text-anchor': 'end', class: 'rk' + (p.id === opts.selected ? ' on' : '') }, t));
+      g.appendChild(el('text', { x: L - 10, y: cy + 4, 'text-anchor': 'end', class: 'rk' + (chartSelected(p, opts) ? ' on' : '') }, t));
       g.appendChild(el('line', { x1: L, y1: cy, x2: cx, y2: cy, class: 'stem' }));
       const ci = p.lo != null && p.hi != null;
-      const hit = el('rect', { x: 0, y: cy - RH / 2, width: W, height: RH, class: 'hit band', tabindex: 0, role: 'button', 'data-id': p.id, 'aria-label': p.name + ', ' + opts.yTitle + ' ' + fmtSci(p.y) + (ci ? ', 95% interval ' + fmtSci(p.lo) + ' to ' + fmtSci(p.hi) : '') });
+      const hit = el('rect', { x: 0, y: cy - RH / 2, width: W, height: RH, class: 'hit band', tabindex: 0, role: chartRole(p), 'data-id': p.id, 'aria-label': chartLabel(p, p.name + ', ' + opts.yTitle + ' ' + fmtSci(p.y) + (ci ? ', 95% interval ' + fmtSci(p.lo) + ' to ' + fmtSci(p.hi) : '')) });
       g.insertBefore(hit, g.firstChild);
       if (ci) { const a = X(p.lo), b = X(p.hi), w = el('g', { class: 'ci', 'data-lo': p.lo, 'data-hi': p.hi }); w.appendChild(el('line', { x1: a, y1: cy, x2: b, y2: cy })); w.appendChild(el('line', { x1: a, y1: cy - 4, x2: a, y2: cy + 4 })); w.appendChild(el('line', { x1: b, y1: cy - 4, x2: b, y2: cy + 4 })); g.appendChild(w); }
       g.appendChild(el('circle', { cx, cy, r: 4.5, class: 'pt ' + p.kind + (p.dim ? ' dim' : '') }));
-      if (p.id === opts.selected) g.appendChild(el('circle', { cx, cy, r: 8, class: 'sel' }));
+      if (chartSelected(p, opts)) g.appendChild(el('circle', { cx, cy, r: 8, class: 'sel' }));
       g.appendChild(el('text', { x: W - 4, y: cy + 4, 'text-anchor': 'end', class: 'rv' }, fmtSci(p.y)));
-      interactive(hit, host, svg, () => [cx, cy], p.rows, opts.onSelect && (() => opts.onSelect(p.id)));
+      interactive(hit, host, svg, () => [cx, cy], p.rows, chartAction(p, opts));
       svg.appendChild(g);
     });
     host.appendChild(svg);

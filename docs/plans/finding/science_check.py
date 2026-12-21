@@ -107,7 +107,7 @@ def check(page, folder, shots, cpu, *, phase='approve'):
             assert done['state'] == 'succeeded', done.get('problem')
             assert cli('request', second) == done
             print('Approved', second)
-            desktop = act('assess', 'Inspect results')
+            desktop = act('assess', 'Inspect current benchmark')
         else:
             assert phase == 'matched'
             desktop = act('assess', title, page)

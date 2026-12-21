@@ -5,18 +5,18 @@ import os
 import posixpath
 
 from . import case_notes, documents, folder, operations, replay, scripts, snapshot
-from .store import ProjectError
+from .errors import ProjectError
 
 
-def discover(directory, project_id, *, note=None, include_handoff=False):
+def discover(directory, project_id, *, note=None, include_handoff=False, summary_hints=False):
     """Prefer a saved decision. Only a missing default can fall back to the Git handoff."""
     if include_handoff and note is not None:
         raise ProjectError('Choose a named study or discover the default with its handoff.', 'invalid')
     found = case_notes.read_saved(directory, note)
     if found is not None:
-        return case_notes.saved_record(project_id, **found)
+        return case_notes.saved_record(project_id, **found, summary_hint=summary_hints)
     result = dict(path=case_notes.SAVED_PATH, decision=None)
-    if include_handoff and (handoff := _handoff(directory, project_id)):
+    if include_handoff and (handoff := _handoff(directory, project_id, hint=summary_hints)):
         result['handoff'] = handoff
     return result
 
@@ -25,10 +25,7 @@ def _code_root(revision, raw, project_id):
     project = documents.decode(raw)
     if documents.schema_problems('project', project) or project['id'] != project_id:
         return None
-    root = posixpath.normpath(posixpath.join(revision.prefix, project.get('code_root', '.')))
-    if root.startswith(('/', '../')) or root == '..' or not root.isprintable() or '\\' in root:
-        return None
-    return '' if root == '.' else root
+    return snapshot.committed_code_root(revision.prefix, project.get('code_root', '.'))
 
 
 def followup_from_study(directory, project_id, receipt, from_study, check=None):
@@ -180,12 +177,27 @@ def experiment_notes(directory, project_id):
     return dict(commit=revision.commit, state='unchecked', notes=notes, omitted=omitted)
 
 
-def _handoff(directory, project_id):
-    """A fixed Git document for a local reader. No working-tree paths come from the author."""
+def _handoff(directory, project_id, *, hint=False):
+    """Keep legacy root behavior, then try a receipt bound to the selected project."""
     try:
         revision = snapshot.ProjectDocuments(directory)
+    except snapshot.SnapshotError as exc:
+        if exc.code in ('not-in-git', 'no-commit'):
+            return None
+        return dict(problem='Could not read the committed handoff. Check Git and the document size.')
+    root = _root_handoff(revision, project_id, hint=hint)
+    if 'validation' in (root or {}) or not revision.prefix:
+        return root  # Preserve the matching root receipt, including its previous response shape.
+    return _selected_handoff(revision, project_id) or root
+
+
+def _root_handoff(revision, project_id, *, hint):
+    try:
         files = revision.required({folder.PROJECT_FILE: folder.PROJECT_LIMIT}, {'HANDOFF.md': operations.RECEIPT_LIMIT})
-        if files is None or _code_root(revision, next(files), project_id) != '':
+        if files is None:
+            return None
+        code_root = _code_root(revision, next(files), project_id)
+        if code_root is None:
             return None
         raw = next(files)
     except snapshot.SnapshotError as exc:
@@ -197,16 +209,43 @@ def _handoff(directory, project_id):
     try:
         text = _plain_text(raw)
     except ValueError:
-        return dict(problem='Use plain UTF-8 text for HANDOFF.md.')
+        return None if code_root else dict(problem='Use plain UTF-8 text for HANDOFF.md.')
     item = dict(commit=revision.commit, text=text, state='unchecked')
     if replay.FENCE in text.splitlines():
         try:
             saved = read(project_id, raw).saved
         except ProjectError:
+            if code_root:
+                return None  # A separate code root needs a receipt that names this project.
             item['problem'] = 'The embedded receipt is invalid for this project. Review the original document.'
         else:
             item.update(validation=saved['validation'], final=saved['final'])
+            if code_root and hint:
+                item['split_code_root'] = True  # Human summary only, not a receipt field.
+    elif code_root:
+        return None  # Preserve the existing scope for unbound repository-root prose.
     return item
+
+
+def _selected_handoff(revision, project_id):
+    # Only this project's literal, printable repository path can be cited.
+    path = posixpath.join(revision.prefix, 'HANDOFF.md')
+    if documents.relative_path_problem(path) or not path.isprintable() or '\\' in path:
+        return None
+    try:
+        files = revision.required({folder.PROJECT_FILE: folder.PROJECT_LIMIT,
+                                   'HANDOFF.md': operations.RECEIPT_LIMIT}, {})
+        if files is None or _code_root(revision, next(files), project_id) is None:
+            return None
+        raw = next(files)
+        text = _plain_text(raw)
+        if replay.FENCE not in text.splitlines():
+            return None
+        saved = read(project_id, raw).saved
+    except (snapshot.SnapshotError, ProjectError, ValueError, RecursionError):
+        return None
+    return dict(path=path, commit=revision.commit, text=text, state='unchecked',
+                validation=saved['validation'], final=saved['final'])
 
 
 @dataclass(frozen=True)

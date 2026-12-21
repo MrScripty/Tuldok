@@ -131,7 +131,7 @@ def check_execution(document, kind, path, add):
 
 def _check_view(view, path, add):
     """The addresses of a dataset's view: a record list's at most two '!', a pattern's at most one."""
-    from . import inside_archive  # here: inside_archive imports store, which imports this module
+    from . import inside_archive
     for key, archives in (('records', 2), ('files', 1)):
         if isinstance(view.get(key), str):
             wrong = inside_archive.address_problem(view[key], archives=archives)
@@ -607,6 +607,10 @@ def check_project_code_paths(project, code_root, add):
         _check_code_path(value, code_root, folder_reader.PROJECT_FILE, pointer, 'error', add)
 
 
+def missing_code_path_message(value):
+    return f'The path {value!r} does not exist under the code root; fix the path or add the file.'
+
+
 def _check_code_path(value, code_root, path, pointer, missing, add):
     """Report one path relative to the code root: its form, then (unless code_root is None) where it leads."""
     wrong = documents.relative_path_problem(value)
@@ -619,7 +623,7 @@ def _check_code_path(value, code_root, path, pointer, missing, add):
     if resolved != code_root and not resolved.startswith(code_root + os.sep):
         add('error', path, pointer, f'The path {value!r} leads outside the code root through a symbolic link; point at a file inside it.')
     elif not os.path.exists(resolved):
-        add(missing, path, pointer, f'The path {value!r} does not exist under the code root; fix the path or add the file.')
+        add(missing, path, pointer, missing_code_path_message(value))
 
 
 # ----------------------------------------------------------- across files
@@ -793,8 +797,8 @@ def check_map(project, definitions, add):
             add('error', folder_reader.PROJECT_FILE, '/map/chart',
                 f'{chart} has the form {target.document.get("form")!r}, not progression; '
                 'name a chart of the form progression.')
-    from . import sweeps   # here: sweeps imports store, which imports this module
-    sweeps.check_sweeps(definitions, add)
+    from . import sweep_definition
+    sweep_definition.check_sweeps(definitions, add)
     generations.check_generations(definitions, add)   # spec-generations.md
 
 

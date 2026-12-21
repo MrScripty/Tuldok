@@ -4,8 +4,11 @@ Owns section 2.1 of docs/plans/definition-first-projects/spec-m1-m2.md. It walks
 the folder through directory descriptors without following symbolic links,
 accepts only regular files and directories, enforces the size caps, and returns
 every file it could read together with the problems it found. It decodes
-tuldok.json and the definitions (documents.decode) but judges nothing else
-about their content; that is check.py's work. annotations/ may also hold the
+tuldok.json and the definitions (documents.decode) but normally judges nothing else
+about their content; that is check.py's work. read_project_file separately
+validates the manifest alone for both portable readers and store attachment.
+read_note reads a confined UTF-8 note for both local readers and the workspace.
+annotations/ may also hold the
 line files of its tasks, <name>.jsonl (spec-d4.md section 2), which it reads
 as text; whether each has its task is check.py's rule too.
 """
@@ -19,11 +22,13 @@ import uuid
 
 from . import documents
 from .documents import Problem
+from .errors import ProjectError
 
 DEFINITION_LIMIT = 1024 * 1024
 PROJECT_LIMIT = 64 * 1024
 RESULTS_LIMIT = 16 * 1024 * 1024
 LINES_LIMIT = 64 * 1024 * 1024     # annotations.FILE_LIMIT
+NOTE_LIMIT = 1024 * 1024
 
 PROJECT_FILE = 'tuldok.json'
 OPTIONAL_FILES = ('README.md', '.gitignore')
@@ -110,6 +115,121 @@ def read(directory_fd, name, limit):
         return b''.join(chunks)
     finally:
         os.close(fd)
+
+
+def read_project_file(root):
+    """Return tuldok.json decoded and schema-valid, or None when the checker must explain why not."""
+    try:
+        root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    except OSError:
+        return None
+    try:
+        raw = read(root_fd, PROJECT_FILE, PROJECT_LIMIT)
+        document = documents.decode(raw)
+    except (Unsafe, documents.DocumentError):
+        return None
+    finally:
+        os.close(root_fd)
+    return None if documents.schema_problems('project', document) else document
+
+
+def read_note(folder, path, *, optional=False):
+    """{path, text} of notes/<path> in the folder on disk; ProjectError not-found for anything else.
+
+    path is relative to notes/ and in normal form. Every directory on the
+    way and the file itself are opened without following a link; the file
+    must be regular, at most NOTE_LIMIT bytes and UTF-8. Only an absent
+    directory or file returns None for optional discovery.
+    """
+    def refused(why):
+        return ProjectError(f'There is no note {path!r}: {why}', 'not-found', references=[str(path)])
+
+    wrong = documents.relative_path_problem(path)
+    if wrong:
+        raise refused(f'the path {wrong}.')
+    *directories, name = path.split('/')
+    try:
+        fd = os.open(os.fspath(folder), os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    except OSError as exc:
+        raise refused(f'the project folder cannot be opened ({exc.strerror}).') from None
+    try:
+        for part in (NOTES, *directories):
+            try:
+                child = os.open(part, DIRECTORY_FLAGS, dir_fd=fd)
+            except OSError as exc:
+                if optional and isinstance(exc, FileNotFoundError):
+                    return None
+                raise refused(f'{part} is not a directory of the folder (a link is not followed).') from None
+            os.close(fd)
+            fd = child
+        try:
+            raw = read(fd, name, NOTE_LIMIT)
+        except Unsafe as exc:
+            if optional and isinstance(exc, Missing):
+                return None
+            raise refused(str(exc)) from None
+    finally:
+        os.close(fd)
+    try:
+        text = raw.decode('utf-8')
+    except UnicodeDecodeError as exc:
+        raise refused(f'the file is not UTF-8 text (bad byte at offset {exc.start}).') from None
+    return {'path': path, 'text': text}
+
+
+NOTE_EXCERPT_LINES = 200
+NOTE_EXCERPT_BYTES = 64 * 1024
+
+
+def read_committed_note(folder, path, revision, *, lines=None):
+    """Return exact UTF-8 note bytes, optionally a bounded inclusive LF-line range.
+
+    Validate the entire committed note before selecting any excerpt. Coordinates
+    refer to the immutable blob, not the working copy; this is not a search.
+    """
+    if lines is not None:
+        if (not isinstance(lines, tuple) or len(lines) != 2
+                or any(type(n) is not int for n in lines)
+                or not 1 <= lines[0] <= lines[1] <= NOTE_LIMIT
+                or lines[1] - lines[0] + 1 > NOTE_EXCERPT_LINES):
+            raise ProjectError('Use an inclusive (start, end) line tuple with positive integers, '
+                               'at most 200 lines, and coordinates at most 1048576.', 'invalid')
+    from . import snapshot
+
+    wrong = documents.relative_path_problem(path)
+    if wrong:
+        raise ProjectError(f'The note path {wrong}.', 'invalid')
+    try:
+        path.encode('utf-8')
+    except UnicodeError:
+        raise ProjectError('Use a UTF-8 note path relative to notes/.', 'invalid') from None
+
+    committed = snapshot.ProjectDocuments(folder, commit=revision)
+    snapshot.require_commit(committed.top, revision)
+    if snapshot._git(committed.top, 'verify the note revision', 'cat-file', '-t', revision).strip() != b'commit':
+        raise ProjectError('Select a full Git commit ID, not a tag object.', 'invalid')
+    files = committed.required({f'{NOTES}/{path}': NOTE_LIMIT}, {})
+    if files is None:
+        raise ProjectError(f'No regular note {path!r} in the selected revision.', 'not-found')
+    raw = next(files)
+    try:
+        raw.decode('utf-8')
+    except UnicodeError:
+        raise ProjectError('The committed note is not UTF-8 text.', 'invalid') from None
+    if lines is not None:
+        # Only LF delimits lines. Retain CRLF and the absence of a final LF.
+        parts = raw.split(b'\n')
+        count = 0 if not raw else len(parts) - int(raw.endswith(b'\n'))
+        first, last = lines
+        if last > count:
+            raise ProjectError('The requested line range exceeds the committed note.', 'invalid')
+        excerpt = b'\n'.join(parts[first - 1:last])
+        if last < len(parts):
+            excerpt += b'\n'
+        if len(excerpt) > NOTE_EXCERPT_BYTES:
+            raise ProjectError('The requested note excerpt exceeds 65536 bytes.', 'invalid')
+        return excerpt
+    return raw
 
 
 def entries(directory_fd):

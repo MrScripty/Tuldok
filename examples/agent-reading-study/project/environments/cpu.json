@@ -1,0 +1,8 @@
+{
+  "format": "tuldok_definition_v1",
+  "kind": "environment",
+  "title": "Installed Python standard library",
+  "python": "3.12",
+  "device": "cpu",
+  "packages": {}
+}

@@ -68,10 +68,11 @@ import jsonschema
 import psycopg
 
 from . import (activity, annotation_records, annotation_review, annotation_rows, annotations, benchmark_evidence,
-               build_requests, builds, charts, check, comparing, dependencies, documents, embeddings, environments, inside, inside_fields, inside_graph,
-               inside_weights, launcher, local, operations, output_tables, plan, pumas, result_rows, serve_protocol, serving, snapshot, step_outputs, store,
+               build_requests, builds, charts, check, comparing, dependencies, documents, embeddings, environments, folder, inside, inside_fields,
+               inside_graph, inside_weights, launcher, local, operations, output_tables, plan, pumas, result_rows, serve_protocol, serving, snapshot, step_outputs, store,
                sweeps, training, workspace)
 from .documents import Problem
+from .errors import AdditionalBuildsRequired
 
 CHECK_PROBLEMS = 200
 
@@ -153,7 +154,8 @@ SERVING_CALLS = ('served', 'serve_session', 'serve_start', 'serve_approve', 'ser
                  'serve_values')
 OUTSIDE_LOCK = ANNOTATION_READS + COMPARING_READS + SERVING_CALLS + (
     'keep_annotation', 'endpoint', 'set_endpoint', 'find_endpoints', 'suggestion_models', 'suggest_annotation',
-    'embeddings', 'set_embedder', 'wait_build', 'output_table', 'output_figure', 'saved_case', 'experiment_notes', 'case_followup')
+    'embeddings', 'set_embedder', 'wait_build', 'output_table', 'output_figure', 'saved_case', 'experiment_notes', 'case_followup',
+    'decision_review_proposal', 'decision_proposal_index')
 POLL_SECONDS = 1.0          # how often the worker looks for a queued request
 CLOSE_SECONDS = 30.0        # how long close() waits for the worker
 WORKER_LOCK = 'build-requests.lock'
@@ -381,14 +383,14 @@ class Service:
 
     # ---------------------------------------------------------------- calls
 
-    def call(self, name, arguments, actor):
+    def call(self, name, arguments, actor, *, contract_version=1):
         """Run the operation name (without the project. prefix) for actor; return its JSON-plain result.
 
         Raises ProjectError: not-found for an unknown operation, forbidden when
         actor does not satisfy its who rule, invalid (one problem per schema
         error) for arguments that do not match, or the operation's own refusal.
         """
-        operation = operations.by_name(name)
+        operation = operations.by_name(name, contract_version=contract_version)
         if operation is None:
             raise store.ProjectError(f'There is no operation project.{name}.', 'not-found')
         if not _allowed(operation.who, actor):
@@ -730,6 +732,161 @@ class Service:
         with self._open() as project:
             return environments.show(project, arguments['reference'])
 
+    def _decision_review(self, arguments, actor):
+        from . import decision_review
+        with self._open() as project:
+            try:
+                return decision_review.read_project(project, **arguments)
+            except decision_review.Refused as error:
+                raise store.ProjectError("Decision review unavailable. Re-read the exact target.", error.code) from None
+
+    def _decision_proposal_plan(self, arguments, actor):
+        from . import decision_proposal, local_inputs
+
+        def current_head(directory):
+            return snapshot.ProjectDocuments(directory)
+
+        try:
+            head = current_head(self.folder)
+            revision = head.commit
+            checked = decision_proposal._reopen_for_plan(self.folder, arguments['name'] + '.json',
+                                                         revision=arguments['revision'], compare_to=revision,
+                                                         expected_project=self.project_id)
+            prepared = checked.get('prepared_target')
+            if not prepared:
+                raise store.ProjectError('This proposal does not name an exact target to preview.', 'missing-target')
+            if prepared['state'] != 'ready-for-preview':
+                raise store.ProjectError('The proposal inputs could not be rechecked unchanged at the current commit.',
+                                         prepared['reason'] or 'stale')
+            target = prepared['reference']
+            proposal = checked['proposal']
+            definition = proposal['target']['definition']
+            if (prepared['revision'] != revision or prepared['definition_blob'] != definition['blob']
+                    or prepared['definition_sha256'] != definition['sha256']
+                    or target != proposal['target']['reference']):
+                raise store.ProjectError('Proposal target identity changed. Reopen the proposal.', 'stale')
+            # Recheck the same selected files before and after planning; do not let the live guard drift from reopen.
+            paths = sorted({pin['repository_path'] for _, pin, _ in decision_proposal._pins(proposal)}
+                           | {head._local(folder.PROJECT_FILE)})
+            project_path = os.path.normpath(os.path.join(head.top, head.prefix))
+            manifests = head.required({folder.PROJECT_FILE: folder.PROJECT_LIMIT}, {})
+            if manifests is None:
+                raise store.ProjectError('The current commit lacks a regular project manifest.', 'missing-project')
+            manifest = documents.decode(next(manifests))
+            if (project_path != self.folder or manifest.get('id') != self.project_id
+                    or proposal['project']['path'] != (head.prefix or '.')):
+                raise store.ProjectError('The committed project location or identity changed.', 'stale')
+            declared = manifest.get('code_root', '.')
+            # Preserve path components until any preceding links have been resolved in the commit.
+            # A fresh plan can lack prior products and never need Inspection.proposal's route check.
+            route = os.path.join(project_path, declared)
+            tree = snapshot.CommitFiles(head.top, revision, None)
+            committed_source = tree.realpath(route)
+            if not tree.isdir(committed_source):
+                raise store.ProjectError('The committed code root is not a directory.', 'invalid-code-root')
+            source_prefix = os.path.relpath(committed_source, head.top)
+            source_prefix = '' if source_prefix == '.' else source_prefix
+
+            def verify_checkout(directory, prefix):
+                checkout = current_head(directory)
+                if (checkout.top, checkout.commit, checkout.prefix) != (head.top, revision, prefix):
+                    raise store.ProjectError('The project commit or source repository changed.', 'stale')
+                if snapshot._changed_tracked(head.top, paths):
+                    raise store.ProjectError('Selected proposal files have uncommitted edits.', 'dirty')
+
+            def verify_source(project=None):
+                if os.path.realpath(route) != committed_source:
+                    raise store.ProjectError('The current code route differs from the committed route.', 'dirty')
+                if project is not None:
+                    state = project._state()
+                    if (project.project_id != self.project_id or not state or state['folder'] != project_path
+                            or state['project'] != manifest or state['code_root'] != declared
+                            or builds._code_root(project, state=state) != committed_source):
+                        raise store.ProjectError('The configured project binding changed.', 'stale')
+                verify_checkout(committed_source, source_prefix)
+
+            verify_checkout(self.folder, head.prefix)
+            verify_source()
+            with self._open() as project:
+                # Use the same routed code root and stored estimates as the ordinary plan. No estimator is run.
+                verify_source(project)
+                made = plan.review(project, [target], targets_only=True)
+                covered = made.review
+                hashes = covered['definitions']
+                if (covered['commit'] != revision or hashes.get(target) != definition['sha256']
+                        or made['targets'] != [target] or covered['targets'] != [target] or covered['scratch']
+                        or any(step['reference'] != target for step in covered['steps'])):
+                    raise store.ProjectError('The plan no longer matches the one pinned proposal target.', 'stale')
+                # The planner may read stored definitions; bind their exact text and the manifest to this commit.
+                builds.Inspection(project).verify_definitions(revision, hashes)
+                verify_source(project)
+                verify_checkout(self.folder, head.prefix)
+        except AdditionalBuildsRequired as error:
+            raise store.ProjectError('This target needs additional builds. Review a wider ordinary plan separately '
+                                     'before deciding whether to request work.', error.code) from None
+        except (decision_proposal.Refused, snapshot.SnapshotError, store.ProjectError) as error:
+            # Existing store/planner errors can carry machine-local paths and problem details.
+            raise store.ProjectError('Proposal plan unavailable. Check the committed proposal and current project.',
+                                     error.code) from None
+        except (OSError, documents.DocumentError):
+            raise store.ProjectError('Proposal plan unavailable. Read the committed project and try again.',
+                                     'unavailable') from None
+        # Keep this distinct from the execution-capable plan envelope: no review token, argv, environment or paths.
+        counts = {action: made['counts'][action] for action in ('build', 'set-up', 'blocked', 'ready', 'built')}
+        costs = {name: made[name] for name in ('gpu_steps', 'disk_gb', 'disk_unknown', 'wall_hours', 'wall_unknown',
+                                                'estimated_disk_gb', 'estimated_disk_steps', 'estimated_wall_hours',
+                                                'estimated_wall_steps')}
+        steps = []
+        for step in made['steps'][:100]:
+            row = {'reference': step['reference'], 'action': step['action']}
+            if step['action'] == 'built':
+                row.update(reused_run=covered['products'].get(step['reference']),
+                           exploratory=bool(step.get('scratch') or step.get('adopted')))
+            steps.append(row)
+        blocked = not made['buildable'] or bool(counts['blocked'] or counts['set-up'] or made.get('request_problem'))
+        notice = ('Planning information only. No work was requested or approved. Declared limits and stored '
+                  'estimates are shown separately; unknown costs are not zero and reuse does not prove science.')
+        if made.get('request_problem') and any(local_inputs.needed(made.input_bindings)):
+            notice += (' Review this target’s pinned private input in a private local Tuldok profile on the '
+                       'authorized machine. This preview does not verify the input contents. Keep paths local '
+                       'and approve any execution separately.')
+        return {'format': 'tuldok_decision_proposal_plan_v1', 'target': target,
+                'proposal_source': checked['proposal_source'], 'planning_revision': revision,
+                'state': 'blocked' if blocked else 'ready', 'counts': counts, 'costs': costs, 'steps': steps,
+                'steps_omitted': max(0, len(made['steps']) - len(steps)), 'notice': notice}
+
+    def _decision_proposal_index(self, arguments, actor):
+        from . import decision_proposal, decision_proposal_index
+        try:
+            head = snapshot.ProjectDocuments(self.folder)
+            index = decision_proposal_index.list_proposals(self.folder, revision=head.commit,
+                                                           expected_project=self.project_id)
+            if (os.path.normpath(os.path.join(head.top, head.prefix)) != self.folder
+                    or index['project'] != {'id': self.project_id, 'path': head.prefix or '.'}
+                    or index['revision'] != head.commit):
+                raise store.ProjectError('The committed project location changed.', 'stale')
+            current = snapshot.ProjectDocuments(self.folder)
+            if (current.top, current.prefix, current.commit) != (head.top, head.prefix, head.commit):
+                raise store.ProjectError('The project changed during discovery. Find committed proposals again.', 'stale')
+            return index
+        except (decision_proposal.Refused, snapshot.SnapshotError) as error:
+            raise store.ProjectError('Proposal discovery unavailable. Check the current committed project.',
+                                     error.code) from None
+        except OSError:
+            raise store.ProjectError('Proposal discovery unavailable. Check the current committed project.',
+                                     'unavailable') from None
+
+    def _decision_review_proposal(self, arguments, actor):
+        from . import decision_proposal
+        try:
+            return decision_proposal.reopen(self.folder, arguments['name'] + '.json',
+                                            revision=arguments['revision'],
+                                            compare_to=arguments.get('compare_to'),
+                                            expected_project=self.project_id)
+        except decision_proposal.Refused as error:
+            raise store.ProjectError('Decision proposal unavailable. Check its name and committed revision.',
+                                     error.code) from None
+
     def _runs(self, arguments, actor):
         with self._open() as project:
             return self._runs_of(project, **arguments)
@@ -775,6 +932,9 @@ class Service:
                 raise store.ProjectError('The project changed. Reopen it before reading this request.', 'conflict')
             return build_requests.show(project, arguments['request'], preview=arguments.get('preview', False),
                                        include_experiment=experiment)
+
+    def _build_request_status(self, arguments, actor):
+        return build_requests.status(self.project_id, arguments['request'], dsn=self.dsn)
 
     def _wait_build(self, arguments, actor):
         build_requests.wait(self.dsn, self.schema, arguments['request'], arguments['seconds'])

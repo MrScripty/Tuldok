@@ -31,6 +31,19 @@
       if (saved?.handoffCard) saved.away = true;
       else delete state.ui.savedDecision;
     }
+    if (state.screen !== 'train' || id !== 'history-study') delete state.ui.historicalStudy;
+    const runtime = state.ui.runtimePlan;
+    if (runtime && (state.screen !== 'train' || id !== runtime.env ||
+        runtime.actor !== window.TuldokAuth?.identity())) delete state.ui.runtimePlan;
+    if (state.ui.fromCancelledPlan && (state.screen !== 'train' || id !== state.ui.fromCancelledPlan.plan)) {
+      delete state.ui.fromCancelledPlan;
+    }
+    const objective = state.ui.inspection;
+    if (objective?.currentObjective && !(state.screen === 'benchmarks' && id === 'subject:' + objective.subject &&
+        state.benchmark === objective.benchmark)) delete state.ui.inspection;
+    const fromCase = state.ui.fromCase;
+    if (fromCase && !(fromCase.returning ? state.screen === 'benchmarks' && id === fromCase.key
+      : state.screen === 'train' && id === 'run:' + fromCase.run)) delete state.ui.fromCase;
     if (id) state.sel[state.screen] = id; else delete state.sel[state.screen];
   }
   function go(screen, id) {
@@ -50,18 +63,30 @@
     // The Map's Generation filter (spec-generations.md): as the kinds, '' for the models without one.
     toggleGeneration: (g, all) => { if (!state.generations) state.generations = new Set([g]); else if (state.generations.has(g)) { state.generations.delete(g); if (!state.generations.size) state.generations = null; } else { state.generations.add(g); if (state.generations.size === all.length) state.generations = null; } render(); },
     // The other tabs: their own settings (state.ui), and the benchmark and compare set, which the address keeps (?benchmark=, ?cmp=).
-    setUI: (k, v) => { state.ui[k] = v; if (ADDRESSED.includes(k)) address(); render(); },
+    setUI: (k, v) => {
+      if (k === 'inspection' && state.ui.inspection !== v) delete state.ui.fromCase;
+      state.ui[k] = v; if (ADDRESSED.includes(k)) address(); render();
+    },
     /** Keeps a setting of the tab that a view has already drawn in place (fields.js's slider): into the address, and nothing drawn again. */
     keepUI: (k, v) => { state.ui[k] = v; if (ADDRESSED.includes(k)) address(); },
     // The compare set is the page's, of up to COMPARE_MOST models from any benchmark or the map (spec-t3 section 5.1): another benchmark keeps it.
     openBenchmark: (name, subject) => {
+      if (state.ui.fromCase?.inspection.benchmark !== name || state.ui.fromCase?.key !== subject) delete state.ui.fromCase;
       state.benchmark = name;
       state.query = '';
       state.kinds = null;
       address();
       go('benchmarks', subject);
     },
-    setBenchmark: name => { state.benchmark = name; address(); render(); },
+    setBenchmark: name => {
+      const leavingObjective = name !== state.benchmark && !!state.ui.inspection?.currentObjective;
+      if (name !== state.benchmark) {
+        delete state.ui.fromCase;
+        if (leavingObjective) delete state.ui.inspection;
+      }
+      state.benchmark = name; address();
+      if (leavingObjective) go('benchmarks'); else render();
+    },
     toggleCompare: id => { const i = state.cmp.indexOf(id); if (i >= 0) state.cmp.splice(i, 1); else if (state.cmp.length < COMPARE_MOST) state.cmp.push(id); address(); render(); },
     clearCompare: () => { state.cmp = []; address(); render(); },
     /** Reads everything again (a control's answer came, or a view asks for it). */
@@ -176,9 +201,9 @@
       return;
     }
     const wasMap = main.classList.contains('map');
-    const table = state.screen === 'train' && state.sel.train?.startsWith('table:');
+    const trainRead = state.screen === 'train' && (state.sel.train === 'history-study' || state.sel.train?.startsWith('table:'));
     const report = state.screen === 'overview' && state.sel.overview === 'report';
-    const view = state.screen + '/' + (table ? state.sel.train : report ? 'report' : '');
+    const view = state.screen + '/' + (trainRead ? state.sel.train : report ? 'report' : '');
     main.className = state.screen === 'map' ? 'map' : 'content';
     if (state.screen !== 'map' && wasMap) main._tree = null;
     if (main._view !== view) { main.scrollTop = 0; main.scrollLeft = 0; main._view = view; }   // a new screen starts at its top
@@ -326,8 +351,16 @@
     window.addEventListener('hashchange', () => { parse(); render(); });
     window.addEventListener('focus', () => { if (data.summary || failed) reread('focus'); });
     // Who may use a control comes from the session: draw the controls again when it changes.
-    window.addEventListener('tuldok-session', () => {
+    function sessionChanged() {
+      // Replace protected state, not just its values: in-flight reads belong to the old session.
+      state.ui.decisionReview = {};
+      state.ui.decisionProposal = {};
       delete state.ui.savedDecision;
+      delete state.ui.historicalStudy;
+      delete state.ui.fromCancelledPlan;
+      delete state.ui.runtimePlan;
+      delete state.ui.fromCase;
+      if (state.ui.inspection?.currentObjective) delete state.ui.inspection;
       delete state.ui.openedCase;
       delete state.ui.previousReport;
       delete state.ui.experimentNotes;
@@ -350,7 +383,9 @@
         if (data.map) act.redraw();
         else { strip(); render(); }
       }
-    });
+    }
+    window.addEventListener('tuldok-session', sessionChanged);
+    window.addEventListener('tuldok-session-ended', sessionChanged);
     { const q = new URLSearchParams(location.search); state.benchmark = q.get('benchmark') || null; state.cmp = (q.get('cmp') || '').split(',').filter(Boolean).slice(0, COMPARE_MOST); for (const k of ADDRESSED) if (q.get(k)) state.ui[k] = q.get(k); }
     // The tab bar, once (spec-w4 R5): render() sets which link is current.
     for (const [id, label] of TABS) { const a = document.createElement('a'); a.href = '#' + id; a.textContent = label; a.dataset.tab = id; $('tabs').appendChild(a); }

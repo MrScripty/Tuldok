@@ -9,7 +9,14 @@ function fixture(saved=null){
   let actor={actor_id:'owner',credential_id:'session1',kind:'owner',scopes:['inspect','edit']},intent=0,handler=async()=>({revision:'r',nodes:[],related:[],next_cursor:null});
   const elements=new Map(),calls=[],history={state:{experimentBranches:{[catalog+':owner']:saved}},replaceState(value){this.state=structuredClone(value);}};
   const document={activeElement:null};
-  const root={innerHTML:'',contains:()=>false,querySelector(selector){if(!selector.startsWith('#'))return null;const id=selector.slice(1);if(!this.innerHTML.includes('id="'+id+'"'))return null;if(!elements.has(id))elements.set(id,{id,addEventListener(event,fn){this[event]=fn;},focus(){document.activeElement=this;}});return elements.get(id);},querySelectorAll(){return [];}};
+  let html='';
+  const root={get innerHTML(){return html;},set innerHTML(value){html=value;elements.clear();},contains:()=>false,
+    querySelector(selector){if(!selector.startsWith('#'))return null;const id=selector.slice(1);if(!this.innerHTML.includes('id="'+id+'"'))return null;if(!elements.has(id))elements.set(id,{id,addEventListener(event,fn){this[event]=fn;},focus(){document.activeElement=this;}});return elements.get(id);},
+    querySelectorAll(selector){return selector==='[data-lineage-node]'?[...html.matchAll(/data-lineage-node="([^"]+)"/g)].map(([,lineageNode])=>{
+      const key='node:'+lineageNode;
+      if(!elements.has(key))elements.set(key,{dataset:{lineageNode}});
+      return elements.get(key);
+    }):[];} };
   const window={WorkspaceModelContracts:{},workspaceEscape:value=>String(value??''),TuldokAuth:{identity:()=>actor}};
   vm.runInNewContext(source,{window,history,crypto,structuredClone,URLSearchParams,document,CSS:{escape:value=>value},Map,Set,Event});
   const ui=window.WorkspaceExperimentLineage({api:async(route,body)=>{calls.push({route,body:structuredClone(body)});return handler(route,body);},announce:()=>{},getIntent:()=>intent,getView:()=> 'pipeline',getGraph:()=>null,isDirty:()=>false,openRecipe:async()=>{},openRun:async()=>{},compare:async()=>{}});
@@ -35,5 +42,60 @@ function fixture(saved=null){
   function workflowAdmission(){return {request_key:'original-admission',revision:2,admission_epoch:1,trial_id:'child'};}
   const filters=fixture();let pages=0;filters.setHandler(route=>Promise.resolve({revision:'r',nodes:[trial('page'+(++pages))],related:[],next_cursor:pages<3?'cursor':null}));filters.mount();await tick();filters.root.querySelector('#lineage-filter').input({target:{value:'cohort-a'}});filters.submit();await tick();filters.root.querySelector('#lineage-filter').input({target:{value:'cohort-b'}});filters.click('lineage-more');await tick();
   assert.match(filters.calls.at(-1).route,/cohort=cohort-a/);assert.doesNotMatch(filters.calls.at(-1).route,/cohort-b/);assert.match(filters.root.innerHTML,/applied cohort: cohort-a/);
+  const authored=fixture(),a=trial('candidate'),b=trial('recorded-control'),c=trial('another-control');
+  const changed={...b,trial:{...b.trial,material:{...b.trial.material,sha256:'b'.repeat(64)}}};
+  authored.setHandler((route,body)=>{
+    assert.equal(body,undefined,'The controlled graph never writes or submits intent.');
+    const cohort = new URLSearchParams(route.split('?')[1]).get('cohort');
+    return Promise.resolve({revision:'current',nodes:cohort==='without-control'?[a,c]:
+      cohort==='changed-material'?[a,changed,c]:[a,b,c],related:[],next_cursor:null});
+  });
+  const chooseTrial = () => authored.root.querySelectorAll('[data-lineage-node]').find(n=>n.dataset.lineageNode===a.trial.id).onclick();
+  const selectBaseline = value => authored.root.querySelector('#lineage-baseline').change({target:{value}});
+  const refresh = async value => {
+    authored.root.querySelector('#lineage-filter').input({target:{value}});
+    authored.submit();
+    await tick();
+  };
+  const ready = () => assert.match(authored.root.innerHTML,/id="lineage-intent-submit">/);
+  const unavailable = () => {
+    assert.match(authored.root.innerHTML,/id="lineage-intent-submit" disabled/);
+    assert.match(authored.root.innerHTML,/Previously selected: recorded-control/);
+    assert.match(authored.root.innerHTML,/not available with its recorded material/);
+  };
+  const submitIntent = selector => selector.submit({preventDefault(){}});
+  authored.mount();await tick();chooseTrial();authored.click('lineage-record');
+  ready();assert.doesNotMatch(authored.root.innerHTML,/Previously selected/);
+  authored.root.querySelector('#lineage-hypothesis').input({target:{value:'Compare against the saved control'}});
+  selectBaseline(b.trial.id);
+  const oldSelector=authored.root.querySelector('#lineage-baseline'),oldForm=authored.root.querySelector('#lineage-intent-form');
+  await refresh('without-control');
+  unavailable();
+  assert.match(authored.root.innerHTML,/Compare against the saved control/);
+  oldSelector.change({target:{value:''}});submitIntent(oldForm); // detached controls do nothing
+  submitIntent(authored.root.querySelector('#lineage-intent-form')); // even a submitted form event cannot write
+  unavailable();
+  await refresh('');
+  ready();assert.match(authored.root.innerHTML,/value="recorded-control" selected/,'same exact material becomes selectable again');
+  await refresh('changed-material');
+  unavailable();assert.doesNotMatch(authored.root.innerHTML,/value="recorded-control" selected/);
+  selectBaseline(b.trial.id); // deliberately accept the visible current material
+  ready();assert.match(authored.root.innerHTML,/value="recorded-control" selected/);
+  await refresh('');
+  unavailable(); // the explicitly reselected material differs from the original even with the same ID
+  selectBaseline('');
+  ready();assert.doesNotMatch(authored.root.innerHTML,/Previously selected|value="recorded-control" selected/);
+  selectBaseline(b.trial.id);
+  await refresh('without-control');
+  unavailable();selectBaseline(c.trial.id);
+  ready();assert.match(authored.root.innerHTML,/value="another-control" selected/);
+  const previousActorForm=authored.root.querySelector('#lineage-intent-form');
+  authored.other();authored.mount();await tick();chooseTrial();authored.click('lineage-branch');
+  ready();assert.match(authored.root.innerHTML,/value="candidate" selected/,'new branch still defaults to its selected parent');
+  submitIntent(previousActorForm);
+  assert.ok(authored.calls.every(call=>call.route.startsWith('experiment-lineage?')&&!call.body));
+  assert.equal(authored.history.state.experimentBranches[catalog+':owner'],null);
+  assert.equal(authored.history.state.experimentBranches[catalog+':other'],undefined);
   console.log('PASS lineage read fences, busy ownership, actor-isolated writes, approval acknowledgement, remount retention and applied cohort pagination');
+  console.log('PASS authored baseline survives graph filters with exact material, explicit choices and no request');
 })().catch(error=>{console.error(error);process.exitCode=1;});

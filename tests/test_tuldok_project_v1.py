@@ -98,6 +98,48 @@ class Script(unittest.TestCase):
         self.assertEqual(previous.read_bytes(), original)
         self.assertEqual(run('check', self.folder).returncode, 0)
 
+    def test_save_bound_preview_through_cli_to_existing_create_only_store(self):
+        root = self.folder.parent
+        v1.initialize(self.folder, 'Ordinary research')
+        private = root / 'heldout.csv'
+        private.write_text('local held-out example\n')
+        command = [*self.command, '{env.DATA}']
+        preview = run('script', '--preview', '--for-save', '--stdlib', '--seconds', '90',
+                      '--output', 'cases=cases.csv', '--pin-local-file', 'DATA', private.name,
+                      self.folder, 'frozen', '--', *command)
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertNotIn(private.name, preview.stdout)
+        reviewed = json.loads(preview.stdout)
+        target = self.folder / 'steps/frozen.json'
+        self.assertFalse(target.exists())
+        receipt = root / 'review.json'
+        receipt.write_text(preview.stdout)
+
+        def save():
+            return run('script', self.folder, '--from-preview', receipt, '--pin-local-file', 'DATA', private.name)
+
+        private.write_text('changed\n')
+        denied = save()
+        self.assertEqual(denied.returncode, 1, denied.stderr)
+        self.assertNotIn(private.name, denied.stderr)
+        self.assertFalse(target.exists())
+        private.write_text('local held-out example\n')
+        saved = save()
+        self.assertEqual(saved.returncode, 0, saved.stderr)
+        original = target.read_bytes()
+        self.assertEqual(json.loads(original), reviewed['definition'])
+        self.assertEqual(json.loads(saved.stdout)['definition'], reviewed['definition'])
+        self.assertNotIn(private.name.encode(), original)
+        environment = json.loads((self.folder / 'environments/cpu.json').read_text())
+        self.assertEqual(environment['python'], reviewed['environment_request']['python'])
+        self.assertEqual(environment['packages'], {})
+        duplicate = save()
+        self.assertIn('already exists', duplicate.stderr)
+        self.assertEqual(duplicate.returncode, 1)
+        self.assertEqual(target.read_bytes(), original)
+        with v1.Project(self.folder) as client:
+            self.assertEqual(client.call('runs')['runs'], [])
+
     def test_pinned_data_is_the_same_in_drafts_python_and_cli_without_local_access(self):
         self.create()
         pin = 'file:' + '1' * 64

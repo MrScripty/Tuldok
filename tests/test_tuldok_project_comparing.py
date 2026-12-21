@@ -11,6 +11,7 @@ import json
 import math
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import random
 import sys
 import unittest
@@ -20,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import agent_api  # noqa: E402
-from tuldok_project import comparing, local, operations  # noqa: E402
+from tuldok_project import charts, comparing, documents, local, operations, results  # noqa: E402
 from tuldok_project.service import Service  # noqa: E402
 from tuldok_project.store import ProjectError  # noqa: E402
 from test_tuldok_project_store import StoreCase  # noqa: E402
@@ -197,6 +198,60 @@ class FrontierPairs(unittest.TestCase):
         del held['c', 'ms']
         self.assertIsNone(comparing._frontier_pairs(chart, held)[1]['separated'])
         self.assertEqual(comparing._frontier_pairs({**chart, 'group': 'horizon'}, held), [])
+
+
+class ComparedFrontiers(unittest.TestCase):
+
+    def test_unbound_history_must_be_drawn_to_hide_a_frontier(self):
+        names = ['cm-a', 'cm-b', 'cm-c']
+        refs = [f'recipes/{s}' for s in names[1:]]
+        metrics = [{'id': 'err', 'title': 'Error', 'better': 'lower'},
+                   {'id': 'elapsed', 'title': 'Time', 'units': 'ms', 'better': 'lower'}]
+        benchmark = {'kind': 'benchmark', 'metrics': metrics,
+                     'subjects': [{'name': s, 'recipe': f'recipes/{s}'} for s in names]}
+        old_bench = {**benchmark, 'metrics': [metrics[0], {**metrics[1], 'units': 's'}]}
+        chart = {'form': 'tradeoff', 'title': 'Error against time', 'benchmark': 'benchmarks/cmp-bench',
+                 'metric': 'err', 'metric_x': 'elapsed'}
+        for label, old_identity, old_points in (
+            ('withheld stale units', documents.execution_digest(old_bench, 'cm-a'), [0.4, 1]),
+            ('drawn unbound', '', [0.4, 1]),
+            ('undrawn unbound', '', [None, None]),
+        ):
+            with self.subTest(label):
+                summaries = {}
+                for name in names:
+                    identity = old_identity if name == 'cm-a' else documents.execution_digest(benchmark, name)
+                    for metric, value in zip(metrics, old_points if name == 'cm-a' else [0.4, 2]):
+                        measured = [] if value is None else [value]
+                        row = results.SummaryRow(subject=name, metric=metric['id'], group='', commit='',
+                                                 produced='2026-11-19', producer=f'recipes/{name}', identity=identity,
+                                                 **results.summarise(measured, int(value is None)))
+                        summaries[name, metric['id']] = SimpleNamespace(row=row, origin='file')
+                previous = summaries['cm-a', 'elapsed'].row
+                changed = results.producer_changed(benchmark, 'cm-a', previous.producer_token)
+                refused = {('cmp-bench', 'cm-a'): 'The saved measurements belong to a different execution.'} if changed else {}
+                self.assertEqual(changed, bool(old_identity))
+                project = mock.Mock()
+                project._execute.return_value.fetchall.return_value = []
+                project.result_summaries.side_effect = lambda _name, metric, group: [
+                    entry for (_, key), entry in summaries.items() if key == metric]
+                broad = charts._chart_data(project, 'charts/cmp-tradeoff', chart, 'cmp-bench', benchmark, refused)
+                narrow = charts._chart_data(project, 'charts/cmp-reviewed', {**chart, 'subjects': names[1:]},
+                                            'cmp-bench', benchmark, refused)
+                drawn = label == 'drawn unbound'
+                self.assertEqual(set(broad.get('withheld', {})), {'cm-a'} if changed else set())
+                self.assertEqual(broad.get('unbound', []), [] if changed else ['cm-a'])
+                self.assertEqual({point['subject']: point['frontier'] for point in broad['series'][0]['points']},
+                                 {'cm-a': True, 'cm-b': False, 'cm-c': False} if drawn else {'cm-b': True, 'cm-c': True})
+                gathered = {'recipes': refs, 'documents': [{'title': s} for s in names[1:]],
+                            'benchmarks': [{'benchmark': 'cmp-bench', 'title': 'Compare bench', 'metrics': metrics,
+                                            'made': {s['recipe']: s for s in benchmark['subjects'] if s['recipe'] in refs},
+                                            'summaries': summaries, 'held': {}, 'charts': [broad, narrow]}]}
+                got, = comparing.model_compare(gathered)['benchmarks']
+                self.assertEqual([c['values']['elapsed']['value'] for c in got['models']], [2, 2])
+                self.assertEqual([f['chart'] for f in got['frontiers']],
+                                 ['charts/cmp-reviewed'] if drawn else ['charts/cmp-tradeoff', 'charts/cmp-reviewed'])
+                self.assertTrue(all(row['on'] for f in got['frontiers'] for row in f['models']))
 
 
 class Axes(unittest.TestCase):

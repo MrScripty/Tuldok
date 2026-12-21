@@ -180,8 +180,12 @@ function launch(command, args, options) {
       modifiers,
     });
   }
-  async function fill(selector, value, frame = false) {
+  async function fill(selector, value, frame = false, requireFocus = false) {
     await click(selector, frame);
+    if (requireFocus) assert.ok(
+      await evaluate(`${doc(frame)}.activeElement === ${element(selector, frame)}`),
+      'Native click did not focus ' + selector + ' before typing.',
+    );
     await send("Input.dispatchKeyEvent", {
       type: "keyDown",
       key: "a",
@@ -337,13 +341,71 @@ function launch(command, args, options) {
     check(kind+' real file import, keyboard inspection/review and whole-source freeze');
   }
   // A completed but delayed projection cannot overwrite a newer source/editor.
-  await evaluate(`${doc(true)}.defaultView.eval(${JSON.stringify("(()=>{const original=window.fetch;window.holdPoint=true;window.fetch=async(...args)=>{const response=await original(...args);if(String(args[0]).includes('/pointcloud-inspection/')&&window.holdPoint){window.holdPoint=false;await new Promise(resolve=>window.releasePoint=resolve);}return response;};})()")})`);
-  await openRecord(records.pointcloud);await until(()=>evaluate(`!!${doc(true)}.defaultView.releasePoint`));
-  await openRecord(records.volume);await fill('#volume-note','Unsaved volume note survives old point response.',true);
-  await evaluate(`${doc(true)}.defaultView.releasePoint()`);await pause(150);
-  assert.equal(await evaluate(`${element('#pointcloud-inspection',true)}.hidden`),true);
-  assert.equal(await evaluate(`${element('#volume-note',true)}.value`),'Unsaved volume note survives old point response.');
-  assert.equal(await evaluate(`${doc(true)}.defaultView.TuldokWorkspaceData.snapshot().dirty`),true);
+  const holdExactPointResponse = expected => {
+    const original = window.fetch;
+    window.pointReply = 'waiting';
+    window.fetch = async (...args) => {
+      if (String(args[0]) !== expected || window.pointReply !== 'waiting') return original(...args);
+      // Complete this real fetch before switching records, which aborts its read controller.
+      window.pointReply = 'reading-body';
+      window.fetch = original;
+      let response, body;
+      try {
+        response = await original(...args);
+        if (!response.ok) { window.pointReply = 'http-error'; return response; }
+        body = await response.arrayBuffer();
+      } catch (error) {
+        window.pointReply = 'body-error';
+        throw error;
+      }
+      response.json = async () => {
+        try {
+          // Parse the same captured bytes on delivery, without depending on the old network signal.
+          const value = await new Response(body, {
+            status: response.status, statusText: response.statusText, headers: response.headers,
+          }).json();
+          // Let the application's successful continuation run before reporting the barrier.
+          setTimeout(() => { window.pointReply = 'consumed'; }, 0);
+          return value;
+        } catch (error) {
+          window.pointReply = 'json-error';
+          throw error;
+        }
+      };
+      window.pointReply = 'held';
+      await new Promise(resolve => { window.releasePoint = resolve; });
+      return response;
+    };
+  };
+  const pathToPoint = '/api/workbench/pointcloud-inspection/'+records.pointcloud.id;
+  await evaluate(`${doc(true)}.defaultView.eval(${JSON.stringify(
+    '('+holdExactPointResponse+')('+JSON.stringify(pathToPoint)+')',
+  )})`);
+  await openRecord(records.pointcloud);
+  const captured = await until(() => evaluate(`['held','http-error','body-error'].includes(${doc(true)}.defaultView.pointReply) &&
+    ${doc(true)}.defaultView.pointReply`), 'The old point response body was not captured.');
+  assert.equal(captured,'held','Buffer a successful old point response before switching records.');
+  await openRecord(records.volume);
+  const draft = 'Unsaved volume note survives old point response.';
+  await fill('#volume-note',draft,true,true);
+  const readPointState = () => evaluate(`(() => {
+    const frame = ${doc(true)}, note = frame.querySelector('#volume-note');
+    const {record, dirty} = frame.defaultView.TuldokWorkspaceData.snapshot();
+    return {id:record?.id, dirty, focused:frame.activeElement===note, note:note.value,
+      point:frame.defaultView.pointReply, pointHidden:frame.querySelector('#pointcloud-inspection').hidden};
+  })()`);
+  const beforeRelease = await readPointState();
+  assert.deepEqual(beforeRelease, {id:records.volume.id,dirty:true,focused:true,note:draft,point:'held',pointHidden:true},
+    'The native input must establish a dirty draft on this exact volume before releasing the old point response.');
+  await evaluate(`${doc(true)}.defaultView.releasePoint()`);
+  const consumed = await until(() => evaluate(`['consumed','json-error'].includes(${doc(true)}.defaultView.pointReply) &&
+    ${doc(true)}.defaultView.pointReply`), 'The released point response body did not settle.');
+  assert.equal(consumed,'consumed','The old point response must deliver a successful JSON body.');
+  const afterRelease = await readPointState();
+  assert.equal(afterRelease.pointHidden,true);
+  assert.equal(afterRelease.id,records.volume.id);
+  assert.equal(afterRelease.note,draft);
+  assert.equal(afterRelease.dirty,true);
   await click('#reload',true);await until(()=>evaluate(`!${doc(true)}.defaultView.TuldokWorkspaceData.snapshot().dirty`));
   check('late point projection cannot overwrite a newer dirty volume editor');
   // Independent installed readers consume the downloaded native files, including signed zero/order and affine mapping.

@@ -153,8 +153,11 @@ def _edits(project, run, replace, drop, append, outputs, script=None, module=Non
         edits[old] = '{output}/' + path
     for word in edits:
         if args.count(word) != 1:
-            raise ProjectError(f'Expected one exact application argument {word!r}. '
-                               'For other changes declare a new trial.', 'invalid')
+            advice = 'For other changes declare a new trial.'
+            if benchmark:
+                advice = ('Inspect the saved evaluator command, then preview the benchmark variant again '
+                          'with an edit matching exactly one current argument.')
+            raise ProjectError(f'Expected one exact application argument {word!r}. {advice}', 'invalid')
     edited = (edits.get(word, word) for word in args)
     updated = command[:first] + [word for word in edited if word is not None]
     updated.extend(append)
@@ -211,6 +214,25 @@ def _benchmark_text(original, command, sources, edits, diff):
     return _bounded_text(documents.render_copy(doc), 'benchmark')
 
 
+def _can_explain_missing_step_limit(project, run):
+    resources, outputs = run.get('resources', {}), run.get('outputs')
+    command, environment = run.get('command'), documents.parse_reference(run.get('environment'))
+    if (not isinstance(resources, dict) or 'wall_hours' in resources or resources.get('gpu')
+            or not isinstance(outputs, dict) or not outputs
+            or not environment or environment[0] != 'environments'
+            or not documents.is_python_command(command)):
+        return False
+    entry = documents.python_entry(command[1:])
+    if not entry or not entry[1] or any('\0' in word for word in command):
+        return False
+    try:
+        scripts.require_portable_command(command)
+        runtime = project.definition_record(run['environment'])
+    except ProjectError:
+        return False  # Keep the generic refusal if the saved runtime cannot be verified.
+    return not (runtime['removed'] or runtime['unsaved']) and runtime['document'].get('device') == 'cpu'
+
+
 def propose(project, parent, name, *, replace=None, drop=(), append=(), outputs=None, script=None, module=None,
             title=None, description=None, cases=None):
     """Derive a new command from the saved definition. No product or run selection is implied."""
@@ -234,6 +256,11 @@ def propose(project, parent, name, *, replace=None, drop=(), append=(), outputs=
         raise ProjectError('Use cases only with benchmarks/NAME.', 'invalid')
     elif (not documents.is_python_command(run.get('command')) or not run.get('environment')
           or not run.get('resources', {}).get('wall_hours') or not run.get('outputs')):
+        if _can_explain_missing_step_limit(project, run):
+            raise ProjectError('This baseline has no wall limit. Keep it unchanged. Save a new baseline with '
+                               'the same command and inputs and an explicit wall limit, then vary the new name. '
+                               'If you created the original with tu script, use --seconds N when saving the new one.',
+                               'invalid')
         raise ProjectError('Choose a Python step with an environment, named outputs and a wall limit.', 'invalid')
     runtime = project.definition_record(run['environment'])
     if not benchmark and runtime['document']['device'] != 'cpu':

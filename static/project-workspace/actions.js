@@ -182,9 +182,13 @@ window.LabActions = (() => {
     const items = [];
     if (n.request) {
       const id = n.request.id;
-      items.push({ id: 'approve', label: 'Approve', cls: 'btn sm primary', who: 'owner', op: 'approve_build', args: () => ({ request: id }), busy: 'Approving…' });
-      items.push(declineItem(id));
-      items.push({ id: 'open', label: 'Open on Train', cls: 'btn sm ghost', onClick: () => go('train', 'request:' + id) });
+      if (n.canDecideFromSummary === true) {
+        items.push({ id: 'approve', label: 'Approve', cls: 'btn sm primary', who: 'owner', op: 'approve_build', args: () => ({ request: id }), busy: 'Approving…' });
+        items.push(declineItem(id));
+      }
+      const label = n.canDecideFromSummary === true ? 'Open on Train' :
+        n.targetReviewCount ? 'Review all ' + n.targetReviewCount + ' requested targets on Train' : 'Review request on Train';
+      items.push({ id: 'open', label, cls: 'btn sm ghost', onClick: () => go('train', 'request:' + id) });
     } else if (n.save) {
       items.push(saveItem());
       for (const ref of n.references.slice(0, 6)) {
@@ -291,9 +295,31 @@ window.LabActions = (() => {
    * again for the plan on screen (aside._again), it stays until the new one
    * is built off the page and put in its place in one step.
    */
-  function planView(aside, sel, go, back) {
+  function exploratoryRecoveryTarget(plan, scope) {
+    if (scope.every !== false || scope.eligible || scope.scratch || scope.recover ||
+        plan.every !== false || (plan.scratch !== undefined && plan.scratch !== false) ||
+        (plan.recover !== undefined && plan.recover !== false) || plan.request_problem || plan.buildable !== true ||
+        plan.counts?.build !== 0 || plan.counts['set-up'] !== 0 || plan.counts.blocked !== 0 ||
+        !Array.isArray(plan.blocked_targets) || plan.blocked_targets.length ||
+        !Array.isArray(plan.targets) || plan.targets.length !== 1 || scope.targets.length !== 1 ||
+        !Array.isArray(plan.steps)) return null;
+    const ref = scope.targets[0];
+    if (typeof ref !== 'string' || !/^(steps|benchmarks)\/[a-z0-9][a-z0-9._-]{0,119}(?![\s\S])/.test(ref) ||
+        plan.targets[0] !== ref) return null;
+    const targets = plan.steps.filter(step => step?.reference === ref);
+    const row = targets[0];
+    const built = plan.steps.filter(step => step?.action === 'built').length;
+    if (targets.length !== 1 || row.action !== 'built' || row.kind !== (ref.startsWith('steps/') ? 'step' : 'benchmark') ||
+        row.state !== 'built' || typeof row.scratch !== 'boolean' || typeof row.adopted !== 'boolean' ||
+        row.scratch === row.adopted || plan.steps.some(step => !['built','ready'].includes(step?.action)) ||
+        built !== plan.counts.built || plan.steps.length - built !== plan.counts.ready) return null;
+    return ref;
+  }
+
+  function planView(aside, sel, go, back, fromCancelledRequest = false) {
     if (aside._for === sel && !aside._again) return;
     const S = window.LabScreens, same = aside._for === sel && !!aside.firstChild, mine = S.parts.turn(aside), live = () => aside._turn === mine && aside._for === sel;
+    const actor = identity();
     aside._for = sel;
     const every = sel === 'plan:*', eligible = sel === 'plan:eligible';
     const recover = sel.startsWith('plan:recover:');
@@ -307,20 +333,36 @@ window.LabActions = (() => {
     P.call('plan', scope).then(plan => {
       if (!live()) return;
       const ins = h('div', 'inspector');
-      fillPlan(ins, plan, { scope, key, go, back, refreshPlan: () => {
-        aside._again = true;
-        planView(aside, sel, go, back);
-      } });
+      fillPlan(ins, plan, {
+        scope, key, go, back, backLabel: fromCancelledRequest ? 'Back to request' : undefined,
+        refreshPlan: () => {
+          aside._again = true;
+          planView(aside, sel, go, back, fromCancelledRequest);
+        }
+      });
+      const target = !fromCancelledRequest && typeof go === 'function' && actor === identity() && may('inspect') &&
+        exploratoryRecoveryTarget(plan, scope);
+      if (target) {
+        const compare = btn('btn sm ghost', 'Review committed rebuild', 'plan-compare-recovery');
+        compare.addEventListener('click', () => {
+          if (compare.isConnected && live() && actor === identity() && may('inspect') &&
+              !slot(key).text.scratch) go('train', 'plan:recover:' + target);
+        });
+        ins.append(h('p', 'note', 'This plan reuses an exploratory result without new work. ' +
+          'Review a committed rebuild separately to see what would need to run and its cost.'),
+          compare);
+      }
       S.parts.putDrawer(aside, ins);
     }, error => {
       if (!live()) return;
       const problem = refusal(error);
+      if (fromCancelledRequest) planBack(problem, back, 'Back to request');
       if (scope.scratch) {
         const reset = btn('btn sm', 'Review committed plan', key + ':committed');
         reset.addEventListener('click', () => {
           slot(key).text.scratch = false;
           aside._again = true;
-          planView(aside, sel, go, back);
+          planView(aside, sel, go, back, fromCancelledRequest);
         });
         problem.appendChild(reset);
       }
@@ -328,9 +370,17 @@ window.LabActions = (() => {
     });
   }
 
+  function planBack(ins, back, label = '← Back') {
+    if (!back) return;
+    const row = h('div', 'actions'), control = btn('btn sm ghost', label, 'plan-back');
+    control.addEventListener('click', back);
+    row.appendChild(control);
+    ins.appendChild(row);
+  }
+
   // A caller supplies the reviewed plan and how to obtain a fresh one.
   // All displays use the same command, resource and request controls.
-  function fillPlan(ins, plan, { scope, key, go, back, refreshPlan }) {
+  function fillPlan(ins, plan, { scope, key, go, back, backLabel, refreshPlan }) {
     const { recover, eligible, every } = scope;
     ins.classList.add('plan-view');
     const hd = h('header'); hd.appendChild(h('span', 'kicker', 'plan · nothing runs until it is requested'));
@@ -344,7 +394,7 @@ window.LabActions = (() => {
       : c['set-up'] ? ['warn', 'environment setup required'] : ['good', 'can be built'];
     meta.appendChild(window.LabScreens.stateEl(tone, status));
     hd.appendChild(meta); ins.appendChild(hd);
-    if (back) { const a = h('div', 'actions'); const b = btn('btn sm ghost', '← Back', 'plan-back'); b.addEventListener('click', back); a.appendChild(b); ins.appendChild(a); }
+    planBack(ins, back, backLabel);
     const parts = [plural(c.build, 'step', 'steps') + ' to build', c['set-up'] + ' to set up', c.blocked + ' blocked'];
     if (c.ready) parts.push(plural(c.ready, 'environment', 'environments') + ' ready');
     if (c.built) parts.push(c.built + ' built already');
@@ -377,7 +427,7 @@ window.LabActions = (() => {
         lab.appendChild(box); lab.appendChild(document.createTextNode(' Run from the code as it is on disk; the product is marked scratch'));
         f.appendChild(lab); ins.appendChild(f);
       }
-      if (!c.build || plan.request_problem) return;
+      if (plan.buildable !== true || !c.build || plan.request_problem) return;
       const label = isAgent() ? 'Ask the owner for this build' : 'Request build';
       const request = { id: 'request', label, cls: 'btn primary', who: 'request', op: 'request_build', busy: isAgent() ? 'Asking…' : 'Requesting…',
         extra: error => {
@@ -484,6 +534,18 @@ window.LabActions = (() => {
         if (!check.isConnected) return;
         if (answer.preview) {
           panel.appendChild(h('p', 'note', 'This plan matches the request. Tuldok checks again at approval.'));
+          const { preview, covers } = answer;
+          const commit = covers?.commit, build = preview.counts?.build;
+          if (answer.id === id && answer.state === 'awaiting-approval' && answer.preview_problem === null &&
+              answer.scratch === false && covers?.scratch === false && !Object.hasOwn(preview, 'scratch') &&
+              typeof commit === 'string' && (commit.length === 40 || commit.length === 64) && !/[^a-f0-9]/.test(commit) &&
+              Number.isSafeInteger(build) && build > 0 &&
+              Array.isArray(preview.notes) && preview.notes.every(note => typeof note === 'string') &&
+              Array.isArray(preview.steps) && preview.steps.every(step =>
+                step && typeof step.action === 'string' && Object.hasOwn(ACTION, step.action)) &&
+              preview.steps.filter(step => step.action === 'build').length === build) {
+            panel.appendChild(h('p', 'note', 'This preview does not confirm that the selected code paths are clean. Tuldok checks them before starting a committed build.'));
+          }
           requestEvidence(panel, answer);
           appendPlanDetails(panel, answer.preview);
         } else {

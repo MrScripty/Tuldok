@@ -39,6 +39,12 @@ check the wheelhouse and Python version. Connect an existing interpreter
 in **Train**. Automatic environment installers and project programs may
 need a network unless configured offline.
 
+Configured CLI commands refuse with usage status 2 when the database setting
+is absent or the PostgreSQL Python client is unavailable. Use the installed
+Tuldok profile above before planning or running work. These refusals do not
+install dependencies, connect to a database or produce an execution plan;
+`--json` does not turn a missing prerequisite into a successful result.
+
 ## Inspect and reproduce
 
 1. **Open project** and select `examples/text-intents/project/tuldok.json`.

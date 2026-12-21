@@ -21,6 +21,7 @@ import threading
 
 from . import charts, documents, result_rows, results
 from .store import ProjectError
+from .documents import canonical_value as _canon
 
 RESAMPLES = 2000
 LEVEL = 0.95
@@ -92,19 +93,6 @@ def kind_of(path):
     if any(path == code or path.startswith((code + '.', code + '[')) for code in _CODE):
         return 'code'
     return 'setting'
-
-
-def _canon(value):
-    """A value as it is compared: numbers by value (1 is 1.0), booleans apart from numbers."""
-    if isinstance(value, bool):
-        return ('b', value)
-    if isinstance(value, (int, float)):
-        return ('n', float(value))
-    if isinstance(value, str):
-        return ('s', value)
-    if value is None:
-        return ('z',)
-    return ('j', json.dumps(value, sort_keys=True))
 
 
 def _natural(path):
@@ -416,6 +404,10 @@ def model_compare(gathered, statistic_name='median'):
         frontiers = []
         for chart in bench['charts']:
             points = {point['subject']: point for series in chart.get('series', []) for point in series['points']}
+            # Historical charts may draw unbound subjects. Do not carry their
+            # influence on dominance or neighbours into a current model comparison.
+            if any(subject in points for subject in chart.get('unbound', ())):
+                continue
             pairs = _frontier_pairs(chart, bench['held'], touching=mine)
             rows = []
             for column in columns:

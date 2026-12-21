@@ -1,0 +1,206 @@
+{
+  "comparison_to_ordinary_median_response_bytes_ratio": 2.435325896447203,
+  "interpretation": {
+    "advantage_demonstrated": false,
+    "basis": "Both routes have zero qualifying attempts. This is published-row arithmetic only.",
+    "next_test": "Do not rerun this cohort. Predeclare a new matched task testing whether a concise evidence path replaces raw reads while retaining scientific-quality criteria.",
+    "not_verified": [
+      "private log custody",
+      "independent regrading",
+      "agent behavior replay",
+      "active effort",
+      "tokens",
+      "causal effect",
+      "scientific validity",
+      "general productivity",
+      "human preference"
+    ]
+  },
+  "paired_differences": [
+    {
+      "block": 1,
+      "comparison_minus_ordinary": {
+        "refused": 1,
+        "requests": 2,
+        "response_bytes": 65504,
+        "score": -1
+      }
+    },
+    {
+      "block": 2,
+      "comparison_minus_ordinary": {
+        "refused": 0,
+        "requests": 3,
+        "response_bytes": 89812,
+        "score": -1
+      }
+    },
+    {
+      "block": 3,
+      "comparison_minus_ordinary": {
+        "refused": 3,
+        "requests": 6,
+        "response_bytes": 55936,
+        "score": 0
+      }
+    }
+  ],
+  "routes": {
+    "Comparison": {
+      "attempts": 3,
+      "failure_charged_seconds": {
+        "median": 300,
+        "total": 900
+      },
+      "medians": {
+        "observed_seconds": 84.53,
+        "refused": 1,
+        "requests": 13,
+        "response_bytes": 118106,
+        "score": 5
+      },
+      "passes": 0,
+      "passing_only_seconds_median": null,
+      "ranges": {
+        "observed_seconds": [
+          74.31,
+          104.44
+        ],
+        "refused": [
+          0,
+          3
+        ],
+        "requests": [
+          13,
+          16
+        ],
+        "response_bytes": [
+          104433,
+          138309
+        ],
+        "score": [
+          4,
+          6
+        ]
+      },
+      "totals": {
+        "observed_seconds": 263.28,
+        "refused": 4,
+        "requests": 42,
+        "response_bytes": 360848,
+        "score": 15
+      }
+    },
+    "Ordinary files": {
+      "attempts": 3,
+      "failure_charged_seconds": {
+        "median": 300,
+        "total": 900
+      },
+      "medians": {
+        "observed_seconds": 72.9,
+        "refused": 0,
+        "requests": 10,
+        "response_bytes": 48497,
+        "score": 6
+      },
+      "passes": 0,
+      "passing_only_seconds_median": null,
+      "ranges": {
+        "observed_seconds": [
+          63.94,
+          73.36
+        ],
+        "refused": [
+          0,
+          0
+        ],
+        "requests": [
+          10,
+          11
+        ],
+        "response_bytes": [
+          48497,
+          52602
+        ],
+        "score": [
+          5,
+          6
+        ]
+      },
+      "totals": {
+        "observed_seconds": 210.2,
+        "refused": 0,
+        "requests": 31,
+        "response_bytes": 149596,
+        "score": 17
+      }
+    }
+  },
+  "rows": [
+    {
+      "block": 1,
+      "observed_seconds": 74.31,
+      "refused": 1,
+      "requests": 13,
+      "response_bytes": 118106,
+      "route": "Comparison",
+      "score": 4
+    },
+    {
+      "block": 1,
+      "observed_seconds": 73.36,
+      "refused": 0,
+      "requests": 11,
+      "response_bytes": 52602,
+      "route": "Ordinary files",
+      "score": 5
+    },
+    {
+      "block": 2,
+      "observed_seconds": 63.94,
+      "refused": 0,
+      "requests": 10,
+      "response_bytes": 48497,
+      "route": "Ordinary files",
+      "score": 6
+    },
+    {
+      "block": 2,
+      "observed_seconds": 84.53,
+      "refused": 0,
+      "requests": 13,
+      "response_bytes": 138309,
+      "route": "Comparison",
+      "score": 5
+    },
+    {
+      "block": 3,
+      "observed_seconds": 104.44,
+      "refused": 3,
+      "requests": 16,
+      "response_bytes": 104433,
+      "route": "Comparison",
+      "score": 6
+    },
+    {
+      "block": 3,
+      "observed_seconds": 72.9,
+      "refused": 0,
+      "requests": 10,
+      "response_bytes": 48497,
+      "route": "Ordinary files",
+      "score": 6
+    }
+  ],
+  "source": {
+    "authority": "Copied published aggregate report, not original participant records.",
+    "commit": "d6584249143d2fd1a562c35b0c6c3a5259e809b1",
+    "report_blob": "799e47b361b0c71c14cb8632e608e52a2edefe06",
+    "report_path": "docs/plans/saved-evidence/reports/2026-12-19-reading-trial.md",
+    "report_sha256": "807715abc3db3370e80aa81ed902779a6b5509b58120e0f7f21b9fbed0f2bd69",
+    "report_url": "https://github.com/MrScripty/Tuldok/blob/d6584249143d2fd1a562c35b0c6c3a5259e809b1/docs/plans/saved-evidence/reports/2026-12-19-reading-trial.md",
+    "repository": "MrScripty/Tuldok"
+  },
+  "status": "negative-engineering-diagnostic"
+}

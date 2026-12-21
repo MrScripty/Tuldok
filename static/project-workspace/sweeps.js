@@ -45,9 +45,10 @@
       return { list, answer: chosen ? await sweepOf(chosen.reference) : null };
     }, (frag, { list, answer }, width) => {
       live = null;
-      frag.appendChild(head(list, answer, act, ui));
+      const parts = {};
+      frag.appendChild(head(list, answer, act, parts));
       if (!answer) { frag.appendChild(h('p', 'empty', 'This project has no sweep yet. A sweep tries settings of a recipe, one trial after another, within a budget: New sweep writes one from a recipe.')); return; }
-      live = { reference: answer.reference, wanted: ui.sweep || null, main, answer, width, state, act, data, at: Date.now(), parts: {} };
+      live = { reference: answer.reference, wanted: ui.sweep || null, main, answer, width, state, act, data, at: Date.now(), parts };
       build(frag, live);
     });
     return drawer(aside, sel, state, act, data);
@@ -63,7 +64,7 @@
   }
 
   /** The chooser, what the sweep is, and New sweep. */
-  function head(list, answer, act, ui) {
+  function head(list, answer, act, parts) {
     const box = h('div', 'sw-head');
     const bar = h('div', 'filters');
     if (list.length) {
@@ -79,11 +80,15 @@
     const what = h('p', 'small muted sw-what');
     what.appendChild(document.createTextNode('Varies '));
     const link = button('linkish mono', answer.recipe, () => act.go('map', answer.recipe), 'sweep-recipe'); link.title = 'Open the recipe on the Map'; what.appendChild(link);
-    what.appendChild(document.createTextNode(': ' + answer.parameters.map(p => p.path + ' ' + rangeWords(p)).join('; ') + '. ' + strategyWords(answer.strategy) + ' Objectives: ' + answer.objectives.map(o => title(o) + ' (' + (o.take === 'best' ? 'best' : 'last') + ', ' + o.better + ' is better)').join(' and ') + '. Budget: ' + plural(answer.budget.trials, 'trial') + (answer.budget.minutes ? ', ' + answer.budget.minutes + ' min' : '') + ', one at a time.'));
+    what.appendChild(document.createTextNode(': ' + answer.parameters.map(p => p.path + ' ' + rangeWords(p)).join('; ') + '. ' + strategyWords(answer.strategy) + ' Objectives: ' + answer.objectives.map(o => title(o) + ' (' + (o.take === 'best' ? 'best' : 'last') + ', ' + o.better + ' is better)').join(' and ') + '.'));
+    parts.definitionBudget = document.createTextNode(definitionBudget(answer.budget));
+    what.appendChild(parts.definitionBudget);
     box.appendChild(what);
     if (answer.description) box.appendChild(h('p', 'small faint sw-what', answer.description));
     return box;
   }
+  const definitionBudget = budget => ' Current definition budget: ' + plural(budget.trials, 'trial') +
+    (budget.minutes ? ', ' + budget.minutes + ' min' : '') + ', one at a time.';
   const rangeWords = p => p.values ? 'in ' + p.values.map(shown).join(', ') : 'from ' + fmt(p.low) + ' to ' + fmt(p.high) + (p.scale === 'log' ? ' (log)' : '') + (p.integer ? ', whole numbers' : '') + (p.count ? ', ' + p.count + ' points' : '');
   function strategyWords(s) {
     if (s.kind === 'grid') return 'Every point of the grid, in order.';
@@ -113,8 +118,16 @@
     const row = (label, dd) => { dl.appendChild(h('dt', null, label)); dl.appendChild(dd); };
     { const dd = h('dd'); const chip = h('span', 'state neutral sw-chip'); p.chipText = document.createTextNode(''); chip.appendChild(p.chipText); p.chip = chip; dd.appendChild(chip); const t = document.createTextNode(''); p.runText = t; dd.appendChild(h('span', 'small faint sw-gap')).appendChild(t); row('Run', dd); }
     { const [dd, t] = text(); p.counts = t; row('Trials', dd); }
-    { const dd = h('dd', 'sw-meter'); const hair = h('span', 'hair'); const i = h('i'); hair.appendChild(i); p.trialsBar = i; dd.appendChild(hair); const t = document.createTextNode(''); p.trialsText = t; dd.appendChild(h('span', 'small')).appendChild(t); row('Budget, trials', dd); }
-    { const dd = h('dd', 'sw-meter'); const hair = h('span', 'hair'); const i = h('i'); hair.appendChild(i); p.minutesBar = i; dd.appendChild(hair); const t = document.createTextNode(''); p.minutesText = t; dd.appendChild(h('span', 'small')).appendChild(t); row('Budget, time', dd); }
+    const meter = (label, key) => {
+      const dt = h('dt'), dd = h('dd', 'sw-meter'), caption = document.createTextNode(label);
+      dt.appendChild(caption);
+      const track = h('span', 'hair'), bar = h('i'); track.appendChild(bar); dd.appendChild(track);
+      const value = document.createTextNode(''); dd.appendChild(h('span', 'small')).appendChild(value);
+      p[key] = {caption, track, bar, value};
+      dl.append(dt, dd);
+    };
+    meter('Budget, trials', 'trialsMeter');
+    meter('Budget, time', 'minutesMeter');
     { const [dd, t] = text('mono'); p.running = t; row('Running', dd); }
     { const [dd, t] = text(); p.best = t; row('Best so far', dd); }
     sec.appendChild(dl);
@@ -130,12 +143,28 @@
     setText(p.chipText, run ? run.state : (a.request ? a.request.state.replace('-', ' ') : 'not run yet'));
     setText(p.runText, run ? ' · started ' + S.parts.time(run.started_at) + (run.finished_at ? ', ended: ' + (ENDED[run.ended] || run.ended) : ' · ' + minutes(run.seconds) + ' so far') + (run.problem ? ' · ' + run.problem : '') + (a.changed ? ' · the sweep has changed since' : '') : a.request ? ' · a build request ' + a.request.state.replace('-', ' ') : ' · ask for a build of the sweep: Plan sweep');
     setText(p.counts, TRIAL_STATES.map(s => (counts[s] || 0) + ' ' + s).join(' · '));
-    const used = run ? run.trials : 0, most = a.budget.trials;
-    const width = Math.round(100 * Math.min(1, used / Math.max(1, most))) + '%'; if (p.trialsBar.style.width !== width) p.trialsBar.style.width = width;
-    setText(p.trialsText, used + ' of ' + most);
-    const limit = a.budget.minutes ? a.budget.minutes * 60 : null, spent = run ? run.seconds : 0;
-    const mw = limit ? Math.round(100 * Math.min(1, (spent || 0) / limit)) + '%' : '0%'; if (p.minutesBar.style.width !== mw) p.minutesBar.style.width = mw;
-    setText(p.minutesText, minutes(spent || 0) + (limit ? ' of ' + minutes(limit) : ', no limit'));
+    setText(p.definitionBudget, definitionBudget(a.budget));
+    // The wire budget belongs to the current definition, not a run of a different definition.
+    const historical = !!run && a.changed !== false;
+    const used = run ? run.trials : 0, spent = run ? run.seconds : 0;
+    const trialMeter = p.trialsMeter, minutesMeter = p.minutesMeter;
+    for (const meter of [trialMeter, minutesMeter]) meter.track.hidden = historical;
+    setText(trialMeter.caption, historical ? 'Recorded trial count' : 'Budget, trials');
+    setText(minutesMeter.caption, historical ? 'Recorded elapsed time' : 'Budget, time');
+    if (historical) {
+      const actual = Number.isSafeInteger(used) && used >= 0 ? String(used) : 'Unknown';
+      const elapsed = Number.isFinite(spent) && spent >= 0 ? minutes(spent) : 'Unknown';
+      setText(trialMeter.value, actual + ' · original budget not shown here');
+      setText(minutesMeter.value, elapsed + ' · original budget not shown here');
+    } else {
+      const most = a.budget.trials, limit = a.budget.minutes ? a.budget.minutes * 60 : null;
+      const width = Math.round(100 * Math.min(1, used / Math.max(1, most))) + '%';
+      const mw = limit ? Math.round(100 * Math.min(1, (spent || 0) / limit)) + '%' : '0%';
+      if (trialMeter.bar.style.width !== width) trialMeter.bar.style.width = width;
+      if (minutesMeter.bar.style.width !== mw) minutesMeter.bar.style.width = mw;
+      setText(trialMeter.value, used + ' of ' + most);
+      setText(minutesMeter.value, minutes(spent || 0) + (limit ? ' of ' + minutes(limit) : ', no limit'));
+    }
     const now = a.trials.find(t => t.state === 'running');
     setText(p.running, now ? 'Trial ' + now.number + ' · step ' + shown(now.latest && now.latest.step) + a.objectives.map(o => ' · ' + title(o) + ' ' + shown(now.objectives && now.objectives[o.metric])).join('') : '—');
     setText(p.best, a.best ? 'Trial ' + a.best.number + ' · ' + title(a.objectives[0]) + ' ' + fmt(a.best.value) : '—');

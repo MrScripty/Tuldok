@@ -80,7 +80,7 @@ def run_studies(manifest, out):
                 if '1 to set up' in app.plan(name):
                     app.connect(name)
                 app.build(name)
-                app.tap('Inspect results')
+                app.tap('Inspect current benchmark')
                 app.assessment.wait_for()
                 app.record(name + '-criteria', app.assessment)
             document_result(app)

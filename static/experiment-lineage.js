@@ -58,18 +58,34 @@
     function startForm(kind){
       const node=nodes.get(selected);if(!node)return;
       form=kind;const intent=node.lineage?.intent;
-      draft={cohort:intent?.cohort||'',hypothesis:'',change:'',metric:intent?.target.metric_id||'loss',definition:intent?.target.metric_definition_sha256||'',direction:intent?.target.direction||'minimize',threshold:'',acceptance:'',name:'Branch of '+short(node.trial.id),newStudy:true,studyName:'Branch Study '+short(node.trial.id),ancestry:'unknown',baseline:kind==='branch'?node.trial.id:''};render();root.querySelector('#lineage-cohort')?.focus();
+      draft={cohort:intent?.cohort||'',hypothesis:'',change:'',metric:intent?.target.metric_id||'loss',definition:intent?.target.metric_definition_sha256||'',direction:intent?.target.direction||'minimize',threshold:'',acceptance:'',name:'Branch of '+short(node.trial.id),newStudy:true,studyName:'Branch Study '+short(node.trial.id),ancestry:'unknown',baseline:kind==='branch'?ref(node):null};render();root.querySelector('#lineage-cohort')?.focus();
+    }
+    const baselineAllowed=node=>!!node&&node.trial.material.catalog_id===catalog&&(form==='branch'||node.trial.id!==selected);
+    function baselineChoices(){
+      return [...nodes.values()].filter(baselineAllowed);
+    }
+    function missingBaseline(){
+      if(!draft.baseline)return false;
+      const node=nodes.get(draft.baseline.trial_id);
+      return !baselineAllowed(node)||
+        draft.baseline.catalog_id!==catalog||node.trial.material.sha256!==draft.baseline.material_sha256;
     }
     function intentValue(){
-      const node=nodes.get(selected),baseline=nodes.get(draft.baseline);
+      const node=nodes.get(selected);
+      // A graph refresh is not an edit to the authored comparison.
+      if(!node||missingBaseline())return null;
       return {ancestry:form==='branch'?'derived':draft.ancestry,parent:form==='branch'?ref(node):null,
-        baseline:baseline?ref(baseline):null,cohort:draft.cohort,hypothesis:draft.hypothesis,change_summary:draft.change,
+        baseline:draft.baseline,cohort:draft.cohort,hypothesis:draft.hypothesis,change_summary:draft.change,
         target:{metric_id:draft.metric,metric_definition_sha256:draft.definition||null,direction:draft.direction,threshold:draft.threshold===''?null:Number(draft.threshold),acceptance:draft.acceptance}};
     }
     function intentForm(){
       if(!form)return '';
       const field=(id,label,max=2000)=>`<label>${label}<input id="lineage-${id}" value="${esc(draft[id])}" maxlength="${max}" required></label>`;
-      return `<form id="lineage-intent-form"><fieldset ${busy?'disabled':''}><legend>${form==='branch'?'Branch from retained Trial':'Record immutable Trial intent'}</legend><p>Intent is an authored hypothesis. It does not establish scientific qualification or comparison compatibility.</p><div class="lineage-fields">${field('cohort','Cohort',120)}${field('hypothesis','Hypothesis')}${field('change','Intended change')}${field('metric','Target metric ID',80)}<label>Exact metric definition SHA256 (leave blank for unknown)<input id="lineage-definition" value="${esc(draft.definition)}" pattern="[a-f0-9]{64}" maxlength="64"></label><label>Direction<select id="lineage-direction">${['minimize','maximize','target'].map(v=>`<option ${draft.direction===v?'selected':''}>${v}</option>`).join('')}</select></label><label>Target threshold (optional)<input id="lineage-threshold" type="number" step="any" value="${esc(draft.threshold)}"></label>${field('acceptance','Acceptance intent')}<label>Comparison baseline<select id="lineage-baseline"><option value="">No declared baseline</option>${[...nodes.values()].filter(n=>form==='branch'||n.trial.id!==selected).map(n=>`<option value="${esc(n.trial.id)}" ${draft.baseline===n.trial.id?'selected':''}>${esc(n.study.name)} · ${esc(short(n.trial.id))}</option>`).join('')}</select></label>${form==='record'?`<label>Ancestry<select id="lineage-ancestry"><option value="unknown">Unknown historical ancestry</option><option value="root" ${draft.ancestry==='root'?'selected':''}>Declared root</option></select></label>`:`${field('name','New recipe name',120)}${owner()?`<label><input id="lineage-new-study" type="checkbox" ${draft.newStudy?'checked':''}> Create a separate closed Study with the same finite policy and limits</label>${draft.newStudy?field('studyName','New Study name',120).replaceAll('lineage-studyName','lineage-study-name'):''}`:'<p>The branch will use the parent Study.</p>'}`}</div><div class="actions"><button id="lineage-intent-submit">${form==='branch'?'Create branch recipe':'Save immutable intent'}</button><button type="button" id="lineage-form-cancel">Cancel</button></div></fieldset></form>`;
+      const unavailable=missingBaseline(), baselineId=draft.baseline?.trial_id;
+      const previous=unavailable?`<option disabled selected>Previously selected: ${esc(baselineId)}</option>`:'';
+      const baseline=`<label>Comparison baseline<select id="lineage-baseline"${unavailable?' aria-describedby="lineage-baseline-unavailable"':''}>${previous}<option value="">No declared baseline</option>${baselineChoices().map(n=>`<option value="${esc(n.trial.id)}" ${!unavailable&&baselineId===n.trial.id?'selected':''}>${esc(n.study.name)} · ${esc(short(n.trial.id))}</option>`).join('')}</select></label>`;
+      const explain=unavailable?'<p id="lineage-baseline-unavailable" role="status">The selected baseline is not available with its recorded material in this view. Select a baseline or explicitly choose No declared baseline.</p>':'';
+      return `<form id="lineage-intent-form"><fieldset ${busy?'disabled':''}><legend>${form==='branch'?'Branch from retained Trial':'Record immutable Trial intent'}</legend><p>Intent is an authored hypothesis. It does not establish scientific qualification or comparison compatibility.</p><div class="lineage-fields">${field('cohort','Cohort',120)}${field('hypothesis','Hypothesis')}${field('change','Intended change')}${field('metric','Target metric ID',80)}<label>Exact metric definition SHA256 (leave blank for unknown)<input id="lineage-definition" value="${esc(draft.definition)}" pattern="[a-f0-9]{64}" maxlength="64"></label><label>Direction<select id="lineage-direction">${['minimize','maximize','target'].map(v=>`<option ${draft.direction===v?'selected':''}>${v}</option>`).join('')}</select></label><label>Target threshold (optional)<input id="lineage-threshold" type="number" step="any" value="${esc(draft.threshold)}"></label>${field('acceptance','Acceptance intent')}${baseline}${explain}${form==='record'?`<label>Ancestry<select id="lineage-ancestry"><option value="unknown">Unknown historical ancestry</option><option value="root" ${draft.ancestry==='root'?'selected':''}>Declared root</option></select></label>`:`${field('name','New recipe name',120)}${owner()?`<label><input id="lineage-new-study" type="checkbox" ${draft.newStudy?'checked':''}> Create a separate closed Study with the same finite policy and limits</label>${draft.newStudy?field('studyName','New Study name',120).replaceAll('lineage-studyName','lineage-study-name'):''}`:'<p>The branch will use the parent Study.</p>'}`}</div><div class="actions"><button id="lineage-intent-submit"${unavailable?' disabled':''}>${form==='branch'?'Create branch recipe':'Save immutable intent'}</button><button type="button" id="lineage-form-cancel">Cancel</button></div></fieldset></form>`;
     }
     function detail(){
       const node=nodes.get(selected);if(!node)return '<p>Select a Trial to inspect its intent, exact material and outcomes.</p>';
@@ -118,10 +134,25 @@
         const id=button.dataset.lineageRelated;if(!nodes.has(id)){if(nodes.size>=100)throw Error('Refine the cohort before loading more than 100 trials.');const node=await api('experiment-lineage/'+enc(id));if(!current())return;nodes.set(id,node);}selected=id;form=null;clearPublications();
       });
       for(const [id,delta] of [['lineage-zoom-in',0.2],['lineage-zoom-out',-0.2],['lineage-zoom-reset',null]])on(id,'click',()=>{zoom=delta===null?1:Math.min(1.6,Math.max(0.6,zoom+delta));render();});
-      on('lineage-record','click',()=>startForm('record'));on('lineage-branch','click',()=>startForm('branch'));on('lineage-form-cancel','click',()=>{form=null;render();});
-      for(const [id,key] of [['cohort','cohort'],['hypothesis','hypothesis'],['change','change'],['metric','metric'],['definition','definition'],['direction','direction'],['threshold','threshold'],['acceptance','acceptance'],['name','name'],['study-name','studyName'],['ancestry','ancestry'],['baseline','baseline']])on('lineage-'+id,['direction','ancestry','baseline'].includes(id)?'change':'input',event=>draft[key]=event.target.value);
-      on('lineage-new-study','change',event=>{draft.newStudy=event.target.checked;render();});
-      on('lineage-intent-form','submit',event=>{event.preventDefault();const kind=form,intent=intentValue(),node=nodes.get(selected);
+      on('lineage-record','click',()=>startForm('record'));on('lineage-branch','click',()=>startForm('branch'));
+      const formNode=root.querySelector('#lineage-intent-form'),formCurrent=scope(),formActor=identity()?.actor_id;
+      const onIntent=(id,event,handler)=>on(id,event,e=>{
+        if(event==='submit')e.preventDefault();
+        if(form&&formNode&&root.querySelector('#lineage-intent-form')===formNode&&!busy&&canEdit()&&
+          identity()?.actor_id===formActor&&formCurrent())handler(e);
+      });
+      onIntent('lineage-form-cancel','click',()=>{form=null;render();});
+      for(const [id,key] of [['cohort','cohort'],['hypothesis','hypothesis'],['change','change'],['metric','metric'],['definition','definition'],['direction','direction'],['threshold','threshold'],['acceptance','acceptance'],['name','name'],['study-name','studyName'],['ancestry','ancestry']])onIntent('lineage-'+id,['direction','ancestry'].includes(id)?'change':'input',event=>draft[key]=event.target.value);
+      onIntent('lineage-baseline','change',event=>{
+        const unavailable=missingBaseline(),id=event.target.value;
+        const choice=baselineChoices().find(n=>n.trial.id===id);
+        if(id!==''&&!choice)return;
+        draft.baseline=choice?ref(choice):null;
+        if(unavailable)render();
+      });
+      onIntent('lineage-new-study','change',event=>{draft.newStudy=event.target.checked;render();});
+      onIntent('lineage-intent-form','submit',()=>{const kind=form,intent=intentValue(),node=nodes.get(selected);
+        if(!intent)return;
         if(kind==='branch'){job={body:{request_key:crypto.randomUUID(),name:draft.name,intent,...(owner()&&draft.newStudy?{new_study_name:draft.studyName}:{})}};remember();}
         else{job={record:{request_key:crypto.randomUUID(),revision,trial:ref(node),intent}};remember();}
         form=null;perform(current=>commitIntent(current));

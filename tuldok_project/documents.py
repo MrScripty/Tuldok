@@ -17,6 +17,19 @@ import re
 
 import jsonschema
 
+def canonical_value(value):
+    """A value as it is compared: numbers by value (1 is 1.0), booleans apart from numbers."""
+    if isinstance(value, bool):
+        return ('b', value)
+    if isinstance(value, (int, float)):
+        return ('n', float(value))
+    if isinstance(value, str):
+        return ('s', value)
+    if value is None:
+        return ('z',)
+    return ('j', json.dumps(value, sort_keys=True))
+
+
 PROJECT_FORMAT = 'tuldok_project_v1'
 DEFINITION_FORMAT = 'tuldok_definition_v1'
 
@@ -219,6 +232,22 @@ def pointer(*parts):
     return ''.join('/' + str(part).replace('~', '~0').replace('/', '~1') for part in parts)
 
 
+def run_input_entries(document):
+    """Yield (name, target, output, object_form) in declaration order, without validating.
+
+    Preserve invalid object fields for diagnostics. In particular, an invalid named
+    output must not turn into the valid whole-product shorthand for execution.
+    """
+    run = document.get('run') if isinstance(document, dict) else None
+    inputs = run.get('inputs') if isinstance(run, dict) else None
+    if isinstance(inputs, dict):
+        for name, value in inputs.items():
+            if isinstance(value, str):
+                yield name, value, None, False
+            elif isinstance(value, dict):
+                yield name, value.get('from'), value.get('output'), True
+
+
 # ------------------------------------------------------------- paths (2.6)
 
 def relative_path_problem(value):
@@ -281,8 +310,8 @@ def python_entry(args):
     for index, word in words:
         if word == '--':
             index, word = next(words, (index, ''))
-        elif word == '-':
-            return None
+        elif word in ('-', '--version', '--help', '--help-env', '--help-xoptions', '--help-all'):
+            return None  # These interpreter options do not reach a subsequent script or module.
         elif word == '--check-hash-based-pycs':
             next(words, None)
             continue
@@ -292,7 +321,7 @@ def python_entry(args):
             # Combined and attached forms include -Bmfoo, -Bm foo and -Xdev.
             for i, flag in enumerate(word[1:], 2):
                 flags.add(flag)
-                if flag == 'c':
+                if flag in 'ch?V':
                     return None
                 if flag in 'mWX':
                     argument = word[i:]

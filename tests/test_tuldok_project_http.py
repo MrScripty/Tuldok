@@ -9,6 +9,7 @@ with app.make_handler on port 0. The owner signs in as the app's tests do
 (auth_helpers.ExplicitOwnerFixture) and issues agent credentials. Builds run
 the fixture's stand-in scripts; no GPU is used.
 """
+from contextlib import nullcontext
 import hashlib
 from http.server import ThreadingHTTPServer
 import json
@@ -43,7 +44,15 @@ DISCOVERY = '9c02284ed750bce31c53100d4657deaf40b519c9d17d5e3165b6b6342930b660'
 PROJECT_NAMES = {'project.' + operation.name for operation in operations.OPERATIONS}
 AGENT_SCOPES = ['inspect', 'edit', 'execute', 'cancel']
 # The files of the project workspace page and their media types (app.py serves each with '; charset=utf-8').
+DECISION_FILES = {
+    '/project-workspace/decision-review.css': 'text/css',
+    '/project-workspace/decision-review.js': 'text/javascript',
+    '/project-workspace/decision-proposal.js': 'text/javascript',
+}
+DECISION_UNLISTED = ('/static/project-workspace/decision-review.js', '/project-workspace/decision-review',
+                     '/project-workspace/decision-proposal.css', '/project-workspace/unlisted-decision.js')
 WORKSPACE_FILES = {
+    **DECISION_FILES,
     '/project-workspace/base.css': 'text/css',
     '/project-workspace/adapter.js': 'text/javascript',
     '/project-workspace/charts.js': 'text/javascript',
@@ -99,7 +108,10 @@ class Contracts(unittest.TestCase):
         published = {item['id']: item['contracts'] for item in value['operations']}
         for operation in operations.OPERATIONS:
             with self.subTest(operation.name):
-                [contract] = published['project.' + operation.name]
+                versions = published['project.' + operation.name]
+                self.assertEqual([contract['version'] for contract in versions],
+                                 [1, 2] if operation.name == 'decision_review' else [1])
+                contract = versions[0]
                 self.assertEqual(contract['input_schema'], operation.arguments)
                 self.assertEqual(contract['authority'], 'owner' if operation.who == 'owner' else 'agent')
                 self.assertEqual(contract['effects'], 'mutation' if operation.mutation else 'read')
@@ -110,7 +122,8 @@ class Contracts(unittest.TestCase):
                 published_operation = agent_api.operation('project.' + operation.name)
                 self.assertEqual((published_operation['method'], published_operation['path']),
                                  ('POST', '/api/project/' + operation.name))
-                self.assertEqual(published_operation['description'], operation.summary)
+                self.assertEqual(published_operation['description'],
+                                 operations.by_name(operation.name, contract_version=versions[-1]['version']).summary)
                 self.assertEqual(agent_api.operation(published_operation['mcp_name'])['operation_id'],
                                  'project.' + operation.name)
 
@@ -189,6 +202,59 @@ class Routes(Served):
         status, value = self.call('summary')
         self.assertEqual(status, 200, value)
         self.assertEqual(value['folder'], os.path.realpath(self.folder))
+
+    def test_negotiated_decision_review_rechecks_the_exact_interrupted_attempt_read_only(self):
+        from access import AccessError
+        from tuldok_project import builds
+        from test_decision_review import L, P, REF, product, run
+
+        name, path = 'project.decision_review', '/api/project/decision_review'
+        old, new = (agent_api.selected_header(name, version) for version in (1, 2))
+        base = {'reference': REF, 'output': 'cases'}
+        pins = dict(base, expected_latest=L, expected_producer=P)
+        token = self.reader['token']
+        client = agent_api.AgentClient(self.base_url, token, self.catalog_id)
+        self.assertEqual(client.selected_contracts()[name], 2)
+        with (mock.patch.object(self.host.service, '_open', return_value=nullcontext(object())) as opened,
+              mock.patch.object(builds, 'products', return_value=[product()]) as retained,
+              mock.patch.object(builds, 'runs', return_value=[run(state='cancelled')]) as attempts,
+              mock.patch.object(self.host.service, '_record_activity',
+                                side_effect=AssertionError('An inspect operation must not record work'))):
+            self.assertEqual(self.http(path, pins, token)[0], 409)
+            for invalid in (pins, dict(base, contract_version=2)):
+                status, result = self.http(path, invalid, token, contract=old)
+                self.assertEqual((status, result['code']), (400, 'invalid'))
+            status, result = self.http(path, pins, 'invalid-test-credential', contract=new)
+            self.assertEqual((status, result['code']), (401, 'unauthenticated'))
+            with (mock.patch.object(self.host.access, 'require',
+                                    side_effect=AccessError('Permission denied.')) as scope,
+                  mock.patch.object(self.host.service, 'call', wraps=self.host.service.call) as dispatch):
+                status, result = self.http(path, pins, token, contract=new)
+                self.assertEqual((status, result['code']), (403, 'forbidden'))
+                scope.assert_called_once_with('inspect', name)
+                dispatch.assert_not_called()
+            opened.assert_not_called()
+            retained.assert_not_called()
+            attempts.assert_not_called()
+            identity = dict(actor_id='a' * 32, kind='agent', label='Reader', scopes=['inspect'])
+            with (mock.patch.object(self.host.access, 'require'),
+                  mock.patch.object(self.host.access, 'identity', return_value=identity)):
+                status, result = self.host.dispatch('decision_review', pins)
+                self.assertEqual((status, result['code']), (400, 'invalid'))
+            opened.assert_not_called()
+
+            current = client.call('project_decision_review', pins)
+            self.assertEqual(current['status'], 200)
+            reread = current['result']
+            self.assertEqual(reread['latest_attempt']['state'], 'cancelled')
+            self.assertEqual(reread['retained']['producer']['run'], P)
+            self.assertFalse(reread['scientific_verification'])
+            self.assertEqual((200, reread), self.http(path, base, token, contract=old))
+            self.assertEqual((200, reread), self.http(path, base, token, contract=new))
+            for stale in (dict(pins, expected_latest=P), dict(pins, expected_producer=L)):
+                refused = client.call(name, stale)
+                self.assertEqual((refused['status'], refused['result']['code']), (409, 'stale'))
+                self.assertNotIn('/private/secret', str(refused))
 
     def test_an_unknown_operation(self):
         status, value = self.http('/api/project/nothing', {}, contract='project.nothing/1/' + 'a' * 64)
@@ -280,7 +346,7 @@ class Routes(Served):
                 self.assertEqual(data, (REPOSITORY / 'static' / source).read_bytes())
                 if not path.startswith('/static/vendor/'):
                     self.assertIn(path.encode(), page)
-        for path in ('/project-folder', '/project-folder.js', '/project-folder.css'):
+        for path in ('/project-folder', '/project-folder.js', '/project-folder.css', *DECISION_UNLISTED):
             status, value = self.http(path)
             self.assertEqual((status, value), (404, {'error': 'Not found.'}))
         for name in ('project-folder.html', 'project-folder.js', 'project-folder.css'):
@@ -729,6 +795,10 @@ class Requests(Served):
         requested = self.ok('request_build', {'targets': ['datasets/numbers']})
         self.assertEqual(requested['state'], 'awaiting-approval')
         self.assertEqual(requested['requested_by']['kind'], 'agent')
+        status_args = {'request': requested['id']}
+        pending = self.ok('build_request_status', status_args, self.reader['token'])
+        self.assertEqual((pending['id'], pending['state'], pending['ended'], pending['runs']),
+                         (requested['id'], 'awaiting-approval', False, []))
         status, value = self.call('approve_build', {'request': requested['id']})
         self.assertEqual((status, value['code']), (403, 'forbidden'))
         approved = self.ok('approve_build', {'request': requested['id']}, self.owner.token)
@@ -739,6 +809,12 @@ class Requests(Served):
         self.assertEqual(shown['state'], 'succeeded', shown)
         self.assertEqual([row['id'] for row in self.ok('build_requests')['requests']], [requested['id']])
         self.assertTrue(shown['runs'])
+        collected = self.ok('build_request_status', status_args, self.reader['token'])
+        self.assertEqual((collected['project_id'], collected['id'], collected['state'],
+                          collected['ended'], collected['runs_truncated']),
+                         (pending['project_id'], requested['id'], 'succeeded', True, False))
+        self.assertEqual({row['id'] for row in collected['runs']}, {row['id'] for row in shown['runs']})
+        self.assertTrue(all(set(row) == {'id', 'state', 'exit_status'} for row in collected['runs']))
         run = self.ok('run', {'run': shown['runs'][0]['id']})
         self.assertEqual(run['state'], 'succeeded')
         self.assertIn('BUILDABLE_LABEL', run['env_names'])
@@ -776,6 +852,14 @@ class CatalogMode(unittest.TestCase):
                     with urlopen(request, timeout=30) as response:
                         listed = json.loads(response.read())
                     self.assertFalse([item for item in listed['operations'] if item['id'].startswith('project.')])
+                    for path in (*DECISION_FILES, *DECISION_UNLISTED):
+                        with self.subTest(path=path):
+                            with self.assertRaises(HTTPError) as unserved:
+                                urlopen(Request(f'http://127.0.0.1:{server.server_port}' + path,
+                                                headers={'Authorization': 'Bearer ' + owner.token}), timeout=30)
+                            self.assertEqual(unserved.exception.code, 404)
+                            with unserved.exception as response:
+                                self.assertEqual(json.loads(response.read()), {'error': 'Not found.'})
                 finally:
                     server.shutdown()
                     server.server_close()

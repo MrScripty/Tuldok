@@ -228,14 +228,7 @@ def _settings_file_text(code_root, path):
 
 def _declared_inputs(document):
     """{name: (reference, output or None)} of a definition's run.inputs."""
-    found = {}
-    inputs = _run_block(document).get('inputs')
-    for name, value in (inputs.items() if isinstance(inputs, dict) else ()):
-        if isinstance(value, str):
-            found[name] = (value, None)
-        elif isinstance(value, dict):
-            found[name] = (value.get('from'), value.get('output'))
-    return found
+    return {name: (reference, output) for name, reference, output, _ in documents.run_input_entries(document)}
 
 
 def _subjects(document):

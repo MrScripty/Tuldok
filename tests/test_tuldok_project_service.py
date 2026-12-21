@@ -39,7 +39,7 @@ def agent(*scopes):
 
 EVERY_AGENT_SCOPE = agent('inspect', 'edit', 'execute', 'cancel', 'freeze', 'expose-holdout')
 REQUEST_OPERATIONS = ('request_build', 'approve_build', 'decline_build', 'cancel_build', 'build_requests',
-                      'build_request', 'wait_build')
+                      'build_request', 'build_request_status', 'wait_build')
 SECRET = 'not-to-be-sent-7f3a'
 
 
@@ -48,7 +48,16 @@ class Table(unittest.TestCase):
 
     def test_every_operation_is_declared_once(self):
         names = [operation.name for operation in operations.OPERATIONS]
-        self.assertEqual(len(names), 114)
+        self.assertEqual(len(names), 119)
+        proposal_plan = operations.by_name('decision_proposal_plan')
+        self.assertEqual(proposal_plan.who, 'inspect')
+        self.assertIs(proposal_plan.mutation, False)
+        proposal = operations.by_name('decision_review_proposal')
+        self.assertEqual(proposal.who, 'inspect')
+        self.assertIs(proposal.mutation, False)
+        review = operations.by_name('decision_review')
+        self.assertEqual(review.who, 'inspect')
+        self.assertIs(review.mutation, False)
         self.assertEqual(operations.by_name('check_trials').who, 'inspect')
         self.assertEqual(operations.by_name('inspect_cases').who, 'inspect')
         self.assertEqual(operations.by_name('assess').who, 'inspect')
@@ -200,6 +209,25 @@ class Reads(ServiceCase):
     """Every read operation answers with its declared keys and plain JSON."""
 
     def test_every_read(self):
+        from test_next_test_decision_rule import valid as decision_rule
+        from tuldok_project import decision_proposal, snapshot
+
+        notes = self.folder / 'notes'
+        notes.mkdir(exist_ok=True)
+        (notes / 'read-coverage-rule.json').write_text(json.dumps(decision_rule()), encoding='utf-8')
+        (notes / 'read-coverage-evidence.json').write_text('{"scope":"example only"}', encoding='utf-8')
+        self.commit('Commit the proposal rule.')
+        basis = snapshot.ProjectDocuments(self.folder).commit
+        proposal = decision_proposal.preview(
+            self.folder, revision=basis, question='What should we test next?',
+            rationale='The fixture records only a bounded example.',
+            next_test='Review the selected evidence before attempting a new run.',
+            rule='notes/read-coverage-rule.json',
+            evidence=[{'scope': 'project', 'path': 'notes/read-coverage-evidence.json'}],
+            inputs=[{'scope': 'project', 'path': 'steps/gpu-one.json'}], target='steps/gpu-one')
+        (notes / 'read-coverage-proposal.json').write_text(json.dumps(proposal), encoding='utf-8')
+        self.commit('Commit the reviewed proposal note.')
+        proposal_revision = snapshot.ProjectDocuments(self.folder).commit
         self.build_all()
         run_id = self.runs('recipes/fit-a')[0]['id']
         self.assertTrue(self.build('steps/gpu-one')['ok'])
@@ -219,6 +247,7 @@ class Reads(ServiceCase):
             'draft_benchmark_variant': dict(parent='benchmarks/score', name='paired', append=['--paired']),
             'draft_case_variant': dict(receipt='missing', reference='steps/x', question='Why?', command=['python']),
             'build_request': {'request': 'abcdef12'},
+            'build_request_status': {'request': 'a' * 32},
             'wait_build': {'request': 'a' * 32, 'seconds': 1},
             'evidence': selection, 'handoff': selection, 'resume': {'receipt': json.dumps(receipt)},
             'summary': {}, 'workspace_refresh': {'mode': 'sources'}, 'status': {}, 'check': {}, 'definitions': {'kind': 'recipe'},
@@ -230,6 +259,10 @@ class Reads(ServiceCase):
             'chart': {'chart': 'score-ranking', 'svg': True, 'theme': 'dark'}, 'report': {'theme': 'dark'},
             'plan': {'targets': ['benchmarks/score']}, 'estimates': {}, 'environments': {},
             'environment': {'reference': 'environments/test-python'}, 'runs': {'limit': 2},
+            'decision_review': {'reference': 'steps/gpu-one'},
+            'decision_review_proposal': {'name': 'read-coverage-proposal', 'revision': proposal_revision},
+            'decision_proposal_index': {},
+            'decision_proposal_plan': {'name': 'read-coverage-proposal', 'revision': proposal_revision},
             'run': {'run': run_id}, 'progress': {'run': run_id[:8]}, 'products': {}, 'activity': {},
             'map': {}, 'note': {'path': 'missing.md'}, 'recipe_results': {'recipe': 'recipes/fit-a'},
             'draft_branch': {'recipe': 'recipes/fit-a', 'title': 'Fit c'},
@@ -270,7 +303,7 @@ class Reads(ServiceCase):
         self.assertEqual({operation.name for operation in reads}, set(arguments))
         for operation in reads:
             with self.subTest(operation.name):
-                if operation.name in ('build_request', 'wait_build'):  # no requests in this fixture
+                if operation.name in ('build_request', 'build_request_status', 'wait_build'):  # no requests here
                     self.assertEqual(self.refused(operation.name, arguments[operation.name]).code, 'not-found')
                     continue
                 if operation.name in ('array_slice', 'array_summary', 'array_tiles'):  # no arrays here; tested in
@@ -318,6 +351,26 @@ class Reads(ServiceCase):
                     continue
                 result = self.call(operation.name, arguments[operation.name], actor=agent('inspect'))
                 self.assertTrue(set(operation.result) <= set(result), set(operation.result) - set(result))
+                if operation.name == 'decision_review':
+                    self.assertEqual(result['retained']['state'], 'recorded')
+                if operation.name == 'decision_proposal_index':
+                    self.assertEqual((result['state'], result['revision']), ('authored-unchecked', proposal_revision))
+                    self.assertIs(result['scientific_verification'], False)
+                    self.assertIn('read-coverage-proposal', {row['name'] for row in result['proposals']})
+                    self.assertEqual(self.refused(operation.name, {}, actor=agent('edit')).code, 'forbidden')
+                if operation.name == 'decision_review_proposal':
+                    self.assertEqual((result['original']['state'], result['comparison']['state']), ('checked', 'checked'))
+                    self.assertEqual(result['proposal_source']['revision'], proposal_revision)
+                if operation.name == 'decision_proposal_plan':
+                    self.assertEqual(result['target'], 'steps/gpu-one')
+                    self.assertEqual(result['planning_revision'], proposal_revision)
+                    self.assertNotIn('review', result)
+                    self.assertEqual(self.refused(operation.name, arguments[operation.name], actor=agent('edit')).code,
+                                     'forbidden')
+                if operation.name in ('decision_review', 'decision_review_proposal'):
+                    self.assertIs(result['scientific_verification'], False)
+                    self.assertEqual(self.refused(operation.name, arguments[operation.name], actor=agent('edit')).code,
+                                     'forbidden')
         self.assertEqual(self.activity(), [])  # reads are not recorded
 
     def test_experiment_notes_require_owner_and_never_open_products(self):

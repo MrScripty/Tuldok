@@ -1,6 +1,8 @@
 """Compare current managed measurements with Git findings and per-case research objectives."""
 from collections import defaultdict
 import math
+import os
+import re
 
 from . import builds, documents, folder, results, snapshot
 from .store import ProjectError
@@ -8,12 +10,12 @@ from .store import ProjectError
 EXAMPLES = 10  # Keep the response bounded even for thousands of failed cases.
 
 
-def _cited_producers(root, name, commit):
+def _cited_producers(name, commit, read):
     """Legacy CSVs can identify a producer through the benchmark at the cited revision."""
     if not commit:
         return {}
     try:
-        found = snapshot.file_at(root, commit, f'benchmarks/{name}.json', folder.DEFINITION_LIMIT)
+        found = read(commit, f'benchmarks/{name}.json', folder.DEFINITION_LIMIT)
         if not found:
             return {}
         original = documents.decode(found[1])
@@ -35,12 +37,15 @@ def _cited_producers(root, name, commit):
     return producers
 
 
-def _published(root, name, document, revision=None):
+def _published(root, name, document, revision=None, *, read=None):
     """Read only the committed CSV. Saving a local rerun cannot move this baseline."""
+    if read is None:
+        def read(at, path, limit):
+            return snapshot.file_at(root, at, path, limit)
     try:
         if revision is None:
             revision = snapshot.head(root)
-        found = snapshot.file_at(root, revision, f'results/{name}.csv', folder.RESULTS_LIMIT)
+        found = read(revision, f'results/{name}.csv', folder.RESULTS_LIMIT)
     except snapshot.SnapshotError as exc:
         return None, None, f'Cannot read the committed summary ({exc.code}).'
     if not found:
@@ -55,7 +60,7 @@ def _published(root, name, document, revision=None):
             producer = row.producer_token
             if not row.identity:
                 if row.commit not in cited:
-                    cited[row.commit] = _cited_producers(root, name, row.commit)
+                    cited[row.commit] = _cited_producers(name, row.commit, read)
                 producer = cited[row.commit].get(row.subject)
                 if not producer:
                     return revision, None, 'The committed summary lacks producer evidence. Check the cited revision.'
@@ -70,6 +75,74 @@ def _published(root, name, document, revision=None):
            if (value := getattr(row, stat)) is not None):
         return revision, None, 'The committed summary contains a non-finite statistic.'
     return revision, rows, None
+
+
+class _HistoricalPublications:
+    """Successful immutable publications within one two-sided replay only."""
+
+    def __init__(self):
+        self.location = None
+        self.root = None
+        self.oid_length = None
+        self.commits = set()
+        self.rows = {}
+
+    def _is_exact_commit(self, revision):
+        if (not isinstance(revision, str) or len(revision) != self.oid_length
+                or not re.fullmatch(r'[0-9a-f]+', revision)):
+            return False
+        if revision not in self.commits:
+            if len(self.commits) >= 32:
+                return False
+            snapshot.require_commit(self.location.top, revision, exact=True)
+            self.commits.add(revision)
+        return True
+
+    def published(self, root, name, document, revision):
+        # The caller completed its existing live source/manifest/definition fences
+        # for this side before asking for a publication. Never share across roots.
+        if revision is None:
+            return _published(root, name, document)
+        selected = os.path.realpath(root)
+        try:
+            if self.location is None:
+                location = snapshot.ProjectDocuments(selected, commit=revision)
+                form = snapshot._git(location.top, 'read the publication object format', 'rev-parse',
+                                     '--show-object-format').strip()
+                if form not in (b'sha1', b'sha256'):
+                    return _published(root, name, document, revision)
+                self.location, self.root = location, selected
+                self.oid_length = 40 if form == b'sha1' else 64
+            if self.root != selected or not self._is_exact_commit(revision):
+                return _published(root, name, document, revision)
+        except (snapshot.SnapshotError, OSError):
+            return _published(root, name, document, revision)
+
+        def read(at, path, limit):
+            try:
+                exact = self._is_exact_commit(at)
+            except (snapshot.SnapshotError, OSError):
+                exact = False
+            if not exact:
+                return snapshot.file_at(root, at, path, limit)
+            # Preserve file_at's mode behavior and the nested caller's path.
+            top = self.location.top
+            found = snapshot._file_entries(top, at, {self.location._local(path): limit})
+            return snapshot._read_entry(top, next(found))
+
+        key = (revision, name, documents.render_copy(document))
+        if key in self.rows:
+            stored = self.rows[key]
+            return revision, list(stored), None
+        result = _published(root, name, document, revision, read=read)
+        _, rows, _ = result
+        if rows is None or len(rows) > 2048 or len(self.rows) >= 4:
+            return result
+        # Only exact legacy citations contribute reusable proof; their native
+        # errors/unknowns have already been evaluated by the original parser.
+        if all(r.identity or r.commit in self.commits for r in rows):
+            self.rows[key] = tuple(rows)
+        return result
 
 
 def _compare(metric, limits, subjects, count, statistics, published, observed):
@@ -222,7 +295,7 @@ def objective_counts(inspection, plan):
             for name, subject, metric, limit in limits]
 
 
-def reviewed(inspection, plan, counts=(), *, policies=True, allow_incomplete=False):
+def reviewed(inspection, plan, counts=(), *, policies=True, allow_incomplete=False, publications=None):
     """Read the union of the selected metrics once for objectives and receipt counts."""
     reports = []
     measured = [None] * len(counts)
@@ -253,11 +326,12 @@ def reviewed(inspection, plan, counts=(), *, policies=True, allow_incomplete=Fal
                                        'invalid')
                 measured[index] = dict(count=count, cases=cases)
         if policy:
-            reports.append(_report(inspection, name, document, plan.review['commit'], objectives=objectives))
+            reports.append(_report(inspection, name, document, plan.review['commit'], objectives=objectives,
+                                   publications=publications))
     return reports, measured
 
 
-def _report(inspection, name, document, revision=None, *, objectives=None):
+def _report(inspection, name, document, revision=None, *, objectives=None, publications=None):
     policy = document.get('assessment', {})
     tolerances = policy.get('tolerances', {})
     rules = policy.get('objectives', [])
@@ -282,7 +356,7 @@ def _report(inspection, name, document, revision=None, *, objectives=None):
     if not tolerances:
         return report
     # Even the first publication needs an unambiguous observation for each case.
-    required = {metric: limits.get('observations', count) for metric, limits in tolerances.items()}
+    required = {metric: results.declared_tolerance_observations(document, metric)[0] for metric in tolerances}
     coverage = rows.coverage(name, sorted(tolerances))
     missing = sorted((s, m) for s in subjects for m in tolerances if coverage.get((s, m)) != required[m])
     if missing:
@@ -291,7 +365,9 @@ def _report(inspection, name, document, revision=None, *, objectives=None):
                       'with at least one measured value. Check the benchmark output.')
         return report
     root = inspection.state['folder']
-    report['commit'], published, report['reason'] = _published(root, name, document, revision)
+    report['commit'], published, report['reason'] = (
+        _published(root, name, document, revision) if publications is None
+        else publications.published(root, name, document, revision))
     if published is None:
         report['reproduction'] = 'unavailable'
         return report

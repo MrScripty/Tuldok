@@ -103,9 +103,9 @@ test('receipt summaries share the study labels and leave absent comparisons out'
 test('a file difference alone cannot decide agreement or a scientific target', () => {
   const {studyEvidence} = workspaceParts();
   const counts = {subjects_with_values: 3, differs_from_file: true};
-  assert.match(studyEvidence(counts, true), /Open study to check/);
+  assert.match(studyEvidence(counts, true), /Assessment outcomes not checked here. Open the study to inspect them/);
   assert.doesNotMatch(studyEvidence(counts, false), /match|registered/);
-  const checked = status => studyEvidence(counts, true, {reproduction:status});
+  const checked = status => studyEvidence(counts, true, {reproduction:status,objectives:[]});
   assert.match(checked('matched'), /Registered statistics match.*Unsaved local summary/i);
   assert.match(studyEvidence(counts, true, {reproduction:'matched',
     objectives:[{status:'missed'}, {status:'met'}, {status:'incomplete'}, {status:'incomplete'}]}),
@@ -113,7 +113,8 @@ test('a file difference alone cannot decide agreement or a scientific target', (
   assert.match(checked('different'), /statistics differ/);
   assert.match(checked('unavailable'), /Git summary comparison unavailable.*Unsaved local summary/);
   assert.doesNotMatch(checked('pending'), /match|passed/);
-  assert.equal(studyEvidence({rows_file:4}, true), 'Shared summary');
+  assert.match(studyEvidence({rows_file:4}, true), /^Shared summary · Assessment outcomes not checked here/);
+  assert.equal(studyEvidence({rows_file:4}, false), 'Shared summary');
 });
 
 test('only a structured event can supply a progress fraction', () => {

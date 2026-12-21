@@ -1,9 +1,147 @@
 # Start from an ordinary script
 
-Use an [installed profile](research-projects.md). Here `tu` runs
-`python -m tuldok_project`. CPU is the absolute path to your trusted
-Python interpreter. Only an authorized local operator should run the
-build commands. [Delegated agents request work](#ask-a-running-workspace).
+Here `tu` runs `python -m tuldok_project`.
+
+## Before connecting a database
+
+Use an installed setup or make the Tuldok source checkout importable from
+your research directory, for example through your existing `PYTHONPATH`.
+Keep the project-format Python dependencies installed, including JSON Schema.
+The reads below do not need PostgreSQL's Python driver. The normal full installation still
+includes that driver; this is not a separate lightweight package.
+
+From the directory containing your existing `fit.py`:
+
+```bash
+tu new project --name "My investigation" --code-root .. --json
+tu check project --json
+tu sources . -- python fit.py
+```
+
+`new` creates the manifest without changing your script. `check` validates
+project files. For `sources`, substitute your unchanged original command
+after `--`; it suggests local imports without running the script or opening
+its data. Review the uncertainty notes and suggested paths before saving
+anything. [Source review and configured trials](agent-workflows.md#get-a-validation-result).
+
+If `project` is nonempty, `new` refuses to overwrite it. Use its manifest
+folder, or deliberately choose a new empty destination. If source preview
+refuses a missing entry, correct its path or flags and repeat the preview;
+no script rewrite or project reset is needed.
+
+To inspect the exact declaration before saving or connecting anything:
+
+```bash
+tu script --preview --stdlib --output cases=cases.csv project baseline -- python fit.py '{output}'
+```
+
+Use `--stdlib` only for code that needs no third-party packages. The preview
+preserves the argument array, checks the definition and local source paths,
+and reports the requested environment. It creates no project or step and
+checks neither project dependencies nor installed packages. It is not a plan
+or approval. Use [the normal save and review flow](agent-workflows.md#save-a-command-without-running-it)
+when ready.
+
+## Receive a saved comparison
+
+If the delivery names a saved comparison, read its accompanying research note
+for the author's question, interpretation, limits and proposed next step.
+Then recheck that file directly, substituting the manifest folder and supplied
+comparison filename:
+
+```bash
+tu compare-saved-evidence project --check-review comparison.json --json
+```
+
+This recomputes the report from its selectors and exact committed summaries.
+It verifies agreement with those archived inputs, not the note's scientific
+claims or authorship. It does not run jobs or grant approval. The local Git
+history must contain the pinned revision; missing history is a refusal, not
+a request to rebuild. [Recheck details](compare-saved-evidence.md) and the
+[public Python equivalent](contracts/script-v1.md#read-saved-evidence-without-a-database).
+No additional discovery or export preview is needed to recheck a named file.
+
+## Receive a replay receipt or find a decision
+
+A v1 replay receipt is a different format from the saved comparison above.
+For a supplied replay receipt, inspect its citations without a database:
+
+```bash
+tu resume project replay.json --summary
+```
+
+Do not substitute a saved-comparison JSON file for `replay.json`. If the
+delivery does not name its decision, use `tu saved-case project --summary`
+to discover unchecked author statements and recorded citations. Neither
+summary verifies outputs or scientific claims, runs jobs, or grants approval.
+
+Before sharing the project, use `tu preview-export project` from a clean Git
+checkout to [inspect the delivery and history scope](agent-workflows.md#review-the-git-delivery).
+Export preview is a separate inventory review, not an evidence check.
+
+For committed aggregate summaries and authored case context, agents can also
+use the public local Python interface without parsing CLI output:
+
+```python
+from tuldok_project import v1
+
+print(v1.capabilities()["offline_evidence"])
+report = v1.check_saved_evidence("project", "comparison.json")
+context = v1.read_case_context("project", revision=report["revision"],
+                               benchmark=report["baseline"]["benchmark"],
+                               subject=report["baseline"]["subject"])
+```
+
+The same interface provides `v1.compare_saved_evidence` for explicit selectors.
+These are local read-only calls, not managed workspace operations or approval.
+A recheck establishes agreement with committed summaries, not a scientific
+finding. [Arguments, refusal codes and missing-history recovery](contracts/script-v1.md#read-saved-evidence-without-a-database).
+
+## Choose the route before the next run
+
+Use the [configured profile and owner approval](#connect-before-requesting-work)
+for these managed routes. Both keep ordinary code; choose based on what you
+need to learn, not a different standard of evidence.
+
+1. **Uncertain whether the code or idea works?** Start with
+   [`tu trial`, then `tu vary`](#get-a-validation-result). Inspect failures
+   and cases before committing. These runs use working files. Keep them as
+   exploratory observations; do not relabel them as committed evidence.
+2. **Already ready to commit the method?** Declare without executing. For
+   the standard-library `fit.py` example below, save both commands first:
+
+   ```bash
+   tu script --stdlib --seconds 60 --output cases=cases.csv project baseline -- python fit.py '{output}'
+   tu vary project baseline scaled --append=--scale --save-only
+   ```
+
+   Review sources, arguments, packages and data identity, then commit them.
+   [Connect, review and build from Git](agent-workflows.md#review-and-run-locally-as-owner).
+   This avoids an initial scratch execution, not a required evidence check.
+   Use different names if these definitions already exist.
+3. **After a failed attempt, identify both histories.** Run
+   `tu runs project steps/NAME --json` for the newest attempt, then
+   `tu progress project RUN_ID` for that exact run's diagnostic. A named
+   table can still show an older successful product: its `source.run` and
+   cited commit identify the producer, not the latest attempt. Keep the
+   failure and baseline; a retained exploratory result that refuses review
+   is not a certified replacement. [Inspect before handing off](#hand-off-a-deterministic-comparison).
+4. **Leave a decision, not just a winning score.** Cite the actual evidence,
+   what failed, what remains unknown and one next test. For a claim about
+   new devices, scenes or people, consider the optional
+   [pinned input group check](next-test-preflight.md#use-the-original-csvs-instead-of-maintaining-duplicate-lists).
+   Zero overlap in supplied files does not establish all prior exposure,
+   independence or a fresh holdout. [Generate and review the handoff](#pass-the-comparison-to-another-researcher)
+   before sharing it; a proposed next test grants no execution approval.
+
+## Connect before requesting work
+
+To register managed work, plan, check local run products or execute work,
+use an [installed profile](research-projects.md) with its normal database
+and product-store prerequisites. The offline steps above did none of that work.
+CPU is the absolute path to your trusted Python interpreter. Only an
+authorized local operator should run the build commands.
+[Delegated agents request work](#ask-a-running-workspace).
 
 In the text preview from `tu plan`, `tu resume` or `tu check-trials`,
 look for confirmation guidance beside the build counts. Review the
@@ -19,7 +157,12 @@ step. See [how to retry](agent-workflows.md#get-a-validation-result).
 Run `tu experiment-notes project` to see what others have already tried.
 This lists [committed experiment reports](contracts/script-v1.md#find-earlier-experiment-notes).
 Check the evidence separately. Run `tu saved-case project --summary`
-before connecting a database. If a decision has follow-ups, read
+before connecting a database. From a source checkout with project-format
+dependencies installed, this unchecked discovery and `tu note project PATH`
+also work without the PostgreSQL Python driver. `PATH` is relative to
+`project/notes/`; note reading does not require a project manifest. Neither
+command checks outputs, grants execution or certifies author prose. If a
+decision has follow-ups, read
 **Next question** and check the latest supporting report before
 repeating the **Original proposal**. To [return a completed study](contracts/script-v1.md#record-a-follow-up),
 use the `tu case-followup` command printed by `tu experiment-notes`
@@ -36,7 +179,16 @@ then run the printed preview. Keep `--view` to see the saved comparison.
 If the summary is empty, follow the delivery's replay instructions.
 For a JSON receipt, read `tu resume project replay.json --summary`
 without a database. It lists all recorded panels and prints preview
-commands. In a private profile, `tu resume project FILE --report`
+commands. From the Tuldok source checkout, this named-receipt read also works
+without the PostgreSQL client package when the project-format Python
+dependencies, including JSON Schema, are already installed. The normal
+full installation still includes the driver; no separate package is provided. The equivalent Python call is
+`from tuldok_project import v1; v1.read_receipt("project", "replay.json")`.
+Both return recorded counts as **unchecked**, including any final panel.
+A marked count table must agree with its embedded receipt, but neither
+that agreement nor this read verifies the numbers or surrounding prose.
+Configured replay, planning and execution still need their normal database
+and product-store prerequisites. In a private profile, `tu resume project FILE --report`
 checks an unfamiliar Markdown or JSON report, including a paired
 case or saved validation view when present. If asked and authorized
 to reproduce a frozen finding with a final panel, choose the preview
@@ -45,6 +197,12 @@ both **Validation matched** and **Final matched**. **Final omitted**
 leaves the finding unchecked even when the validation files match.
 **Final undeclared** means this receipt has no final panel. Keep new
 experiments on validation only.
+
+[Investigate a saved comparison without running it](compare-saved-evidence.md).
+Before interpreting its counts, use `tu case-context project --revision COMMIT
+--benchmark NAME --subject NAME` to find [authored sampling context and methods
+citations](case-context.md). Declarations are unverified; missing sampling facts
+stay unknown. This command does not need a database or run project code.
 
 **Git summary comparison unavailable** can accompany a full receipt
 match. Read the reason. The receipt checks the listed outputs. The
@@ -217,3 +375,7 @@ can report metrics and files while your model runs.
 ### Inspect a paired prediction
 
 [Compare CSVs and inspect one case](agent-workflows.md#inspect-a-paired-prediction).
+
+For a note that carries the selected methods source with it, add `--markdown`
+to `tu case-context`. It prints exact Git citations and explicit unknowns,
+not a scientific finding; review authored text before sharing it.

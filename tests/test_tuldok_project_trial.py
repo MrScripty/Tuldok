@@ -104,6 +104,145 @@ print('one miss')
         self.assertEqual(result['plan']['counts']['build'], 0)
         self.assertEqual(len(self.rows()), 4)
 
+    def test_managed_success_failure_producer_handoff_and_decline(self):
+        """Compose ordinary fixed output, failed replacement and an honest next decision."""
+        import os
+        import subprocess
+
+        repo = Path(__file__).resolve().parents[1]
+        # Fixed authored rows, not a fitted model or scientific evaluation.
+        self.file.write_text("""import argparse, pathlib
+parser = argparse.ArgumentParser()
+parser.add_argument('output', type=pathlib.Path)
+parser.add_argument('--variant', action='store_true')
+parser.add_argument('--fail', action='store_true')
+args = parser.parse_args()
+if args.fail:
+    raise RuntimeError('composed acceptance diagnostic')
+predictions = 'A,B' if args.variant else 'A,A'
+rows = ['case,truth,prediction'] + [f'{i},{truth},{guess}' for i, truth, guess in
+    zip(('1', '2'), ('A', 'B'), predictions.split(','))]
+(args.output / 'cases.csv').write_text('\\n'.join(rows) + '\\n')
+""")
+        env = dict(os.environ, PYTHONPATH=str(repo), PYTHONDONTWRITEBYTECODE='1',
+                   GIT_AUTHOR_NAME='Example', GIT_AUTHOR_EMAIL='example@localhost',
+                   GIT_COMMITTER_NAME='Example', GIT_COMMITTER_EMAIL='example@localhost')
+
+        def invoke(*command, status=0, stdin='y\n'):
+            done = subprocess.run(command, cwd=self.root, env=env, input=stdin,
+                                  capture_output=True, text=True, timeout=120)
+            self.assertEqual(done.returncode, status, done.stdout + done.stderr)
+            return done
+
+        def tu(*command, **options):
+            return invoke(sys.executable, '-m', 'tuldok_project', *map(str, command), **options)
+
+        standalone = self.root / 'standalone'
+        standalone.mkdir()
+        invoke(sys.executable, 'fit.py', standalone)
+        original = (standalone / 'cases.csv').read_bytes()
+        tu('trial', '--cpu', sys.executable, '--stdlib', '--seconds', '30',
+           '--output', 'cases=cases.csv', 'project', 'baseline', '--',
+           'python', 'fit.py', '{output}')
+        tu('vary', 'project', 'baseline', 'candidate', '--append=--variant')
+        invoke('git', 'init', '-q')
+        invoke('git', 'add', 'fit.py', 'project')
+        invoke('git', 'commit', '-qm', 'Retain the two fixed-output attempts')
+        tu('check-trials', 'project', 'steps/candidate', '--control', 'steps/baseline',
+           '--build', '--receipt', 'replay.json')
+        receipt = json.loads((self.root / 'replay.json').read_text())
+        with v1.Project(self.folder) as client:
+            before = client.table('steps/candidate', 'cases')
+            baseline = client.table('steps/baseline', 'cases')
+            # Use the selected output itself below; receipt iteration order is not authority.
+            resumed = client.resume(receipt)
+            baseline_files = [f for f in resumed['files'] if f['target'] == 'steps/baseline']
+            self.assertEqual(len(baseline_files), 1)
+            self.assertEqual(Path(baseline_files[0]['path']).read_bytes(), original)
+            self.assertEqual(baseline_files[0]['producer'], 'cited-run')
+            producer = before['source']['run']
+            baseline_producer = baseline['source']['run']
+
+        # Only the candidate command changes. The baseline source and definition stay fixed.
+        path = self.folder / 'steps/candidate.json'
+        definition = json.loads(path.read_bytes())
+        definition['run']['command'].append('--fail')
+        path.write_text(json.dumps(definition, indent=2) + '\n')
+        invoke('git', 'add', 'project/steps/candidate.json', 'replay.json')
+        invoke('git', 'commit', '-qm', 'Attempt a failing candidate without replacing its retained output')
+        tu('build', 'project', 'steps/candidate', status=1)
+        latest = json.loads(tu('runs', 'project', 'steps/candidate', '--json').stdout)[0]
+        self.assertEqual(latest['state'], 'failed')
+        self.assertNotEqual(latest['id'], producer)
+        diagnostic = tu('progress', 'project', latest['id'])
+        self.assertIn('composed acceptance diagnostic', diagnostic.stdout)
+        count = len(self.rows())
+        with v1.Project(self.folder) as client:
+            retained = client.table('steps/candidate', 'cases')
+            self.assertEqual(retained['source']['run'], producer)
+            self.assertEqual(retained['rows'], before['rows'])
+            self.assertTrue(retained['exploratory'])
+            with self.assertRaises(v1.Error) as refused:
+                client.table('steps/candidate', 'cases', columns=['case', 'truth', 'prediction'], review=True)
+            self.assertEqual(refused.exception.code, 'not-ready')
+
+            # Exercise Decision Review against the real retained product and later
+            # failed attempt. The authored proposal is data, not a command or approval.
+            proposal = 'Review the failed trial <b>without launching it</b>.'
+            request_ids = {row['id'] for row in client.call('build_requests')['requests']}
+            product_digest = retained['source']['file_sha256']
+            review = client.decision_review('steps/candidate', output='cases', next_step=proposal,
+                                            expected_producer=producer, expected_latest=latest['id'])
+            served = client.call('decision_review', reference='steps/candidate', output='cases',
+                                 next_step=proposal)
+            cli_review = json.loads(tu('decision-review', 'project', 'steps/candidate', '--output', 'cases',
+                                       '--next-step', proposal, '--expected-producer', producer,
+                                       '--expected-latest', latest['id'], '--json').stdout)
+            self.assertEqual(review, served)
+            self.assertEqual(review, cli_review)
+            self.assertEqual(review['format'], 'tuldok_decision_review_v1')
+            self.assertEqual(review['retained']['producer']['run'], producer)
+            self.assertEqual(review['retained']['producer']['commit'], retained['source']['commit'])
+            self.assertEqual(review['retained']['output'], {'name': 'cases', 'verification': 'not-read'})
+            self.assertEqual(review['latest_attempt']['run'], latest['id'])
+            self.assertEqual(review['latest_attempt']['state'], 'failed')
+            self.assertFalse(review['latest_attempt']['same_as_producer'])
+            self.assertEqual(review['relation'], 'different-attempt')
+            self.assertEqual(review['input_check']['state'], 'not-requested')
+            self.assertFalse(review['scientific_verification'])
+            self.assertEqual(review['proposed_next_step'], {'state': 'authored', 'text': proposal})
+            self.assertNotIn('composed acceptance diagnostic', json.dumps(review))
+            with self.assertRaises(v1.Error) as outdated:
+                client.decision_review('steps/candidate', expected_latest=producer)
+            self.assertEqual(outdated.exception.code, 'stale')
+            self.assertEqual({row['id'] for row in client.call('build_requests')['requests']}, request_ids)
+            self.assertEqual(client.table('steps/candidate', 'cases')['source']['file_sha256'], product_digest)
+            self.assertEqual(len(self.rows()), count)
+
+            # Do not re-label the old candidate as new evidence. The unaffected baseline
+            # can still support an explicitly limited handoff and proposed next action.
+            text = client.handoff(['steps/baseline'], study=dict(
+                question='Which fixed variant should be investigated next?',
+                outcome='The attempted candidate failed; its retained output is historical.',
+                evidence='Only the unchanged baseline is selected for replay.',
+                limitation='Two authored rows, no generalization or scientific claim.',
+                next_experiment='Review and repair the candidate before approving another attempt.'))
+            checked = client.resume(text)
+            self.assertEqual(checked['state'], 'matched')
+            self.assertEqual(checked['plan']['counts']['build'], 0)
+            self.assertEqual({f['target'] for f in checked['files']}, {'steps/baseline'})
+            self.assertEqual({f['run'] for f in checked['files']}, {baseline_producer})
+            self.assertTrue(all(f['producer'] == 'cited-run' for f in checked['files']))
+        reviews = []
+        declined = v1.vary(self.folder, 'baseline', 'proposed', append=['--variant'],
+                           confirm=lambda review: reviews.append(review) or False)
+        self.assertEqual(declined['state'], 'declined')
+        self.assertEqual(len(reviews), 1)
+        self.assertEqual(len(self.rows()), count)
+        with v1.Project(self.folder) as client:
+            self.assertEqual(client.table('steps/candidate', 'cases')['source']['run'], producer)
+        self.assertEqual((standalone / 'cases.csv').read_bytes(), original)
+
     def test_save_only_preserves_command_and_never_requests_execution(self):
         self.assertEqual(self.trial('--yes').returncode, 0)
         original = (self.folder / 'steps/control.json').read_bytes()

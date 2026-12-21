@@ -6,6 +6,74 @@ authority rule and required result keys. Use bare names with Project.call.
 Prefer project_folder credentials when different people need distinct
 identities. Inspect the grants before using them.
 
+## Read saved evidence without a database
+
+`v1.VERSION` remains 1. Discover these additive local Python readers through
+`v1.capabilities()["offline_evidence"]`; they are not `Project.call` operations
+and grant no workspace authority. Each descriptor supplies its public function,
+CLI equivalent, closed argument schema, versioned report format and required
+result keys (or the batch array’s item format and item keys). Paths may also be Python path-like objects. Installed project-format
+dependencies are required; PostgreSQL's Python driver, a database and a product
+store are not. No project code runs and missing history is never fetched.
+
+```python
+from tuldok_project import v1
+
+selection = dict(revision=full_commit, baseline_benchmark="control",
+                 baseline_subject="fit", candidate_benchmark="candidate",
+                 candidate_subject="fit", metric="loss")
+report = v1.compare_saved_evidence("project", **selection)
+# The comparison reader returns JSON-compatible data; it writes no report file.
+# Read a separately supplied saved report against its original committed sources:
+try:
+    same = v1.check_saved_evidence("project", "comparison.json")
+except v1.Error as error:
+    print(error.code)
+    print(v1.capabilities()["offline_evidence"]["next_actions"].get(error.code))
+context = v1.read_case_context("project", revision=full_commit,
+                               benchmark="control", subject="fit")
+```
+
+`compare_saved_evidence(directory, *, revision, baseline_benchmark,
+baseline_subject, candidate_benchmark, candidate_subject, metric)` returns the
+[existing saved comparison JSON](../compare-saved-evidence.md). It reads exact
+committed definitions and aggregate summaries, ignoring dirty working copies.
+It does not return paired observations, causal evidence or a new scientific
+assessment. `check_saved_evidence(directory, path)` uses that same reader and
+strict saved-report decoder. It refuses changed recorded values; reformatting
+JSON alone is allowed. It does not trust the supplied report's conclusions.
+`read_case_context(directory, *, revision, benchmark, subject)` returns the
+[existing authored-context JSON](../case-context.md), including explicit sampling
+unknowns and `scientific_verification=False`. Card contents are not read.
+
+`compare_saved_evidence_many(directory, *, revision, baseline_benchmark,
+baseline_subject, candidate_benchmark, candidate_subject, metrics)` returns an
+ordered list of the same reports as separate single-metric reads. `metrics`
+is a list or tuple of one to sixteen distinct metric IDs. Missing or invalid
+selections refuse the whole call; no partial result is returned. The reader
+shares immutable Git reads and parsers only during that call, and returned
+reports share no mutable values. This is not a saved batch format or a new
+scientific assessment. CLI equivalents are `--metrics NAME OTHER_NAME` and
+optional `--compact` for whitespace only. Do not use a batch with `--save-review`
+or `--check-review`; those preserve the original single-report contract.
+
+Expected reader refusals raise the public `v1.Error`, whose `code` matches the
+CLI's typed error code. Messages contain fixed guidance, not private paths,
+selector text or Git stderr. For `unknown-commit`, use a local checkout
+containing the report's exact `revision`, then retry the same read. A full-history
+Git delivery may carry it; a one-commit snapshot can omit it despite identical
+visible files. Ask the project owner for the required history when unavailable;
+do not rewrite the pinned revision, substitute current summaries, fetch
+implicitly, connect a database or retrain as a workaround. `stale` means review
+the report and its selected producing evidence before retrying. `invalid` or
+`not-found` means check the selection and committed files; `io-failed` means
+check local input access. The shared `next_actions` mapping also documents the
+other supported refusal codes. Programming errors are not broadly suppressed.
+
+None of these reads confirms scientific validity, held-out evaluation, independent
+samples, successful reproduction or permission to run work. Existing managed
+`operations`, authentication, approvals and `Project` behavior are unchanged.
+
 For a CPU script that needs only the standard library, check
 `v1.capabilities()["local_trial"].get("stdlib")`. Use `stdlib=True`
 and a trusted interpreter for `v1.trial`, or `packages={}` for
@@ -231,9 +299,47 @@ v1.export("project", "../review.bundle", reviewed=review)
 
 The trusted local CLI `tu preview-export project --json` returns the same
 result. Add `--snapshot` for current_only. No database, job, bundle or
-publication is involved in preview. Export stays outside the workspace
-HTTP operations. Check `v1.capabilities().get("export_preview")` for
-support in the installed version.
+publication is involved in preview.
+
+To save that delivery without a Python wrapper, keep the complete preview
+outside the repository, read its inventory and warnings, then pass it to the
+local export command with a new destination:
+
+```sh
+tu preview-export project --snapshot --json > ../export-review.json
+# Review ../export-review.json, including the full repository inventory.
+tu export project ../finding.bundle --review ../export-review.json --json
+```
+
+Omit `--snapshot` when previewing only if you want all reachable history,
+which can include deleted private files. Export takes its scope from the
+review file; it has no separate scope override. It recomputes the complete
+preview and requires it to match, then calls the same `v1.export` owner.
+A supplied review is a local review assertion, not proof of who read it or
+an authorization token. Never pass someone else's suggested review without
+checking its contents and your authority to copy the files.
+
+The review must be one strict UTF-8 JSON object in a regular file, at most
+1 MiB; links, pipes, malformed or truncated JSON reports refuse. Object-key
+order and whitespace do not matter. If a large repository's preview exceeds
+this CLI cap, the existing Python interface above remains available. An unchanged preview with `incomplete: true` retains its warning; the CLI
+does not replace local review or certify that incomplete evidence. A new
+commit, dirty tree or altered scope, inventory, warning or citation requires
+a fresh preview. The destination must be outside the repository and must
+not exist. The shared exporter checks the revision again, verifies the
+bundle and installs only a complete file without overwriting. A snapshot
+has one new commit with the reviewed tree; its commit ID differs from the
+reviewed source revision. Full-history export refuses a shallow checkout.
+
+Success exits 0 and `--json` reports destination, reviewed `revision`,
+`current_only`, `exported: true` and `published: false`. A refused export
+exits 1 with no success JSON; a missing required argument exits 2. Export
+writes a local bundle only. It does not check research outputs, execute
+project code, push, contact a recipient or publish anything.
+
+Export stays outside the workspace HTTP operations. Check
+`v1.capabilities().get("export_preview")` for preview support in the
+installed version; use `tu export --help` to discover the CLI command.
 
 * `revision`, `current_only`, `warnings` and `inventory` retain their
   existing roles. Inventory is display text. Use `comparisons` in scripts.
@@ -249,14 +355,35 @@ support in the installed version.
   or failed case links. Read the warnings. An empty list alone says
   nothing about the validity of standalone evidence.
 
-Search covers regular committed .json and .md files in the selected
-tree up to the 256 KiB receipt limit, including named project notes.
-Discovery looks for the v1 format marker or a recognized fenced block.
-It considers up to 4,096 candidate files totaling 32 MiB, putting
-managed notes first. It excludes links, larger files, other extensions,
-earlier trees and the local product store. The review checks citations
-and recorded links. Verifying the outputs and assessing scientific
-claims are separate steps.
+Replay receipt discovery covers regular committed .json and .md files
+up to the existing 256 KiB receipt limit, including named project notes.
+It looks for the v1 receipt marker or a recognized fenced block.
+
+The same bounded scan also inspects strict JSON saved-comparison objects
+up to 1 MiB, the limit used by `compare-saved-evidence --check-review`.
+Only `tuldok_saved_comparison_v1` objects with this exact repository-relative
+`project_path` receive advisory warnings. The warning names the report path,
+its declared pinned revision, and whether that revision is included in
+reachable history, unavailable there, or omitted by a snapshot. These are
+citation metadata only: neither the report's numbers nor its selectors or
+scientific claims are verified. Recheck the report with its original project.
+A snapshot can contain every current file yet fail that recheck because the
+pinned source commit was omitted. Choose history deliberately or supply the
+original source separately; preview never changes the requested scope.
+
+A positively identified object with missing or wrongly typed selector metadata
+or a malformed revision warns and marks the scan incomplete. A foreign project, unparseable JSON or unrelated
+file is not classified as this project's saved report; absence of a warning
+does not prove such a file is valid. The existing `comparisons` array still
+contains only managed replay receipts; saved-report advisories appear in
+`warnings` and the displayed inventory, without a new result schema.
+
+Across both paths the scan considers up to 4,096 candidate files totaling
+32 MiB, putting managed notes first. It excludes links, over-limit files,
+other extensions, earlier trees and the local product store. JSON candidates
+above 256 KiB count against the same budget but are not interpreted as managed
+replay receipts. Verifying outputs and assessing scientific claims remain
+separate steps.
 
 Share separately through an authorized channel. Supply approved data
 and installed runtime requirements separately. Keep credentials,
@@ -375,6 +502,38 @@ dependency checks. An omitted file can cause incorrect reuse.
 Drafting gives no new access to read files on a remote workspace.
 Existing projects need no migration. Removing the optional preview
 still leaves ordinary source declarations usable by older clients.
+
+## Preview a script declaration offline
+
+`tu script --preview` and `v1.preview_script` take the same declaration
+inputs as the configured script save, except for the database setting.
+For example:
+
+```python
+from tuldok_project import v1
+
+draft = v1.preview_script(
+    "project", "baseline", ["python", "fit.py", "{output}"],
+    outputs={"cases": "cases.csv"}, packages={}, seconds=60,
+)
+print(draft["definition"])
+```
+
+The output has state `declaration-only`, the proposed target, environment
+reference, normal definition, requested Python and package settings, and
+review notes. Packages are `null` when not specified, not an implicit
+standard-library-only declaration. The Python version shown defaults to the
+interpreter running Tuldok if a new environment is needed.
+
+The code root comes from the existing manifest or, for a new project, the
+parent of its proposed folder. The preview checks the declaration and listed
+local paths and includes only the local Python entry files automatically.
+Review `tu sources` suggestions for imports and configuration. Git,
+cross-definition references, environment conflicts, existing targets,
+installed packages, reuse, and approval remain unchecked. No files are
+written, interpreter is started, or database opened. Invalid definitions
+raise `v1.Error` (or produce a nonzero CLI exit); the preview is not valid
+input for an approval or build.
 
 ## Register an evaluator
 

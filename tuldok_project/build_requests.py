@@ -24,7 +24,9 @@ import psycopg
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
-from . import builds, dependencies, operations, snapshot, steps as project_steps, store
+from metadata import StorageError
+
+from . import builds, dependencies, launcher, operations, snapshot, steps as project_steps, store
 
 STATES = operations.REQUEST_STATES
 PENDING = operations.REQUEST_PENDING
@@ -34,6 +36,8 @@ PREFIX_MINIMUM = 6          # a request may be named by at least this many of it
 CHANGES_NAMED = 5
 ORPHAN_PROBLEM = 'Tuldok stopped while this was running.'
 _TEXT = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}')
+_STATUS_ID = re.compile(operations.FULL_REQUEST_ID)
+_STATUS_RUN_LIMIT = 32
 
 TABLES = (
     '''CREATE TABLE IF NOT EXISTS {schema}.build_requests (
@@ -318,6 +322,52 @@ def show(project, request_id, *, preview=False, include_experiment=False):
     shown['runs'] = [dict(zip(builds._RUN_COLUMNS, row)) for row in rows]
     shown['recovery'] = _recovery(shown['state'], shown['runs'])
     return shown
+
+
+def status(project_id, request_id, *, dsn=None):
+    """Read a stored request and its newest 32 run states in one statement.
+
+    Bind to the admitted project's database identity, not to mutable folder
+    contents. Unlike detail, this neither opens the folder nor reaps orphans.
+    A request can be running before its first run is linked.
+    """
+    if not isinstance(request_id, str) or not _STATUS_ID.fullmatch(request_id):
+        raise store.ProjectError('Use the full lowercase build request ID returned by submission.', 'invalid')
+    schema = store._schema(project_id)
+    query = """
+        SELECT q.state, q.cancel_requested, recent.id, recent.state, recent.exit_status
+        FROM {schema}.build_requests q
+        LEFT JOIN LATERAL (
+            SELECT r.id, r.state, r.exit_status, r.queued_at
+            FROM {schema}.runs r
+            WHERE r.plan_id = q.plan_id
+            ORDER BY r.queued_at DESC, r.id
+            LIMIT %s
+        ) recent ON true
+        WHERE q.id = %s
+        ORDER BY recent.queued_at DESC, recent.id
+    """
+    try:
+        with _connect(dsn) as connection:
+            rows = connection.execute(_q(schema, query), (_STATUS_RUN_LIMIT + 1, request_id)).fetchall()
+    except (StorageError, psycopg.Error):
+        raise store.ProjectError('Request status is unavailable in this project store.', 'unavailable') from None
+    if not rows:
+        raise store.ProjectError('No build request has that ID in this project store.', 'not-found')
+    state, cancel_requested, *_ = rows[0]
+    if state not in STATES or type(cancel_requested) is not bool:
+        raise store.ProjectError('The stored request state is unsupported.', 'unavailable')
+    runs = []
+    for _, _, run_id, run_state, exit_status in rows[:_STATUS_RUN_LIMIT]:
+        if run_id is None:  # The outer join's empty child, not a run.
+            continue
+        if (not isinstance(run_id, str) or not _STATUS_ID.fullmatch(run_id)
+                or run_state not in (*builds.ACTIVE, *launcher.STATES, builds.ADOPTED)
+                or (exit_status is not None and (type(exit_status) is not int or not -(2**31) <= exit_status < 2**31))):
+            raise store.ProjectError('The stored run status is unsupported.', 'unavailable')
+        runs.append(dict(id=run_id, state=run_state, exit_status=exit_status))
+    return dict(project_id=project_id, id=request_id, state=state, ended=ended(state),
+                cancel_requested=cancel_requested, runs=runs, runs_truncated=len(rows) > _STATUS_RUN_LIMIT)
 
 
 # -------------------------------------------------------------- requests

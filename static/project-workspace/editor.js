@@ -128,6 +128,18 @@ window.LabEditor = (() => {
     }, error => { if (aside._for !== key) return; aside._editing = null; aside.textContent = ''; aside.appendChild(A.refusal(error)); });
     return true;
   }
+  function reviewableStep(ref, def, doc, status) {
+    const args = doc?.run?.command;
+    if (!A.may('request') || buffers.has(ref) ||
+        !/^steps\/[a-z0-9][a-z0-9._-]{0,119}(?![\s\S])/.test(ref) ||
+        def.reference !== ref || def.kind !== 'step' || def.unsaved !== false || def.removed !== false ||
+        doc?.kind !== 'step' || doc.format !== 'tuldok_definition_v1' ||
+        !Array.isArray(args) || args.length < 2 || args[0] !== 'python' || args[1] === '' ||
+        args.some(arg => typeof arg !== 'string' || arg.includes('\0'))) return false;
+    // Use the existing workspace read, not a second inspection; planning still rechecks live inputs.
+    return ['unsaved', 'removed', 'added', 'changed', 'missing', 'irregular'].every(key =>
+      Array.isArray(status?.[key]) && !status[key].includes(ref) && !status[key].includes(ref + '.json'));
+  }
   function editorView(here, ref, def, all, act, data, screen, sel) {
     const draft = draftOf(ref), kind = def ? def.kind : 'recipe', base = def ? def.text : null, text = textOf(ref, def), p = parse(text);
     const doc = p.doc || (def && def.document) || {};
@@ -188,6 +200,15 @@ window.LabEditor = (() => {
             { id: 'study', label: 'Open study', onClick: () => act.openBenchmark(ref.slice(11)) },
             { id: 'plan', label: 'Review study plan', who: 'request', hidden: !doc.run, onClick: () => act.go('train', 'plan:' + ref) }
           ]));
+        }
+        if (kind === 'step' && reviewableStep(ref, def, p.doc, data.status)) {
+          box.appendChild(A.group('visit:' + ref, [{
+            id: 'plan', label: 'Review step plan', cls: 'btn sm', who: 'request',
+            onClick: () => {
+              if (current === here && here.aside._for === here.key && reviewableStep(ref, def, p.doc, data.status))
+                act.go('train', 'plan:' + ref);
+            }
+          }]));
         }
         if (study && edited && !typed) {
           const other = all.filter(d => d.reference !== ref && (d.unsaved || d.removed)).map(d => d.reference);

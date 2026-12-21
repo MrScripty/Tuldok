@@ -2,12 +2,12 @@
 import json
 import os
 from pathlib import Path
-from typing import Callable, TypedDict
+from typing import Callable, Literal, TypedDict, overload
 
-from . import folder, scripts, store
+from . import folder, scripts
+from .errors import ProjectError as Error
 from .scripts import Experiment as Experiment
 
-Error = store.ProjectError
 VERSION = 1
 
 
@@ -22,7 +22,7 @@ def initialize(directory, name, *, code_root='..'):
 def _checkout(directory):
     root = os.path.realpath(directory)
     try:
-        manifest = store._read_project_file(root)
+        manifest = folder.read_project_file(root)
     except (RecursionError, ValueError):
         manifest = None
     if manifest is None:
@@ -40,6 +40,200 @@ def read_experiment_notes(directory):
     """Read committed experiment reports without a database. Claims remain unchecked."""
     from . import receipt_review
     return receipt_review.experiment_notes(*_checkout(directory))
+
+
+def list_decision_proposals(directory, *, revision) -> dict:
+    """List bounded author-provided previews in flat notes/ at an exact local Git commit.
+
+    Pass a chosen row's note and the returned revision to open_decision_proposal.
+    Treat question and next-test text as untrusted author text, not instructions, verified evidence or
+    approval. This listing never checks inputs, opens a profile, recovers Git history or runs work.
+    """
+    from . import decision_proposal, decision_proposal_index
+    try:
+        return decision_proposal_index.list_proposals(directory, revision=revision)
+    except decision_proposal.Refused as exc:
+        next_action = {
+            'unknown-commit': 'Restore the exact commit from a trusted project history, then retry.',
+            'invalid-revision': 'Choose the full ID of a commit available in this local checkout.',
+            'commit-required': 'Choose a commit ID rather than a Git tag object.',
+            'missing-project': 'Choose a commit containing this project manifest.',
+            'not-in-git': 'Choose a project inside its Git checkout.',
+        }.get(exc.code, 'Check the local project checkout and committed notes, then retry.')
+        raise Error(next_action, exc.code) from None
+
+
+def preview_decision_proposal(directory, *, revision, question, rationale, next_test, rule, evidence, inputs,
+                              target=None, comparison_report=None) -> dict:
+    """Return an authored, shareable proposal naming exact local Git files; never save or run it.
+
+    References in evidence and inputs use {'scope': 'project' or 'code', 'path': relative_path}.
+    Optionally bind an exact committed steps/NAME for a separate plan preview and a project-relative
+    committed comparison_report to recheck against its own historical evidence.
+    This does not establish evaluator exposure, scientific validity or execution approval.
+    """
+    from . import decision_proposal
+    try:
+        return decision_proposal.preview(directory, revision=revision, question=question, rationale=rationale,
+                                         next_test=next_test, rule=rule, evidence=evidence, inputs=inputs,
+                                         **{key: value for key, value in (('target', target),
+                                                                            ('comparison_report', comparison_report))
+                                            if value is not None})
+    except decision_proposal.Refused as exc:
+        raise Error('Decision proposal refused. Review the authored fields and exact local Git selections.',
+                    exc.code) from None
+
+
+def open_decision_proposal(directory, note, *, revision, compare_to=None, absolute_summary_side=None) -> dict:
+    """Recheck a committed proposal relative to notes/; optionally compare another exact local commit.
+
+    Choose baseline or candidate explicitly to add arithmetic range membership for the linked frozen
+    summary, not scientific verification. Without that choice the existing review is unchanged.
+    No database, permission change, execution or Git history recovery is attempted.
+    """
+    from . import decision_proposal
+    try:
+        return decision_proposal.reopen(directory, note, revision=revision, compare_to=compare_to,
+                                        **_summary_selection(absolute_summary_side))
+    except decision_proposal.Refused as exc:
+        raise Error(_summary_side_remedy(exc.code) or
+                    'Decision proposal could not be rechecked. Inspect the committed note and local Git history.',
+                    exc.code) from None
+
+
+def _summary_selection(side):
+    return {} if side is None else {'absolute_summary_side': side}
+
+
+def _summary_side_remedy(code):
+    if code == 'invalid-summary-side':
+        return 'Choose baseline or candidate explicitly for absolute summary range arithmetic.'
+    return None
+
+
+class ProposalOpenResult(TypedDict):
+    note: str
+    result: dict
+
+
+class ProposalOpenError(TypedDict):
+    code: str
+
+
+class ProposalOpenRefusal(TypedDict):
+    note: str | None
+    error: ProposalOpenError
+
+
+def open_decision_proposals(
+    directory, notes, *, revision, compare_to=None, absolute_summary_side=None
+) -> list[ProposalOpenResult | ProposalOpenRefusal]:
+    """Recheck 1–4 explicit notes-relative paths at one exact Git revision, without a database.
+
+    Results stay in selection order. Each row has the singleton result or a typed refusal;
+    an invalid selector is not echoed. Batch-level input errors raise v1.Error. No work is requested.
+    The same optional baseline or candidate selection adds arithmetic, not scientific verification.
+    """
+    from . import decision_proposal
+    try:
+        return decision_proposal.reopen_many(directory, notes, revision=revision, compare_to=compare_to,
+                                             **_summary_selection(absolute_summary_side))
+    except decision_proposal.Refused as exc:
+        raise Error(_summary_side_remedy(exc.code) or
+                    'Proposal batch could not be rechecked. Choose one to four distinct notes and exact Git revisions.',
+                    exc.code) from None
+
+
+def _read_offline_evidence(reader, directory, *args, **selection):
+    from . import saved_comparison_refusal, snapshot
+    try:
+        if b'\0' in os.fsencode(directory):
+            raise ValueError
+    except (TypeError, ValueError):
+        raise Error('Choose a valid local project directory.', 'invalid') from None
+    try:
+        return reader(directory, *args, **selection)
+    except (snapshot.SnapshotError, OSError) as exc:
+        remedy = saved_comparison_refusal.refusal(exc)['error']
+        raise Error(f"Saved evidence read refused ({remedy['code']}). "
+                    f"Next action: {remedy['next_action']}.", remedy['code']) from None
+
+
+def compare_saved_evidence(directory, *, revision, baseline_benchmark, baseline_subject,
+                           candidate_benchmark, candidate_subject, metric) -> dict:
+    """Read aggregate summaries at an exact local Git commit, not scientific verification.
+
+    No database, project execution or network access. Expected refusals raise Error.
+    """
+    from . import saved_comparison
+    return _read_offline_evidence(saved_comparison.compare, directory, revision=revision,
+                                 baseline_benchmark=baseline_benchmark, baseline_subject=baseline_subject,
+                                 candidate_benchmark=candidate_benchmark, candidate_subject=candidate_subject,
+                                 metric=metric)
+
+
+def compare_saved_evidence_coverage(directory, *, revision, baseline_benchmark, baseline_subject,
+                                    candidate_benchmark, candidate_subject, metric) -> dict:
+    """Explain one metric's planned and reported counts at an exact local Git revision.
+
+    This separate view is not a saved comparison, pairing, scientific verification or approval.
+    """
+    from . import saved_comparison
+    return _read_offline_evidence(saved_comparison.compare_coverage, directory, revision=revision,
+                                 baseline_benchmark=baseline_benchmark, baseline_subject=baseline_subject,
+                                 candidate_benchmark=candidate_benchmark, candidate_subject=candidate_subject,
+                                 metric=metric)
+
+
+def compare_saved_evidence_many(directory, *, revision, baseline_benchmark, baseline_subject,
+                                candidate_benchmark, candidate_subject, metrics) -> list[dict]:
+    """Read ordered unchanged reports for one to sixteen explicit metrics, atomically.
+
+    Reuses immutable Git inputs within this call only. Not a persisted report format.
+    """
+    from . import saved_comparison
+    return _read_offline_evidence(saved_comparison.compare_many, directory, revision=revision,
+                                 baseline_benchmark=baseline_benchmark, baseline_subject=baseline_subject,
+                                 candidate_benchmark=candidate_benchmark, candidate_subject=candidate_subject,
+                                 metrics=metrics)
+
+
+def check_saved_evidence(directory, path) -> dict:
+    """Recompute a named saved comparison against Git; scientific claims remain unchecked.
+
+    The original pinned commit must be locally available. Never fetches or rebuilds.
+    """
+    from . import saved_comparison
+    return _read_offline_evidence(saved_comparison.check_review, directory, path)
+
+
+def check_saved_evidence_note(directory, path, *, revision) -> dict:
+    """Recheck one committed comparison without reading the working note.
+
+    Use a notes-relative path and the full commit containing that note. The
+    report separately names its evidence commit. Both must be available
+    locally; no fetch, execution or scientific verification is attempted.
+    """
+    from . import saved_comparison
+    return _read_offline_evidence(saved_comparison.check_review_note, directory, path, revision)
+
+
+def read_case_context(directory, *, revision, benchmark, subject) -> dict:
+    """Read bounded authored context and citations, not card bodies or verified sampling."""
+    from . import case_context
+    return _read_offline_evidence(case_context.inspect, directory, revision=revision,
+                                 benchmark=benchmark, subject=subject)
+
+
+def read_committed_note(directory, path, *, revision, lines=None) -> bytes:
+    """Read exact committed UTF-8 note bytes without a database or execution.
+
+    Optional lines=(start, end) is 1-based inclusive, LF-delimited, limited to
+    200 lines / 64 KiB. The entire note is validated first (maximum 1 MiB).
+    No scientific interpretation, automatic line discovery or provenance header.
+    """
+    return _read_offline_evidence(folder.read_committed_note, directory, path,
+                                 revision=revision, lines=lines)
 
 
 def review_request(directory, request, *, dsn=None):
@@ -104,10 +298,89 @@ class SourceReview(TypedDict):
 def sources(code_root, command) -> SourceReview:
     """Suggest local sources without executing the command or opening a project.
 
-    Inspect notes and pass the reviewed sources to script, trial or draft_script.
+    Source review accepts python3 with an ordinary script or -m module and
+    common switches. It does not select an interpreter. Inspect notes and pass
+    the reviewed sources to script, trial or draft_script.
     """
     from . import source_review
     return source_review.review(Path(code_root), command)
+
+
+class ScriptPreview(TypedDict):
+    state: str
+    target: str
+    environment: str
+    definition: dict
+    environment_request: dict
+    notes: list[str]
+
+
+class ScriptSaveIdentity(TypedDict):
+    format: str
+    project: str
+    manifest_sha256: str
+    declaration_sha256: str
+
+
+class SaveableScriptPreview(ScriptPreview):
+    save_identity: ScriptSaveIdentity
+
+
+@overload
+def preview_script(directory, name, command, *, outputs, sources=(), inputs=None, environment='cpu',
+                   packages=None, python=None, seconds=None, title=None, study=None,
+                   local_inputs=None, local_files=None, for_save: Literal[True]) -> SaveableScriptPreview: ...
+
+
+@overload
+def preview_script(directory, name, command, *, outputs, sources=(), inputs=None, environment='cpu',
+                   packages=None, python=None, seconds=None, title=None, study=None,
+                   local_inputs=None, local_files=None, for_save: bool = False) -> ScriptPreview: ...
+
+
+def preview_script(directory, name, command, *, outputs, sources=(), inputs=None, environment='cpu',
+                   packages=None, python=None, seconds=None, title=None, study=None,
+                   local_inputs=None, local_files=None, for_save=False) -> ScriptPreview:
+    """Inspect a declaration without creating a project, opening a store or running code.
+
+    Checks one definition and its local entry/source paths. Optional local_files
+    maps whole {env.NAME} arguments to selected code-root-relative regular
+    files; only their content pins enter the declaration. Do not supply a
+    separate local_inputs pin for the same name. This is not a plan, environment
+    check, dependency check across definitions or approval. for_save=True adds a
+    declaration identity for the existing project; it does not certify source contents.
+    """
+    # Reserve the same position as manually declared pins. Only the preview
+    # fills it, after canonical validation and the bounded content reads.
+    if local_files and local_inputs is None:
+        local_inputs = {}
+    target, definition = scripts.declare(name, command, outputs=outputs, sources=sources, inputs=inputs,
+                                         environment=environment, seconds=seconds, title=title, study=study,
+                                         local_inputs=local_inputs)
+    return scripts.preview(directory, target, definition, packages=packages, python=python, local_files=local_files,
+                           for_save=for_save)
+
+
+def save_script_preview(directory, preview, *, local_files=None, dsn=None):
+    """Save an exact declaration from preview_script(for_save=True) as a new definition, never run it.
+
+    The configured project store still checks references, conflicts and environment compatibility.
+    Reselect each pinned file locally; no private path is stored. Retry after success refuses replacement.
+    """
+    try:
+        root = Path(directory).resolve()
+    except (OSError, TypeError, ValueError, RuntimeError):
+        raise Error('Choose an initialized project with a readable folder.', 'invalid') from None
+    manifest, target, definition, request = scripts.reopen_preview(root, preview, local_files)
+    from . import store
+    with store.open_project(root, dsn=dsn) as project:
+        state = project._state()
+        if (project.project_id != manifest['id'] or not state or state['folder'] != str(root)
+                or state['code_root'] != manifest.get('code_root', '.') or state['project'] != manifest
+                or folder.read_project_file(root) != manifest):
+            raise Error('The project binding changed. Review a fresh preview before saving.', 'stale')
+        draft = scripts.stage(project, target, definition, exact_sources=True, **request)
+        return {**draft, 'saved': project.save()}
 
 
 def script(directory, name, command, *, outputs, sources=(), inputs=None, environment='cpu',
@@ -119,6 +392,7 @@ def script(directory, name, command, *, outputs, sources=(), inputs=None, enviro
     To register an evaluator, name its values file "results" and pass study with
     subjects, metrics and optional cases, summary, description and assessment.
     """
+    from . import store
     target, definition = scripts.declare(name, command, outputs=outputs, sources=sources, inputs=inputs,
                                          environment=environment, seconds=seconds, title=title, study=study,
                                          local_inputs=local_inputs)
@@ -187,7 +461,7 @@ def _trial_variables(extra_env):
 def preview_variant(directory, parent, name, *, replace=None, drop=(), append=(), outputs=None,
                     script=None, module=None, title=None, description=None, cases=None, dsn=None) -> Variant:
     """Check a step or benchmark without saving a definition, reading private inputs or running the command."""
-    from . import variants
+    from . import store, variants
     with store.open_project(directory, dsn=dsn) as project:
         return variants.preview(project, parent, name, replace=replace, drop=drop, append=append, outputs=outputs,
                                 script=script, module=module, title=title, description=description, cases=cases)
@@ -197,7 +471,7 @@ def save_variant(directory, parent=None, name=None, *, proposal=None, replace=No
                  outputs=None, script=None, module=None, title=None, description=None, cases=None,
                  review=None, dsn=None) -> Variant:
     """Save a new CPU step or benchmark without executing it. Recheck the parent and any supplied preview."""
-    from . import variants
+    from . import store, variants
     with store.open_project(directory, dsn=dsn) as project:
         if proposal is None:
             proposal = variants.propose(project, parent, name, replace=replace, drop=drop, append=append,
@@ -254,15 +528,88 @@ def trial(directory, name, command, *, outputs, confirm: Callable[[TrialReview],
                           dsn=dsn, on_event=on_event)
 
 
+def _offline_evidence_capabilities(actions):
+    def operation(name, cli, fields, result_format, result_keys):
+        return {'python': 'v1.' + name, 'cli': cli,
+                'arguments': {'type': 'object', 'additionalProperties': False,
+                              'required': fields,
+                              'properties': {field: {'type': 'string'} for field in fields}},
+                'result_format': result_format, 'result_keys': list(result_keys)}
+    comparison_keys = ['format', 'revision', 'project_path', 'manifest', 'metric',
+                       'baseline', 'candidate', 'factors', 'pairing']
+    selectors = ['directory', 'revision', 'baseline_benchmark', 'baseline_subject',
+                 'candidate_benchmark', 'candidate_subject', 'metric']
+    coverage = operation('compare_saved_evidence_coverage', 'tu compare-saved-evidence --coverage', selectors,
+                         'tuldok_saved_comparison_coverage_v1',
+                         ['format', 'revision', 'project_path', 'manifest', 'pairing', 'scientific_verification',
+                          'metric', 'scope', 'declaration_basis', 'sampling_unit', 'case_identity_coverage',
+                          'fit_scope', 'baseline', 'candidate'])
+    batch = operation('compare_saved_evidence_many', 'tu compare-saved-evidence --metrics',
+                      ['directory', 'revision', 'baseline_benchmark', 'baseline_subject',
+                       'candidate_benchmark', 'candidate_subject', 'metrics'],
+                      None, comparison_keys)
+    batch['arguments']['properties']['metrics'] = {'type': 'array', 'minItems': 1, 'maxItems': 16,
+                                                  'uniqueItems': True, 'items': {'type': 'string'}}
+    del batch['result_format']
+    batch['item_keys'] = batch.pop('result_keys')
+    batch['result_type'] = 'array'
+    batch['item_format'] = 'tuldok_saved_comparison_v1'
+    batch['atomic'] = True
+    return {'requires_database': False, 'mutation': False, 'executes_project_code': False,
+            'scientific_verification': False, 'error_type': 'v1.Error', 'next_actions': actions,
+            'compare_saved_evidence_many': batch,
+            'compare_saved_evidence': operation('compare_saved_evidence', 'tu compare-saved-evidence',
+                selectors, 'tuldok_saved_comparison_v1', comparison_keys),
+            'compare_saved_evidence_coverage': coverage,
+            'check_saved_evidence': operation('check_saved_evidence', 'tu compare-saved-evidence --check-review',
+                ['directory', 'path'], 'tuldok_saved_comparison_v1', comparison_keys),
+            'check_saved_evidence_note': operation('check_saved_evidence_note',
+                'tu compare-saved-evidence --from-review-note',
+                ['directory', 'path', 'revision'], 'tuldok_saved_comparison_v1', comparison_keys),
+            'read_case_context': operation('read_case_context', 'tu case-context',
+                ['directory', 'revision', 'benchmark', 'subject'], 'tuldok_case_context_v1',
+                ['format', 'revision', 'project_path', 'benchmark', 'subject', 'manifest',
+                 'benchmark_context', 'recipe_context', 'sampling', 'scientific_verification', 'notice'])}
+
+
 def capabilities():
     """Return the shared operation schemas, request states and common recovery actions."""
     from copy import deepcopy
-    from . import launcher, operations
+    from . import launcher, operations, saved_comparison_refusal
     return {'version': VERSION, 'request_states': list(operations.REQUEST_STATES),
             'experiment_keys': list(Experiment.__annotations__), 'read_experiment_notes': True, 'review_request': True,
             'followup_from_study': True,
-            'read_receipt': True, 'benchmark_variants': True, 'benchmark_name_placeholder': True,
+            'decision_proposal': {'read_only': True, 'database': False,
+                                  'scientific_verification': False,
+                                  'cli': ['tu decision-proposal preview', 'tu decision-proposal open',
+                                          'tu decision-proposal list', 'tu decision-proposal open-many'],
+                                  'python': ['preview_decision_proposal', 'open_decision_proposal',
+                                             'list_decision_proposals', 'open_decision_proposals'],
+                                  'absolute_summary_membership': {
+                                      'cli_flag': '--absolute-summary-side', 'python_argument': 'absolute_summary_side',
+                                      'sides': ['baseline', 'candidate'], 'default': None,
+                                      'result_key': 'absolute_summary_membership', 'scientific_verification': False},
+                                  'plan_preview': {'requires': 'configured profile and inspect scope',
+                                                   'cli': 'tu decision-proposal plan',
+                                                   'python': 'Project.preview_decision_proposal_plan'}},
+
+            'decision_review': {'read_only': True, 'scientific_verification': False,
+                                'cli': 'tu decision-review',
+                                'result_format': 'tuldok_decision_review_v1',
+                                'input_check': 'explicit-selectors-only'},
+            'read_receipt': True, 'read_committed_note': True, 'benchmark_variants': True, 'benchmark_name_placeholder': True,
             'export_preview': {'comparisons': True, 'snapshot': True},
+            'offline_evidence': _offline_evidence_capabilities(saved_comparison_refusal.actions()),
+            'script_preview': {'python': 'preview_script', 'cli': 'tu script --preview',
+                               'requires_database': False, 'mutation': False, 'executes_project_code': False,
+                               'result_keys': list(ScriptPreview.__annotations__),
+                               'saveable': {'preview_cli': 'tu script --preview --for-save',
+                                            'preview_python': 'preview_script(for_save=True)',
+                                            'format': scripts.SAVE_IDENTITY_FORMAT,
+                                            'result_keys': [*ScriptPreview.__annotations__, 'save_identity'],
+                                            'save_cli': 'tu script PROJECT --from-preview FILE',
+                                            'save_python': 'save_script_preview',
+                                            'requires_database_for_save': True, 'create_only': True}},
             'local_trial': {'stdlib': True, 'save_variant': True, 'variant_script': True, 'variant_module': True,
                             'variant_metadata': True, 'variant_keys': list(Variant.__annotations__),
                             'variant_review_keys': list(VariantReview.__annotations__),
@@ -278,6 +625,22 @@ def capabilities():
                          'forbidden': 'Ask the owner to review the operation and your access.',
                          'busy': 'Wait for the open operation to finish. Retry submissions with the same key.',
                          'invalid': 'Check problems and the operation argument schema.'}}
+
+
+class RequestRunStatus(TypedDict):
+    id: str
+    state: str
+    exit_status: int | None
+
+
+class BuildRequestStatus(TypedDict):
+    project_id: str
+    id: str
+    state: str
+    ended: bool
+    cancel_requested: bool
+    runs: list[RequestRunStatus]
+    runs_truncated: bool
 
 
 class Project:
@@ -328,6 +691,33 @@ class Project:
         return self.call('handoff', final=list(final), variables=list(variables),
                          **{k: v for k, v in options.items() if v is not None})['markdown']
 
+    def decision_review(self, reference, *, output=None, input_check=None, next_step=None,
+                        expected_producer=None, expected_latest=None):
+        """Read local producer, latest attempt and explicitly selected input checks together.
+
+        This read-only view does not approve work, verify scientific claims or export logs.
+        A refused or unavailable input check remains distinct from a checked result.
+        """
+        from . import decision_review
+        try:
+            return decision_review.read(self, reference, output=output, input_check=input_check,
+                                        next_step=next_step, expected_producer=expected_producer,
+                                        expected_latest=expected_latest)
+        except decision_review.Refused as exc:
+            if exc.code == 'output-not-found':
+                raise Error('No retained file output matches that selection. Check the recorded output name, '
+                            'or omit the output selector to review run metadata.', exc.code) from None
+            raise Error('Decision review refused. Inspect the selected reference and expected run IDs.',
+                        exc.code) from None
+
+    def preview_decision_proposal_plan(self, name, *, revision) -> dict:
+        """Preview a single target selected by a named committed proposal in this workspace.
+
+        The service binds currentness and the selected target. Does not issue a work request, approval,
+        build review token or executable receipt. Use the ordinary plan/approval flow for any decision to run.
+        """
+        return self.call('decision_proposal_plan', name=name, revision=revision)
+
     def check_trials(self, run=None, *, control=None, review=None, cite_trials=False):
         """Use original IDs or unique steps/NAME references, or reconnect with a previous local review."""
         choices = dict(run=run, control=control, review=review, cite_trials=cite_trials or None)
@@ -358,6 +748,15 @@ class Project:
     def status(self, request, *, preview=False):
         """Optionally recheck a pending request without deciding it. Inspect preview_problem first."""
         return self.call('build_request', request=request, **({'preview': preview} if preview is not False else {}))
+
+    def request_status(self, request) -> BuildRequestStatus:
+        """Check a full submitted request ID, with no commands, paths, logs or actions.
+
+        The result names the project bound when this client opened. Recorded
+        run states are not a liveness check; a running request can have no
+        linked run yet. Only the newest 32 runs are returned.
+        """
+        return self.call('build_request_status', request=request)
 
     def wait(self, request, *, seconds=20):
         """Wait up to 1–120 seconds for a full request ID. Check ended before treating it as final."""

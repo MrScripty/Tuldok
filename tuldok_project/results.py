@@ -84,6 +84,16 @@ def producer_changed(document, subject, producer):
     return bool(identity) and identity.partition(':')[0] != documents.execution_digest(document, subject)
 
 
+def declared_tolerance_observations(benchmark, metric):
+    """Return the declared assessment count and its source, not observed coverage."""
+    tolerance = benchmark.get('assessment', {}).get('tolerances', {}).get(metric)
+    if tolerance is None:
+        return None, None
+    if 'observations' in tolerance:
+        return tolerance['observations'], 'assessment.tolerances.observations'
+    return benchmark.get('cases', {}).get('count'), 'cases.count'
+
+
 def summarise(values, unavailable=0):
     """Return {'count', 'unavailable', 'mean', 'median', 'p10', 'p90', 'min', 'max'} for measured values."""
     if isinstance(unavailable, bool) or not isinstance(unavailable, int) or unavailable < 0:

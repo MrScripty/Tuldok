@@ -48,7 +48,13 @@ paths to its files.
 missing or extra paths. Add `--sources-from ../sources.json` to the
 baseline below. Its variant keeps that list. For individual files use
 `--source path`. The [preview](contracts/script-v1.md#review-local-sources)
-never runs your program. Revisit the list when imports change.
+needs neither a PostgreSQL connection nor its Python driver and never runs
+your program. Saving and planning below still require a configured profile.
+Revisit the list when imports change.
+
+`tu check project --json` statically checks the project files without a database
+client or executing project code. Review any errors before configured planning;
+this does not verify scientific results or execution readiness.
 
 ```bash
 tu trial --cpu "$CPU" --use numpy --env DATA="$DATA" --output cases=cases.csv \
@@ -329,7 +335,10 @@ After an interruption inspect the run and plan before retrying.
 ## Review the Git delivery
 
 From a clean local checkout use the folder containing tuldok.json.
-These checks need no database, destination or network.
+These checks need no database, destination or network. In a source checkout
+with the project-format dependencies installed, they also need no PostgreSQL
+Python driver. Git is still required. This previews only the existing export
+inventory and recorded citations; it does not verify outputs or publish files.
 
 ```bash
 tu preview-export project
@@ -343,6 +352,9 @@ Git run when referring to a receipt. **Trial** identifies an earlier
 working-file run the author compared with that producer. Check any
 unexplained differences with the author.
 A snapshot keeps the current files and drops the original revisions.
+For a saved `compare-saved-evidence` report, also read the path-specific
+revision warning: its files can travel while its pinned source commit does
+not. The preview identifies that citation only; recheck the report separately.
 History can include deleted private files. Review the whole inventory
 and history before sharing. Supply external data and runtimes separately.
 
@@ -354,6 +366,20 @@ search is incomplete, inspect the warnings and intended paths in Git.
 A citation does not verify outputs. Use `tu resume project study.json`
 with the actual receipt path and review the proposed work first.
 [JSON fields and search limits](contracts/script-v1.md#local-export-review).
+
+After local review, save a bundle through the same checked exporter:
+
+```bash
+tu preview-export project --snapshot --json > ../export-review.json
+# Read the complete inventory and warnings before copying any files.
+tu export project ../finding.bundle --review ../export-review.json
+```
+
+Keep both files outside the repository. The review must be unchanged and
+complete; the new bundle is never overwritten. Omit `--snapshot` from the
+preview only when reviewed full history, including deleted files, should
+travel. This writes a local bundle, not a publication. Sharing it requires
+separate authority and an appropriate recipient.
 
 ## Pass the comparison to another researcher
 

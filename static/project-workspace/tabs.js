@@ -168,17 +168,34 @@
   // ---- Benchmarks: the screen -------------------------------------------------
   function benchmarks(main, aside, state, act, data) {
     const sel = state.sel.benchmarks || null, ui = state.ui;
+    const intent = ui.inspection;
+    const fromObjective = !!intent?.currentObjective && sel === 'subject:' + intent.subject &&
+      intent.benchmark === state.benchmark;
+    const objectiveScope = fromObjective && intent.metric === intent.currentObjective.metric &&
+      (intent.baseline || '') === intent.currentObjective.baseline;
     const reading = (async () => {
-      const list = await benchmarkList(), b = pickBenchmark(list, state.benchmark);
+      const list = await benchmarkList(), b = fromObjective ? list.find(item => item.benchmark === intent.benchmark)
+        : pickBenchmark(list, state.benchmark);
       if (!b) return { list, view: null, picked: b };
       const view = await benchmarkView(b.benchmark, data.map);
       const stat = STATISTICS.includes(ui.stat) ? ui.stat : view.defaultStat;
-      return { list, view, picked: b, stat };
+      let objectiveSubject = null;
+      if (fromObjective) {
+        const subjects = view.subjects.filter(s => s.name === intent.subject);
+        if (subjects.length === 1 && view.metrics.filter(m => m.id === intent.metric).length === 1 &&
+            (!intent.baseline || (intent.baseline !== intent.subject &&
+              view.subjects.filter(s => s.name === intent.baseline).length === 1))) objectiveSubject = subjects[0];
+      }
+      return { list, view, picked: b, stat, objectiveSubject };
     })();
     if (main._benchmark !== state.benchmark) main._painted = null;
     main._benchmark = state.benchmark;
-    paint(main, () => reading, (frag, { list, view, picked, stat }, width) => {
-      if (!view) { frag.appendChild(h('p', 'empty', 'This project defines no benchmark.')); return; }
+    paint(main, () => reading, (frag, { list, view, picked, stat, objectiveSubject }, width) => {
+      if (!view) {
+        frag.appendChild(h('p', 'empty', fromObjective ? 'This objective’s benchmark is not available in the current project.'
+          : 'This project defines no benchmark.'));
+        return;
+      }
       const cmp = state.cmp.filter(k => view.byKey.has(k));
       const generation = main._paint, benchmark = view.name;
       const current = () => main._paint === generation && main._view === 'benchmarks/';
@@ -261,25 +278,32 @@
       else if (picked.differs_from_file) frag.appendChild(h('p', 'small muted bench-note', 'The local summary has unsaved changes.'));
       const show = visibleSubject(state);
       const inspect = (key, metric, group, statistic) => {
+        act.keepUI('fromCase', null);
         act.keepUI('focusCase', true);
         act.keepUI('inspection', {benchmark: view.name, subject: view.byKey.get(key).name, metric, group, statistic});
         act.select(key);
       };
       // Charts, by their form.
       if (!view.charts.length) frag.appendChild(h('p', 'empty bench-note', 'No chart is defined for this benchmark; every value is in the table below.'));
-      const pickedSubject = view.byKey.get(sel);
-      if (!pickedSubject && view.subjects.length) frag.appendChild(h('p', 'small muted', 'Select a point or table row to inspect individual cases and their source runs.'));
+      const pickedSubject = fromObjective ? objectiveSubject : view.byKey.get(sel);
+      const displaySelection = pickedSubject?.key || sel;
+      if (fromObjective && !pickedSubject) frag.appendChild(h('p', 'note', 'The selected subject, metric or control is not available in the current benchmark.'));
+      else if (!pickedSubject && view.subjects.length) frag.appendChild(h('p', 'small muted', 'Select a point or table row to inspect individual cases and their source runs.'));
       for (const c of view.charts) {
         frag.appendChild(section('chart', { chart: c.reference }, 'Loading ' + c.title + '…',
           result => chartSection({ ...c, data: result.data }, view, {
-            width, sel, inspect, group: ui.inspection?.group || '', show,
+            width, sel: displaySelection, inspect, group: ui.inspection?.group || '', show,
             frontierOnly: !!ui.frontierOnly, tables: !!ui.chartTables, ivs
           })));
       }
-      if (pickedSubject && view.metrics.length) frag.appendChild(window.LabCases.section(view, pickedSubject, ui, act));
+      if (pickedSubject && view.metrics.length) {
+        if (fromObjective) frag.appendChild(h('p', 'note', (objectiveScope ? 'Current cases for this objective.' :
+          'Current cases with your selected metric or control.') + ' The checked study is unchanged.'));
+        frag.appendChild(window.LabCases.section(view, pickedSubject, ui, act, fromObjective));
+      }
       if (ivs.available) {
         const frontier = view.charts.some(c => c.form === 'tradeoff')
-          ? ' A dashed ring marks a frontier point indistinguishable from a neighbor on both metrics.' : '';
+          ? ' A dashed ring means the comparison did not establish a difference from a neighbor on both metrics.' : '';
         frag.appendChild(h('p', 'small faint bench-desc bench-iv', '95% percentile bootstrap intervals use '
           + iv.resamples.toLocaleString('en-GB') + ' resamples of each subject’s local case values (seed ' + iv.seed + ').' + frontier));
       }
@@ -291,8 +315,8 @@
       // The compare set.
       if (cmp.length) frag.appendChild(compareSection(view, cmp, stat, act));
       // Every subject.
-      frag.appendChild(subjectTable(view, state, act, stat, sel, cmp, ivs, inspect));
-      if (view.evidence) frag.appendChild(benchmarkEvidence(view, act, view.byKey.get(sel)?.name));
+      frag.appendChild(subjectTable(view, state, act, stat, displaySelection, cmp, ivs, inspect));
+      if (view.evidence) frag.appendChild(benchmarkEvidence(view, act, pickedSubject?.name));
       if (window.LabParallel) window.LabParallel.apply(frag, view, state);
       // Bootstrap resampling shares the project reader. Queue it last and
       // avoid redrawing a refused assessment or starting it after navigation.
@@ -310,7 +334,7 @@
       return preview;
     });
     if (!sel) return closeDrawer(aside);
-    benchmarkDrawer(aside, sel, state, act, reading);
+    benchmarkDrawer(aside, sel, state, act, reading, fromObjective);
     return true;
   }
   function statisticTable(view, metrics) {
@@ -340,7 +364,7 @@
   }
 
   const expandedObjectives = new WeakSet();
-  function showObjectives(box, report, view) {
+  function showObjectives(box, report, view, {controlAction, currentCasesAction} = {}) {
     for (const [i, row] of report.objectives.entries()) {
       const rule = row.rule, line = h('div', 'objective'), info = h('div');
       info.appendChild(h('strong', null, rule.title));
@@ -371,10 +395,22 @@
           });
         }
         for (const [index, e] of row.examples.entries()) {
-          const label = e.case + (e.target == null ? ' · unavailable' : ' · measured ' + fmt(e.value) + ' · limit ' + fmt(e.target));
+          const measured = Number.isFinite(e.value) ? ' · measured ' + fmt(e.value) : '';
+          const limit = e.target == null ? ' · limit unavailable' : ' · limit ' + fmt(e.target);
+          const label = e.case + (measured ? measured + limit : ' · unavailable');
           window.LabCases.checkedCase(cases, label, e.selection, 'example:' + report.benchmark + ':' + i + ':' + index);
         }
         info.appendChild(cases);
+      }
+      const control = controlAction?.(row);
+      if (control) {
+        control.dataset.key = 'objective-control:' + report.benchmark + ':' + i;
+        info.appendChild(control);
+      }
+      const currentCases = currentCasesAction?.(report.benchmark, row);
+      if (currentCases) {
+        currentCases.dataset.key = 'objective-current-cases:' + report.benchmark + ':' + i;
+        info.appendChild(currentCases);
       }
       const score = objectiveScore(row);
       line.append(info, score);
@@ -382,7 +418,7 @@
     }
   }
 
-  function assessmentSection(view, changed, report) {
+  function assessmentSection(view, changed, report, objectiveActions) {
     const box = h('section', 'assessment');
     box.setAttribute('aria-label', 'Research assessment');
     const heading = h('h3', null, S.parts.summaryLabel(report, true) || 'Research objectives');
@@ -412,14 +448,14 @@
       if (unchecked.length) box.appendChild(h('p', 'small', 'Outside the statistical comparison · ' +
         unchecked.map(m => m.title).join(', ')));
     }
-    showObjectives(box, report, view);
+    showObjectives(box, report, view, objectiveActions);
     if (changed) {
       const difference = report.reproduction === 'matched'
         ? 'The registered statistics agree within tolerance. The files can still differ in timestamps, source revisions or untested metrics.'
         : 'The local summary has unsaved changes.';
       box.appendChild(h('p', 'muted', difference + ' Save keeps this benchmark’s published summary intact.'));
       if (report.reproduction !== 'pending' && !report.objectives.some(r => ['pending', 'incomplete'].includes(r.status))) {
-        box.appendChild(A.group('publish:' + view.name, [{ id: 'summary', label: 'Write summary for Git', who: 'edit', op: 'save',
+        box.appendChild(A.group('publish:' + view.name, [{ id: 'summary', label: 'Write summary for Git', who: 'owner', op: 'save',
           confirm: 'Save project edits and write the current summary for ' + view.title + ' to the project folder. Review the changes before committing.',
           args: () => ({ publish_results: view.name }), busy: 'Saving…' }]));
       }
@@ -427,11 +463,11 @@
     return box;
   }
   /** The plot and drawer must describe the same subject, even for two arguments of one recipe. */
-  function benchmarkDrawer(aside, sel, state, act, reading) {
+  function benchmarkDrawer(aside, sel, state, act, reading, fromObjective) {
     const key = 'benchmark:' + (state.benchmark || '') + ':' + (state.ui.stat || '') + ':' + sel;
     const where = sel.startsWith('subject:') ? 'subject' : 'benchmarks';
-    drawer(aside, key, () => reading, (ins, {view, stat}) => {
-      const s = view?.byKey.get(sel);
+    drawer(aside, key, () => reading, (ins, {view, stat, objectiveSubject}) => {
+      const s = fromObjective ? objectiveSubject : view?.byKey.get(sel);
       if (!s) { ins.appendChild(h('p', 'empty', 'Choose a subject in this benchmark.')); return; }
       const hd = h('header');
       hd.append(h('span', 'kicker', 'benchmark subject · ' + s.name), h('h2', null, s.title));
@@ -478,6 +514,21 @@
     const available = iv?.intervals.some(row => STATISTICS.some(stat => row[stat] != null));
     return { available, frontiers, of: (subject, metric, stat) => { const r = by.get(subject + '\u0000' + metric); return r && r[stat] ? r[stat] : null; } };
   }
+  const noProducer = 'Some summaries for this subject lack producer evidence.';
+  function frontierPairRows(pair, neighbor, chart) {
+    const population = sample => {
+      if (!(Number.isSafeInteger(sample?.count) && sample.count >= 2)) return null;
+      if (sample.paired === true) return 'paired, ' + plural(sample.count, 'shared measurement');
+      if (sample.paired === false) return 'unpaired, smaller sample: ' + plural(sample.count, 'measurement');
+      return null;
+    };
+    const y = population(pair.metric), x = population(pair.metric_x);
+    const outcome = pair.separated == null || !y || !x ? 'comparison unavailable on one or both metrics'
+      : pair.separated ? 'difference on both metrics' : 'difference not established on both metrics';
+    return [{ l: 'Resampling vs ' + neighbor + ': ' + outcome },
+      { l: chart.metric.title + ': ' + (y || 'comparison unavailable') },
+      { l: chart.metric_x.title + ': ' + (x || 'comparison unavailable') }];
+  }
   /** One chart: its heading and population in words, the drawing by form (a panel per group value), and its table when asked. */
   function chartSection(c, view, o) {
     const sec = h('section', 'bench-chart'); sec.dataset.chart = c.reference;
@@ -488,9 +539,21 @@
     if (d.missing.length) words.push(d.missing.length + ' without a value not drawn');
     sec.appendChild(sect(c.title, words.join(' · ')));
     if (d.description) sec.appendChild(h('p', 'small muted bench-desc', d.description));
-    const subjectOf = p => view.byName.get(p.subject);
-    const point = p => { const s = subjectOf(p); return { id: s ? s.key : 'subject:' + p.subject, name: s ? s.full : p.title, short: s ? s.short : p.subject, kind: s ? s.kind : 'other', dim: s ? !o.show(s) : false }; };
-    const tipRows = (p, extra) => () => { const s = subjectOf(p); return [{ b: s ? s.full : p.title }, { v: fmt(p.value), l: d.metric.title + units(d.metric) }].concat(extra || []).concat([{ v: s && s.model ? P.kindLabel(s.kind) : 'not a model of the map', l: (p.count != null ? '· ' + plural(p.count, 'case') : '') }]); };
+    const unbound = new Set(Array.isArray(d.unbound) ? d.unbound : []);
+    const subjectOf = p => unbound.has(p.subject) ? undefined : view.byName.get(p.subject);
+    const point = p => {
+      const s = subjectOf(p), selectable = !!s?.key;
+      return { id: selectable ? s.key : 'subject:' + p.subject, name: s ? s.full : p.title, short: s ? s.short : p.subject,
+        kind: s ? s.kind : 'other', dim: s ? !o.show(s) : false, selectable, notice: unbound.has(p.subject) ? noProducer : null };
+    };
+    const tipRows = (p, extra) => () => {
+      const s = subjectOf(p), tradeoff = d.form === 'tradeoff';
+      const metricLabel = d.metric.title + units(d.metric) + (tradeoff ? ' (plotted)' : '');
+      return [{ b: s ? s.full : p.title }, { v: fmt(p.value), l: metricLabel }]
+        .concat(extra || []).concat([{ v: unbound.has(p.subject) ? noProducer : s && s.model ? P.kindLabel(s.kind) : 'not a model of the map',
+          l: p.count == null ? '' : tradeoff ? '· ' + plural(p.count, 'measured ' + d.metric.title + ' value')
+            : '· ' + plural(p.count, 'case') }]);
+    };
     const panels = series.length > 1 || d.group;
     if (d.form === 'comparison') { sec.appendChild(comparisonTable(d, view, o)); return sec; }
     if (!series.some(s => s.points.length)) { sec.appendChild(h('p', 'empty', 'No subject has a value for this chart yet.')); return sec; }
@@ -503,8 +566,28 @@
       if (!s.points.length) { sec.appendChild(h('p', 'empty', 'No subject has a value here.')); continue; }
       sec.appendChild(host);
       if (d.form === 'tradeoff') {
-        const front = !d.group && o.ivs.frontiers.get(c.reference), apart = p => front ? front.pairs.filter(q => q.separated === false && q.subjects.includes(p.subject)).map(q => q.subjects.find(x => x !== p.subject)) : [];
-        const pts = s.points.map(p => { const away = p.frontier ? apart(p) : []; return { ...point(p), x: p.x, y: p.value, frontier: p.frontier, nsig: away.length > 0, rows: tipRows(p, [{ v: fmt(p.x), l: d.metric_x.title + units(d.metric_x) }, { l: p.frontier ? 'on the frontier' + (away.length ? ', not told apart from ' + away.join(', ') : '') : '' }]) }; });
+        const front = !d.group && o.ivs.frontiers.get(c.reference);
+        // An explicitly different chart scope cannot support this ring or detail; retain older payloads with no scope.
+        const mismatched = front?.grouped === true || (STATISTICS.includes(front?.statistic) && front.statistic !== d.statistic)
+          || (typeof front?.metric?.id === 'string' && front.metric.id !== d.metric.id)
+          || (typeof front?.metric_x?.id === 'string' && front.metric_x.id !== d.metric_x.id);
+        const pairs = !mismatched && Array.isArray(front?.pairs) ? front.pairs.filter(q => Array.isArray(q?.subjects)
+          && q.subjects.length === 2 && q.subjects[0] !== q.subjects[1] && !q.subjects.some(name => unbound.has(name))) : [];
+        const canDescribe = front?.grouped === false && front.statistic === d.statistic
+          && front.metric?.id === d.metric.id && front.metric_x?.id === d.metric_x.id;
+        const drawn = new Map(s.points.filter(p => p.frontier && subjectOf(p)?.key).map(p => [p.subject, subjectOf(p)]));
+        const pts = s.points.map(p => {
+          const touching = p.frontier ? pairs.filter(q => q.subjects.includes(p.subject)) : [];
+          const other = q => q.subjects.find(name => name !== p.subject);
+          const described = canDescribe && drawn.has(p.subject)
+            ? touching.filter(q => [true, false, null].includes(q.separated) && drawn.has(other(q))).slice(0, 2) : [];
+          const details = described.flatMap(q => frontierPairRows(q, drawn.get(other(q)).full, d));
+          const legacyAway = touching.filter(q => q.separated === false && !described.includes(q)).map(other);
+          const rows = [{ v: fmt(p.x), l: d.metric_x.title + units(d.metric_x) + ' (plotted)' }];
+          if (p.frontier) rows.push({ l: 'on the frontier' + (legacyAway.length ? ', not told apart from ' + legacyAway.join(', ') : '') });
+          if (details.length) rows.push({ l: 'Plotted values summarize each subject in this chart. Resampling can use a different set of measurements for each metric.' }, ...details);
+          return { ...point(p), x: p.x, y: p.value, frontier: p.frontier, nsig: touching.some(q => q.separated === false), rows: tipRows(p, rows) };
+        });
         C.scatter(host, pts, { width: o.width, height: 340, xTitle: d.metric_x.title + units(d.metric_x), yTitle: d.metric.title + units(d.metric), xName: d.metric_x.title, yName: d.metric.title, xBetter: d.metric_x.better, yBetter: d.metric.better, selected, onSelect, dimOff: o.frontierOnly });
         if (s.points.length <= 6) {
           const choices = h('div', 'point-choices');
@@ -525,7 +608,7 @@
             }
             choices.appendChild(pick);
           }
-          host.before(choices);
+          if (choices.childElementCount > 1) host.before(choices);
         }
         host.appendChild(legend(pts, 'Line: the frontier, where no other subject is at least as good on both and better on one' + (pts.some(p => p.nsig) ? '; dashed ring: not told apart from a neighbour by the per-case values' : '')));
       } else if (d.form === 'progression') {
@@ -533,12 +616,12 @@
         C.progression(host, pts, { width: o.width, height: 240, yTitle: d.metric.title + units(d.metric), selected, onSelect });
         host.appendChild(legend(pts, 'Step line: the best so far, ' + better(d.metric)));
       } else {
-        const ci = p => !d.group && o.ivs.of(p.subject, d.metric.id, d.statistic);
+        const ci = p => !d.group && subjectOf(p)?.key && o.ivs.of(p.subject, d.metric.id, d.statistic);
         const pts = s.points.map(p => { const e = ci(p); return { ...point(p), y: p.value, lo: e ? e[0] : null, hi: e ? e[1] : null, rows: tipRows(p, e ? [{ v: fmt(e[0]) + ' – ' + fmt(e[1]), l: '95 % interval' }] : []) }; });
         C.ranking(host, pts, { width: o.width, yTitle: d.metric.title + units(d.metric), selected, onSelect });
         host.appendChild(legend(pts, 'Best first, ' + better(d.metric)));
       }
-      if (o.tables) sec.appendChild(pointsTable(d, s, view, selected, onSelect));
+      if (o.tables) sec.appendChild(pointsTable(d, s, view, selected, onSelect, unbound));
     }
     return sec;
   }
@@ -548,7 +631,7 @@
     ul.appendChild(h('li', null, line)); return ul;
   }
   /** The table view of one chart panel: every drawn value as text. */
-  function pointsTable(d, s, view, selected, onSelect) {
+  function pointsTable(d, s, view, selected, onSelect, unbound) {
     const cols = [['Subject'], [d.metric.title + units(d.metric), 'n']];
     if (d.form === 'tradeoff') cols.push([d.metric_x.title + units(d.metric_x), 'n'], ['Frontier']);
     if (d.form === 'progression') cols.push(['Best so far', 'n'], ['Trained']);
@@ -556,13 +639,19 @@
     const t = h('table', 'tv pts'); t.setAttribute('aria-label', d.title + (s.group ? ', ' + d.group + ' = ' + s.group : '') + ', as a table'); t.appendChild(headRow(cols));
     const tb = h('tbody');
     for (const p of s.points) {
-      const key = view.byName.get(p.subject).key;
-      const tr = h('tr', 'rowbtn' + (key === selected ? ' is-sel' : ''));
-      tr.addEventListener('click', () => onSelect(key));
+      const lacksProducer = unbound.has(p.subject), key = lacksProducer ? null : view.byName.get(p.subject)?.key;
+      const tr = h('tr', key ? 'rowbtn' + (key === selected ? ' is-sel' : '') : null);
       const name = h('td');
-      name.appendChild(button('linkish', p.title));
+      if (key) { tr.addEventListener('click', () => onSelect(key)); name.appendChild(button('linkish', p.title)); }
+      else {
+        name.appendChild(h('span', null, p.title));
+        if (lacksProducer) name.appendChild(h('span', 'small muted', ' · ' + noProducer));
+      }
       tr.append(name, h('td', 'n', fmt(p.value)));
-      if (d.form === 'tradeoff') { tr.appendChild(metricCell(d.metric_x, p.x, () => onSelect(key, d.metric_x.id))); tr.appendChild(h('td', null, p.frontier ? 'yes' : '')); }
+      if (d.form === 'tradeoff') {
+        tr.append(key ? metricCell(d.metric_x, p.x, () => onSelect(key, d.metric_x.id)) : h('td', 'n', fmt(p.x)),
+          h('td', null, p.frontier ? 'yes' : ''));
+      }
       if (d.form === 'progression') { tr.appendChild(h('td', 'n', fmt(p.best_so_far))); tr.appendChild(h('td', 'small faint nowrap', p.trained_at ? P.day(p.trained_at) : '—')); }
       tr.appendChild(h('td', 'n', String(p.count))); tb.appendChild(tr);
     }
@@ -579,23 +668,31 @@
   /** A comparison chart: every metric per subject, the best of each column marked. */
   function comparisonTable(d, view, o) {
     if (!d.rows.length) return h('p', 'empty', 'No subject has a value for this chart yet.');
-    const best = {};
+    const best = {}, unbound = new Set(Array.isArray(d.unbound) ? d.unbound : []);
     for (const m of d.metrics) { const xs = d.rows.map(r => r.values[m.id]).filter(v => v != null); if (xs.length && m.better !== 'none') best[m.id] = m.better === 'higher' ? Math.max(...xs) : Math.min(...xs); }
     const cols = [['Subject']].concat(d.group ? [[d.group]] : []).concat(d.metrics.map(m => [m.title + units(m), 'n']));
     const t = h('table', 'tv cmpgrid'); t.appendChild(headRow(cols)); const tb = h('tbody');
     for (const r of d.rows) {
-      const s = view.byName.get(r.subject), key = s ? s.key : 'subject:' + r.subject;
+      // The subject flag is not a per-row binding. Do not take these scores to the current recipe.
+      const lacksProducerEvidence = unbound.has(r.subject);
+      const s = lacksProducerEvidence ? null : view.byName.get(r.subject);
+      const key = s ? s.key : 'subject:' + r.subject;
       const group = d.group ? d.group + '=' + r.group : '';
       const choose = metric => o.inspect(key, metric, group, d.statistic);
-      const tr = h('tr', 'rowbtn' + (key === o.sel && group === o.group ? ' is-sel' : ''));
-      tr.dataset.key = 'cmpgrid-' + key + '-' + r.group;
-      tr.addEventListener('click', () => choose(d.metric.id));
+      const tr = h('tr', lacksProducerEvidence ? null : 'rowbtn' + (key === o.sel && group === o.group ? ' is-sel' : ''));
+      if (!lacksProducerEvidence) {
+        tr.dataset.key = 'cmpgrid-' + key + '-' + r.group;
+        tr.addEventListener('click', () => choose(d.metric.id));
+      }
       const name = h('td');
-      name.appendChild(button('linkish', s ? s.full : r.title));
+      if (lacksProducerEvidence) {
+        name.append(h('span', null, r.title), h('span', 'small muted', ' · Some summaries for this subject lack producer evidence.'));
+      } else name.appendChild(button('linkish', s ? s.full : r.title));
       tr.appendChild(name);
       if (d.group) tr.appendChild(h('td', 'small faint', r.group));
       for (const m of d.metrics) {
-        const v = r.values[m.id], td = metricCell(m, v, () => choose(m.id));
+        const v = r.values[m.id];
+        const td = lacksProducerEvidence ? h('td', 'n', fmt(v)) : metricCell(m, v, () => choose(m.id));
         if (v != null && v === best[m.id]) { td.classList.add('best'); td.title = 'Best of the column, ' + better(m); }
         tr.appendChild(td);
       }
@@ -623,7 +720,7 @@
       });
       tb.appendChild(tr);
     }
-    const cr = h('tr'); cr.appendChild(h('td', null, 'Cases')); list.forEach(s => cr.appendChild(h('td', 'n', s.count == null ? '—' : String(s.count)))); tb.appendChild(cr);
+    const cr = h('tr'); cr.appendChild(h('td', null, 'Max measured per metric')); list.forEach(s => cr.appendChild(h('td', 'n', s.count == null ? '—' : String(s.count)))); tb.appendChild(cr);
     const vr = h('tr'); vr.appendChild(h('td', null, 'Per-case values here')); list.forEach(s => vr.appendChild(h('td', 'n', s.perCase ? 'yes' : 'no'))); tb.appendChild(vr);
     t.appendChild(tb); sec.appendChild(wrapTable(t));
     sec.appendChild(h('p', 'small faint bench-desc', 'The change is from ' + base.full + '; it is coloured only for metrics with a better direction.'));
@@ -639,12 +736,13 @@
     const flip = (metricOf(sort.key) || {}).better === 'higher' ? -1 : 1;   // a metric column sorts best first
     rows.sort((a, b) => { const ka = keyOf(a, sort.key), kb = keyOf(b, sort.key); if (ka == null && kb == null) return a.full.localeCompare(b.full); if (ka == null) return 1; if (kb == null) return -1; return (typeof ka === 'number' ? (ka - kb) * flip : String(ka).localeCompare(String(kb))) * sort.dir; });
     sec.appendChild(sect('All subjects', rows.length + ' of ' + view.subjects.length + ' · ' + stat + ' of each metric'));
-    const cols = [['', 'cmp'], ['', 'short', 'ck'], ['Subject', 'full'], ['Kind', 'kind'], ['Group', 'group']].concat(view.metrics.map(m => [m.title + units(m), 'm:' + m.id, 'n'])).concat([['Cases', 'count', 'n'], ['Per case', 'perCase']]);
+    const cols = [['', 'cmp'], ['', 'short', 'ck'], ['Subject', 'full'], ['Kind', 'kind'], ['Group', 'group']].concat(view.metrics.map(m => [m.title + units(m), 'm:' + m.id, 'n'])).concat([['Max measured per metric', 'count', 'n'], ['Per case', 'perCase']]);
     const t = h('table', 'tv all'), thead = h('thead'), tr = h('tr');
     for (const [label, key, cls] of cols) {
       const th = h('th', cls === 'n' ? 'n' : null);
       if (key === 'cmp') { th.appendChild(h('span', 'sr-only', 'Compare')); tr.appendChild(th); continue; }
       const b = button(null, label || 'Short name', () => act.setUI('sort', sort.key === key ? { key, dir: -sort.dir } : { key, dir: 1 })); b.dataset.key = 'sort-' + key;
+      if (key === 'count') b.title = 'Largest measured-value count across this subject’s metrics';
       if (!label) { b.textContent = ''; b.appendChild(h('span', 'sr-only', 'Short name')); b.appendChild(document.createTextNode('#')); }
       if (sort.key === key) { b.setAttribute('aria-sort', sort.dir > 0 ? 'ascending' : 'descending'); th.setAttribute('aria-sort', sort.dir > 0 ? 'ascending' : 'descending'); }
       th.appendChild(b); tr.appendChild(th);
@@ -799,16 +897,20 @@
   const RUN_TONE = { succeeded: 'good', adopted: 'good', running: 'pending', queued: 'pending', failed: 'serious', 'timed-out': 'serious', 'over-disk': 'serious', unknown: 'warn', cancelled: 'neutral' };
   const REQUEST_TONE = { 'awaiting-approval': 'pending', queued: 'pending', running: 'pending', succeeded: 'good', failed: 'serious', cancelled: 'neutral', declined: 'neutral', expired: 'neutral' };
   const runState = st => S.stateEl(RUN_TONE[st] || 'neutral', st === 'timed-out' ? 'ran out of time' : st === 'over-disk' ? 'over its disk budget' : st);
-  const requestState = st => S.stateEl(REQUEST_TONE[st] || 'neutral', st === 'awaiting-approval' ? 'awaiting approval' : st);
+  const requestState = ({ state, cancel_requested }) => S.stateEl(REQUEST_TONE[state] || 'neutral',
+    state === 'running' && cancel_requested === true ? 'Stop requested' :
+      state === 'awaiting-approval' ? 'awaiting approval' : state);
   const who = r => r && (r.label || r.kind) || 'someone';
   const covering = r => r.every ? 'everything buildable' : (r.targets || []).join(', ') || 'nothing named';
   // A CSV read belongs to its run. Column changes stay local until the researcher asks for a comparison.
   function outputTable(main, id, state, act) {
     const [, run, ...rest] = id.split(':'), output = rest.join(':');
     const ui = state.ui.outputTable?.id === id ? state.ui.outputTable : { id };
+    const actor = window.TuldokAuth?.identity();
     const change = patch => {
-      const current = state.ui.outputTable;
-      act.setUI('outputTable', { ...(current?.id === id ? current : ui), ...patch });
+      const current = state.ui.outputTable, next = { ...(current?.id === id ? current : ui), ...patch };
+      delete next.exactCase;
+      act.setUI('outputTable', next);
     };
     const request = { run, output, offset: ui.offset || 0 };
     if (ui.compare) request.compare = ui.compare;
@@ -819,13 +921,19 @@
     paint(main, async () => {
       try {
         const [page, list] = await Promise.all([
-          readOutputTable(request, ui.evidence), ui.evidence ? null : P.read('products')
+          readOutputTable(request, ui.evidence, ui.exactCase?.pair), ui.evidence ? null : P.read('products')
         ]);
+        if (ui.exactCase && (!committedPredictionPair(page) || !Array.isArray(page.rows) ||
+            page.rows.length !== 1 || page.total !== 1 || !measuredDisagreement(page.rows[0]) ||
+            page.rows[0].some((value, i) => value !== ui.exactCase.row[i]))) {
+          throw new Error('The selected case no longer matches the displayed comparison. Open the comparison again.');
+        }
         const choices = ui.evidence?.choices || list.products.flatMap(product =>
           (product.csv_outputs || []).map(output => ({ run: product.run_id, output, reference: product.reference })));
         return { page, choices };
       } catch (error) { return { error }; }
     }, (frag, { page, choices, error }) => {
+      if (ui.exactCase && (!A.may('inspect') || actor !== window.TuldokAuth?.identity())) return;
       const top = h('div', 'filters');
       if (ui.evidence) {
         top.appendChild(button('btn sm primary', 'Back to ' + ui.evidence.kind, () => act.go(ui.evidence.screen)));
@@ -839,6 +947,7 @@
       }
       const a = page.source, b = page.baseline;
       const title = h('h2', null, a.reference + ' · ' + a.output);
+      if (ui.exactCase) title.appendChild(document.createTextNode(' · case ' + ui.exactCase.row[0]));
       const sources = h('div', 'filters');
       for (const source of b ? [a, b] : [a]) {
         const label = (source === a ? 'Selected' : 'Baseline') + ' · ' + source.reference + ' · ' + source.output
@@ -892,9 +1001,32 @@
       frag.appendChild(results);
       const eligible = counts && [a, b].every(s => s.current && !s.scratch && !s.adopted);
       if (eligible && !ui.case) studyHandoff(frag, page, ui, state.drafts);
-      frag.appendChild(outputRows(page));
+      const canInspect = !ui.case && !ui.evidence && A.may('inspect') && actor === window.TuldokAuth?.identity() &&
+        committedPredictionPair(page) && a.run === run && a.output === output;
+      const generation = main._paint, currentView = main._view;
+      const displayed = canInspect ? {...predictionPairView(page), pair: pairKey(page)} : null;
+      const inspect = displayed && ((row, button) => {
+        if (!button.isConnected || main._paint !== generation || main._view !== currentView ||
+            state.sel.train !== id || (state.screen && state.screen !== 'train') ||
+            !A.may('inspect') || actor !== window.TuldokAuth?.identity()) return;
+        act.setUI('outputTable', {
+          id, compare: displayed.compare, offset: 0, case: row[0],
+          exactCase: {pair: displayed.pair, row}
+        });
+      });
+      frag.appendChild(outputRows(page, inspect));
       if (counts && !eligible) {
         frag.appendChild(h('p', 'note csv-explain', 'A handoff needs current files built from Git. Choose one run per step and check the trial, or open the committed runs.'));
+      } else if (ui.exactCase) {
+        const draft = button('btn sm', 'Draft a validation note', () => {
+          if (!draft.isConnected || main._paint !== generation || main._view !== currentView ||
+              state.sel.train !== id || (state.screen && state.screen !== 'train') ||
+              !A.may('inspect') || actor !== window.TuldokAuth?.identity()) return;
+          const editor = draftCaseNote(page, state);
+          draft.replaceWith(editor);
+          editor.querySelector('textarea')?.focus();
+        });
+        frag.appendChild(draft);
       } else if (counts && ui.case && page.rows.length && page.rows[0].at(-1) !== 'unpaired') {
         frag.appendChild(draftCaseNote(page, state));
       } else if (counts) {
@@ -1082,14 +1214,25 @@
     } else frag.appendChild(h('p', 'note', 'No shared case IDs. Check the selected columns and split before comparing error rates.'));
   }
 
-  function outputRows(page) {
+  function outputRows(page, inspect, indexCase) {
     const table = h('table', 'tv csv-table');
     table.setAttribute('aria-label', page.counts ? 'Paired predictions' : 'Output preview');
     table.appendChild(headRow(page.columns.map(value => [value, null])));
     const body = h('tbody');
     for (const row of page.rows) {
       const tr = h('tr');
-      for (const value of row) tr.appendChild(h('td', null, value === null ? '—' : value));
+      for (const [j, value] of row.entries()) {
+        const td = h('td', null, value === null ? '—' : value);
+        if (j === 0 && inspect && measuredDisagreement(row)) {
+          const selected = [...row];
+          const open = button('btn sm', 'Inspect case ' + value, () => inspect(selected, open));
+          open.dataset.key = 'inspect-csv-case:' + value;
+          td.textContent = '';
+          td.appendChild(open);
+        }
+        tr.appendChild(td);
+      }
+      if (indexCase && tr.firstChild) indexCase(row[0], tr.firstChild);
       if (page.counts) {
         tr.lastChild.textContent = row.at(-1).replace('_', ' ');
         tr.lastChild.className = row.at(-1);
@@ -1131,6 +1274,27 @@
 
   function pairKey(page) {
     return JSON.stringify([predictionPairView(page), page.source.file_sha256, page.baseline.file_sha256]);
+  }
+
+  function committedPredictionPair(page) {
+    const fullRun = value => typeof value === 'string' && /^[a-f0-9]{32}(?![\s\S])/.test(value);
+    const fileHash = value => typeof value === 'string' && /^[a-f0-9]{64}(?![\s\S])/.test(value);
+    const gitCommit = value => typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})(?![\s\S])/.test(value);
+    if (!page?.counts || ![page.source, page.baseline].every(file =>
+      file?.current === true && file.scratch === false && file.adopted === false && fullRun(file.run) &&
+      gitCommit(file.commit) && fileHash(file.file_sha256) && typeof file.output === 'string' && file.output &&
+      Array.isArray(file.columns))) return false;
+    const cols = page.summary?.columns;
+    if (!cols || !['key', 'truth', 'prediction', 'baseline'].every(key =>
+      typeof cols[key] === 'string' && cols[key] && cols[key].length <= 200)) return false;
+    return [cols.key, cols.truth, cols.prediction].every(column => page.source.columns.includes(column)) &&
+      [cols.key, cols.truth, cols.baseline].every(column => page.baseline.columns.includes(column));
+  }
+
+  function measuredDisagreement(row) {
+    return Array.isArray(row) && row.length === 5 &&
+      row.slice(0, 4).every(value => typeof value === 'string' && value.trim()) &&
+      (row[4] === 'improved' || row[4] === 'regressed');
   }
 
   function studyHandoff(frag, page, ui, drafts) {
@@ -1507,7 +1671,17 @@
     return panel;
   }
 
-  function decisionCard({ selection: s, observation: o, validation, followups = [] }, inspect, checkStudy) {
+  function priorLinkedFollowup(followups) {
+    if (followups.at(-1)?.comparison != null) return 0;
+    for (let i = followups.length - 2; i >= 0; --i) {
+      const link = followups[i]?.comparison;
+      if (typeof link?.path === 'string' && link.path.length > 0 &&
+          typeof link.sha256 === 'string' && /^[0-9a-f]{64}(?![\s\S])/.test(link.sha256)) return i + 1;
+    }
+    return 0;
+  }
+
+  function decisionCard({ selection: s, observation: o, validation, followups = [] }, inspect, checkStudy, checkPrior) {
     const card = h('div', 'csv-form decision-card');
     const grid = h('div', 'decision-grid'), comparison = h('div'), prose = h('div');
     comparison.append(h('h3', null, 'Case ' + s.case + ' · ' + o.outcome.replace('_', ' ') + ' · exploratory'),
@@ -1536,6 +1710,15 @@
     if (followups.length) {
       grid.classList.add('has-followup');
       const latest = followupReport(followups.at(-1), followups.length, true, inspect);
+      const prior = checkPrior && priorLinkedFollowup(followups);
+      if (prior) {
+        const label = 'Check prior evidence · follow-up ' + prior;
+        const open = button('btn sm', label, () => {
+          if (open.isConnected && !open.disabled && checkPrior(prior)) open.disabled = true;
+        });
+        open.dataset.key = 'check-prior-followup-' + prior;
+        latest.append(h('p', 'small muted', 'The latest report has no linked comparison. This checks the earlier evidence only.'), open);
+      }
       if (followups.length > 1) {
         const earlier = h('details');
         earlier.appendChild(h('summary', null, 'Earlier reports (' + (followups.length - 1) + ')'));
@@ -1580,7 +1763,68 @@
     'no-citation': 'No citation for this target and subject'
   };
 
-  function studyHistory(study, saved) {
+  // A plan selects all its runs for the validation targets, not only its cited rows.
+  function citedHistoryPlans(study, plans, validation) {
+    const hex = (value, size) => typeof value === 'string' && value.length === size && !/[^0-9a-f]/.test(value);
+    const revision = value => hex(value, 40) || hex(value, 64);
+    const target = /^(steps|benchmarks)\/[a-z0-9][a-z0-9._-]{0,119}(?![\s\S])/;
+    const subject = /^[a-z0-9][a-z0-9._-]{0,119}(?![\s\S])/;
+    if (!hex(study.checksum, 64) || !Array.isArray(study.validation) || !Array.isArray(validation) ||
+        !validation.length || validation.length !== study.validation.length ||
+        !validation.every((ref, i) => typeof ref === 'string' && target.test(ref) && ref === study.validation[i])) return null;
+    const targets = new Set(validation), citations = study.cited_runs;
+    if (targets.size !== validation.length || !citations || typeof citations !== 'object' || Array.isArray(citations)) return null;
+    const cited = new Map(Object.entries(citations)), citedTargets = new Set(), citedRuns = new Set();
+    for (const [key, row] of cited) {
+      const [ref, name, extra] = key.split('#');
+      if (!targets.has(ref) || extra !== undefined || (ref.startsWith('benchmarks/') ? !name || !subject.test(name) : name !== undefined) ||
+          !hex(row?.run, 32) || !revision(row?.commit) || citedRuns.has(row.run)) return null;
+      citedTargets.add(ref);
+      citedRuns.add(row.run);
+    }
+    if (citedTargets.size !== targets.size) return null;
+    const covered = new Set(), planIds = new Set(), selected = [];
+    for (const plan of plans) {
+      if (!hex(plan?.plan_id, 32) || planIds.has(plan.plan_id) || !revision(plan.commit) ||
+          !Array.isArray(plan.runs) || !plan.runs.length) return null;
+      planIds.add(plan.plan_id);
+      let count = 0;
+      for (const row of plan.runs) {
+        if (!targets.has(row?.reference) || !hex(row.run, 32) || (row.reference.startsWith('benchmarks/')
+          ? typeof row.subject !== 'string' || !subject.test(row.subject) : row.subject !== '')) return null;
+        if (!citedRuns.has(row.run) && row.producer !== 'cited-run') continue;
+        const key = row.subject ? row.reference + '#' + row.subject : row.reference;
+        const original = cited.get(key);
+        if (original?.run !== row.run || original.commit !== plan.commit || row.producer !== 'cited-run' ||
+            typeof row.current !== 'boolean' || covered.has(key)) return null;
+        covered.add(key);
+        count += 1;
+      }
+      if (count) {
+        if (count !== plan.runs.length) return null;
+        selected.push(plan.plan_id);
+      }
+    }
+    // The same bound as the existing from_plans history selector.
+    return covered.size === cited.size && selected.length <= 50 ? selected : null;
+  }
+
+  function fullHistorySelection(ids) {
+    return Array.isArray(ids) && ids.length > 0 && ids.length <= 50 && new Set(ids).size === ids.length &&
+      ids.every(id => typeof id === 'string' && id.length === 32 && !/[^a-f0-9]/.test(id));
+  }
+
+  function restoreHistorySelection(intent, plans, validation, study, current) {
+    if (!intent || !current() || !A.may('inspect') || intent.actor !== window.TuldokAuth?.identity() ||
+        intent.check !== study.checksum || !fullHistorySelection(intent.plans) || !Array.isArray(plans) ||
+        !Array.isArray(validation) || !Array.isArray(study.validation) ||
+        validation.length !== study.validation.length || study.validation.some(ref => !validation.includes(ref))) return [];
+    const inventory = new Map();
+    for (const row of plans) inventory.set(row.plan_id, (inventory.get(row.plan_id) || 0) + 1);
+    return intent.plans.every(id => inventory.get(id) === 1) ? intent.plans : [];
+  }
+
+  function studyHistory(study, saved, act, current) {
     const panel = h('details', 'study-history'), toggle = h('summary', null, 'Browse local builds');
     const listing = h('div'), result = h('div');
     toggle.dataset.key = 'study-history';
@@ -1588,7 +1832,19 @@
     result.tabIndex = -1;
     const check = study.checksum;
     function list() {
-      saved.history = { read: P.call('saved_case', { check, history: true }), selected: new Set() };
+      const intent = saved.historySelection;
+      delete saved.historySelection;
+      const history = { selected: new Set() };
+      history.read = P.call('saved_case', { check, history: true }).then(answer => {
+        if (saved.history === history) {
+          for (const id of restoreHistorySelection(intent, answer.history, answer.validation, study, current)) {
+            history.selected.add(id);
+          }
+          history.restorePending = history.selected.size > 0;
+        }
+        return answer;
+      });
+      saved.history = history;
       display();
     }
     function display() {
@@ -1604,8 +1860,22 @@
         const against = history.against;
         const verify = button('btn sm primary', against ? 'Compare selections' : 'Verify selected builds', () => verifyPage());
         verify.dataset.key = 'history-verify';
+        const inputs = new Map();
+        const cited = !against && A.may('inspect') ? citedHistoryPlans(study, plans, validation) : null;
+        const verifyCited = cited && button('btn sm', 'Verify cited builds', () => {
+          if (!verifyCited.isConnected || !panel.open || saved.history !== history || saved.value?.study?.checksum !== check ||
+              history.against || selected.size || !A.may('inspect')) return;
+          for (const id of cited) {
+            selected.add(id);
+            inputs.get(id).checked = true;
+          }
+          update();
+          verifyPage();
+        });
+        if (verifyCited) verifyCited.dataset.key = 'history-verify-cited';
         function update() {
           verify.disabled = !selected.size || !!(against && !against.size);
+          if (verifyCited) verifyCited.disabled = !!selected.size;
         }
         update();
         function choices(side, selection) {
@@ -1617,11 +1887,15 @@
             input.type = 'checkbox';
             input.dataset.key = 'history-' + side + plan.plan_id;
             input.checked = selection.has(plan.plan_id);
+            if (verifyCited) inputs.set(plan.plan_id, input);
             input.addEventListener('change', () => {
               if (input.checked) selection.add(plan.plan_id);
               else selection.delete(plan.plan_id);
               update();
               delete history.readCheck;
+              history.restored?.remove();
+              history.restorePending = false;
+              history.restored = null;
               turn(result);
               result.replaceChildren();
             });
@@ -1655,22 +1929,44 @@
         if (against) group.appendChild(choices('Second', against));
         const hint = against ? 'Choose one build per target and subject on each side. Check one selection to inspect saved rows.'
           : 'Build records only. Verification checks the selected files against this study without running a build.';
-        listing.append(h('p', 'small muted', hint), group, verify, mode);
+        listing.appendChild(h('p', 'small muted', hint));
+        if (history.restorePending) {
+          history.restored = h('p', 'small muted', 'Previous build selection, not yet verified here.');
+          listing.appendChild(history.restored);
+        }
+        listing.append(group, verify, ...(verifyCited ? [verifyCited] : []), mode);
         if (history.focusMode) {
           delete history.focusMode;
           (group.querySelector('fieldset:last-child input') || mode).focus();
         }
         function verifyPage(offset) {
+          history.restored?.remove();
+          history.restorePending = false;
+          history.restored = null;
           const args = { check, from_plans: [...selected] };
           if (against) args.against_plans = [...against];
           else if (study.view) Object.assign(args, { view: true, offset });
-          history.readCheck = P.call('saved_case', args);
+          history.readCheck = { args, actor: window.TuldokAuth?.identity(), read: P.call('saved_case', args) };
           showCheck(true);
         }
         function showCheck(focus) {
-          const owner = { read: history.readCheck };
-          noteResult(result, owner, 'Checking selected evidence…', answer => {
-            result.replaceChildren(answer.study.pair ? pairedEvidence(answer.study) : comparisonEvidence(answer.study, verifyPage));
+          const record = history.readCheck;
+          noteResult(result, record, 'Checking selected evidence…', answer => {
+            const currentActor = () => A.may('inspect') && record.actor === window.TuldokAuth?.identity();
+            if (!currentActor()) { result.replaceChildren(); return; }
+            const note = answer.study;
+            const box = note.pair ? pairedEvidence(note) : comparisonEvidence(note, verifyPage);
+            if (matchedHistoricalStudy(note, record.args)) {
+              const open = button('btn sm', 'Open checked study in Train', () => {
+                if (!open.isConnected || !panel.open || saved.history !== history || history.readCheck !== record ||
+                    saved.value?.study?.checksum !== check || !currentActor()) return;
+                act.keepUI('historicalStudy', { args: record.args, actor: record.actor, read: Promise.resolve(note) });
+                act.go('train', 'history-study');
+              });
+              open.dataset.key = 'open-checked-historical-study';
+              box.appendChild(open);
+            }
+            result.replaceChildren(box);
             if (focus) (result.querySelector('.saved-rows [role="status"]') || result).focus();
           }, verify);
         }
@@ -2148,7 +2444,10 @@
     box.setAttribute('aria-live', 'polite');
     const owner = A.may('owner');
     const previous = state.ui.savedDecision;
+    const historyActor = window.TuldokAuth?.identity();
     const saved = previous?.owner === owner && !previous.away ? previous : { owner };
+    const current = () => state.screen === 'overview' && !state.sel?.overview && state.ui.savedDecision === saved &&
+      historyActor === window.TuldokAuth?.identity();
     if (!saved.read) {
       saved.read = P.call('saved_case', owner ? { include_handoff: true } : {}).then(value => {
         // A return still reads the current Git note. Restore the owner's local selection
@@ -2156,6 +2455,10 @@
         const prior = previous?.value?.handoff;
         if (owner && previous?.owner && prior?.commit && prior.text && value.handoff?.commit === prior.commit
             && value.handoff.text === prior.text) saved.handoffCard = previous.handoffCard;
+        const intent = saved.historySelection;
+        if (intent && (!current() || intent.actor !== historyActor || value.study?.checksum !== intent.check)) {
+          delete saved.historySelection;
+        }
         return saved.value = value;
       }, error => saved.value = { error });
       act.keepUI('savedDecision', saved);
@@ -2182,11 +2485,18 @@
       }
       if (study) {
         const card = studyCard(study, path, () => inspect());
-        card.appendChild(studyHistory(study, saved));
+        card.appendChild(studyHistory(study, saved, act, current));
         box.appendChild(card);
         return;
       }
-      const card = decisionCard(decision, inspect, ref => openCitedStudy(act, ref));
+      const actor = window.TuldokAuth?.identity();
+      const checkPrior = A.may('inspect') ? number => {
+        if (state.screen !== 'overview' || state.sel?.overview === 'report' || state.ui.savedDecision !== saved ||
+            saved.value?.decision !== decision || saved.away || actor !== window.TuldokAuth?.identity() || !A.may('inspect')) return false;
+        inspect(number);
+        return true;
+      } : undefined;
+      const card = decisionCard(decision, inspect, ref => openCitedStudy(act, ref), checkPrior);
       const check = button('btn sm primary', 'Check local evidence', () => inspect());
       check.dataset.key = 'check-saved-case';
       card.prepend(h('p', 'small muted', 'Saved decision · notes/' + path + ' · Local evidence unchecked'));
@@ -2230,7 +2540,7 @@
   }
 
   function rebuildDrawer(aside, sel, state, act) {
-    const opened = state.ui.openedCase;
+    const opened = state.ui.openedCase, actor = window.TuldokAuth?.identity();
     drawer(aside, sel, () => opened?.read || Promise.resolve(null), (ins, note) => {
       const plan = note?.comparison
         ? (note.comparison.state === 'needs-build' ? note.comparison.plan : null)
@@ -2250,7 +2560,10 @@
         refreshPlan: () => { startCase(act, opened.load, opened.offset, opened.preview); act.reopen(); },
         go: (screen, id) => {
           if (state.ui.openedCase !== opened) return;
-          if (id.startsWith('env:')) act.keepUI('runtimePlan', { env: id, plan: sel, opened });
+          if (id.startsWith('env:')) {
+            if (screen !== 'train' || !canOpenPlanRuntime(state, aside, sel, actor)) return;
+            act.keepUI('runtimePlan', { env: id, plan: sel, actor, opened });
+          }
           if (id.startsWith('request:')) opened.request = id;
           act.go(screen, id);
         }
@@ -2321,19 +2634,54 @@
     add(page.next, 'Next', 'csv-next');
   }
 
-  function showTableControls(box, page) {
+  function checkedHistoricalCaseIndex(note) {
+    const { table, files, validation } = note.comparison, view = note.view;
+    if (!table?.counts || table.display !== undefined || !Array.isArray(table.rows) || !Array.isArray(files) ||
+        !Array.isArray(validation) || !Array.isArray(view?.controls?.agreement) || !view.compare ||
+        table.columns?.length !== 5 || table.columns[0] !== 'case') return null;
+    const columns = table.summary?.columns;
+    if (!columns || !['key', 'truth', 'prediction', 'baseline'].every(name =>
+      typeof columns[name] === 'string' && columns[name] && columns[name] === view.compare[name])) return null;
+    const hasFile = (side, selection) => {
+      if (!side || typeof selection.target !== 'string') return false;
+      const ref = selection.target.startsWith('steps/') ? selection.target : 'steps/' + selection.target;
+      return ref === side.reference && selection.output === side.output && validation.includes(ref) &&
+        typeof side.run === 'string' && /^[a-f0-9]{32}(?![\s\S])/.test(side.run) &&
+        typeof side.file_sha256 === 'string' && /^[a-f0-9]{64}(?![\s\S])/.test(side.file_sha256) &&
+        files.filter(file => file.state === 'matched' && file.comparison === 'bytes' && file.target === ref &&
+          file.subject === '' && file.name === side.output && file.run === side.run && file.sha256 === side.file_sha256).length === 1;
+    };
+    if (!hasFile(table.source, view) || !hasFile(table.baseline, view.compare)) return null;
+    return new Set(view.controls.agreement);
+  }
+
+  function showTableControls(box, page, indexed, showCase) {
     if (page.controls) {
       const controls = h('section', 'csv-controls');
       controls.setAttribute('aria-label', 'Controls before filtering');
       controls.appendChild(h('h5', null, 'Controls before filtering · author criteria'));
       for (const item of page.controls) {
         controls.appendChild(h('p', item.exceptions ? 'exception' : null, item.description));
+        const id = item.first_exception, pair = item.observed;
+        if (!showCase || !indexed.columns.has(item.column) || !Number.isSafeInteger(item.checked) ||
+            !Number.isSafeInteger(item.exceptions) || item.exceptions < 1 || item.exceptions > item.checked ||
+            typeof id !== 'string' || !id.trim() || typeof pair?.selected !== 'string' || !pair.selected.trim() ||
+            typeof pair?.baseline !== 'string' || !pair.baseline.trim() || pair.selected === pair.baseline) continue;
+        const cell = indexed.cases.get(id);
+        if (cell) {
+          cell.tabIndex = -1;
+          controls.appendChild(button('btn sm', 'Show first exception for ' + item.column + ' · case ' + id, () => {
+            if (controls.isConnected && cell.isConnected && showCase()) cell.focus();
+          }));
+        } else if (!indexed.cases.has(id)) {
+          controls.appendChild(h('p', 'small muted', 'The first checked exception is not on this page.'));
+        }
       }
       box.appendChild(controls);
     }
   }
 
-  function savedRows(page, view, changePage) {
+  function savedRows(page, view, changePage, history) {
     const box = h('section', 'saved-rows');
     box.setAttribute('aria-label', 'Saved CSV view');
     box.appendChild(h('h4', null, 'Exploratory view · ' + page.source.reference + ' · ' + page.source.output));
@@ -2343,10 +2691,13 @@
       box.appendChild(h('p', 'small', counts.improved + ' improved · ' + counts.regressed
         + ' regressed · ' + counts.unpaired + ' unpaired · showing ' + (view.outcome || 'all').replace('_', ' ')));
     }
-    showTableControls(box, page);
+    const indexed = history && {columns:history.columns,cases:new Map()};
+    const table = outputRows(page.display || page, null, indexed && ((id, cell) =>
+      indexed.cases.set(id, indexed.cases.has(id) ? null : cell)));
+    showTableControls(box, page, indexed, history?.active);
     const bar = h('div', 'filters saved-paging');
     tablePaging(bar, page, changePage, ' rows');
-    box.append(bar, outputRows(page.display || page));
+    box.append(bar, table);
     if (page.display) {
       const raw = h('details');
       raw.append(h('summary', null, 'Raw CSV values'), outputRows(page));
@@ -2434,7 +2785,7 @@
     return box;
   }
 
-  function showSharedInputs(box, { shared_inputs: inputs, files }) {
+  function showSharedInputs(box, { shared_inputs: inputs, files }, sharedRunAction) {
     if (!inputs) return;
     if (inputs.state !== 'shared') {
       box.appendChild(h('p', 'small muted', 'Inputs across selected runs · ' + inputs.description));
@@ -2454,6 +2805,8 @@
       const group = h('section', 'file-evidence');
       group.append(h('strong', null, input.reference), h('p', 'mono', input.run));
       for (const use of input.consumers) group.appendChild(consumer(use.run, use.depth));
+      const inspect = sharedRunAction?.(input);
+      if (inspect) group.appendChild(inspect);
       grid.appendChild(group);
     }
     section.appendChild(grid);
@@ -2488,7 +2841,7 @@
     return section;
   }
 
-  function comparisonEvidence(note, changePage, openBenchmark) {
+  function comparisonEvidence(note, changePage, openBenchmark, history, {controlAction, currentCasesAction, sharedRunAction} = {}) {
     const { citation, state, plan, files, assessments, from_plans: plans } = note.comparison;
     const evidence = citation || note.comparison;
     const report = citation ? note.followups[citation.followup - 1] : note;
@@ -2523,9 +2876,9 @@
       }
       box.appendChild(group);
     }
-    showSharedInputs(box, note.comparison);
+    showSharedInputs(box, note.comparison, sharedRunAction);
     if (note.comparison.input_history?.length) box.appendChild(inputHistory(note.comparison.input_history));
-    if (note.comparison.table) box.appendChild(savedRows(note.comparison.table, note.view, changePage));
+    if (note.comparison.table) box.appendChild(savedRows(note.comparison.table, note.view, changePage, history));
     showLocalInputs(box, plan);
     const context = [h('p', 'small', report.evidence)];
     if (citation) context.push(h('p', 'mono', 'Receipt at ' + citation.revision + ' · SHA-256 ' + citation.sha256));
@@ -2540,7 +2893,7 @@
       const studies = h('div', 'report-studies');
       for (const result of assessments) {
         const view = evidence.studies[result.benchmark], study = h('section');
-        study.append(h('h3', null, view.title), assessmentSection(view, false, result));
+        study.append(h('h3', null, view.title), assessmentSection(view, false, result, {controlAction, currentCasesAction}));
         if (openBenchmark && state !== 'needs-build') study.appendChild(button('btn sm', 'Inspect ' + view.name, () => openBenchmark(view.name)));
         studies.appendChild(study);
       }
@@ -2722,9 +3075,123 @@
     return group;
   }
 
+  const recordedRunID = value => typeof value === 'string' && /^[a-f0-9]{32}(?![\s\S])/.test(value);
+  const objectiveName = value => typeof value === 'string' && /^[a-z0-9][a-z0-9._-]{0,119}(?![\s\S])/.test(value);
+
+  function checkedObjectiveTarget(compared, benchmark) {
+    if (!objectiveName(benchmark) || compared.citation || compared.from_plans !== undefined || compared.state !== 'matched' ||
+        compared.coverage?.validation !== 'matched' || compared.receipt_check?.all_files_matched !== true) return null;
+    const target = 'benchmarks/' + benchmark;
+    return Array.isArray(compared.validation) && compared.validation.includes(target) && Array.isArray(compared.files) ? target : null;
+  }
+
+  function citedObjectiveRun(compared, target, subject) {
+    const pin = compared.runs?.[target + '#' + subject];
+    if (!recordedRunID(pin?.run) ||
+        typeof pin.commit !== 'string' || !/^[a-f0-9]{40}(?:[a-f0-9]{24})?(?![\s\S])/.test(pin.commit) ||
+        !pin.files || typeof pin.files !== 'object' || Array.isArray(pin.files)) return null;
+    const files = compared.files.filter(f => f?.target === target && f.subject === subject);
+    if (files.length !== Object.keys(pin.files).length || new Set(files.map(f => f.name)).size !== files.length ||
+        files.filter(f => f.comparison === 'observations').length !== 1) return null;
+    return files.every(f => objectiveName(f.name) && Object.hasOwn(pin.files, f.name) &&
+      typeof f.sha256 === 'string' && /^[a-f0-9]{64}(?![\s\S])/.test(f.sha256) &&
+      f.sha256 === pin.files[f.name] && f.expected === f.sha256 && f.state === 'matched' &&
+      f.producer === 'cited-run' && f.run === pin.run && f.commit === pin.commit && f.original?.source === 'receipt' &&
+      f.original.run === pin.run && f.original.commit === pin.commit) ? pin.run : null;
+  }
+
+  function recordedObjectiveRuns(compared, benchmark, { status, rule, examples }) {
+    if (status !== 'incomplete' || !objectiveName(rule?.baseline) || !objectiveName(rule.subject) ||
+        rule.baseline === rule.subject || !Array.isArray(examples) || !examples.some(e => Number.isFinite(e?.value) && e.target === null)) return null;
+    const target = checkedObjectiveTarget(compared, benchmark);
+    if (!target) return null;
+    // These are the receipt's runs for the objective's two subjects, not proof of a case pair.
+    const selected = citedObjectiveRun(compared, target, rule.subject), control = citedObjectiveRun(compared, target, rule.baseline);
+    return selected && control && selected !== control ? {selected, control} : null;
+  }
+
+  function currentObjectiveIntent(compared, benchmark, {status, rule, examples, cases, passed, misses}) {
+    if (status !== 'missed' || !Array.isArray(examples) || !examples.length || !Number.isSafeInteger(misses) ||
+        misses <= examples.length || !Number.isSafeInteger(cases) || !Number.isSafeInteger(passed) || passed < 0 ||
+        cases - passed !== misses || !objectiveName(rule?.subject) || !objectiveName(rule.metric) ||
+        (rule.baseline !== undefined && (!objectiveName(rule.baseline) || rule.baseline === rule.subject))) return null;
+    const target = checkedObjectiveTarget(compared, benchmark);
+    const metrics = compared.studies?.[benchmark]?.metrics;
+    if (!target || !Array.isArray(metrics) || metrics.filter(m => m?.id === rule.metric).length !== 1) return null;
+    const selected = citedObjectiveRun(compared, target, rule.subject);
+    if (!selected) return null;
+    if (rule.baseline) {
+      const control = citedObjectiveRun(compared, target, rule.baseline);
+      if (!control || control === selected) return null;
+    }
+    return {benchmark, subject:rule.subject, metric:rule.metric, ...(rule.baseline && {baseline:rule.baseline}),
+      currentObjective:{metric:rule.metric, baseline:rule.baseline || ''}};
+  }
+
+  function directSharedInput(input, pairs, shared) {
+    if (!recordedRunID(input.run) || typeof input.reference !== 'string' ||
+        !/^(?:datasets|recipes|steps|benchmarks)\/[a-z0-9][a-z0-9._-]{0,119}(?![\s\S])/.test(input.reference) ||
+        shared.filter(item => item.run === input.run).length !== 1 || !Array.isArray(input.consumers)) return false;
+    const direct = new Set();
+    const seen = new Set();
+    for (const use of input.consumers) {
+      if (!recordedRunID(use?.run) || use.run === input.run || seen.has(use.run)) return false;
+      seen.add(use.run);
+      if (use.depth === 1) direct.add(use.run);
+    }
+    return [...pairs.values()].some(({selected, control}) => direct.has(selected) && direct.has(control));
+  }
+
   function checkedReport(note, opened, act, changePage, reports, workspace) {
     const { citation, state, validation } = note.comparison;
-    const box = comparisonEvidence(note, changePage, name => act.openBenchmark(name));
+    const actor = window.TuldokAuth?.identity(), selection = workspace.sel?.train, read = opened.read;
+    const active = () => !!actor && actor === window.TuldokAuth?.identity() && A.may('inspect') &&
+      workspace.screen === 'train' && workspace.sel?.train === selection && workspace.ui.openedCase === opened && opened.read === read;
+    function inspectRun(run, label, context) {
+      const open = button('btn sm', label, () => {
+        if (!open.isConnected || !active()) return;
+        const key = 'run:' + run;
+        if (workspace.ui.fromCase?.run === run) {
+          act.keepUI('fromCase', null);
+          // A drawer already on this run must drop its old case return control.
+          if (selection === key) return act.reopen();
+        }
+        act.select(key);
+      });
+      open.setAttribute('aria-label', label + ' for ' + context);
+      return open;
+    }
+    const pairs = new Map();
+    if (active()) {
+      for (const report of note.comparison.assessments) {
+        for (const row of report.objectives) {
+          const pair = recordedObjectiveRuns(note.comparison, report.benchmark, row);
+          if (pair) pairs.set(row, pair);
+        }
+      }
+    }
+    const box = comparisonEvidence(note, changePage, name => act.openBenchmark(name), undefined, {
+      controlAction: row => {
+        const pair = pairs.get(row);
+        return pair && inspectRun(pair.control, 'Inspect recorded control run', row.rule.title + ' · ' + row.rule.baseline);
+      },
+      currentCasesAction: (benchmark, row) => {
+        const intent = active() && currentObjectiveIntent(note.comparison, benchmark, row);
+        if (!intent) return null;
+        const open = button('btn sm', 'Inspect current cases for this objective', () => {
+          if (!open.isConnected || !active()) return;
+          act.keepUI('inspection', {...intent});
+          act.openBenchmark(benchmark, 'subject:' + intent.subject);
+        });
+        return open;
+      },
+      sharedRunAction: input => {
+        if (!pairs.size || !directSharedInput(input, pairs, note.comparison.shared_inputs.shared)) return null;
+        const open = inspectRun(input.run, 'Inspect recorded input run', input.reference);
+        open.dataset.key = 'shared-input-run:' + input.run;
+        return open;
+      },
+    });
     if (opened.studyCheck) {
       const { checkedAt } = opened.studyCheck;
       const stamp = h('time', 'small muted', 'Last study check · ' + time(checkedAt));
@@ -2939,8 +3406,70 @@
     return box;
   }
 
+  function matchedHistoricalStudy(note, args) {
+    const compared = note?.comparison, plans = args.from_plans;
+    return !args.against_plans && note && note.checksum === args.check && !note.pair && !compared?.citation &&
+      compared?.state === 'matched' && Array.isArray(compared.from_plans) && Array.isArray(plans) && plans.length > 0 &&
+      compared.from_plans.length === plans.length && plans.every((id, i) => compared.from_plans[i] === id) &&
+      (args.view ? compared.table?.offset === (args.offset ?? 0) : !compared.table);
+  }
+
+  // The historical result is only a read. Do not enter the current Train report or request paths.
+  function historicalStudy(main, state, act) {
+    const scope = state.ui.historicalStudy;
+    const active = () => scope && state.sel.train === 'history-study' && state.screen === 'train' &&
+      state.ui.historicalStudy === scope && A.may('inspect') && scope.actor === window.TuldokAuth?.identity();
+    paint(main, () => Promise.resolve(), frag => {
+      let intent;
+      const back = button('btn sm ghost', 'Back to Overview', () => {
+        if (back.isConnected && active() && intent && intent.read === scope.read) {
+          const {check, plans} = intent;
+          act.keepUI('savedDecision', {owner:A.may('owner'),historySelection:{check,plans,actor:scope.actor}});
+        }
+        act.go('overview');
+      });
+      frag.append(h('h2', null, 'Checked historical study'), back);
+      if (!active()) {
+        frag.appendChild(h('p', 'note', 'Verify the historical selection on Overview before opening it here.'));
+        return;
+      }
+      const body = h('section');
+      body.setAttribute('role', 'status');
+      frag.appendChild(body);
+      function display() {
+        const shown = scope.read;
+        noteResult(body, scope, 'Reading the selected historical page…', note => {
+          if (!active()) { body.textContent = ''; return; }
+          if (!note) {
+            body.replaceChildren(h('p', 'note', 'Could not check that page against the selected historical plans. Verify again from Overview.'));
+            return;
+          }
+          const { check, from_plans: plans } = scope.args;
+          const renderArgs = scope.args.view === true ? {...scope.args, offset:note.comparison?.table?.offset} : scope.args;
+          if (fullHistorySelection(plans) && matchedHistoricalStudy(note, renderArgs)) intent = {check,plans:[...plans],read:shown};
+          const columns = scope.args.view === true ? checkedHistoricalCaseIndex(note) : null;
+          const history = columns && { columns, active:() => active() && body.isConnected && scope.read === shown };
+          body.replaceChildren(comparisonEvidence(note, offset => {
+            if (!active() || !body.isConnected || scope.read !== shown || scope.args.view !== true ||
+                !Number.isSafeInteger(offset) || offset < 0) return;
+            const args = { ...scope.args, offset };
+            scope.read = P.call('saved_case', args).then(answer => matchedHistoricalStudy(answer?.study, args) ? answer.study : null,
+              () => null);
+            display();
+          }, undefined, history), h('p', 'small', 'Proposed next experiment · author interpretation unchecked'),
+          h('p', 'decision-text', note.next_experiment));
+        });
+      }
+      display();
+    });
+  }
+
   function train(main, aside, state, act, data) {
     const sel = state.sel.train || null;
+    if (sel === 'history-study') {
+      historicalStudy(main, state, act);
+      return closeDrawer(aside);
+    }
     if (sel?.startsWith('table:')) {
       outputTable(main, sel, state, act);
       return closeDrawer(aside);
@@ -2993,7 +3522,7 @@
         const ul = h('ul', 'rows');
         for (const r of requests) {
           const li = h('li'), key = 'request:' + r.id, b = button('row request'); b.setAttribute('aria-pressed', String(key === sel)); b.dataset.key = 'open-' + key;
-          b.appendChild(requestState(r.state)); const t = h('span'); t.appendChild(h('span', 'title', 'A build of ' + covering(r))); t.appendChild(h('span', 'sub', 'asked by ' + who(r.requested_by) + (r.scratch ? ' · from the code as it is' : '') + (r.problem ? ' · ' + r.problem : ''))); b.appendChild(t);
+          b.appendChild(requestState(r)); const t = h('span'); t.appendChild(h('span', 'title', 'A build of ' + covering(r))); t.appendChild(h('span', 'sub', 'asked by ' + who(r.requested_by) + (r.scratch ? ' · from the code as it is' : '') + (r.problem ? ' · ' + r.problem : ''))); b.appendChild(t);
           b.appendChild(h('span', 'sub num', time(r.requested_at)));
           b.addEventListener('click', () => act.select(key === sel ? null : key)); li.appendChild(b); ul.appendChild(li);
         }
@@ -3051,19 +3580,33 @@
     if (!sel) return closeDrawer(aside);
     if (sel === 'endpoint' && window.LabGenerate) window.LabGenerate.drawer(aside, act);
     else if (sel.startsWith('run:')) runDrawer(aside, sel, act, data, state);
-    else if (sel.startsWith('request:')) requestDrawer(aside, sel, act, data, state.ui.openedCase);
+    else if (sel.startsWith('request:')) requestDrawer(aside, sel, act, data, state);
     else if (sel.startsWith('rebuild:')) rebuildDrawer(aside, sel, state, act);
-    else if (sel.startsWith('plan:')) A.planView(aside, sel, (screen, id) => {
-      if (id?.startsWith('env:')) act.keepUI('runtimePlan', {env: id, plan: sel});
-      act.go(screen, id);
-    }, () => {
-      const one = sel.replace(/^plan:(recover:)?/, '');
-      if (one.startsWith('benchmarks/') && !one.includes(',')) act.openBenchmark(nameOfRef(one));
-      else act.select(data.map.byId.has(one) ? one : null);
-    });
+    else if (sel.startsWith('plan:')) {
+      const from = state.ui.fromCancelledPlan;
+      const canReturn = () => from?.plan === sel && state.ui.fromCancelledPlan === from &&
+        state.screen === 'train' && state.sel.train === sel &&
+        A.may('inspect') && from.actor === window.TuldokAuth?.identity();
+      const fromRequest = canReturn();
+      const actor = window.TuldokAuth?.identity();
+      A.planView(aside, sel, (screen, id) => {
+        if (id?.startsWith('env:')) {
+          if (screen !== 'train' || !canOpenPlanRuntime(state, aside, sel, actor)) return;
+          act.keepUI('runtimePlan', {env: id, plan: sel, actor});
+        }
+        act.go(screen, id);
+      }, fromRequest ? () => {
+        if (aside._for !== sel || !canReturn()) return;
+        act.keepUI('fromCancelledPlan', null);
+        act.go('train', from.request);
+      } : () => {
+        const one = sel.replace(/^plan:(recover:)?/, '');
+        if (one.startsWith('benchmarks/') && !one.includes(',')) act.openBenchmark(nameOfRef(one));
+        else act.select(data.map.byId.has(one) ? one : null);
+      }, fromRequest);
+    }
     else if (sel.startsWith('env:')) {
-      const origin = state.ui.runtimePlan;
-      envDrawer(aside, sel, act, data, origin?.opened && origin.opened !== state.ui.openedCase ? null : origin);
+      envDrawer(aside, sel, act, state);
     }
     else if (sel.startsWith('serve:') && window.LabServing) window.LabServing.drawer(aside, sel, act);
     else if (window.LabEditor && window.LabEditor.owns(sel, data)) window.LabEditor.drawer(aside, sel, act, data, 'train');
@@ -3154,8 +3697,13 @@
     drawer(aside, key, () => Promise.all([P.read('run', { run: id }), P.call('progress', { run: id }),
       T ? T.read(id, state.ui).catch(error => ({ error })) : null, T ? P.read('runs').then(a => a.runs, () => []) : []]), (ins, [r, pr, tr, runs]) => {
       const origin = state.ui.fromCase;
-      if (origin?.run === id) {
-        ins.appendChild(button('btn sm primary', 'Back to case · ' + (origin.inspection.case || origin.inspection.subject), () => {
+      const fromCase = () => origin?.run === id && state.ui.fromCase === origin && A.may('inspect') &&
+        origin.actor === window.TuldokAuth?.identity();
+      if (fromCase()) {
+        const label = origin.producers?.subject ? 'Back to case' : 'Back to current case';
+        ins.appendChild(button('btn sm primary', label + ' · ' + (origin.inspection.case || origin.inspection.subject), () => {
+          if (!fromCase()) return;
+          act.keepUI('fromCase', { ...origin, returning: true });
           act.keepUI('inspection', origin.inspection);
           act.keepUI('focusCase', true);
           act.openBenchmark(origin.inspection.benchmark, origin.key);
@@ -3245,17 +3793,56 @@
       }
     });
   }
-  function requestDrawer(aside, key, act, data, opened) {
-    const id = key.slice(8);
+  function plannedRequestReuse(request, id, current, inspect) {
+    const cover = request.covers;
+    const record = value => value && typeof value === 'object' && !Array.isArray(value);
+    if (request.id !== id || !recordedRunID(id) || request.scratch !== false || cover?.scratch !== false ||
+        typeof cover.commit !== 'string' || !/^[a-f0-9]{40}(?:[a-f0-9]{24})?(?![\s\S])/.test(cover.commit) ||
+        typeof request.every !== 'boolean' || cover.every !== request.every ||
+        !Array.isArray(request.targets) || !Array.isArray(cover.targets) || cover.targets.length !== request.targets.length ||
+        !cover.targets.every((target, i) => typeof target === 'string' && target === request.targets[i]) ||
+        !record(cover.products) || !record(cover.definitions)) return null;
+
+    const listed = h('ul', 'links'), limit = 32;
+    let shown = 0, omitted = false;
+    for (const [ref, run] of Object.entries(cover.products)) {
+      const digest = Object.hasOwn(cover.definitions, ref) ? cover.definitions[ref] : null;
+      if (shown === limit || !/^(?:datasets|recipes|steps|benchmarks)\/[a-z0-9][a-z0-9._-]{0,119}(?![\s\S])/.test(ref) ||
+          !recordedRunID(run) || typeof digest !== 'string' || !/^[a-f0-9]{64}(?![\s\S])/.test(digest)) {
+        omitted = true; continue;
+      }
+      const li = h('li'), open = button('btn sm', 'Inspect run', () => {
+        if (open.isConnected && current()) inspect(run);
+      });
+      open.dataset.key = 'planned-reuse:' + ref;
+      open.setAttribute('aria-label', 'Inspect run ' + run + ' listed for ' + ref);
+      li.append(h('span', 'mono', ref + ' · ' + run), open);
+      listed.appendChild(li); shown++;
+    }
+    if (!shown) return null;
+    const details = h('details');
+    details.append(h('summary', null, 'Planned reuse at request time'),
+      h('p', 'note', 'These runs were listed for reuse. This record does not establish that they can be reused now.'), listed);
+    if (omitted) details.appendChild(h('p', 'note', 'Some recorded entries are not shown.'));
+    return details;
+  }
+  function requestDrawer(aside, key, act, data, state) {
+    const id = key.slice(8), opened = state.ui.openedCase;
+    const requestActor = window.TuldokAuth?.identity();
+    const currentRequest = () => aside._for === key && state.screen === 'train' && state.sel.train === key &&
+      A.may('inspect') && requestActor === window.TuldokAuth?.identity();
     drawer(aside, key, () => P.read('build_request', { request: id }), (ins, r) => {
       const hd = h('header'); hd.appendChild(h('span', 'kicker', 'build request ' + r.id)); hd.appendChild(h('h2', null, 'A build of ' + covering(r)));
-      const meta = h('div', 'ins-meta'); meta.appendChild(requestState(r.state)); hd.appendChild(meta); ins.appendChild(hd);
+      const meta = h('div', 'ins-meta'); meta.appendChild(requestState(r)); hd.appendChild(meta); ins.appendChild(hd);
       const waiting = r.state === 'awaiting-approval', cancellable = waiting || P.active(r.state);
       if (opened?.request === key && !cancellable) {
         ins.appendChild(button('btn primary', 'Return to case and check evidence', () => recheckCase(opened, act)));
       }
       if (r.state === 'succeeded' && !r.every && r.targets.length === 1 && r.targets[0].startsWith('benchmarks/')) {
-        ins.appendChild(button('btn primary', 'Inspect results', () => act.openBenchmark(nameOfRef(r.targets[0]))));
+        const current = h('div');
+        current.append(button('btn primary', 'Inspect current benchmark', () => act.openBenchmark(nameOfRef(r.targets[0]))),
+          h('p', 'note', 'This view may include later runs.'));
+        ins.appendChild(current);
       }
       if (r.state === 'declined' && r.problem) ins.appendChild(h('p', 'reason', 'Declined: ' + r.problem));
       if (waiting) A.pendingReview(ins, r.id);
@@ -3277,7 +3864,16 @@
           actions.appendChild(inspect);
         }
         if (r.every || r.targets.length) {
-          const retry = button('btn sm', 'Review a fresh plan', () => act.select((r.covers?.recover ? 'plan:recover:' : 'plan:') + (r.every ? '*' : r.targets.join(','))));
+          const recovery = !!r.covers?.recover;
+          const plan = (recovery ? 'plan:recover:' : 'plan:') + (r.every ? '*' : r.targets.join(','));
+          const actor = window.TuldokAuth?.identity();
+          const retry = button('btn sm', 'Review a fresh plan', () => {
+            if (!retry.isConnected || aside._for !== key || !A.may('inspect') || actor !== window.TuldokAuth?.identity()) return;
+            if (!recovery && r.state === 'cancelled' && id === r.id && /^[a-f0-9]{32}(?![\s\S])/.test(id)) {
+              act.keepUI('fromCancelledPlan', {request: key, plan, actor});
+            }
+            act.select(plan);
+          });
           retry.dataset.key = 'replan:' + r.id;
           actions.appendChild(retry);
         }
@@ -3297,9 +3893,29 @@
       }
       ins.appendChild(su.dl);
       const steps = (r.covers && r.covers.steps) || [];
+      const historical = r.state === 'declined' || r.state === 'cancelled';
       const ul = h('ul', 'links');
-      for (const s of steps) { const m = data.map.byId.get(s.reference), li = h('li'); const b = button(null, m ? Tree.nameOf(m) : s.reference, m ? () => act.select(m.id) : null); if (!m) b.disabled = true; if (s.subjects && s.subjects.length) b.appendChild(h('span', 'why', 'subjects: ' + s.subjects.join(', '))); li.appendChild(b); ul.appendChild(li); }
-      ins.appendChild(block('What it covers · ' + plural(steps.length, 'step'), steps.length ? ul : h('p', 'note', 'Nothing.')));
+      for (const s of steps) {
+        const m = data.map.byId.get(s.reference), li = h('li');
+        const label = historical ? h('span', 'mono', s.reference)
+          : button(null, m ? Tree.nameOf(m) : s.reference, m ? () => act.select(m.id) : null);
+        if (!historical && !m) label.disabled = true;
+        if (s.subjects && s.subjects.length) label.appendChild(h('span', 'why', 'subjects: ' + s.subjects.join(', ')));
+        li.appendChild(label);
+        if (historical && m && A.may('inspect')) {
+          const current = button('btn sm ghost', 'Open current workspace view', () => {
+            if (aside._for === key && A.may('inspect')) act.select(m.id);
+          });
+          current.setAttribute('aria-label', 'Open current workspace view of ' + s.reference);
+          li.appendChild(current);
+        }
+        ul.appendChild(li);
+      }
+      const coverage = block((historical ? 'What it covered · ' : 'What it covers · ') + plural(steps.length, 'step'),
+        steps.length ? ul : h('p', 'note', 'Nothing.'));
+      if (historical && steps.length) coverage.appendChild(h('p', 'note',
+        'Historical definition contents are not shown.'));
+      ins.appendChild(coverage);
       if (r.covers && r.covers.definitions) {
         const definitions = h('details');
         const label = waiting ? 'Awaiting review' : r.state === 'declined' ? 'Declined' :
@@ -3307,6 +3923,14 @@
         definitions.append(h('summary', null, label + ' · definitions at request time'),
           h('p', 'note', Object.keys(r.covers.definitions).join(', ')));
         ins.appendChild(definitions);
+      }
+      if (historical && currentRequest()) {
+        const readTurn = aside._turn;
+        const reuse = plannedRequestReuse(r, id, () => currentRequest() && aside._turn === readTurn, run => {
+          if (state.ui.fromCase?.run === run) act.keepUI('fromCase', null);
+          act.select('run:' + run);
+        });
+        if (reuse) ins.appendChild(reuse);
       }
       const rl = h('ul', 'rows');
       for (const run of r.runs || []) { const li = h('li'), b = button('row'); b.style.gridTemplateColumns = 'minmax(0, 1fr) auto'; const t = h('span'); t.appendChild(h('span', 'title', run.reference + (run.subject ? ' · ' + run.subject : ''))); t.appendChild(h('span', 'sub', [time(run.finished_at || run.started_at || run.queued_at), seconds(run.seconds)].filter(Boolean).join(' · '))); b.appendChild(t); b.appendChild(runState(run.state)); b.addEventListener('click', () => act.select('run:' + run.id)); li.appendChild(b); rl.appendChild(li); }
@@ -3473,9 +4097,16 @@
     return closeDrawer(aside);
   }
 
+  function canOpenPlanRuntime(state, aside, origin, actor) {
+    return state.screen === 'train' && state.sel.train === origin && aside._for === origin &&
+      A.may('inspect') && actor === window.TuldokAuth?.identity();
+  }
+
   /** An environment: what it asks, what was found on this machine, and Check again, Connect and Disconnect. */
-  function envDrawer(aside, key, act, data, origin) {
-    const ref = key.slice(4);
+  function envDrawer(aside, key, act, state) {
+    const ref = key.slice(4), origin = state.ui.runtimePlan;
+    const canReturn = () => origin?.env === key && state.ui.runtimePlan === origin &&
+      canOpenPlanRuntime(state, aside, key, origin.actor) && (!origin.opened || state.ui.openedCase === origin.opened);
     drawer(aside, key, () => P.read('environment', { reference: ref }), (ins, e) => {
       const hd = h('header'); hd.appendChild(h('span', 'kicker', 'environment · ' + e.reference)); const t = h('h2', null, e.title); t.tabIndex = -1; hd.appendChild(t);
       const meta = h('div', 'ins-meta'); meta.appendChild(modelState(e.state)); if (e.origin) meta.appendChild(h('span', 'small faint', e.origin)); hd.appendChild(meta); ins.appendChild(hd);
@@ -3488,8 +4119,9 @@
       if (e.recorded_at) su.put('Recorded', time(e.recorded_at));
       ins.appendChild(su.dl);
       if (e.problems && e.problems.length) { const ul = h('ul', 'plain'); for (const p of e.problems) ul.appendChild(h('li', 'small warnline', typeof p === 'string' ? p : p.message || JSON.stringify(p))); ins.appendChild(block('What the check found', ul)); }
-      if (origin?.env === key) {
+      if (e.reference === ref && canReturn()) {
         const back = button('btn primary', 'Review updated plan', () => {
+          if (!back.isConnected || !canReturn()) return;
           act.keepUI('runtimePlan', null);
           if (origin.opened) recheckCase(origin.opened, act, origin.plan);
           else act.select(origin.plan);

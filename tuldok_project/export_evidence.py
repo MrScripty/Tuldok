@@ -1,9 +1,10 @@
 """Describe receipts in a reviewed Git tree. Never open a project, product or working copy file."""
 import json
 import os
+import re
 
-from . import case_notes, operations, receipt_review, replay, snapshot
-from .store import ProjectError
+from . import case_notes, decision_proposal, documents, folder, operations, receipt_review, replay, saved_comparison, snapshot
+from .errors import ProjectError
 
 MAX_BYTES = 32 * 1024 * 1024
 MAX_FILES = 4096
@@ -22,6 +23,21 @@ def _parse(project_id, raw):
     return receipt_review.read(project_id, raw)
 
 
+
+def _saved_metadata(document, raw, prefix):
+    """Identify only strict objects naming this exact project; read citation selectors, not results."""
+    if (document.get('format') != saved_comparison.REPORT_FORMAT
+            or document.get('project_path') != (prefix or '.')):
+        return None
+    try:
+        _, selected = saved_comparison.review_metadata(raw)
+        if not re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', selected['revision']):
+            raise ValueError
+    except (KeyError, TypeError, ValueError, RecursionError, snapshot.SnapshotError):
+        return False
+    return selected
+
+
 def _candidates(inventory, notes):
     """Prioritize managed notes. Count each potential report against both response bounds."""
     candidates = {}
@@ -31,7 +47,7 @@ def _candidates(inventory, notes):
         mode, blob, size = inventory[path]
         if mode not in (b'100644', b'100755') or not path.lower().endswith(('.json', '.md')):
             continue
-        if size > operations.RECEIPT_LIMIT:
+        if size > (folder.DEFINITION_LIMIT if path.lower().endswith('.json') else operations.RECEIPT_LIMIT):
             continue
         if total + size > MAX_BYTES or len(candidates) >= MAX_FILES:
             skipped.add(path)
@@ -41,21 +57,60 @@ def _candidates(inventory, notes):
     return candidates, skipped
 
 
-def review(top, project_id, inventory, prefix, code_root, warnings):
+def _proposal_basis(document, raw, project_id, prefix):
+    if (document.get('format') != decision_proposal.FORMAT
+            or document.get('project') != {'id': project_id, 'path': prefix or '.'}
+            or len(raw) > decision_proposal.NOTE_LIMIT):
+        return None
+    try:
+        proposal = decision_proposal._decode(raw)
+    except decision_proposal.Refused:
+        return None
+    return dict(revision=proposal['basis_revision'], linked_comparison='comparison_report' in proposal)
+
+
+def review(top, project_id, inventory, prefix, code_root, warnings, *, saved_reports=None, proposal_bases=None):
     """Read each distinct candidate blob once and resolve every follow-up against that same revision."""
-    candidates, skipped = _candidates(inventory, os.path.join(prefix, 'notes', ''))
+    notes = os.path.join(prefix, folder.NOTES, '')
+    candidates, skipped = _candidates(inventory, notes)
+
+    def proposal_path(path):
+        return path.startswith(notes) and path.endswith('.json')
+
+    note_blobs = {blob for path, (blob, size) in candidates.items()
+                  if proposal_bases is not None and proposal_path(path) and size <= decision_proposal.NOTE_LIMIT}
     incomplete = bool(skipped)
     if skipped:
         warnings.append(f'Comparison search incomplete. {len(skipped)} candidate files exceed the review budget.')
     parsed = {}
+    saved, proposals = {}, {}
     for blob, raw in snapshot.read_blobs(top, dict(candidates.values())):
         try:
-            parsed[blob] = _parse(project_id, raw)
+            parsed[blob] = _parse(project_id, raw) if len(raw) <= operations.RECEIPT_LIMIT else None
         except ProjectError:
             parsed[blob] = False
+        if saved_reports is not None or blob in note_blobs:
+            try:
+                document = documents.decode(raw)
+            except (ValueError, RecursionError):
+                continue
+            if saved_reports is not None:
+                saved[blob] = _saved_metadata(document, raw, prefix)
+            if blob in note_blobs:
+                proposals[blob] = _proposal_basis(document, raw, project_id, prefix)
 
     comparisons = []
+    historical_local_inputs = False
     for path, (blob, _) in candidates.items():
+        if proposal_bases is not None and proposal_path(path) and (basis := proposals.get(blob)) is not None:
+            proposal_bases.append(dict(path=path, **basis))
+        if saved_reports is not None and (metadata := saved.get(blob)) is not None:
+            if metadata is False:
+                incomplete = True
+                warnings.append(f'Check {display(path)}. Could not read saved comparison citation metadata '
+                                'for this project; report and values remain unchecked.')
+            else:
+                saved_reports.append(dict(path=path, revision=metadata['revision']))
         record = parsed[blob]
         if record is False:
             incomplete = True
@@ -66,6 +121,8 @@ def review(top, project_id, inventory, prefix, code_root, warnings):
             if kind == 'author':
                 warnings.append(f'{display(path)} needs local input {name}. Tuldok has no digest for this author '
                                 'requirement. Check the project instructions and supply it separately.')
+            elif kind in ('file', 'tree', 'multiple'):
+                historical_local_inputs = True
         for ref in record.studies:
             target = os.path.join(prefix, 'notes', ref['note'])
             try:
@@ -91,6 +148,9 @@ def review(top, project_id, inventory, prefix, code_root, warnings):
                 warnings.append(f'Check follow-up {number} in {display(path)}. {exc}')
                 incomplete = True
         comparisons.append(dict(path=path, **receipt_review.describe(record.saved, record.digest)))
+    if historical_local_inputs:
+        warnings.append('Committed replay receipts record local file or directory prerequisites. This preview did not '
+                        'check those historical requirements; review the receipts before replay.')
     return comparisons, incomplete
 
 

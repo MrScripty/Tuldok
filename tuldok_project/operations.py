@@ -25,7 +25,7 @@ its arguments and the result keys that are always present. service.py checks
 calls against it and agent_api.py publishes it; neither restates it. This
 module imports only the standard library.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 WHO = ('inspect', 'edit', 'cancel', 'request', 'owner')
 TABLE_PAGE_SIZE = 20
@@ -34,6 +34,7 @@ TABLE_OUTCOMES = ('improved', 'regressed', 'both_correct', 'both_wrong', 'unpair
 REQUEST_PENDING = ('awaiting-approval', 'queued')
 REQUEST_ENDED = ('succeeded', 'failed', 'cancelled', 'declined', 'expired')
 REQUEST_STATES = (*REQUEST_PENDING, 'running', *REQUEST_ENDED)
+FULL_REQUEST_ID = r'^[0-9a-f]{32}$'
 KINDS = ('dataset', 'model', 'recipe', 'benchmark', 'step', 'environment', 'chart', 'annotation', 'sweep')
 CHANGES = ('training-policy', 'architecture', 'refinement', 'component')   # a recipe's kind of change
 RECORD_KINDS = ('text', 'image', 'audio', 'pointcloud', 'mesh', 'array', 'file')   # the kinds of a product's record
@@ -68,6 +69,10 @@ class Operation:
 # ----------------------------------------------------------- argument schemas
 
 _REFERENCE = {'type': 'string', 'minLength': 1, 'maxLength': 200}
+_DECISION_PROPOSAL_NAME = {'type': 'string', 'pattern': '^[a-z0-9][a-z0-9._-]{0,79}$', 'maxLength': 80,
+                           'not': {'pattern': '[^a-z0-9._-]'}}
+_DECISION_PROPOSAL_REVISION = {'type': 'string', 'pattern': '^([a-f0-9]{40}|[a-f0-9]{64})$',
+                               'not': {'pattern': '[^a-f0-9]'}, 'minLength': 40, 'maxLength': 64}
 _NAME = {'type': 'string', 'minLength': 1, 'maxLength': 200}   # a bare name or a <directory>/<name> reference
 _RUN = {'type': 'string', 'minLength': 6, 'maxLength': 128}
 _PRODUCER = {'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32}
@@ -422,6 +427,23 @@ OPERATIONS = (
               'check.', 'inspect', False, _arguments(), ('environments',)),
     Operation('environment', 'Read one environment with the interpreter recorded on this machine and its last check.',
               'inspect', False, _arguments(['reference'], reference=_REFERENCE), ENVIRONMENT),
+    Operation('decision_review', 'Read retained producer and latest attempt together without logs or approval.',
+              'inspect', False, _arguments(['reference'], reference={'type': 'string', 'pattern': '^steps/[a-z0-9][a-z0-9._-]{0,119}$'}, output=_NAME,
+                                          next_step={'type': 'string', 'maxLength': 2000}),
+              ('format', 'reference', 'retained', 'latest_attempt', 'relation', 'input_check',
+               'proposed_next_step', 'scientific_verification', 'notice')),
+    Operation('decision_proposal_plan', 'Preview only the committed target selected by a verified proposal.',
+              'inspect', False, _arguments(['name', 'revision'], name=_DECISION_PROPOSAL_NAME,
+                                          revision=_DECISION_PROPOSAL_REVISION),
+              ('format', 'target', 'proposal_source', 'planning_revision', 'state', 'counts', 'costs',
+               'steps', 'steps_omitted', 'notice')),
+    Operation('decision_proposal_index', 'Find authored proposals in the current committed project.', 'inspect', False,
+              _arguments(), ('format', 'revision', 'project', 'state', 'proposals', 'truncated',
+                             'scientific_verification', 'notice')),
+    Operation('decision_review_proposal', 'Reopen a named committed proposal and compare its selected evidence.',
+              'inspect', False, _arguments(['name', 'revision'], name=_DECISION_PROPOSAL_NAME,
+                                          revision=_DECISION_PROPOSAL_REVISION, compare_to=_DECISION_PROPOSAL_REVISION),
+              ('format', 'proposal', 'proposal_source', 'original', 'comparison', 'scientific_verification', 'notice')),
     Operation('runs', 'List runs newest first, optionally by full reference or unique name.', 'inspect', False,
               _arguments(reference=_REFERENCE, limit=_limit(500)), ('runs',)),
     Operation('run', "Read one run's record, its product and whether its build is alive, without variable values.",
@@ -437,6 +459,11 @@ OPERATIONS = (
     Operation('build_request', 'Read one request and its runs, optionally checking a pending plan and limits '
               'with preview before approval and include_experiment for owner source review.', 'inspect', False,
               _arguments(['request'], request=_REQUEST, preview=_FLAG, include_experiment=_FLAG), REQUEST + ('runs',)),
+    Operation('build_request_status', 'Use a full request ID to read bounded status in this workspace without '
+              'commands, logs, paths or approval details.',
+              'inspect', False, _arguments(['request'], request={'type': 'string', 'pattern': FULL_REQUEST_ID,
+                                                                 'maxLength': 32}),
+              ('project_id', 'id', 'state', 'ended', 'cancel_requested', 'runs', 'runs_truncated')),
     Operation('wait_build', 'Wait for a build request by full ID and return current details, runs and whether '
               'it ended, even on timeout.', 'inspect', False,
               _arguments(['request', 'seconds'], request={'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32},
@@ -577,7 +604,9 @@ OPERATIONS = (
               _arguments(['run', 'index'], run=_RUN, index=_OFFSET), ('sample', 'content')),
     Operation('model_compare', 'Compare two to four recipes: the settings, data and parent that differ, their '
               'metrics on every benchmark that measures them with bootstrap intervals from per-case values, and '
-              'where each sits on the frontier of its tradeoff charts.', 'inspect', False,
+              'available frontier positions on ungrouped tradeoff charts; for grouped charts, do not use the model flags '
+              'as an overall result and instead call project_chart with the chart reference and inspect result.data.series by group.',
+              'inspect', False,
               _arguments(['recipes'], recipes={'type': 'array', 'items': _REFERENCE, 'minItems': 2,
                                                'maxItems': COMPARED_MOST}, statistic=_STATISTIC),
               ('statistic', 'resamples', 'level', 'seed', 'models', 'differs', 'same', 'more', 'benchmarks')),
@@ -738,11 +767,23 @@ OPERATIONS = (
 )
 
 _BY_NAME = {operation.name: operation for operation in OPERATIONS}
+_DECISION_REVIEW = _BY_NAME['decision_review']
+_DECISION_REVIEW_V2 = replace(
+    _DECISION_REVIEW,
+    summary=_DECISION_REVIEW.summary + ' Optionally check the full retained producer and latest attempt run IDs.',
+    arguments={**_DECISION_REVIEW.arguments, 'properties': {
+        **_DECISION_REVIEW.arguments['properties'], 'expected_producer': _PRODUCER, 'expected_latest': _PRODUCER,
+    }},
+)
 
 
-def by_name(name):
-    """The Operation called name (without the project. prefix), or None when there is none."""
-    return _BY_NAME.get(name)
+def by_name(name, *, contract_version=1):
+    """Return the operation for its exact wire version, keeping unversioned callers on v1."""
+    if contract_version == 1:
+        return _BY_NAME.get(name)
+    if name == 'decision_review' and contract_version == 2:
+        return _DECISION_REVIEW_V2
+    return None
 
 
 def error_status(code):

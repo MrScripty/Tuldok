@@ -14,15 +14,20 @@
 // it draws no control (spec-w3.md section 1); browser_project_workspace_actions.cjs checks the controls. Nothing may
 // be asked of the project that changes it: its activity log gains nothing while the page is open and the fixture
 // copy is unchanged byte for byte.
-//   node tests/browser_project_workspace.cjs [--lab-root <project folder>]
+// --decision-proposal-only uses the same real host, browser and authenticated Overview on an unrun shallow Git fixture.
+//   node tests/browser_project_workspace.cjs [--lab-root <project folder> | --decision-proposal-only]
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto');
 const { spawn, execFileSync } = require('node:child_process'), { once } = require('node:events');
 const { authenticatedFixture } = require('./auth_helpers.cjs'), { waitForDebugger } = require('./browser_startup.cjs'), { cdpSession } = require('./browser_cdp_session.cjs'), { qaDirectory, screenshotOptions } = require('./qa_artifacts.cjs');
 
+const { checkDecisionRecoveryViewport } = require('./decision_recovery_viewport.cjs');
+
 const root = path.resolve(__dirname, '..');
 const argv = process.argv.slice(2), labAt = argv.indexOf('--lab-root');
+const decisionOnly = argv.includes('--decision-proposal-only');
 const labRoot = labAt >= 0 ? path.resolve(argv[labAt + 1] || '') : null;
 if (labAt >= 0) assert.ok(argv[labAt + 1] && fs.existsSync(path.join(labRoot, 'tuldok.json')), '--lab-root names a project folder (it holds tuldok.json)');
+assert.ok(!decisionOnly || !labRoot, 'Decision acceptance runs only on its disposable fixture');
 assert.ok(process.env.TULDOK_DATABASE_URL, 'TULDOK_DATABASE_URL must name a disposable PostgreSQL cluster');
 const venv = path.join(root, '.venv', 'bin');
 if (fs.existsSync(path.join(venv, 'python'))) process.env.PATH = venv + path.delimiter + process.env.PATH;   // auth_helpers runs python3
@@ -31,8 +36,22 @@ const WIDTH = 1440, HEIGHT = 900;
 const TABS = ['map', 'data', 'train', 'benchmarks', 'analysis', 'overview'];
 
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'tuldok-workspace-browser-'));
-const report = qaDirectory(root, labRoot ? 'project-workspace-lab' : 'project-workspace');
+const report = qaDirectory(root, decisionOnly ? 'decision-proposal-actual' : labRoot ? 'project-workspace-lab' : 'project-workspace');
 const children = [], checks = [], errors = [], failedRequests = [], bounds = [];
+const decisionRequests = [], decisionAssets = new Map(), decisionNetworkErrors = [];
+let decisionLogoutRequest, decisionLogoutStatus;
+const savedCaseRefreshes = new Set();
+function expectedLogoutDenial(url, status, requestId) {
+  if (url === origin + '/api/project/saved_case') {
+    // Existing Overview redraws its saved-validation card with a plain read after sign-out.
+    return decisionLogoutStatus === 200 && status === 401 && savedCaseRefreshes.has(requestId);
+  }
+  // Sign-out can race its ordinary read-only Overview refresh, not any decision operation.
+  return decisionLogoutStatus === 200 && status === 401 && [
+    '/api/agent/capabilities', '/api/project/summary', '/api/project/map', '/api/project/workspace_refresh',
+    '/api/project/definitions', '/api/project/environments', '/api/project/activity', '/api/project/results_overview',
+  ].some(pathname => url === origin + pathname);
+}
 let server, serverErrors = '', origin, auth, socket, session, send, evaluate;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(fn, label, tries = 300) { for (let i = 0; i < tries; i++) { const value = await fn(); if (value) return value; await pause(100); } throw Error('Timed out: ' + label); }
@@ -43,6 +62,9 @@ function snapshot(directory) {
   const files = {};
   (function walk(at) { for (const item of fs.readdirSync(at, { withFileTypes: true })) { const next = path.join(at, item.name); if (item.isDirectory()) walk(next); else files[path.relative(directory, next)] = item.isFile() ? crypto.createHash('sha256').update(fs.readFileSync(next)).digest('hex') : 'special'; } })(directory);
   return files;
+}
+function decisionFiles(folder) {
+  return {project:snapshot(folder),code:snapshot(path.join(path.dirname(folder),'code'))};
 }
 function findBrowser() {
   const candidates = [process.env.BROWSER, '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'];
@@ -76,6 +98,281 @@ async function api(name, body = {}) {
   const value = await response.json(); assert.equal(response.status, 200, JSON.stringify(value)); return value;
 }
 
+async function decisionJourney(expected, activityBefore, folder, before) {
+  const css = '#main .decision-proposal';
+  const control = text => `[...document.querySelectorAll(${JSON.stringify(css + ' button')})].find(b => b.textContent === ${JSON.stringify(text)})`;
+  async function click(text) {
+    const point = await until(() => evaluate(`(() => { const b = ${control(text)}; if (!b || b.disabled) return null;
+      if (${JSON.stringify(text)} === 'Preview proposed target' && window.decisionLogoutTest)
+        decisionLogoutTest.initiating = b.closest('.decision-proposal');
+      b.scrollIntoView({block:'center'}); const r = b.getBoundingClientRect();
+      return {x:r.left+r.width/2,y:r.top+r.height/2}; })()`), text, 120);
+    await mouse(point.x, point.y, true);
+  }
+  const text = () => evaluate(`document.querySelector('${css}')?.innerText || ''`);
+  const calls = () => decisionRequests.map(request => request.operation);
+  async function inspectHandoff(expectedReference) {
+    const selector = css + ' > div > .decision-result > .proposal-handoff';
+    const control = selector + ' > summary';
+    assert.equal(await evaluate('document.querySelector(' + JSON.stringify(selector) + ').open'),false);
+    await press(control);
+    const shown = await evaluate(`(() => {
+      const box = document.querySelector('${selector}'), field = box.querySelector('textarea');
+      return {open:box.open, readonly:field.readOnly, label:field.labels[0].textContent,
+        note:box.querySelector('p').innerText, value:field.value};
+    })()`);
+    assert.equal(shown.open,true);
+    assert.equal(shown.readonly,true);
+    assert.equal(shown.label,'Pinned proposal reference');
+    assert.match(shown.note,/for review only, not approval or authorization to run/);
+    assert.equal(shown.value,expectedReference.join('\n'));
+    await press(control);
+  }
+  await send('Page.navigate', {url:origin+'/?theme=light#overview'});
+  await until(() => evaluate(`!!(${control('Find committed proposals')}) && typeof window.TuldokDecisionReview?.mount === 'function'`),
+              'authenticated Overview decision cards', 120);
+  assert.deepEqual(await evaluate('TuldokAuth.identity().scopes'), ['inspect']);
+  assert.deepEqual(calls(), [], 'Loading Overview must not discover, reopen or preview on its own.');
+  for (const [file, mime] of [['decision-review.css','text/css'], ['decision-review.js','text/javascript'],
+                              ['decision-proposal.js','text/javascript']]) {
+    assert.deepEqual(decisionAssets.get('/project-workspace/'+file), {status:200,mime},
+      'The real app must serve ' + file + ' to its Overview page.');
+  }
+  await click('Find committed proposals');
+  await until(async () => (await text()).includes('Authored previews only'), 'authored committed index', 120);
+  assert.match(await text(), new RegExp(expected.revision));
+  assert.ok((await text()).includes(expected.question));
+  const finderRows = await evaluate(`[...document.querySelectorAll('${css} > section:not(.proposal-comparison) > div > .proposal-files > li')].map(row =>
+    ({label: row.querySelector('button')?.textContent, text: row.innerText, wrap:
+      getComputedStyle([...row.querySelectorAll('p.decision-authored')].find(p =>
+        p.firstElementChild?.textContent === 'Authored next test: ')).overflowWrap}))`);
+  assert.equal(finderRows.length, 2);
+  for (const entry of [expected,expected.alternate]) {
+    const row = finderRows.find(row => row.label === 'Select ' + entry.name);
+    assert.ok(row?.text.includes('Authored next test: ' + entry.next_test));
+    assert.equal(row.wrap,'anywhere','The authored test wraps rather than forcing a wide finder row.');
+  }
+  assert.match(await text(), /Authored previews only, not approval requests/);
+  assert.deepEqual(calls(), ['decision_proposal_index']);
+  await click('Select ' + expected.name);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('${css} form input')].map(input => input.value)`),
+    [expected.name, expected.revision, '']);
+  assert.deepEqual(calls(), ['decision_proposal_index'], 'Selecting must not reopen the proposal or plan it.');
+  await click('Reopen proposal');
+  await until(async () => (await text()).includes('Proposal reopened.'), 'verified original Git proposal', 120);
+  assert.match(await text(), new RegExp(expected.basis));
+  assert.match(await text(), /Original selected-file check: Checked/);
+  assert.ok(!(await text()).includes(expected.historical), 'The first proposal has no linked historical report.');
+  const noLinked = /No historical comparison report is linked\. The selected-file check is not a measurement/;
+  assert.match(await text(), noLinked);
+  await inspectHandoff(['Project path in Git: project', 'Proposal name: '+expected.name,
+    'Proposal note (relative to notes/): '+expected.name+'.json', 'Proposal revision: '+expected.revision]);
+  assert.deepEqual(calls(), ['decision_proposal_index', 'decision_review_proposal']);
+  await click('Preview proposed target');
+  await until(async () => (await text()).includes('Nothing was requested, approved or launched.'), 'plan information', 120);
+  assert.ok((await text()).includes('Preview of '+expected.target));
+  assert.match(await text(), /Work is blocked or setup is needed/);
+  await evaluate(`[...document.querySelectorAll('${css} h3')].find(h => h.textContent.startsWith('Preview of '))?.scrollIntoView({block:'center'})`);
+  await shot('overview-proposal-preview');
+  const firstCalls = ['decision_proposal_index','decision_review_proposal','decision_proposal_plan'];
+  assert.deepEqual(calls(), firstCalls);
+  const comparison = css + ' .proposal-comparison';
+  const comparisonText = () => evaluate(`document.querySelector('${comparison}')?.innerText || ''`);
+  await click('Keep as comparison');
+  await until(async () => (await comparisonText()).includes('This is the kept proposal'), 'keep the first exact proposal', 120);
+  assert.deepEqual(calls(), firstCalls, 'Keeping a proposal is local presentation only.');
+  await click('Select ' + expected.alternate.name);
+  assert.deepEqual(calls(), firstCalls, 'Selecting the alternative must not reopen it.');
+  await click('Reopen proposal');
+  const sideBySide = await until(async () => {
+    const shown = await comparisonText();
+    return shown.includes(expected.alternate.next_test) && shown;
+  }, 'both pinned proposals visible in Overview', 120);
+  for (const shown of [expected.next_test, expected.target, expected.alternate.target, expected.revision,
+    'Kept proposal','Open proposal','Only in the kept proposal','Only in the open proposal','No scientific ranking',
+    'notes/browser-evidence.json','notes/browser-alternative-evidence.json']) assert.ok(sideBySide.includes(shown), shown);
+  const recovery = await evaluate(`(() => {
+    const root = document.querySelector('${css}');
+    const original = root.querySelector(':scope > div > .decision-result > .decision-grid > section:first-child');
+    const selected = root.querySelector(':scope > div > .decision-result > .decision-grid > section:nth-child(2)');
+    const sides = [...root.querySelectorAll('.proposal-comparison .decision-result > .decision-grid > section')];
+    const plainText = node => node.innerText.replace(/\\s+/g, ' ').trim();
+    return {
+      original: plainText(original), selected: [...selected.querySelectorAll('li')].map(plainText),
+      kept: plainText(sides[0]), open: plainText(sides[1]),
+    };
+  })()`);
+  const locator = 'Missing historical revision: ' + expected.historical;
+  const advice = 'Use an authorized checkout containing this Git revision, then recheck the linked report.';
+  for (const shown of [recovery.original,recovery.open]) {
+    assert.ok(shown.includes('Report check: Unavailable') && shown.includes(locator) && shown.includes(advice),
+      'The exact missing historical revision and recovery are visible without expanding a detail.');
+    assert.doesNotMatch(shown,/Rechecked against its own historical Git evidence/);
+  }
+  assert.match(recovery.original,/Original selected-file check: Checked/);
+  assert.match(recovery.original,/A plan cannot be previewed/);
+  assert.match(recovery.open,/At that revision: Preview blocked/);
+  assert.ok(!recovery.kept.includes(expected.historical) && !recovery.kept.includes(advice),
+    'Recovery belongs only to the proposal with unavailable history.');
+  assert.match(recovery.kept,noLinked);
+  assert.doesNotMatch(recovery.open,noLinked);
+  assert.deepEqual(recovery.selected.filter(row => row.includes(expected.selected_file)), [
+    'Selected input: project: ' + expected.selected_file + ' File check: Unchanged',
+    'Selected input: code: ' + expected.selected_file + ' File check: Changed',
+  ], 'Review must distinguish identical relative paths in different scopes and show each file check.');
+  check('Actual Overview surfaces the exact missing Git history and distinct project/code file checks without treating either as verification.');
+  const comparisonCalls = [...firstCalls,'decision_review_proposal'];
+  assert.deepEqual(calls(), comparisonCalls, 'Only the explicit alternate reopen adds a request.');
+  await evaluate(`document.querySelector('${comparison}').scrollIntoView({block:'start'})`);
+  await shot('overview-compare-proposals');
+  await checkDecisionRecoveryViewport({send,evaluate,inspect,shot,expected,css,comparison,calls,
+    desktop:{width:WIDTH,height:HEIGHT},check});
+  await click('Clear kept proposal');
+  await until(async () => !(await comparisonText()).includes('Kept proposal'), 'clear the kept proposal', 120);
+  assert.ok((await evaluate(`document.querySelector('${css} > div > .decision-result')?.innerText || ''`))
+    .includes(expected.alternate.next_test), 'The open alternative stays visible after clearing.');
+  assert.deepEqual(calls(), comparisonCalls, 'Clearing sends no request.');
+  await inspect('actual decision proposal');
+  assert.deepEqual(errors, [], 'No browser script error before sign-out.');
+  assert.deepEqual(failedRequests, [], 'No app route failed before sign-out.');
+
+  // Keep the alternate's checked selection at the note revision and reopen the same note against its earlier basis.
+  await click('Keep as comparison');
+  await until(async () => (await comparisonText()).includes('This is the kept proposal'), 'one exact check kept', 120);
+  assert.match(await text(), /Reopen this note with a different Git revision in Compare to another commit/);
+  const revisionInput = css + ' form label:nth-of-type(3) input';
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('${css} form input')].map(input => input.value)`),
+    [expected.alternate.name,expected.revision,'']);
+  await press(revisionInput);
+  assert.ok(await evaluate(`document.activeElement === document.querySelector('${revisionInput}')`));
+  await send('Input.insertText', {text:expected.basis});
+  assert.equal(await evaluate(`document.querySelector('${revisionInput}').value`),expected.basis);
+  assert.deepEqual(calls(), comparisonCalls, 'Keeping and editing the comparison revision remain local.');
+  await click('Reopen proposal');
+  await until(async () => (await comparisonText()).includes('Same authored proposal; separate selected-file checks.'),
+    'same Git proposal checked against two revisions', 120);
+  const same = await evaluate(`(() => {
+    const panel = document.querySelector('${comparison} .decision-result');
+    const text = node => node.innerText.replace(/\\s+/g, ' ').trim();
+    return {shown:text(panel),rows:[...panel.querySelectorAll('li')].map(text)};
+  })()`);
+  assert.ok(same.shown.includes('Kept check revision: '+expected.revision));
+  assert.ok(same.shown.includes('Open check revision: '+expected.basis));
+  assert.match(same.shown,/Only selected committed file checks are compared here. Not a scientific comparison or approval/);
+  assert.doesNotMatch(same.shown,/Identical original pins|Preview of/);
+  assert.deepEqual(same.rows, ['Selected input: code: '+expected.selected_file+
+    ' Kept file check: Changed Open file check: Unchanged Different Git blobs were reported.']);
+  await inspectHandoff(['Project path in Git: project', 'Proposal name: '+expected.alternate.name,
+    'Proposal note (relative to notes/): '+expected.alternate.name+'.json', 'Proposal revision: '+expected.revision,
+    'Compared revision: '+expected.basis]);
+  const sameNoteCalls = [...comparisonCalls,'decision_review_proposal'];
+  assert.deepEqual(calls(), sameNoteCalls, 'The same-note comparison adds only the one explicit inspect read.');
+  check('Actual Overview compares complete selected-file checks of the same proposal at two exact Git revisions.');
+  await click('Clear kept proposal');
+  assert.deepEqual(calls(), sameNoteCalls, 'Clearing the same-note comparison sends no request.');
+  await click('Select ' + expected.alternate.name);
+  assert.deepEqual(calls(), sameNoteCalls, 'Restoring the alternate selection remains local until reopen.');
+  await click('Reopen proposal');
+  await until(async () => (await text()).includes('Proposal reopened.'), 'restore the exact alternate at the note revision', 120);
+  const alternateRestoredCalls = [...sameNoteCalls,'decision_review_proposal'];
+  assert.deepEqual(calls(), alternateRestoredCalls);
+
+  // Keep the alternate; reopen the first through the real UI so both citations are on screen again.
+  await click('Keep as comparison');
+  await click('Select ' + expected.name);
+  await click('Reopen proposal');
+  await until(async () => {
+    const shown = await comparisonText();
+    return shown.includes(expected.next_test) && shown.includes(expected.alternate.next_test);
+  }, 'two exact citations before sign-out', 120);
+  const restoredCalls = [...alternateRestoredCalls,'decision_review_proposal'];
+  assert.deepEqual(calls(), restoredCalls);
+
+  // Delay delivery of one genuine accepted reply, not the HTTP request or the credential path.
+  await evaluate(`(() => {
+    const fetch = TuldokAuth.fetch.bind(TuldokAuth);
+    const state = window.decisionLogoutTest = {};
+    TuldokAuth.fetch = async (...args) => {
+      const response = await fetch(...args);
+      if (args[0] !== '/api/project/decision_proposal_plan') return response;
+      TuldokAuth.fetch = fetch;
+      const json = response.json.bind(response);
+      response.json = async () => {
+        const value = await json();
+        await new Promise(resolve => {
+          state.http = response.status; state.target = value.target; state.release = resolve;
+        });
+        return value;
+      };
+      return response;
+    };
+  })()`);
+  await click('Preview proposed target');
+  const held = await until(() => evaluate(`typeof decisionLogoutTest.release === 'function' &&
+    [decisionLogoutTest.http,decisionLogoutTest.target]`), 'hold accepted proposal-plan response', 120);
+  assert.deepEqual(held,[200,expected.target]);
+  const beforeLogoutCalls = [...restoredCalls,'decision_proposal_plan'];
+  assert.deepEqual(calls(), beforeLogoutCalls);
+  const live = await evaluate(`(() => {
+    const card = document.querySelector('${css}');
+    decisionLogoutTest.detached = card;
+    return {connected:card.isConnected, comparison:card.querySelector('.proposal-comparison').textContent,
+      pending:[...card.querySelectorAll('button')].some(button =>
+        button.textContent === 'Preview proposed target' && button.disabled)};
+  })()`);
+  assert.ok(live.connected && live.pending, 'Capture the mounted card with its preview still pending.');
+  for (const marker of [expected.next_test,expected.alternate.next_test,expected.revision,expected.historical])
+    assert.ok(live.comparison.includes(marker),'The mounted card must show both exact proposals before sign-out.');
+  assert.deepEqual(errors, [], 'No authenticated script or console error.');
+  assert.deepEqual(decisionNetworkErrors, [], 'No authenticated network console error.');
+  assert.deepEqual(failedRequests, [], 'No authenticated app route failed.');
+  await press('#session-logout');
+  await until(() => evaluate(`TuldokAuth.identity() === null &&
+    document.getElementById('session-dialog').open && !decisionLogoutTest.detached.isConnected &&
+    !document.querySelector('#main .decision-review')`), 'sign-out removes both decision cards', 120);
+  assert.equal(decisionLogoutStatus,200,'The real application must have accepted sign-out.');
+  await evaluate(`new Promise(resolve => {
+    decisionLogoutTest.release();
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+  })`);
+  const retired = await evaluate(`({
+    visible: document.getElementById('main').textContent,
+    detached: decisionLogoutTest.detached.textContent,
+    initiating: decisionLogoutTest.initiating.textContent,
+    connected: decisionLogoutTest.detached.isConnected || decisionLogoutTest.initiating.isConnected
+  })`);
+  assert.equal(retired.connected,false);
+  for (const marker of [expected.next_test,expected.alternate.next_test,expected.revision,expected.historical])
+    assert.ok(!retired.visible.includes(marker),'Sign-out cannot leave a proposal citation visible.');
+  for (const oldCard of [retired.detached,retired.initiating])
+    assert.doesNotMatch(oldCard,/Preview read|Nothing was requested, approved or launched/,
+      'A completed old reply must not paint the initiating or current-at-sign-out card.');
+  assert.deepEqual(calls(), beforeLogoutCalls,'Sign-out cannot reopen or replay a protected decision request.');
+  assert.deepEqual(decisionRequests.map(request => request.body), [{}, {name:expected.name,revision:expected.revision},
+    {name:expected.name,revision:expected.revision}, {name:expected.alternate.name,revision:expected.revision},
+    {name:expected.alternate.name,revision:expected.revision,compare_to:expected.basis},
+    {name:expected.alternate.name,revision:expected.revision}, {name:expected.name,revision:expected.revision},
+    {name:expected.name,revision:expected.revision}]);
+  for (const request of decisionRequests) {
+    assert.equal(request.method, 'POST');
+    assert.match(request.contract, new RegExp('^project\\.'+request.operation+'/1/[a-f0-9]{64}$'));
+  }
+  assert.deepEqual((await api('runs')).runs, [], 'No run may be started in this acceptance fixture.');
+  assert.deepEqual((await api('build_requests')).requests, [], 'No build request may be created in this fixture.');
+  assert.equal(activityBefore, 0, 'The fixture must start without project mutations.');
+  assert.equal((await api('activity')).total, activityBefore, 'No project mutations may be recorded.');
+  assert.deepEqual(decisionFiles(folder), before, 'The served project and its code inputs remain unchanged.');
+  assert.deepEqual(errors, [], 'No browser script or non-network console error.');
+  assert.deepEqual(failedRequests.filter(({url,status,requestId}) => !expectedLogoutDenial(url,status,requestId)), [],
+    'Only ordinary anonymous refresh reads may return 401 after the accepted sign-out.');
+  assert.deepEqual(decisionNetworkErrors.filter(({url,text}) => !(
+    /\b401\b/.test(text) && failedRequests.some(row => row.url === url && expectedLogoutDenial(row.url,row.status,row.requestId))
+  )), [], 'No unrelated browser network console errors.');
+  check('Real sign-out clears both decision cards and discards an already-accepted plan reply.');
+  check('Actual authenticated Overview opens and previews an exact proposal, compares it to a second pinned proposal, and clears without a run or request.');
+  fs.writeFileSync(path.join(report,'receipt.json'), JSON.stringify({status:'pass',scope:'Actual browser and project-folder HTTP; unrun fixture, no training or scientific claim',
+    checks,bounds,revision:expected.revision,requests:decisionRequests},null,2)+'\n');
+}
 async function shot(name) {
   await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
   fs.writeFileSync(path.join(report, name + '.jpg'), Buffer.from((await send('Page.captureScreenshot', screenshotOptions)).data, 'base64'));
@@ -250,8 +547,14 @@ async function otherTabs(map) {
 }
 
 (async () => {
-  let folder;
-  if (labRoot) folder = labRoot;
+  let folder, proposal;
+  if (decisionOnly) {
+    const fixture = path.join(temporary, 'fixture');
+    proposal = JSON.parse(execFileSync(python, ['tests/browser_decision_proposal_fixture.py', fixture], {
+      cwd: root, env: {...process.env, PYTHONPATH:root, PYTHONDONTWRITEBYTECODE:'1'}, encoding:'utf8'
+    }));
+    folder = path.join(fixture, 'project');
+  } else if (labRoot) folder = labRoot;
   else {
     fs.cpSync(path.join(root, 'tests', 'fixtures', 'tuldok_project', 'minimal'), path.join(temporary, 'fixture'), { recursive: true });
     folder = path.join(temporary, 'fixture', 'project');
@@ -266,7 +569,7 @@ async function otherTabs(map) {
   }
   const home = path.join(temporary, 'home'), catalog = path.join(temporary, 'catalog'); fs.mkdirSync(home);
   owned = [folder, catalog]; dropOwned(folder, catalog);
-  if (!labRoot) {   // runs, products, a failed run, per-case values and a request awaiting approval, before Tuldok starts
+  if (!labRoot && !decisionOnly) {   // runs, products, a failed run, per-case values and a request awaiting approval, before Tuldok starts
     const cli = (...args) => execFileSync(python, ['-m', 'tuldok_project', ...args], { cwd: root, env: { ...process.env, TULDOK_PROJECT_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] }).toString();
     cli('connect', folder, 'test-python', python);
     cli('build', folder, 'datasets/numbers', 'recipes/fit-a', 'benchmarks/score', '--yes');
@@ -278,26 +581,51 @@ agent = {'actor_id': 'agent-browser-check', 'kind': 'agent', 'label': 'A browser
 assert service.Service(sys.argv[1]).call('request_build', {'targets': ['recipes/fit-b']}, agent)['state'] == 'awaiting-approval'
 `, folder], { cwd: root, env: { ...process.env, TULDOK_PROJECT_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
   }
-  const before = labRoot ? null : snapshot(folder);
+  const before = labRoot ? null : decisionOnly ? decisionFiles(folder) : snapshot(folder);
   let output = '';
   server = launch(python, ['-u', 'app.py', '--port', '0', '--data', catalog, '--project-folder', folder], { cwd: root, env: { ...process.env, TULDOK_PROJECT_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', chunk => { output += chunk; }); server.stderr.on('data', chunk => { serverErrors += chunk; });
-  const port = await until(() => { if (server.exitCode !== null) throw Error('Tuldok exited: ' + serverErrors); return output.match(/127\.0\.0\.1:(\d+)/)?.[1]; }, 'Tuldok start-up', 1800);
+  const port = await until(() => { if (server.exitCode !== null) throw Error('Tuldok exited: ' + serverErrors); return output.match(/127\.0\.0\.1:(\d+)/)?.[1]; }, 'Tuldok start-up', decisionOnly ? 600 : 1800);
   origin = 'http://127.0.0.1:' + port;
   auth = authenticatedFixture(); await auth.register(origin, catalog, root);
-  const map = await api('map'), summary = await api('summary'), activityBefore = (await api('activity')).total;
-  check('Tuldok serves ' + summary.name + ' with ' + map.models.length + ' models, ' + map.groups.length + ' groups, ' + map.edges.filter(e => e.kind === 'derived').length + ' derivations, ' + map.comparisons.length + ' comparisons and ' + map.models.filter(m => m.value != null).length + ' track values');
+  const activityBefore = (await api('activity')).total;
+  const map = decisionOnly ? null : await api('map'), summary = decisionOnly ? null : await api('summary');
+  if (!decisionOnly) check('Tuldok serves ' + summary.name + ' with ' + map.models.length + ' models, ' + map.groups.length + ' groups, ' + map.edges.filter(e => e.kind === 'derived').length + ' derivations, ' + map.comparisons.length + ' comparisons and ' + map.models.filter(m => m.value != null).length + ' track values');
 
   const browser = launch(findBrowser(), ['--headless', '--no-sandbox', '--disable-gpu', '--no-first-run', '--hide-scrollbars', '--remote-debugging-port=0', `--window-size=${WIDTH},${HEIGHT}`, '--user-data-dir=' + path.join(temporary, 'browser'), 'about:blank'], { stdio: 'ignore', env: { ...process.env, XDG_CONFIG_HOME: temporary, XDG_CACHE_HOME: temporary } });
   const debugPort = await waitForDebugger(browser, path.join(temporary, 'browser', 'DevToolsActivePort'));
   const target = (await (await fetch('http://127.0.0.1:' + debugPort + '/json')).json()).find(item => item.type === 'page');
   socket = new WebSocket(target.webSocketDebuggerUrl); await once(socket, 'open');
   session = cdpSession(socket, { timeoutMs: 60000, onEvent: event => {
+    if (decisionOnly && event.method === 'Network.responseReceived') {
+      const response = event.params.response, pathname = new URL(response.url).pathname;
+      if (event.params.requestId === decisionLogoutRequest && response.url === origin + '/api/access/logout')
+        decisionLogoutStatus = response.status;
+      if (/^\/project-workspace\/decision-(?:review\.(?:css|js)|proposal\.js)$/.test(pathname)) {
+        decisionAssets.set(pathname,{status:response.status,mime:response.mimeType});
+      }
+    }
+    if (decisionOnly && event.method === 'Network.requestWillBeSent') {
+      const request = event.params.request, pathname = new URL(request.url).pathname;
+      if (request.method === 'POST' && request.url === origin + '/api/access/logout')
+        decisionLogoutRequest = event.params.requestId;
+      if (request.method === 'POST' && request.url === origin + '/api/project/saved_case' && request.postData === '{}' &&
+          decisionLogoutStatus === 200) savedCaseRefreshes.add(event.params.requestId);
+      const operation = pathname.match(/^\/api\/project\/(decision_[a-z_]+)$/)?.[1];
+      if (operation) decisionRequests.push({operation,method:request.method,
+        contract:Object.entries(request.headers).find(([name])=>name.toLowerCase()==='tuldok-operation-contract')?.[1],
+        body:JSON.parse(request.postData || '{}')});
+    }
     if (event.method === 'Runtime.exceptionThrown') errors.push(event.params.exceptionDetails.exception?.description || event.params.exceptionDetails.text);
     if (event.method === 'Runtime.consoleAPICalled' && event.params.type === 'error') errors.push(event.params.args.map(a => a.value ?? a.description).join(' '));
-    if (event.method === 'Log.entryAdded' && event.params.entry.level === 'error') errors.push(event.params.entry.text + ' ' + (event.params.entry.url || ''));
+    if (event.method === 'Log.entryAdded' && event.params.entry.level === 'error') {
+      const {source,text,url} = event.params.entry;
+      if (decisionOnly && source === 'network') decisionNetworkErrors.push({text,url});
+      else errors.push(text + ' ' + (url || ''));
+    }
     if (event.method === 'Network.loadingFailed' && !event.params.canceled) failedRequests.push({ id: event.params.requestId, error: event.params.errorText });
-    if (event.method === 'Network.responseReceived' && event.params.response.status >= 400) failedRequests.push({ url: event.params.response.url, status: event.params.response.status });
+    if (event.method === 'Network.responseReceived' && event.params.response.status >= 400) failedRequests.push({ url: event.params.response.url, status: event.params.response.status,
+      ...(decisionOnly ? {requestId:event.params.requestId} : {}) });
   } });
   send = session.send;
   evaluate = async expression => { const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (result.exceptionDetails) throw Error(JSON.stringify(result.exceptionDetails)); return result.result.value; };
@@ -308,6 +636,8 @@ assert service.Service(sys.argv[1]).call('request_build', {'targets': ['recipes/
   const issued = await auth.fetch(origin + '/api/access/credentials', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: 'A read-only browser check', scopes: ['inspect'], ttl_seconds: 3600 }) });
   const inspector = await issued.json(); assert.equal(issued.status, 201, JSON.stringify(inspector));
   assert.notEqual((await send('Network.setCookie', { name: 'tuldok_session', value: inspector.token, url: origin + '/', httpOnly: true, sameSite: 'Strict', path: '/' })).success, false);
+
+  if (decisionOnly) { await decisionJourney(proposal, activityBefore, folder, before); return; }
 
   for (const theme of ['light', 'dark']) {
     await open(theme, 'map');

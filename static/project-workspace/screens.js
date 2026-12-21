@@ -291,23 +291,31 @@ window.LabScreens = (() => {
     }
   }
 
+  const UNCHECKED_ASSESSMENT = 'Assessment outcomes not checked here. Open the study to inspect them.';
   // File differences include metadata and metrics outside the replay contract.
   // Only a current assessment can say whether registered statistics agree.
-  function studyEvidence(counts, assessed, report) {
+  function studyEvidence(counts, assessed, report, benchmark) {
     const evidence = [];
-    if (counts.rows_file) evidence.push('Shared summary');
-    if (counts.subjects_with_values) evidence.push('Local measurements');
+    if (counts?.rows_file) evidence.push('Shared summary');
+    if (counts?.subjects_with_values) evidence.push('Local measurements');
     const status = summaryLabel(report);
-    if (status) evidence.push(status);
-    for (const outcome of ['missed', 'incomplete']) {
-      const total = report?.objectives?.filter(row => row.status === outcome).length;
-      if (total) evidence.push(plural(total, 'objective') + ' ' + outcome);
+    const known = status || report?.reproduction === 'undeclared';
+    // Empty objectives are valid for a policy that only checks replay tolerances.
+    const objectives = report?.objectives;
+    const read = known && (benchmark === undefined || report.benchmark === benchmark) &&
+      Array.isArray(objectives) && objectives.every(row =>
+        row && typeof row === 'object' && ['met', 'missed', 'incomplete', 'pending'].includes(row.status));
+    if (read) {
+      if (status) evidence.push(status);
+      for (const outcome of ['missed', 'incomplete']) {
+        const total = objectives.filter(row => row.status === outcome).length;
+        if (total) evidence.push(plural(total, 'objective') + ' ' + outcome);
+      }
     }
-    if (counts.differs_from_file) {
-      evidence.push('Unsaved local summary');
-      if (assessed && !status) evidence.push('Open study to check registered statistics');
-    }
-    return evidence.join(' · ') || 'No summary';
+    if (counts?.differs_from_file) evidence.push('Unsaved local summary');
+    if (assessed === true && !read) evidence.push(UNCHECKED_ASSESSMENT);
+    else if (assessed && counts?.differs_from_file && !status) evidence.push('Open study to check registered statistics');
+    return evidence.join(' · ') || (counts ? 'No summary' : '');
   }
 
   // The strip and run list need sizes only. Keep log contents in the run drawer.
@@ -353,9 +361,12 @@ window.LabScreens = (() => {
         if (study.case_count != null) meta.appendChild(h('span', null, plural(study.case_count, 'case')));
         if (study.environment) meta.appendChild(h('span', null, study.environment.slice('environments/'.length)));
         if (study.assessed) meta.appendChild(h('span', null, 'Criteria registered'));
-        if (countsForStudy) {
-          const report = P.peek('assess', {benchmark: ref.slice('benchmarks/'.length)});
-          meta.appendChild(h('strong', null, studyEvidence(countsForStudy, study.assessed, report)));
+        const name = ref.slice('benchmarks/'.length);
+        const report = P.peek('assess', {benchmark: name});
+        if (countsForStudy || study.assessed === true) {
+          const summary = countsForStudy ? '' : (results.pending ? 'Reading summary…' : 'Summary status unavailable');
+          const evidence = studyEvidence(countsForStudy, study.assessed, report, name);
+          meta.appendChild(h('strong', null, [summary, evidence].filter(Boolean).join(' · ')));
         } else meta.appendChild(h('span', null, results.pending ? 'Reading summary…' : 'Summary status unavailable'));
         info.append(heading, meta);
         if (study.description) info.appendChild(h('p', null, study.description));
@@ -405,6 +416,33 @@ window.LabScreens = (() => {
       if (E && window.LabAuthor && d.v && window.LabActions.may('edit')) {
         frag.appendChild(window.LabAuthor.guide(d.v.definitions, act, state));
       }
+      if (window.LabActions.may('inspect')) {
+        const openDecisionRun = run => {
+          // The exact run may also be the destination of an earlier case visit.
+          if (state.ui.fromCase?.run === run) act.keepUI('fromCase', null);
+          act.go('train', 'run:' + run);
+        };
+        const actor = window.TuldokAuth.identity();
+        const sameOverview = () => actor === window.TuldokAuth.identity() &&
+          state.screen === 'overview' && state.sel.overview !== 'report';
+        if (window.TuldokDecisionReview && d.v) {
+          const review = state.ui.decisionReview || (state.ui.decisionReview = {});
+          const activeReview = () => state.ui.decisionReview === review && window.LabActions.may('inspect');
+          frag.appendChild(window.TuldokDecisionReview.mount(d.v.definitions, P.call, review, activeReview, run => {
+            if (activeReview()) openDecisionRun(run);
+          }, P.decisionReviewRunGuards, sameOverview));
+        }
+        if (window.TuldokDecisionProposal) {
+          const proposal = state.ui.decisionProposal || (state.ui.decisionProposal = {});
+          const activeProposal = () => state.ui.decisionProposal === proposal && window.LabActions.may('inspect');
+          frag.appendChild(window.TuldokDecisionProposal.mount(P.call, proposal, activeProposal, {
+            allowed: () => !!E && window.LabActions.may('edit') && window.LabActions.may('request'),
+            open: ref => act.select('edit:' + ref),
+          }, run => {
+            if (activeProposal() && sameOverview()) openDecisionRun(run);
+          }));
+        }
+      }
       const row = h('div', 'ov-row');
       const needs = h('section'); needs.appendChild(sect('Needs you', data.needs ? String(data.needs.length) : '…'));
       if (data.needs) needs.appendChild(needsList(data.needs, n => window.LabActions.needControls(n, act.go))); else needs.appendChild(h('p', 'note', 'Reading…'));
@@ -440,7 +478,27 @@ window.LabScreens = (() => {
       });
       fill(act2, a, (b, a) => {
         if (!a.items.length) { b.appendChild(h('p', 'empty', 'Nothing has been asked of this project through Tuldok yet.')); return; }
-        const ul = h('ul', 'rows'); for (const it of a.items) { const li = h('li'); const r = h('div', 'row ov-act'); r.appendChild(h('span', 'sub num', time(it.at))); const t = h('span'); t.appendChild(h('span', 'title', it.operation + (it.target ? ' · ' + it.target : ''))); t.appendChild(h('span', 'sub', [(it.actor && (it.actor.label || it.actor.kind)) || '', it.detail].filter(Boolean).join(' · '))); r.appendChild(t); r.appendChild(stateEl(it.outcome === 'done' ? 'good' : 'serious', it.outcome)); li.appendChild(r); ul.appendChild(li); }
+        const ul = h('ul', 'rows');
+        for (const it of a.items) {
+          const li = h('li'), r = h('div', 'row ov-act'), t = h('span'), id = it.target;
+          r.appendChild(h('span', 'sub num', time(it.at)));
+          t.append(h('span', 'title', it.operation + (id ? ' · ' + id : '')),
+            h('span', 'sub', [(it.actor && (it.actor.label || it.actor.kind)) || '', it.detail].filter(Boolean).join(' · ')));
+          // Activity may record the caller's ID prefix; only a full ID identifies an exact receipt.
+          if (it.operation === 'decline_build' && it.outcome === 'done' && typeof id === 'string' &&
+              /^[a-f0-9]{32}(?![\s\S])/.test(id) && window.LabActions.may('inspect')) {
+            const open = h('button', 'btn sm ghost', 'Review declined request');
+            open.type = 'button';
+            open.dataset.key = 'activity-decline:' + id;
+            open.setAttribute('aria-label', 'Review declined request ' + id);
+            open.addEventListener('click', () => {
+              if (window.LabActions.may('inspect')) act.go('train', 'request:' + id);
+            });
+            t.appendChild(open);
+          }
+          r.append(t, stateEl(it.outcome === 'done' ? 'good' : 'serious', it.outcome));
+          li.appendChild(r); ul.appendChild(li);
+        }
         b.appendChild(ul); if (a.total > a.items.length) b.appendChild(h('p', 'note', (a.total - a.items.length) + ' earlier entries are not shown.'));
       });
       if (E) E.decorate(frag);

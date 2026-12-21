@@ -6,7 +6,7 @@ import stat
 import warnings
 
 from . import dependencies, documents, folder, snapshot
-from .store import ProjectError
+from .errors import ProjectError
 
 
 def _imports(node, package):
@@ -25,11 +25,17 @@ def _imports(node, package):
                 yield base + '.' + item.name, True  # Might be an attribute instead.
 
 
-def _adjacent_json(call):
-    match call:
+def _adjacent_json(node):
+    match node:
         case ast.Call(func=ast.Attribute(attr='with_name', value=ast.Call(
                 func=ast.Name(id='Path'), args=[ast.Name(id='__file__')])),
                 args=[ast.Constant(value=str(name))]) if name.endswith('.json'):
+            return name
+        case ast.BinOp(left=ast.Attribute(attr='parent', value=(
+                ast.Call(func=ast.Name(id='Path'), args=[ast.Name(id='__file__')], keywords=[])
+                | ast.Call(func=ast.Attribute(attr='resolve', value=ast.Call(
+                    func=ast.Name(id='Path'), args=[ast.Name(id='__file__')], keywords=[])), args=[], keywords=[]))),
+                op=ast.Div(), right=ast.Constant(value=str(name))) if name.endswith('.json'):
             return name
     return None
 
@@ -97,16 +103,31 @@ def local_entries(root, env, *entries):
 
 
 def review(root, command):
-    if not documents.is_python_command(command):
-        raise ProjectError('Supply an argument array beginning with python.', 'invalid')
-    entry = documents.python_entry(command[1:])
+    python3 = (isinstance(command, (list, tuple)) and bool(command) and command[0] == 'python3'
+               and all(isinstance(word, str) for word in command))
+    if not python3 and not documents.is_python_command(command):
+        raise ProjectError('For source review, supply an argument array beginning with python or python3.', 'invalid')
+    args = command[1:]
+    entry = documents.python_entry(args)
     if not entry:
         raise ProjectError('Choose a local Python script or -m module.', 'invalid')
-    mode, _, flags, _ = entry
+    mode, argument, flags, offset = entry
+    if python3:
+        # Review the original argv in a small, explicit subset. Do not resolve PATH,
+        # run an interpreter, or relax the canonical command used by saved steps.
+        selector = list(args[:offset - 1])
+        terminal = selector.pop() if selector and selector[-1] in ('-m', '--') else None
+        if (argument == '-' or (mode == 'module' and terminal != '-m')
+                or any(word not in {'-B', '-E', '-I', '-P', '-s', '-S', '-u'} for word in selector)):
+            raise ProjectError('For python3 source review, use a script or -m module with only '
+                               '-B, -E, -I, -P, -s, -S or -u before the entry.', 'invalid')
     paths = {}
     pending = []
     notes = {'Review conditional imports, dynamic paths, unrecognized configuration and package pins. '
              'Add missing sources and remove unrelated suggestions.': None}
+    if python3:
+        notes['No interpreter or version was selected. For a saved declaration, use python with '
+              'the intended environment.'] = None
 
     kind = _local_kind(root, notes)
 
@@ -126,11 +147,12 @@ def review(root, command):
     search = dependencies.python_search({}, flags, directory='' if directory == Path('.') else str(directory))
     visited = set()
 
-    def inspect_call(name, call):
-        function = getattr(call.func, 'attr', None) or getattr(call.func, 'id', None)
-        if function in ('__import__', 'import_module'):
-            notes[f'Check dynamic imports in {name}.'] = None
-        config = _adjacent_json(call)
+    def inspect_path(name, node):
+        if isinstance(node, ast.Call):
+            function = getattr(node.func, 'attr', None) or getattr(node.func, 'id', None)
+            if function in ('__import__', 'import_module'):
+                notes[f'Check dynamic imports in {name}.'] = None
+        config = _adjacent_json(node)
         if not config:
             return
         if '/' in config or documents.relative_path_problem(config):
@@ -161,8 +183,8 @@ def review(root, command):
             notes[f'Cannot parse {name}. Check syntax, UTF-8 and the 1 MiB limit.'] = None
             continue
         for node in ast.walk(tree):
-            if isinstance(node, ast.Call):
-                inspect_call(name, node)
+            if isinstance(node, (ast.Call, ast.BinOp)):
+                inspect_path(name, node)
             elif isinstance(node, (ast.Import, ast.ImportFrom)):
                 try:
                     for module, optional in _imports(node, package):

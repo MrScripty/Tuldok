@@ -131,26 +131,46 @@
     if (cmp.more) row('…', list.map(() => td(cmp.more + ' more not listed', 'small faint')));
     // The benchmarks.
     if (!cmp.benchmarks.length) { group('Results'); row('None', list.map(() => td('no benchmark measures it', 'small faint'))); }
+    const hasInterval = v => v?.value != null && Number.isFinite(v.low) && Number.isFinite(v.high) && v.low <= v.high;
+    const measuredCount = count => count.toLocaleString('en-GB') + (count === 1 ? ' measured value' : ' measured values');
     for (const b of cmp.benchmarks) {
-      group(b.title, cmp.statistic + ' · 95 % interval from ' + cmp.resamples.toLocaleString('en-GB') + ' resamples of the per-case values held here');
+      const showIntervals = b.models.some(c => c && b.metrics.some(m => hasInterval(c.values[m.id])));
+      group(b.title, cmp.statistic + ' · ' + (showIntervals
+        ? '95 % interval from ' + cmp.resamples.toLocaleString('en-GB') + ' resamples of the per-case values held here'
+        : 'No intervals available from local per-case values'));
       for (const metric of b.metrics) {
         const values = b.models.map(c => c && c.values[metric.id] && c.values[metric.id].value != null ? c.values[metric.id].value : null).filter(v => v != null);
         const best = !values.length || metric.better === 'none' ? null : metric.better === 'higher' ? Math.max(...values) : Math.min(...values);
         const tr = row(metric.title + units(metric), b.models.map(c => {
           const v = c && c.values[metric.id];
           if (!c) return td('not a subject', 'small faint');
-          if (!v || v.value == null) return td('—', 'n faint');
+          if (!v || v.value == null) {
+            if (v?.count === 0) return td('No measured values', 'n faint');
+            if (!Number.isSafeInteger(v?.count) || v.count < 1) return td('—', 'n faint');
+            const cell = td('Selected statistic not reported', 'n faint');
+            cell.appendChild(h('span', 'cmpv-n small faint', measuredCount(v.count)));
+            return cell;
+          }
           const cell = h('td', 'n' + (values.length > 1 && v.value === best ? ' best' : ''));
           cell.appendChild(h('span', 'cmpv-value', fmt(v.value)));
-          if (v.low != null) { const ci = h('span', 'ci', fmt(v.low) + ' – ' + fmt(v.high)); ci.title = 'The 95 % interval of the ' + cmp.statistic + ' from ' + cmp.resamples + ' resamples of its per-case values (seed ' + cmp.seed + ')'; cell.appendChild(ci); cell.dataset.low = String(v.low); cell.dataset.high = String(v.high); }
-          if (v.count != null) cell.appendChild(h('span', 'cmpv-n small faint', v.count.toLocaleString('en-GB') + ' cases'));
+          if (hasInterval(v)) { const ci = h('span', 'ci', fmt(v.low) + ' – ' + fmt(v.high)); ci.title = 'The 95 % interval of the ' + cmp.statistic + ' from ' + cmp.resamples + ' resamples of its per-case values (seed ' + cmp.seed + ')'; cell.appendChild(ci); cell.dataset.low = String(v.low); cell.dataset.high = String(v.high); }
+          else if (showIntervals) cell.appendChild(h('div', 'small faint', 'Interval unavailable'));
+          if (v.count != null) cell.appendChild(h('span', 'cmpv-n small faint', measuredCount(v.count)));
           cell.dataset.value = String(v.value);
           return cell;
         }), 'cmpv-metric');
         tr.dataset.benchmark = b.benchmark; tr.dataset.metric = metric.id;
       }
       for (const f of b.frontiers) {
-        const tr = row('Frontier · ' + f.title, f.models.map((r, i) => {
+        const chartStatistic = STATISTICS.includes(f.statistic) ? ' (' + f.statistic + ')' : '';
+        const label = 'Frontier · ' + f.title + chartStatistic;
+        if (f.grouped === true) {
+          const note = td('Frontier is defined separately for each group; see the benchmark chart.', 'small faint');
+          note.colSpan = n;
+          row(label, [note], 'cmpv-front').dataset.chart = f.chart;
+          continue;
+        }
+        const tr = row(label, f.models.map((r, i) => {
           if (!b.models[i]) return td('not a subject', 'small faint');
           if (!r) return td('not drawn', 'small faint');
           const words = r.on ? 'on the frontier' + (r.not_separated_from.length ? ', not separated from ' + r.not_separated_from.join(', ') : '') : 'off the frontier';
