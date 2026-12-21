@@ -22,6 +22,29 @@ window.LabCases = (() => {
     return source;
   }
 
+  const fullRun = run => typeof run === 'string' && /^[a-f0-9]{32}(?![\s\S])/.test(run);
+  function openedCaseSource(data, run, side) {
+    const lineage = side === 'subject' ? data.lineage
+      : side === 'baseline' && !data.comparison?.reason ? data.comparison?.lineage : null;
+    return fullRun(run) && Array.isArray(lineage) && lineage.some(item => item?.run === run);
+  }
+
+  function caseProducers(data, benchmark, row, baseline) {
+    const producer = side => {
+      const source = side?.lineage?.[0], run = source?.run;
+      return source?.reference === 'benchmarks/' + benchmark && fullRun(run) ? run : null;
+    };
+    if (typeof data.selected !== 'string' || typeof data.selected_group !== 'string' || !Number.isFinite(row?.value)) return {};
+    const subject = producer(data);
+    if (!subject) return {};
+    const compared = data.comparison;
+    if (!baseline || row.baseline === null || (typeof compared?.reason === 'string' && compared.reason)) {
+      return {subject, baseline: null};  // The earlier case had no measured baseline.
+    }
+    const control = Number.isFinite(row.baseline) && producer(compared);
+    return control && control !== subject ? {subject, baseline: control} : {subject};
+  }
+
   function action(label, key, run) {
     const button = h('button', 'btn sm', label);
     button.type = 'button'; button.dataset.key = 'cases:' + key;
@@ -247,6 +270,12 @@ window.LabCases = (() => {
     const change = (offset, row, name = metric.id, group = args.group) =>
       act.setUI('inspection', {...args, statistic, offset, case:row?.case, case_group:row?.group, metric:name, group});
     if (choice.case != null) Object.assign(args, {case:choice.case, case_group:choice.case_group});
+    const origin = ui.fromCase;
+    const returning = origin?.returning && origin.inspection === choice && origin.key === subject.key &&
+      origin.producers?.subject ? origin : null;
+    const scopeChanged = returning && (choice.metric !== args.metric || choice.baseline !== args.baseline);
+    const stillReturning = () => ui.fromCase === returning && ui.inspection === choice && window.LabActions?.may('inspect') &&
+      returning.actor === window.TuldokAuth?.identity();
     const select = h('select');
     select.dataset.key = 'cases:metric'; select.setAttribute('aria-label', 'Case metric');
     for (const m of view.metrics) {
@@ -276,8 +305,52 @@ window.LabCases = (() => {
         focus(target || head.querySelector('h3'));
       }
     };
-    P.read('inspect_cases', args).then(data => {
+    function pause(data) {
+      const reason = scopeChanged ? 'The previous metric or baseline is no longer available here.'
+        : 'Could not match the previous case to the same producing runs.';
+      const message = h('p', 'note', reason + ' Current values are hidden until you choose to inspect them.');
+      message.setAttribute('role', 'status');
+      const reveal = action('Inspect current measurements', 'current-measurements', () => {
+        if (!panel.isConnected || !stillReturning()) return;
+        act.keepUI('fromCase', null);
+        if (scopeChanged) {
+          act.keepUI('focusCase', true);
+          act.setUI('inspection', {...args, statistic, offset:0, case:undefined, case_group:undefined});
+        } else {
+          act.keepUI('inspection', {...args, statistic});
+          message.remove();
+          reveal.remove();
+          display(data, false);
+          focus(panel.querySelector('.trace-detail h4') || head.querySelector('h3'));
+        }
+      });
+      panel.append(message, reveal);
+      arrive(reveal);
+    }
+    if (returning && !stillReturning()) return panel;
+    if (scopeChanged) {
       pending.remove();
+      pause();
+    } else P.read('inspect_cases', args).then(data => {
+      if (returning && !stillReturning()) return;
+      pending.remove();
+      const row = data.rows.find(r => r.case === data.selected && r.group === data.selected_group);
+      const actual = caseProducers(data, args.benchmark, row, baseline);
+      if (returning && (data.selected !== args.case || data.selected_group !== args.case_group ||
+          actual.subject !== returning.producers.subject ||
+          ('baseline' in returning.producers && actual.baseline !== returning.producers.baseline) ||
+          (returning.sourceSide && !openedCaseSource(data, returning.run, returning.sourceSide)))) {
+        pause(data);
+        return;
+      }
+      display(data);
+    }).catch(error => {
+      if (returning && !stillReturning()) return;
+      pending.remove();
+      panel.appendChild(h('p', 'failure', error.message));
+      arrive();
+    });
+    function display(data, restore = true) {
       if (data.reason) panel.appendChild(h('p', 'note', data.reason));
       if (!data.rows.length) {
         const plan = action('Review committed rebuild', 'plan', () => act.go('train', 'plan:recover:benchmarks/' + view.name));
@@ -321,8 +394,10 @@ window.LabCases = (() => {
         }
       }
       const route = (run, side) => {
-        act.keepUI('fromCase', {run, key: subject.key, inspection: {...args, statistic, source: {run, side},
-          case: data.selected, case_group: data.selected_group}});
+        act.keepUI('fromCase', {run, key: subject.key, actor: window.TuldokAuth?.identity(),
+          producers: caseProducers(data, args.benchmark, selected, baseline),
+          sourceSide: openedCaseSource(data, run, side) ? side : null,
+          inspection: {...args, statistic, source: {run, side}, case: data.selected, case_group: data.selected_group}});
         act.go('train', 'run:' + run);
       };
       provenance(body, data, route);
@@ -336,12 +411,8 @@ window.LabCases = (() => {
         const jump = action('View paired cases · ' + pairs.changes, 'pairs', () => focus(pairs.counts));
         head.appendChild(jump);
       }
-      arrive(restoreSources(panel, choice, data) || body.querySelector('h4'));
-    }).catch(error => {
-      pending.remove();
-      panel.appendChild(h('p', 'failure', error.message));
-      arrive();
-    });
+      arrive(restoreSources(panel, restore ? choice : {}, data) || body.querySelector('h4'));
+    }
     return panel;
   }
   return {section, focus, checkedCase};

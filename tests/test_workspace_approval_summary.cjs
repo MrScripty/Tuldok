@@ -832,6 +832,144 @@ async function currentBenchmarkRoute() {
   }
   console.log('Train labels the existing checkout benchmark as current, not as the completed request’s evidence.');
 }
+async function caseReturnContinuity() {
+  const P=window.TuldokProject, S=window.LabScreens, caseAPI=window.LabCases;
+  const ref='benchmarks/roundtrip', a='a'.repeat(32), b='b'.repeat(32), c='c'.repeat(32), d='d'.repeat(32);
+  const subjects=['candidate','control'].map(name=>({name,title:name,key:'subject:'+name}));
+  const [subject] = subjects, metric={id:'error',title:'Error',better:'lower'};
+  const view={name:'roundtrip',subjects,metrics:[metric]};
+  const source=run=>({run,reference:ref,commit:'f'.repeat(40),environment:'environments/cpu',sources:[],inputs:{}});
+  const caseId='case-2', fullGroup='region=east;host=toy';
+  const answer=({primary=a, control=c, value=11, g=fullGroup, withControl=false, missingControl=false, empty=false, extra}={})=> {
+    if (empty) return {rows:[],reason:'No current measurements.'};
+    const row={case:caseId,group:g,value,...(withControl?{baseline:missingControl?null:2}:{})};
+    return {rows:[row],selected:row.case,selected_group:row.group,offset:0,total:1,rules:[],trace:[],
+      summary:{median:value,min:value,p10:value,p90:value,max:value,count:1,unavailable:0},
+      lineage:[source(primary),...(extra?[source(extra)]:[])],
+      ...(withControl?{comparison:{counts:{higher:1,lower:0,equal:0,missing:0},lineage:[source(control)],trace:[]}}:{})};
+  };
+  const idle=()=>new Promise(ok=>setImmediate(ok));
+  for (const {label,first,later,blocked,invalidated,removed,opened,side='subject',closeSource} of [
+    {label:'same single producer',first:answer(),later:answer(),blocked:false},
+    {label:'replaced producer with identical case scope',first:answer(),later:answer({primary:b,value:77}),blocked:true},
+    {label:'changed baseline only',first:answer({withControl:true}),later:answer({withControl:true,control:d}),blocked:true},
+    {label:'same pair',first:answer({withControl:true}),later:answer({withControl:true}),blocked:false},
+    {label:'previously unmeasured baseline now available',first:answer({withControl:true,missingControl:true}),
+      later:answer({withControl:true}),blocked:true},
+    {label:'same subject and unmeasured baseline',first:answer({withControl:true,missingControl:true}),
+      later:answer({withControl:true,missingControl:true}),blocked:false},
+    {label:'clicked input run removed with same primary producer',first:answer({extra:d}),later:answer(),
+      opened:d,blocked:true},
+    {label:'clicked unpaired baseline source replaced',first:answer({withControl:true,missingControl:true}),
+      later:answer({withControl:true,missingControl:true,control:d}),opened:c,side:'baseline',blocked:true},
+    {label:'same unpaired baseline source remains',first:answer({withControl:true,missingControl:true}),
+      later:answer({withControl:true,missingControl:true}),opened:c,side:'baseline',blocked:false},
+    {label:'closing baseline source does not retire custody on redraw',first:answer({withControl:true}),
+      later:answer({withControl:true}),opened:c,side:'baseline',closeSource:true,blocked:false},
+    {label:'changed selected full group',first:answer(),later:answer({g:'region=west;host=toy',value:77}),blocked:true},
+    {label:'no current measurement',first:answer(),later:answer({empty:true}),blocked:true},
+    {label:'metric removed',first:answer(),later:answer(),removed:'metric'},
+    {label:'baseline removed',first:answer({withControl:true}),later:answer(),removed:'baseline'},
+    {label:'no familiar producer shown',first:answer({primary:'legacy'}),later:answer({primary:b,value:77}),blocked:false},
+    {label:'retired response in flight',first:answer(),later:answer({primary:b,value:77}),invalidated:true},
+  ]) {
+    identity=inspector;
+    const state={sel:{},ui:{inspection:{benchmark:view.name,subject:subject.name,metric:metric.id,
+      group:'region=east',...(first.comparison?{baseline:subjects[1].name}:{})}}};
+    const routes=[], reads=[], calls=[], selections=[];
+    let phase=0, resolve;
+    P.call=async (op,args)=>{
+      calls.push([op,args]); assert.equal(op,'progress');
+      return {run:{state:'succeeded'}};
+    };
+    P.read=async (op,args)=>{
+      reads.push([op,args&&JSON.parse(JSON.stringify(args))]);
+      if (op==='inspect_cases') return phase===0?first:new Promise(ok=>{resolve=ok;});
+      if (op==='run') return {id:args.run,reference:ref,state:'succeeded',subject:subject.name};
+      return {environments:{environments:[]},runs:{runs:[]},build_requests:{requests:[]}}[op]??assert.fail(op);
+    };
+    const act={keepUI:(key,value)=>{state.ui[key]=value;},go:(screen,key)=>{
+      state.sel[screen]=key;routes.push([screen,key]);
+    },openBenchmark:(...args)=>routes.push(args),setUI:(...args)=>selections.push(args)};
+    const initial=caseAPI.section(view,subject,state.ui,act);
+    await idle();
+    const firstRun=opened||first.lineage[0].run;
+    const button=only(initial.buttons,node=>node.dataset.key==='cases:'+side+':run:'+firstRun);
+    button.listeners.click();
+    assert.deepEqual(routes,[['train','run:'+firstRun]]);
+    const main=new Node('main'),aside=new Node('aside');
+    main._view='train';aside.parentElement=new Node('section');
+    S.train(main,aside,state,act,{map:{byId:new Map()}});
+    await idle();
+    const expected=firstRun==='legacy'?'Back to current case':'Back to case';
+    const back=only(aside.buttons,node=>node.textContent===expected+' · '+caseId);
+    back.listeners.click();
+    assert.deepEqual(routes.at(-1),['roundtrip',subject.key]);
+    phase=1;
+    const prior=reads.length;
+    state.ui.focusCase=false;
+    const returnedView=removed==='metric'?{...view,metrics:[{...metric,id:'replacement'}]}:
+      removed==='baseline'?{...view,subjects:[subject]}:view;
+    const returned=caseAPI.section(returnedView,subject,state.ui,act);
+    returned.isConnected=true;
+    if (closeSource) Node.prototype.querySelectorAll = function(selector) {
+      const nodes = flatPlot(this);
+      if(selector==='.trace-source') return nodes.filter(n=>n.className===selector.slice(1));
+      if(selector==='button') return this.buttons;
+      return [];
+    };
+    if (removed) {
+      assert.equal(reads.length,prior,label);
+      assert.match(returned.text,/previous metric or baseline is no longer available/,label);
+      only(returned.buttons,node=>node.textContent==='Inspect current measurements').listeners.click();
+      assert.equal(state.ui.fromCase,null,label);
+      assert.equal(selections.length,1,label);
+      assert.equal(selections[0][0],'inspection',label);
+      assert.equal(selections[0][1].case,undefined,label);
+      assert.equal(selections[0][1].baseline,undefined,label);
+      assert.equal(selections[0][1].metric,removed==='metric'?'replacement':metric.id,label);
+      assert.equal(reads.length,prior,label);
+      continue;
+    }
+    if(invalidated) state.ui.fromCase=null;
+    resolve(later);
+    await idle();
+    assert.deepEqual(reads.slice(prior),[['inspect_cases',{benchmark:view.name,subject:subject.name,metric:metric.id,
+      group:'region=east',offset:0,case:caseId,case_group:fullGroup,...(first.comparison?{baseline:'control'}:{})}]],label);
+    assert.deepEqual(JSON.parse(JSON.stringify(calls)),[['progress',{run:firstRun}]],label);
+    if(invalidated) {
+      assert.doesNotMatch(returned.text,/Local run|77|match the previous case/,label);
+      continue;
+    }
+    if(blocked) {
+      assert.match(returned.text,/Could not match the previous case to the same producing runs/,label);
+      assert.match(returned.text,/Current values are hidden until you choose to inspect them/,label);
+      assert.doesNotMatch(returned.text,/Local run|77|11|No current measurements/,label);
+      only(returned.buttons,node=>node.textContent==='Inspect current measurements').listeners.click();
+      assert.equal(state.ui.fromCase,null,label);
+      assert.equal(reads.length,prior+1,label);
+    } else {
+      assert.doesNotMatch(returned.text,/Could not match the previous case|Inspect current measurements/,label);
+    }
+    assert.ok(returned.text.includes(later.rows.length?'Local run '+later.lineage[0].run:'No current measurements.'),label);
+    if(later.rows.length) assert.ok(returned.text.includes(caseId+' · '+later.selected_group+' · '+later.rows[0].value),label);
+    if (closeSource) {
+      try {
+        const box=only(flatPlot(returned),node=>node.className==='trace-source'&&node.dataset.side==='baseline');
+        box.isConnected=true; box.open=false; box.listeners.toggle();
+        assert.equal(state.ui.inspection.source,undefined);
+        assert.equal(state.ui.fromCase.sourceSide,'baseline');
+        const again=caseAPI.section(view,subject,state.ui,act);
+        resolve(later); await idle();
+        assert.match(again.text,/Local run/);
+        assert.doesNotMatch(again.text,/failure|Cannot read properties|Current values are hidden/);
+      } finally {
+        Node.prototype.querySelectorAll = function(){return [];};
+      }
+    }
+  }
+  console.log('Returning from Train never substitutes a newer case producer until the researcher chooses the current measurements.');
+}
 async function modelComparisonIntervals() {
   const P = window.TuldokProject, S = window.LabScreens;
   const recipes = ['recipes/cm-b','recipes/cm-c'];
@@ -1551,5 +1689,5 @@ async function proposalStepEditorWiring() {
   console.log('Proposal editor and Decision Review run handoffs use existing navigation and scopes.');
 }
 pendingPreview().then(stopRequested).then(coldAssessment).then(savedStepPlan).then(checkedProducerLinks)
-  .then(declinedActivityRoute).then(currentBenchmarkRoute).then(modelComparisonIntervals).then(frontierRingExplanation)
+  .then(declinedActivityRoute).then(currentBenchmarkRoute).then(caseReturnContinuity).then(modelComparisonIntervals).then(frontierRingExplanation)
   .then(allSubjectsMeasuredHeading).then(verifyCitedBuilds).then(openCheckedHistoricalStudy).then(checkPriorLinkedFollowup).then(proposalStepEditorWiring).catch(error => { console.error(error); process.exitCode = 1; });

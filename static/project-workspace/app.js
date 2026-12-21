@@ -32,6 +32,9 @@
       else delete state.ui.savedDecision;
     }
     if (state.screen !== 'train' || id !== 'history-study') delete state.ui.historicalStudy;
+    const fromCase = state.ui.fromCase;
+    if (fromCase && !(fromCase.returning ? state.screen === 'benchmarks' && id === fromCase.key
+      : state.screen === 'train' && id === 'run:' + fromCase.run)) delete state.ui.fromCase;
     if (id) state.sel[state.screen] = id; else delete state.sel[state.screen];
   }
   function go(screen, id) {
@@ -51,18 +54,25 @@
     // The Map's Generation filter (spec-generations.md): as the kinds, '' for the models without one.
     toggleGeneration: (g, all) => { if (!state.generations) state.generations = new Set([g]); else if (state.generations.has(g)) { state.generations.delete(g); if (!state.generations.size) state.generations = null; } else { state.generations.add(g); if (state.generations.size === all.length) state.generations = null; } render(); },
     // The other tabs: their own settings (state.ui), and the benchmark and compare set, which the address keeps (?benchmark=, ?cmp=).
-    setUI: (k, v) => { state.ui[k] = v; if (ADDRESSED.includes(k)) address(); render(); },
+    setUI: (k, v) => {
+      if (k === 'inspection' && state.ui.inspection !== v) delete state.ui.fromCase;
+      state.ui[k] = v; if (ADDRESSED.includes(k)) address(); render();
+    },
     /** Keeps a setting of the tab that a view has already drawn in place (fields.js's slider): into the address, and nothing drawn again. */
     keepUI: (k, v) => { state.ui[k] = v; if (ADDRESSED.includes(k)) address(); },
     // The compare set is the page's, of up to COMPARE_MOST models from any benchmark or the map (spec-t3 section 5.1): another benchmark keeps it.
     openBenchmark: (name, subject) => {
+      if (state.ui.fromCase?.inspection.benchmark !== name || state.ui.fromCase?.key !== subject) delete state.ui.fromCase;
       state.benchmark = name;
       state.query = '';
       state.kinds = null;
       address();
       go('benchmarks', subject);
     },
-    setBenchmark: name => { state.benchmark = name; address(); render(); },
+    setBenchmark: name => {
+      if (name !== state.benchmark) delete state.ui.fromCase;
+      state.benchmark = name; address(); render();
+    },
     toggleCompare: id => { const i = state.cmp.indexOf(id); if (i >= 0) state.cmp.splice(i, 1); else if (state.cmp.length < COMPARE_MOST) state.cmp.push(id); address(); render(); },
     clearCompare: () => { state.cmp = []; address(); render(); },
     /** Reads everything again (a control's answer came, or a view asks for it). */
@@ -333,6 +343,7 @@
       state.ui.decisionProposal = {};
       delete state.ui.savedDecision;
       delete state.ui.historicalStudy;
+      delete state.ui.fromCase;
       delete state.ui.openedCase;
       delete state.ui.previousReport;
       delete state.ui.experimentNotes;

@@ -261,6 +261,7 @@
       else if (picked.differs_from_file) frag.appendChild(h('p', 'small muted bench-note', 'The local summary has unsaved changes.'));
       const show = visibleSubject(state);
       const inspect = (key, metric, group, statistic) => {
+        act.keepUI('fromCase', null);
         act.keepUI('focusCase', true);
         act.keepUI('inspection', {benchmark: view.name, subject: view.byKey.get(key).name, metric, group, statistic});
         act.select(key);
@@ -3368,8 +3369,13 @@
     drawer(aside, key, () => Promise.all([P.read('run', { run: id }), P.call('progress', { run: id }),
       T ? T.read(id, state.ui).catch(error => ({ error })) : null, T ? P.read('runs').then(a => a.runs, () => []) : []]), (ins, [r, pr, tr, runs]) => {
       const origin = state.ui.fromCase;
-      if (origin?.run === id) {
-        ins.appendChild(button('btn sm primary', 'Back to case · ' + (origin.inspection.case || origin.inspection.subject), () => {
+      const fromCase = () => origin?.run === id && state.ui.fromCase === origin && A.may('inspect') &&
+        origin.actor === window.TuldokAuth?.identity();
+      if (fromCase()) {
+        const label = origin.producers?.subject ? 'Back to case' : 'Back to current case';
+        ins.appendChild(button('btn sm primary', label + ' · ' + (origin.inspection.case || origin.inspection.subject), () => {
+          if (!fromCase()) return;
+          act.keepUI('fromCase', { ...origin, returning: true });
           act.keepUI('inspection', origin.inspection);
           act.keepUI('focusCase', true);
           act.openBenchmark(origin.inspection.benchmark, origin.key);
