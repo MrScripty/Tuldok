@@ -40,7 +40,7 @@ async function openVolume(file) {
 
 // Orthographic projection. Traverse each axis from far to near, painting
 // only outward-facing exposed quads. Both views share the same camera.
-function drawVolume(canvas, data, counts, yaw, pitch, cutoff, solo) {
+function drawVolume(canvas, data, counts, yaw, pitch, cutoff, solo, layers=counts?.[1]) {
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0,0,960,540);
   if (!data) return '';
@@ -72,7 +72,7 @@ function drawVolume(canvas, data, counts, yaw, pitch, cutoff, solo) {
   const occupied = v => v===255 || (!solo && v>=cutoff);
   let count=0, solids=0;
   const p=[0,0,0];
-  for (let k=0;k<z;k++) for (let j=0;j<y;j++) for (let i=0;i<x;i++) {
+  for (let k=0;k<z;k++) for (let j=0;j<layers;j++) for (let i=0;i<x;i++) {
     p[0]=sign[0]>0?i:x-1-i; p[1]=j; p[2]=sign[2]>0?k:z-1-k;
     const idx=p[0]+x*(p[1]+y*p[2]);
     if (!occupied(data[idx])) continue;
@@ -80,7 +80,7 @@ function drawVolume(canvas, data, counts, yaw, pitch, cutoff, solo) {
     if (colors===solid) solids++; else count++;
     for (let a=0;a<3;a++) {
       const next=p[a]+sign[a];
-      if (next>=0 && next<counts[a] && occupied(data[idx+sign[a]*stride[a]])) continue;
+      if (next>=0 && next<(a===1?layers:counts[a]) && occupied(data[idx+sign[a]*stride[a]])) continue;
       const q=p.slice();
       if (sign[a]>0) q[a]++;
       ctx.beginPath(); ctx.moveTo(...point(q));
@@ -151,5 +151,159 @@ function mountVolumes() {
   el('jump').onclick=()=>{el('time').value=volume.failure; seek();};
   for (const id of ['orbit','tilt','cut','solo']) el(id).oninput=paint;
 }
-if (typeof document!=='undefined') mountVolumes();
-if (typeof module!=='undefined') module.exports={openVolume};
+// Dataset files use the same renderer as paired replay. Only the selected field
+// crosses the file route. Unrelated fields in each frame stay on disk.
+function openGrid(spec, size, fetchRange) {
+  const {counts, spacing, frames, frame_bytes: stride, step_seconds: dt} = spec;
+  if (spec.format !== 'masked-f32le-v1' || !Array.isArray(counts) || counts.length !== 3 ||
+      !counts.every(n => Number.isInteger(n) && n > 0 && n <= 4096) ||
+      !Number.isFinite(spacing) || spacing <= 0 || !counts.every(n => Number.isFinite(n * spacing)) ||
+      !Number.isInteger(frames) || frames < 1 || frames > 10000 ||
+      !Number.isFinite(dt * frames) || dt <= 0) throw Error('Invalid voxel grid or time axis.');
+  const cells = counts.reduce((a,b) => a*b), length = 8 + cells*4;
+  if (cells > 4000000 || !Number.isInteger(stride) || stride < length ||
+      !Number.isSafeInteger(size) || size !== cells + frames*stride) {
+    throw Error('Missing frames or file size does not match this grid.');
+  }
+  async function bytes(start, n, signal) {
+    const data = await fetchRange(start, start+n-1, signal);
+    if (data.byteLength !== n) throw Error('Incomplete voxel data.');
+    return data;
+  }
+  let mask;
+  return async (index, signal) => {
+    if (!Number.isInteger(index) || index < 0 || index >= frames) throw Error('Missing voxel frame.');
+    if (!mask) {
+      const raw = new Uint8Array(await bytes(0, cells, signal));
+      if (raw.some(v => v > 1)) throw Error('Invalid solid mask.');
+      mask = raw;
+    }
+    const data = new DataView(await bytes(cells+index*stride, length, signal));
+    const seconds = data.getFloat64(0, true);
+    if (!Number.isFinite(seconds) || Math.abs(seconds-index*dt) > dt*1e-6) throw Error('Unexpected frame time.');
+    const field = new Uint8Array(cells);
+    let sum = 0;
+    for (let i=0; i<cells; i++) {
+      const value = data.getFloat32(8+4*i, true);
+      if (!(value>=0 && value<=1)) throw Error('Invalid fraction in voxel field.');
+      field[i] = mask[i] ? 255 : Math.round(value*254);
+      if (!mask[i]) sum += value;
+    }
+    return {field, seconds, volume: sum*spacing**3};
+  };
+}
+
+async function gridBytes(url, size, first, last, signal) {
+  const response = await fetch(url, {headers:{Range:'bytes='+first+'-'+last}, signal, cache:'no-store'});
+  if (response.status !== 206 || response.headers.get('Content-Range') !== 'bytes '+first+'-'+last+'/'+size) {
+    await response.body?.cancel();
+    throw Error('Cannot read this frame. Check the product and your session.');
+  }
+  return response.arrayBuffer();
+}
+
+function datasetVolume(el, record, url, state) {
+  const h = window.LabCharts.h;
+  const m = record.volume, [phase, other, solid] = m.labels;
+  const read = openGrid(m, record.bytes, (a,b,signal) => gridBytes(url, record.bytes, a,b,signal));
+  const number = n => Number(n.toPrecision(6));
+  const clock = i => number(i*m.step_seconds)+' s';
+  const wrap = h('div','grid-volume');
+  const info = h('div','small', m.counts.join(' × ')+' cells · '+number(m.spacing*1000)+' mm per edge · '+
+    m.counts.map(n=>number(n*m.spacing)).join(' × ')+' m');
+  const canvas = h('canvas');
+  canvas.width=960; canvas.height=540;
+  canvas.setAttribute('aria-label', '3D voxel view. Drag to rotate or use the camera controls.');
+  const legend = h('div','grid-key');
+  legend.append(h('span','phase',phase),h('span','other',other+' / below cutoff'),h('span','solid',solid));
+  const status = h('div','small');
+  status.setAttribute('role','status');
+  const timeline = h('div','grid-clock'), play = h('button','btn sm','Play'), stamp = h('output');
+  play.type='button';
+  function slider(label, min, max, value) {
+    const input = h('input');
+    input.type='range'; input.min=min; input.max=max; input.value=value;
+    input.setAttribute('aria-label',label);
+    return input;
+  }
+  const time = slider('Physical time',0,m.frames-1,state.index);
+  timeline.append(play, time, stamp);
+  const controls = h('div','grid-controls');
+  const orbit = slider('Orbit',-180,180,state.orbit), tilt = slider('Tilt',1,89,state.tilt);
+  const cut = slider(phase+' cutoff',1,254,state.cut), limit = slider('Layers from bottom',1,m.counts[1],state.layers);
+  const solo = h('input'); solo.type='checkbox'; solo.checked=state.solo;
+  const cutoff = h('output'), layers = h('output');
+  for (const [text,input,out] of [['Orbit',orbit],['Tilt',tilt],['Cutoff',cut,cutoff],['Layers',limit,layers],['Solids only',solo]]) {
+    const label = h('label',null,text);
+    label.appendChild(input);
+    if (out) label.appendChild(out);
+    controls.appendChild(label);
+  }
+  wrap.append(info, canvas, timeline, legend, controls, status);
+  el.appendChild(wrap);
+  let sample, pending, timer, playing=false, drag;
+  function paint() {
+    Object.assign(state,{orbit:+orbit.value,tilt:+tilt.value,cut:+cut.value,layers:+limit.value,solo:solo.checked});
+    cutoff.textContent=(state.cut/254).toFixed(2);
+    layers.textContent=state.layers+'/'+m.counts[1];
+    drawVolume(canvas, sample?.field, m.counts, state.orbit*Math.PI/180, state.tilt*Math.PI/180,
+      state.cut, state.solo, state.layers);
+  }
+  function stop() {
+    clearTimeout(timer);
+    playing=false;
+    play.textContent='Play';
+  }
+  async function seek() {
+    pending?.abort();
+    const task = pending = new AbortController(), i = state.index = +time.value;
+    // While playing, leave the physical clock on the last displayed frame until the next one arrives.
+    function showTime() {
+      stamp.textContent=clock(i)+' / '+clock(m.frames-1);
+      time.setAttribute('aria-valuetext',clock(i));
+    }
+    if (!playing) { sample=null; paint(); showTime(); status.textContent='Reading frame…'; }
+    try {
+      const next=await read(i,task.signal);
+      if (pending!==task) return;
+      sample=next;
+      showTime(); paint();
+      status.textContent='Frame '+(i+1)+' of '+m.frames+' · '+phase+' volume '+number(sample.volume)+' m³ · Drag to rotate';
+      if (i===m.frames-1) stop();
+      if (playing) timer=setTimeout(() => {
+        if (!wrap.isConnected || document.hidden) { stop(); return; }
+        time.value=i+1;
+        seek();
+      }, Math.max(30,m.step_seconds*1000));
+    } catch (error) {
+      if (pending!==task) return;
+      stop(); sample=null; showTime(); paint();
+      status.textContent=clock(i)+' · '+error.message;
+    }
+  }
+  time.oninput=()=>{ stop(); seek(); };
+  play.disabled=m.frames===1;
+  play.onclick=()=>{
+    if (playing) { stop(); return; }
+    playing=true;
+    play.textContent='Pause';
+    time.value=(+time.value+1)%m.frames;
+    seek();
+  };
+  for (const control of [orbit,tilt,cut,limit,solo]) control.oninput=paint;
+  canvas.onpointerdown=e=>{
+    canvas.setPointerCapture(e.pointerId);
+    drag=[e.clientX,e.clientY,+orbit.value,+tilt.value];
+  };
+  canvas.onlostpointercapture=()=>{ drag=null; };
+  canvas.onpointermove=e=>{
+    if (!drag) return;
+    orbit.value=((drag[2]+(e.clientX-drag[0])*0.6+540)%360+360)%360-180;
+    tilt.value=drag[3]+(e.clientY-drag[1])*0.4;
+    paint();
+  };
+  seek();
+}
+
+if (typeof document!=='undefined' && document.getElementById('jump')) mountVolumes();
+if (typeof module!=='undefined') module.exports={openVolume,openGrid,gridBytes};

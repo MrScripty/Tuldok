@@ -4,6 +4,54 @@ Run `python -m tuldok_project run FOLDER RUN_ID --lineage` in the Tuldok environ
 
 This view follows recorded IDs even if a newer product occupies the same name. It reads metadata only. It does not verify current file contents. Only successful committed runs qualify. Missing, cyclic or inconsistent records yield unavailable history. Over 64 runs yields truncated history. Neither state publishes a partial graph. An unavailable trace doesn't establish independence.
 
+## Inspect a dataset in 3D
+
+Open **Data**, select **3D voxels only** and choose **View 3D voxels**.
+Pick a record, drag the canvas to rotate, and use **Play** or the time
+slider. **Layers** cuts away upper layers. **Solids only** hides the scalar.
+The cutoff changes the surface, while the reported volume integrates the
+original fractions over all unmasked cells. Use **Files** to read the other
+outputs. Selecting a declared binary file there opens the same viewer.
+
+A dataset can declare this layout in its definition.
+
+```json
+{
+  "view": {
+    "files": "samples/*.bin",
+    "kind": "file",
+    "volume": {
+      "format": "masked-f32le-v1",
+      "frames": 71,
+      "step_seconds": 0.1,
+      "labels": ["Liquid", "Gas", "Solid"],
+      "grids": {
+        "samples/release.bin": {
+          "counts": [40, 12, 6],
+          "spacing": 0.0625,
+          "frame_bytes": 11528
+        }
+      }
+    }
+  }
+}
+```
+
+Each grid names a regular file under the product, with XYZ counts and
+cubic spacing in metres. The file starts with one byte per cell, 1 for a
+solid and 0 elsewhere. Each frame starts with a little-endian float64
+timestamp in seconds, followed by one little-endian float32 fraction
+between 0 and 1 per cell. Both arrays use X fastest, then Y, then Z.
+Include any trailing fields in `frame_bytes`. The clock starts at zero.
+The browser checks total length, requested ranges, mask, sampled timestamps
+and fraction bounds. It reads the mask and the selected fraction field
+on demand. It does not hash the full file. A malformed sample clears the
+view. The display uses 255 fraction levels plus a solid colour.
+
+The limits are 4,096 declared grids, 10,000 frames per file, 4,096 cells
+per axis and four million cells per grid. Files in archives need unpacking
+for byte-range access. Other binary layouts require their own reader.
+
 ## Compare one case
 
 1. Use the run’s product directory to locate a paired `.tvol` file. In the project workspace choose **3D replay**. You can also open [volumes.html](../static/project-workspace/volumes.html) directly in Chromium. Use localhost or a secure browser context for digest verification.

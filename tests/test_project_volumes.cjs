@@ -48,3 +48,50 @@ test('reject ambiguous clocks and oversized geometry before rendering', async ()
   await assert.rejects(openVolume(recording(m=>{m.counts=[500,500,500];})),/size/);
   assert.equal((await openVolume(recording(m=>{m.threshold=2;}))).failure,-1);
 });
+
+const {openGrid, gridBytes} = require('../static/project-workspace/volumes.js');
+function grid() {
+  const spec = {format:'masked-f32le-v1', counts:[3,1,1], spacing:0.5, frames:2, frame_bytes:32, step_seconds:0.1};
+  const data = Buffer.alloc(67, 0);
+  data[2]=1;
+  data.writeDoubleLE(0.1,35);
+  data.writeFloatLE(0.5,43);
+  data.writeFloatLE(1,47);
+  const requests=[];
+  const range = async (a,b) => {
+    requests.push([a,b]);
+    return Uint8Array.from(data.subarray(a,b+1)).buffer;
+  };
+  return {spec, data, requests, range};
+}
+
+test('volume dataset reads one mask, skips trailing fields and uses the saved physical clock', async () => {
+  const {spec,data,requests,range}=grid();
+  const read=openGrid(spec,data.length,range);
+  const second=await read(1);
+  assert.equal(second.seconds,0.1);
+  assert.equal(second.volume,1.5/8);
+  assert.deepEqual([...second.field],[127,254,255]);
+  assert.deepEqual([...(await read(0)).field],[0,0,255]);
+  assert.deepEqual(requests,[[0,2],[35,54],[3,22]]);
+});
+
+test('reject malformed or missing grid frames without displaying the wrong sample', async () => {
+  const {spec,data,range}=grid();
+  assert.throws(()=>openGrid(spec,66,range),/Missing frames/);
+  assert.throws(()=>openGrid({...spec,frame_bytes:19},41,range),/size/);
+  assert.throws(()=>openGrid({...spec,counts:[500,500,500]},67,range),/size/);
+  const read=openGrid(spec,data.length,range);
+  await assert.rejects(read(2),/Missing/);
+  data.writeDoubleLE(0.2,35);
+  await assert.rejects(read(1),/time/);
+  data.writeFloatLE(NaN,11);
+  await assert.rejects(read(0),/fraction/);
+  data[2]=9;
+  await assert.rejects(openGrid(spec,data.length,range)(0),/mask/);
+  await assert.rejects(openGrid(spec,data.length,async()=>new ArrayBuffer(0))(0),/Incomplete/);
+});
+
+test('refuse whole-file responses when a frame range was requested', async () => {
+  await assert.rejects(gridBytes('data:application/octet-stream;base64,YQ==',1,0,0),/Cannot read/);
+});

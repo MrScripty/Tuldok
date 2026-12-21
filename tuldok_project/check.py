@@ -138,6 +138,22 @@ def _check_view(view, path, add):
             if wrong:
                 add('error', path, documents.pointer('view', key), wrong)
 
+    volume = view.get('volume')
+    if isinstance(volume, dict) and isinstance(volume.get('grids'), dict) and isinstance(view.get('files'), str):
+        from .inside import pattern_regex
+        pattern = pattern_regex(view['files'])
+        for address, grid in volume['grids'].items():
+            pointer = documents.pointer('view', 'volume', 'grids', address)
+            if inside_archive.address_problem(address, archives=0) or not pattern.fullmatch(address):
+                add('error', path, pointer, 'Use a regular product file matching view.files outside any archive.')
+            counts = grid.get('counts') if isinstance(grid, dict) else None
+            if isinstance(counts, list) and len(counts) == 3 and all(isinstance(n, int) for n in counts):
+                cells = counts[0] * counts[1] * counts[2]
+                if cells > 4_000_000:
+                    add('error', path, pointer, 'Volume inspection supports up to 4,000,000 cells.')
+                if isinstance(grid.get('frame_bytes'), int) and grid['frame_bytes'] < 8 + cells * 4:
+                    add('error', path, pointer, 'Each frame must hold its timestamp and scalar field.')
+
 
 # The settings of each step Tuldok provides (spec-d4.md section 6): {member: required}.
 STEP_SETTINGS = {'import': {'source': True, 'pattern': False, 'kind': False, 'rights': True, 'lines': False},

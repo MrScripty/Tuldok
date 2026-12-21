@@ -394,6 +394,10 @@ def _shown(product, record, *, preview):
     shown = {key: record[key] for key in ('id', 'kind', 'path', 'split', 'rights', 'origin', 'meta', 'sha256',
                                           'annotations')}
     shown['bytes'] = _size_of(product, record)
+    volume = (product.view or {}).get('volume')
+    if volume and record['kind'] == 'file' and record['path'] in volume['grids']:
+        grid = volume['grids'][record['path']]
+        shown['volume'] = {**grid, **{k: volume[k] for k in ('format', 'frames', 'step_seconds', 'labels')}}
     if record['array'] is not None:
         shown['array'] = record['array']
     if preview and record['kind'] == 'text':

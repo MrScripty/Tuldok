@@ -79,6 +79,37 @@
             "file"
           ]
         },
+        "volume": {
+          "description": "Display a normalized scalar field and a fixed mask in regular files matched by view.files.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["format", "frames", "step_seconds", "labels", "grids"],
+          "properties": {
+            "format": {"const": "masked-f32le-v1"},
+            "frames": {"type": "integer", "minimum": 1, "maximum": 10000},
+            "step_seconds": {"type": "number", "exclusiveMinimum": 0},
+            "labels": {
+              "description": "Names for the scalar, its complement and the solid mask, in that order.",
+              "type": "array", "minItems": 3, "maxItems": 3,
+              "items": {"type": "string", "minLength": 1, "maxLength": 60}
+            },
+            "grids": {
+              "type": "object", "minProperties": 1, "maxProperties": 4096,
+              "additionalProperties": {
+                "type": "object", "additionalProperties": false,
+                "required": ["counts", "spacing", "frame_bytes"],
+                "properties": {
+                  "counts": {
+                    "type": "array", "minItems": 3, "maxItems": 3,
+                    "items": {"type": "integer", "minimum": 1, "maximum": 4096}
+                  },
+                  "spacing": {"type": "number", "exclusiveMinimum": 0},
+                  "frame_bytes": {"type": "integer", "minimum": 12, "maximum": 2147483647}
+                }
+              }
+            }
+          }
+        },
         "show": {
           "type": "string",
           "minLength": 1,
@@ -87,6 +118,10 @@
         }
       },
       "dependentSchemas": {
+        "volume": {
+          "required": ["files"],
+          "properties": {"kind": {"const": "file"}, "show": false}
+        },
         "records": {
           "properties": {
             "files": {

@@ -706,6 +706,8 @@ class Project:
             # Index authored questions and chart destinations in this same project read.
             # Neither a definition nor a chart establishes that a result reproduced.
             doc = documents_by_ref.get(row['reference'])
+            if doc and row['kind'] == 'dataset' and (doc.get('view') or {}).get('volume'):
+                row['volume_count'] = len(doc['view']['volume']['grids'])
             if doc and row['kind'] == 'benchmark':
                 row.update(description=doc.get('description', ''), assessed='assessment' in doc,
                            subject_count=len(doc['subjects']), case_count=doc.get('cases', {}).get('count'),

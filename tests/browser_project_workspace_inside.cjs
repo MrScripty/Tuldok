@@ -191,6 +191,17 @@ const touched = (r, ids) => ids.filter(id => { const c = r.counts[id]; return c.
   fs.copyFileSync(path.join(root, 'tests', 'project_inside_browser_fixture.py'), path.join(code, 'make_specimens.py'));
   fs.writeFileSync(path.join(folder, 'datasets', 'specimens.json'), JSON.stringify({ format: 'tuldok_definition_v1', kind: 'dataset', title: 'Specimens of every kind',
     description: 'One record of every kind and more, for looking inside.', run: { command: ['python', 'make_specimens.py', '--out', '{output}'], environment: 'environments/test-python', sources: ['make_specimens.py'] } }, null, 2) + '\n');
+  fs.writeFileSync(path.join(code, 'make_grid.py'), `import struct, sys
+from pathlib import Path
+frames = [struct.pack('<d3f', i/4, 1-i, i, 0) for i in range(2)]
+Path(sys.argv[1]).write_bytes(bytes([0, 0, 1]) + b''.join(frames))
+`);
+  fs.writeFileSync(path.join(folder, 'datasets', 'voxels.json'), JSON.stringify({
+    format: 'tuldok_definition_v1', kind: 'dataset', title: 'Two frames',
+    run: { command: ['python', 'make_grid.py', '{output}/a.bin'], environment: 'environments/test-python', sources: ['make_grid.py'] },
+    view: { files: '*.bin', kind: 'file', volume: { format: 'masked-f32le-v1', frames: 2, step_seconds: 0.25,
+      labels: ['Filled', 'Empty', 'Solid'], grids: { 'a.bin': { counts: [3, 1, 1], spacing: 0.5, frame_bytes: 20 } } } }
+  }));
   const git = ['-c', 'user.name=Tuldok Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', '-C', path.join(temporary, 'fixture')];
   execFileSync('git', [...git, 'init', '-q']); execFileSync('git', [...git, 'add', '-A']); execFileSync('git', [...git, 'commit', '-q', '-m', 'The fixture.']);
   const home = path.join(temporary, 'home'), catalog = path.join(temporary, 'catalog'); fs.mkdirSync(home);
@@ -198,7 +209,7 @@ const touched = (r, ids) => ids.filter(id => { const c = r.counts[id]; return c.
   owned = [folder, catalog]; dropOwned(folder, catalog);
   const cli = (...args) => execFileSync(python, ['-m', 'tuldok_project', ...args], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] }).toString();
   cli('connect', folder, 'test-python', python);
-  cli('build', folder, REF, '--yes');
+  cli('build', folder, REF, 'datasets/voxels', '--yes');
   let output = '';
   server = launch(python, ['-u', 'app.py', '--port', '0', '--data', catalog, '--project-folder', folder], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', chunk => { output += chunk; }); server.stderr.on('data', chunk => { serverErrors += chunk; });
@@ -242,6 +253,19 @@ const touched = (r, ids) => ids.filter(id => { const c = r.counts[id]; return c.
     await settled('opened ' + place);
   };
   await load('light', 'data');
+  await press(byKey('volumes-only'));
+  await until(() => evaluate(`document.querySelectorAll('#main .ds-item').length === 1`), 'voxel filter');
+  await press(byKey('inside-datasets/voxels'));
+  const frame = n => until(() => evaluate(`document.querySelector('.grid-volume [role=status]')?.textContent.includes('Frame ${n} of 2')`), 'voxel frame ' + n);
+  await frame(1);
+  const voxelPixels = () => evaluate(`document.querySelector('.grid-volume canvas').toDataURL()`);
+  const before = await voxelPixels();
+  await press('.grid-volume button');
+  await frame(2);
+  assert.notEqual(await voxelPixels(), before);
+  assert.match(await evaluate(`document.querySelector('.grid-clock output').textContent`), /0.25 s/);
+  check('The 3D dataset filter opens the voxel viewer and plays the next field at its physical time');
+  await load('light', 'data');
   // For a failure's report: when the main area's scroll went back to 0, and what it showed then.
   await evaluate(`(() => { const m = document.getElementById('main'); window.__resets = []; let last = 0; m.addEventListener('scroll', () => { if (last > 50 && m.scrollTop === 0) window.__resets.push('from ' + last + ', height ' + m.scrollHeight + '/' + m.clientHeight + ' at ' + Math.round(performance.now()) + ' ms, ' + ((document.querySelector('#main .inside-list .sect .sum') || {}).textContent || '')); last = m.scrollTop; }); return true; })()`);
 
@@ -252,6 +276,7 @@ const touched = (r, ids) => ids.filter(id => { const c = r.counts[id]; return c.
   await shot('light-1440-data-cards');
   await press(byKey('inside-' + REF));
   await until(() => evaluate(`location.hash === ${JSON.stringify('#' + OPENED)}`), 'the dataset opened'); await settled('the dataset opened');
+  await until(() => evaluate(`!!document.querySelector('#main .inside-list .sect .sum')`), 'the records list');
   const grid = await evaluate(`({ tiles: document.querySelectorAll('#main .rec').length, sum: document.querySelector('#main .inside-list .sect .sum').textContent, chips: Object.fromEntries([...document.querySelectorAll('#main [data-key^="inside-kind-"]')].map(b => [b.dataset.key.slice('inside-kind-'.length), Number(b.textContent.split('·')[1].replace(/\\D/g, ''))])), title: document.querySelector('#main .ds-head h2').textContent, meta: document.querySelector('#main .ds-head .meta').textContent })`);
   assert.equal(grid.tiles, 48, '48 tiles on the first page');
   assert.equal(grid.sum, '1–48 of ' + TOTAL);
@@ -358,7 +383,7 @@ const touched = (r, ids) => ids.filter(id => { const c = r.counts[id]; return c.
   assert.equal(answered.code, 'unsupported'); assert.equal(refusal, answered.error, 'The refusal is the server\'s sentence');
   assert.ok(await evaluate(`document.querySelector('#main .rec[data-id="arrays/complex.npy"]').classList.contains('refused')`), 'Its tile shows it is refused');
   await open('misc/blob.bin');
-  assert.match(await evaluate(`document.querySelector('#main .viewer .iv .note').textContent`), /listed, never opened/);
+  assert.match(await evaluate(`document.querySelector('#main .viewer .iv .note').textContent`), /No viewer is defined for this file/);
   await open('arrays/field.npy');   // the grid stays usable after a refusal
   check('2. Viewers: the text of ' + note + ' equals the file (' + text.line + '); the arrows moved the selection; the image decoded at ' + image.w + ' × ' + image.h + ' from the record\'s url; the sound lasts ' + sound.duration + ' s and played to ' + played.toFixed(2) + ' s, its waveform drawn; ' + Object.values(turned).join('; ') + ', each changed when dragged and came back with Reset view; meshes/terrain.ply: "' + terrain.line + '"; arrays/field.npy read ' + JSON.stringify(p1.index) + ' = ' + p1.value + ', then after the slider ' + JSON.stringify(p2.index) + ' = ' + p2.value + ', its stacked slices and histogram (mean ' + mean + ') drawn; pair.npz showed velocity ' + JSON.stringify(pair.index) + ' = ' + pair.value + '; arrays/complex.npy showed "' + refusal + '"');
 

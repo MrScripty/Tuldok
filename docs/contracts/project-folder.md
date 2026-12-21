@@ -3284,6 +3284,14 @@ it: a missing file, and a symbolic link that leaves the product, are refused
    array shown first) apply to every match and only to `files`. A view has
    `records` or `files`, not both. `check` checks the shape of `view` and its
    addresses, and nothing about any product.
+
+   To inspect regular files as 3D trajectories, use `view.files` with
+   `kind` set to `file` and [a volume layout](../paired-volumes.md#inspect-a-dataset-in-3d).
+   Dataset listings expose `volume_count`, the number of declared grids.
+   Record listings and individual file records include `volume` for a
+   matching address. It combines the shared format, labels, frame count
+   and time step with that file's counts, spacing and frame size. The
+   workspace fetches ranges from the authenticated product file route.
 3. Otherwise every regular file under the product, sorted by address, its id
    its address and its kind by extension. At most 200,000 files are listed,
    and `problems` says when there are more.
