@@ -70,7 +70,7 @@ def _excerpt(text):
 
 def list_proposals(directory, *, revision, expected_project=None):
     """Summarize committed flat notes by their exact name, without reading any cited input."""
-    project, _, identity = decision_proposal._revision(directory, revision, expected_project)
+    project, _, identity, _ = decision_proposal._revision(directory, revision, expected_project)
     listing, truncated = _listed(project)
     chosen, sizes = [], {}
     remaining = _MAX_BLOB_BYTES

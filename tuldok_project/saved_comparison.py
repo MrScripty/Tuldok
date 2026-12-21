@@ -187,11 +187,12 @@ def _bounded_count(value, *, minimum):
 
 
 def _selected_comparison(directory, *, revision, baseline_benchmark, baseline_subject,
-                         candidate_benchmark, candidate_subject, metric, note_project=None):
+                         candidate_benchmark, candidate_subject, metric, note_project=None, historical=None):
     names = _selection(baseline_benchmark, baseline_subject, candidate_benchmark, candidate_subject)
     if not isinstance(metric, str) or not _METRIC.fullmatch(metric):
         raise snapshot.SnapshotError('Choose one valid benchmark metric ID.', 'invalid')
-    return _Comparison(directory, revision, names, baseline_subject, candidate_subject, note_project=note_project)
+    return _Comparison(directory, revision, names, baseline_subject, candidate_subject,
+                       note_project=note_project, historical=historical)
 
 
 def _selection(baseline_benchmark, baseline_subject, candidate_benchmark, candidate_subject):
@@ -206,7 +207,8 @@ def _selection(baseline_benchmark, baseline_subject, candidate_benchmark, candid
 class _Comparison:
     """One call's immutable-revision reads and parsers; never retained between requests."""
 
-    def __init__(self, directory, revision, names, baseline_subject, candidate_subject, *, note_project=None):
+    def __init__(self, directory, revision, names, baseline_subject, candidate_subject, *,
+                 note_project=None, historical=None):
         self.revision = revision
         self.names = names
         self.subjects = baseline_subject, candidate_subject
@@ -215,8 +217,11 @@ class _Comparison:
         self.training_files = None
         # Resolve a nested project against the repository root: ls-tree names are
         # literal repo-relative paths. Do not read working files or project code.
-        committed = self.committed = snapshot.ProjectDocuments(directory, commit=revision)
-        if note_project is not None:
+        self.committed = committed = (historical[0] if historical is not None else
+                                      snapshot.ProjectDocuments(directory, commit=revision))
+        if historical is not None:
+            manifest = {folder.PROJECT_FILE: historical[1]}
+        elif note_project is not None:
             top, prefix, project_id = note_project
             if (committed.top, committed.prefix) != (top, prefix):
                 raise snapshot.SnapshotError('The committed note belongs to another project location.', 'stale')
@@ -376,7 +381,7 @@ def check_review_note(directory, path, revision):
     return check_review_bytes(directory, next(files), note_project=(selected.top, selected.prefix, manifest['id']))
 
 
-def check_review_bytes(directory, raw, *, include_coverage=False, note_project=None):
+def check_review_bytes(directory, raw, *, include_coverage=False, note_project=None, _historical=None):
     """Recheck captured bytes; opt in to separate (report, count context), never persisted."""
     try:
         if not isinstance(raw, bytes) or len(raw) > folder.DEFINITION_LIMIT:
@@ -387,7 +392,16 @@ def check_review_bytes(directory, raw, *, include_coverage=False, note_project=N
         raise snapshot.SnapshotError('Use a valid saved evidence comparison JSON file.', 'invalid') from None
     if note_project is not None and report.get('project_path') != (note_project[1] or '.'):
         raise snapshot.SnapshotError('The committed note and report name different project locations.', 'stale')
-    comparison = _selected_comparison(directory, **selected, note_project=note_project)
+    if _historical is not None:
+        # Internal proposal path: this invocation already checked the exact Git revision,
+        # project identity and bounded regular manifest together, before any evidence reads.
+        # Bind that same snapshot to the report whose bytes are being rechecked here.
+        historical, manifest = _historical
+        if (note_project is not None or historical.commit != selected['revision']
+                or report.get('project_path') != (historical.prefix or '.')
+                or report.get('manifest') != {'path': folder.PROJECT_FILE, 'blob': manifest[0]}):
+            raise snapshot.SnapshotError('The saved comparison does not match the checked historical project.', 'stale')
+    comparison = _selected_comparison(directory, **selected, note_project=note_project, historical=_historical)
     result = comparison.report(selected['metric'])
     if _exact_value(result) != expected:
         raise snapshot.SnapshotError('Saved comparison differs from the committed evidence. Review the file and selected project.',

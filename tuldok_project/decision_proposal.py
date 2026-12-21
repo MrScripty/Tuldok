@@ -111,7 +111,7 @@ def _revision(directory, commit, expected_project=None):
     identity = {'id': document['id'], 'path': project.prefix or '.'}
     if expected_project is not None and identity['id'] != expected_project:
         raise Refused('project-mismatch')
-    return project, document, identity
+    return project, document, identity, manifest
 
 
 def _resolve(project, document, selection):
@@ -191,10 +191,11 @@ class _ReopenProofs:
             raise Refused('project-mismatch')
         return proof
 
-    def report(self, historical, identity, raw):
+    def report(self, historical, identity, manifest, raw):
         key = (historical.top, historical.prefix, identity['id'], historical.commit, raw)
         if key not in self.reports:
-            self.reports[key] = saved_comparison.check_review_bytes(self.directory, raw, include_coverage=True)
+            self.reports[key] = saved_comparison.check_review_bytes(
+                self.directory, raw, include_coverage=True, _historical=(historical, manifest))
         return self.reports[key]
 
 
@@ -209,7 +210,7 @@ def _report_check(directory, raw, pin, identity, *, rule=None, proofs=None, abso
         raise Refused('comparison-project-mismatch')
     revision = selection['revision']
     try:
-        historical, _, historical_identity = (
+        historical, _, historical_identity, manifest = (
             _revision(directory, revision, identity['id']) if proofs is None else proofs.revision(revision, identity['id']))
     except Refused as error:
         if error.code == 'project-mismatch':
@@ -225,13 +226,13 @@ def _report_check(directory, raw, pin, identity, *, rule=None, proofs=None, abso
         raise
     if historical_identity != identity:
         raise Refused('comparison-project-mismatch')
-    manifest = _file(historical, historical._local(folder.PROJECT_FILE), None)
-    if manifest is None or report.get('manifest') != {'path': folder.PROJECT_FILE, 'blob': manifest[0]}:
+    if report.get('manifest') != {'path': folder.PROJECT_FILE, 'blob': manifest[0]}:
         raise Refused('comparison-provenance-mismatch')
     try:
         verified, coverage = (
-            saved_comparison.check_review_bytes(directory, raw, include_coverage=True)
-            if proofs is None else proofs.report(historical, identity, raw))
+            saved_comparison.check_review_bytes(directory, raw, include_coverage=True,
+                                                _historical=(historical, manifest))
+            if proofs is None else proofs.report(historical, identity, manifest, raw))
     except snapshot.SnapshotError as error:
         raise Refused(error.code) from None
     result = {'state': 'checked', 'revision': revision, 'project_path': identity['path'],
@@ -262,7 +263,7 @@ def preview(directory, *, revision, question, rationale, next_test, rule, eviden
     rule = {'scope': 'project', 'path': _path(rule)}
     evidence, inputs = _selections(evidence), _selections(inputs)
     target_selection = _target_selection(target) if target is not None else None
-    project, document, identity = _revision(directory, revision)
+    project, document, identity, _ = _revision(directory, revision)
     rule_pin, raw = _pin(project, document, rule, decision_rule.LIMIT)
     _rule_check(raw)
     proposal = {'format': FORMAT, 'project': identity, 'basis_revision': revision,
@@ -334,8 +335,9 @@ def _original(directory, proposal, proofs, absolute_summary_side, capture=None):
     revision = proposal['basis_revision']
     report = projection = None
     try:
-        project, document, identity = (_revision(directory, revision, proposal['project']['id']) if proofs is None
-                                       else proofs.revision(revision, proposal['project']['id']))
+        project, document, identity, _ = (
+            _revision(directory, revision, proposal['project']['id']) if proofs is None
+            else proofs.revision(revision, proposal['project']['id']))
         if identity != proposal['project']:
             raise Refused('project-mismatch')
         for kind, pin, limit in _pins(proposal):
@@ -371,8 +373,9 @@ def _original(directory, proposal, proofs, absolute_summary_side, capture=None):
 
 def _comparison(directory, revision, proposal, proofs):
     try:
-        project, document, identity = (_revision(directory, revision, proposal['project']['id']) if proofs is None
-                                       else proofs.revision(revision, proposal['project']['id']))
+        project, document, identity, _ = (
+            _revision(directory, revision, proposal['project']['id']) if proofs is None
+            else proofs.revision(revision, proposal['project']['id']))
         if identity != proposal['project']:
             raise Refused('project-mismatch')
     except Refused as error:
@@ -446,8 +449,8 @@ def _reopen(directory, note, revision, compare_to, expected_project, proofs, abs
     if compare_to is not None and not _is(compare_to, _COMMIT):
         raise Refused('invalid-revision')
     at = revision if compare_to is None else compare_to
-    project, _, identity = (_revision(directory, revision, expected_project) if proofs is None
-                            else proofs.revision(revision, expected_project))
+    project, _, identity, _ = (_revision(directory, revision, expected_project) if proofs is None
+                               else proofs.revision(revision, expected_project))
     path = f'{folder.NOTES}/{note}'
     found = _file(project, project._local(path), NOTE_LIMIT)
     if found is None:

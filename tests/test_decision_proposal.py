@@ -281,6 +281,45 @@ class DecisionProposalTests(unittest.TestCase):
                 self.assertEqual(saved_comparison.check_review(self.project, self.project / 'notes/prior.json'), saved)
                 self.assertEqual(self.git('status', '--porcelain'), '')
 
+    def test_linked_report_reuses_exact_historical_revision_and_manifest(self):
+        from tuldok_project import v1
+
+        checked, _ = self.report_fixture()
+        historical = checked['revision']
+        self.selection['comparison_report'] = 'notes/prior.json'
+        note_revision = self.saved()
+        self.assertEqual(len({historical, self.base, note_revision}), 3)
+        # Working files are not the historical report, benchmark or proposal.
+        self.write('notes/prior.json', 'not the historical report')
+        self.write('notes/proposal.json', 'not the committed proposal')
+        self.write('tuldok.json', self.manifest | {'id': 'b' * 32})
+        self.write('results/long.csv', 'not the committed summary')
+        status = self.git('status', '--porcelain')
+
+        expected = v1.check_saved_evidence_note(self.project, 'prior.json', revision=self.base)
+        self.assertEqual(expected, checked)
+        for batch in (False, True):
+            with self.subTest(batch=batch), patch.object(snapshot, '_git', wraps=snapshot._git) as git:
+                if batch:
+                    result = v1.open_decision_proposals(self.project, ['proposal.json'],
+                                                        revision=note_revision)[0]['result']
+                else:
+                    result = v1.open_decision_proposal(self.project, 'proposal.json', revision=note_revision)
+                calls = [call.args[2:] for call in git.call_args_list]
+                # Exactly one regular-manifest tree lookup and one read of its bounded blob
+                # at the historical revision; not needed again for citation or comparison.
+                manifest_tree_reads = [args for args in calls if args[0] == 'ls-tree' and historical in args
+                                       and 'étude/tuldok.json' in args]
+                self.assertEqual(len(manifest_tree_reads), 1)
+                self.assertEqual(sum(args[:2] == ('cat-file', '-t') and historical in args for args in calls), 1)
+                self.assertTrue(any(args[0] == 'ls-tree' and historical in args
+                                    and 'étude/results/long.csv' in args for args in calls))
+                report = result['original']['comparison_report']
+                self.assertEqual((report['state'], report['revision'], report['manifest_blob']),
+                                 ('checked', historical, expected['manifest']['blob']))
+                self.assertFalse(result['scientific_verification'])
+        self.assertEqual(self.git('status', '--porcelain'), status)
+
     def test_reopen_many_reuses_shared_proofs_and_keeps_each_rule_and_note_independent(self):
         self.report_fixture()
         self.selection['comparison_report'] = 'notes/prior.json'
@@ -639,6 +678,30 @@ class DecisionProposalTests(unittest.TestCase):
         self.assertEqual(checked['comparison']['state'], 'checked')
         partial = d.reopen(self.project, 'proposal.json', revision=rev, compare_to=self.base[:40])
         self.assertEqual(partial['comparison']['reason'], 'invalid-revision')
+
+    def test_linked_report_reuses_full_sha256_history_without_accepting_a_prefix(self):
+        original = self.repo
+        self.repo = self.root / 'sha256-links'
+        subprocess.run(['git', 'init', '-q', '--object-format=sha256', str(self.repo)], check=True)
+        self.project = self.repo / 'étude'
+        for path in ('étude/tuldok.json', 'étude/notes/rule.json', 'étude/notes/evidence.json',
+                     'source/input.csv'):
+            dst = self.repo / path
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes((original / path).read_bytes())
+        self.selection.update(directory=self.project, revision=self.commit('Pin SHA-256 sources'))
+        checked, _ = self.report_fixture()
+        self.assertEqual(len(checked['revision']), 64)
+        self.selection['comparison_report'] = 'notes/prior.json'
+        note_revision = self.saved()
+        got = d.reopen(self.project, 'proposal.json', revision=note_revision)
+        report = got['original']['comparison_report']
+        self.assertEqual((report['state'], report['revision'], report['manifest_blob']),
+                         ('checked', checked['revision'], checked['manifest']['blob']))
+        self.write('notes/short-report.json', checked | {'revision': checked['revision'][:40]})
+        basis = self.commit('An abbreviated historical SHA is not an exact report pin')
+        with self.assertRaisesRegex(d.Refused, '^invalid-revision$'):
+            d.preview(**(self.selection | {'revision': basis, 'comparison_report': 'notes/short-report.json'}))
 
     def test_preview_and_reopen_are_exact_scoped_and_never_write(self):
         before = self.git('status', '--porcelain')
