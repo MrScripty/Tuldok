@@ -26,7 +26,7 @@ from psycopg.types.json import Jsonb
 
 from metadata import StorageError
 
-from . import builds, dependencies, launcher, operations, snapshot, steps as project_steps, store
+from . import builds, dependencies, operations, run_states, snapshot, steps as project_steps, store
 
 STATES = operations.REQUEST_STATES
 PENDING = operations.REQUEST_PENDING
@@ -362,7 +362,7 @@ def status(project_id, request_id, *, dsn=None):
         if run_id is None:  # The outer join's empty child, not a run.
             continue
         if (not isinstance(run_id, str) or not _STATUS_ID.fullmatch(run_id)
-                or run_state not in (*builds.ACTIVE, *launcher.STATES, builds.ADOPTED)
+                or run_state not in run_states.PERSISTED
                 or (exit_status is not None and (type(exit_status) is not int or not -(2**31) <= exit_status < 2**31))):
             raise store.ProjectError('The stored run status is unsupported.', 'unavailable')
         runs.append(dict(id=run_id, state=run_state, exit_status=exit_status))

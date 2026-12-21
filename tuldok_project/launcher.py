@@ -33,6 +33,8 @@ import sys
 import threading
 import time
 
+from .run_states import LAUNCH_OUTCOMES as STATES
+
 WATCH_INTERVAL = 0.5     # seconds between checks of exit, wall time and cancel
 DISK_INTERVAL = 5.0      # seconds between measurements of the run directory
 STOP_GRACE = 10.0        # seconds between SIGTERM and SIGKILL when a run is stopped
@@ -46,7 +48,6 @@ CANCEL_FILE = 'cancel'
 DESCRIPTION_FILE = 'custodian.json'
 OUTCOME_FILE = 'outcome.json'
 LOGS = ('stdout', 'stderr')
-STATES = ('succeeded', 'failed', 'timed-out', 'over-disk', 'cancelled', 'unknown')
 
 PR_SET_PDEATHSIG = 1
 PR_SET_CHILD_SUBREAPER = 36

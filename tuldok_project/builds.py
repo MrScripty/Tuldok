@@ -62,11 +62,10 @@ from . import annotations, check, dependencies, documents, environments, graph, 
 from . import folder as folder_reader
 from . import run_limits
 from . import steps as steps_module
+from .run_states import ACTIVE, ADOPTED
 
 BUILT_KINDS = ('dataset', 'recipe', 'step', 'benchmark')
-ACTIVE = ('queued', 'running')
 ENDED_BADLY = ('failed', 'timed-out', 'over-disk', 'unknown')
-ADOPTED = 'adopted'         # the state of a run that adopted files made elsewhere (adoption.py)
 RUNS = 'runs'
 OUTPUT = 'output'
 SETTINGS_FILE = 'settings.json'

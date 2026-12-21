@@ -6,12 +6,11 @@ snapshots are observational, not an atomic promise about subsequent execution.
 import copy
 import re
 
+from . import run_states
+
 FORMAT = 'tuldok_decision_review_v1'
 _RUN = re.compile(r'[a-f0-9]{32}')
 _COMMIT = re.compile(r'[a-f0-9]{40}')
-# Persisted run states: builds.ACTIVE, launcher.STATES and builds.ADOPTED.
-_STATES = {'queued', 'running', 'succeeded', 'failed', 'timed-out', 'over-disk',
-           'cancelled', 'unknown', 'adopted'}
 
 
 class Refused(ValueError):
@@ -100,13 +99,13 @@ def compose(reference, products, runs, *, output=None, next_step=None,
     latest_id = None
     if runs:
         r = runs[0]
-        if not isinstance(r, dict) or r.get('reference') != reference or r.get('state') not in _STATES:
+        if not isinstance(r, dict) or r.get('reference') != reference or r.get('state') not in run_states.PERSISTED:
             raise Refused('invalid-metadata')
         latest_id = _run_id(r.get('id'))
         exit_status = r.get('exit_status')
         if exit_status is not None and (type(exit_status) is not int or not -2147483648 <= exit_status <= 2147483647):
             raise Refused('invalid-metadata')
-        adopted = r['state'] == 'adopted'
+        adopted = r['state'] == run_states.ADOPTED
         scratch = r.get('scratch')
         unbound = scratch is False if adopted else scratch is True
         latest = {'state': r['state'], 'run': latest_id, 'commit': _commit(r.get('commit'), unbound=unbound),
@@ -114,7 +113,7 @@ def compose(reference, products, runs, *, output=None, next_step=None,
     if latest_id is not None and latest_id == producer:
         recorded = retained['producer']
         if (latest['commit'] != recorded['commit'] or
-                latest['state'] != ('adopted' if recorded['adopted'] else 'succeeded')):
+                latest['state'] != (run_states.ADOPTED if recorded['adopted'] else 'succeeded')):
             raise Refused('stale')
     for expected, observed in ((expected_producer, producer), (expected_latest, latest_id)):
         if expected is not None and _run_id(expected) != observed:

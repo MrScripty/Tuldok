@@ -575,7 +575,7 @@ def _offline_evidence_capabilities(actions):
 def capabilities():
     """Return the shared operation schemas, request states and common recovery actions."""
     from copy import deepcopy
-    from . import launcher, operations, saved_comparison_refusal
+    from . import operations, run_states, saved_comparison_refusal
     return {'version': VERSION, 'request_states': list(operations.REQUEST_STATES),
             'experiment_keys': list(Experiment.__annotations__), 'read_experiment_notes': True, 'review_request': True,
             'followup_from_study': True,
@@ -613,7 +613,7 @@ def capabilities():
             'local_trial': {'stdlib': True, 'save_variant': True, 'variant_script': True, 'variant_module': True,
                             'variant_metadata': True, 'variant_keys': list(Variant.__annotations__),
                             'variant_review_keys': list(VariantReview.__annotations__),
-                            'states': ['declined', *launcher.STATES], 'review_keys': list(TrialReview.__annotations__),
+                            'states': ['declined', *run_states.LAUNCH_OUTCOMES], 'review_keys': list(TrialReview.__annotations__),
                             'result_keys': list(TrialResult.__annotations__), 'log_keys': list(TrialLog.__annotations__)},
             'operations': {op.name: {'summary': op.summary, 'requires': op.who, 'mutation': op.mutation,
                                      'arguments': deepcopy(op.arguments), 'result_keys': list(op.result)}

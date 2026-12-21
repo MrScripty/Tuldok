@@ -3,7 +3,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from tuldok_project import decision_review as d
+from tuldok_project import decision_review as d, run_states
 
 P = 'a' * 32
 L = 'b' * 32
@@ -37,16 +37,19 @@ class DecisionReview(unittest.TestCase):
         self.assertEqual(d.compose(REF, [product()], [])['relation'], 'unknown')
         self.assertEqual(d.compose(REF, [product()], [run(P, 'succeeded')])['relation'], 'retained-is-latest')
 
-    def test_resource_limit_outcomes_remain_distinct_and_never_certify(self):
-        for state in ('timed-out', 'over-disk', 'cancelled', 'unknown'):
+    def test_every_persisted_state_remains_distinct_and_never_certifies(self):
+        for state in run_states.PERSISTED:
             with self.subTest(state=state):
                 result = d.compose(REF, [product()], [run(state=state)])
                 self.assertEqual(result['latest_attempt']['state'], state)
                 self.assertEqual(result['retained']['producer']['run'], P)
                 self.assertEqual(result['relation'], 'different-attempt')
                 self.assertFalse(result['scientific_verification'])
-        with self.assertRaisesRegex(d.Refused, 'invalid-metadata'):
-            d.compose(REF, [product()], [run(state='verified')])
+
+    def test_malformed_or_unknown_attempt_states_are_refused(self):
+        for state in ('verified', None, [], {}):
+            with self.subTest(state=state), self.assertRaisesRegex(d.Refused, 'invalid-metadata'):
+                d.compose(REF, [product()], [run(state=state)])
 
     def test_same_run_requires_compatible_recorded_identity(self):
         for row in (run(P, 'failed'), run(P, 'adopted'), dict(run(P, 'succeeded'), commit='e' * 40)):

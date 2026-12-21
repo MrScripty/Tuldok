@@ -11,6 +11,7 @@ window.TuldokDecisionReview = (() => {
   }
   const isRun = value => typeof value === 'string' && value.length === 32 && !/[^a-f0-9]/.test(value);
   const isCommit = value => value === null || (typeof value === 'string' && value.length === 40 && !/[^a-f0-9]/.test(value));
+  // Static client mirror of run_states.PERSISTED, exercised by test_decision_review_view.cjs.
   const runStates = new Set(['queued', 'running', 'succeeded', 'failed', 'timed-out', 'over-disk', 'cancelled', 'unknown', 'adopted']);
   function runLinks(value, retained, producer, attempt, open, kept, latest) {
     const previous = retained.state === 'recorded' && isRun(producer?.run) && isCommit(producer.commit) &&
