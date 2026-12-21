@@ -726,6 +726,81 @@ async function main() {
       ...selected.prepared_target,state:'blocked',reason:'selected-files-changed'}})),undefined);
     assert.deepEqual(routes,[step]);
   }
+  {
+    const revision = 'b'.repeat(40), planning = 'a'.repeat(40), run = 'e'.repeat(32);
+    const name = 'review', ref = 'steps/exact', source = {path:'notes/review.json',revision,
+      blob:'d'.repeat(40),sha256:'3'.repeat(64)};
+    const value = {...record,proposal:{...record.proposal,target:{reference:ref}},proposal_source:source,
+      comparison:{state:'checked',revision:'b'.repeat(40),files:[]},
+      prepared_target:{state:'ready-for-preview',reference:ref,reason:null,revision}};
+    const built = {reference:ref,action:'built',reused_run:run,exploratory:false};
+    const ready = {...planResult,target:ref,proposal_source:source,planning_revision:planning,state:'ready',
+      counts:{build:0,built:1,blocked:0,'set-up':0,ready:1},steps:[{reference:'environments/cpu',action:'ready'},built]};
+    const calls = [], navigation = [];
+    let current = true;
+    const mountReuse = (response = ready, state = {name,revision,value}) => view.mount(async (...args) => {
+      calls.push(args); return response;
+    },state,() => current,null,id => navigation.push(id));
+    const findRun = card => planOutputOf(planOf(card)).children[0]?.children
+      .find(node => node.dataset.key === 'decision-proposal-reused-run');
+    const preview = async (response, state) => {
+      const card = mountReuse(response,state);
+      assert.equal(findRun(card),undefined);
+      await planButton(planOf(card)).listeners.click();
+      return card;
+    };
+    const state = {name,revision,value};
+    const exact = await preview(ready,state);
+    assert.match(exact.text,/0 to build · 1 reused.*not a check of current results/);
+    assert.deepEqual(JSON.parse(JSON.stringify(calls)),[['decision_proposal_plan',{name,revision}]]);
+    const control = findRun(exact);
+    assert.equal(control.type,'button');
+    assert.equal(control.textContent,'Open reused run');
+    current = false; control.listeners.click(); current = true;
+    control.isConnected = false; control.listeners.click(); control.isConnected = true;
+    assert.deepEqual(navigation,[]);
+    control.listeners.click(); control.listeners.click();
+    assert.deepEqual(navigation,[run]);
+    assert.equal(calls.length,1,'The control only navigates to the exact existing Train run.');
+    assert.equal(findRun(mountReuse(ready,state)),undefined,'Remembered preview text is not a fresh navigation receipt.');
+    const reopened = await preview(ready,state);
+    const superseded = findRun(reopened);
+    mountReuse(ready,state); superseded.listeners.click();
+    assert.deepEqual(navigation,[run],'A replaced card cannot navigate even if its old DOM is still attached.');
+    const change = await preview(ready);
+    const changing = findRun(change), field = change.children[2].children[0].children[0];
+    field.value = 'other'; field.listeners.input(); changing.listeners.click();
+    assert.deepEqual(navigation,[run]);
+    let resolve;
+    const waitingState = {name,revision,value};
+    const pending = view.mount(() => new Promise(done => { resolve = done; }),
+      waitingState, () => true, null, id => navigation.push(id));
+    const finishing = planButton(planOf(pending)).listeners.click();
+    const redraw = mountReuse(ready,waitingState);
+    resolve(ready); await finishing;
+    assert.match(redraw.text,/Preview read.*0 to build · 1 reused/);
+    assert.equal(findRun(redraw),undefined,'A result crossing a remount is displayed but does not arm a stale control.');
+    const exploratory = await preview({...ready,steps:[{...built,exploratory:true}]});
+    assert.match(exploratory.text,/Reused record is exploratory or adopted/);
+    assert.ok(findRun(exploratory),'An explicitly identified exploratory run is inspectable, not promoted.');
+    const malformed = ['e'.repeat(31),run.toUpperCase(),run+'\n','run:'+run,null,{}];
+    for (const result of [
+      ...malformed.map(reused_run => ({...ready,steps:[{...built,reused_run}]})),
+      {...ready,state:'blocked'},
+      {...ready,steps_omitted:1},
+      {...ready,steps:[built,{...built,reference:'steps/unrelated'}]},
+      {...ready,steps:[built,{reference:'steps/unrelated',action:'build'}]},
+      {...ready,steps:[{...built,exploratory:undefined}]},
+      {...ready,steps:[{...built,reference:'steps/unrelated'}]},
+      {...ready,proposal_source:{...source,sha256:'7'.repeat(64)}},
+      {...ready,planning_revision:'HEAD'},
+    ]) assert.equal(findRun(await preview(result)),undefined);
+    for (const retiredValue of [
+      {...value,scientific_verification:true},
+      {...value,comparison:{...value.comparison,state:'partial'}},
+      {...value,prepared_target:{...value.prepared_target,state:'blocked',reason:'selected-files-changed'}},
+    ]) assert.equal(findRun(await preview(ready,{name,revision,value:retiredValue})),undefined);
+  }
   console.log('Decision proposal view: all assertions passed');
 }
 main().catch(error => {console.error(error);process.exitCode=1;});

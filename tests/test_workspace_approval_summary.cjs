@@ -379,9 +379,15 @@ async function objectivePartialMeasurements() {
     const runs = Object.fromEntries(files.map(f=>[f.target+'#'+f.subject,{run:f.run,commit:f.commit,files:{[f.name]:f.sha256}}]));
     const objective = {rule,status:'incomplete',passed:1,cases:2,misses:null,examples:[{case:'y',value:4,target:null}]};
     const assessments = [{benchmark:'score',reproduction:'pending',metrics:[],objectives:[objective]}];
+    const baseFixture = path.join(__dirname,'fixtures/tuldok_project/buildable/project');
+    const benchmark = JSON.parse(fs.readFileSync(path.join(baseFixture,'benchmarks/score.json'),'utf8'));
+    const dataset = JSON.parse(fs.readFileSync(path.join(baseFixture,benchmark.run.inputs.data.from+'.json'),'utf8'));
+    const recorded = {reference:benchmark.run.inputs.data.from,run:'1'.repeat(32),consumers:[{run:file.run,depth:1},{run:controlFile.run,depth:1}]};
+    const newer = {reference:recorded.reference,id:'2'.repeat(32),state:'succeeded',subject:''};
+    const shared = {state:'shared',shared:[recorded],without_inputs:[]};
     const comparison = {state:'matched',validation:[...validation,'benchmarks/other'],files,runs,assessments,studies:{score:view},
       plan:{steps:[],targets:[...validation,'benchmarks/other'],counts:{build:0}},
-      coverage:{validation:'matched',final:'undeclared'},receipt_check:{all_files_matched:true}};
+      coverage:{validation:'matched',final:'undeclared'},receipt_check:{all_files_matched:true},shared_inputs:shared};
     const routes = [], act = {openBenchmark:forbidden,go:forbidden,reopen:forbidden,select:id=>routes.push(id),
       keepUI:(key,value)=>{workspace.ui[key]=value;}};
     const opened = {read:Promise.resolve()};
@@ -389,6 +395,7 @@ async function objectivePartialMeasurements() {
     const draw = (changes = {}) => S.checkedReportFixture({...note,comparison:{...comparison,...changes}},
       opened,act,forbidden,null,workspace);
     const actions = node => node.buttons.filter(b=>b.text==='Inspect recorded control run');
+    const inputActions = node => node.buttons.filter(b=>b.text==='Inspect recorded input run');
     identity = inspector;
     const [button] = actions(draw());
     assert.equal(button.getAttribute('aria-label'),'Inspect recorded control run for Beat zero · zero');
@@ -424,8 +431,34 @@ async function objectivePartialMeasurements() {
       {runs:{...runs,'benchmarks/score#zero':{...runs['benchmarks/score#zero'],commit:'b'.repeat(40)+'\n'}}},
       {assessments:[{...assessments[0],objectives:[{...objective,examples:[{case:'y',value:null,target:null}]}]}]},
       {validation:['benchmarks/other']}, {from_plans:['f'.repeat(32)]}, {receipt_check:{all_files_matched:false}},
-    ]) assert.deepEqual(actions(draw(changes)),[]);
-    assert.deepEqual(actions(S.receiptResultFixture({...comparison,study:note},new Date(0),forbidden,forbidden,forbidden)),[]);
+    ]) {
+      // Keep native displayed ancestry coherent even with a missing check-result row.
+      const panel = draw({shared_inputs:undefined,...changes});
+      assert.deepEqual(actions(panel),[]);
+      assert.deepEqual(inputActions(panel),[]);
+    }
+    assert.deepEqual(inputActions(draw({runs:{}})),[]);
+    assert.deepEqual(inputActions(draw({from_plans:['f'.repeat(32)]})),[]);
+    for (const shared_inputs of [
+      {state:'no-overlap',description:'No recorded input runs in common.',shared:[],without_inputs:[]},
+      {...shared,shared:[{...recorded,consumers:[recorded.consumers[0],{run:otherFile.run,depth:1}]}]},
+      {...shared,shared:[{...recorded,consumers:[recorded.consumers[0],{run:controlFile.run,depth:2}]}]},
+    ]) assert.deepEqual(inputActions(draw({shared_inputs})),[]);
+    const receipt = S.receiptResultFixture({...comparison,study:note},new Date(0),forbidden,forbidden,forbidden);
+    assert.deepEqual(actions(receipt),[]);
+    assert.deepEqual(inputActions(receipt),[]);
+    const [input] = inputActions(draw());
+    assert.ok(input,'The exact dataset run that directly fed both selected subjects can be inspected.');
+    assert.equal(input.dataset.key,'shared-input-run:'+recorded.run);
+    assert.equal(input.getAttribute('aria-label'),'Inspect recorded input run for '+recorded.reference);
+    input.isConnected = true;
+    const priorRead = opened.read;
+    opened.read = Promise.resolve(); input.listeners.click();
+    opened.read = priorRead; identity = {...inspector}; input.listeners.click();
+    identity = inspector;
+    assert.deepEqual(routes,['run:'+controlFile.run],'An old read or actor cannot use the shared input control.');
+    input.listeners.click();
+    assert.deepEqual(routes,['run:'+controlFile.run,'run:'+recorded.run]);
 
     // Run the shell's real hash and reopen handlers plus the same-key Train drawer.
     const app = path.join(__dirname,'../static/project-workspace/app.js'), source = fs.readFileSync(app,'utf8');
@@ -447,14 +480,16 @@ async function objectivePartialMeasurements() {
     shell.state.ui = {openedCase:realOpened,fromCase:former};
     P.read = async (op,args) => {
       if (op === 'run') {
+        calls.push([op,args.run]);
+        if (args.run === recorded.run) return {id:args.run,reference:recorded.reference,state:'succeeded',
+          commit:'3'.repeat(40),settings:dataset.run.settings,product:{directory:'/inert',current:false,outputs:{data:{path:dataset.run.outputs.data.path}}}};
         assert.equal(args.run,controlFile.run);
-        calls.push(op);
         return {id:args.run,reference:validation[0],state:'succeeded',subject:'zero'};
       }
-      return {runs:{runs:[]},build_requests:{requests:[]},environments:{environments:[]}}[op] ?? forbidden();
+      return {runs:{runs:[newer]},build_requests:{requests:[]},environments:{environments:[]}}[op] ?? forbidden();
     };
     P.call = async (op,args) => {
-      assert.equal(op,'progress'); assert.equal(args.run,controlFile.run); calls.push(op);
+      assert.equal(op,'progress'); assert.ok([controlFile.run,recorded.run].includes(args.run)); calls.push([op,args.run]);
       return {run:{state:'succeeded'}};
     };
     const connected = Object.getOwnPropertyDescriptor(Node.prototype,'isConnected');
@@ -470,7 +505,14 @@ async function objectivePartialMeasurements() {
       assert.equal(shell.state.ui.openedCase,realOpened);
       assert.equal(shell.state.sel.train,'run:'+controlFile.run);
       assert.ok(!element('aside').buttons.some(b=>b.text.startsWith('Back to ')));
-      assert.deepEqual(calls,['run','progress','run','progress'],'Only the existing destination reads redraw the already-open run.');
+      assert.deepEqual(calls,['run','progress','run','progress'].map(op=>[op,controlFile.run]),
+        'Only the existing destination reads redraw the already-open run.');
+      only(inputActions(element('main')),()=>true).listeners.click();
+      assert.equal(decodeURIComponent(location.hash),'#train/run:'+recorded.run);
+      shell.parse(); shell.render(); await idle();
+      assert.equal(shell.state.ui.openedCase,realOpened,'The previous study stays open while inspecting the input.');
+      assert.match(element('aside').text,/numbers\.json.*no longer current/s);
+      assert.deepEqual(calls.slice(4),[['run',recorded.run],['progress',recorded.run]]);
     } finally {
       if (connected) Object.defineProperty(Node.prototype,'isConnected',connected);
       else delete Node.prototype.isConnected;
@@ -480,7 +522,7 @@ async function objectivePartialMeasurements() {
     P.read = read;
     P.call = call;
   }
-  console.log('Checked reports preserve known measurements; Train opens only the exact recorded control without claiming a case pair.');
+  console.log('Checked reports preserve known measurements. Train opens only the exact recorded control and its verified direct shared input.');
 }
 
 // Run the actual Train preview click handler. Only its existing inspect read is allowed.
@@ -2360,7 +2402,7 @@ async function checkPriorLinkedFollowup() {
 }
 async function proposalStepEditorWiring() {
   const S = window.LabScreens, P = window.TuldokProject;
-  const state = {sel:{},ui:{}}, selected = [], routes = [], reads = [], originChanges = [];
+  const state = {screen:'overview',sel:{},ui:{}}, selected = [], routes = [], reads = [], originChanges = [];
   let mount, reviewMount, painting;
   const author = window.LabAuthor;
   window.LabAuthor = null; // Omit the unrelated study authoring panel.
@@ -2416,13 +2458,28 @@ async function proposalStepEditorWiring() {
   assert.deepEqual(originChanges,[['fromCase',null]]);
   assert.equal(state.ui.fromCase,null,'A Decision Review jump must not inherit Back to case for the same ID.');
   assert.equal(reads.length,readBefore,'Opening an exact run only navigates; the destination owns its reads.');
+  const [, , , , proposalRun] = mount;
+  const older = 'c'.repeat(32);
+  state.ui.fromCase = unrelated;
+  proposalRun(older);
+  assert.equal(state.ui.fromCase,unrelated,'Another case origin stays untouched.');
+  state.ui.fromCase = {...formerCase,run:older};
+  proposalRun(older);
+  assert.equal(state.ui.fromCase,null,'A proposal run jump must not inherit Back to case for the same ID.');
+  assert.deepEqual(routes.slice(-2),[['train','run:'+older],['train','run:'+older]]);
+  assert.equal(reads.length,readBefore,'Proposal navigation only selects the unchanged Train run route.');
+  state.screen='train'; proposalRun(older); state.screen='overview';
+  state.sel.overview='report'; proposalRun(older); delete state.sel.overview;
+  identity=editor; proposalRun(older); identity=inspector;
+  assert.equal(routes.length,4,'The proposal jump belongs to its actor and mounted Overview route.');
   assert.equal(await draw(null),null);
   assert.equal(reviewMount,null);
   assert.equal(reviewCurrent(),false);
   state.ui.fromCase=formerCase;
   openRun(run);
   assert.equal(state.ui.fromCase,formerCase,'A retired inspection must not consume another route’s origin.');
-  assert.equal(routes.length,2);
+  proposalRun(older);
+  assert.equal(routes.length,4);
   assert.equal(current(),false);
   state.ui.decisionProposal = {};
   identity = owner;

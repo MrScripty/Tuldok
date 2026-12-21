@@ -259,7 +259,7 @@ window.TuldokDecisionProposal = (() => {
     if (value.steps_omitted) panel.append(el('p', `${value.steps_omitted} additional plan entries not shown.`));
     panel.append(el('p', value.notice, 'note')); return panel;
   }
-  function savedStepReference(value, preview, name) {
+  function checkedPreviewTarget(value, preview, name) {
     const ref = value.proposal?.target?.reference, pinned = value.prepared_target;
     const source = value.proposal_source, shown = preview?.proposal_source, counts = preview?.counts;
     if (typeof ref !== 'string' || !/^steps\/[a-z0-9][a-z0-9._-]{0,119}(?![\s\S])/.test(ref) ||
@@ -272,10 +272,28 @@ window.TuldokDecisionProposal = (() => {
         shown.sha256 !== source.sha256 || typeof preview.planning_revision !== 'string' ||
         !isRevision(preview.planning_revision) ||
         preview.format !== 'tuldok_decision_proposal_plan_v1' || preview.state !== 'ready' ||
-        counts?.build !== 1 || counts.blocked !== 0 || counts['set-up'] !== 0 ||
+        counts?.blocked !== 0 || counts['set-up'] !== 0 ||
         preview.steps_omitted !== 0 || !Array.isArray(preview.steps)) return null;
+    return ref;
+  }
+  function savedStepReference(value, preview, name) {
+    const ref = checkedPreviewTarget(value, preview, name);
+    if (!ref || preview.counts.build !== 1) return null;
     const builds = preview.steps.filter(step => step?.action === 'build');
     return builds.length === 1 && builds[0].reference === ref ? ref : null;
+  }
+  function reusedPreviewRun(value, preview, name, revision) {
+    const ref = checkedPreviewTarget(value, preview, name);
+    const source = value.proposal_source;
+    if (!ref || value.format !== 'tuldok_decision_proposal_check_v1' || value.scientific_verification !== false ||
+        typeof revision !== 'string' || !isRevision(revision) || source.revision !== revision ||
+        typeof source.blob !== 'string' || source.blob.length !== revision.length || !isRevision(source.blob) ||
+        preview.counts.build !== 0 || preview.counts.built !== 1) return null;
+    const built = preview.steps.filter(step => step?.action === 'built');
+    if (built.length !== 1 || built[0].reference !== ref || typeof built[0].exploratory !== 'boolean' ||
+        preview.steps.some(step => step !== built[0] && step?.action !== 'ready')) return null;
+    const id = built[0].reused_run;
+    return typeof id === 'string' && id.length === 32 && !/[^a-f0-9]/.test(id) ? id : null;
   }
   function comparisonIdentity(value) {
     const source = value?.proposal_source, project = value?.proposal?.project;
@@ -420,7 +438,7 @@ window.TuldokDecisionProposal = (() => {
     else panel.append(el('p', 'No differences in these checked, selected Git pins. This does not compare findings.', 'note'));
     return panel;
   }
-  function mount(call, state = {}, isCurrent = () => true, savedStep) {
+  function mount(call, state = {}, isCurrent = () => true, savedStep, openReusedRun) {
     const root = el('section', null, 'decision-review decision-proposal');
     root.append(el('h2', 'Decision proposal'), el('p', 'Find proposals committed with this project, or enter a name and full Git revision to reopen an older proposal.', 'note'));
     const form = el('form', null, 'proposal-selection');
@@ -496,6 +514,9 @@ window.TuldokDecisionProposal = (() => {
           : 'The linked historical comparison did not pass its check. See its report check above before relying on a preview.', 'note'));
       }
       target.append(button, message, preview);
+      // Retained receipt text may be redrawn from page state. Only a preview
+      // requested and completed on this card can open its cited run.
+      let reuseReceipt = null;
       function paintPlan() {
         if (!activeSelection() || state.value !== value) return;
         button.disabled = !!state.planRead;
@@ -517,12 +538,27 @@ window.TuldokDecisionProposal = (() => {
           result.append(el('p', 'This opens the current step editor for a separate review. ' +
             'It does not carry over this Git check or start a plan.', 'note'), open);
         }
+        const run = openReusedRun && reuseReceipt === shown &&
+          reusedPreviewRun(value, shown, state.name, state.revision);
+        if (run) {
+          const inspect = el('button', 'Open reused run', 'btn sm ghost');
+          inspect.type = 'button';
+          inspect.dataset.key = 'decision-proposal-reused-run';
+          inspect.setAttribute('aria-label', 'Open reused run: ' + run);
+          inspect.addEventListener('click', () => {
+            if (!inspect.isConnected || !activeSelection() || state.paintPlan !== paintPlan ||
+                state.value !== value || state.planValue !== shown || state.planRead || reuseReceipt !== shown) return;
+            reuseReceipt = null;
+            openReusedRun(run);
+          });
+          result.append(el('p', 'This opens the run cited by the preview, not a check of current results.', 'note'), inspect);
+        }
         preview.replaceChildren(result);
       }
       state.paintPlan = paintPlan; paintPlan();
       button.addEventListener('click', async () => {
         if (!activeSelection() || state.paintPlan !== paintPlan || state.value !== value || state.planRead) return;
-        const request = {}; state.planRead = request; delete state.planValue;
+        const request = {}; state.planRead = request; delete state.planValue; reuseReceipt = null;
         state.planMessage = 'Rechecking the pinned files and current plan…'; paintPlan();
         const current = () => isCurrent() && state.planRead === request && state.value === value;
         try {
@@ -534,6 +570,7 @@ window.TuldokDecisionProposal = (() => {
             state.planMessage = 'Preview unavailable: the returned plan does not match this saved proposal.';
             return;
           }
+          if (activeSelection() && state.paintPlan === paintPlan) reuseReceipt = shown;
           state.planValue = shown; state.planMessage = 'Preview read. No work was launched.';
         } catch (error) {
           if (!current()) return;

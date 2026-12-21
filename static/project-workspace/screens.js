@@ -417,23 +417,29 @@ window.LabScreens = (() => {
         frag.appendChild(window.LabAuthor.guide(d.v.definitions, act, state));
       }
       if (window.LabActions.may('inspect')) {
+        const openDecisionRun = run => {
+          // The exact run may also be the destination of an earlier case visit.
+          if (state.ui.fromCase?.run === run) act.keepUI('fromCase', null);
+          act.go('train', 'run:' + run);
+        };
         if (window.TuldokDecisionReview && d.v) {
           const review = state.ui.decisionReview || (state.ui.decisionReview = {});
           const activeReview = () => state.ui.decisionReview === review && window.LabActions.may('inspect');
           frag.appendChild(window.TuldokDecisionReview.mount(d.v.definitions, P.call, review, activeReview, run => {
-            if (!activeReview()) return;
-            // The exact run may also be the destination of an earlier case visit.
-            if (state.ui.fromCase?.run === run) act.keepUI('fromCase', null);
-            act.go('train', 'run:' + run);
+            if (activeReview()) openDecisionRun(run);
           }));
         }
         if (window.TuldokDecisionProposal) {
           const proposal = state.ui.decisionProposal || (state.ui.decisionProposal = {});
-          frag.appendChild(window.TuldokDecisionProposal.mount(P.call, proposal,
-            () => state.ui.decisionProposal === proposal && window.LabActions.may('inspect'), {
-              allowed: () => !!E && window.LabActions.may('edit') && window.LabActions.may('request'),
-              open: ref => act.select('edit:' + ref),
-            }));
+          const activeProposal = () => state.ui.decisionProposal === proposal && window.LabActions.may('inspect');
+          const actor = window.TuldokAuth.identity();
+          frag.appendChild(window.TuldokDecisionProposal.mount(P.call, proposal, activeProposal, {
+            allowed: () => !!E && window.LabActions.may('edit') && window.LabActions.may('request'),
+            open: ref => act.select('edit:' + ref),
+          }, run => {
+            if (activeProposal() && actor === window.TuldokAuth.identity() &&
+                state.screen === 'overview' && state.sel.overview !== 'report') openDecisionRun(run);
+          }));
         }
       }
       const row = h('div', 'ov-row');

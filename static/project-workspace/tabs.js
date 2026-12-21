@@ -379,7 +379,7 @@
         }
         info.appendChild(cases);
       }
-      const control = controlAction?.(report.benchmark, row);
+      const control = controlAction?.(row);
       if (control) {
         control.dataset.key = 'objective-control:' + report.benchmark + ':' + i;
         info.appendChild(control);
@@ -2754,7 +2754,7 @@
     return box;
   }
 
-  function showSharedInputs(box, { shared_inputs: inputs, files }) {
+  function showSharedInputs(box, { shared_inputs: inputs, files }, sharedRunAction) {
     if (!inputs) return;
     if (inputs.state !== 'shared') {
       box.appendChild(h('p', 'small muted', 'Inputs across selected runs · ' + inputs.description));
@@ -2774,6 +2774,8 @@
       const group = h('section', 'file-evidence');
       group.append(h('strong', null, input.reference), h('p', 'mono', input.run));
       for (const use of input.consumers) group.appendChild(consumer(use.run, use.depth));
+      const inspect = sharedRunAction?.(input);
+      if (inspect) group.appendChild(inspect);
       grid.appendChild(group);
     }
     section.appendChild(grid);
@@ -2808,7 +2810,7 @@
     return section;
   }
 
-  function comparisonEvidence(note, changePage, openBenchmark, history, controlAction) {
+  function comparisonEvidence(note, changePage, openBenchmark, history, {controlAction, sharedRunAction} = {}) {
     const { citation, state, plan, files, assessments, from_plans: plans } = note.comparison;
     const evidence = citation || note.comparison;
     const report = citation ? note.followups[citation.followup - 1] : note;
@@ -2843,7 +2845,7 @@
       }
       box.appendChild(group);
     }
-    showSharedInputs(box, note.comparison);
+    showSharedInputs(box, note.comparison, sharedRunAction);
     if (note.comparison.input_history?.length) box.appendChild(inputHistory(note.comparison.input_history));
     if (note.comparison.table) box.appendChild(savedRows(note.comparison.table, note.view, changePage, history));
     showLocalInputs(box, plan);
@@ -3042,7 +3044,9 @@
     return group;
   }
 
-  function recordedObjectiveControl(compared, benchmark, { status, rule, examples }) {
+  const recordedRunID = value => typeof value === 'string' && /^[a-f0-9]{32}(?![\s\S])/.test(value);
+
+  function recordedObjectiveRuns(compared, benchmark, { status, rule, examples }) {
     const name = value => typeof value === 'string' && /^[a-z0-9][a-z0-9._-]{0,119}(?![\s\S])/.test(value);
     if (status !== 'incomplete' || !name(benchmark) || !name(rule?.baseline) || !name(rule.subject) ||
         rule.baseline === rule.subject || !Array.isArray(examples) || !examples.some(e => Number.isFinite(e?.value) && e.target === null) ||
@@ -3052,7 +3056,7 @@
     if (!Array.isArray(compared.validation) || !compared.validation.includes(target) || !Array.isArray(compared.files)) return null;
     const cited = subject => {
       const pin = compared.runs?.[target + '#' + subject];
-      if (typeof pin?.run !== 'string' || !/^[a-f0-9]{32}(?![\s\S])/.test(pin.run) ||
+      if (!recordedRunID(pin?.run) ||
           typeof pin.commit !== 'string' || !/^[a-f0-9]{40}(?:[a-f0-9]{24})?(?![\s\S])/.test(pin.commit) ||
           !pin.files || typeof pin.files !== 'object' || Array.isArray(pin.files)) return null;
       const files = compared.files.filter(f => f?.target === target && f.subject === subject);
@@ -3066,7 +3070,21 @@
     };
     // These are the receipt's runs for the objective's two subjects, not proof of a case pair.
     const selected = cited(rule.subject), control = cited(rule.baseline);
-    return selected && control && selected !== control ? control : null;
+    return selected && control && selected !== control ? {selected, control} : null;
+  }
+
+  function directSharedInput(input, pairs, shared) {
+    if (!recordedRunID(input.run) || typeof input.reference !== 'string' ||
+        !/^(?:datasets|recipes|steps|benchmarks)\/[a-z0-9][a-z0-9._-]{0,119}(?![\s\S])/.test(input.reference) ||
+        shared.filter(item => item.run === input.run).length !== 1 || !Array.isArray(input.consumers)) return false;
+    const direct = new Set();
+    const seen = new Set();
+    for (const use of input.consumers) {
+      if (!recordedRunID(use?.run) || use.run === input.run || seen.has(use.run)) return false;
+      seen.add(use.run);
+      if (use.depth === 1) direct.add(use.run);
+    }
+    return [...pairs.values()].some(({selected, control}) => direct.has(selected) && direct.has(control));
   }
 
   function checkedReport(note, opened, act, changePage, reports, workspace) {
@@ -3074,10 +3092,8 @@
     const actor = window.TuldokAuth?.identity(), selection = workspace.sel?.train, read = opened.read;
     const active = () => !!actor && actor === window.TuldokAuth?.identity() && A.may('inspect') &&
       workspace.screen === 'train' && workspace.sel?.train === selection && workspace.ui.openedCase === opened && opened.read === read;
-    const controlAction = active() ? (benchmark, row) => {
-      const run = recordedObjectiveControl(note.comparison, benchmark, row);
-      if (!run) return null;
-      const open = button('btn sm', 'Inspect recorded control run', () => {
+    function inspectRun(run, label, context) {
+      const open = button('btn sm', label, () => {
         if (!open.isConnected || !active()) return;
         const key = 'run:' + run;
         if (workspace.ui.fromCase?.run === run) {
@@ -3087,10 +3103,30 @@
         }
         act.select(key);
       });
-      open.setAttribute('aria-label', 'Inspect recorded control run for ' + row.rule.title + ' · ' + row.rule.baseline);
+      open.setAttribute('aria-label', label + ' for ' + context);
       return open;
-    } : undefined;
-    const box = comparisonEvidence(note, changePage, name => act.openBenchmark(name), undefined, controlAction);
+    }
+    const pairs = new Map();
+    if (active()) {
+      for (const report of note.comparison.assessments) {
+        for (const row of report.objectives) {
+          const pair = recordedObjectiveRuns(note.comparison, report.benchmark, row);
+          if (pair) pairs.set(row, pair);
+        }
+      }
+    }
+    const box = comparisonEvidence(note, changePage, name => act.openBenchmark(name), undefined, {
+      controlAction: row => {
+        const pair = pairs.get(row);
+        return pair && inspectRun(pair.control, 'Inspect recorded control run', row.rule.title + ' · ' + row.rule.baseline);
+      },
+      sharedRunAction: input => {
+        if (!pairs.size || !directSharedInput(input, pairs, note.comparison.shared_inputs.shared)) return null;
+        const open = inspectRun(input.run, 'Inspect recorded input run', input.reference);
+        open.dataset.key = 'shared-input-run:' + input.run;
+        return open;
+      },
+    });
     if (opened.studyCheck) {
       const { checkedAt } = opened.studyCheck;
       const stamp = h('time', 'small muted', 'Last study check · ' + time(checkedAt));
