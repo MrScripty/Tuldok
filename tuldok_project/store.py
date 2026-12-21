@@ -50,8 +50,8 @@ from psycopg.types.json import Jsonb
 
 from metadata import connection_info
 
-from . import (activity, annotation_rows, annotations, build_requests, builds, check, display, documents, environments,
-               folder as folder_reader, generations, graph, result_rows, results)
+from . import (activity, annotation_rows, annotations, build_requests, builds, check, definition_versions, display,
+               documents, environments, folder as folder_reader, generations, graph, result_rows, results)
 from .documents import Problem
 from .errors import ProjectError
 
@@ -333,8 +333,8 @@ class Project:
     def _create_schema(self):
         from . import sweeps   # here: sweeps imports store
         self._connection.execute(sql.SQL('CREATE SCHEMA IF NOT EXISTS {}').format(sql.Identifier(self.schema)))
-        for statement in (*_TABLES, *environments.TABLES, *builds.TABLES, *activity.TABLES, *build_requests.TABLES,
-                          *sweeps.TABLES, *_MIGRATIONS):
+        for statement in (*_TABLES, *environments.TABLES, *builds.TABLES, *definition_versions.TABLES,
+                          *activity.TABLES, *build_requests.TABLES, *sweeps.TABLES, *_MIGRATIONS):
             self._execute(statement)
 
     def _state(self):
@@ -727,6 +727,10 @@ class Project:
         return {'reference': reference, 'kind': kind, 'title': title, 'text': text, 'document': document,
                 'unsaved': unsaved, 'removed': removed}
 
+    def plan_definition(self, plan_id, reference, *, expected=None):
+        """Exact definition text approved for this local plan, if recorded."""
+        return definition_versions.read(self, plan_id, reference, expected)
+
     def definition(self, reference):
         """The text, document and state of one definition, what it uses and what uses it (with roles), and its
         data generation when it has one (spec-generations.md)."""
@@ -947,6 +951,7 @@ class Project:
         with self._connection.cursor() as cursor:
             cursor.executemany(self._sql('DELETE FROM {schema}.definitions WHERE directory = %s AND name = %s'),
                                [documents.parse_reference(reference) for reference in references])
+        definition_versions.forget(self, references)
         builds.forget_history(self._connection, self.schema, references)
 
     def _release_local_state(self, reference):

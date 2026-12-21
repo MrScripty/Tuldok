@@ -14,7 +14,6 @@ project closed, use a connection of their own and never the project lock.
 store.py creates the table with the project schema.
 """
 import datetime
-import hashlib
 import json
 import os
 import re
@@ -27,6 +26,7 @@ from psycopg.types.json import Jsonb
 from metadata import StorageError
 
 from . import builds, dependencies, operations, run_states, snapshot, steps as project_steps, store
+from .definition_versions import digest as _sha256
 
 STATES = operations.REQUEST_STATES
 PENDING = operations.REQUEST_PENDING
@@ -64,10 +64,6 @@ def _q(schema, template):
 
 def _who(actor):
     return {key: actor.get(key) for key in ('actor_id', 'kind', 'label')}
-
-
-def _sha256(text):
-    return hashlib.sha256(text.encode('utf-8')).hexdigest()
 
 
 # ------------------------------------------------------------------- covers

@@ -60,8 +60,9 @@ from psycopg.types.json import Jsonb
 
 from . import annotations, check, dependencies, documents, environments, graph, integrity, launcher, local, local_inputs, result_rows, snapshot, store
 from . import folder as folder_reader
-from . import run_limits
+from . import definition_versions, run_limits
 from . import steps as steps_module
+from .definition_versions import digest as _sha256_text
 from .run_states import ACTIVE, ADOPTED
 
 BUILT_KINDS = ('dataset', 'recipe', 'step', 'benchmark')
@@ -1366,6 +1367,12 @@ class _Build:
         if not self.scratch and self.code and self.expect.get('commit') and self.code.commit != self.expect['commit']:
             raise store.ProjectError('The approved commit changed. Review a fresh plan.', 'stale')
 
+    def record_plan(self, project):
+        approved = self.expect.get('definitions')
+        if not isinstance(approved, dict):
+            raise store.ProjectError('Definition approval evidence is missing. Review a fresh plan.', 'stale')
+        definition_versions.record_plan(project, self.plan_id, self.plan, self.scratch, approved)
+
     def bind_direct(self, project):
         # Keep the plan reusable. A queued worker already has the owner's
         # original digests and must never replace them with a later reading.
@@ -2171,9 +2178,7 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
             build.bind_direct(project)
         else:
             build.check_selection(project)
-        project._execute('INSERT INTO {schema}.plans (id, created_at, targets, steps, scratch) '
-                         'VALUES (%s, now(), %s, %s, %s)',
-                         (build.plan_id, Jsonb(plan['targets']), Jsonb(plan['steps']), scratch))
+        build.record_plan(project)
     needed_environments = {step['environment'] for step in to_build if step['environment']}
     for step in plan['steps']:
         reference = step['reference']
@@ -2472,10 +2477,6 @@ def stop(folder, text, *, dsn=None, rebind=False, on_conflict=None):
 
 
 # ------------------------------------------------------------------ estimates
-
-def _sha256_text(text):
-    return hashlib.sha256(text.encode('utf-8')).hexdigest()
-
 
 def stored_estimates(project, *, built=None, targets=None, inspection=None):
     """Only report estimates with matching definition, input products and estimator code."""

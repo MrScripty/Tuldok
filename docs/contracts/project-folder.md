@@ -2198,6 +2198,12 @@ file and make the records visible again. Normal checks still determine
 whether the work can be reused. A known run ID can still identify a
 record while removal is pending. A pending removal is no access control.
 
+A confirmed plan records the exact local definition texts it covered.
+The [version history](../decisions/project-definition-versions.md) includes
+unsaved edits. Declining a plan records no versions. Permanent deletion
+removes bindings for the deleted reference and releases a version when
+no other binding uses it.
+
 Saving the deletion removes the run and product records from the
 database. Dropping a never-saved definition or importing a deletion
 from disk also removes them. Restoring a file later cannot recreate
@@ -3958,8 +3964,9 @@ its recipe as they are now, or `failed`) and `run`: null, or the latest run's
 `finished_at`, `counts` (trials by state: `running`, `completed`, `pruned`,
 `stopped`, `failed`) and `best` (`number`, `reference`, `value` of the first
 objective among the completed trials, or null). The run includes its recorded
-`recipe`, `strategy`, `objectives` and `budget`. The outer fields describe the
-current definition. The winner always uses the recorded first objective.
+`recipe`, `strategy`, `objectives` and `budget`. The `sweep_sha256` and
+`recipe_sha256` fields identify the exact texts used at launch. The outer
+fields describe the current definition. The winner always uses the recorded first objective.
 
 **`sweep`** takes `sweep` (its reference or name) and an optional `run` (an id;
 default the latest) and answers the sweep's `reference`, `title`,
@@ -3967,7 +3974,7 @@ default the latest) and answers the sweep's `reference`, `title`,
 `state`; `changed` (the run shown ran another text of the sweep); `request`
 (the newest build request naming it alone: `id`, `state`, `requested_by`,
 `requested_at`, or null); `run` (as in `sweeps` with `problem`, `seconds`,
-`trials` and `request_id`); `runs` (the last 20: `id`, `state`, `started_at`,
+`trials`, `request_id` and `parameters`); `runs` (the last 20: `id`, `state`, `started_at`,
 `trials`); `trials` (each `number`, `reference`, `values`, `state`, `reused`,
 `run_id`, `started_at`, `finished_at`, `seconds`, `rungs` (each `rung`, `at`,
 `value`, `n`, `kept`, `goes_on`), `objectives` (by metric; a running trial's
@@ -3978,9 +3985,11 @@ the last reached and one more); and `axes`, the trials as `benchmark_axes`
 answers a benchmark's subjects: `metrics` the objectives, `settings` the
 parameters, `subjects` the trials (`subject` and `recipe` the trial's
 reference, `number`, `state`, `metrics`, `settings`). Rankings, objective
-values, frontier and rungs use the selected run's recorded rules. When the
-definition has changed, setting axes use paths observed in the trials.
-Original parameter ranges are not stored.
+values, frontier and rungs use the selected run's recorded rules.
+`run.parameters` gives the approved ranges and choices, including untried
+ones. The axes describe observed trial values. For older runs without a
+retained definition, `run.parameters` is null. If the definition changed,
+only observed trial paths supply their setting axes.
 
 **`map`** answers a group per sweep that has trials (`id` the sweep's
 reference, `title` its title, `parent` the group of its recipe, `sweep` true),
