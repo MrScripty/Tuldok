@@ -3957,7 +3957,9 @@ its recipe as they are now, or `failed`) and `run`: null, or the latest run's
 (`schedule`, `trials`, `minutes`, `cancelled`, `failed`), `started_at`,
 `finished_at`, `counts` (trials by state: `running`, `completed`, `pruned`,
 `stopped`, `failed`) and `best` (`number`, `reference`, `value` of the first
-objective among the completed trials, or null).
+objective among the completed trials, or null). The run includes its recorded
+`recipe`, `strategy`, `objectives` and `budget`. The outer fields describe the
+current definition. The winner always uses the recorded first objective.
 
 **`sweep`** takes `sweep` (its reference or name) and an optional `run` (an id;
 default the latest) and answers the sweep's `reference`, `title`,
@@ -3975,7 +3977,10 @@ frontier of two objectives, the second across); `rungs` (the rung points up to
 the last reached and one more); and `axes`, the trials as `benchmark_axes`
 answers a benchmark's subjects: `metrics` the objectives, `settings` the
 parameters, `subjects` the trials (`subject` and `recipe` the trial's
-reference, `number`, `state`, `metrics`, `settings`).
+reference, `number`, `state`, `metrics`, `settings`). Rankings, objective
+values, frontier and rungs use the selected run's recorded rules. When the
+definition has changed, setting axes use paths observed in the trials.
+Original parameter ranges are not stored.
 
 **`map`** answers a group per sweep that has trials (`id` the sweep's
 reference, `title` its title, `parent` the group of its recipe, `sweep` true),

@@ -3006,6 +3006,13 @@ async function sweepHistoricalBudget() {
   assert.match(text(archived.children[0]),/Current definition budget: 4 trials, 10 min/);
   assert.match(text(meter(archived)),/ended: its trials were spent/);
   isHistorical(archived);
+  const edited=await open({...base,objectives:[{metric:'score',better:'higher'}],best:{number:2,value:0.2},
+    run:{...base.run,objectives:base.objectives,strategy:base.strategy,recipe:base.recipe,budget:{trials:2}}});
+  assert.match(text(meter(edited)),/Best so far Trial 2 · loss 0.2/);
+  assert.match(text(meter(edited)),/loss .*lower is better/);
+  assert.doesNotMatch(text(meter(edited)),/score|2 of 4/);
+  assert.match(text(edited.children[0]),/score/);
+  assert.match(text(edited),/loss by trial/);
   isHistorical(await open({...base,changed:undefined}));
   isHistorical(await open({...base,run:{...base.run,state:'running',finished_at:null,ended:null}}));
   const incomplete = await open({...base,run:{...base.run,trials:null,seconds:null}});

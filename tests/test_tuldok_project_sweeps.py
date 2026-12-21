@@ -642,6 +642,34 @@ class Running(SweepCase):
         self.assertEqual(settings['width'], '4')
         self.assertEqual(settings['schedule'], ['-0', '1.00', '0.123456789123456789'])
 
+    def test_edited_sweep_keeps_the_recorded_winner_and_axes(self):
+        original = sweep(strategy={'kind': 'grid'}, parameters=[{'path': 'width', 'values': [4, 16]}],
+                         objectives=[{'metric': 'loss', 'better': 'lower'}, {'metric': 'step', 'better': 'higher'}],
+                         budget={'trials': 2})
+        self.write('recipes/base', recipe({**self.SETTINGS, 'steps': 4, 'sleep': 0.01}))
+        self.commit('Short stand-in trials.')
+        self.keep('sweeps/g', original)
+        with builds.opened(self.folder) as project:
+            made = plan.build_plan(project, ['sweeps/g'])
+        self.assertTrue(sweeps.execute(self.folder, made)['ok'])
+        with builds.opened(self.folder) as project:
+            before = sweeps.show(project, 'g')
+        self.assertEqual(before['best']['number'], 2)
+        self.keep('sweeps/g', sweep(objectives=[{'metric': 'loss', 'better': 'higher'}],
+                                    parameters=[{'path': 'learning_rate', 'values': [0.1, 0.2]}]))
+        with builds.opened(self.folder) as project:
+            after = sweeps.show(project, 'g', run=before['run']['id'])
+            listed = sweeps.listing(project)['sweeps'][0]
+        self.assertTrue(after['changed'])
+        self.assertEqual(after['best'], before['best'])
+        self.assertEqual(listed['run']['best'], before['best'])
+        for key in ('objectives', 'strategy', 'budget', 'recipe'):
+            self.assertEqual(after['run'][key], original[key])
+        self.assertEqual(listed['run']['objectives'], original['objectives'])
+        self.assertEqual(after['objectives'][0]['better'], 'higher')
+        for key in ('axes', 'frontier', 'rungs'):
+            self.assertEqual(after[key], before[key])
+
     def test_a_grid_reuses_its_built_trials(self):
         document = sweep(strategy={'kind': 'grid'}, parameters=[{'path': 'width', 'values': [4, 8, 16]}],
                          budget={'trials': 2})

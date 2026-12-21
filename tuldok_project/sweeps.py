@@ -809,6 +809,13 @@ def _rung_list(strategy, trials):
     return points[:max(2, reached + 2)]
 
 
+def _run_summary(run, trials):
+    """Interpret completed trials using the choices saved when the run started."""
+    return {**{key: run[key] for key in ('id', 'state', 'ended', 'started_at', 'finished_at',
+                                         'recipe', 'strategy', 'objectives', 'budget')},
+            'counts': _counts(trials), 'best': _best(trials, run['objectives'][0])}
+
+
 def show(project, text, run=None):
     """The answer of the read sweep (section 6)."""
     reference = find(project, text)
@@ -824,32 +831,38 @@ def show(project, text, run=None):
         chosen = runs[0]
     trials = _trials_of(project, chosen['id']) if chosen else []
     defined = set(_texts(project, [trial['reference'] for trial in trials])) if trials else set()
-    objectives = document.get('objectives') or []
+    changed = chosen is not None and chosen['sweep_sha256'] != _sha256(sweep_text)
+    source = chosen or document
+    objectives = source.get('objectives') or []
     for trial in trials:
         trial['defined'] = trial['reference'] in defined
         if trial['state'] == 'running':
             trial['objectives'] = _running_objectives(trial, objectives)
     state, _ = sweep_state(project, reference)
     parameters = document.get('parameters') or []
+    # The original search ranges aren't stored. Only the observed paths are evidence.
+    axis_parameters = parameters
+    if changed:
+        paths = dict.fromkeys(path for trial in trials for path in trial['values'])
+        axis_parameters = [{'path': path} for path in paths]
     seconds = None
     if chosen:
         end = chosen['finished_at'] or _now()
         seconds = (end - chosen['started_at']).total_seconds()
     shown_run = None if chosen is None else {
-        'id': chosen['id'], 'state': chosen['state'], 'ended': chosen['ended'], 'problem': chosen['problem'],
-        'started_at': chosen['started_at'], 'finished_at': chosen['finished_at'], 'seconds': seconds,
-        'trials': len(trials), 'counts': _counts(trials), 'request_id': chosen['request_id']}
+        **_run_summary(chosen, trials), 'problem': chosen['problem'], 'seconds': seconds,
+        'trials': len(trials), 'request_id': chosen['request_id']}
     return {'reference': reference, 'title': document.get('title'), 'description': document.get('description'),
             'recipe': document.get('recipe'), 'parameters': parameters, 'strategy': document.get('strategy'),
-            'objectives': objectives, 'budget': document.get('budget'), 'state': state,
-            'changed': bool(chosen) and chosen['sweep_sha256'] != _sha256(sweep_text),
+            'objectives': document.get('objectives') or [], 'budget': document.get('budget'), 'state': state,
+            'changed': changed,
             'request': _request_of(project, reference), 'run': shown_run,
             'runs': [{'id': item['id'], 'state': item['state'], 'started_at': item['started_at'],
                       'trials': project._execute('SELECT count(*) FROM {schema}.sweep_trials WHERE sweep_run = %s',
                                                  (item['id'],)).fetchone()[0]} for item in runs],
-            'trials': trials, 'best': _best(trials, objectives[0]) if objectives else None,
-            'frontier': _frontier(trials, objectives), 'rungs': _rung_list(document.get('strategy') or {}, trials),
-            'axes': _axes(trials, parameters, objectives) if objectives else None}
+            'trials': trials, 'best': shown_run['best'] if shown_run else None,
+            'frontier': _frontier(trials, objectives), 'rungs': _rung_list(source.get('strategy') or {}, trials),
+            'axes': _axes(trials, axis_parameters, objectives) if objectives else None}
 
 
 def listing(project):
@@ -860,13 +873,7 @@ def listing(project):
     out = []
     for reference, document in rows:
         state, last = sweep_state(project, reference)
-        brief = None
-        if last is not None:
-            trials = _trials_of(project, last['id'])
-            objectives = document.get('objectives') or []
-            brief = {'id': last['id'], 'state': last['state'], 'ended': last['ended'], 'started_at': last['started_at'],
-                     'finished_at': last['finished_at'], 'counts': _counts(trials),
-                     'best': _best(trials, objectives[0]) if objectives else None}
+        brief = _run_summary(last, _trials_of(project, last['id'])) if last else None
         out.append({'reference': reference, 'title': document.get('title'), 'recipe': document.get('recipe'),
                     'strategy': (document.get('strategy') or {}).get('kind'), 'objectives': document.get('objectives'),
                     'budget': document.get('budget'), 'state': state, 'run': brief})

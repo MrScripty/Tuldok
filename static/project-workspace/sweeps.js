@@ -34,6 +34,16 @@
   // ---- Reading ------------------------------------------------------------------------------------------------------
   const sweepOf = reference => P.call('sweep', { sweep: reference });
 
+  // Keep the editable definition in the heading and approval controls. Trial displays
+  // use the selected run's own objectives and the observed parameter paths.
+  function trialView(answer) {
+    if (!answer.run) return answer;
+    return {...answer, objectives: answer.run.objectives || answer.objectives,
+      parameters: answer.axes ? answer.axes.settings : answer.parameters};
+  }
+  const objectiveWords = objectives => objectives.map(o =>
+    title(o) + ' (' + (o.take === 'best' ? 'best' : 'last') + ', ' + o.better + ' is better)').join(' and ');
+
   // ---- The screen ---------------------------------------------------------------------------------------------------
   function sweeps(main, aside, state, act, data) {
     const ui = state.ui, sel = state.sel.sweeps || null;
@@ -48,7 +58,7 @@
       const parts = {};
       frag.appendChild(head(list, answer, act, parts));
       if (!answer) { frag.appendChild(h('p', 'empty', 'This project has no sweep yet. A sweep tries settings of a recipe, one trial after another, within a budget: New sweep writes one from a recipe.')); return; }
-      live = { reference: answer.reference, wanted: ui.sweep || null, main, answer, width, state, act, data, at: Date.now(), parts };
+      live = { reference: answer.reference, wanted: ui.sweep || null, main, answer: trialView(answer), width, state, act, data, at: Date.now(), parts };
       build(frag, live);
     });
     return drawer(aside, sel, state, act, data);
@@ -78,9 +88,9 @@
     if (!answer) return box;
     box.appendChild(sect(answer.title, answer.reference));
     const what = h('p', 'small muted sw-what');
-    what.appendChild(document.createTextNode('Varies '));
+    what.appendChild(document.createTextNode('Current definition varies '));
     const link = button('linkish mono', answer.recipe, () => act.go('map', answer.recipe), 'sweep-recipe'); link.title = 'Open the recipe on the Map'; what.appendChild(link);
-    what.appendChild(document.createTextNode(': ' + answer.parameters.map(p => p.path + ' ' + rangeWords(p)).join('; ') + '. ' + strategyWords(answer.strategy) + ' Objectives: ' + answer.objectives.map(o => title(o) + ' (' + (o.take === 'best' ? 'best' : 'last') + ', ' + o.better + ' is better)').join(' and ') + '.'));
+    what.appendChild(document.createTextNode(': ' + answer.parameters.map(p => p.path + ' ' + rangeWords(p)).join('; ') + '. ' + strategyWords(answer.strategy) + ' Objectives: ' + objectiveWords(answer.objectives) + '.'));
     parts.definitionBudget = document.createTextNode(definitionBudget(answer.budget));
     what.appendChild(parts.definitionBudget);
     box.appendChild(what);
@@ -104,7 +114,9 @@
     frag.appendChild(stateBlock(v));
     const pc = h('div', 'sw-pc'); v.parts.pc = pc; frag.appendChild(pc); drawAxes(v);
     const chart = h('section', 'bench-chart sw-chart'); v.parts.chart = chart; frag.appendChild(chart); drawChart(v);
-    frag.appendChild(trialTable(v));
+    v.parts.table = h('div');
+    v.parts.table.appendChild(trialTable(v));
+    frag.appendChild(v.parts.table);
     if (window.LabParallel) window.LabParallel.apply(frag, viewOf(a), v.state);
     setState(v);
   }
@@ -131,6 +143,8 @@
     { const [dd, t] = text('mono'); p.running = t; row('Running', dd); }
     { const [dd, t] = text(); p.best = t; row('Best so far', dd); }
     sec.appendChild(dl);
+    p.recorded = h('p', 'small');
+    sec.appendChild(p.recorded);
     p.state = sec;
     return sec;
   }
@@ -146,16 +160,20 @@
     setText(p.definitionBudget, definitionBudget(a.budget));
     // The wire budget belongs to the current definition, not a run of a different definition.
     const historical = !!run && a.changed !== false;
+    p.recorded.hidden = !historical || !run.objectives;
+    if (!p.recorded.hidden) p.recorded.textContent = 'Recorded run of ' + run.recipe + '. ' +
+      strategyWords(run.strategy) + ' Objectives: ' + objectiveWords(run.objectives) + '.';
     const used = run ? run.trials : 0, spent = run ? run.seconds : 0;
     const trialMeter = p.trialsMeter, minutesMeter = p.minutesMeter;
     for (const meter of [trialMeter, minutesMeter]) meter.track.hidden = historical;
     setText(trialMeter.caption, historical ? 'Recorded trial count' : 'Budget, trials');
     setText(minutesMeter.caption, historical ? 'Recorded elapsed time' : 'Budget, time');
     if (historical) {
+      const recorded = run.budget;
       const actual = Number.isSafeInteger(used) && used >= 0 ? String(used) : 'Unknown';
       const elapsed = Number.isFinite(spent) && spent >= 0 ? minutes(spent) : 'Unknown';
-      setText(trialMeter.value, actual + ' · original budget not shown here');
-      setText(minutesMeter.value, elapsed + ' · original budget not shown here');
+      setText(trialMeter.value, actual + (recorded ? ' of ' + recorded.trials + ' recorded' : ' · original budget not shown here'));
+      setText(minutesMeter.value, elapsed + (recorded ? (recorded.minutes ? ' of ' + minutes(recorded.minutes * 60) + ' recorded' : ' · no time limit') : ' · original budget not shown here'));
     } else {
       const most = a.budget.trials, limit = a.budget.minutes ? a.budget.minutes * 60 : null;
       const width = Math.round(100 * Math.min(1, used / Math.max(1, most))) + '%';
@@ -290,14 +308,17 @@
     if (!v || !v.main.isConnected || v.busy) return;
     v.busy = true;
     try {
-      const answer = await sweepOf(v.reference);
+      const answer = trialView(await sweepOf(v.reference));
       if (live !== v) return;
+      const columns = a => JSON.stringify([a.run?.id, a.parameters.map(p => p.path), a.objectives]);
+      const rebuild = columns(answer) !== columns(v.answer);
       v.at = Date.now(); v.answer = answer;
       if (act) v.act = act;
       setState(v); fillControls(v);
       const option = v.main.querySelector('select[data-key="sweep"] option:checked'), word = option && option.textContent.replace(/ · [^·]*$/, ' · ' + (STATE_WORD[answer.state] || answer.state));
       if (option && option.textContent !== word) option.textContent = word;
-      for (const trial of answer.trials) { if (v.parts.rows.has(trial.number)) setRow(v, trial); else v.parts.tbody.appendChild(trialRow(v, trial)); }
+      if (rebuild) putInPlace(v.parts.table, trialTable(v), document.getElementById('main'));
+      else for (const trial of answer.trials) { if (v.parts.rows.has(trial.number)) setRow(v, trial); else v.parts.tbody.appendChild(trialRow(v, trial)); }
       if (v.parts.pc._key !== JSON.stringify(answer.axes)) drawAxes(v);
       const done = answer.trials.filter(t => t.state === 'completed');
       if (v.parts.chart._key !== JSON.stringify([answer.objectives, done.map(t => [t.number, t.objectives]), answer.frontier])) drawChart(v);
