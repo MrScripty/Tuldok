@@ -662,6 +662,49 @@ async function savedStepPlan() {
   currentReview.listeners.click();
   assert.equal(routes.length,orphans,'An obsolete control opened before a typed edit must not navigate.');
   assert.equal(plans.length,1);
+  // One blocked target refuses the whole selection even if a sibling can build.
+  // Deferred requests go through the same backend guard as immediate requests.
+  P.call=()=>assert.fail('Rendering a plan or reviewing eligible targets does not send work.');
+  const target = 'steps/solver', held = 'recipes/early-fit';
+  const targetRow = (reference, action, number) => ({reference,action,number,title:reference,
+    state:action==='blocked'?'cannot-rebuild':'not-built',kind:reference===held?'recipe':'step',
+    resources:{gpu:false,wall_hours:0.1,disk_gb:null},
+    blocked_by:action==='blocked'?[{reference,rebuild:'no',reason:'Original method not recorded.'}]:[]});
+  const ready = {buildable:true,targets:[target],blocked_targets:[],notes:[],review:'fixture-review',
+    counts:{build:1,ready:0,'set-up':0,blocked:0,built:0},steps:[targetRow(target,'build',1)],
+    wall_hours:0.1,wall_unknown:0,disk_gb:0,disk_unknown:1,gpu_steps:0};
+  const mixed = {...ready,buildable:false,targets:[target,held],blocked_targets:[held],
+    counts:{...ready.counts,blocked:1},steps:[...ready.steps,targetRow(held,'blocked',2)]};
+  const needSetup = {...ready,counts:{...ready.counts,'set-up':1},
+    steps:[{number:1,reference:'environments/lab-cpu',kind:'environment',action:'set-up',state:'not-set-up',
+      requirements:{python:'3.11',device:'cpu',packages:{}}},{...ready.steps[0],number:2}]};
+  const requestAgent = {kind:'agent',scopes:['inspect','execute']};
+  function fill(plan, actor, extra={}) {
+    identity=actor;
+    const screen = new Node('aside');
+    A.fillPlan(screen,plan,{scope:{targets:plan.targets,every:false,...extra},key:'guarded-mixed-plan',
+      go:(...args)=>routes.push(args),refreshPlan:()=>assert.fail('No plan refresh requested')});
+    return screen;
+  }
+  for (const actor of [owner,requestAgent,editor,inspector]) {
+    const scoped = fill(mixed,actor);
+    assert.match(scoped.text,/cannot be built.*1 step to build.*1 blocked/);
+    assert.ok(scoped.text.includes(held));
+    assert.doesNotMatch(scoped.text,/Request build|Save for approval|Ask the owner for this build|queues work/);
+  }
+  const all=fill(mixed,owner,{every:true});
+  const eligible=all.buttons.find(button=>button.dataset.key==='plan-eligible');
+  assert.ok(eligible);
+  eligible.listeners.click();
+  assert.deepEqual(routes.at(-1),['train','plan:eligible']);
+  assert.ok(find(all,n=>n.dataset.key==='guarded-mixed-plan:scratch'),'Keep explicit working-file review.');
+  assert.doesNotMatch(fill({...mixed,scratch:true},owner).text,/Request build|Save for approval/);
+  assert.doesNotMatch(fill({...ready,buildable:'false'},owner).text,/Request build|Save for approval/);
+  assert.doesNotMatch(fill(mixed,owner,{recover:true}).text,/Request build|Save for approval/);
+  assert.match(fill(needSetup,owner).text,/environment setup required.*Request build.*Save for approval/);
+  assert.deepEqual(labels(fill({...ready,scratch:true},owner)),['Request build','Save for approval']);
+  assert.deepEqual(labels(fill(ready,requestAgent)),['Ask the owner for this build']);
+  assert.deepEqual(labels(fill(ready,editor)),[]);
   console.log('Saved ordinary step opens its exact existing plan; private input still blocks any browser request.');
 }
 async function checkedProducerLinks() {

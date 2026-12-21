@@ -2133,7 +2133,7 @@ def _print_study_checks(folder, studies, *, stream=None):
         print(shlex.join(command), file=stream)
 
 
-def _decision_summary(folder, record):
+def _decision_summary(folder, record, *, listed_commit=None):
     """Render the unchecked note alone. Only the reader can choose a comparison to inspect."""
     import re
     import shlex
@@ -2149,6 +2149,15 @@ def _decision_summary(folder, record):
     preview = _resume_command(folder, os.path.join(folder, 'notes', record['path']))
     if study := record.get('study'):
         print('Validation study · author interpretation unchecked')
+        if listed_commit is not None:
+            if (re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', listed_commit)
+                    and folder.isprintable() and documents.is_name(record['path'])
+                    and record['path'].endswith('.md')):
+                command = shlex.join(['tu', 'note', '--revision', listed_commit, '--', folder, record['path']])
+                if _stdout_exact(command):
+                    print('Read this exact committed study without checking results:')
+                    print(command)
+            print('The decision check and validation preview below use the working-copy study.')
         for key in STUDY_NOTE['required']:
             print(key.replace('_', ' ').capitalize(), json.dumps(study[key]))
         for target, cited in study['cited_runs'].items():
@@ -3576,7 +3585,8 @@ def main(argv=None):
         for note in result['notes']:
             print(note['path'], '·', ', '.join(note['targets']))
             if 'study' in note:
-                _decision_summary(arguments.folder, dict(path=os.path.basename(note['path']), study=note['study']))
+                _decision_summary(arguments.folder, dict(path=os.path.basename(note['path']), study=note['study']),
+                                  listed_commit=result['commit'])
             else:
                 print(note.get('text', note.get('problem')))
         if result['omitted']:

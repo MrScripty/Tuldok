@@ -381,7 +381,7 @@ window.LabActions = (() => {
         lab.appendChild(box); lab.appendChild(document.createTextNode(' Run from the code as it is on disk; the product is marked scratch'));
         f.appendChild(lab); ins.appendChild(f);
       }
-      if (!c.build || plan.request_problem) return;
+      if (plan.buildable !== true || !c.build || plan.request_problem) return;
       const label = isAgent() ? 'Ask the owner for this build' : 'Request build';
       const request = { id: 'request', label, cls: 'btn primary', who: 'request', op: 'request_build', busy: isAgent() ? 'Asking…' : 'Requesting…',
         extra: error => {

@@ -129,6 +129,62 @@ class DecisionProposalSurface(unittest.TestCase):
         with patch.object(v1, 'read_experiment_notes', side_effect=v1.Error('No manifest.', 'invalid')):
             self.assertEqual(self.invoke_raw(['experiment-notes', 'not-a-project']), (1, b'', 'No manifest.\n'))
 
+    def test_experiment_notes_offer_each_committed_study_separately_from_working_checks(self):
+        from tuldok_project import case_notes, replay
+
+        f = proposal_fixture.DecisionProposalTests()
+        f.setUp()
+        self.addCleanup(f.doCleanups)
+        name = "-study folder; $x " + chr(39)
+        selected = f.repo / name
+        f.project.rename(selected)
+        f.project = selected
+        original = {}
+        for key in ('a', 'b'):
+            target = f'steps/exp_{key}'
+            f.write(target + '.json', {})
+            fields = dict(question=f'Authored question {key}?', outcome='No gains.', evidence='One row.',
+                          limitation='One split.', next_experiment='Review separately.')
+            saves = dict(format='tuldok_replay_v1', project=f.id, validation=[target], final=[],
+                         validation_inputs=key * 64, all_inputs=key * 64,
+                         runs={target: dict(run=key * 32, commit='c' * 40, files={'cases': 'd' * 64})})
+            filename = f'exp_{key}.md'
+            text = '\n'.join(case_notes.study_intro(saves, fields, 'project', {}, filename)
+                             + [replay.block(replay.FENCE, saves)])
+            original[filename] = text.encode()
+            f.write('notes/' + filename, original[filename])
+        delivery = f.commit('Freeze two named authored Studies')
+        f.write('notes/exp_a.md', original['exp_b.md'])
+        with chdir(f.repo):
+            args = ['experiment-notes', '--', name]
+            with patch.object(snapshot, '_git', wraps=snapshot._git) as calls:
+                status, raw, error = self.invoke_raw(args[:1] + ['--json', *args[1:]], encoding='utf-8')
+                catalogue = json.loads(raw)
+                original_trace = calls.call_args_list.copy()
+                calls.reset_mock()
+                summary_status, summary, stderr = self.invoke_raw(args, encoding='utf-8')
+                self.assertEqual(calls.call_args_list, original_trace)
+            self.assertEqual((status, error, summary_status, stderr), (0, '', 0, ''))
+            self.assertEqual(catalogue, v1.read_experiment_notes(name))
+            summary = summary.decode()
+            self.assertEqual(summary.count('decision check and validation preview below use the working-copy study'), 2)
+            checks = [shlex.split(line) for line in summary.splitlines() if line.startswith('tu saved-case ')]
+            commands = [shlex.split(line) for line in summary.splitlines() if line.startswith('tu note ')]
+            self.assertEqual(commands, [['tu', 'note', '--revision', delivery, '--', name, filename]
+                                        for filename in original])
+            for command in commands:
+                status, data, error = self.invoke_raw(command[1:])
+                self.assertEqual((status, data, error), (0, original[command[-1]], ''))
+            for note, command in zip(catalogue['notes'], checks, strict=True):
+                self.assertEqual(command[-1], note['study']['checksum'])
+            self.assertNotEqual(checks[0][-1], v1.read_decision(name, note='exp_a.md')['study']['checksum'])
+            self.assertEqual(checks[1][-1], v1.read_decision(name, note='exp_b.md')['study']['checksum'])
+            status, working_summary, error = self.invoke_raw(['saved-case', '--summary', '--note', 'exp_a.md',
+                                                               '--', name], encoding='utf-8')
+            self.assertEqual((status, error), (0, ''))
+            self.assertNotIn(b'tu note ', working_summary)
+        self.assertEqual(f.git('status', '--porcelain', '-z'), f'M {name}/notes/exp_a.md\0')
+
     def test_cold_recipient_follows_pinned_report_help_not_the_working_file(self):
         fixture = proposal_fixture.DecisionProposalTests()
         fixture.setUp()
