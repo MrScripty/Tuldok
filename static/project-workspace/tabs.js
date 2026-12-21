@@ -341,7 +341,7 @@
   }
 
   const expandedObjectives = new WeakSet();
-  function showObjectives(box, report, view) {
+  function showObjectives(box, report, view, controlAction) {
     for (const [i, row] of report.objectives.entries()) {
       const rule = row.rule, line = h('div', 'objective'), info = h('div');
       info.appendChild(h('strong', null, rule.title));
@@ -379,13 +379,18 @@
         }
         info.appendChild(cases);
       }
+      const control = controlAction?.(report.benchmark, row);
+      if (control) {
+        control.dataset.key = 'objective-control:' + report.benchmark + ':' + i;
+        info.appendChild(control);
+      }
       const score = objectiveScore(row);
       line.append(info, score);
       box.appendChild(line);
     }
   }
 
-  function assessmentSection(view, changed, report) {
+  function assessmentSection(view, changed, report, controlAction) {
     const box = h('section', 'assessment');
     box.setAttribute('aria-label', 'Research assessment');
     const heading = h('h3', null, S.parts.summaryLabel(report, true) || 'Research objectives');
@@ -415,7 +420,7 @@
       if (unchecked.length) box.appendChild(h('p', 'small', 'Outside the statistical comparison · ' +
         unchecked.map(m => m.title).join(', ')));
     }
-    showObjectives(box, report, view);
+    showObjectives(box, report, view, controlAction);
     if (changed) {
       const difference = report.reproduction === 'matched'
         ? 'The registered statistics agree within tolerance. The files can still differ in timestamps, source revisions or untested metrics.'
@@ -2803,7 +2808,7 @@
     return section;
   }
 
-  function comparisonEvidence(note, changePage, openBenchmark, history) {
+  function comparisonEvidence(note, changePage, openBenchmark, history, controlAction) {
     const { citation, state, plan, files, assessments, from_plans: plans } = note.comparison;
     const evidence = citation || note.comparison;
     const report = citation ? note.followups[citation.followup - 1] : note;
@@ -2855,7 +2860,7 @@
       const studies = h('div', 'report-studies');
       for (const result of assessments) {
         const view = evidence.studies[result.benchmark], study = h('section');
-        study.append(h('h3', null, view.title), assessmentSection(view, false, result));
+        study.append(h('h3', null, view.title), assessmentSection(view, false, result, controlAction));
         if (openBenchmark && state !== 'needs-build') study.appendChild(button('btn sm', 'Inspect ' + view.name, () => openBenchmark(view.name)));
         studies.appendChild(study);
       }
@@ -3037,9 +3042,55 @@
     return group;
   }
 
+  function recordedObjectiveControl(compared, benchmark, { status, rule, examples }) {
+    const name = value => typeof value === 'string' && /^[a-z0-9][a-z0-9._-]{0,119}(?![\s\S])/.test(value);
+    if (status !== 'incomplete' || !name(benchmark) || !name(rule?.baseline) || !name(rule.subject) ||
+        rule.baseline === rule.subject || !Array.isArray(examples) || !examples.some(e => Number.isFinite(e?.value) && e.target === null) ||
+        compared.citation || compared.from_plans !== undefined || compared.state !== 'matched' ||
+        compared.coverage?.validation !== 'matched' || compared.receipt_check?.all_files_matched !== true) return null;
+    const target = 'benchmarks/' + benchmark;
+    if (!Array.isArray(compared.validation) || !compared.validation.includes(target) || !Array.isArray(compared.files)) return null;
+    const cited = subject => {
+      const pin = compared.runs?.[target + '#' + subject];
+      if (typeof pin?.run !== 'string' || !/^[a-f0-9]{32}(?![\s\S])/.test(pin.run) ||
+          typeof pin.commit !== 'string' || !/^[a-f0-9]{40}(?:[a-f0-9]{24})?(?![\s\S])/.test(pin.commit) ||
+          !pin.files || typeof pin.files !== 'object' || Array.isArray(pin.files)) return null;
+      const files = compared.files.filter(f => f?.target === target && f.subject === subject);
+      if (files.length !== Object.keys(pin.files).length || new Set(files.map(f => f.name)).size !== files.length ||
+          files.filter(f => f.comparison === 'observations').length !== 1) return null;
+      return files.every(f => name(f.name) && Object.hasOwn(pin.files, f.name) &&
+        typeof f.sha256 === 'string' && /^[a-f0-9]{64}(?![\s\S])/.test(f.sha256) &&
+        f.sha256 === pin.files[f.name] && f.expected === f.sha256 && f.state === 'matched' &&
+        f.producer === 'cited-run' && f.run === pin.run && f.commit === pin.commit && f.original?.source === 'receipt' &&
+        f.original.run === pin.run && f.original.commit === pin.commit) ? pin.run : null;
+    };
+    // These are the receipt's runs for the objective's two subjects, not proof of a case pair.
+    const selected = cited(rule.subject), control = cited(rule.baseline);
+    return selected && control && selected !== control ? control : null;
+  }
+
   function checkedReport(note, opened, act, changePage, reports, workspace) {
     const { citation, state, validation } = note.comparison;
-    const box = comparisonEvidence(note, changePage, name => act.openBenchmark(name));
+    const actor = window.TuldokAuth?.identity(), selection = workspace.sel?.train, read = opened.read;
+    const active = () => !!actor && actor === window.TuldokAuth?.identity() && A.may('inspect') &&
+      workspace.screen === 'train' && workspace.sel?.train === selection && workspace.ui.openedCase === opened && opened.read === read;
+    const controlAction = active() ? (benchmark, row) => {
+      const run = recordedObjectiveControl(note.comparison, benchmark, row);
+      if (!run) return null;
+      const open = button('btn sm', 'Inspect recorded control run', () => {
+        if (!open.isConnected || !active()) return;
+        const key = 'run:' + run;
+        if (workspace.ui.fromCase?.run === run) {
+          act.keepUI('fromCase', null);
+          // A drawer already on this run must drop its old case return control.
+          if (selection === key) return act.reopen();
+        }
+        act.select(key);
+      });
+      open.setAttribute('aria-label', 'Inspect recorded control run for ' + row.rule.title + ' · ' + row.rule.baseline);
+      return open;
+    } : undefined;
+    const box = comparisonEvidence(note, changePage, name => act.openBenchmark(name), undefined, controlAction);
     if (opened.studyCheck) {
       const { checkedAt } = opened.studyCheck;
       const stamp = h('time', 'small muted', 'Last study check · ' + time(checkedAt));
@@ -3428,16 +3479,27 @@
     if (!sel) return closeDrawer(aside);
     if (sel === 'endpoint' && window.LabGenerate) window.LabGenerate.drawer(aside, act);
     else if (sel.startsWith('run:')) runDrawer(aside, sel, act, data, state);
-    else if (sel.startsWith('request:')) requestDrawer(aside, sel, act, data, state.ui.openedCase);
+    else if (sel.startsWith('request:')) requestDrawer(aside, sel, act, data, state);
     else if (sel.startsWith('rebuild:')) rebuildDrawer(aside, sel, state, act);
-    else if (sel.startsWith('plan:')) A.planView(aside, sel, (screen, id) => {
-      if (id?.startsWith('env:')) act.keepUI('runtimePlan', {env: id, plan: sel});
-      act.go(screen, id);
-    }, () => {
-      const one = sel.replace(/^plan:(recover:)?/, '');
-      if (one.startsWith('benchmarks/') && !one.includes(',')) act.openBenchmark(nameOfRef(one));
-      else act.select(data.map.byId.has(one) ? one : null);
-    });
+    else if (sel.startsWith('plan:')) {
+      const from = state.ui.fromCancelledPlan;
+      const canReturn = () => from?.plan === sel && state.ui.fromCancelledPlan === from &&
+        state.screen === 'train' && state.sel.train === sel &&
+        A.may('inspect') && from.actor === window.TuldokAuth?.identity();
+      const fromRequest = canReturn();
+      A.planView(aside, sel, (screen, id) => {
+        if (id?.startsWith('env:')) act.keepUI('runtimePlan', {env: id, plan: sel});
+        act.go(screen, id);
+      }, fromRequest ? () => {
+        if (aside._for !== sel || !canReturn()) return;
+        act.keepUI('fromCancelledPlan', null);
+        act.go('train', from.request);
+      } : () => {
+        const one = sel.replace(/^plan:(recover:)?/, '');
+        if (one.startsWith('benchmarks/') && !one.includes(',')) act.openBenchmark(nameOfRef(one));
+        else act.select(data.map.byId.has(one) ? one : null);
+      }, fromRequest);
+    }
     else if (sel.startsWith('env:')) {
       const origin = state.ui.runtimePlan;
       envDrawer(aside, sel, act, data, origin?.opened && origin.opened !== state.ui.openedCase ? null : origin);
@@ -3627,8 +3689,8 @@
       }
     });
   }
-  function requestDrawer(aside, key, act, data, opened) {
-    const id = key.slice(8);
+  function requestDrawer(aside, key, act, data, state) {
+    const id = key.slice(8), opened = state.ui.openedCase;
     drawer(aside, key, () => P.read('build_request', { request: id }), (ins, r) => {
       const hd = h('header'); hd.appendChild(h('span', 'kicker', 'build request ' + r.id)); hd.appendChild(h('h2', null, 'A build of ' + covering(r)));
       const meta = h('div', 'ins-meta'); meta.appendChild(requestState(r)); hd.appendChild(meta); ins.appendChild(hd);
@@ -3662,7 +3724,16 @@
           actions.appendChild(inspect);
         }
         if (r.every || r.targets.length) {
-          const retry = button('btn sm', 'Review a fresh plan', () => act.select((r.covers?.recover ? 'plan:recover:' : 'plan:') + (r.every ? '*' : r.targets.join(','))));
+          const recovery = !!r.covers?.recover;
+          const plan = (recovery ? 'plan:recover:' : 'plan:') + (r.every ? '*' : r.targets.join(','));
+          const actor = window.TuldokAuth?.identity();
+          const retry = button('btn sm', 'Review a fresh plan', () => {
+            if (!retry.isConnected || aside._for !== key || !A.may('inspect') || actor !== window.TuldokAuth?.identity()) return;
+            if (!recovery && r.state === 'cancelled' && id === r.id && /^[a-f0-9]{32}(?![\s\S])/.test(id)) {
+              act.keepUI('fromCancelledPlan', {request: key, plan, actor});
+            }
+            act.select(plan);
+          });
           retry.dataset.key = 'replan:' + r.id;
           actions.appendChild(retry);
         }

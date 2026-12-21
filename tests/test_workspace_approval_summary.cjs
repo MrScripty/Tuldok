@@ -333,7 +333,7 @@ assert.deepEqual(labels(renderAssessment(true,{...assessed,reproduction:'pending
 assert.deepEqual(ordinary(),['Save']);
 console.log('Assessed Git summary publication is owner-only; ordinary Save remains available to an editor.');
 
-function objectivePartialMeasurements() {
+async function objectivePartialMeasurements() {
   const S = window.LabScreens, P = window.TuldokProject;
   const forbidden = () => assert.fail('Rendering must not read, navigate or request work.');
   const validation = ['benchmarks/score'], file = {target:validation[0], subject:'fit-a', name:'results',
@@ -373,12 +373,114 @@ function objectivePartialMeasurements() {
         assert.deepEqual(row.buttons.map(b=>b.text),status==='missed'?[expected]:[]);
       }
     }
+    const controlFile = {...file,subject:'zero',run:selection.baseline_run};
+    const otherFile = {...controlFile,target:'benchmarks/other',run:'e'.repeat(32)};
+    const files = [otherFile,file,controlFile].map(f=>({...f,expected:f.sha256,original:{source:'receipt',run:f.run,commit:f.commit}}));
+    const runs = Object.fromEntries(files.map(f=>[f.target+'#'+f.subject,{run:f.run,commit:f.commit,files:{[f.name]:f.sha256}}]));
+    const objective = {rule,status:'incomplete',passed:1,cases:2,misses:null,examples:[{case:'y',value:4,target:null}]};
+    const assessments = [{benchmark:'score',reproduction:'pending',metrics:[],objectives:[objective]}];
+    const comparison = {state:'matched',validation:[...validation,'benchmarks/other'],files,runs,assessments,studies:{score:view},
+      plan:{steps:[],targets:[...validation,'benchmarks/other'],counts:{build:0}},
+      coverage:{validation:'matched',final:'undeclared'},receipt_check:{all_files_matched:true}};
+    const routes = [], act = {openBenchmark:forbidden,go:forbidden,reopen:forbidden,select:id=>routes.push(id),
+      keepUI:(key,value)=>{workspace.ui[key]=value;}};
+    const opened = {read:Promise.resolve()};
+    const workspace = {screen:'train',sel:{},ui:{openedCase:opened}};
+    const draw = (changes = {}) => S.checkedReportFixture({...note,comparison:{...comparison,...changes}},
+      opened,act,forbidden,null,workspace);
+    const actions = node => node.buttons.filter(b=>b.text==='Inspect recorded control run');
+    identity = inspector;
+    const [button] = actions(draw());
+    assert.equal(button.getAttribute('aria-label'),'Inspect recorded control run for Beat zero · zero');
+    button.isConnected = true;
+    const otherOrigin = {run:otherFile.run,actor:inspector};
+    workspace.ui.fromCase = otherOrigin;
+    button.listeners.click();
+    assert.deepEqual(routes,['run:'+controlFile.run]);
+    assert.equal(workspace.ui.fromCase,otherOrigin,'A different run’s prior case is not consumed by the study control.');
+    const matchingOrigin = {run:controlFile.run,actor:inspector};
+    workspace.ui.fromCase = matchingOrigin;
+    for (const retire of [
+      () => { button.isConnected = false; return () => { button.isConnected = true; }; },
+      () => { workspace.ui.openedCase = {}; return () => { workspace.ui.openedCase = opened; }; },
+      () => { workspace.sel.train = 'run:'+otherFile.run; return () => { delete workspace.sel.train; }; },
+      () => { workspace.screen = 'benchmarks'; return () => { workspace.screen = 'train'; }; },
+      () => { identity = null; return () => { identity = inspector; }; },
+      () => { identity = {...inspector}; return () => { identity = inspector; }; },
+    ]) {
+      const restore = retire();
+      button.listeners.click();
+      assert.deepEqual(routes,['run:'+controlFile.run]);
+      assert.equal(workspace.ui.fromCase,matchingOrigin,'A retired control must not consume the case origin.');
+      restore();
+    }
+    for (const changes of [
+      {files:files.slice(0,2)}, {files:[...files,files[2]]}, {runs:{}},
+      {files:[...files.slice(0,2),{...files[2],run:otherFile.run,producer:'different-run'}]},
+      {files:[...files.slice(0,2),{...files[2],expected:'f'.repeat(64)}]},
+      {files:[...files.slice(0,2),{...files[2],state:'different'}]},
+      {files:[...files.slice(0,2),{...files[2],comparison:'bytes'}]},
+      {runs:{...runs,'benchmarks/score#zero':{...runs['benchmarks/score#zero'],run:'not-an-exact-id'}}},
+      {runs:{...runs,'benchmarks/score#zero':{...runs['benchmarks/score#zero'],commit:'b'.repeat(40)+'\n'}}},
+      {assessments:[{...assessments[0],objectives:[{...objective,examples:[{case:'y',value:null,target:null}]}]}]},
+      {validation:['benchmarks/other']}, {from_plans:['f'.repeat(32)]}, {receipt_check:{all_files_matched:false}},
+    ]) assert.deepEqual(actions(draw(changes)),[]);
+    assert.deepEqual(actions(S.receiptResultFixture({...comparison,study:note},new Date(0),forbidden,forbidden,forbidden)),[]);
+
+    // Run the shell's real hash and reopen handlers plus the same-key Train drawer.
+    const app = path.join(__dirname,'../static/project-workspace/app.js'), source = fs.readFileSync(app,'utf8');
+    const startup = "  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true }); else start();";
+    assert.ok(source.includes(startup));
+    const elements = new Map(), location = {hash:'#train/'+encodeURIComponent('run:'+controlFile.run)};
+    const appWindow = {TuldokProject:P,LabScreens:S,LabActions:window.LabActions};
+    const element = id => {
+      if (!elements.has(id)) elements.set(id,new Node('div'));
+      return elements.get(id);
+    };
+    element('aside').parentElement = element('drawer');
+    vm.runInNewContext(source.replace(startup,'  data.map = {}; window.shell = { state, parse, render };'),
+      {window:appWindow,document:{getElementById:element},location},{filename:app});
+    const shell = appWindow.shell, calls = [];
+    const realOpened = {read:Promise.resolve({...note,comparison})};
+    const former = {run:controlFile.run,actor:inspector,inspection:{case:'old-case'}};
+    shell.parse();
+    shell.state.ui = {openedCase:realOpened,fromCase:former};
+    P.read = async (op,args) => {
+      if (op === 'run') {
+        assert.equal(args.run,controlFile.run);
+        calls.push(op);
+        return {id:args.run,reference:validation[0],state:'succeeded',subject:'zero'};
+      }
+      return {runs:{runs:[]},build_requests:{requests:[]},environments:{environments:[]}}[op] ?? forbidden();
+    };
+    P.call = async (op,args) => {
+      assert.equal(op,'progress'); assert.equal(args.run,controlFile.run); calls.push(op);
+      return {run:{state:'succeeded'}};
+    };
+    const connected = Object.getOwnPropertyDescriptor(Node.prototype,'isConnected');
+    Node.prototype.isConnected = true;
+    try {
+      const idle = () => new Promise(resolve=>setImmediate(resolve));
+      shell.render(); await idle();
+      const oldBack = only(element('aside').buttons,b=>b.text==='Back to current case · old-case');
+      only(actions(element('main')),()=>true).listeners.click();
+      assert.equal(shell.state.ui.fromCase,null);
+      oldBack.listeners.click();
+      await idle();
+      assert.equal(shell.state.ui.openedCase,realOpened);
+      assert.equal(shell.state.sel.train,'run:'+controlFile.run);
+      assert.ok(!element('aside').buttons.some(b=>b.text.startsWith('Back to ')));
+      assert.deepEqual(calls,['run','progress','run','progress'],'Only the existing destination reads redraw the already-open run.');
+    } finally {
+      if (connected) Object.defineProperty(Node.prototype,'isConnected',connected);
+      else delete Node.prototype.isConnected;
+    }
   } finally {
     Node.prototype.append = append;
     P.read = read;
     P.call = call;
   }
-  console.log('Checked reports preserve known measurements without claiming an unavailable limit or a scientific pass.');
+  console.log('Checked reports preserve known measurements; Train opens only the exact recorded control without claiming a case pair.');
 }
 
 // Run the actual Train preview click handler. Only its existing inspect read is allowed.
@@ -487,6 +589,125 @@ async function stopRequested() {
   for (const flag of [false,undefined,'true',1,null]) await train('running',flag,operator,'running');
   for (const state of ['failed','cancelled','succeeded','expired','queued']) await train(state,true,operator,state);
   console.log('Train shows the recorded cancellation request without claiming terminal status or changing controls.');
+}
+async function cancelledPlanReturn() {
+  const P = window.TuldokProject, S = window.LabScreens;
+  const ref = 'steps/retired-eval', plan = 'plan:'+ref;
+  const a = 'd'.repeat(31)+'1', b = 'd'.repeat(31)+'2';
+  const requestKey = id => 'request:'+id, hash = key => '#train/'+encodeURIComponent(key);
+  const cancelled = id => ({id,state:'cancelled',every:false,scratch:false,targets:[ref],
+    covers:{commit:'f'.repeat(40),steps:[{reference:ref,subjects:[]}]},runs:[],
+    recovery:{message:'The request was cancelled. No run was recorded.',run:null}});
+  const failure = {message:'There is no definition '+ref+'.',code:'not-found',references:[ref]};
+  const ready = {buildable:true,targets:[ref],blocked_targets:[],notes:[],steps:[],counts:{build:0,blocked:0,'set-up':0,built:0},
+    wall_hours:0,wall_unknown:0,disk_gb:0,disk_unknown:0,gpu_steps:0};
+  const reads=[], plans=[], listeners={}, location={hash:hash(requestKey(a))};
+  let refuse = true;
+  P.read = async (name,args) => {
+    reads.push([name,args && JSON.parse(JSON.stringify(args))]);
+    if (name==='build_request') {
+      assert.ok([a,b].includes(args.request));
+      return cancelled(args.request);
+    }
+    return {runs:{runs:[]},build_requests:{requests:[]},environments:{environments:[]}}[name]
+      ?? assert.fail('Unexpected read '+name);
+  };
+  P.call = async (name,args) => {
+    assert.equal(name,'plan','Neither a return nor its preview sends an operation to start work');
+    plans.push(JSON.parse(JSON.stringify(args)));
+    assert.deepEqual(plans.at(-1),{targets:[ref],every:false});
+    if (refuse) throw failure;
+    return ready;
+  };
+  const main = new Node('main'), aside = new Node('aside');
+  main._view='train'; aside.parentElement=new Node('section');
+  const elements=new Map([['main',main],['aside',aside]]);
+  const appWindow={TuldokProject:{map:()=>new Promise(()=>{})},LabActions:{connect() {}},
+    LabScreens:{theme:{init() {}},icon:()=>new Node('svg')},
+    addEventListener:(event,callback)=>{listeners[event]=callback;}};
+  const appDocument={querySelector:()=>null,getElementById:key=>{
+    if (!elements.has(key)) elements.set(key,new Node('div'));
+    return elements.get(key);
+  }};
+  const app=path.join(__dirname,'../static/project-workspace/app.js');
+  const appSource=fs.readFileSync(app,'utf8'), hook="    window.addEventListener('tuldok-session-ended', sessionChanged);";
+  assert.ok(appSource.includes(hook));
+  vm.runInNewContext(appSource.replace(hook,hook+'\n    data.map = {}; window.fixture = { state, parse, act }; return;'),
+    {window:appWindow,document:appDocument,location},{filename:app});
+  const {state,parse,act}=appWindow.fixture;
+  const render = async () => {
+    parse();
+    S.train(main,aside,state,act,{map:{byId:new Map()}});
+    await new Promise(resolve=>setImmediate(resolve));
+    for (const node of aside.buttons) node.isConnected = true;
+  };
+  const button = text => aside.buttons.find(b=>b.textContent===text && !b.hidden);
+  const from = async id => {
+    location.hash=hash(requestKey(id));
+    await render();
+    const before = reads.length, planned=plans.length;
+    button('Review a fresh plan').listeners.click();
+    assert.equal(location.hash,hash(plan));
+    assert.equal(reads.length,before);
+    assert.equal(plans.length,planned);
+    await render();
+    assert.equal(plans.length,planned+1);
+  };
+  identity = inspector;
+  await render();
+  const oldRetry=button('Review a fresh plan');
+  identity={...inspector};
+  oldRetry.listeners.click();
+  assert.equal(location.hash,hash(requestKey(a)),'An obsolete actor cannot establish a return origin');
+  identity=inspector;
+  oldRetry.isConnected=false;
+  oldRetry.listeners.click();
+  assert.equal(location.hash,hash(requestKey(a)),'A detached retry cannot establish a return origin');
+  assert.equal(state.ui.fromCancelledPlan,undefined);
+  await from(a);
+  assert.match(aside.text,/There is no definition steps.retired-eval/);
+  const readCount=reads.length;
+  const original=button('Back to request');
+  assert.ok(original);
+  assert.deepEqual(aside.buttons.filter(b=>!b.hidden).map(b=>b.textContent),['Back to request']);
+  original.listeners.click();
+  assert.equal(location.hash,hash(requestKey(a)));
+  assert.equal(reads.length,readCount,'Only explicit return navigation, no prefetch');
+  await render();
+  assert.deepEqual(reads.at(-1),['build_request',{request:a}]);
+
+  refuse=false;
+  await from(b);
+  assert.match(aside.text,/nothing to build/);
+  const back=button('Back to request');
+  assert.ok(back);
+  original.listeners.click();
+  assert.equal(location.hash,hash(plan),'An old action cannot substitute a different request for the same plan');
+  identity={...inspector};
+  back.listeners.click();
+  assert.equal(location.hash,hash(plan),'A different identity object retires even an inspector-to-inspector return');
+  listeners['tuldok-session']();
+  assert.equal(state.ui.fromCancelledPlan,undefined);
+  await from(b);
+  button('Back to request').listeners.click();
+  assert.equal(location.hash,hash(requestKey(b)));
+  await render();
+  assert.deepEqual(reads.at(-1),['build_request',{request:b}]);
+
+  refuse=true;
+  await from(a);
+  const abandoned=button('Back to request');
+  location.hash='#overview';
+  parse();
+  abandoned.listeners.click();
+  assert.equal(location.hash,'#overview');
+  assert.equal(state.ui.fromCancelledPlan,undefined);
+  location.hash=hash(plan);
+  aside._for=null;
+  await render();
+  assert.match(aside.text,/There is no definition/);
+  assert.equal(button('Back to request'),undefined,'A direct or revisited plan cannot recover an unrelated receipt');
+  console.log('Cancelled requests can return from a refused or ordinary plan to their exact receipt without asking for work.');
 }
 async function coldAssessment() {
   const S = window.LabScreens, P = window.TuldokProject, calls = [], opened = [];
@@ -2211,7 +2432,7 @@ async function proposalStepEditorWiring() {
   window.LabAuthor = author;
   console.log('Proposal editor and Decision Review run handoffs use existing navigation and scopes.');
 }
-pendingPreview().then(stopRequested).then(coldAssessment).then(savedStepPlan).then(checkedProducerLinks)
+pendingPreview().then(stopRequested).then(cancelledPlanReturn).then(coldAssessment).then(savedStepPlan).then(checkedProducerLinks)
   .then(objectivePartialMeasurements)
   .then(declinedActivityRoute).then(terminalRequestCoverage).then(currentBenchmarkRoute).then(caseReturnContinuity).then(inspectExactPredictionRow).then(modelComparisonIntervals).then(frontierRingExplanation)
   .then(allSubjectsMeasuredHeading).then(verifyCitedBuilds).then(openCheckedHistoricalStudy).then(historicalSelectionReturn).then(historicalControlCaseFocus).then(checkPriorLinkedFollowup).then(proposalStepEditorWiring).catch(error => { console.error(error); process.exitCode = 1; });

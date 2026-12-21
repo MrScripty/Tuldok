@@ -295,7 +295,7 @@ window.LabActions = (() => {
    * again for the plan on screen (aside._again), it stays until the new one
    * is built off the page and put in its place in one step.
    */
-  function planView(aside, sel, go, back) {
+  function planView(aside, sel, go, back, fromCancelledRequest = false) {
     if (aside._for === sel && !aside._again) return;
     const S = window.LabScreens, same = aside._for === sel && !!aside.firstChild, mine = S.parts.turn(aside), live = () => aside._turn === mine && aside._for === sel;
     aside._for = sel;
@@ -311,20 +311,24 @@ window.LabActions = (() => {
     P.call('plan', scope).then(plan => {
       if (!live()) return;
       const ins = h('div', 'inspector');
-      fillPlan(ins, plan, { scope, key, go, back, refreshPlan: () => {
-        aside._again = true;
-        planView(aside, sel, go, back);
-      } });
+      fillPlan(ins, plan, {
+        scope, key, go, back, backLabel: fromCancelledRequest ? 'Back to request' : undefined,
+        refreshPlan: () => {
+          aside._again = true;
+          planView(aside, sel, go, back, fromCancelledRequest);
+        }
+      });
       S.parts.putDrawer(aside, ins);
     }, error => {
       if (!live()) return;
       const problem = refusal(error);
+      if (fromCancelledRequest) planBack(problem, back, 'Back to request');
       if (scope.scratch) {
         const reset = btn('btn sm', 'Review committed plan', key + ':committed');
         reset.addEventListener('click', () => {
           slot(key).text.scratch = false;
           aside._again = true;
-          planView(aside, sel, go, back);
+          planView(aside, sel, go, back, fromCancelledRequest);
         });
         problem.appendChild(reset);
       }
@@ -332,9 +336,17 @@ window.LabActions = (() => {
     });
   }
 
+  function planBack(ins, back, label = '← Back') {
+    if (!back) return;
+    const row = h('div', 'actions'), control = btn('btn sm ghost', label, 'plan-back');
+    control.addEventListener('click', back);
+    row.appendChild(control);
+    ins.appendChild(row);
+  }
+
   // A caller supplies the reviewed plan and how to obtain a fresh one.
   // All displays use the same command, resource and request controls.
-  function fillPlan(ins, plan, { scope, key, go, back, refreshPlan }) {
+  function fillPlan(ins, plan, { scope, key, go, back, backLabel, refreshPlan }) {
     const { recover, eligible, every } = scope;
     ins.classList.add('plan-view');
     const hd = h('header'); hd.appendChild(h('span', 'kicker', 'plan · nothing runs until it is requested'));
@@ -348,7 +360,7 @@ window.LabActions = (() => {
       : c['set-up'] ? ['warn', 'environment setup required'] : ['good', 'can be built'];
     meta.appendChild(window.LabScreens.stateEl(tone, status));
     hd.appendChild(meta); ins.appendChild(hd);
-    if (back) { const a = h('div', 'actions'); const b = btn('btn sm ghost', '← Back', 'plan-back'); b.addEventListener('click', back); a.appendChild(b); ins.appendChild(a); }
+    planBack(ins, back, backLabel);
     const parts = [plural(c.build, 'step', 'steps') + ' to build', c['set-up'] + ' to set up', c.blocked + ' blocked'];
     if (c.ready) parts.push(plural(c.ready, 'environment', 'environments') + ' ready');
     if (c.built) parts.push(c.built + ' built already');

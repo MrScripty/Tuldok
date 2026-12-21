@@ -32,6 +32,9 @@
       else delete state.ui.savedDecision;
     }
     if (state.screen !== 'train' || id !== 'history-study') delete state.ui.historicalStudy;
+    if (state.ui.fromCancelledPlan && (state.screen !== 'train' || id !== state.ui.fromCancelledPlan.plan)) {
+      delete state.ui.fromCancelledPlan;
+    }
     const fromCase = state.ui.fromCase;
     if (fromCase && !(fromCase.returning ? state.screen === 'benchmarks' && id === fromCase.key
       : state.screen === 'train' && id === 'run:' + fromCase.run)) delete state.ui.fromCase;
@@ -343,6 +346,7 @@
       state.ui.decisionProposal = {};
       delete state.ui.savedDecision;
       delete state.ui.historicalStudy;
+      delete state.ui.fromCancelledPlan;
       delete state.ui.fromCase;
       delete state.ui.openedCase;
       delete state.ui.previousReport;
