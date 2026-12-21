@@ -2965,6 +2965,76 @@ async function checkPriorLinkedFollowup() {
     if (oldConnected) Object.defineProperty(Node.prototype,'isConnected',oldConnected); else delete Node.prototype.isConnected;
   }
 }
+async function sweepHistoricalBudget() {
+  const file=path.join(__dirname,'../static/project-workspace/sweeps.js'), calls=[];
+  const base={reference:'sweeps/grid',title:'Grid',recipe:'recipes/base',parameters:[],
+    strategy:{kind:'grid'},objectives:[{metric:'loss',better:'lower'}],
+    state:'not-built',changed:true,request:null,trials:[],frontier:[],budget:{trials:4,minutes:10},
+    run:{id:'a'.repeat(32),state:'finished',started_at:'2026-12-20T00:00:00Z',
+      finished_at:'2026-12-20T00:02:00Z',seconds:120,trials:2,counts:{completed:2},ended:'trials'}};
+  let answer;
+  const d={...document,location:{hash:'#sweeps'},getElementById:()=>({}),
+    createTextNode:data=>Object.assign(new Node('#text'),{data})};
+  const S={parts:{sect:(title,text)=>new Node('h2',[title,text].filter(Boolean).join(' ')),
+    time:String,putInPlace:(host,fragment)=>host.replaceChildren(...fragment.children)},
+    paint:(host,load,build)=>{host.pending=load().then(value=>build(host,value,540));}};
+  const h=(tag,cls,text)=>Object.assign(new Node(tag,text),{className:cls,isConnected:false});
+  const P={read:async op=>{assert.equal(op,'sweeps');calls.push([op]);return {sweeps:[answer]};},
+    call:async (op,args)=>{assert.equal(op,'sweep');calls.push([op,args.sweep]);return answer;}};
+  const local={LabScreens:S,LabCharts:{h,fmtSci:String},TuldokProject:P,
+    LabActions:{may:()=>false,group:()=>new Node('section')}};
+  let time=0;
+  vm.runInNewContext(fs.readFileSync(file,'utf8'),{window:local,document:d,Date:{now:()=>time}},{filename:file});
+  const text=node=>[node.textContent,node.data,...node.children.map(text)].filter(Boolean).join(' ').replace(/\s+/g,' ');
+  const meter=host=>host.children.find(node=>node.dataset.key==='sw-state');
+  const tracks=host=>meter(host).children[1].children
+    .filter(node=>node.className==='sw-meter').map(node=>node.children[0]);
+  const open=async data=>{
+    answer=data;
+    const host=new Node('main');
+    S.sweeps(host,new Node('aside'),{sel:{},ui:{}},{},{map:{byId:new Map()}});
+    await host.pending; host.isConnected=true;
+    return host;
+  };
+  const isHistorical = host => {
+    assert.match(text(meter(host)),/Recorded trial count 2 · original budget not shown here.*Recorded elapsed time 2.0 min · original budget not shown here/);
+    assert.doesNotMatch(text(meter(host)),/2 of 4|of 10.0 min/);
+    assert.ok(tracks(host).every(track=>track.hidden));
+  };
+  const archived=await open(base);
+  assert.deepEqual(calls,[['sweeps'],['sweep',base.reference]]);
+  assert.match(text(archived.children[0]),/Current definition budget: 4 trials, 10 min/);
+  assert.match(text(meter(archived)),/ended: its trials were spent/);
+  isHistorical(archived);
+  isHistorical(await open({...base,changed:undefined}));
+  isHistorical(await open({...base,run:{...base.run,state:'running',finished_at:null,ended:null}}));
+  const incomplete = await open({...base,run:{...base.run,trials:null,seconds:null}});
+  assert.match(text(meter(incomplete)),/Recorded trial count Unknown.*Recorded elapsed time Unknown/);
+  assert.ok(tracks(incomplete).every(track=>track.hidden));
+  const same=await open({...base,changed:false});
+  assert.match(text(meter(same)),/Budget, trials 2 of 4.*Budget, time 2.0 min of 10.0 min/);
+  assert.deepEqual(tracks(same).map(track=>[track.hidden,track.children[0].style.width]),[[false,'50%'],[false,'20%']]);
+  const future=await open({...base,run:null,changed:false,budget:{trials:4}});
+  assert.match(text(meter(future)),/0 of 4.*0 s, no limit/);
+
+  const active={...base,state:'running',changed:false,
+    run:{...base.run,state:'running',finished_at:null,ended:null}};
+  const running=await open(active);
+  const before=calls.length, bars=tracks(running);
+  answer={...active,changed:true,budget:{trials:9,minutes:20}};
+  time+=600; await S.tick();
+  isHistorical(running);
+  assert.match(text(running.children[0]),/Current definition budget: 9 trials, 20 min/);
+  assert.doesNotMatch(text(running.children[0]),/4 trials|10 min/);
+  assert.equal(tracks(running)[0],bars[0],'An in-place refresh preserves the status region nodes.');
+  assert.deepEqual(calls.slice(before),[['sweep',base.reference]]);
+  answer=active;
+  time+=600; await S.tick();
+  assert.deepEqual(tracks(running).map(track=>track.hidden),[false,false]);
+  assert.match(text(running.children[0]),/Current definition budget: 4 trials, 10 min/);
+  assert.match(text(meter(running)),/Budget, trials 2 of 4/);
+  console.log('Sweep meters do not apply new trial or time budgets to a different recorded run.');
+}
 async function proposalStepEditorWiring() {
   const S = window.LabScreens, P = window.TuldokProject;
   const state = {screen:'overview',sel:{},ui:{}}, selected = [], routes = [], reads = [], originChanges = [];
@@ -3058,4 +3128,4 @@ pendingPreview().then(stopRequested).then(cancelledPlanReturn).then(runtimePlanR
   .then(objectivePartialMeasurements)
   .then(declinedActivityRoute).then(terminalRequestCoverage).then(terminalPlannedReuse).then(currentBenchmarkRoute).then(truncatedObjectiveRoute)
   .then(pairedProducerProvenance).then(caseReturnContinuity).then(inspectExactPredictionRow).then(modelComparisonIntervals).then(frontierRingExplanation)
-  .then(allSubjectsMeasuredHeading).then(verifyCitedBuilds).then(openCheckedHistoricalStudy).then(historicalSelectionReturn).then(historicalControlCaseFocus).then(checkPriorLinkedFollowup).then(proposalStepEditorWiring).catch(error => { console.error(error); process.exitCode = 1; });
+  .then(allSubjectsMeasuredHeading).then(verifyCitedBuilds).then(openCheckedHistoricalStudy).then(historicalSelectionReturn).then(historicalControlCaseFocus).then(checkPriorLinkedFollowup).then(sweepHistoricalBudget).then(proposalStepEditorWiring).catch(error => { console.error(error); process.exitCode = 1; });
