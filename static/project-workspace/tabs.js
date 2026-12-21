@@ -3793,8 +3793,44 @@
       }
     });
   }
+  function plannedRequestReuse(request, id, current, inspect) {
+    const cover = request.covers;
+    const record = value => value && typeof value === 'object' && !Array.isArray(value);
+    if (request.id !== id || !recordedRunID(id) || request.scratch !== false || cover?.scratch !== false ||
+        typeof cover.commit !== 'string' || !/^[a-f0-9]{40}(?:[a-f0-9]{24})?(?![\s\S])/.test(cover.commit) ||
+        typeof request.every !== 'boolean' || cover.every !== request.every ||
+        !Array.isArray(request.targets) || !Array.isArray(cover.targets) || cover.targets.length !== request.targets.length ||
+        !cover.targets.every((target, i) => typeof target === 'string' && target === request.targets[i]) ||
+        !record(cover.products) || !record(cover.definitions)) return null;
+
+    const listed = h('ul', 'links'), limit = 32;
+    let shown = 0, omitted = false;
+    for (const [ref, run] of Object.entries(cover.products)) {
+      const digest = Object.hasOwn(cover.definitions, ref) ? cover.definitions[ref] : null;
+      if (shown === limit || !/^(?:datasets|recipes|steps|benchmarks)\/[a-z0-9][a-z0-9._-]{0,119}(?![\s\S])/.test(ref) ||
+          !recordedRunID(run) || typeof digest !== 'string' || !/^[a-f0-9]{64}(?![\s\S])/.test(digest)) {
+        omitted = true; continue;
+      }
+      const li = h('li'), open = button('btn sm', 'Inspect run', () => {
+        if (open.isConnected && current()) inspect(run);
+      });
+      open.dataset.key = 'planned-reuse:' + ref;
+      open.setAttribute('aria-label', 'Inspect run ' + run + ' listed for ' + ref);
+      li.append(h('span', 'mono', ref + ' · ' + run), open);
+      listed.appendChild(li); shown++;
+    }
+    if (!shown) return null;
+    const details = h('details');
+    details.append(h('summary', null, 'Planned reuse at request time'),
+      h('p', 'note', 'These runs were listed for reuse. This record does not establish that they can be reused now.'), listed);
+    if (omitted) details.appendChild(h('p', 'note', 'Some recorded entries are not shown.'));
+    return details;
+  }
   function requestDrawer(aside, key, act, data, state) {
     const id = key.slice(8), opened = state.ui.openedCase;
+    const requestActor = window.TuldokAuth?.identity();
+    const currentRequest = () => aside._for === key && state.screen === 'train' && state.sel.train === key &&
+      A.may('inspect') && requestActor === window.TuldokAuth?.identity();
     drawer(aside, key, () => P.read('build_request', { request: id }), (ins, r) => {
       const hd = h('header'); hd.appendChild(h('span', 'kicker', 'build request ' + r.id)); hd.appendChild(h('h2', null, 'A build of ' + covering(r)));
       const meta = h('div', 'ins-meta'); meta.appendChild(requestState(r)); hd.appendChild(meta); ins.appendChild(hd);
@@ -3887,6 +3923,14 @@
         definitions.append(h('summary', null, label + ' · definitions at request time'),
           h('p', 'note', Object.keys(r.covers.definitions).join(', ')));
         ins.appendChild(definitions);
+      }
+      if (historical && currentRequest()) {
+        const readTurn = aside._turn;
+        const reuse = plannedRequestReuse(r, id, () => currentRequest() && aside._turn === readTurn, run => {
+          if (state.ui.fromCase?.run === run) act.keepUI('fromCase', null);
+          act.select('run:' + run);
+        });
+        if (reuse) ins.appendChild(reuse);
       }
       const rl = h('ul', 'rows');
       for (const run of r.runs || []) { const li = h('li'), b = button('row'); b.style.gridTemplateColumns = 'minmax(0, 1fr) auto'; const t = h('span'); t.appendChild(h('span', 'title', run.reference + (run.subject ? ' · ' + run.subject : ''))); t.appendChild(h('span', 'sub', [time(run.finished_at || run.started_at || run.queued_at), seconds(run.seconds)].filter(Boolean).join(' · '))); b.appendChild(t); b.appendChild(runState(run.state)); b.addEventListener('click', () => act.select('run:' + run.id)); li.appendChild(b); rl.appendChild(li); }
