@@ -1341,6 +1341,61 @@ async function currentBenchmarkRoute() {
   }
   console.log('Train labels the existing checkout benchmark as current, not as the completed request’s evidence.');
 }
+async function pairedProducerProvenance() {
+  const P = window.TuldokProject, cases = window.LabCases;
+  const fixture = path.join(__dirname,'fixtures/tuldok_project/buildable/project/benchmarks/score.json');
+  const benchmark = JSON.parse(fs.readFileSync(fixture,'utf8'));
+  const subjects = benchmark.subjects.map(s=>({...s,key:'subject:'+s.name}));
+  const [subject,baseline] = subjects, view = {name:'score',subjects,metrics:benchmark.metrics};
+  const target = 'benchmarks/score', selected = 'a'.repeat(32), control = 'b'.repeat(32), newer = 'c'.repeat(32), commit = 'd'.repeat(40);
+  const source = run => ({run,reference:target,commit,sources:[],inputs:{}});
+  const checked = (subject,run) => ({subject,run,target,commit,comparison:'observations',state:'matched'});
+  const files = [checked(subject.name,selected),checked(baseline.name,control)];
+  const current = {lineage:[source(control)],counts:{lower:0,higher:1,equal:0,missing:0},trace:[]};
+  const moved = {...current,lineage:[source(newer)]};
+  const match = 'matches the checked study', differs = 'differs from the checked study', unknown = 'identity could not be confirmed';
+  const forbidden = () => assert.fail('Producer provenance must not read again, change selection, or request work.');
+  const read = P.read, call = P.call;
+  P.call = forbidden;
+  try {
+    for (const scenario of [
+      {answer:current,primary:match,other:match},
+      {answer:moved,primary:match,other:differs}, // Identical case, group and score, different producer.
+      {answer:current,candidate:newer,primary:differs,other:match},
+      {answer:current,cited:[files[0],{...files[1],target:'benchmarks/other'}],primary:match,other:'not checked in this study'},
+      {answer:current,cited:[],primary:unknown,other:unknown},
+      {answer:current,cited:[files[0],{...files[1],commit:undefined}],primary:match,other:unknown},
+      {answer:current,cited:[files[0],files[1],checked(baseline.name,newer)],primary:match,other:unknown},
+      {answer:{...current,lineage:[]},primary:match,other:unknown},
+      {answer:{...current,lineage:[{...source(control),commit:'e'.repeat(40)}]},primary:match,other:unknown},
+      {answer:{reason:'Current control unavailable.'},primary:match,other:'unavailable'},
+      {answer:null,single:true},
+      {answer:moved,notMatched:true},
+    ]) {
+      const args = {benchmark:'score',subject:subject.name,metric:'error',...(scenario.single?{}:{baseline:baseline.name})};
+      const row = {case:'y',group:'',value:4,baseline:3};
+      const result = {rows:[row],selected:row.case,selected_group:row.group,offset:0,total:1,rules:[],trace:[],
+        summary:{median:4,min:4,p10:4,p90:4,max:4,count:1,unavailable:0},lineage:[source(scenario.candidate || selected)],
+        ...(scenario.answer?{comparison:scenario.answer}:{})};
+      const reads = [];
+      P.read = async (op,selection) => { reads.push([op,JSON.parse(JSON.stringify(selection))]); return result; };
+      const comparison = {state:scenario.notMatched?'different':'matched',files:scenario.cited || files};
+      const panel = cases.section(view,subject,{inspection:args,openedCase:{studyCheck:{comparison}}},
+        {go:forbidden,setUI:forbidden,keepUI:forbidden});
+      await new Promise(resolve=>setImmediate(resolve));
+      assert.deepEqual(reads,[['inspect_cases',{...args,group:'',offset:0}]]);
+      const provenance = only(flatPlot(panel),n=>n.className==='small measurement-source');
+      const prefix = 'Local run '+(scenario.candidate || selected);
+      assert.equal(provenance.text.replace(/ +/g,' '),scenario.single?prefix+' · Same local run as the study checked in Train':
+        scenario.notMatched?prefix:prefix+' · Selected producer: '+scenario.primary+' · Control producer: '+scenario.other);
+      if (scenario.answer && !scenario.answer.reason) assert.match(panel.text,/y 3 4 1 Regressed/);
+    }
+  } finally {
+    P.read = read;
+    P.call = call;
+  }
+  console.log('Current paired cases label each producer independently of its numeric value and the checked study.');
+}
 async function caseReturnContinuity() {
   const P=window.TuldokProject, S=window.LabScreens, caseAPI=window.LabCases;
   const ref='benchmarks/roundtrip', a='a'.repeat(32), b='b'.repeat(32), c='c'.repeat(32), d='d'.repeat(32);
@@ -2491,5 +2546,5 @@ async function proposalStepEditorWiring() {
 }
 pendingPreview().then(stopRequested).then(cancelledPlanReturn).then(coldAssessment).then(savedStepPlan).then(checkedProducerLinks)
   .then(objectivePartialMeasurements)
-  .then(declinedActivityRoute).then(terminalRequestCoverage).then(currentBenchmarkRoute).then(caseReturnContinuity).then(inspectExactPredictionRow).then(modelComparisonIntervals).then(frontierRingExplanation)
+  .then(declinedActivityRoute).then(terminalRequestCoverage).then(currentBenchmarkRoute).then(pairedProducerProvenance).then(caseReturnContinuity).then(inspectExactPredictionRow).then(modelComparisonIntervals).then(frontierRingExplanation)
   .then(allSubjectsMeasuredHeading).then(verifyCitedBuilds).then(openCheckedHistoricalStudy).then(historicalSelectionReturn).then(historicalControlCaseFocus).then(checkPriorLinkedFollowup).then(proposalStepEditorWiring).catch(error => { console.error(error); process.exitCode = 1; });

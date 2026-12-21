@@ -7,11 +7,42 @@ window.LabCases = (() => {
   const groupLabel = row => row.group === 'id=' + row.case ? '' : row.group;
   const caseLabel = row => [row.case, groupLabel(row)].filter(Boolean).join(' · ');
 
+  const fullRun = run => typeof run === 'string' && /^[a-f0-9]{32}(?![\s\S])/.test(run);
+  const fullCommit = commit => typeof commit === 'string' && /^[a-f0-9]{40}(?:[a-f0-9]{24})?(?![\s\S])/.test(commit);
+  function pairedProducerScope(files, reference, subject, local) {
+    const unknown = 'identity could not be confirmed';
+    if (!Array.isArray(files) || !files.length) return unknown;
+    const scoped = files.filter(file => file?.target === reference && file.subject === subject);
+    if (!scoped.length && files.some(file => typeof file?.target !== 'string' || typeof file.subject !== 'string')) return unknown;
+    if (scoped.every(file => file.comparison === 'bytes')) return 'not checked in this study';
+    const checked = scoped.filter(file => file.comparison === 'observations');
+    if (checked.length !== 1 || checked[0].state !== 'matched' || !fullRun(checked[0].run) ||
+        !fullCommit(checked[0].commit) || local?.reference !== reference || !fullRun(local.run) ||
+        !fullCommit(local.commit)) return unknown;
+    if (local.run !== checked[0].run) return 'differs from the checked study';
+    return local.commit === checked[0].commit ? 'matches the checked study' : unknown;
+  }
+
   function measurementSource(data, args, comparison) {
     const run = data.lineage[0].run;
     const source = h('p', 'small measurement-source');
     source.append('Local run ', h('span', 'mono', run));
-    const checked = comparison?.state === 'matched' && comparison.files.find(file =>
+    if (comparison?.state !== 'matched') return source;
+    if (args.baseline) {
+      const reference = 'benchmarks/' + args.benchmark;
+      const labels = [
+        ['Selected producer', pairedProducerScope(comparison.files, reference, args.subject, data.lineage[0])],
+        ['Control producer', data.comparison?.reason ? 'unavailable' :
+          pairedProducerScope(comparison.files, reference, args.baseline, data.comparison?.lineage?.[0])],
+      ];
+      for (const [label, result] of labels) {
+        const text = ' · ' + label + ': ' + result;
+        if (result === 'differs from the checked study') source.appendChild(h('strong', 'reason', text));
+        else source.append(text);
+      }
+      return source;
+    }
+    const checked = comparison.files?.find(file =>
       file.target === 'benchmarks/' + args.benchmark && file.subject === args.subject &&
       file.comparison === 'observations');
     if (checked) {
@@ -22,7 +53,6 @@ window.LabCases = (() => {
     return source;
   }
 
-  const fullRun = run => typeof run === 'string' && /^[a-f0-9]{32}(?![\s\S])/.test(run);
   function openedCaseSource(data, run, side) {
     const lineage = side === 'subject' ? data.lineage
       : side === 'baseline' && !data.comparison?.reason ? data.comparison?.lineage : null;
