@@ -693,7 +693,7 @@ def inspect_comparison(project, saved, include_final, *, study, connect=None, ta
     return result, inspection
 
 
-def _check_receipt(checked, saved, include_final, study):
+def _check_receipt(checked, saved, include_final, study, *, publications=None):
     validation, final = saved['validation'], saved['final']
     made, inspection = checked.plan, checked.inspection
     if checked.selected_inputs != saved['all_inputs' if include_final else 'validation_inputs']:
@@ -711,8 +711,9 @@ def _check_receipt(checked, saved, include_final, study):
     for key, outputs in checked.expected.items():
         if key not in saved['runs'] or set(saved['runs'][key]['files']) != outputs:
             raise ProjectError(f'Check the producing run and named files for {key} in the handoff.', 'invalid')
+    options = {'publications': publications} if publications is not None else {}
     result, runs = _compare(inspection, made, checked.expected, saved['runs'], validation, final,
-                            counts=saved.get('counts', ()))
+                            counts=saved.get('counts', ()), **options)
     # The selection can match even when a frozen final panel was left out.
     result['receipt_check'] = dict(inputs_sha256=checked.selected_inputs,
                                    all_files_matched=result['state'] == 'matched'
@@ -742,14 +743,15 @@ def _check_receipt(checked, saved, include_final, study):
 
 def compare_selections(project, saved, study, first, second):
     """Two isolated measurement sets over a single locked validation study."""
-    from . import builds, run_lineage
+    from . import assessment, builds, run_lineage
     validate_citations(saved)
     targets = saved['validation']
+    publications = assessment._HistoricalPublications()
 
     def verify(label):
         try:
             checked = _review_selection(inspection, targets, [], False)
-            return _check_receipt(checked, saved, False, study)
+            return _check_receipt(checked, saved, False, study, publications=publications)
         except ProjectError as exc:
             raise ProjectError(f'{label} selection. {exc}', exc.code, problems=exc.problems,
                                references=exc.references, files=exc.files) from exc
@@ -841,7 +843,8 @@ def _check_counts(counts, measured, targets):
     return checks
 
 
-def _compare(inspection, made, expected, originals, validation, final, *, products=None, counts=()):
+def _compare(inspection, made, expected, originals, validation, final, *, products=None, counts=(),
+             publications=None):
     # Both panels share one plan. Until it is ready even built targets remain unchecked.
     from . import assessment
     coverage = dict(validation='unchecked', final='undeclared')
@@ -868,7 +871,8 @@ def _compare(inspection, made, expected, originals, validation, final, *, produc
             coverage['final'] = 'different' if differences.intersection(final) else 'matched'
         result.update(state='different' if differences else 'matched', files=files)
     matched = result['state'] == 'matched'
-    result['assessments'], measured = assessment.reviewed(inspection, made, counts if matched else ())
+    options = {'publications': publications} if publications is not None else {}
+    result['assessments'], measured = assessment.reviewed(inspection, made, counts if matched else (), **options)
     if counts:
         result['count_checks'] = _check_counts(counts, measured, made['targets'])
     return result, runs

@@ -2545,6 +2545,10 @@ def _approve(arguments, dsn):
         print(line)
     if shown['state'] == 'awaiting-approval' and not arguments.yes:
         _print_request_preview(shown)
+        problem = shown.get('preview_problem')
+        if 'preview' in shown and shown['preview'] is None and isinstance(problem, str) and problem.strip():
+            raise UsageError('No approval was attempted. Review a fresh plan for the recorded scope '
+                             'before deciding whether to request work.')
         print()
         sys.stdout.write('Approve this? [y/N] ')
         sys.stdout.flush()

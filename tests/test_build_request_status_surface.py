@@ -263,3 +263,62 @@ class PendingRequestPreviewText(unittest.TestCase):
         for answer in invalid:
             with self.subTest(answer=answer):
                 self.assertNotIn(self.WARNING, self.run_request(answer, '--preview', render=lambda _: None))
+
+    def run_interactive_approval(self, answer, *, yes=False, stdin=None):
+        driver = ModuleType('psycopg')
+        driver.Error = type('DriverError', (Exception,), {})
+        metadata = ModuleType('metadata')
+        metadata.StorageError = type('StorageError', (Exception,), {})
+        project = object()
+        requested = ID[:8]
+        show = Mock(return_value=answer)
+        approve = Mock(side_effect=v1.Error('Proof fixture: the approval recheck refused stale coverage.', 'stale'))
+        modules = {'psycopg': driver, 'metadata': metadata,
+                   'tuldok_project.store': RequestStatusSurface._store_module()}
+        visits = []
+
+        def decide(arguments, dsn, operation, callback, *, record_done=True):
+            self.assertEqual((arguments.request, dsn, operation), (requested, 'fixture-profile', 'approve_build'))
+            visits.append(record_done)
+            return callback(project)
+
+        flags = ['--yes'] if yes else []
+        with (patch('tuldok_project.build_requests', SimpleNamespace(show=show, approve=approve), create=True),
+              patch.dict(sys.modules, modules), patch.object(cli, '_decided', side_effect=decide),
+              patch('sys.stdin', stdin if stdin is not None else Mock(readline=Mock(side_effect=AssertionError('prompted')))),
+              redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO()) as failure):
+            status = cli.main(['approve', 'PROJECT', requested, '--database-url', 'fixture-profile', *flags])
+        show.assert_called_once_with(project, requested, preview=not yes)
+        if yes:
+            self.assertEqual(visits, [False, True])
+            approve.assert_called_once_with(project, ID, actor=cli.COMMAND_LINE)
+        else:
+            self.assertEqual(visits, [False])
+            approve.assert_not_called()
+        return status, output.getvalue(), failure.getvalue()
+
+    def test_stale_interactive_approval_stops_before_prompt_without_a_decision(self):
+        before = dict(self.after, requested_by={'kind': 'agent', 'label': 'Fixture'}, requested_at=None,
+                      covers=dict(self.after['covers'], definitions={self.target: 'c' * 64},
+                                  products={'steps/data': 'd' * 32}))
+        for problem in ('The commit changed after review.', 'The reused input changed after review.'):
+            with self.subTest(problem=problem):
+                stale = dict(before, preview=None, preview_problem=problem)
+                status, out, err = self.run_interactive_approval(stale)
+                self.assertEqual(status, 2)
+                self.assertIn(f'Build request {ID}, awaiting-approval', out)
+                self.assertIn(problem, out)
+                self.assertNotIn('Approve this?', out + err)
+                self.assertEqual(err, 'No approval was attempted. Review a fresh plan for the recorded scope '
+                                      'before deciding whether to request work.\n')
+                self.assertEqual(stale['state'], 'awaiting-approval')
+
+        status, out, err = self.run_interactive_approval(before, stdin=io.StringIO('n\n'))
+        self.assertEqual((status, err), (1, ''))
+        self.assertTrue(out.endswith('Approve this? [y/N] \nNothing was approved.\n'))
+
+        by_flag = {key: value for key, value in before.items() if key not in ('preview', 'preview_problem')}
+        status, out, err = self.run_interactive_approval(by_flag, yes=True)
+        self.assertEqual(status, 1)
+        self.assertNotIn('Approve this?', out + err)
+        self.assertIn('approval recheck refused stale coverage', err)
