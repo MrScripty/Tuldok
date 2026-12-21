@@ -3194,6 +3194,11 @@ def _decision_review(arguments, dsn):
 
 
 def _database_command(arguments):
+    if arguments.command == 'decision-review' and arguments.comparison is not None and not arguments.rule:
+        print('To inspect the saved comparison without a database or rule:\n'
+              '  tu compare-saved-evidence PROJECT --check-review FILE\n'
+              'Use --rule only when checking an existing authored rule.', file=sys.stderr)
+        return 2
     status_only = arguments.command == 'request' and arguments.status_only
     if status_only:
         import re

@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import os
 import sys
 import types
 import unittest
@@ -34,6 +35,44 @@ class DecisionSurface(unittest.TestCase):
     def test_requires_rule_instead_of_accepting_an_unverified_report(self):
         with self.assertRaises(cli.UsageError):
             cli._decision_review(self.parse('--comparison', 'report.json'), 'not-opened')
+
+    def test_report_alone_routes_to_offline_read_before_profile(self):
+        from test_tuldok_project_saved_comparison import SavedComparisonTests
+
+        fixture = SavedComparisonTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        report = fixture.compare()
+        fixture.write('notes/report.json', report)
+        fixture.commit()
+        folder = str(fixture.project)
+        path = str(fixture.project / 'notes/report.json')
+        review = ['decision-review', folder, 'steps/candidate']
+
+        def invoke(args):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                status = cli.main(args)
+            return status, out.getvalue(), err.getvalue()
+
+        advice = ('To inspect the saved comparison without a database or rule:\n'
+                  '  tu compare-saved-evidence PROJECT --check-review FILE\n'
+                  'Use --rule only when checking an existing authored rule.\n')
+        missing_profile = (2, '', 'No database is set: pass --database-url or set TULDOK_DATABASE_URL.\n')
+        with (patch.dict(os.environ, clear=True), patch.dict(sys.modules, {'psycopg': None}),
+              patch.object(v1, 'Project', side_effect=AssertionError('opened project'))):
+            with patch.object(cli.folder_reader, 'read', side_effect=AssertionError('read selected file')):
+                for options in ([], ['--json', '--database-url', 'inert-configured-profile']):
+                    self.assertEqual(invoke([*review, '--comparison', path, *options]), (2, '', advice))
+                self.assertEqual(invoke([*review, '--group-membership', 'a' * 40, 'cal.json', 'eval.json']),
+                                 missing_profile)
+                self.assertEqual(invoke([*review, '--comparison', path, '--rule', 'existing.json']),
+                                 missing_profile)
+            status, out, err = invoke(['compare-saved-evidence', folder, '--check-review', path])
+            self.assertEqual((status, err), (0, ''))
+            self.assertEqual(json.loads(out), report)
+            self.assertEqual(json.loads(out), v1.check_saved_evidence(folder, path))
+        self.assertEqual(fixture.git('status', '--porcelain'), '')
 
     def test_cli_forwards_only_explicit_selectors(self):
         result = {'format': 'tuldok_decision_review_v1', 'relation': 'newer-attempt',

@@ -132,6 +132,7 @@
     // The benchmarks.
     if (!cmp.benchmarks.length) { group('Results'); row('None', list.map(() => td('no benchmark measures it', 'small faint'))); }
     const hasInterval = v => v?.value != null && Number.isFinite(v.low) && Number.isFinite(v.high) && v.low <= v.high;
+    const measuredCount = count => count.toLocaleString('en-GB') + (count === 1 ? ' measured value' : ' measured values');
     for (const b of cmp.benchmarks) {
       const showIntervals = b.models.some(c => c && b.metrics.some(m => hasInterval(c.values[m.id])));
       group(b.title, cmp.statistic + ' · ' + (showIntervals
@@ -144,18 +145,17 @@
           const v = c && c.values[metric.id];
           if (!c) return td('not a subject', 'small faint');
           if (!v || v.value == null) {
-            if (v?.count === 0) return td('No measured cases', 'n faint');
+            if (v?.count === 0) return td('No measured values', 'n faint');
             if (!Number.isSafeInteger(v?.count) || v.count < 1) return td('—', 'n faint');
             const cell = td('Selected statistic not reported', 'n faint');
-            cell.appendChild(h('span', 'cmpv-n small faint',
-              v.count.toLocaleString('en-GB') + (v.count === 1 ? ' measured case' : ' measured cases')));
+            cell.appendChild(h('span', 'cmpv-n small faint', measuredCount(v.count)));
             return cell;
           }
           const cell = h('td', 'n' + (values.length > 1 && v.value === best ? ' best' : ''));
           cell.appendChild(h('span', 'cmpv-value', fmt(v.value)));
           if (hasInterval(v)) { const ci = h('span', 'ci', fmt(v.low) + ' – ' + fmt(v.high)); ci.title = 'The 95 % interval of the ' + cmp.statistic + ' from ' + cmp.resamples + ' resamples of its per-case values (seed ' + cmp.seed + ')'; cell.appendChild(ci); cell.dataset.low = String(v.low); cell.dataset.high = String(v.high); }
           else if (showIntervals) cell.appendChild(h('div', 'small faint', 'Interval unavailable'));
-          if (v.count != null) cell.appendChild(h('span', 'cmpv-n small faint', v.count.toLocaleString('en-GB') + ' cases'));
+          if (v.count != null) cell.appendChild(h('span', 'cmpv-n small faint', measuredCount(v.count)));
           cell.dataset.value = String(v.value);
           return cell;
         }), 'cmpv-metric');

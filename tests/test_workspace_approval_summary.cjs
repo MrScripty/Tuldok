@@ -871,23 +871,36 @@ async function modelComparisonIntervals() {
   const empty = await render([point(null,null),point(null,null)],false);
   assert.equal(empty.heading,'Compare bench median · No intervals available from local per-case values');
   assert.deepEqual(empty.cells.map(cell=>[cell.text,cell.dataset.value,cell.dataset.low,cell.dataset.high]),
-    [['2 12 cases','2',undefined,undefined],['2 12 cases','2',undefined,undefined]]);
+    [['2 12 measured values','2',undefined,undefined],['2 12 measured values','2',undefined,undefined]]);
   assert.deepEqual(empty.frontier,['on the frontier','on the frontier']);
   const absent = await render([point(null,null),{...point(2,2),value:null,count:null}],false);
   assert.equal(absent.heading,empty.heading,'Bounds on a metric with no displayed value do not support the header.');
   assert.equal(absent.cells[1].text,'—');
-  // A summary may deliberately omit the selected statistic, or have no measured cases.
+  // A summary may deliberately omit the selected statistic, or have no measured values.
   // Neither is the same as no summary, a measured zero, or a missing interval.
   const missingValue = count => ({value:null,count,low:null,high:null});
   const missingStats = await render([missingValue(12),missingValue(0)],false);
   assert.equal(missingStats.heading,empty.heading);
   assert.deepEqual(missingStats.cells.map(cell=>cell.text),
-    ['Selected statistic not reported 12 measured cases','No measured cases']);
+    ['Selected statistic not reported 12 measured values','No measured values']);
   for (const cell of missingStats.cells)
     assert.deepEqual([cell.dataset.value,cell.dataset.low,cell.dataset.high], [undefined,undefined,undefined]);
   const zeroVsMissing = await render([{...point(null,null),value:0},missingValue(null)],false);
-  assert.deepEqual(zeroVsMissing.cells.map(cell=>cell.text),['0 12 cases','—']);
+  assert.deepEqual(zeroVsMissing.cells.map(cell=>cell.text),['0 12 measured values','—']);
   assert.equal(zeroVsMissing.cells[0].dataset.value,'0');
+  const single = await render([{...point(null,null),count:1},missingValue(1)],false);
+  assert.deepEqual(single.cells.map(cell=>cell.text),['2 1 measured value','Selected statistic not reported 1 measured value']);
+  // These two ungrouped summary rows each aggregate multiple horizons. The
+  // Compare payload has the measured count, not unavailable or unique cases.
+  const rollout = fs.readFileSync(path.join(__dirname,'fixtures/tuldok_project/minimal/project/results/rollout.csv'),'utf8');
+  const archived = ['early-fit','stepper-k1'].map(subject => {
+    const row = rollout.split('\n').find(line=>line.startsWith(subject+',rmse,,'));
+    const [,,,count,unavailable,,median] = row.split(',');
+    return {count:Number(count),unavailable:Number(unavailable),value:Number(median)};
+  });
+  assert.deepEqual(archived.map(({count,unavailable})=>[count,unavailable]),[[4,4],[8,0]]);
+  const measuredOnly = await render(archived.map(({count,value})=>({count,value,low:null,high:null})),false);
+  assert.deepEqual(measuredOnly.cells.map(cell=>cell.text),['0.625 4 measured values','0.875 8 measured values']);
   for (const missing of [point(null,null),point(2,null),point(2,Infinity),point(2,'2'),point(3,2)]) {
     const mixed = await render([point(2,2),missing],false);
     assert.match(mixed.heading,/95 % interval from 2,000 resamples/);
