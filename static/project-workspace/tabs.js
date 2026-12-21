@@ -1571,7 +1571,17 @@
     return panel;
   }
 
-  function decisionCard({ selection: s, observation: o, validation, followups = [] }, inspect, checkStudy) {
+  function priorLinkedFollowup(followups) {
+    if (followups.at(-1)?.comparison != null) return 0;
+    for (let i = followups.length - 2; i >= 0; --i) {
+      const link = followups[i]?.comparison;
+      if (typeof link?.path === 'string' && link.path.length > 0 &&
+          typeof link.sha256 === 'string' && /^[0-9a-f]{64}(?![\s\S])/.test(link.sha256)) return i + 1;
+    }
+    return 0;
+  }
+
+  function decisionCard({ selection: s, observation: o, validation, followups = [] }, inspect, checkStudy, checkPrior) {
     const card = h('div', 'csv-form decision-card');
     const grid = h('div', 'decision-grid'), comparison = h('div'), prose = h('div');
     comparison.append(h('h3', null, 'Case ' + s.case + ' · ' + o.outcome.replace('_', ' ') + ' · exploratory'),
@@ -1600,6 +1610,15 @@
     if (followups.length) {
       grid.classList.add('has-followup');
       const latest = followupReport(followups.at(-1), followups.length, true, inspect);
+      const prior = checkPrior && priorLinkedFollowup(followups);
+      if (prior) {
+        const label = 'Check prior evidence · follow-up ' + prior;
+        const open = button('btn sm', label, () => {
+          if (open.isConnected && !open.disabled && checkPrior(prior)) open.disabled = true;
+        });
+        open.dataset.key = 'check-prior-followup-' + prior;
+        latest.append(h('p', 'small muted', 'The latest report has no linked comparison. This checks the earlier evidence only.'), open);
+      }
       if (followups.length > 1) {
         const earlier = h('details');
         earlier.appendChild(h('summary', null, 'Earlier reports (' + (followups.length - 1) + ')'));
@@ -2325,7 +2344,14 @@
         box.appendChild(card);
         return;
       }
-      const card = decisionCard(decision, inspect, ref => openCitedStudy(act, ref));
+      const actor = window.TuldokAuth?.identity();
+      const checkPrior = A.may('inspect') ? number => {
+        if (state.screen !== 'overview' || state.sel?.overview === 'report' || state.ui.savedDecision !== saved ||
+            saved.value?.decision !== decision || saved.away || actor !== window.TuldokAuth?.identity() || !A.may('inspect')) return false;
+        inspect(number);
+        return true;
+      } : undefined;
+      const card = decisionCard(decision, inspect, ref => openCitedStudy(act, ref), checkPrior);
       const check = button('btn sm primary', 'Check local evidence', () => inspect());
       check.dataset.key = 'check-saved-case';
       card.prepend(h('p', 'small muted', 'Saved decision · notes/' + path + ' · Local evidence unchecked'));

@@ -4,6 +4,7 @@ import io
 import json
 import os
 import sys
+import tempfile
 import types
 import unittest
 from unittest.mock import patch
@@ -203,6 +204,62 @@ class DecisionSurface(unittest.TestCase):
             self.assertEqual(calls, observed + observed)
             self.assertNotIn('/private/', stdout)
         self.assertEqual(json.dumps(rows, sort_keys=True), before)
+
+
+    def test_no_git_scratch_preserves_exact_retained_and_failed_ids(self):
+        from tuldok_project import snapshot
+
+        reference, retained, latest, commit = 'steps/candidate', 'a' * 32, 'b' * 32, 'c' * 40
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.dict(os.environ, {'GIT_CEILING_DIRECTORIES': os.path.dirname(directory)}):
+                source = snapshot.prepare(directory, home=directory, scratch=True)
+            self.assertEqual((source.scratch, source.commit), (True, ''))
+            rows = {
+                'products': [{'reference': reference, 'run_id': retained, 'commit': commit,
+                              'scratch': False, 'adopted': False}],
+                'runs': [{'reference': reference, 'id': latest, 'state': 'failed', 'exit_status': 1,
+                          'scratch': source.scratch, 'commit': source.commit, 'problem': 'private fixture error'}],
+            }
+            calls = []
+
+            class Fixture:
+                decision_review = v1.Project.decision_review
+
+                def __init__(self, folder, *, dsn):
+                    if (folder, dsn) != (directory, 'inert-only'):
+                        raise AssertionError('unexpected profile')
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *_):
+                    return False
+
+                def call(self, operation, **arguments):
+                    calls.append((operation, arguments))
+                    return {operation: rows[operation]}
+
+            expected = Fixture(directory, dsn='inert-only').decision_review(
+                reference, expected_producer=retained, expected_latest=latest)
+            self.assertEqual(expected['retained']['producer']['commit'], commit)
+            self.assertEqual(expected['latest_attempt']['state'], 'failed')
+            self.assertIsNone(expected['latest_attempt']['commit'])
+            self.assertEqual(expected['latest_attempt']['run'], latest)
+            self.assertFalse(expected['scientific_verification'])
+            stdout, stderr = io.StringIO(), io.StringIO()
+            modules = {'psycopg': types.SimpleNamespace(Error=RuntimeError),
+                       'metadata': types.SimpleNamespace(StorageError=RuntimeError),
+                       'tuldok_project.store': types.SimpleNamespace(ProjectError=v1.Error)}
+            with (patch.dict(sys.modules, modules), patch.object(v1, 'Project', Fixture),
+                  contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr)):
+                status = cli.main(['decision-review', directory, reference, '--database-url', 'inert-only',
+                                   '--expected-producer', retained, '--expected-latest', latest, '--json'])
+            self.assertEqual((status, stderr.getvalue()), (0, ''))
+            self.assertEqual(json.loads(stdout.getvalue()), expected)
+            self.assertNotIn('private fixture error', stdout.getvalue())
+            self.assertEqual(rows['runs'][0]['commit'], '')
+            self.assertEqual(calls, [('products', {'reference': reference}),
+                                     ('runs', {'reference': reference, 'limit': 1})] * 4)
 
 
 if __name__ == '__main__':

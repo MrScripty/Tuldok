@@ -38,7 +38,10 @@ def _run_id(value):
     return value
 
 
-def _commit(value):
+def _commit(value, *, unbound=False):
+    # Native scratch without Git and adopted output can record no revision as ''.
+    if unbound and isinstance(value, str) and value == '':
+        return None
     if value is not None and (not isinstance(value, str) or not _COMMIT.fullmatch(value)):
         raise Refused('invalid-metadata')
     return value
@@ -85,9 +88,10 @@ def compose(reference, products, runs, *, output=None, next_step=None,
             if not isinstance(spec, dict) or spec.get('role') != 'file':
                 raise Refused('output-not-found')
             declared_output = {'name': output, 'verification': 'not-read'}
+        scratch, adopted = _flag(p.get('scratch')), _flag(p.get('adopted'))
         retained = {'state': 'recorded', 'producer': {
-            'run': producer, 'commit': _commit(p.get('commit')),
-            'scratch': _flag(p.get('scratch')), 'adopted': _flag(p.get('adopted')),
+            'run': producer, 'commit': _commit(p.get('commit'), unbound=scratch != adopted),
+            'scratch': scratch, 'adopted': adopted,
         }, 'output': declared_output}
     elif output is not None:
         raise Refused('output-not-found')
@@ -102,7 +106,10 @@ def compose(reference, products, runs, *, output=None, next_step=None,
         exit_status = r.get('exit_status')
         if exit_status is not None and (type(exit_status) is not int or not -2147483648 <= exit_status <= 2147483647):
             raise Refused('invalid-metadata')
-        latest = {'state': r['state'], 'run': latest_id, 'commit': _commit(r.get('commit')),
+        adopted = r['state'] == 'adopted'
+        scratch = r.get('scratch')
+        unbound = scratch is False if adopted else scratch is True
+        latest = {'state': r['state'], 'run': latest_id, 'commit': _commit(r.get('commit'), unbound=unbound),
                   'exit_status': exit_status, 'same_as_producer': latest_id == producer}
     if latest_id is not None and latest_id == producer:
         recorded = retained['producer']

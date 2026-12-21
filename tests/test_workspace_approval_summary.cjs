@@ -1402,6 +1402,80 @@ async function openCheckedHistoricalStudy() {
     }
   }
 }
+async function checkPriorLinkedFollowup() {
+  // Same distinct receipts and unlinked latest question as the CaseNotes CLI history fixture.
+  const P=window.TuldokProject, check='e'.repeat(64);
+  const previous={outcome:'Earlier',evidence:'See file',limitation:'One split.',next_experiment:'Test'};
+  const linked=(outcome,name,id)=>({...previous,outcome,comparison:{path:name,sha256:id.repeat(64)}});
+  const first=linked('Earlier','first.json','a'), second=linked('Later','next.json','b');
+  const latest={...previous,outcome:'Pending',next_experiment:'Collect writer IDs.'};
+  const initial={state:'unchecked',checksum:check,validation:['steps/gpu-two','steps/gpu-one'],
+    selection:{case:'01',prediction:'new',baseline:'old',reasoning:'Review this miss.',limitation:'One split.',
+      next_experiment:'Vary the neighbourhood.'},
+    observation:{outcome:'regressed',paired:2,unpaired:0,baseline_errors:1,selected_errors:1}};
+  const oldPrepend=Node.prototype.prepend, oldConnected=Object.getOwnPropertyDescriptor(Node.prototype,'isConnected');
+  Node.prototype.prepend=function(...nodes){this.children.unshift(...nodes);};
+  Node.prototype.isConnected=true;
+  function open(followups, actor=inspector) {
+    const current={...initial,followups}, value={path:'validation-case.md',decision:current};
+    const saved={owner:false,value,read:Promise.resolve(value)};
+    const state={screen:'overview',sel:{},ui:{savedDecision:saved}}, calls=[], routes=[];
+    identity=actor;
+    P.read=()=>assert.fail('Prior evidence does not fetch a new list or metadata.');
+    P.call=async (name,args)=>{
+      assert.equal(name,'saved_case','Only the existing read may be invoked.');
+      calls.push(JSON.parse(JSON.stringify(args)));
+      return {decision:current};
+    };
+    const card=savedDecisionScreen(state,{keepUI:(key,val)=>{state.ui[key]=val;},go:(...args)=>routes.push(args)});
+    assert.deepEqual(calls,[]);
+    return {card,calls,routes,saved,state,current,shortcuts:card.buttons.filter(b=>b.dataset.key?.startsWith('check-prior-followup-'))};
+  }
+  try {
+    const shown=open([first,second,latest]), [prior]=shown.shortcuts;
+    assert.equal(shown.shortcuts.length,1);
+    assert.equal(prior.text,'Check prior evidence · follow-up 2');
+    const recent=only(flatPlot(shown.card),n=>n.className==='followup-report' && n.firstChild.text==='Latest follow-up');
+    assert.ok(recent.children.includes(prior),'The numbered prior check is visible beside the latest question.');
+    assert.match(recent.text,/Pending.*Collect writer IDs.*latest report has no linked comparison.*earlier evidence only/i);
+    assert.doesNotMatch(prior.text,/approve|request|promote/i);
+    prior.listeners.click(); prior.listeners.click();
+    assert.deepEqual(shown.calls,[{check,followup:2}]);
+    assert.deepEqual(shown.routes,[['train']]);
+
+    const skip=open([first,second,{...previous,outcome:'Not linked'},latest]);
+    assert.deepEqual(skip.shortcuts.map(b=>b.dataset.key),['check-prior-followup-2']);
+    const invalid={...second,comparison:{...second.comparison,sha256:'b'.repeat(63)+'\n'}};
+    assert.deepEqual(open([first,invalid,latest]).shortcuts.map(b=>b.dataset.key),['check-prior-followup-1']);
+    for (const followups of [[first,second],[latest],[previous,latest],[invalid,latest],[]]) {
+      const unchanged=open(followups);
+      assert.equal(unchanged.shortcuts.length,0);
+    }
+    const ordinary=open([first,second,latest]);
+    only(ordinary.card.buttons,b=>b.dataset.key==='check-saved-case').listeners.click();
+    assert.deepEqual(ordinary.calls,[{check}],'The original case still has its original read scope.');
+    for (const stale of [
+      value=>{identity={...inspector};},
+      value=>{identity=null;},
+      value=>{value.state.ui.savedDecision={...value.saved};},
+      value=>{value.saved.value={decision:{...value.current,checksum:'f'.repeat(64)}};},
+      value=>{value.saved.away=true;},
+      value=>{value.state.sel.overview='report';},
+      value=>{value.state.screen='train';},
+      value=>{value.shortcuts[0].isConnected=false;},
+    ]) {
+      const old=open([first,second,latest]);
+      stale(old); old.shortcuts[0].listeners.click();
+      assert.deepEqual(old.calls,[]);
+      assert.deepEqual(old.routes,[]);
+    }
+    assert.equal(open([first,second,latest],null).shortcuts.length,0);
+    console.log('Overview can check the newest prior linked follow-up without checking the latest unlinked report.');
+  } finally {
+    if (oldPrepend) Node.prototype.prepend=oldPrepend; else delete Node.prototype.prepend;
+    if (oldConnected) Object.defineProperty(Node.prototype,'isConnected',oldConnected); else delete Node.prototype.isConnected;
+  }
+}
 async function proposalStepEditorWiring() {
   const S = window.LabScreens, P = window.TuldokProject;
   const state = {sel:{},ui:{}}, selected = [], routes = [], reads = [], originChanges = [];
@@ -1478,4 +1552,4 @@ async function proposalStepEditorWiring() {
 }
 pendingPreview().then(stopRequested).then(coldAssessment).then(savedStepPlan).then(checkedProducerLinks)
   .then(declinedActivityRoute).then(currentBenchmarkRoute).then(modelComparisonIntervals).then(frontierRingExplanation)
-  .then(allSubjectsMeasuredHeading).then(verifyCitedBuilds).then(openCheckedHistoricalStudy).then(proposalStepEditorWiring).catch(error => { console.error(error); process.exitCode = 1; });
+  .then(allSubjectsMeasuredHeading).then(verifyCitedBuilds).then(openCheckedHistoricalStudy).then(checkPriorLinkedFollowup).then(proposalStepEditorWiring).catch(error => { console.error(error); process.exitCode = 1; });

@@ -56,6 +56,42 @@ class DecisionReview(unittest.TestCase):
         adopted = d.compose(REF, [dict(product(), adopted=True)], [run(P, 'adopted')])
         self.assertEqual(adopted['relation'], 'retained-is-latest')
 
+    def test_native_scratch_and_adoption_can_have_no_recorded_revision(self):
+        current = d.compose(REF, [product()], [dict(run(), scratch=True, commit='')])
+        self.assertEqual(current['relation'], 'different-attempt')
+        self.assertEqual(current['retained']['producer']['commit'], C)
+        self.assertEqual(current['latest_attempt'], {'state': 'failed', 'run': L, 'commit': None,
+                                                    'exit_status': 1, 'same_as_producer': False})
+        for state, scratch, adopted in [('succeeded', True, False), ('adopted', False, True)]:
+            with self.subTest(state=state):
+                retained = dict(product(), scratch=scratch, adopted=adopted, commit='')
+                latest = dict(run(P, state), scratch=scratch, commit='')
+                review = d.compose(REF, [retained], [latest])
+                self.assertEqual(review['relation'], 'retained-is-latest')
+                self.assertIsNone(review['retained']['producer']['commit'])
+                self.assertIsNone(review['latest_attempt']['commit'])
+                self.assertFalse(review['scientific_verification'])
+                with self.assertRaisesRegex(d.Refused, 'stale'):
+                    d.compose(REF, [retained], [dict(latest, commit=C)])
+        working_git = d.compose(REF, [product()], [dict(run(), scratch=True)])
+        self.assertEqual(working_git['latest_attempt']['commit'], C)
+
+    def test_empty_or_malformed_revision_needs_native_mode(self):
+        for bad in (dict(product(), commit=''), dict(product(), commit='', scratch=True, adopted=True),
+                    dict(product(), commit=' ', scratch=True), dict(product(), commit=0, adopted=True)):
+            with self.subTest(retained=bad['commit'], mode=bad['scratch']):
+                with self.assertRaisesRegex(d.Refused, 'invalid-metadata'):
+                    d.compose(REF, [bad], [run()])
+        for bad in (dict(run(), commit=''), dict(run(), commit='', scratch=False),
+                    dict(run(), commit='', scratch=1), dict(run(), commit=' ', scratch=True),
+                    dict(run(state='adopted'), commit=''), dict(run(state='adopted'), commit='', scratch='false'),
+                    dict(run(state='adopted'), commit='', scratch=True)):
+            with self.subTest(latest=bad['commit'], mode=bad.get('scratch')):
+                with self.assertRaisesRegex(d.Refused, 'invalid-metadata'):
+                    d.compose(REF, [product()], [bad])
+        # The native sentinel alone needs a mode flag; already-null legacy metadata is unchanged.
+        self.assertIsNone(d.compose(REF, [], [dict(run(state='adopted'), commit=None)])['latest_attempt']['commit'])
+
     def test_expected_identifiers_refuse_stale(self):
         for opts in ({'expected_producer': L}, {'expected_latest': P}):
             with self.assertRaisesRegex(d.Refused, 'stale'):
