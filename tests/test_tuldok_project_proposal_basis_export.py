@@ -10,6 +10,8 @@ from unittest.mock import patch
 
 from test_decision_proposal import DecisionProposalTests
 from test_tuldok_project_offline_export import GUARD
+from test_next_test_decision_rule import valid
+import test_tuldok_project_saved_comparison_export as saved_fixture
 from tuldok_project import decision_proposal, export_evidence, snapshot, v1
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -66,6 +68,63 @@ class ProposalBasisExport(unittest.TestCase):
         warning, = [word for word in result['warnings'] if word.startswith('Decision proposal')]
         self.assertIn('basis revision unavailable. Supply the missing source history', warning)
 
+    def test_included_proposal_basis_does_not_claim_linked_report_will_travel(self):
+        d = saved_fixture.SavedReportExport()
+        d.setUp()
+        self.addCleanup(d.doCleanups)
+        # Retain the report's evidence in a donor-only Git branch. The separate
+        # delivery includes a basis with the report bytes but not that branch.
+        d.git('branch', 'reviewed-prior', d.a)
+        d.git('checkout', '--orphan', 'delivery')
+        d.put('notes/prior.json', d.report)
+        d.put('notes/rule.json', valid())
+        basis = d.commit()
+        selection = dict(directory=d.project, revision=basis, question='Which prior work applies?',
+                         rationale='Synthetic retained evidence only.', next_test='Inspect context separately.',
+                         rule='notes/rule.json', evidence=[{'scope': 'project', 'path': 'notes/rule.json'}],
+                         inputs=[{'scope': 'project', 'path': 'benchmarks/baseline.json'}])
+        d.put('notes/linked.json', v1.preview_decision_proposal(**selection, comparison_report='notes/prior.json'))
+        d.put('notes/no-link.json', v1.preview_decision_proposal(**selection))
+        (d.project / 'notes/prior.json').unlink()
+        d.report_path.unlink()
+        delivery = d.commit()
+        d.git('checkout', '--detach', delivery)
+        self.assertEqual(v1.open_decision_proposal(d.project, 'linked.json', revision=delivery)
+                         ['original']['comparison_report']['state'], 'checked')
+
+        cue = 'this preview did not check whether that revision will travel.'
+        for only_tree in (False, True):
+            with (patch.object(snapshot, '_git', wraps=snapshot._git) as calls,
+                  patch.object(decision_proposal, '_original', side_effect=AssertionError('must not open a proposal'))):
+                preview = d.guarded_preview(d.project, only_tree)
+                # The public CLI and SDK are also exercised in independent
+                # processes by guarded_preview; instrument this process's same owner.
+                self.assertEqual(preview, v1.preview(d.project, current_only=only_tree))
+                self.assertFalse(any(d.a in arg for call in calls.call_args_list for arg in call.args[2:]))
+            linked, = [word for word in preview['warnings'] if '/notes/linked.json ' in word]
+            no_link, = [word for word in preview['warnings'] if '/notes/no-link.json ' in word]
+            self.assertNotIn(cue, no_link)
+            self.assertTrue(not preview['incomplete'] and not preview['comparisons'])
+            if only_tree:
+                self.assertNotIn(cue, linked)
+                self.assertIn('basis revision omitted', linked)
+            else:
+                self.assertIn('basis revision included', linked)
+                self.assertIn('Its linked comparison may require another evidence revision; ' + cue, linked)
+                self.assertNotIn(d.a, preview['inventory'])
+
+        bundle = d.root / 'delivery.bundle'
+        v1.export(d.project, bundle, reviewed=d.guarded_preview(d.project))
+        recipient = d.root / 'recipient'
+        d.git('clone', '-q', bundle, recipient)
+        d.git('remote', 'remove', 'origin', directory=recipient)
+        self.assertEqual(d.git('rev-parse', 'HEAD', directory=recipient), delivery)
+        result = v1.open_decision_proposal(recipient / 'nested/project', 'linked.json', revision=delivery)
+        self.assertEqual(result['original']['state'], 'checked')
+        self.assertEqual(result['original']['comparison_report']['state'], 'unavailable')
+        self.assertEqual(result['original']['comparison_report']['attempted_revision'], d.a)
+        self.assertFalse(result['scientific_verification'])
+
     def test_only_bounded_selected_project_notes_count_as_proposal_basis(self):
         d = self.fixture
         d.saved()
@@ -96,8 +155,8 @@ class ProposalBasisExport(unittest.TestCase):
         self.assertEqual(notices, [])
         self.assertEqual(found, [])
         self.assertEqual(matches, [
-            dict(path=f'{d.project.name}/notes/proposal.json', revision=d.base),
-            dict(path=f'{d.project.name}/notes/nested/copy.json', revision=d.base),
+            dict(path=f'{d.project.name}/notes/proposal.json', revision=d.base, linked_comparison=False),
+            dict(path=f'{d.project.name}/notes/nested/copy.json', revision=d.base, linked_comparison=False),
         ])
 
 

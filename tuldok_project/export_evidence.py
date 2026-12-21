@@ -63,9 +63,10 @@ def _proposal_basis(document, raw, project_id, prefix):
             or len(raw) > decision_proposal.NOTE_LIMIT):
         return None
     try:
-        return decision_proposal._decode(raw)['basis_revision']
+        proposal = decision_proposal._decode(raw)
     except decision_proposal.Refused:
         return None
+    return dict(revision=proposal['basis_revision'], linked_comparison='comparison_report' in proposal)
 
 
 def review(top, project_id, inventory, prefix, code_root, warnings, *, saved_reports=None, proposal_bases=None):
@@ -101,7 +102,7 @@ def review(top, project_id, inventory, prefix, code_root, warnings, *, saved_rep
     comparisons = []
     for path, (blob, _) in candidates.items():
         if proposal_bases is not None and proposal_path(path) and (basis := proposals.get(blob)) is not None:
-            proposal_bases.append(dict(path=path, revision=basis))
+            proposal_bases.append(dict(path=path, **basis))
         if saved_reports is not None and (metadata := saved.get(blob)) is not None:
             if metadata is False:
                 incomplete = True

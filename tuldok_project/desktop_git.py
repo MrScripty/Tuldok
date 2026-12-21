@@ -216,8 +216,12 @@ def review_export(directory, *, current_only=False):
         remedy = ('Choose Git history to carry the proposal basis.' if current_only
                   else 'Supply the missing source history before reopening the proposal.' if source == 'unavailable'
                   else 'Reopen the proposal separately to check the cited files.')
+        linked = (' Its linked comparison may require another evidence revision; '
+                  'this preview did not check whether that revision will travel.'
+                  if source == 'included' and row['linked_comparison'] else '')
         warnings.append(f"Decision proposal {export_evidence.display(row['path'])} cites {row['revision']} "
-                        f"· basis revision {source}. {remedy} Citation metadata only; proposal and evidence unchecked.")
+                        f"· basis revision {source}. {remedy} Citation metadata only; proposal and evidence unchecked."
+                        f"{linked}")
     evidence = export_evidence.lines(comparisons, incomplete)
     text = _inventory(prefix, inventory, evidence, warnings, current_only)
     return dict(revision=revision, current_only=current_only, warnings=warnings, inventory=text,
