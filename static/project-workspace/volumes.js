@@ -205,14 +205,21 @@ function openGrid(spec, size, fetchRange) {
     const dx = spec.periodic_x_translation ? data.getFloat64(8,true) : 0;
     if (!Number.isFinite(dx / spacing)) throw Error('Invalid grid displacement.');
     const field = new Uint8Array(cells);
+    // Bin down so a value just below the cutoff cannot become visible by rounding.
+    const below = new Float64Array(255);
     let sum = 0;
     for (let i=0; i<cells; i++) {
       const value = data.getFloat32(header+4*i, true);
       if (!(value>=0 && value<=1)) throw Error('Invalid fraction in voxel field.');
-      field[i] = mask[i] ? 255 : Math.round(value*254);
-      if (!mask[i]) sum += value;
+      field[i] = mask[i] ? 255 : Math.floor(value*254);
+      if (!mask[i]) {
+        sum += value;
+        below[field[i]] += value;
+      }
     }
-    return {field, seconds, dx, volume: sum*spacing**3};
+    for (let i=1; i<below.length; i++) below[i]+=below[i-1];
+    return {field, seconds, dx, volume: sum*spacing**3,
+      hiddenShare: cut => sum ? below[cut-1]/sum : 0};
   };
 }
 
@@ -223,6 +230,32 @@ async function gridBytes(url, size, first, last, signal) {
     throw Error('Cannot read this frame. Check the product and your session.');
   }
   return response.arrayBuffer();
+}
+
+// Orthogonal XY plane at the selected depth. Mixed cells retain their shade
+// even when neither the surface nor a change in total volume reveals them.
+function drawFractionSlice(canvas, sample, [nx,ny], depth, spacing) {
+  const ctx=canvas.getContext('2d');
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  if (!sample) return;
+  const columns=worldColumns(nx,sample.dx/spacing);
+  const scale=Math.min(canvas.width/nx,canvas.height/ny);
+  const x0=(canvas.width-scale*nx)/2, y0=(canvas.height-scale*ny)/2;
+  const shades=Array.from({length:255}, (_,i) => {
+    const t=i/254;
+    return 'rgb('+Math.round(16+34*t)+','+Math.round(32+143*t)+','+Math.round(47+173*t)+')';
+  });
+  shades.push('#ec9d47');
+  for (let j=0;j<ny;j++) {
+    const row=nx*(j+ny*(depth-1));
+    const top=Math.round(y0+scale*(ny-j-1)), bottom=Math.round(y0+scale*(ny-j));
+    if (bottom===top) continue;
+    for (let i=0;i<columns.count;i++) {
+      const left=Math.round(x0+scale*columns.edge(i)), right=Math.round(x0+scale*columns.edge(i+1));
+      ctx.fillStyle=shades[sample.field[row+columns.source(i)]];
+      ctx.fillRect(left,top,right-left,bottom-top);
+    }
+  }
 }
 
 function datasetVolume(el, record, url, state) {
@@ -236,9 +269,15 @@ function datasetVolume(el, record, url, state) {
     m.counts.map(n=>number(n*m.spacing)).join(' × ')+' m');
   const canvas = h('canvas');
   canvas.width=960; canvas.height=540;
-  canvas.setAttribute('aria-label', '3D voxel view. Drag to rotate or use the camera controls.');
   const legend = h('div','grid-key');
-  legend.append(h('span','phase',phase),h('span','other',other+' / below cutoff'),h('span','solid',solid));
+  const phaseKey=h('span','phase'), otherKey=h('span','other');
+  const slice=h('input');
+  slice.type='checkbox'; slice.checked=!!state.slice;
+  const toggle=h('label',null,'Fraction slice');
+  toggle.prepend(slice);
+  legend.append(toggle,phaseKey,otherKey,h('span','solid',solid));
+  const detail=h('div','small');
+  detail.setAttribute('aria-live','off');
   const status = h('div','small');
   status.setAttribute('role','status');
   const timeline = h('div','grid-clock'), play = h('button','btn sm','Play'), stamp = h('output');
@@ -264,14 +303,26 @@ function datasetVolume(el, record, url, state) {
     if (out) label.appendChild(out);
     controls.appendChild(label);
   }
-  wrap.append(info, canvas, timeline, legend, controls, status);
+  wrap.append(info, canvas, timeline, legend, controls, detail, status);
   el.appendChild(wrap);
   let sample, pending, timer, playing=false, drag;
   function paint() {
     Object.assign(state,{orbit:+orbit.value,tilt:+tilt.value,cut:+cut.value,layers:+limit.value,depth:+section.value,solo:solo.checked});
-    cutoff.textContent=(state.cut/254).toFixed(2);
+    state.slice=slice.checked;
+    cutoff.textContent=(state.cut/254).toFixed(3).replace(/0$/, '');
     depth.textContent=state.depth+'/'+m.counts[2]+(state.depth<m.counts[2]?' · cutaway':'');
     layers.textContent=state.layers+'/'+m.counts[1];
+    detail.textContent='';
+    if (state.slice) {
+      depth.textContent=state.depth+'/'+m.counts[2];
+      drawFractionSlice(canvas,sample,m.counts,state.depth,m.spacing);
+      if (sample) detail.textContent='XY plane at Z layer '+state.depth+' · Colour shows '+phase+' fraction from 0 to 1 · No cutoff';
+      return;
+    }
+    if (sample && sample.volume>0 && !state.solo) {
+      const share=sample.hiddenShare(state.cut);
+      detail.textContent=phase+' below cutoff · '+number(100*share)+'% of the full-grid total';
+    }
     drawVolume(canvas, sample?.field, m.counts, state.orbit*Math.PI/180, state.tilt*Math.PI/180,
       state.cut, state.solo, state.layers, state.depth, (sample?.dx ?? 0)/m.spacing);
   }
@@ -295,7 +346,7 @@ function datasetVolume(el, record, url, state) {
       sample=next;
       showTime(); paint();
       status.textContent='Frame '+(i+1)+' of '+m.frames+' · '+phase+' volume '+number(sample.volume)+' m³ (full grid)'+
-        (m.periodic_x_translation ? ' · Grid X shift '+number(sample.dx)+' m' : '')+' · Drag to rotate';
+        (m.periodic_x_translation ? ' · Grid X shift '+number(sample.dx)+' m' : '');
       if (i===m.frames-1) stop();
       if (playing) timer=setTimeout(() => {
         if (!wrap.isConnected || document.hidden) { stop(); return; }
@@ -318,7 +369,19 @@ function datasetVolume(el, record, url, state) {
     seek();
   };
   for (const control of [orbit,tilt,cut,limit,section,solo]) control.oninput=paint;
+  function mode() {
+    for (const control of [orbit,tilt,cut,limit,solo]) control.disabled=slice.checked;
+    phaseKey.textContent=slice.checked ? '100% '+phase : phase+' · Drag to rotate';
+    otherKey.textContent=slice.checked ? '100% '+other : other+' / below cutoff';
+    canvas.setAttribute('aria-label',slice.checked ? phase+' fraction slice. Use Depth to select Z layer.' :
+      '3D voxel view. Drag to rotate or use the camera controls.');
+    canvas.style.cursor=slice.checked ? 'default' : '';
+    paint();
+  }
+  slice.onchange=mode;
+  mode();
   canvas.onpointerdown=e=>{
+    if (slice.checked) return;
     canvas.setPointerCapture(e.pointerId);
     drag=[e.clientX,e.clientY,+orbit.value,+tilt.value];
   };

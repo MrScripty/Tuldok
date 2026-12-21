@@ -123,3 +123,18 @@ test('the two pieces at a periodic seam never change the width of any cell', () 
     assert.deepEqual(widths,[1,1,1,1]);
   }
 });
+
+test('cutoff uses unrounded fractions, accounts for hidden volume and excludes the mask', async () => {
+  const {spec,data,range}=grid();
+  data.writeFloatLE(0.4999,43);
+  data.writeFloatLE(0.5,47);
+  data.writeFloatLE(1,51);
+  const read=openGrid(spec,data.length,range);
+  const sample=await read(1);
+  assert.deepEqual([...sample.field],[126,127,255]);
+  const low=Math.fround(0.4999);
+  assert.equal(sample.hiddenShare(127),low/(low+0.5));
+  assert.equal(sample.hiddenShare(126),0);
+  assert.equal(sample.hiddenShare(128),1);
+  assert.equal((await read(0)).hiddenShare(127),0);
+});

@@ -193,7 +193,7 @@ const touched = (r, ids) => ids.filter(id => { const c = r.counts[id]; return c.
     description: 'One record of every kind and more, for looking inside.', run: { command: ['python', 'make_specimens.py', '--out', '{output}'], environment: 'environments/test-python', sources: ['make_specimens.py'] } }, null, 2) + '\n');
   fs.writeFileSync(path.join(code, 'make_grid.py'), `import struct, sys
 from pathlib import Path
-frames = [struct.pack('<dd6f', i/4, i/8, 1-i, i, 0, 1, 1, 1) for i in range(2)]
+frames = [struct.pack('<dd6f', i/4, i/8, 1-i, i, 0, 0.25, 0.75, 1) for i in range(2)]
 Path(sys.argv[1]).write_bytes(bytes([0, 0, 1, 0, 0, 0]) + b''.join(frames))
 `);
   fs.writeFileSync(path.join(folder, 'datasets', 'voxels.json'), JSON.stringify({
@@ -265,7 +265,7 @@ Path(sys.argv[1]).write_bytes(bytes([0, 0, 1, 0, 0, 0]) + b''.join(frames))
   await frame(2);
   assert.notEqual(await voxelPixels(), before);
   assert.match(await evaluate(`document.querySelector('.grid-clock output').textContent`), /0.25 s/);
-  assert.match(await evaluate(`document.querySelector('.grid-volume [role=status]').textContent`), /0.5 m³ .*Grid X shift 0.125 m/);
+  assert.match(await evaluate(`document.querySelector('.grid-volume [role=status]').textContent`), /0.375 m³ .*Grid X shift 0.125 m/);
   assert.match(await evaluate(`document.querySelector('.voxel-record').textContent`), /Sliding grid/);
   const cutaway = await voxelPixels();
   await evaluate(`(() => {
@@ -275,6 +275,18 @@ Path(sys.argv[1]).write_bytes(bytes([0, 0, 1, 0, 0, 0]) + b''.join(frames))
     depth.dispatchEvent(new Event('input'));
   })()`);
   assert.notEqual(await voxelPixels(), cutaway);
+  assert.match(await evaluate(`document.querySelector('.grid-volume').textContent`), /below cutoff · 8.33333%/);
+  const whole = await voxelPixels();
+  await press('.grid-key input');
+  assert.equal(await evaluate(`document.querySelector('[aria-label="Filled cutoff"]').disabled`), true);
+  assert.notEqual(await voxelPixels(), whole);
+  const shades = await evaluate(`(() => {
+    const ctx = document.querySelector('.grid-volume canvas').getContext('2d');
+    return [160,480,800].map(x=>ctx.getImageData(x,270,1,1).data[2]);
+  })()`);
+  assert(shades[0] > 47 && shades[0] < shades[1] && shades[1] < shades[2]);
+  await press('.grid-key input');
+  assert.equal(await voxelPixels(), whole);
   check('The 3D dataset filter opens the voxel viewer and plays the next field at its physical time');
   await load('light', 'data');
   // For a failure's report: when the main area's scroll went back to 0, and what it showed then.

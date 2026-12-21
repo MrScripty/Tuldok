@@ -13,6 +13,17 @@ The cutoff changes the surface, while the reported volume integrates the
 original fractions over all unmasked cells. Use **Files** to read the other
 outputs. Selecting a declared binary file there opens the same viewer.
 
+The **below cutoff** percentage measures the share of the first material's
+full-grid volume in unmasked cells that fall below the selected fraction.
+A cell just below 0.50 stays below that cutoff. Camera position and cutaways
+do not affect the calculation. A surface can disappear while its material
+remains dispersed across cells.
+
+Select **Fraction slice** to inspect those mixed cells on an XY plane.
+**Depth** selects the Z layer. The colours range from dark at zero through
+blue at one, with solids in orange. The slice follows the same playback
+clock and uses the same frame. Switching back restores the 3D settings.
+
 A dataset can declare this layout in its definition.
 
 ```json
