@@ -60,14 +60,36 @@ class UsageError(Exception):
 
 # ------------------------------------------------------------- arguments
 
+class _ProjectParser(argparse.ArgumentParser):
+    def parse_args(self, args=None, namespace=None):
+        words = list(sys.argv[1:] if args is None else args)
+        if not words or words[0] not in ('sources', 'script', 'trial') or words.count('--') < 2:
+            return super().parse_args(words, namespace)
+
+        # Early Python 3.12 argparse strips a '--' from *each* positional.
+        # Only the first terminates Tuldok options. Protect subsequent literals,
+        # even when the terminator precedes the project folder or step name.
+        marker = '__tuldok_double_dash__'
+        while marker in words:
+            marker += '_'
+        start = words.index('--') + 1
+        words[start:] = [marker if word == '--' else word for word in words[start:]]
+        parsed = super().parse_args(words, namespace)
+        for field in ('code_root', 'folder', 'name'):
+            if getattr(parsed, field, None) == marker:
+                setattr(parsed, field, '--')
+        parsed.argv = ['--' if word == marker else word for word in parsed.argv]
+        return parsed
+
+
 def _parser():
     discover = ('Committed proposal handoff: tu decision-proposal list PROJECT --revision FULL_COMMIT\n'
                 'Named saved comparison: tu compare-saved-evidence PROJECT --check-review FILE\n'
                 'Saved validation case: tu saved-case PROJECT --summary\n'
                 'Named replay receipt: tu resume PROJECT RECEIPT --summary')
-    parser = argparse.ArgumentParser(prog='python -m tuldok_project',
-                                     description='Work with a Tuldok project folder.\n' + discover,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = _ProjectParser(prog='python -m tuldok_project',
+                            description='Work with a Tuldok project folder.\n' + discover,
+                            formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest='command', required=True)
     check = commands.add_parser('check', help='check a project folder against the format')
     check.add_argument('folder', help='the project folder (the one holding tuldok.json)')
