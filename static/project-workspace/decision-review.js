@@ -46,9 +46,12 @@ window.TuldokDecisionReview = (() => {
     const kept = el('section'); kept.append(el('h3', 'What is retained'));
     const retained = value.retained || {}, producer = retained.producer;
     const workingTree = producer?.scratch === true;
+    const adopted = retained.state === 'recorded' && isRun(producer?.run) && isCommit(producer.commit) &&
+      producer.adopted === true && producer.scratch === false;
     const revisionLabel = workingTree ? 'Recorded Git HEAD' : 'Source revision';
     kept.append(el('p', words(retained.state)));
     if (workingTree) kept.append(el('p', 'Working-tree run. The Git HEAD does not identify the exact code used.', 'note'));
+    if (adopted) kept.append(el('p', 'Adopted product. Supplied externally, not built by Tuldok in this workspace.', 'note'));
     citations(kept, producer, revisionLabel);
     if (retained.output) kept.append(el('p', 'Output: ' + words(retained.output.name) + ' · bytes not read by this review'));
     const latest = el('section'); latest.append(el('h3', 'Latest attempt'));
@@ -60,7 +63,10 @@ window.TuldokDecisionReview = (() => {
     if (openRun) runLinks(value, retained, producer, attempt, openRun, kept, latest);
     grid.append(kept, latest); box.append(grid);
     const relation = { 'retained-is-latest': 'The retained result comes from the latest attempt.', 'different-attempt': 'The latest attempt and the retained producer are different. Do not treat one as evidence for the other.', 'no-product': 'There is no retained product for this target.', unknown: 'The relationship between product and attempt could not be established.' };
-    box.append(el('p', relation[value.relation] || 'Product/attempt relationship is unavailable.', 'decision-relation'));
+    const relationship = adopted && sameProducer && attempt.state === 'adopted'
+      ? 'The latest record is the adoption of the retained product, not a build.'
+      : relation[value.relation] || 'Product/attempt relationship is unavailable.';
+    box.append(el('p', relationship, 'decision-relation'));
     const check = el('section'); check.append(el('h3', 'Input evidence'));
     const input = value.input_check || {}; check.append(el('p', input.state === 'not-requested' ? 'No input check was requested in this view. Group overlap, exposure and scientific independence are not established.' : 'Check status: ' + words(input.state)));
     // Only bounded diagnostic codes are shown; never local exception messages or paths.

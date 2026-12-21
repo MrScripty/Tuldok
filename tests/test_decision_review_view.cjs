@@ -39,6 +39,38 @@ for (const [value,label] of [[scratch,'Recorded Git HEAD'],[committed,'Source re
  const conflicting = {...same,latest_attempt:{...same.latest_attempt,commit:record.latest_attempt.commit}};
  assert.match(view.render(conflicting).children[1].children[1].text,/Recorded revision/);
 }
+// Native adoption has an exact run ID but no built Git revision. Show that on
+// the retained card, not just in the collapsed diagnostics or a second read.
+const adoptedPrior = {...record, retained:{...record.retained,producer:{
+  run:producer.run,commit:null,scratch:false,adopted:true}},latest_attempt:{
+  ...record.latest_attempt,commit:null,same_as_producer:false}};
+const adoptedCue = /Adopted product\. Supplied externally, not built by Tuldok in this workspace\./;
+const adoptedRelation = /latest record is the adoption of the retained product, not a build/;
+const adoptedBox = view.render(adoptedPrior);
+assert.match(adoptedBox.children[1].children[0].text,adoptedCue);
+assert.doesNotMatch(adoptedBox.children[1].children[1].text,/Adopted product|Working-tree|Recorded revision/);
+assert.match(adoptedBox.children[2].text,/Do not treat one as evidence for the other/);
+assert.match(adoptedBox.text,/Output bytes were not verified/);
+assert.match(adoptedBox.text,/not verified or approved. Nothing has been launched/);
+const adoptedCurrent = {...adoptedPrior,relation:'retained-is-latest',latest_attempt:{
+  run:producer.run,commit:null,state:'adopted',exit_status:null,same_as_producer:true}};
+const sameAdopted = view.render(adoptedCurrent);
+assert.match(sameAdopted.children[2].text,adoptedRelation);
+assert.doesNotMatch(sameAdopted.children[1].children[0].text,/Source revision|Working-tree/);
+for (const flags of [{adopted:false},{adopted:'true'},{scratch:true},{scratch:'false'},{run:'short'},{commit:'invalid'}]) {
+  const malformed = {...adoptedCurrent,retained:{...adoptedCurrent.retained,producer:{
+    ...adoptedCurrent.retained.producer,...flags}}};
+  const card = view.render(malformed);
+  assert.doesNotMatch(card.children[1].children[0].text,adoptedCue);
+  assert.doesNotMatch(card.children[2].text,adoptedRelation);
+  if (flags.scratch === true) assert.match(card.children[1].children[0].text,/Working-tree run/);
+}
+for (const latest of [{same_as_producer:false},{same_as_producer:'true'},{run:'e'.repeat(32)},
+  {commit:'f'.repeat(40)},{state:'failed'}]) {
+  const mismatched = view.render({...adoptedCurrent,latest_attempt:{...adoptedCurrent.latest_attempt,...latest}});
+  assert.match(mismatched.children[1].children[0].text,adoptedCue);
+  assert.doesNotMatch(mismatched.children[2].text,adoptedRelation);
+}
 (async()=>{
  let calls=[],resolve;let s={};const root=view.mount([{kind:'step',reference:'steps/test',title:'Test'}],(...args)=>{calls.push(args);return new Promise(r=>resolve=r)},s);
  const [select,textarea,button,status,output]=root.children.slice(2);assert.equal(calls.length,0);assert.equal(select.attributes['aria-label'],'Target to review');assert.equal(textarea.maxLength,2000);select.value='steps/test';textarea.value='Review held-out evidence';
