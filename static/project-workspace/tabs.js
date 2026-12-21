@@ -372,7 +372,9 @@
           });
         }
         for (const [index, e] of row.examples.entries()) {
-          const label = e.case + (e.target == null ? ' · unavailable' : ' · measured ' + fmt(e.value) + ' · limit ' + fmt(e.target));
+          const measured = Number.isFinite(e.value) ? ' · measured ' + fmt(e.value) : '';
+          const limit = e.target == null ? ' · limit unavailable' : ' · limit ' + fmt(e.target);
+          const label = e.case + (measured ? measured + limit : ' · unavailable');
           window.LabCases.checkedCase(cases, label, e.selection, 'example:' + report.benchmark + ':' + i + ':' + index);
         }
         info.appendChild(cases);
@@ -1179,7 +1181,7 @@
     } else frag.appendChild(h('p', 'note', 'No shared case IDs. Check the selected columns and split before comparing error rates.'));
   }
 
-  function outputRows(page, inspect) {
+  function outputRows(page, inspect, indexCase) {
     const table = h('table', 'tv csv-table');
     table.setAttribute('aria-label', page.counts ? 'Paired predictions' : 'Output preview');
     table.appendChild(headRow(page.columns.map(value => [value, null])));
@@ -1197,6 +1199,7 @@
         }
         tr.appendChild(td);
       }
+      if (indexCase && tr.firstChild) indexCase(row[0], tr.firstChild);
       if (page.counts) {
         tr.lastChild.textContent = row.at(-1).replace('_', ' ');
         tr.lastChild.className = row.at(-1);
@@ -2550,19 +2553,54 @@
     add(page.next, 'Next', 'csv-next');
   }
 
-  function showTableControls(box, page) {
+  function checkedHistoricalCaseIndex(note) {
+    const { table, files, validation } = note.comparison, view = note.view;
+    if (!table?.counts || table.display !== undefined || !Array.isArray(table.rows) || !Array.isArray(files) ||
+        !Array.isArray(validation) || !Array.isArray(view?.controls?.agreement) || !view.compare ||
+        table.columns?.length !== 5 || table.columns[0] !== 'case') return null;
+    const columns = table.summary?.columns;
+    if (!columns || !['key', 'truth', 'prediction', 'baseline'].every(name =>
+      typeof columns[name] === 'string' && columns[name] && columns[name] === view.compare[name])) return null;
+    const hasFile = (side, selection) => {
+      if (!side || typeof selection.target !== 'string') return false;
+      const ref = selection.target.startsWith('steps/') ? selection.target : 'steps/' + selection.target;
+      return ref === side.reference && selection.output === side.output && validation.includes(ref) &&
+        typeof side.run === 'string' && /^[a-f0-9]{32}(?![\s\S])/.test(side.run) &&
+        typeof side.file_sha256 === 'string' && /^[a-f0-9]{64}(?![\s\S])/.test(side.file_sha256) &&
+        files.filter(file => file.state === 'matched' && file.comparison === 'bytes' && file.target === ref &&
+          file.subject === '' && file.name === side.output && file.run === side.run && file.sha256 === side.file_sha256).length === 1;
+    };
+    if (!hasFile(table.source, view) || !hasFile(table.baseline, view.compare)) return null;
+    return new Set(view.controls.agreement);
+  }
+
+  function showTableControls(box, page, indexed, showCase) {
     if (page.controls) {
       const controls = h('section', 'csv-controls');
       controls.setAttribute('aria-label', 'Controls before filtering');
       controls.appendChild(h('h5', null, 'Controls before filtering · author criteria'));
       for (const item of page.controls) {
         controls.appendChild(h('p', item.exceptions ? 'exception' : null, item.description));
+        const id = item.first_exception, pair = item.observed;
+        if (!showCase || !indexed.columns.has(item.column) || !Number.isSafeInteger(item.checked) ||
+            !Number.isSafeInteger(item.exceptions) || item.exceptions < 1 || item.exceptions > item.checked ||
+            typeof id !== 'string' || !id.trim() || typeof pair?.selected !== 'string' || !pair.selected.trim() ||
+            typeof pair?.baseline !== 'string' || !pair.baseline.trim() || pair.selected === pair.baseline) continue;
+        const cell = indexed.cases.get(id);
+        if (cell) {
+          cell.tabIndex = -1;
+          controls.appendChild(button('btn sm', 'Show first exception for ' + item.column + ' · case ' + id, () => {
+            if (controls.isConnected && cell.isConnected && showCase()) cell.focus();
+          }));
+        } else if (!indexed.cases.has(id)) {
+          controls.appendChild(h('p', 'small muted', 'The first checked exception is not on this page.'));
+        }
       }
       box.appendChild(controls);
     }
   }
 
-  function savedRows(page, view, changePage) {
+  function savedRows(page, view, changePage, history) {
     const box = h('section', 'saved-rows');
     box.setAttribute('aria-label', 'Saved CSV view');
     box.appendChild(h('h4', null, 'Exploratory view · ' + page.source.reference + ' · ' + page.source.output));
@@ -2572,10 +2610,13 @@
       box.appendChild(h('p', 'small', counts.improved + ' improved · ' + counts.regressed
         + ' regressed · ' + counts.unpaired + ' unpaired · showing ' + (view.outcome || 'all').replace('_', ' ')));
     }
-    showTableControls(box, page);
+    const indexed = history && {columns:history.columns,cases:new Map()};
+    const table = outputRows(page.display || page, null, indexed && ((id, cell) =>
+      indexed.cases.set(id, indexed.cases.has(id) ? null : cell)));
+    showTableControls(box, page, indexed, history?.active);
     const bar = h('div', 'filters saved-paging');
     tablePaging(bar, page, changePage, ' rows');
-    box.append(bar, outputRows(page.display || page));
+    box.append(bar, table);
     if (page.display) {
       const raw = h('details');
       raw.append(h('summary', null, 'Raw CSV values'), outputRows(page));
@@ -2717,7 +2758,7 @@
     return section;
   }
 
-  function comparisonEvidence(note, changePage, openBenchmark) {
+  function comparisonEvidence(note, changePage, openBenchmark, history) {
     const { citation, state, plan, files, assessments, from_plans: plans } = note.comparison;
     const evidence = citation || note.comparison;
     const report = citation ? note.followups[citation.followup - 1] : note;
@@ -2754,7 +2795,7 @@
     }
     showSharedInputs(box, note.comparison);
     if (note.comparison.input_history?.length) box.appendChild(inputHistory(note.comparison.input_history));
-    if (note.comparison.table) box.appendChild(savedRows(note.comparison.table, note.view, changePage));
+    if (note.comparison.table) box.appendChild(savedRows(note.comparison.table, note.view, changePage, history));
     showLocalInputs(box, plan);
     const context = [h('p', 'small', report.evidence)];
     if (citation) context.push(h('p', 'mono', 'Receipt at ' + citation.revision + ' · SHA-256 ' + citation.sha256));
@@ -3198,6 +3239,8 @@
             body.replaceChildren(h('p', 'note', 'Could not check that page against the selected historical plans. Verify again from Overview.'));
             return;
           }
+          const columns = scope.args.view === true ? checkedHistoricalCaseIndex(note) : null;
+          const history = columns && { columns, active:() => active() && body.isConnected && scope.read === shown };
           body.replaceChildren(comparisonEvidence(note, offset => {
             if (!active() || !body.isConnected || scope.read !== shown || scope.args.view !== true ||
                 !Number.isSafeInteger(offset) || offset < 0) return;
@@ -3205,7 +3248,7 @@
             scope.read = P.call('saved_case', args).then(answer => matchedHistoricalStudy(answer?.study, args) ? answer.study : null,
               () => null);
             display();
-          }), h('p', 'small', 'Proposed next experiment · author interpretation unchecked'),
+          }, undefined, history), h('p', 'small', 'Proposed next experiment · author interpretation unchecked'),
           h('p', 'decision-text', note.next_experiment));
         });
       }

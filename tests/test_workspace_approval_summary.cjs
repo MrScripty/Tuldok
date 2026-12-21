@@ -164,7 +164,8 @@ console.log('Needs you routes matching visible summaries to their distinct exact
 const tabs = path.join(__dirname,'../static/project-workspace/tabs.js');
 const tabsSource = fs.readFileSync(tabs,'utf8'), exposeFixture = '  S.paint = paint;';
 assert.ok(tabsSource.includes(exposeFixture));
-vm.runInContext(tabsSource.replace(exposeFixture, '  S.assessmentFixture = assessmentSection; S.comparisonChartFixture = chartSection;\n' + exposeFixture),
+vm.runInContext(tabsSource.replace(exposeFixture, '  S.assessmentFixture = assessmentSection; S.comparisonChartFixture = chartSection;\n' +
+  '  S.checkedReportFixture = checkedReport; S.receiptResultFixture = receiptResult;\n' + exposeFixture),
   context,{filename:tabs});
 const savedDecisionScreen = window.LabScreens.savedDecision;
 // Existing chart response: the server has stripped the legacy producer's recipe and title.
@@ -330,6 +331,54 @@ assert.deepEqual(labels(renderAssessment(false)),[]);
 assert.deepEqual(labels(renderAssessment(true,{...assessed,reproduction:'pending'})),[]);
 assert.deepEqual(ordinary(),['Save']);
 console.log('Assessed Git summary publication is owner-only; ordinary Save remains available to an editor.');
+
+function objectivePartialMeasurements() {
+  const S = window.LabScreens, P = window.TuldokProject;
+  const forbidden = () => assert.fail('Rendering must not read, navigate or request work.');
+  const validation = ['benchmarks/score'], file = {target:validation[0], subject:'fit-a', name:'results',
+    run:'a'.repeat(32), commit:'b'.repeat(40), sha256:'c'.repeat(64), comparison:'observations', state:'matched', producer:'cited-run'};
+  file.original = {source:'receipt', run:file.run, commit:file.commit};
+  const note = {question:'Does validation repeat?',outcome:'The author says the candidate passed.',
+    limitation:'Only the selected evidence.',evidence:'Use the two recorded cases.',next_experiment:'Review the control.'};
+  const count = {benchmark:'score',subject:'fit-a',metric:'error',above:2,count:1,cases:2};
+  const rule = {title:'Beat zero',subject:'fit-a',metric:'error',at_most:1,baseline:'zero'};
+  const selection = {benchmark:'score',subject:'fit-a',metric:'error',case:'y',case_group:'',
+    run:file.run,baseline:'zero',baseline_run:'d'.repeat(32)};
+  const view = {name:'score',title:'Score',metrics:[errorMetric]};
+  const append = Node.prototype.append, read = P.read, call = P.call;
+  Node.prototype.append = function(...nodes) { return append.call(this,...nodes.map(n=>typeof n==='string'?new Node('#text',n):n)); };
+  P.read = P.call = forbidden;
+  try {
+    for (const [example, status, expected] of [
+      // Stock assessment has a measured candidate, but cannot establish its paired target.
+      [{case:'y',value:4,target:null}, 'incomplete', 'y · measured 4 · limit unavailable'],
+      [{case:'y',value:0,target:null}, 'incomplete', 'y · measured 0 · limit unavailable'],
+      [{case:'y',value:null,target:null}, 'incomplete', 'y · unavailable'],
+      [{case:'y',value:4,target:3,selection}, 'missed', 'y · measured 4 · limit 3'],
+    ]) {
+      const report = {benchmark:'score',reproduction:'undeclared',metrics:[],objectives:[{rule,status,passed:1,cases:2,
+        misses: status === 'missed' ? 1 : null,examples:[example]}]};
+      const comparison = {state:'matched',validation,files:[file],assessments:[report],studies:{score:view},
+        plan:{steps:[],targets:validation,counts:{build:0}},coverage:{validation:'matched',final:'undeclared'},
+        receipt_check:{all_files_matched:true},count_checks:[{recorded:count,measured:{count:1,cases:2},state:'matched'}]};
+      const train = S.checkedReportFixture({...note,comparison},{},{openBenchmark:forbidden,go:forbidden},forbidden,null,{ui:{}});
+      const receipt = S.receiptResultFixture({...comparison,study:note},new Date(0),forbidden,forbidden,forbidden);
+      for (const panel of [train,receipt]) {
+        assert.match(panel.text,/Author report · interpretation unchecked The author says the candidate passed/);
+        assert.match(panel.text,/The local outputs match the receipt.*Count matches/);
+        const row = only(flatPlot(panel),n=>n.className==='objective');
+        assert.match(row.text,status==='missed'?/1\/2 passed · 1 missed/:/1\/2 · incomplete/);
+        assert.equal(only(flatPlot(row),n=>n.className==='mono').text,expected);
+        assert.deepEqual(row.buttons.map(b=>b.text),status==='missed'?[expected]:[]);
+      }
+    }
+  } finally {
+    Node.prototype.append = append;
+    P.read = read;
+    P.call = call;
+  }
+  console.log('Checked reports preserve known measurements without claiming an unavailable limit or a scientific pass.');
+}
 
 // Run the actual Train preview click handler. Only its existing inspect read is allowed.
 async function pendingPreview() {
@@ -1705,6 +1754,84 @@ async function openCheckedHistoricalStudy() {
     }
   }
 }
+async function historicalControlCaseFocus() {
+  const P=window.TuldokProject, S=window.LabScreens;
+  const id=c=>c.repeat(32), plan=id('b'), check='a'.repeat(64), commit='d'.repeat(40);
+  const refs=['steps/gpu-two','steps/gpu-one'];
+  const cols={key:'id',truth:'label',prediction:'new',baseline:'old'};
+  const [source,baseline]=refs.map((reference,i)=>({reference,run:id(i?'f':'e'),output:'times',
+    file_sha256:(i?'1':'2').repeat(64),current:false}));
+  const files=[source,baseline].map(s=>({target:s.reference,subject:'',run:s.run,name:s.output,commit,sha256:s.file_sha256,
+    state:'matched',producer:'cited-run',comparison:'bytes',original:{source:'receipt',run:s.run,commit}}));
+  const view={target:'gpu-two',output:'times',outcome:'regressed',compare:{target:'gpu-one',output:'times',...cols},
+    controls:{agreement:['vote']}};
+  const row=['01','A','A','B','regressed'];
+  const calls=[], focused=[];
+  P.read=()=>assert.fail('Historical controls must not read current products.');
+  P.call=()=>assert.fail('The already displayed case must not trigger another read.');
+  const descriptors=['isConnected','focus','lastChild'].map(key=>[key,Object.getOwnPropertyDescriptor(Node.prototype,key)]);
+  Node.prototype.isConnected=true;
+  Node.prototype.focus=function(){focused.push(this);};
+  Object.defineProperty(Node.prototype,'lastChild',{configurable:true,get(){return this.children.at(-1);}});
+  try {
+    for(const {label,first,rows=[row],modified={},noteEdit={},inPage=false,offPage=false} of [
+      {label:'exact visible first exception',first:'01',inPage:true},
+      {label:'different literal key with same numeric interpretation',first:'1',offPage:true},
+      {label:'empty saved page',first:'01',rows:[],offPage:true},
+      {label:'duplicate case key cannot select exactly one cell',first:'01',rows:[row,[...row]]},
+      {label:'numeric id is not an exact case key',first:1},
+      {label:'display projection not separately bound',first:'01',modified:{display:{rows:[row]}}},
+      {label:'missing historical input digest',first:'01',modified:{source:{...source,file_sha256:undefined}}},
+      {label:'different case column',first:'01',modified:{summary:{columns:{...cols,key:'row'}}}},
+      {label:'authored text alone is not a check',first:'01',modified:{controls:[]}},
+      {label:'returned column not selected by author',first:'01',noteEdit:{view:{...view,controls:{agreement:['old']}}}},
+    ]) {
+      identity=inspector;
+      const control={column:'vote',checked:2,exceptions:1,first_exception:first,observed:{selected:'B',baseline:'Y'},
+        description:'"vote" · 1 exception in 2 · first exception at case '+JSON.stringify(first)+' · selected "B", baseline "Y"'};
+      const table={source,baseline,counts:{improved:1,regressed:1,both_correct:0,both_wrong:0,unpaired:1},
+        controls:[control],columns:['case','reference','baseline','prediction','outcome'],
+        summary:{columns:cols,matched:2,selected_errors:1,baseline_errors:1,selected_rate:.5,baseline_rate:.5},
+        rows,offset:0,previous:null,next:null,total:rows.length,...modified};
+      if (modified.display) table.display={...table,...modified.display,display:undefined};
+      if (modified.summary) table.summary={...table.summary,matched:2,selected_errors:1,baseline_errors:1,
+        selected_rate:.5,baseline_rate:.5};
+      const note={checksum:check,validation:refs,view,question:'Better?',outcome:'One regression.',evidence:'Read the control.',
+        limitation:'Two paired cases.',next_experiment:'Check a new sample.',
+        comparison:{state:'matched',plan:{steps:[],counts:{build:0}},files,assessments:[],from_plans:[plan],validation:refs,table},
+        ...noteEdit};
+      const scope={args:{check,from_plans:[plan],view:true},actor:inspector,read:Promise.resolve(note)};
+      const state={screen:'train',sel:{train:'history-study'},ui:{historicalStudy:scope}};
+      const main=new Node('main'); main._view='train/history-study';
+      S.train(main,new Node('aside'),state,{go:(...args)=>calls.push(args)},{});
+      await new Promise(ok=>setImmediate(ok));
+      assert.equal(focused.length,0,label);
+      assert.match(main.text,/Selected evidence · read only/,label);
+      const jump=main.buttons.find(b=>b.textContent==='Show first exception for vote · case 01');
+      assert.equal(!!jump,inPage,label);
+      assert.equal(main.text.includes('The first checked exception is not on this page.'),offPage,label);
+      if(jump) {
+        jump.listeners.click();
+        assert.equal(focused.length,1,label);
+        assert.equal(focused[0].tagName,'TD',label);
+        assert.equal(focused[0].textContent,'01',label);
+        assert.equal(focused[0].tabIndex,-1,label);
+        focused.length=0;
+        jump.listeners.click();
+        focused.length=0;
+        scope.read=Promise.resolve(note); // Old page control cannot focus after its read is replaced.
+        jump.listeners.click();
+        assert.equal(focused.length,0,label);
+      }
+      assert.deepEqual(calls,[],label);
+    }
+  } finally {
+    for(const [key,value] of descriptors) {
+      if(value) Object.defineProperty(Node.prototype,key,value); else delete Node.prototype[key];
+    }
+  }
+  console.log('Historical control checks can focus one literal first exception only if it is already on the same checked page.');
+}
 async function checkPriorLinkedFollowup() {
   // Same distinct receipts and unlinked latest question as the CaseNotes CLI history fixture.
   const P=window.TuldokProject, check='e'.repeat(64);
@@ -1854,5 +1981,6 @@ async function proposalStepEditorWiring() {
   console.log('Proposal editor and Decision Review run handoffs use existing navigation and scopes.');
 }
 pendingPreview().then(stopRequested).then(coldAssessment).then(savedStepPlan).then(checkedProducerLinks)
+  .then(objectivePartialMeasurements)
   .then(declinedActivityRoute).then(currentBenchmarkRoute).then(caseReturnContinuity).then(inspectExactPredictionRow).then(modelComparisonIntervals).then(frontierRingExplanation)
-  .then(allSubjectsMeasuredHeading).then(verifyCitedBuilds).then(openCheckedHistoricalStudy).then(checkPriorLinkedFollowup).then(proposalStepEditorWiring).catch(error => { console.error(error); process.exitCode = 1; });
+  .then(allSubjectsMeasuredHeading).then(verifyCitedBuilds).then(openCheckedHistoricalStudy).then(historicalControlCaseFocus).then(checkPriorLinkedFollowup).then(proposalStepEditorWiring).catch(error => { console.error(error); process.exitCode = 1; });
