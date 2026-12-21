@@ -3,6 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 class Node {
  constructor(tag){this.tagName=tag;this.children=[];this.attributes={};this.listeners={};this.textContent='';this.value='';this.isConnected=true;this.dataset={};}
  append(...nodes){this.children.push(...nodes)}
+ insertBefore(node,anchor){this.children.splice(this.children.indexOf(anchor),0,node)}
  setAttribute(k,v){this.attributes[k]=v}
  addEventListener(k,v){this.listeners[k]=v}
  replaceChildren(...n){this.children=n}
@@ -214,6 +215,124 @@ for (const latest of [{same_as_producer:false},{same_as_producer:'true'},{run:'e
   replace(runView); await olderRead;
   assert.equal(buttons(inFlight).length,0);
   assert.equal(nav.length,2);
+ }
+ {
+  // Production adapter plus renderer; the injected responses are inert, and
+  // the independent Python suite proves these registered contract hashes.
+  const headers = {1:'a0a3c8048e23f149e399cffd5234cf9c0ec0ed9624378e3332726cb62603fa8d',
+    2:'ca014259be661a7b2af6e1a0a152b304a2aca98e5d6af01607aa22166905c67b'};
+  const ref='steps/test', a='a'.repeat(32), b='b'.repeat(32), c='c'.repeat(32);
+  const old={...record,reference:ref,retained:{...record.retained,producer:{run:a,commit:producer.commit,scratch:false,adopted:false}},
+    latest_attempt:{run:b,commit:record.latest_attempt.commit,state:'failed',same_as_producer:false,exit_status:17},
+    proposed_next_step:{state:'authored',text:'Check the failed preflight.'}};
+  const newer={...old,latest_attempt:{...old.latest_attempt,run:c,state:'succeeded',exit_status:0}};
+  function transport(start, answer=old) {
+   let versions=start, result=answer, failure=null, calls=[];
+   const response=(value,status=200)=>({ok:status===200,status,json:async()=>value});
+   const env={window:{TuldokAuth:{fetch:async(url, options)=>{
+    if (url==='/api/agent/capabilities') {
+     calls.push(['capabilities']);
+     return response({operations:[{id:'project.summary',contracts:[{version:1,sha256:'d'.repeat(64)}]},
+       {id:'project.decision_review',contracts:versions.map(version=>({version,sha256:headers[version]}))}]});
+    }
+    calls.push([url,options.headers['Tuldok-Operation-Contract'],JSON.parse(options.body)]);
+    if (url==='/api/project/summary') return response({});
+    assert.equal(url,'/api/project/decision_review');
+    if (failure) return response({error:'No project record was read.',code:failure},409);
+    return response(result);
+   }}},document:context.document};
+   for (const file of ['adapter.js','decision-review.js']) vm.runInNewContext(
+     fs.readFileSync(path.join(__dirname,'../static/project-workspace',file),'utf8'),env);
+   const P=env.window.TuldokProject, V=env.window.TuldokDecisionReview;
+   const nav=[];
+   const mount=(state={reference:ref})=>V.mount([{kind:'step',reference:ref}],P.call,state,()=>true,run=>nav.push(run),
+     P.decisionReviewRunGuards);
+   return {P,calls,nav,mount,change:next=>{versions=next},answer:value=>{result=value},fail:code=>{failure=code}};
+  }
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  const inspect=card=>card.children.find(node=>node.tagName==='button');
+  const folded=card=>card.children.find(node=>node.tagName==='details');
+  const input=(box,role)=>box.children.flatMap(node=>node.children)
+    .find(node=>node.dataset.key==='decision-review-expected_'+role);
+  const contentOf=card=>card.children.at(-1);
+  const choose=(box,role,value)=>{const field=input(box,role);field.value=value;field.listeners.input();};
+  const transport2=transport([1,2]);
+  const empty=transport2.mount();
+  await tick();
+  assert.deepEqual(transport2.calls,[],'Mount must not negotiate a second, or even first, capabilities request.');
+  assert.equal(folded(empty),undefined);
+  await transport2.P.call('summary'); // existing workspace startup, not part of the feature
+  const draft={reference:ref,next:old.proposed_next_step.text}, card=transport2.mount(draft);
+  await tick();
+  const fields=folded(card); assert.equal(fields.open,false);
+  assert.deepEqual(fields.children.filter(node=>node.tagName==='label').map(node=>node.textContent.trim()),
+    ['Expected retained producer ID','Expected latest attempt ID']);
+  assert.equal(transport2.calls.filter(call=>call[0]==='capabilities').length,1);
+  choose(fields,'producer',a); choose(fields,'latest',b+'\n');
+  await inspect(card).listeners.click();
+  assert.match(card.text,/Use full lowercase 32-character run IDs/);
+  assert.equal(transport2.calls.length,2,'Invalid local IDs cannot reach the operation.');
+  choose(fields,'latest',b);
+  await inspect(card).listeners.click();
+  assert.deepEqual(transport2.calls.at(-1),['/api/project/decision_review','project.decision_review/2/'+headers[2],
+    {reference:ref,next_step:old.proposed_next_step.text,expected_producer:a,expected_latest:b}]);
+  assert.match(contentOf(card).text,new RegExp('Latest attempt failed.*Run '+b+'.*Exit status: 17'));
+  const [retained,failed]=contentOf(card).children[0].children[1].children;
+  retained.children.find(n=>n.tagName==='button').listeners.click();
+  failed.children.find(n=>n.tagName==='button').listeners.click();
+  assert.deepEqual(transport2.nav,[a,b]);
+  transport2.fail('stale');
+  await inspect(card).listeners.click();
+  assert.match(card.text,/Review is stale/);
+  assert.equal(contentOf(card).children.length,0);
+  assert.equal(input(fields,'latest').value,b,'Stale preserves the author’s exact selection, not an obsolete result.');
+  failed.children.find(n=>n.tagName==='button').listeners.click();
+  assert.deepEqual(transport2.nav,[a,b]);
+  // Even if a same-v2 response is inconsistent, never show a replacement next to the authored proposal.
+  transport2.fail(null); transport2.answer(newer);
+  await inspect(card).listeners.click();
+  assert.match(card.text,/Review is stale/);
+  assert.doesNotMatch(contentOf(card).text,new RegExp(c));
+  choose(fields,'producer',''); choose(fields,'latest','');
+  await inspect(card).listeners.click();
+  assert.deepEqual(transport2.calls.at(-1).at(-1),{reference:ref,next_step:old.proposed_next_step.text});
+  assert.match(contentOf(card).text,new RegExp(c));
+  const legacy=transport([1],newer);
+  await legacy.P.call('summary');
+  const legacyCard=legacy.mount();
+  await tick();
+  assert.equal(folded(legacyCard),undefined);
+  await inspect(legacyCard).listeners.click();
+  assert.deepEqual(legacy.calls.at(-1),['/api/project/decision_review','project.decision_review/1/'+headers[1],{reference:ref}]);
+  const legacyBound=legacy.mount({reference:ref,expected_latest:b});
+  await tick();
+  const count=legacy.calls.length;
+  await inspect(legacyBound).listeners.click();
+  assert.match(legacyBound.text,/does not offer exact run checks/);
+  assert.equal(legacy.calls.length,count,'Stored explicit pins must not fall back to a v1 read.');
+  await assert.rejects(legacy.P.call('decision_review',{reference:ref,expected_latest:b}),
+    {code:'run-guards-unavailable'});
+  assert.equal(legacy.calls.length,count,'Actual v1 adapter must stop the POST even if the browser already supplied a pin.');
+  // A downgrade after the checked fields have mounted cannot strip a pin or retry unpinned.
+  transport2.fail('contract_mismatch'); transport2.change([1]);
+  choose(fields,'latest',b);
+  await inspect(card).listeners.click(); // existing error handling forgets the obsolete v2 capability once
+  const posted=transport2.calls.filter(call=>call[0]==='/api/project/decision_review').length;
+  await inspect(card).listeners.click();
+  assert.match(card.text,/does not offer exact run checks/);
+  assert.equal(transport2.calls.filter(call=>call[0]==='/api/project/decision_review').length,posted);
+  assert.equal(input(fields,'latest').value,b);
+  const remounted = transport2.mount(draft);
+  await tick();
+  const copy = folded(remounted);
+  assert.equal(input(copy,'latest').value,b);
+  choose(fields,'latest',c); // retained old DOM handlers cannot change a mounted selection
+  assert.equal(draft.expected_latest,b);
+  const obsoleteCalls = transport2.calls.length;
+  await inspect(card).listeners.click();
+  assert.equal(transport2.calls.length,obsoleteCalls);
+  input(copy,'latest').isConnected=false; choose(copy,'latest',c);
+  assert.equal(draft.expected_latest,b);
  }
  console.log('Decision Review view: all assertions passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

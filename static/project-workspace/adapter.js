@@ -54,11 +54,23 @@ window.TuldokProject = (() => {
     if (!available.has(name)) throw Error('This Tuldok does not offer ' + name + '.');
     return available.get(name);
   }
+  const decisionReviewV2 = header => typeof header === 'string' &&
+    /^project\.decision_review\/2\/[0-9a-f]{64}(?![\s\S])/.test(header);
+  // Read only the same capabilities promise already used by ordinary workspace calls.
+  function decisionReviewRunGuards() {
+    const offered = contracts;
+    return offered ? offered.then(available => offered === contracts &&
+      decisionReviewV2(available.get('project.decision_review')), () => false) : Promise.resolve(false);
+  }
   async function call(name, body = {}) {
     try {
+      const selected = await selection('project.' + name);
+      if (name === 'decision_review' && (Object.hasOwn(body, 'expected_producer') || Object.hasOwn(body, 'expected_latest')) &&
+          !decisionReviewV2(selected)) throw Object.assign(Error('Exact Decision Review run checks are not supported.'),
+                                                            {code:'run-guards-unavailable'});
       const response = await window.TuldokAuth.fetch('/api/project/' + name, {
         method: 'POST', cache: 'no-store',
-        headers: { 'Content-Type': 'application/json', 'Tuldok-Operation-Contract': await selection('project.' + name) },
+        headers: { 'Content-Type': 'application/json', 'Tuldok-Operation-Contract': selected },
         body: JSON.stringify(body)
       });
       return await json(response);
@@ -417,5 +429,5 @@ window.TuldokProject = (() => {
     return out;
   }
 
-  return { KINDS, UNSET, WATCHED, poll, INSPECTION_MS, active, kindLabel, stateWord, call, opening, read, peek, forget, forgetBut, forgetAll, map, setDrafts, trackName, better, units, standing, needs, titleOf, day, trainingLabel, product, annotations, annotationsUnsaved };
+  return { KINDS, UNSET, WATCHED, poll, INSPECTION_MS, active, kindLabel, stateWord, call, decisionReviewRunGuards, opening, read, peek, forget, forgetBut, forgetAll, map, setDrafts, trackName, better, units, standing, needs, titleOf, day, trainingLabel, product, annotations, annotationsUnsaved };
 })();

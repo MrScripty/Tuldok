@@ -422,23 +422,24 @@ window.LabScreens = (() => {
           if (state.ui.fromCase?.run === run) act.keepUI('fromCase', null);
           act.go('train', 'run:' + run);
         };
+        const actor = window.TuldokAuth.identity();
+        const sameOverview = () => actor === window.TuldokAuth.identity() &&
+          state.screen === 'overview' && state.sel.overview !== 'report';
         if (window.TuldokDecisionReview && d.v) {
           const review = state.ui.decisionReview || (state.ui.decisionReview = {});
           const activeReview = () => state.ui.decisionReview === review && window.LabActions.may('inspect');
           frag.appendChild(window.TuldokDecisionReview.mount(d.v.definitions, P.call, review, activeReview, run => {
             if (activeReview()) openDecisionRun(run);
-          }));
+          }, P.decisionReviewRunGuards, sameOverview));
         }
         if (window.TuldokDecisionProposal) {
           const proposal = state.ui.decisionProposal || (state.ui.decisionProposal = {});
           const activeProposal = () => state.ui.decisionProposal === proposal && window.LabActions.may('inspect');
-          const actor = window.TuldokAuth.identity();
           frag.appendChild(window.TuldokDecisionProposal.mount(P.call, proposal, activeProposal, {
             allowed: () => !!E && window.LabActions.may('edit') && window.LabActions.may('request'),
             open: ref => act.select('edit:' + ref),
           }, run => {
-            if (activeProposal() && actor === window.TuldokAuth.identity() &&
-                state.screen === 'overview' && state.sel.overview !== 'report') openDecisionRun(run);
+            if (activeProposal() && sameOverview()) openDecisionRun(run);
           }));
         }
       }

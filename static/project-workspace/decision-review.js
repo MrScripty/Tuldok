@@ -80,7 +80,7 @@ window.TuldokDecisionReview = (() => {
     for (const item of Array.isArray(value.limits) ? value.limits : []) limits.append(el('li', typeof item === 'string' ? item : JSON.stringify(item)));
     more.append(el('p', value.notice || 'No scientific verification or execution approval.'), limits, el('pre', JSON.stringify(value, null, 2))); box.append(more); return box;
   }
-  function mount(definitions, call, state = {}, isCurrent = () => true, openRun) {
+  function mount(definitions, call, state = {}, isCurrent = () => true, openRun, runGuards, guardScope = isCurrent) {
     const root = el('section', null, 'decision-review'); root.append(el('h2', 'Decision review'), el('p', 'Read the retained result and latest attempt together before deciding what to try next.', 'note'));
     const choices = definitions.filter(d => !d.removed && d.kind === 'step');
     if (!choices.length) { root.append(el('p', 'Declare a step or model to review its attempts. No run is needed to create a definition.', 'empty')); return root; }
@@ -90,11 +90,50 @@ window.TuldokDecisionReview = (() => {
     const next = el('textarea'); next.maxLength = 2000; next.rows = 2; next.value = state.next || ''; next.setAttribute('aria-label', 'Proposed next step (author supplied, not approved)'); next.placeholder = 'Optional: proposed next step. This does not approve or launch work.';
     const read = el('button', 'Read decision', 'btn sm'); read.type = 'button';
     const status = el('p', '', 'note'); status.setAttribute('role', 'status'); const content = el('div');
+    let guardsAvailable = false, guardControls, guardBox;
+    const guardMount = {};
+    state.guardMount = guardMount;
+    const activeGuardMount = () => isCurrent() && state.guardMount === guardMount;
+    const mayUseGuard = node => activeGuardMount() && node.isConnected && guardScope();
+    const guardUnavailable = 'This workspace does not offer exact run checks. Clear the supplied IDs to read the latest evidence instead.';
+    function readGuards() {
+      return Object.fromEntries(['expected_producer', 'expected_latest'].filter(key => state[key])
+        .map(key => [key, state[key]]));
+    }
+    function showRunGuards() {
+      if (guardControls) return;
+      const box = guardBox = el('details');
+      box.open = !!Object.keys(readGuards()).length;
+      box.append(el('summary', 'Check specific run IDs'),
+        el('p', 'Optional. Use full 32-character IDs from a previous review. This check will not substitute another run for a supplied ID.', 'note'));
+      guardControls = [['expected_producer', 'Expected retained producer ID'], ['expected_latest', 'Expected latest attempt ID']]
+        .map(([key, label]) => {
+          const wrap = el('label', label + ' '); const field = el('input');
+          field.type = 'text'; field.autocomplete = 'off'; field.spellcheck = false;
+          field.dataset.key = 'decision-review-' + key; field.value = state[key] ?? ''; field.disabled = !!state.pendingRead;
+          field.addEventListener('input', () => {
+            if (!mayUseGuard(field) || state.pendingRead) return;
+            state[key] = field.value; delete state.value;
+            content.replaceChildren(); say('Run check changed. Read again to check the supplied IDs.');
+          });
+          wrap.append(field); box.append(wrap); return field;
+        });
+      root.insertBefore(box, read);
+    }
+    const enableGuards = allow => {
+      if (!activeGuardMount()) return;
+      guardsAvailable = allow === true;
+      if (guardsAvailable || Object.keys(readGuards()).length) {
+        showRunGuards();
+        guardBox.hidden = false;
+      } else if (guardBox) guardBox.hidden = true;
+    };
     const say = (message = '') => {
       status.textContent = state.stale ? staleReview + (message ? ' ' + message : '') : message;
     };
     function showPending(pending) {
-      read.disabled = true; say('Reading current evidence…'); content.replaceChildren();
+      read.disabled = true; for (const field of guardControls || []) field.disabled = true;
+      say('Reading current evidence…'); content.replaceChildren();
       // An Overview remount keeps the pending read, not the prior result or the detached card.
       pending.finish = function (message, value) {
         if (!isCurrent()) return;
@@ -102,7 +141,7 @@ window.TuldokDecisionReview = (() => {
           if (isCurrent() && !state.pendingRead && !state.stale && state.value === value &&
               state.reference === value.reference) openRun(id);
         } : null));
-        say(message); read.disabled = false;
+        say(message); read.disabled = false; for (const field of guardControls || []) field.disabled = false;
       };
     }
     if (state.pendingRead) showPending(state.pendingRead);
@@ -110,19 +149,34 @@ window.TuldokDecisionReview = (() => {
     else if (state.value) { content.append(render(state.value)); say('Previously read evidence. Read again before acting.'); }
     read.addEventListener('click', async () => {
       if (read.disabled || !isCurrent()) return;
+      const expected = readGuards();
+      if (Object.keys(expected).length && !mayUseGuard(read)) return;
+      if (Object.values(expected).some(id => !isRun(id))) {
+        say('Use full lowercase 32-character run IDs, or leave the fields empty.'); return;
+      }
+      if (Object.keys(expected).length && !guardsAvailable) { say(guardUnavailable); return; }
       const reference = select.value, proposed = next.value, pending = {};
       state.reference = reference; state.next = proposed; state.pendingRead = pending;
       const current = () => state.pendingRead === pending && state.reference === reference && isCurrent();
       showPending(pending);
       try {
-        const value = await call('decision_review', { reference, ...(proposed.trim() ? { next_step: proposed } : {}) });
+        const value = await call('decision_review', { reference, ...(proposed.trim() ? { next_step: proposed } : {}), ...expected });
         if (!current()) return;
+        if (Object.keys(expected).length && (value?.format !== 'tuldok_decision_review_v1' ||
+            value.scientific_verification !== false || value.reference !== reference ||
+            (expected.expected_producer && (value.retained?.state !== 'recorded' ||
+              value.retained.producer?.run !== expected.expected_producer)) ||
+            (expected.expected_latest && (!runStates.has(value.latest_attempt?.state) ||
+              value.latest_attempt.run !== expected.expected_latest)))) throw {code:'stale'};
         delete state.stale; state.value = value;
         pending.finish('Read completed. No work was launched.', value);
+        if (runGuards) runGuards().then(enableGuards, () => {});
       } catch (error) {
         if (!current()) return;
         if (error.code === 'stale') {
           delete state.value; state.stale = true; pending.finish();
+        } else if (error.code === 'run-guards-unavailable') {
+          guardsAvailable = false; delete state.value; pending.finish(guardUnavailable);
         } else pending.finish('Review unavailable. ' + (error.code ? 'Reason: ' + error.code + '.' : 'Try reading again; no result is being certified.'));
       } finally {
         if (current()) delete state.pendingRead;
@@ -131,12 +185,17 @@ window.TuldokDecisionReview = (() => {
     select.addEventListener('change', () => {
       state.reference = select.value; delete state.pendingRead; delete state.stale; delete state.value;
       content.replaceChildren(); say('Selection changed. Read again to see current evidence.'); read.disabled = false;
+      for (const field of guardControls || []) field.disabled = false;
     });
     next.addEventListener('input', () => {
       state.next = next.value; delete state.pendingRead; delete state.value; content.replaceChildren();
       say('Proposal changed. Read again to include it; no work is launched.'); read.disabled = false;
+      for (const field of guardControls || []) field.disabled = false;
     });
-    root.append(select, next, read, status, content); return root;
+    root.append(select, next, read, status, content);
+    if (Object.keys(readGuards()).length) showRunGuards();
+    if (runGuards) runGuards().then(enableGuards, () => {});
+    return root;
   }
   return { mount, render };
 })();
