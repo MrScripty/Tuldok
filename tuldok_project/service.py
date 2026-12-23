@@ -64,12 +64,11 @@ import os
 import threading
 import time
 
-import jsonschema
 import psycopg
 
 from . import (activity, annotation_records, annotation_review, annotation_rows, annotations, benchmark_evidence,
                build_requests, builds, charts, check, comparing, dependencies, documents, embeddings, environments, folder, inside, inside_fields,
-               inside_graph, inside_weights, launcher, local, operations, output_tables, plan, pumas, result_rows, serve_protocol, serving, snapshot, step_outputs, store,
+               inside_graph, inside_weights, launcher, local, operations, output_tables, plan, pumas, result_rows, schema_match, serve_protocol, serving, snapshot, step_outputs, store,
                sweeps, training, workspace)
 from .documents import Problem
 from .errors import AdditionalBuildsRequired
@@ -163,8 +162,21 @@ _LOG = logging.getLogger(__name__)
 _TARGET_ARGUMENTS = ('reference', 'run', 'request', 'task', 'session')
 
 
+_PLAIN_ALREADY = frozenset((str, int, bool, type(None)))
+
+
 def _plain(value):
-    """value as plain JSON: datetimes as ISO 8601 text in UTC, non-finite numbers as None, tuples as lists."""
+    """value as plain JSON: datetimes as ISO 8601 text in UTC, non-finite numbers as None, tuples as lists.
+
+    Dictionaries and lists are always new, so the caller may change the answer.
+    """
+    # Most items are text or whole numbers, and are kept here without a call for each.
+    kind = type(value)
+    if kind is dict:
+        return {key if type(key) is str else str(key): item if type(item) in _PLAIN_ALREADY else _plain(item)
+                for key, item in value.items()}
+    if kind is list or kind is tuple:
+        return [item if type(item) in _PLAIN_ALREADY else _plain(item) for item in value]
     if value is None or isinstance(value, (bool, int, str)):
         return value
     if isinstance(value, float):
@@ -197,7 +209,7 @@ def _allowed(who, actor):
 
 
 def _argument_problems(operation, arguments):
-    validator = jsonschema.Draft202012Validator(operation.arguments)
+    validator = schema_match.validator(operation.arguments)
     return [Problem('error', '', '/' + '/'.join(str(part) for part in error.absolute_path), error.message)
             for error in sorted(validator.iter_errors(arguments), key=lambda error: list(error.absolute_path))]
 
@@ -622,7 +634,8 @@ class Service:
 
     def _report(self, arguments, actor):
         with self._open() as project:
-            return {'html': charts.render_report(project, theme=arguments.get('theme', 'light'))}
+            return {'html': charts.render_report(project, theme=arguments.get('theme', 'light'),
+                                                 result_digests=self._result_digests)}
 
     def _plan(self, arguments, actor):
         with self._open() as project:

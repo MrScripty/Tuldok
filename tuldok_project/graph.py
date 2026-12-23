@@ -45,6 +45,51 @@ class Use:
         return documents.ACCEPTS[self.role.split(':', 1)[0]]
 
 
+class Definitions(dict):
+    """A mapping of reference to document that remembers what was worked out from it, and shares it with its copies.
+
+    Changing which documents it holds forgets that. Changing a document inside it does not, so nobody may.
+    """
+
+    def __init__(self, *arguments):
+        super().__init__(*arguments)
+        self._known = {}
+
+    def known(self, name, work):
+        """work(), kept under name. The value is shared, so return copies of what a caller could change."""
+        if name not in self._known:
+            self._known[name] = work()
+        return self._known[name]
+
+    def copy(self):
+        other = Definitions(self)
+        other._known = self._known
+        return other
+
+    def _changing(method):
+        def change(self, *arguments, **named):
+            self._known = {}
+            return method(self, *arguments, **named)
+        return change
+
+    __setitem__ = _changing(dict.__setitem__)
+    __delitem__ = _changing(dict.__delitem__)
+    __ior__ = _changing(dict.__ior__)
+    update = _changing(dict.update)
+    setdefault = _changing(dict.setdefault)
+    pop = _changing(dict.pop)
+    popitem = _changing(dict.popitem)
+    clear = _changing(dict.clear)
+    del _changing
+
+
+def _known(definitions, name, work):
+    """work(definitions), once for a Definitions and every time for another mapping."""
+    if isinstance(definitions, Definitions):
+        return definitions.known(name, lambda: work(definitions))
+    return work(definitions)
+
+
 def uses(document):
     """Return every reference a document makes, in document order (the rows of the 2.9 table)."""
     if not isinstance(document, dict):
@@ -100,6 +145,10 @@ def is_wellformed(use):
 
 def edges(definitions):
     """Return the sorted, distinct edges whose target is a reference into a directory the field accepts."""
+    return list(_known(definitions, 'edges', _edges))
+
+
+def _edges(definitions):
     found = set()
     for source, document in definitions.items():
         for use in uses(document):
@@ -196,6 +245,10 @@ def order(definitions):
 
     Raises ValueError when the graph has a cycle, since no such order exists.
     """
+    return list(_known(definitions, 'order', _order))
+
+
+def _order(definitions):
     adjacency = _adjacency(definitions)
     waiting = {reference: len(targets) for reference, targets in adjacency.items()}
     users = {reference: [] for reference in adjacency}
@@ -243,6 +296,14 @@ def _kind(reference, document):
     return document.get('kind') if isinstance(document, dict) else None
 
 
+def _input_users(definitions):
+    users = {reference: [] for reference in definitions}
+    for edge in edges(definitions):
+        if edge.role.startswith('input:') and edge.to_ref in users:
+            users[edge.to_ref].append(edge.from_ref)
+    return users
+
+
 def states(definitions, local=None):
     """Return {reference: state} for every definition, by section 4.3 of the spec.
 
@@ -270,10 +331,7 @@ def states(definitions, local=None):
         earlier = document.get('earlier_work') if isinstance(document, dict) else None
         rebuild = earlier.get('rebuild') if isinstance(earlier, dict) else None
         severity[reference] = _OWN_STATE.get(rebuild, 0)
-    users = {reference: [] for reference in definitions}
-    for edge in edges(definitions):
-        if edge.role.startswith('input:') and edge.to_ref in users:
-            users[edge.to_ref].append(edge.from_ref)
+    users = _known(definitions, 'input users', _input_users)
     built_here = {reference for reference, state in (local or {}).items()
                   if state == 'built' and reference in definitions
                   and _kind(reference, definitions[reference]) in _BUILT}

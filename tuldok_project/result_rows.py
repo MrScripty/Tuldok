@@ -11,7 +11,7 @@ otherwise from results/<benchmark>.csv (origin 'file'). store.py calls these
 functions inside its own transactions; nothing here reads a file.
 """
 from collections import defaultdict
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from functools import cached_property
 import hashlib
 import math
@@ -19,7 +19,7 @@ import math
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
-from . import documents, results
+from . import definition_rows, documents, results
 from .documents import Problem
 from .measurements_v1 import FORMAT, VALUES_LIMIT
 
@@ -62,6 +62,7 @@ _SELECT_SUMMARY = 'SELECT benchmark, ' + ', '.join(_SUMMARY_COLUMNS) + """,
     LEFT JOIN (SELECT id, COALESCE(inputs -> '{{recipe}}' ->> 'reference', '-') ||
                       COALESCE('@v1:' || measurement_identity, '') AS producer
                FROM {schema}.runs) r ON r.id = s.run_id"""
+SUMMARY_TABLES = ('result_summaries', 'results_files', 'runs')   # every table _SELECT_SUMMARY reads
 _ORDER = ' ORDER BY benchmark COLLATE "C", subject COLLATE "C", metric COLLATE "C", grp COLLATE "C"'
 
 _TOP_FIELDS = ('format', 'benchmark', 'subject', 'commit', 'produced', 'values')
@@ -97,7 +98,7 @@ class StoredSummary:
     origin: str
 
     def as_dict(self):
-        row = asdict(self.row)
+        row = dict(vars(self.row))
         del row['identity']
         if not self.row.producer:
             del row['producer']  # Preserve the original JSON for unbound rows.
@@ -305,7 +306,28 @@ def _summary_parameters(benchmark, row, origin):
             row.commit, row.produced, origin, row.producer_token if origin == 'values' else None)
 
 
-def observation_problems(project, benchmarks, *, committed=False, states=None, require_producer=True, inspection=None):
+def summary_facts(connection, schema):
+    """{question: answer} worked out from the summary rows as they are now, for readers to look in and add to.
+
+    It is empty again once any row of SUMMARY_TABLES has changed. The answers are shared: nobody may change one.
+    """
+    return definition_rows.kept(connection, schema, SUMMARY_TABLES, 'summary facts', dict)
+
+
+def _fact(facts, question, ask):
+    if question not in facts:
+        facts[question] = ask()
+    return facts[question]
+
+
+def summary_subjects(project, facts):
+    """Every (benchmark, subject) with a summary row."""
+    return _fact(facts, 'subjects', lambda: project._execute(
+        'SELECT DISTINCT benchmark, subject FROM {schema}.result_summaries').fetchall())
+
+
+def observation_problems(project, benchmarks, *, committed=False, states=None, require_producer=True, inspection=None,
+                         facts=None):
     """Which subjects cannot be joined to the current definitions?
 
     Saved summaries preserve the original producer independently of local runs.
@@ -319,7 +341,11 @@ def observation_problems(project, benchmarks, *, committed=False, states=None, r
     names = list(set(benchmarks))
     if not names:
         return {}
-    producers = project._execute("""SELECT p.reference, p.subject, p.run_id, r.measurements_sha256
+    if facts is None:   # one benchmark's rows are read for less than it takes to ask whether any row changed
+        facts = summary_facts(project._connection, project.schema) if len(names) > 1 else {}
+
+    def producing():
+        return project._execute("""SELECT p.reference, p.subject, p.run_id, r.measurements_sha256
         FROM {schema}.products p LEFT JOIN {schema}.runs r
           ON r.id = p.run_id AND r.reference = p.reference AND r.subject = p.subject AND r.state = 'succeeded'
         WHERE p.current AND p.reference = ANY(%s)
@@ -333,13 +359,22 @@ def observation_problems(project, benchmarks, *, committed=False, states=None, r
             SELECT 1 FROM {schema}.products p WHERE p.current AND p.run_id = s.run_id
               AND p.reference = 'benchmarks/' || s.benchmark AND p.subject = s.subject)
         ORDER BY 1, 2""", (['benchmarks/' + name for name in names], names)).fetchall()
+
+    if len(names) == 1:
+        producers = producing()
+    else:   # this answer also depends on two tables that summary_facts does not watch
+        rest = definition_rows.table_versions(project._connection, project.schema, ('products', 'definitions'))
+        known = facts.get(('producers', frozenset(names)))
+        if known is None or known[0] != rest:
+            known = facts['producers', frozenset(names)] = rest, producing()
+        producers = known[1]
     problems = {}
     # Deduplicate the producer keys alone. Including the whole benchmark
     # document here made the database compare it for every summary row.
-    saved = project._execute("""SELECT DISTINCT s.benchmark, s.subject,
+    saved = _fact(facts, ('saved', frozenset(names)), lambda: project._execute("""SELECT DISTINCT s.benchmark, s.subject,
             CASE WHEN s.origin = 'file' THEN f.producers ->> s.subject ELSE s.imported_producer END
         FROM {schema}.result_summaries s LEFT JOIN {schema}.results_files f USING (benchmark)
-        WHERE s.benchmark = ANY(%s) AND s.run_id IS NULL""", (names,)).fetchall()
+        WHERE s.benchmark = ANY(%s) AND s.run_id IS NULL""", (names,)).fetchall())
     documents = {}
     if saved:
         if inspection is not None:
@@ -535,10 +570,8 @@ def prune(connection, schema, benchmark, document):
 
 def _stored(record):
     *columns, producer, origin = record
-    fields = dict(zip(_SUMMARY_COLUMNS, columns))
-    fields['producer'], fields['identity'] = results.split_producer(producer)
-    fields['group'] = fields.pop('grp')
-    return StoredSummary(results.SummaryRow(**fields), origin)
+    producer, identity = results.split_producer(producer)
+    return StoredSummary(results.summary_row(*columns, producer, identity), origin)
 
 
 def summaries(connection, schema, benchmark, subject=None, metric=None, group=None, *, measurements=None):
@@ -620,12 +653,22 @@ class FileDigests:
 
     def __init__(self):
         self._last = {}
+        self._facts = None      # the summary_facts these hashes were compared under
 
     def rendered(self):
         """CSV identities from the most recent read, for inclusion in that same refresh."""
         return {name: digest for name, (_, digest) in self._last.items()}
 
-    def read(self, connection, schema):
+    def read(self, connection, schema, facts=None):
+        # The tables of _SELECT_SUMMARY. While no row of theirs has changed, neither has any answer below.
+        facts = summary_facts(connection, schema) if facts is None else facts
+        if facts is not self._facts:
+            self._facts = None
+            self._compare(connection, schema)
+            self._facts = facts
+        return self.rendered()
+
+    def _compare(self, connection, schema):
         # Hash the same query the writer consumes, including resolved producer
         # tokens. Binary fields preserve nulls, text boundaries and signed zero.
         # Fixed-length row hashes bound the aggregate to 32 bytes per row.
@@ -639,15 +682,14 @@ class FileDigests:
         for name in changed:
             current[name] = inputs[name], sha256_text(rendered[name])
         self._last = current
-        return self.rendered()
 
 
-def file_status(connection, schema, digests=None):
+def file_status(connection, schema, digests=None, facts=None):
     """Compare current CSV bytes to the last import or save. Never retain the decision."""
     if digests is None:
         actual = {name: sha256_text(text) for name, text in _render(connection, schema).items()}
     else:
-        actual = digests.read(connection, schema)
+        actual = digests.read(connection, schema, facts)
     recorded = recorded_files(connection, schema)
     unsaved = {name for name in actual.keys() | recorded.keys() if actual.get(name) != recorded.get(name)}
     return recorded, unsaved
@@ -658,16 +700,17 @@ def overview(connection, schema, digests=None):
     names = {name for (name,) in connection.execute(
         _q(schema, "SELECT name FROM {schema}.definitions WHERE directory = 'benchmarks' AND NOT removed"))}
     counts = defaultdict(dict)
-    for benchmark, subjects, file_rows, value_rows in connection.execute(_q(schema, '''
+    facts = summary_facts(connection, schema)
+    for benchmark, subjects, file_rows, value_rows in _fact(facts, 'counts', lambda: connection.execute(_q(schema, '''
             SELECT benchmark, count(DISTINCT subject), count(*) FILTER (WHERE origin = 'file'),
                    count(*) FILTER (WHERE origin = 'values')
-            FROM {schema}.result_summaries GROUP BY benchmark''')):
+            FROM {schema}.result_summaries GROUP BY benchmark''')).fetchall()):
         counts[benchmark].update(subjects_with_results=subjects, rows_file=file_rows, rows_values=value_rows)
     for benchmark, subjects in connection.execute(_q(schema, '''
             SELECT benchmark, count(*) FROM (SELECT DISTINCT benchmark, subject FROM {schema}.result_values) AS held
             GROUP BY benchmark''')):
         counts[benchmark]['subjects_with_values'] = subjects
-    recorded, unsaved = file_status(connection, schema, digests)
+    recorded, unsaved = file_status(connection, schema, digests, facts)
     found = []
     for benchmark in sorted(names | set(counts) | recorded.keys()):
         count = counts.get(benchmark, {})

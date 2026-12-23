@@ -18,11 +18,13 @@ import hashlib
 import json
 import os
 import stat
+import time
 import uuid
 
 from . import documents
 from .documents import Problem
 from .errors import ProjectError
+from .kept import Kept
 
 DEFINITION_LIMIT = 1024 * 1024
 PROJECT_LIMIT = 64 * 1024
@@ -115,6 +117,35 @@ def read(directory_fd, name, limit):
         return b''.join(chunks)
     finally:
         os.close(fd)
+
+
+_digests = Kept(65536)               # (device, inode) -> ((size, mtime, ctime), SHA-256) of files read before
+_SETTLED_NS = 2 * 10 ** 9   # a file changed this recently could change again within one clock tick of its times
+
+
+def read_sha256(directory_fd, name, limit):
+    """SHA-256 of what read() returns, without reading again a file whose identity, size and times are unchanged."""
+    started = time.time_ns()
+    file, before = _stamp(directory_fd, name, limit)
+    known = _digests.get(file)
+    if known is not None and known[0] == before:
+        return known[1]
+    digest = hashlib.sha256(read(directory_fd, name, limit)).hexdigest()
+    if (file is not None and max(before[1:]) < started - _SETTLED_NS
+            and _stamp(directory_fd, name, limit) == (file, before)):
+        _digests.put(file, (before, digest))
+    return digest
+
+
+def _stamp(directory_fd, name, limit):
+    """((device, inode), (size, mtime, ctime)) of a regular file within the limit, or (None, None)."""
+    try:
+        info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+    except OSError:
+        return None, None
+    if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+        return None, None
+    return (info.st_dev, info.st_ino), (info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 
 def read_project_file(root):

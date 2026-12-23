@@ -23,7 +23,7 @@ import re
 from psycopg import sql
 
 from . import charts, display, documents, folder as folder_reader, graph, result_rows, results
-from .store import ProjectError
+from .errors import ProjectError
 from .folder import NOTE_LIMIT, read_note
 
 DESCRIPTION_LIMIT = 300   # characters of a recipe's description on the map (spec-w2.md section 2)
@@ -136,7 +136,8 @@ def _prepare_map(view):
 
     map_block = tuldok.get('map') if isinstance(tuldok.get('map'), dict) else {}
     names = [ref.split('/', 1)[1] for ref, item in definitions.items() if item['kind'] == 'benchmark']
-    withheld = result_rows.observation_problems(project, names, states=view.status, inspection=inspection)
+    facts = result_rows.summary_facts(project._connection, project.schema)
+    withheld = result_rows.observation_problems(project, names, states=view.status, inspection=inspection, facts=facts)
     track, values = _track(project, map_block.get('chart'), definitions, withheld)
 
     subjects = {}  # (benchmark name, subject) -> recipe
@@ -145,14 +146,13 @@ def _prepare_map(view):
             for subject, recipe in _subject_recipes(item['document']).items():
                 subjects[reference.split('/', 1)[1], subject] = recipe
     with_rows = {}
-    for benchmark, subject in project._execute('SELECT DISTINCT benchmark, subject FROM {schema}.result_summaries'):
+    for benchmark, subject in result_rows.summary_subjects(project, facts):
         recipe = subjects.get((benchmark, subject))
         if recipe is not None and (benchmark, subject) not in withheld:
             with_rows.setdefault(recipe, set()).add(benchmark)
 
     counts = {ref: len(names) for ref, names in with_rows.items()}
-    facts = [sorted(withheld), track, values, counts]
-    return facts, partial(_project_map, view, definitions, tuldok, track, values, counts)
+    return [sorted(withheld), track, values, counts], partial(_project_map, view, definitions, tuldok, track, values, counts)
 
 
 def _project_map(view, definitions, tuldok, track, values, benchmark_counts):
@@ -179,8 +179,8 @@ def _project_map(view, definitions, tuldok, track, values, benchmark_counts):
 
     recipe_documents = {reference: definitions[reference]['document'] for reference in recipes}
     edges = []
-    for edge in graph.edges(recipe_documents):
-        if edge.to_ref not in recipe_documents:
+    for edge in graph.edges(view.inspection.definitions):   # worked out already for the states of this read
+        if edge.from_ref not in recipe_documents or edge.to_ref not in recipe_documents:
             continue
         kind = 'derived' if edge.role == 'derived' else 'input' if edge.role.startswith('input:') else None
         if kind is not None and {'from': edge.from_ref, 'to': edge.to_ref, 'kind': kind} not in edges:

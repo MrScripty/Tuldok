@@ -60,7 +60,7 @@ from psycopg.types.json import Jsonb
 
 from . import annotations, check, dependencies, documents, environments, graph, integrity, launcher, local, local_inputs, result_rows, snapshot, store
 from . import folder as folder_reader
-from . import definition_versions, run_limits
+from . import definition_rows, definition_versions, run_limits
 from . import steps as steps_module
 from .definition_versions import digest as _sha256_text
 from .run_states import ACTIVE, ADOPTED
@@ -258,9 +258,10 @@ def _input_words(key, reference):
 def _changes(code_root, commits):
     """Map each commit to changed paths or the reason the comparison is unknown."""
     found = {}
+    tree = snapshot.WorkTree(code_root) if commits else None
     for commit in sorted(commits):
         try:
-            found[commit] = snapshot.changed_since(code_root, commit)
+            found[commit] = snapshot.changed_since(code_root, commit, tree=tree)
         except snapshot.SnapshotError as exc:
             found[commit] = exc.code
     return found
@@ -302,35 +303,60 @@ def _source_problem(settings, expected, code=None):
     return None
 
 
-def _product_problem(product, code=None, *, capture=None, history=None):
-    """Explain missing files first, then verify the complete product."""
+def _shape_problem(product):
+    """What the presence and sizes of a product's files already show, without reading them."""
     root = product['directory']
-    if not root or not os.path.isdir(root) or os.path.islink(root):
+    # Names below are looked up from the opened directory, which spares walking the long path to it each time.
+    try:
+        place = os.open(root, _PLACE_FLAGS | os.O_NOFOLLOW) if root else None
+    except OSError:
+        place = None
+    if place is None:
         return 'its local output directory is missing or inaccessible'
+    try:
+        return _output_problem(product, root, place)
+    finally:
+        os.close(place)
+
+
+def _output_problem(product, root, place):
     if not product.get('outputs') and product.get('bytes') is not None:
         try:
             if _size(root, strict=True) != product['bytes']:
                 return 'its output directory changed size'
         except OSError:
             return 'its output directory is inaccessible'
+    parents = {'': '.'}    # the directories of these outputs that are there and are not links, below the root
     for output in (product['outputs'] or {}).values():
-        path = root
         try:
-            for part in output['path'].split('/'):
-                path = os.path.join(path, part)
-                info = os.lstat(path)
+            directory, _, name = output['path'].rpartition('/')
+            path = parents.get(directory)
+            for part in (name,) if path is not None else output['path'].split('/'):
+                path = f'{"." if path is None else path}/{part}'
+                info = os.stat(path, dir_fd=place, follow_symlinks=False)
                 if stat.S_ISLNK(info.st_mode):
                     return f'its output {output["path"]} was replaced by a link'
+            if directory not in parents:
+                parents[directory] = os.path.dirname(path)
             if stat.S_ISREG(info.st_mode):
                 size = info.st_size
             elif stat.S_ISDIR(info.st_mode):
-                size = _size(path, strict=True)
+                size = _size(f'{root}/{path}', strict=True)
             else:
                 return f'its output {output["path"]} is not a regular file or directory'
         except OSError:
             return f'its output {output["path"]} is missing or inaccessible'
         if size != output['bytes']:
             return f'its output {output["path"]} changed size since run {_short(product["run_id"])}'
+    return None
+
+
+def _product_problem(product, code=None, *, capture=None, history=None, ahead=None):
+    """Explain missing files first, then verify the complete product. ahead may read several products' files at once."""
+    problem = _shape_problem(product)
+    if problem:
+        return problem
+    root = product['directory']
     if not product['scratch'] and not product['adopted'] and (not product['source_sha256'] or not product['commit']):
         if _run_block(documents.decode(product['definition'])).get('step') == 'import':
             return 'import freshness is unknown. This earlier import lacks input evidence. Review the plan and rebuild'
@@ -343,7 +369,7 @@ def _product_problem(product, code=None, *, capture=None, history=None):
     try:
         if capture is not None and product['reference'] in capture.targets:
             capture.verify(product, history=history)
-        elif integrity.tree_digest(root) != product['content_sha256']:
+        elif integrity.tree_digest(root, ahead=ahead) != product['content_sha256']:
             return f'its output content changed since run {_short(product["run_id"])}'
     except (OSError, RecursionError):
         return 'its output content could not be verified. Check permissions, links and active writers'
@@ -805,6 +831,7 @@ class Inspection:
         self.measurements = result_rows.Measurements(project, historical=bool(from_plans))
         self.products = {}
         self.reproduction = {}
+        self.ahead = None   # an integrity.ReadAhead over the products one status is about to verify
 
     def next_history(self, plans):
         """Reuse verified products in one transaction. Changed subjects replace their own temporary rows."""
@@ -818,7 +845,8 @@ class Inspection:
         run = product['run_id']
         if self.from_plans and self._verified.get(run) == product:
             return None
-        reason = _product_problem(product, capture=self.files, history=self if self.from_plans else None)
+        reason = _product_problem(product, capture=self.files, history=self if self.from_plans else None,
+                                  ahead=self.ahead)
         if self.from_plans and not reason:
             self._verified[run] = product
         return reason
@@ -841,16 +869,15 @@ class Inspection:
 
     @cached_property
     def rows(self):
-        return self.project._execute(f'SELECT {store._REFERENCE_SQL}, text, document FROM {{schema}}.definitions '
-                                     'WHERE NOT removed').fetchall()
+        return definition_rows.read(self.project._connection, self.project.schema)
 
     @cached_property
     def definitions(self):
-        return {ref: document for ref, _, document in self.rows}
+        return self.rows.definitions(removed=False)
 
     @cached_property
     def texts(self):
-        return {ref: text for ref, text, _ in self.rows}
+        return {row.reference: row.text for row in self.rows.rows if not row.removed}
 
     @cached_property
     def state(self):
@@ -984,7 +1011,9 @@ def _product_rows(inspection, scope, targets):
                       r.measurement_identity, r.env, r.finished_at, p.current
                FROM {schema}.products p JOIN {schema}.runs r ON r.id = p.run_id"""
     if not inspection.from_plans:
-        return project._execute(query + ' WHERE p.current AND p.reference = ANY(%s)', (list(scope),))
+        return definition_rows.kept(
+            project._connection, project.schema, ('products', 'runs'), ('current products', frozenset(scope)),
+            lambda: project._execute(query + ' WHERE p.current AND p.reference = ANY(%s)', (list(scope),)).fetchall())
     # Select roots only for the requested panels. Follow input IDs, never the
     # most recent run of a prerequisite, even if it has the same definition.
     roots = _target_runs(project, targets, inspection.from_plans)
@@ -1055,6 +1084,9 @@ def status(project, *, reproduction_targets=(), recover=False, focus=(), inspect
     active = {reference for (reference,) in connection.execute(_q(
         schema, 'SELECT DISTINCT reference FROM {schema}.runs WHERE state = ANY(%s)'), (list(ACTIVE),))}
     changes = inspection.changes({p['commit'] for p in current.values() if not p['scratch'] and p['commit']})
+    # A product whose sizes are already wrong is refused unread, so its files are not read ahead either.
+    inspection.ahead = integrity.ReadAhead(product['directory'] for product in current.values()
+                                           if product['content_sha256'] and not _shape_problem(product))
     missing = {key: reason for key, product in current.items() if (reason := inspection.product_problem(product))}
     inspection.products = current
     held = graph.states(definitions, {ref: 'built' for (ref, subject), product in current.items()
@@ -1302,19 +1334,56 @@ def _gpu_lock(needed):
         os.close(descriptor)
 
 
+_PLACE_FLAGS = os.O_PATH | os.O_DIRECTORY | os.O_CLOEXEC       # a directory to look names up from
+
+
 def _size(path, *, strict=False):
     if os.path.isfile(path) and not os.path.islink(path):
         return os.lstat(path).st_size
-    total = 0
-    def onerror(error):
+    try:
+        place = os.open(path, _PLACE_FLAGS)
+    except OSError:
         if strict:
-            raise error
-    for current, _directories, files in os.walk(path, onerror=onerror):
-        for name in files:
-            try:
-                total += os.lstat(os.path.join(current, name)).st_size
-            except OSError as exc:
-                onerror(exc)
+            raise
+        return 0
+    try:
+        return _directory_size(place, strict)
+    finally:
+        os.close(place)
+
+
+def _directory_size(place, strict):
+    total = 0
+    directories = ['.']
+    while directories:
+        directory = directories.pop()
+        try:
+            current = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC, dir_fd=place)
+        except OSError:
+            if strict:
+                raise
+            continue
+        try:
+            with os.scandir(current) as listing:
+                entries = list(listing)
+            for entry in entries:
+                try:
+                    is_directory = entry.is_dir()
+                except OSError:
+                    is_directory = False        # such as a link to itself: counted as the link it is
+                if not is_directory:
+                    try:
+                        total += entry.stat(follow_symlinks=False).st_size
+                    except OSError:
+                        if strict:
+                            raise
+                elif not entry.is_symlink():    # a link to a directory is neither entered nor counted
+                    directories.append(f'{directory}/{entry.name}')
+        except OSError:
+            if strict:
+                raise
+        finally:
+            os.close(current)
     return total
 
 
