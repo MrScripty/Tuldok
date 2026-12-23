@@ -103,11 +103,22 @@ def _child_setup(parent):
 
 # --- /proc --------------------------------------------------------------------
 
+def _proc_file(pid, name):
+    # A sweep reads every process of the machine: without the buffers of open() this takes half the time.
+    descriptor = os.open(f'/proc/{pid}/{name}', os.O_RDONLY | os.O_CLOEXEC)
+    try:
+        chunks = []
+        while chunk := os.read(descriptor, 65536):
+            chunks.append(chunk)
+        return b''.join(chunks)
+    finally:
+        os.close(descriptor)
+
+
 def _stat(pid):
     """(state, ppid, pgrp, session) of a process, or None when it is gone."""
     try:
-        with open(f'/proc/{pid}/stat', 'rb') as file:
-            data = file.read()
+        data = _proc_file(pid, 'stat')
         fields_ = data[data.rindex(b')') + 2:].split()
         return fields_[0].decode('ascii'), int(fields_[1]), int(fields_[2]), int(fields_[3])
     except (OSError, ValueError, IndexError):
@@ -119,8 +130,7 @@ def _carries(pid, needle, uid):
     try:
         if os.stat(f'/proc/{pid}').st_uid != uid:
             return False
-        with open(f'/proc/{pid}/environ', 'rb') as file:
-            return needle in file.read().split(b'\0')
+        return needle in _proc_file(pid, 'environ').split(b'\0')
     except OSError:  # not ours, or gone between listing and reading
         return False
 
@@ -417,14 +427,17 @@ def _restore_handlers(previous):
 
 
 def _wait(custodian, started, on_tick):
-    while True:
-        try:
-            custodian.wait(timeout=WATCH_INTERVAL)
-            return
-        except subprocess.TimeoutExpired:
-            pass
-        if on_tick is not None:
-            on_tick(time.monotonic() - started)
+    # Popen.wait(timeout) polls with sleeps that grow to 50 ms; the pidfd tells the moment the custodian ends.
+    exited = select.poll()
+    pidfd = os.pidfd_open(custodian.pid)    # not reaped yet, so the pid is still its own
+    try:
+        exited.register(pidfd, select.POLLIN)
+        while not _leader_exited(exited, WATCH_INTERVAL):
+            if on_tick is not None:
+                on_tick(time.monotonic() - started)
+    finally:
+        os.close(pidfd)
+    custodian.wait()
 
 
 def _abandon(custodian, run_id):
@@ -604,8 +617,9 @@ def _watch(exited, sweeper, started, directory, limits, requests):
             next_disk = now + DISK_INTERVAL
             if _directory_size(directory) > limits['disk_bytes']:
                 return 'over-disk'
+        if _leader_exited(exited, WATCH_INTERVAL):
+            break
         sweeper.scan(children_only=True)  # reap adopted orphans as they exit
-        _leader_exited(exited, WATCH_INTERVAL)
     return None
 
 

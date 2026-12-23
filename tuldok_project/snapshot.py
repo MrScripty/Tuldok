@@ -148,6 +148,14 @@ def _text(output):
 def _repository(code_root):
     """Return (top level, prefix) of the work tree holding code_root; prefix is '' or ends without '/'."""
     try:
+        inside, top, prefix, end = _text(_git(
+            code_root, 'find the repository of the code root', 'rev-parse', '--is-inside-work-tree',
+            '--show-toplevel', '--show-prefix') + b'.').split('\n')
+        if inside == 'true' and end == '.':
+            return top, prefix.rstrip('/')
+    except (SnapshotError, ValueError):
+        pass    # not a work tree, or a path with line breaks: one question at a time says which
+    try:
         inside = _text(_git(code_root, 'tell whether the code root is in a work tree', 'rev-parse', '--is-inside-work-tree'))
     except SnapshotError as exc:
         inside, reason = 'false', exc.detail or str(exc)
@@ -705,23 +713,36 @@ def require_commit(code_root, commit, *, exact=False):
         raise SnapshotError('Choose the full object ID of the exact commit.', 'invalid')
 
 
-def changed_since(code_root, commit):
+class WorkTree:
+    """What is asked once however many commits one read compares: where the code root is, and its uncommitted edits."""
+
+    def __init__(self, code_root):
+        self.code_root = os.path.abspath(os.fspath(code_root))
+
+    @cached_property
+    def prefix(self):
+        return _repository(self.code_root)[1]
+
+    @cached_property
+    def changed(self):
+        inside = (_under(self.prefix, path) for path in _changed_tracked(self.code_root, ['.']))
+        return frozenset(path for path in inside if path)
+
+
+def changed_since(code_root, commit, *, tree=None):
     """Return the paths, relative to code_root, changed since commit: committed up to HEAD, or not yet committed.
 
     Only tracked files count. Raises SnapshotError (unknown-commit) when Git
-    no longer has the commit.
+    no longer has the commit. tree is a WorkTree shared by the comparisons of one read.
     """
-    code_root = os.path.abspath(os.fspath(code_root))
-    _top, prefix = _repository(code_root)
+    tree = tree or WorkTree(code_root)
+    code_root = tree.code_root
+    tree.prefix     # refuses a code root outside Git before anything is said of the commit
     require_commit(code_root, commit)
     committed = _git(code_root, f'compare commit {commit} with HEAD', 'diff', '--name-only', '--no-renames', '-z',
                      '--relative', '--end-of-options', commit, 'HEAD', '--')
     changed = {path for path in committed.decode('utf-8', 'surrogateescape').split('\0') if path}
-    for path in _changed_tracked(code_root, ['.']):
-        inside = _under(prefix, path)
-        if inside:
-            changed.add(inside)
-    return changed
+    return changed | tree.changed
 
 
 # ------------------------------------------------------------- file_at

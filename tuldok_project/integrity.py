@@ -1,10 +1,22 @@
-"""Content identity of local products on Linux filesystems with reliable change times."""
+"""Content identity of local products on Linux filesystems with reliable change times.
+
+Every file is hashed the first time this process verifies it. A walk that meets
+a file it has not hashed yet lets ReadAhead hash that and the remaining files
+in parallel, then continues in order and reads their digests from the process
+cache. The walk alone decides what a tree's digest is and what is refused.
+"""
 import atexit
 import hashlib
 import os
 import sqlite3
 import stat
 import threading
+
+CHUNK = 1024 * 1024
+WORKERS = 16                    # hashing threads; hashlib releases the interpreter lock
+PARALLEL_BYTES = 4 * CHUNK      # less than this is hashed sooner than threads start
+RECENT = 16384                  # file digests also held in memory, ahead of the SQLite index
+_buffers = threading.local()
 
 
 def _identity(info):
@@ -16,8 +28,15 @@ def _stream_digest(stream, identity, *, capture=None, limit=0, max_bytes=None):
     fd = stream.fileno()
     if _identity(os.fstat(fd)) != identity:
         raise OSError('file replaced during verification')
+    if capture is None and max_bytes is None:
+        # One buffer per thread: a fresh one per chunk costs more in page faults than the read.
+        buffer = getattr(_buffers, 'chunk', None)
+        if buffer is None:
+            buffer = _buffers.chunk = memoryview(bytearray(CHUNK))
+        while count := stream.readinto(buffer):
+            digest.update(buffer[:count])
     remaining = max_bytes
-    while chunk := stream.read(1024 * 1024 if remaining is None else min(1024 * 1024, remaining + 1)):
+    while chunk := stream.read(CHUNK if remaining is None else min(CHUNK, remaining + 1)):
         if remaining is not None:
             if len(chunk) > remaining:
                 raise ValueError('File exceeds the inspection limit.')
@@ -60,9 +79,11 @@ class _FileDigests:
         self.lock = threading.Lock()
         self.db = None
         self.writable = True
+        self.recent = {}    # path -> (identity, digest), the first RECENT paths; every one is in db too
 
     def close(self):
         with self.lock:
+            self.recent.clear()
             if self.db is not None:
                 self.db.close()
                 self.db = None
@@ -78,7 +99,15 @@ class _FileDigests:
         db.execute('CREATE TABLE hashes (path BLOB PRIMARY KEY, identity TEXT, digest BLOB) WITHOUT ROWID')
         return db
 
-    def get(self, path, identity):
+    def known(self, path, identity):
+        """The digest this process computed for exactly this file, or None."""
+        path = os.fspath(path)
+        found = self.recent.get(path)
+        if found is not None and found[0] == identity:
+            return found[1]
+        return self._stored(path, identity)
+
+    def _stored(self, path, identity):
         key = hashlib.sha256(os.fsencode(path)).digest()
         stamp = repr(identity)
         with self.lock:
@@ -89,40 +118,116 @@ class _FileDigests:
                     row = self.db.execute('SELECT digest FROM hashes WHERE path=? AND identity=?',
                                           (key, stamp)).fetchone()
                     if row:
+                        self._remember(path, identity, row[0])
                         return row[0]
             except sqlite3.Error:
                 self.writable = False
+        return None
 
-        digest = _digest(path, identity)
+    def _remember(self, path, identity, digest):
+        # Stop admitting paths at capacity, as the index does: a sorted scan must not evict what it reads next.
+        if path in self.recent or len(self.recent) < RECENT:
+            self.recent[path] = identity, digest
+
+    def get(self, path, identity, ahead=None):
+        path = os.fspath(path)
+        digest = self.known(path, identity)
+        if digest is None and ahead is not None:
+            ahead()
+            digest = self.known(path, identity)
+        if digest is None:
+            digest = _digest(path, identity)
+            self.keep(path, identity, digest)
+        return digest
+
+    def keep(self, path, identity, digest):
         with self.lock:
             if self.writable and self.db is not None:
                 try:
-                    self.db.execute('INSERT OR REPLACE INTO hashes VALUES (?,?,?)', (key, stamp, digest))
+                    self.db.execute('INSERT OR REPLACE INTO hashes VALUES (?,?,?)',
+                                    (hashlib.sha256(os.fsencode(path)).digest(), repr(identity), digest))
+                    self._remember(path, identity, digest)
                 except sqlite3.Error:
                     # Cache exhaustion cannot excuse skipping a content check.
                     self.writable = False
-        return digest
 
 
 _files = _FileDigests()
 atexit.register(_files.close)
 
 
-def file_digest(path):
-    info = os.lstat(path)
+class ReadAhead:
+    """Hash the files beneath these directories in parallel, once, when a walk first meets one it must read.
+
+    A hint and never a verdict: it only fills the process cache, under the
+    identity each digest was read with. What it cannot list, open or keep is
+    left for the walk that needs it, which reports the problem. roots may be
+    a generator: it is consumed only if something has to be read.
+    """
+
+    def __init__(self, roots, *, skip=()):
+        self._roots, self._skip = roots, skip
+        self._lock = threading.Lock()
+
+    def __call__(self):
+        with self._lock:
+            roots, self._roots = self._roots, ()
+        if not _files.writable:
+            return
+        pending = [item for root in roots for item in self._unread(os.fspath(root))]
+        if len(pending) < 2 or sum(identity[2] for _, identity in pending) < PARALLEL_BYTES:
+            return
+        # Largest first, so no long file is left to run alone at the end.
+        pending.sort(key=lambda item: item[1][2], reverse=True)
+        from concurrent.futures import ThreadPoolExecutor   # here: most processes never read ahead
+        workers = min(WORKERS, len(pending), len(os.sched_getaffinity(0)))
+        with ThreadPoolExecutor(workers, thread_name_prefix='tuldok-digest') as pool:
+            for _ in pool.map(self._read, pending):
+                pass
+
+    def _unread(self, root):
+        directories = [(root, '')]
+        while directories:
+            directory, prefix = directories.pop()
+            try:
+                with os.scandir(directory) as entries:
+                    for entry in entries:
+                        if entry.is_dir(follow_symlinks=False):
+                            directories.append((os.path.join(directory, entry.name), prefix + entry.name + '/'))
+                        elif entry.is_file(follow_symlinks=False) and prefix + entry.name not in self._skip:
+                            path = os.path.join(directory, entry.name)
+                            identity = _identity(os.lstat(path))
+                            if _files.known(path, identity) is None:
+                                yield path, identity
+            except OSError:
+                continue
+
+    @staticmethod
+    def _read(item):
+        path, identity = item
+        try:
+            _files.keep(path, identity, _digest(path, identity))
+        except OSError:
+            pass
+
+
+def file_digest(path, *, info=None, ahead=None):
+    """The digest of one regular file. info is the lstat a caller just made; ahead runs before a file must be read."""
+    info = info or os.lstat(path)
     if not stat.S_ISREG(info.st_mode):
         raise OSError('expected a regular file')
-    return _files.get(path, _identity(info))
+    return _files.get(path, _identity(info), ahead)
 
 
-def tree_digest(root, *, snapshot=False):
+def tree_digest(root, *, snapshot=False, ahead=None):
     """Hash names, types, empty directories and all bytes reachable as a product.
 
     A consumer can request the entire directory even for a named output.
     Walk it on every check, reusing only individual unchanged file digests.
-    Names cannot contain NUL. File digests have fixed width.
+    Names cannot contain NUL. File digests have fixed width. ahead is a
+    ReadAhead a caller shares between the trees it is about to verify.
     """
-    return _tree_digest(root, snapshot, {}, 0)
+    return _tree_digest(root, snapshot, {}, 0, ahead=ahead)
 
 
 def verified_files(root, expected, paths, *, limit, digests=None, optional=False):
@@ -139,16 +244,17 @@ def verified_files(root, expected, paths, *, limit, digests=None, optional=False
     return selected
 
 
-def _tree_digest(root, snapshot, selected, limit, leaves=None, *, optional=False):
+def _tree_digest(root, snapshot, selected, limit, leaves=None, *, optional=False, ahead=None):
     digest = hashlib.sha256(b'tuldok-code-v1\0' if snapshot else b'tuldok-output-v1\0')
+    ahead = ahead or ReadAhead([root], skip=selected)
 
-    def visit(directory):
+    def visit(directory, prefix):
         before = os.lstat(directory)
         if not stat.S_ISDIR(before.st_mode):
             raise OSError('expected an output directory')
         for name in sorted(os.listdir(directory), key=os.fsencode):
             path = os.path.join(directory, name)
-            relative = os.path.relpath(path, root)
+            relative = prefix + name
             key = os.fsencode(relative) + b'\0'
             info = os.lstat(path)
             mode = info.st_mode
@@ -159,7 +265,7 @@ def _tree_digest(root, snapshot, selected, limit, leaves=None, *, optional=False
                     continue
             if stat.S_ISDIR(mode):
                 digest.update(b'd' + key)
-                visit(path)
+                visit(path, relative + '/')
                 continue
             if relative in selected and (not optional or info.st_size <= limit):
                 if not stat.S_ISREG(mode):
@@ -167,12 +273,12 @@ def _tree_digest(root, snapshot, selected, limit, leaves=None, *, optional=False
                 selected[relative] = bytearray()
                 leaf = _digest(path, _identity(info), capture=selected[relative], limit=limit)
             else:
-                leaf = file_digest(path)
+                leaf = file_digest(path, info=info, ahead=ahead)
             if leaves and relative in leaves:
                 leaves[relative] = leaf.hex()
             digest.update(b'f' + key + leaf)
         if _identity(before) != _identity(os.lstat(directory)):
             raise OSError('directory changed during verification')
 
-    visit(root)
+    visit(root, '')
     return digest.hexdigest()
