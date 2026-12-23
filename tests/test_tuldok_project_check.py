@@ -671,7 +671,7 @@ class Schemas(unittest.TestCase):
         names = ['project'] + list(documents.DIRECTORIES)
         shared = {}
         for name in names:
-            documents.validator(name)  # checks the schema against the 2020-12 meta-schema
+            documents.validator(name).full()  # checks the schema against the 2020-12 meta-schema
             schema = json.loads((REPOSITORY / 'tuldok_project/schemas' / f'{name}.schema.json').read_text())
             self.assertEqual(schema['$schema'], 'https://json-schema.org/draft/2020-12/schema')
             for key, value in schema.get('$defs', {}).items():

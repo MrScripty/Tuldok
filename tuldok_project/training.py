@@ -28,7 +28,7 @@ from array import array
 
 from . import inside, inside_shapes
 from .inside_archive import locate
-from .store import ProjectError
+from .errors import ProjectError
 
 DIRECTORY = 'training'
 METRICS = 'metrics.jsonl'

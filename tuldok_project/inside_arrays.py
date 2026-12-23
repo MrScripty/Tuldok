@@ -33,7 +33,7 @@ import struct
 import sys
 from itertools import repeat
 
-from .store import ProjectError
+from .errors import ProjectError
 
 HEADER_BYTES = 64 * 1024        # an NPY header
 SAFETENSORS_HEADER_BYTES = 16 * 1024 * 1024   # a safetensors header

@@ -1,6 +1,6 @@
 """Selection, capture and producer identity for bounded views of named step outputs."""
 from . import builds, integrity
-from .store import ProjectError
+from .errors import ProjectError
 
 BYTES = 2 * 1024 * 1024
 

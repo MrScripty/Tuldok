@@ -12,7 +12,7 @@ import json
 import os
 import sys
 
-from . import dependencies, documents, integrity, local_inputs, operations, scripts, snapshot
+from . import dependencies, documents, integrity, local_inputs, operations, schema_match, scripts, snapshot
 from .errors import ProjectError
 
 if TYPE_CHECKING:
@@ -604,9 +604,8 @@ def inspect_selected(project, from_plans, inspect):
 
 @contextmanager
 def _history_read(project, *selections):
-    import jsonschema
     from psycopg.errors import InsufficientPrivilege, ReadOnlySqlTransaction
-    valid = jsonschema.Draft202012Validator(operations.HISTORY_PLANS).is_valid
+    valid = schema_match.validator(operations.HISTORY_PLANS).is_valid
     if not all(valid(plans) for plans in selections):
         raise ProjectError('Use distinct full local plan IDs from tu runs PROJECT --json.', 'invalid')
     # Discard temporary measurements and housekeeping on success and refusal,

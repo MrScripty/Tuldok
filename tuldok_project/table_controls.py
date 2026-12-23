@@ -4,7 +4,7 @@ from json import dumps
 import operator
 import re
 
-from .store import ProjectError
+from .errors import ProjectError
 
 
 def _exception(item, case, **observed):

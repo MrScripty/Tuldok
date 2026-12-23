@@ -3,7 +3,7 @@ import base64
 import re
 from xml.etree import ElementTree as ET
 
-from .store import ProjectError
+from .errors import ProjectError
 
 _NAMESPACE = 'http://www.w3.org/2000/svg'
 _TAGS = {'svg', 'g', 'title', 'desc', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'path', 'text'}

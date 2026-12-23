@@ -21,7 +21,7 @@ import os
 import struct
 
 from . import annotation_rows, annotations, inside, inside_archive, inside_arrays, inside_shapes
-from .store import ProjectError
+from .errors import ProjectError
 
 HASH_LIMIT = 1 << 30            # bytes of a record hashed; a larger one is tied by its id alone
 ITEM_LIMIT = 200                # items of one set_annotation

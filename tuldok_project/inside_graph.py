@@ -26,7 +26,7 @@ import threading
 
 from . import inside, inside_weights
 from .inside_archive import locate
-from .store import ProjectError
+from .errors import ProjectError
 
 FILE = 'model-graph.json'
 FORMAT = 'tuldok_model_graph_v1'

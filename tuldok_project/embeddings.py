@@ -43,7 +43,7 @@ from itertools import compress, product, repeat
 
 from . import inside, inside_arrays
 from .inside_archive import locate
-from .store import ProjectError
+from .errors import ProjectError
 
 FORMAT = 'tuldok_embeddings_v1'
 DIRECTORY = 'embeddings'

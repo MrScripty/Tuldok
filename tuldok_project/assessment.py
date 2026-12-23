@@ -5,7 +5,7 @@ import os
 import re
 
 from . import builds, documents, folder, results, snapshot
-from .store import ProjectError
+from .errors import ProjectError
 
 EXAMPLES = 10  # Keep the response bounded even for thousands of failed cases.
 

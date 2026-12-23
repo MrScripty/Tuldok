@@ -1,6 +1,6 @@
 """Create-only command variants of a matched validation comparison."""
 from . import case_notes, dependencies, documents, variants
-from .store import ProjectError
+from .errors import ProjectError
 
 
 def _proposal(project, receipt, reference, question, command):

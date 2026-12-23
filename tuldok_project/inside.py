@@ -31,7 +31,7 @@ from urllib.parse import urlencode
 
 from . import inside_archive, inside_arrays, inside_shapes
 from .inside_archive import is_archive_name, locate
-from .store import ProjectError
+from .errors import ProjectError
 
 LINE_BYTES = 64 * 1024          # one line of a record list
 WALK_FILES = 200_000            # files listed when there is no list and no view

@@ -35,7 +35,7 @@ from psycopg.types.json import Jsonb
 
 from . import builds, comparing, documents, launcher, local, run_limits, snapshot, store, training
 from .definition_versions import digest as _sha256
-from .store import ProjectError
+from .errors import ProjectError
 
 # Preserve runtime entry points while the pure definitions have one owner.
 from .sweep_definition import (DRAWS_WITHOUT_NEW, GRID_MOST, _number, check_sweeps, parts,

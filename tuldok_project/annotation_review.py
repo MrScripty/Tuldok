@@ -16,7 +16,7 @@ import os
 
 from . import (annotation_agreement as agreement, annotation_payloads as payloads, annotation_records,
                annotation_rows, annotation_sets as sets_reader, annotations, builds, documents, inside_archive)
-from .store import ProjectError
+from .errors import ProjectError
 
 KEPT = sets_reader.KEPT
 FROM_LIMIT = annotations.FROM_LIMIT
