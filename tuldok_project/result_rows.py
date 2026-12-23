@@ -633,8 +633,11 @@ def _render(connection, schema, names=None):
         args = (list(names),)
     grouped = defaultdict(list)
     for record in connection.execute(_q(schema, query), args):
-        grouped[record[0]].append(_stored(record[1:]).row)
-    return {name: results.write_results(rows) for name, rows in grouped.items()}
+        grouped[record[0]].append(record[1:-1])
+    tokens = {token: results.encode_producer(*results.split_producer(token))
+              for token in {record[-1] for records in grouped.values() for record in records}}
+    return {name: results.write_records([(*record[:-1], tokens[record[-1]]) for record in records])
+            for name, records in grouped.items()}
 
 
 def recorded_files(connection, schema):

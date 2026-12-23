@@ -8,6 +8,7 @@ import csv
 import functools
 import io
 import math
+import operator
 import re
 from dataclasses import dataclass, fields as dataclass_fields
 from datetime import datetime
@@ -138,26 +139,26 @@ def _percentile(ordered, tenths):
     return low + (high - low) * (remainder / 10)
 
 
-def _sort_key(row):
-    return (row.subject, row.metric, row.group)
-
-
 def write_results(rows):
     """Return the text of a results file for these SummaryRow items, sorted as the format requires."""
+    return write_records([(row.subject, row.metric, row.group, int(row.count), int(row.unavailable),
+                           *[None if value is None else float(value)
+                             for value in (row.mean, row.median, row.p10, row.p90, row.min, row.max)],
+                           row.commit, row.produced, row.producer_token) for row in rows])
+
+
+def write_records(records):
+    """The text of a results file for these tuples of COLUMNS and the producer token, sorted as the format requires.
+
+    Cells are plain text, int, float or None: csv writes exactly those as str,
+    repr and nothing, so thousands of rows need no conversion here.
+    """
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator='\n')
-    ordered = sorted(rows, key=_sort_key)
-    columns = _BOUND_COLUMNS if any(row.producer for row in ordered) else COLUMNS
-    writer.writerow(columns)
-    bound = columns is _BOUND_COLUMNS
-    for row in ordered:      # the cells in the order of COLUMNS
-        cells = [row.subject, row.metric, row.group, str(int(row.count)), str(int(row.unavailable)),
-                 *['' if value is None else repr(float(value))
-                   for value in (row.mean, row.median, row.p10, row.p90, row.min, row.max)],
-                 row.commit, row.produced]
-        if bound:
-            cells.append(row.producer_token)
-        writer.writerow(cells)
+    ordered = sorted(records, key=operator.itemgetter(0, 1, 2))
+    bound = any(split_producer(token)[0] for token in {record[-1] for record in ordered})
+    writer.writerow(_BOUND_COLUMNS if bound else COLUMNS)
+    writer.writerows(ordered if bound else [record[:-1] for record in ordered])
     return buffer.getvalue()
 
 

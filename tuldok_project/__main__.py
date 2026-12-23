@@ -37,14 +37,35 @@ the actor "command line", and write an activity row each. An approved
 request is run by the app serving the folder, not here.
 """
 import argparse
+import contextlib
+import gc
 import json
 import os
 import sys
 import time
 
-from . import documents, folder as folder_reader, results as results_format
-from .operations import CHANGES, STUDY_NOTE, TABLE_PAGE_SIZE
-from .check import check_folder, missing_code_path_message
+
+@contextlib.contextmanager
+def _loading():
+    """Import without collecting garbage, then leave what was loaded out of every later collection.
+
+    Modules live as long as the process, so looking through them for garbage only
+    costs time. In a process that runs one command only, never in one that imported this.
+    """
+    if __name__ == '__main__':
+        gc.disable()
+    try:
+        yield
+    finally:
+        if __name__ == '__main__':
+            gc.freeze()
+            gc.enable()
+
+
+with _loading():
+    from . import documents, folder as folder_reader, results as results_format
+    from .operations import CHANGES, STUDY_NOTE, TABLE_PAGE_SIZE
+    from .check import check_folder, missing_code_path_message
 
 DATABASE_VARIABLE = 'TULDOK_DATABASE_URL'
 KINDS = tuple(sorted(documents.KINDS.values()))
@@ -3337,16 +3358,18 @@ def _database_command(arguments):
         print(f'No database is set: pass --database-url or set {DATABASE_VARIABLE}.', file=sys.stderr)
         return 2
     try:
-        import psycopg
+        with _loading():
+            import psycopg
     except ModuleNotFoundError as exc:
         if exc.name != 'psycopg':
             raise
         print('The PostgreSQL Python client is not installed. Use an installed Tuldok profile; '
               'see docs/research-projects.md.', file=sys.stderr)
         return 2
-    from metadata import StorageError
-    from .local import SettingsError
-    from .store import ProjectError
+    with _loading():
+        from metadata import StorageError
+        from .local import SettingsError
+        from .store import ProjectError
 
     if status_only:
         try:

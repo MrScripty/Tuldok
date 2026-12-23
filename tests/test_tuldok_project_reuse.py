@@ -25,7 +25,7 @@ from psycopg import sql  # noqa: E402
 from metadata import connection_info  # noqa: E402
 import release_validation  # noqa: E402
 from tuldok_project import __main__, builds, connections, definition_rows, dependencies, folder, results  # noqa: E402
-from tuldok_project import kept, operations, result_rows, service, store  # noqa: E402
+from tuldok_project import kept, operations, result_rows, results, service, store  # noqa: E402
 import test_tuldok_project_store as stores  # noqa: E402
 
 
@@ -113,6 +113,17 @@ class Kept(unittest.TestCase):
                 done.result()
         self.assertEqual(wrong, [])
         self.assertLessEqual(len(held._held), 16)
+
+
+class ResultsText(unittest.TestCase):
+    def test_cells_from_the_database_are_written_as_rows_are(self):
+        """The csv module writes the cells itself; its text must stay what the format always had."""
+        cells = ('a,b', 'm', 'k=v', 3, 0, 1e-05, -0.0, 1e+16, 0.1, None, 5.0, 'c' * 40, '2026-01-01T00:00:00Z')
+        for token, header in (('', results.COLUMNS), ('-', (*results.COLUMNS, 'producer'))):
+            row = results.summary_row(*cells, *results.split_producer(token))
+            line = '"a,b",m,k=v,3,0,1e-05,-0.0,1e+16,0.1,,5.0,' + 'c' * 40 + ',2026-01-01T00:00:00Z' + (token and ',' + token)
+            self.assertEqual(results.write_records([(*cells, token)]), ','.join(header) + '\n' + line + '\n')
+            self.assertEqual(results.write_results([row]), results.write_records([(*cells, token)]))
 
 
 class ProductSizes(unittest.TestCase):

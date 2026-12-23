@@ -901,7 +901,7 @@ class Results(store_base.StoreCase):
                            if (None if text is None else result_rows.sha256_text(text)) != saved]
             finally:
                 self.close(project)
-            with patch.object(results, 'write_results', wraps=results.write_results) as write:
+            with patch.object(results, 'write_records', wraps=results.write_records) as write:
                 self.assertEqual(self.call('results_overview')['benchmarks'], overview)
                 self.assertEqual(self.call('status'), expected)
                 self.assertEqual(write.call_count, renders)
@@ -968,7 +968,7 @@ class Results(store_base.StoreCase):
         database = self.database()
         original = database.execute(f'SELECT producers FROM {self.schema}.results_files').fetchone()[0]
         # A producer is resolved outside the summary row itself.
-        with patch.object(results, 'write_results', wraps=results.write_results) as write:
+        with patch.object(results, 'write_records', wraps=results.write_records) as write:
             for producer, changed in [('{}', True), (json.dumps(original), False)]:
                 database.execute(f'UPDATE {self.schema}.results_files SET producers = %s', (producer,))
                 self.assertEqual(self.call('results_overview')['benchmarks'][0]['differs_from_file'], changed)
