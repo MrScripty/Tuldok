@@ -9,6 +9,7 @@ Start with the [root README](../README.md) for installation and the Data → Pip
 - [Owner sessions and scoped actors](contracts/actors.md)
 - [Agent operations and MCP](contracts/agent-operations.md)
 - [Optional MCP observations and privacy](contracts/mcp-observer.md)
+- [Optional record of where Tuldok's time goes](contracts/usage-timings.md)
 - [Project manifests and read-only inspection](contracts/projects.md)
 - [Project command line](contracts/project-cli.md)
 - [Project folder format and checker](contracts/project-folder.md)

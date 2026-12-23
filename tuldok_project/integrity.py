@@ -12,6 +12,8 @@ import sqlite3
 import stat
 import threading
 
+from . import usage
+
 CHUNK = 1024 * 1024
 WORKERS = 16                    # hashing threads; hashlib releases the interpreter lock
 PARALLEL_BYTES = 4 * CHUNK      # less than this is hashed sooner than threads start
@@ -65,7 +67,7 @@ def bounded_file_digest(parent_fd, name, *, limit):
         raise ValueError('Use a regular file within the inspection limit.')
     fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=parent_fd)
     identity = _identity(before)
-    with os.fdopen(fd, 'rb', buffering=0) as stream:
+    with os.fdopen(fd, 'rb', buffering=0) as stream, usage.stage('files'):
         value = _stream_digest(stream, identity, max_bytes=limit)
     if _identity(os.stat(name, dir_fd=parent_fd, follow_symlinks=False)) != identity:
         raise OSError('file replaced during verification')
@@ -136,7 +138,8 @@ class _FileDigests:
             ahead()
             digest = self.known(path, identity)
         if digest is None:
-            digest = _digest(path, identity)
+            with usage.stage('files'):
+                digest = _digest(path, identity)
             self.keep(path, identity, digest)
         return digest
 
@@ -181,7 +184,7 @@ class ReadAhead:
         pending.sort(key=lambda item: item[1][2], reverse=True)
         from concurrent.futures import ThreadPoolExecutor   # here: most processes never read ahead
         workers = min(WORKERS, len(pending), len(os.sched_getaffinity(0)))
-        with ThreadPoolExecutor(workers, thread_name_prefix='tuldok-digest') as pool:
+        with usage.stage('files'), ThreadPoolExecutor(workers, thread_name_prefix='tuldok-digest') as pool:
             for _ in pool.map(self._read, pending):
                 pass
 

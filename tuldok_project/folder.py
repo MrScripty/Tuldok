@@ -25,6 +25,7 @@ from . import documents
 from .documents import Problem
 from .errors import ProjectError
 from .kept import Kept
+from . import usage
 
 DEFINITION_LIMIT = 1024 * 1024
 PROJECT_LIMIT = 64 * 1024
@@ -130,7 +131,8 @@ def read_sha256(directory_fd, name, limit):
     known = _digests.get(file)
     if known is not None and known[0] == before:
         return known[1]
-    digest = hashlib.sha256(read(directory_fd, name, limit)).hexdigest()
+    with usage.stage('files'):
+        digest = hashlib.sha256(read(directory_fd, name, limit)).hexdigest()
     if (file is not None and max(before[1:]) < started - _SETTLED_NS
             and _stamp(directory_fd, name, limit) == (file, before)):
         _digests.put(file, (before, digest))

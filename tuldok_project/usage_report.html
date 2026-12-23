@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Where Tuldok's time goes</title>
+<style>
+:root{color-scheme:light;--page:#f9f9f9;--card:#fff;--ink:#191919;--ink2:#666;--line:#e7e7e7;
+ --startup:#257de0;--database:#f47230;--files:#00b894;--git:#f2a600;--waiting:#ee7fac;--command:#008a17;--tuldok:#6a4ce2}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0b0b0b;--card:#191919;--ink:#efefef;--ink2:#9c9c9c;--line:#303030;
+ --startup:#338ced;--database:#e76624;--files:#00a888;--git:#d28e05;--waiting:#e24d8b;--command:#0aac23;--tuldok:#9887ef}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1000px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:22px;margin:0}h2{font-size:16px;margin:0}
+p{margin:4px 0 0;color:var(--ink2);max-width:70ch}
+.filters{display:flex;flex-wrap:wrap;gap:12px 20px;margin:20px 0;align-items:center}
+.filters label{display:flex;gap:8px;align-items:center;color:var(--ink2)}
+select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:4px 8px}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px;margin-top:16px}
+.lead{display:flex;flex-wrap:wrap;gap:20px 48px;align-items:flex-end}
+.hero{font-size:52px;font-weight:600;line-height:1.1}
+.tile b{display:block;font-size:24px;font-weight:600;line-height:1.3}.tile span,.lead>div>span{color:var(--ink2)}
+.whole{display:flex;gap:2px;height:28px;margin:16px 0 12px}
+.whole i{border-radius:4px;color:#fff;font:600 13px/28px system-ui,sans-serif;padding-left:8px;white-space:nowrap;min-width:2px}
+.whole i[data-stage=git]{color:#0b0b0b}
+.legend{display:flex;flex-wrap:wrap;gap:4px 18px;color:var(--ink2);font-size:13px}
+.legend i,.tip i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.rows{margin-top:16px;display:grid;grid-template-columns:minmax(90px,max-content) 1fr;gap:10px 14px;align-items:center}
+.rows>span{overflow-wrap:anywhere;text-align:right;font-size:14px}
+.bar{display:flex;align-items:center;gap:2px;height:18px}
+.bar i{height:18px;min-width:1px}.bar i:last-of-type{border-radius:0 4px 4px 0}
+.bar b{font-weight:400;font-size:13px;margin-left:6px;white-space:nowrap}
+.bar i:hover,.bar i:focus,.whole i:hover,.whole i:focus{filter:brightness(1.12);outline:2px solid var(--ink);outline-offset:1px}
+.scroll{overflow-x:auto;margin-top:12px}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{font-weight:500;color:var(--ink2)}th:first-child,td:first-child{text-align:left}
+.tip{position:fixed;z-index:2;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:8px;
+ padding:8px 12px;box-shadow:0 4px 16px #0003;font-size:13px;max-width:280px}
+.tip b{font-size:15px}.tip div{color:var(--ink2)}
+#stages td:last-child,#stages th:last-child{text-align:left;white-space:normal}
+@media (max-width:640px){.rows{grid-template-columns:1fr;gap:2px}.rows>span{text-align:left;margin-top:8px}}
+[hidden]{display:none!important}
+</style>
+<main>
+<h1>Where Tuldok's time goes</h1>
+<p id="scope"></p>
+<div class="filters">
+ <label>Period <select id="period"><option value="1">Last 24 hours</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="0" selected>All recorded</option></select></label>
+ <label>Caller <select id="caller"><option value="">Everyone</option><option value="agent">Agents</option><option value="person">People</option><option value="script">Scripts</option></select></label>
+ <label><input type="checkbox" id="command"> Include the commands your builds ran</label>
+</div>
+<p id="empty" hidden>No calls were recorded for this choice.</p>
+<div id="content">
+<section class="lead">
+ <div><div class="hero" id="total"></div><span>spent waiting for Tuldok</span></div>
+ <div class="tile"><b id="count"></b><span>calls</span></div>
+ <div class="tile"><b id="median"></b><span>typical call</span></div>
+ <div class="tile"><b id="slow"></b><span>slowest tenth, at least</span></div>
+</section>
+<section><h2>What the time was spent on</h2><div class="whole" id="whole"></div><div class="legend" id="legend"></div>
+ <div class="scroll"><table id="stages"></table></div></section>
+<section><h2>Which calls took it</h2><p>Total time, longest first. A quick call made often can rank above a slow one made once.</p>
+ <div class="rows" id="rows"></div></section>
+<section><h2>Who was waiting</h2><p>Session share is the part of a session's time, from its first call to its last, that was spent in Tuldok. Breaks of more than 10 minutes are left out.</p>
+ <div class="scroll"><table id="callers"></table></div></section>
+<section><h2>Every call by name</h2><div class="scroll"><table id="names"></table></div></section>
+</div>
+</main>
+<div class="tip" id="tip" hidden></div>
+<script>
+const DATA = /*DATA*/null;
+const STAGES = [['startup', 'Starting Python', 'Starting the process and loading its modules'],
+  ['database', 'Database', 'Connecting to PostgreSQL and waiting for its answers'],
+  ['files', 'Hashing files', 'Reading files to check their contents'],
+  ['git', 'Git', 'Running Git'],
+  ['waiting', 'Waiting its turn', 'Another request was using the project'],
+  ['command', 'Your commands', 'Commands that your builds ran'],
+  ['tuldok', "Tuldok's own work", 'Everything else that Tuldok does']];
+const COMMAND = 5, SHOWN = 12, BREAK = 600;
+const $ = id => document.getElementById(id);
+function el(tag, text, attributes = {}) {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  return node;
+}
+function time(ms) {
+  if (ms < 1000) return (ms < 10 ? ms.toFixed(1) : Math.round(ms)) + ' ms';
+  if (ms < 60000) return (ms / 1000).toFixed(ms < 10000 ? 1 : 0) + ' s';
+  if (ms < 5940000) return (ms / 60000).toFixed(ms < 600000 ? 1 : 0) + ' min';
+  return (ms / 3600000).toFixed(1) + ' h';
+}
+const share = part => part > 0 && part < 0.01 ? '<1%' : Math.round(part * 100) + '%';
+const sum = list => list.reduce((a, b) => a + b, 0);
+function quantile(list, q) {
+  const sorted = [...list].sort((a, b) => a - b);
+  return sorted[Math.ceil(q * sorted.length) - 1] ?? 0;
+}
+function tooltip(node, title, stage, ms, whole) {
+  const show = (x, y) => {
+    const tip = $('tip');
+    tip.replaceChildren(el('b', time(ms)), el('div', title));
+    const key = el('div');
+    key.append(el('i', '', {style: `background:var(--${stage[0]})`}), `${stage[1]}, ${share(ms / whole)}`);
+    tip.append(key);
+    tip.hidden = false;
+    tip.style.left = Math.max(8, Math.min(x + 12, innerWidth - tip.offsetWidth - 8)) + 'px';
+    tip.style.top = Math.max(8, y - tip.offsetHeight - 12) + 'px';
+  };
+  node.tabIndex = 0;
+  node.setAttribute('role', 'img');
+  node.setAttribute('aria-label', `${title}: ${stage[1]}, ${time(ms)}, ${share(ms / whole)}`);
+  node.onpointermove = event => show(event.clientX, event.clientY);
+  node.onfocus = () => { const box = node.getBoundingClientRect(); show(box.left, box.top); };
+  node.onpointerleave = node.onblur = () => { $('tip').hidden = true; };
+}
+function table(id, heads, rows) {
+  const head = el('tr'), body = el('tbody'), top = el('thead');
+  heads.forEach(text => head.append(el('th', text, {scope: 'col'})));
+  top.append(head);
+  for (const row of rows) { const line = el('tr'); row.forEach(text => line.append(el('td', text))); body.append(line); }
+  $(id).replaceChildren(top, body);
+}
+const CALLS = DATA.calls.map(([at, surface, name, caller, session, outcome, ms, stages]) =>
+  ({at, name: surface === 'command' ? 'tu ' + name : 'app ' + name.replace(/^project\./, ''), caller, session: session && surface + session, outcome,
+    ms, stages: [...stages, Math.max(0, ms - sum(stages))]}));
+function draw() {
+  const days = +$('period').value, caller = $('caller').value, commands = $('command').checked;
+  const from = days ? Date.now() / 1000 - days * 86400 : 0;
+  const calls = CALLS.filter(c => c.at >= from && (!caller || c.caller === caller)).map(c => commands ? c :
+    {...c, ms: c.ms - c.stages[COMMAND], stages: c.stages.map((v, i) => i === COMMAND ? 0 : v)});
+  $('empty').hidden = calls.length > 0;
+  $('content').hidden = !calls.length;
+  const day = at => new Date(at * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'short', year: 'numeric'});
+  $('scope').textContent = calls.length ? (day(calls[0].at) === day(calls.at(-1).at) ? `Recorded on ${day(calls[0].at)}.`
+    : `Recorded from ${day(calls[0].at)} to ${day(calls.at(-1).at)}.`)
+    + (DATA.skipped ? ` ${DATA.skipped} lines of the log were not understood.` : '') : '';
+  if (!calls.length) return;
+  const total = sum(calls.map(c => c.ms)) || 1, times = calls.map(c => c.ms);
+  $('total').textContent = time(total);
+  $('count').textContent = calls.length.toLocaleString();
+  $('median').textContent = time(quantile(times, .5));
+  $('slow').textContent = time(quantile(times, .9));
+  const spent = STAGES.map((_, i) => sum(calls.map(c => c.stages[i])));
+  $('whole').replaceChildren(); $('legend').replaceChildren();
+  STAGES.forEach((stage, i) => {
+    if (!spent[i]) return;
+    const part = el('i', spent[i] / total > .07 ? share(spent[i] / total) : '', {'data-stage': stage[0],
+      style: `font-style:normal;flex:${spent[i]} 0 0;background:var(--${stage[0]})` + (spent[i] / total > .07 ? '' : ';padding:0')});
+    tooltip(part, 'All calls', stage, spent[i], total);
+    $('whole').append(part);
+    const key = el('span');
+    key.append(el('i', '', {style: `background:var(--${stage[0]})`}), stage[1]);
+    $('legend').append(key);
+  });
+  table('stages', ['Spent on', 'Time', 'Share', 'Calls it slowed', 'What it is'], STAGES.map((stage, i) =>
+    [stage[1], time(spent[i]), share(spent[i] / total), calls.filter(c => c.stages[i] >= 1).length.toLocaleString(), stage[2]])
+    .filter((_, i) => spent[i]));
+  const groups = new Map();
+  for (const c of calls) { if (!groups.has(c.name)) groups.set(c.name, []); groups.get(c.name).push(c); }
+  const names = [...groups].map(([name, list]) => ({name, list, ms: sum(list.map(c => c.ms))})).sort((a, b) => b.ms - a.ms);
+  const shown = names.slice(0, SHOWN), rest = names.slice(SHOWN);
+  if (rest.length) shown.push({name: `${rest.length} others`, list: rest.flatMap(r => r.list), ms: sum(rest.map(r => r.ms))});
+  const longest = Math.max(...shown.map(r => r.ms)) || 1;
+  $('rows').replaceChildren();
+  for (const row of shown) {
+    const bar = el('div', null, {class: 'bar'});
+    STAGES.forEach((stage, i) => {
+      const ms = sum(row.list.map(c => c.stages[i]));
+      if (!ms) return;
+      const part = el('i', '', {style: `width:calc((100% - 90px) * ${ms / longest});background:var(--${stage[0]})`});
+      tooltip(part, row.name, stage, ms, row.ms);
+      bar.append(part);
+    });
+    bar.append(el('b', time(row.ms)));
+    $('rows').append(el('span', row.name), bar);
+  }
+  const labels = {agent: 'Agents', person: 'People', script: 'Scripts', unknown: 'Not known'};
+  table('callers', ['Caller', 'Calls', 'Time', 'Typical call', 'Slowest tenth', 'Session share'],
+    Object.keys(labels).map(key => [key, calls.filter(c => c.caller === key)]).filter(([, list]) => list.length)
+      .map(([key, list]) => {
+        const sessions = new Map();
+        for (const c of list) if (c.session) { if (!sessions.has(c.session)) sessions.set(c.session, []); sessions.get(c.session).push(c); }
+        let busy = 0, span = 0;
+        for (const own of sessions.values()) {
+          if (own.length < 2) continue;
+          let end = own[0].at;
+          for (const c of own) {
+            const stop = c.at + c.ms / 1000;
+            if (c.at - end > BREAK) end = c.at;
+            if (stop <= end) continue;
+            busy += stop - Math.max(c.at, end);     // calls of one session can overlap: count each second once
+            span += stop - end;
+            end = stop;
+          }
+        }
+        return [labels[key], list.length.toLocaleString(), time(sum(list.map(c => c.ms))), time(quantile(list.map(c => c.ms), .5)),
+          time(quantile(list.map(c => c.ms), .9)), span ? share(busy / span) : '–'];
+      }));
+  table('names', ['Call', 'Calls', 'Time', 'Typical', 'Slowest tenth', 'Not done', ...STAGES.map(s => s[1])], names.map(row =>
+    [row.name, row.list.length.toLocaleString(), time(row.ms), time(quantile(row.list.map(c => c.ms), .5)),
+     time(quantile(row.list.map(c => c.ms), .9)), row.list.filter(c => c.outcome !== 'done').length || '–',
+     ...STAGES.map((_, i) => { const ms = sum(row.list.map(c => c.stages[i])); return ms ? share(ms / row.ms) : '–'; })]));
+}
+['period', 'caller', 'command'].forEach(id => $(id).addEventListener('change', draw));
+draw();
+</script>
+</html>

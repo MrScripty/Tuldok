@@ -33,6 +33,7 @@ import sys
 import threading
 import time
 
+from . import usage
 from .run_states import LAUNCH_OUTCOMES as STATES
 
 WATCH_INTERVAL = 0.5     # seconds between checks of exit, wall time and cancel
@@ -360,7 +361,8 @@ def run(argv, *, cwd, env, run_id, directory, limits, on_tick=None):
             for signum in target['pending']:
                 os.kill(custodian.pid, signum)
             try:
-                _wait(custodian, started, on_tick)
+                with usage.stage('command'):
+                    _wait(custodian, started, on_tick)
             except BaseException:
                 _abandon(custodian, run_id)
                 raise

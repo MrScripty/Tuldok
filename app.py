@@ -1,5 +1,6 @@
 """Tuldok: local image capture and corner-label dataset workspace."""
 import argparse
+import contextlib
 import psycopg
 import ai
 import ai_codex
@@ -54,7 +55,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 
-from tuldok_project import serve_protocol
+from tuldok_project import serve_protocol, usage
 
 from PIL import Image, ImageOps
 
@@ -242,6 +243,7 @@ def make_handler(dataset, observer=None):
                     guard()  # Current authority after schema validation and serialization.
             observe_stage(observer, getattr(self, '_observation', None), 'returned',
                           outcome=outcome(status), envelope_status=status, http_status=status)
+            usage.note(outcome='done' if status < 400 else 'refused' if status < 500 else 'failed')
             self.send_response(status)
             self.send_header('Content-Type', content_type)
             self.send_header('Content-Length', str(len(data)))
@@ -471,7 +473,8 @@ def make_handler(dataset, observer=None):
             self._write_observed(answer.chunks, answer.status)
 
         def do_GET(self):
-            return self._observe_request(self._handle_GET)
+            with self._usage_call({'/api/project/file': 'project.file', '/api/agent/capabilities': 'agent.capabilities'}):
+                return self._observe_request(self._handle_GET)
 
         def _handle_GET(self):
             self._contract_selection = None
@@ -506,7 +509,16 @@ def make_handler(dataset, observer=None):
                 return self.reply({'error': 'Metadata storage is unavailable.', 'code': 'storage'}, 503)
 
         def do_POST(self):
-            return self._observe_request(self._handle_POST)
+            with self._usage_call():
+                return self._observe_request(self._handle_POST)
+
+        def _usage_call(self, names=None):
+            """Records a served project's requests, by operation, when the owner turned that on (usage.py)."""
+            if not usage.enabled() or not getattr(dataset, 'project_folder_mode', False):
+                return contextlib.nullcontext()
+            path = urlsplit(self.path).path
+            name = dataset.usage_name(path) if names is None else names.get(path)
+            return contextlib.nullcontext() if name is None else usage.call('app', name)
 
         def _handle_POST(self):
             self._contract_selection = None
