@@ -82,15 +82,57 @@ class _ProjectParser(argparse.ArgumentParser):
         return parsed
 
 
-def _parser():
+class _NotThisCommand(Exception):
+    """The parser of one command cannot answer for the whole command line."""
+
+
+class _OneCommandParser(_ProjectParser):
+    def error(self, message):
+        raise _NotThisCommand
+
+
+class _Skipped:
+    """Stands in for the parser of a command that was not asked for, and for all that is made or changed on it."""
+
+    def _itself(self, *arguments, **named):
+        return self
+
+    __getattr__ = __call__ = __iadd__ = __setitem__ = _itself
+
+
+class _OneCommand:
+    """The add_parser of argparse's subparsers, for one command name."""
+
+    def __init__(self, commands, name):
+        self._commands, self._name = commands, name
+
+    def add_parser(self, name, **options):
+        return self._commands.add_parser(name, **options) if name == self._name else _Skipped()
+
+
+def _parse(argv):
+    """The parsed command line. Only the command it names is described to argparse, unless something is wrong with it."""
+    words = sys.argv[1:] if argv is None else list(argv)
+    if words and not words[0].startswith('-'):
+        try:
+            return _parser(only=words[0]).parse_args(words)
+        except _NotThisCommand:
+            pass    # the full parser words the error, or accepts what this one did not know
+    return _parser().parse_args(argv)
+
+
+def _parser(only=None):
     discover = ('Committed proposal handoff: tu decision-proposal list PROJECT --revision FULL_COMMIT\n'
                 'Named saved comparison: tu compare-saved-evidence PROJECT --check-review FILE\n'
                 'Saved validation case: tu saved-case PROJECT --summary\n'
                 'Named replay receipt: tu resume PROJECT RECEIPT --summary')
-    parser = _ProjectParser(prog='python -m tuldok_project',
-                            description='Work with a Tuldok project folder.\n' + discover,
-                            formatter_class=argparse.RawDescriptionHelpFormatter)
+    kind = _ProjectParser if only is None else _OneCommandParser
+    parser = kind(prog='python -m tuldok_project',
+                  description='Work with a Tuldok project folder.\n' + discover,
+                  formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest='command', required=True)
+    if only is not None:
+        commands = _OneCommand(commands, only)
     check = commands.add_parser('check', help='check a project folder against the format')
     check.add_argument('folder', help='the project folder (the one holding tuldok.json)')
     check.add_argument('--no-code', action='store_true', help='do not look up paths in the code root')
@@ -1730,11 +1772,11 @@ def _handoff(project, arguments):
         fields['view'] = _read_object(arguments.view, 'study view')
     review = None
     if arguments.review is not None:
-        import jsonschema
+        from . import schema_match
         from . import operations
 
         review = _read_object(arguments.review, 'handoff review')
-        if not jsonschema.Draft202012Validator(operations.HANDOFF_REVIEW).is_valid(review):
+        if not schema_match.validator(operations.HANDOFF_REVIEW).is_valid(review):
             raise UsageError('Use the private JSON from table --save-review or study_review from resume --json.')
     result = replay.handoff(project, arguments.validation, arguments.final, arguments.variable,
                             study=fields or None, note=arguments.note, review=review, trials=arguments.trial,
@@ -1781,13 +1823,13 @@ def _write_comparison(path, receipt, *, label='receipt'):
 
 def _trial_selection(arguments):
     if arguments.review is not None:
-        import jsonschema
+        from . import schema_match
         from . import operations
 
         if arguments.run is not None or arguments.control is not None or arguments.save_review is not None:
             raise UsageError('Use --review alone to select a trial comparison.')
         review = _read_object(arguments.review, 'trial review')
-        if not jsonschema.Draft202012Validator(operations.TRIAL_REVIEW).is_valid(review):
+        if not schema_match.validator(operations.TRIAL_REVIEW).is_valid(review):
             raise UsageError('Use the private JSON from --save-review for this project.')
         return dict(review=review)
     if not arguments.run:
@@ -1828,11 +1870,11 @@ def _replay_table(arguments):
         if options:
             raise UsageError('Choose --table STEP OUTPUT before comparing or filtering a replay.')
         return None
-    import jsonschema
+    from . import schema_match
     from . import operations
 
     table = dict(target=arguments.table[0], output=arguments.table[1], **options)
-    if not jsonschema.Draft202012Validator(operations.REPLAY_TABLE).is_valid(table):
+    if not schema_match.validator(operations.REPLAY_TABLE).is_valid(table):
         raise UsageError('Check table names and offset. Use --compare for case or outcome filters.')
     return table
 
@@ -2077,11 +2119,11 @@ def _build_selection(arguments):
         return None
     if arguments.targets or arguments.all or arguments.eligible or arguments.recover or arguments.scratch:
         raise UsageError('Use --review alone to select a committed build.')
-    import jsonschema
+    from . import schema_match
     from . import operations
 
     choice = _read_object(arguments.review, 'build review')
-    if not jsonschema.Draft202012Validator(operations.BUILD_REVIEW).is_valid(choice):
+    if not schema_match.validator(operations.BUILD_REVIEW).is_valid(choice):
         raise UsageError('Use the private JSON from plan --save-review.')
     return choice
 
@@ -3467,7 +3509,7 @@ def _decision_proposal(arguments):
 
 
 def main(argv=None):
-    arguments = _parser().parse_args(argv)  # exits with status 2 on a usage error
+    arguments = _parse(argv)  # exits with status 2 on a usage error
     if arguments.command == 'decision-proposal':
         return _decision_proposal(arguments)
     if arguments.command == 'script':
