@@ -176,6 +176,19 @@ def head(code_root):
     return _text(output)
 
 
+def located(code_root):
+    """_repository(code_root) and head(code_root) as (top, prefix, commit), asked of Git together when it can answer both."""
+    try:
+        inside, top, prefix, commit, end = _text(_git(
+            code_root, 'find the repository of the code root', 'rev-parse', '--is-inside-work-tree',
+            '--show-toplevel', '--show-prefix', 'HEAD^{commit}') + b'.').split('\n')
+        if inside == 'true' and end == '.':
+            return top, prefix.rstrip('/'), commit
+    except (SnapshotError, ValueError):
+        pass    # asked separately, the one that failed says why
+    return *_repository(code_root), head(code_root)
+
+
 def _changed_tracked(code_root, pathspecs):
     """Return the repository-relative paths of tracked files under pathspecs that differ from HEAD (staged or not)."""
     output = _git(code_root, 'list changed tracked files', 'status', '--porcelain=v1', '-z', '--untracked-files=no',
@@ -231,8 +244,7 @@ def prepare(code_root, code_paths=None, *, home, scratch=False, inspection=False
     paths = _validated(code_paths)
     if scratch:
         try:
-            _repository(code_root)
-            commit = head(code_root)
+            commit = located(code_root)[2]
         except SnapshotError:
             commit = ''  # a scratch run needs no commit; outside Git it simply has none
         return Snapshot(commit, True, code_root, None, '')
@@ -241,8 +253,7 @@ def prepare(code_root, code_paths=None, *, home, scratch=False, inspection=False
 
 
 def _selection(code_root, paths):
-    top, prefix = _repository(code_root)
-    commit = head(code_root)
+    top, prefix, commit = located(code_root)
     require_clean(code_root, prefix, paths)
     return top, prefix, commit, paths
 
@@ -273,8 +284,7 @@ def require_clean(code_root, prefix, paths):
 def proposed(code_root, code_paths, home, *, inspection=False, executed=None):
     """Read the delivered archive and tracked edits without repairing a damaged execution archive."""
     paths = _validated(code_paths)
-    top, prefix = _repository(code_root)
-    commit = head(code_root)
+    top, prefix, commit = located(code_root)
     if executed is not None:
         expected, _ = _execution_paths(home, snapshot_name(executed.commit, paths, prefix))
         if executed.directory != expected or executed.checkout != os.path.join(top, prefix):
@@ -714,14 +724,29 @@ def require_commit(code_root, commit, *, exact=False):
 
 
 class WorkTree:
-    """What is asked once however many commits one read compares: where the code root is, and its uncommitted edits."""
+    """What is asked once however many commits one read compares: where the code root and HEAD are, and the uncommitted edits."""
 
     def __init__(self, code_root):
         self.code_root = os.path.abspath(os.fspath(code_root))
 
     @cached_property
+    def _place(self):
+        try:
+            _, prefix, commit = located(self.code_root)
+        except SnapshotError as exc:
+            if exc.code != 'no-commit':
+                raise
+            return _repository(self.code_root)[1], None
+        return prefix, commit
+
+    @property
     def prefix(self):
-        return _repository(self.code_root)[1]
+        return self._place[0]
+
+    @property
+    def head(self):
+        """The commit HEAD named, or None in a repository without one."""
+        return self._place[1]
 
     @cached_property
     def changed(self):
@@ -737,7 +762,8 @@ def changed_since(code_root, commit, *, tree=None):
     """
     tree = tree or WorkTree(code_root)
     code_root = tree.code_root
-    tree.prefix     # refuses a code root outside Git before anything is said of the commit
+    if commit == tree.head:     # also refuses a code root outside Git before anything is said of the commit
+        return set(tree.changed)
     require_commit(code_root, commit)
     committed = _git(code_root, f'compare commit {commit} with HEAD', 'diff', '--name-only', '--no-renames', '-z',
                      '--relative', '--end-of-options', commit, 'HEAD', '--')

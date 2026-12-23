@@ -79,8 +79,7 @@ def _head(project, scratch):
         return None
     code_root = builds._code_root(project)
     try:
-        snapshot._repository(code_root)
-        return snapshot.head(code_root)
+        return snapshot.located(code_root)[2]
     except snapshot.SnapshotError:
         return None
 
