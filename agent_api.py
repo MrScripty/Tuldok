@@ -41,8 +41,20 @@ class AgentAPIError(Exception):
     def __init__(self, message, code='invalid', status=400, *, preflight_report=None, receipt=None):
         super().__init__(message)
         self.code, self.status = code, status
-        self.preflight_report = copy.deepcopy(preflight_report)
-        self.receipt = copy.deepcopy(receipt)
+        self.preflight_report = _copied(preflight_report)
+        self.receipt = _copied(receipt)
+
+
+def _copied(value):
+    """copy.deepcopy for the plain JSON values of contracts and schemas, which import copies by the thousand."""
+    kind = type(value)
+    if kind is dict:
+        return {key: _copied(item) for key, item in value.items()}
+    if kind is list:
+        return [_copied(item) for item in value]
+    if kind is str or kind is int or kind is bool or value is None:
+        return value
+    return copy.deepcopy(value)
 
 
 def encoded(value, *, ensure_ascii=True):
@@ -293,8 +305,8 @@ LIMITS = {'request_bytes': REQUEST_LIMIT, 'http_response_bytes': RESPONSE_LIMIT,
 _LEGACY_IDS = ('context.get', 'identity.get', 'projects.list', 'recipes.list', 'releases.list', 'releases.inputs', 'graphs.list', 'runs.list', 'run_inputs.list', 'projects.get', 'projects.open', 'projects.evidence', 'recipes.inspect', 'data.query', 'data.get', 'data.history', 'data.audio', 'data.mesh', 'data.pointcloud', 'data.responses', 'data.preferences', 'data.volume', 'data.scientific', 'data.import_image', 'data.import_text', 'data.import_audio', 'data.import_mesh', 'data.import_pointcloud', 'data.import_volume', 'data.import_sequence', 'data.import_project_scientific', 'data.import_run_scientific', 'data.save_draft', 'responses.save_draft', 'proposals.caption_list', 'proposals.caption_get', 'proposals.caption_decide', 'proposals.classification_list', 'proposals.classification_get', 'proposals.classification_decide', 'releases.preview', 'releases.freeze', 'graphs.get', 'graphs.create', 'graphs.create_external', 'graphs.save', 'graphs.clone', 'graphs.validate', 'graphs.preflight_external', 'runs.get', 'runs.progress', 'runs.predictions', 'runs.submit_external', 'runs.cancel', 'runs.expose_test', 'runs.artifact_chunk')
 _LEGACY_DIGEST = 'cb070a69ebd35b48e4f95a57ca01647c75bd7567521429e49efc3a3a1daebae8'
 _legacy_by_id = {op['operation_id']: op for op in _OPERATIONS}
-_PAYLOAD = {'version': 1, 'operations': [copy.deepcopy(_legacy_by_id[name]) for name in _LEGACY_IDS],
-            'limits': copy.deepcopy(LIMITS), 'exclusions': copy.deepcopy(EXCLUSIONS)}
+_PAYLOAD = {'version': 1, 'operations': [_copied(_legacy_by_id[name]) for name in _LEGACY_IDS],
+            'limits': _copied(LIMITS), 'exclusions': _copied(EXCLUSIONS)}
 REGISTRY_DIGEST = hashlib.sha256(encoded(_PAYLOAD)).hexdigest()
 if REGISTRY_DIGEST != _LEGACY_DIGEST:
     raise RuntimeError('Frozen legacy agent contract changed; preserve its actual projection.')
@@ -415,7 +427,7 @@ _STUDY_PAGE=obj({'offset':SAFE_NAT,'limit':integer(1,100),'total':SAFE_NAT,'stud
                  'next_offset':{'oneOf':[SAFE_NAT,{'type':'null'}]}})
 _STUDY_VIEW['properties']['page']=_STUDY_PAGE
 _STUDY_VIEW['required'].append('page')
-_STUDY_SUMMARY=copy.deepcopy(_STUDY)
+_STUDY_SUMMARY=_copied(_STUDY)
 _STUDY_SUMMARY['properties'].pop('trial_ids');_STUDY_SUMMARY['required'].remove('trial_ids')
 _STUDY_SUMMARY['properties']['trial_count']=integer(0,10000);_STUDY_SUMMARY['required'].append('trial_count')
 _COLLECTION_OUTPUTS={'models.list':obj({'models':array(MODEL_DRAFT,20),'limit':integer(1,20),'next_cursor':_PAGE_CURSOR}),
@@ -696,7 +708,7 @@ _OWNER_OPERATION_IDS.add('runs.recover_coordinator')
 _MODEL_RECEIPT_IDS.add('runs.recover_coordinator')
 model_operation('runs.publication_result', 'POST', '/api/workspace/publication-results',
     {'ref': PUBLICATION_RESULT_REF}, output=_PUBLICATION_RESULT)
-_PUBLICATION_SEGMENT = copy.deepcopy(SEGMENT_SCHEMA)
+_PUBLICATION_SEGMENT = _copied(SEGMENT_SCHEMA)
 _PUBLICATION_SEGMENT['properties']['result_ref'] = PUBLICATION_RESULT_REF
 _PUBLICATION_SEGMENT['required'].append('result_ref')
 model_operation('runs.publication_artifact_chunk', 'POST', '/api/workspace/publication-results/artifact-segment/{name}',
@@ -740,35 +752,35 @@ _PROJECT_FOLDER_REFUSAL = obj({'error': text(1000), 'code': text(120),
     'files': {'type': 'array', 'items': {'type': 'string'}}}, required=['error'])
 for _row in _project_folder_table.OPERATIONS:
     _name = 'project.' + _row.name
-    register(_name, 'POST', '/api/project/' + _row.name, schema=copy.deepcopy(_row.arguments),
+    register(_name, 'POST', '/api/project/' + _row.name, schema=_copied(_row.arguments),
              scopes=_PROJECT_FOLDER_SCOPES[_row.who], mutation=_row.mutation, description=_row.summary)
     _OPERATIONS[-1]['outputSchema'] = {'type': 'object', 'oneOf': [
         obj({'status': integer(200, 299), 'result': {'type': 'object', 'required': list(_row.result)}}),
-        obj({'status': integer(400, 599), 'result': copy.deepcopy(_PROJECT_FOLDER_REFUSAL)})]}
+        obj({'status': integer(400, 599), 'result': _copied(_PROJECT_FOLDER_REFUSAL)})]}
     if _row.who == 'owner':
         _OWNER_OPERATION_IDS.add(_name)
 PROJECT_FOLDER_OPERATIONS = frozenset('project.' + _row.name for _row in _project_folder_table.OPERATIONS)
 _LOOKUP = {key: operation for operation in _OPERATIONS for key in (operation['operation_id'], operation['mcp_name'])}
 # Explicit locally implemented versions. No remotely supplied code or routes.
-_CONTRACTS = {op['operation_id']: {1: copy.deepcopy(op)} for op in _OPERATIONS}
+_CONTRACTS = {op['operation_id']: {1: _copied(op)} for op in _OPERATIONS}
 # Decision review accepts guarded run IDs only through an explicitly selected v2.
 _decision_review_v2 = _project_folder_table.by_name('decision_review', contract_version=2)
 _CONTRACTS['project.decision_review'][2] = dict(
-    copy.deepcopy(_CONTRACTS['project.decision_review'][1]),
-    inputSchema=copy.deepcopy(_decision_review_v2.arguments), description=_decision_review_v2.summary,
+    _copied(_CONTRACTS['project.decision_review'][1]),
+    inputSchema=_copied(_decision_review_v2.arguments), description=_decision_review_v2.summary,
 )
 # Activity changes the closed output schema, so installed snapshot v1 contracts
 # retain their exact identity and wire projection.
 for _name in ('project_snapshots.get','project_snapshots.open'):
-    _activity_snapshot=copy.deepcopy(_CONTRACTS[_name][1])
+    _activity_snapshot=_copied(_CONTRACTS[_name][1])
     _activity_snapshot['outputSchema']['oneOf'][0]['properties']['result']=_ACTIVITY_SNAPSHOT_VIEW
     _CONTRACTS[_name][2]=_activity_snapshot
 # A distinct graph contract accepts typed TinyCNN architecture. Existing
 # installed v1 clients retain their exact grammar and discovery digest.
-_model_create=copy.deepcopy(_CONTRACTS['graphs.create'][1])
+_model_create=_copied(_CONTRACTS['graphs.create'][1])
 _model_create['inputSchema']['properties']['recipe']['enum'].append('image_classification_model_v2')
 _CONTRACTS['graphs.create'][2]=_model_create
-_model_graph=copy.deepcopy(graph_schema()['oneOf'][0])
+_model_graph=_copied(graph_schema()['oneOf'][0])
 _model_graph['properties']['recipe']=const('image_classification_model_v2')
 _model_graph['required'].append('recipe')
 for _node_schema in _model_graph['properties']['nodes']['items']['oneOf']:
@@ -776,10 +788,10 @@ for _node_schema in _model_graph['properties']['nodes']['items']['oneOf']:
         _node_schema['properties']['parameters']['properties'].update({
             'widths':array(integer(4,64),3,3),'input_size':{'enum':[32,64,96]},'head':const('linear')})
         _node_schema['properties']['parameters']['required'].extend(['widths','input_size','head'])
-_model_save=copy.deepcopy(_CONTRACTS['graphs.save'][1])
+_model_save=_copied(_CONTRACTS['graphs.save'][1])
 _model_save['inputSchema']['properties']['document']['oneOf'].append(_model_graph)
 _CONTRACTS['graphs.save'][2]=_model_save
-_exact_comparison=copy.deepcopy(_CONTRACTS['runs.compare_model_evidence'][1])
+_exact_comparison=_copied(_CONTRACTS['runs.compare_model_evidence'][1])
 _exact_comparison['inputSchema']=obj({'run_id':ID,'other_run_id':ID,
     **{key:SHA for key in ('checkpoint_sha256','other_checkpoint_sha256','evaluation_sha256',
         'other_evaluation_sha256','metric_definition_sha256','other_metric_definition_sha256')},
@@ -801,15 +813,15 @@ _exact_comparison['outputSchema']['oneOf'][0]['properties']['result']=_EXACT_COM
 _exact_comparison['description']='Compare explicitly selected checkpoint/evaluation/metric identities; paired deltas require compatible populations and semantics.'
 _CONTRACTS['runs.compare_model_evidence'][2]=_exact_comparison
 _scientific = _CONTRACTS['runs.compare_scientific_evidence'][1]
-_scientific['inputSchema']['properties']['selection'] = obj({key:copy.deepcopy(value)
+_scientific['inputSchema']['properties']['selection'] = obj({key:_copied(value)
     for key,value in _exact_comparison['inputSchema']['properties'].items() if key not in ('run_id','other_run_id')})
 _SCIENTIFIC_VALUE = {'oneOf':[obj({'state':const('missing'),'reason':text(120)}),
     obj({'state':const('observed'),'member_ordinal':integer(0,7),'prediction':{'type':'number'},
          'reference':{'type':'number'},'units':text(80)})]}
 _UNKNOWN_SCIENCE = obj({'state':const('unknown'),'reason':text(160)})
 _scientific['outputSchema']['oneOf'][0]['properties']['result'] = obj({
-    'format':const('scientific_comparison_v1'), 'scalar':copy.deepcopy(_EXACT_COMPARISON_RESULT),
-    'point':copy.deepcopy(_scientific['inputSchema']['properties']['point']),
+    'format':const('scientific_comparison_v1'), 'scalar':_copied(_EXACT_COMPARISON_RESULT),
+    'point':_copied(_scientific['inputSchema']['properties']['point']),
     'cases':array(obj({'case':JSON_OBJECT,'values':array(_SCIENTIFIC_VALUE,2,2),
         'prediction_delta':{'oneOf':[{'type':'null'},obj({'value':{'type':'number'},'units':text(80)})]},
         'acceptance':_UNKNOWN_SCIENCE}),16),
@@ -821,25 +833,25 @@ _scientific['outputSchema']['oneOf'][0]['properties']['result'] = obj({
         'configuration':JSON_OBJECT,'timings':JSON_OBJECT,'memory':_UNKNOWN_SCIENCE,
         'artifacts':array(JSON_OBJECT,256),'custody':const('managed_run_artifacts')}),2,2)})
 _publication_comparison = _CONTRACTS['runs.compare_publication_evidence'][1]
-_publication_comparison['inputSchema']['properties']['selection'] = obj({key: copy.deepcopy(value)
+_publication_comparison['inputSchema']['properties']['selection'] = obj({key: _copied(value)
     for key, value in _exact_comparison['inputSchema']['properties'].items() if key not in ('run_id', 'other_run_id')})
 _publication_comparison['outputSchema']['oneOf'][0]['properties']['result'] = obj({
-    'result_refs': array(PUBLICATION_RESULT_REF, 2, 2), 'comparison': copy.deepcopy(_EXACT_COMPARISON_RESULT)})
+    'result_refs': array(PUBLICATION_RESULT_REF, 2, 2), 'comparison': _copied(_EXACT_COMPARISON_RESULT)})
 # One-fit recipes are independently versioned from the already selected image
 # contract. Retain exact v1/v2 pins for clients deployed before this slice.
-_one_fit_create=copy.deepcopy(_CONTRACTS['graphs.create'][2])
+_one_fit_create=_copied(_CONTRACTS['graphs.create'][2])
 _one_fit_create['inputSchema']['properties']['recipe']['enum'].extend(
     ['text_classification_model_v2','audio_classification_model_v2'])
 _CONTRACTS['graphs.create'][3]=_one_fit_create
-_one_fit_save=copy.deepcopy(_CONTRACTS['graphs.save'][2])
+_one_fit_save=_copied(_CONTRACTS['graphs.save'][2])
 for _recipe in ('text_classification','audio_classification'):
-    _one_fit_graph=next(copy.deepcopy(item) for item in graph_schema()['oneOf']
+    _one_fit_graph=next(_copied(item) for item in graph_schema()['oneOf']
                         if item['properties']['recipe']==const(_recipe))
     _one_fit_graph['properties']['recipe']=const(_recipe+'_model_v2')
     _one_fit_save['inputSchema']['properties']['document']['oneOf'].append(_one_fit_graph)
 _CONTRACTS['graphs.save'][3]=_one_fit_save
 # Field evidence is selected explicitly; classifier version1 remains exact.
-_field_query=copy.deepcopy(_CONTRACTS['runs.model_evidence'][1])
+_field_query=_copied(_CONTRACTS['runs.model_evidence'][1])
 _field_query['inputSchema']={'type':'object','oneOf':[
     obj({'run_id':ID,'split':const('validation')},['run_id']),
     obj({'run_id':ID,'checkpoint_sha256':SHA,'split':const('validation')},['run_id','checkpoint_sha256']),
@@ -868,19 +880,19 @@ _field_fields={'state':const('verified'),
     'fields':array(obj({'checkpoint_sha256':SHA,'member_ordinal':integer(0,7),'field_id':REF,
                        'stage':text(160),'shape_zyx':_field_shape,'units':text(80)}),256,1),
     'checkpoints':array(_EVIDENCE_DOCUMENT,8,1),'checkpoint':_EVIDENCE_DOCUMENT,'field':_field_slice}
-_field_result=copy.deepcopy(_EVIDENCE_RESULT)
+_field_result=_copied(_EVIDENCE_RESULT)
 _field_result['oneOf'].append(obj(_field_fields,[key for key in _field_fields if key not in ('checkpoint','field')]))
 _field_query['outputSchema']['oneOf'][0]['properties']['result']=_field_result
 _field_query['description']='Read exact retained classifier or validation field evidence through its task-owned decoder; no inference or test exposure.'
 _CONTRACTS['runs.model_evidence'][2]=_field_query
 _publication_query = _CONTRACTS['runs.publication_model_evidence'][1]
-_publication_selectors = copy.deepcopy(_field_query['inputSchema'])
+_publication_selectors = _copied(_field_query['inputSchema'])
 for _variant in _publication_selectors['oneOf']:
     _variant['properties'].pop('run_id')
     _variant['required'].remove('run_id')
 _publication_query['inputSchema']['properties']['selectors'] = _publication_selectors
 _publication_query['outputSchema']['oneOf'][0]['properties']['result'] = obj({
-    'result_ref': PUBLICATION_RESULT_REF, 'evidence': copy.deepcopy(_field_result)})
+    'result_ref': PUBLICATION_RESULT_REF, 'evidence': _copied(_field_result)})
 # Project extension capture has an explicit inspector contract. Historical
 # recipe clients keep their selected-only grammar and cannot opt into binding
 # by supplying a field in the request body.
@@ -898,7 +910,7 @@ _extension_binding=obj({'format':const('tuldok_extension_binding_v1'),
                 'source_bytes':integer(1,64*1024**2),'output_bytes':integer(1,64*1024**2)})}),
         'definition':{'type':'object','maxProperties':64}}),64,1),
     'inventory':array(obj({'path':text(512),'sha256':SHA,'bytes':integer(0,8*1024**2)}),64,1)})
-_bound_inspection=copy.deepcopy(_CONTRACTS['recipes.inspect'][1])
+_bound_inspection=_copied(_CONTRACTS['recipes.inspect'][1])
 _inspection_fields={'definition':{'type':'object','maxProperties':32},
     'receipt':obj({'project_id':ID,'manifest_sha256':SHA,'reference_id':REF,'path':text(512),'measured_sha256':SHA}),
     'parameter_definitions':{'type':'object','maxProperties':32},
@@ -913,7 +925,7 @@ _CONTRACTS['recipes.inspect'][2]=_bound_inspection
 # versions admit ordinary scoped static authoring; execution still needs its grant.
 for _name,_old,_new in (('recipes.inspect',2,3),('graphs.create_external',1,2),
         ('graphs.preflight_external',1,2),('models.publish',1,2),('studies.prepare_trial',1,2)):
-    _scoped=copy.deepcopy(_CONTRACTS[_name][_old])
+    _scoped=_copied(_CONTRACTS[_name][_old])
     _scoped['description']+=' Ordinary inspect/edit agents may use exact project-v2 source; no execution or approval authority is conferred.'
     _CONTRACTS[_name][_new]=_scoped
 # Preparation reporting is selected independently; installed v1/v2 identities remain frozen.
@@ -924,7 +936,7 @@ PREFLIGHT_REPORT = obj({'format': const('external_preflight_report_v1'), 'state'
         'phase': {'enum': ['preparation', 'admission', 'dispatch', 'execution', 'publication']},
         'state': {'enum': ['checked', 'deferred']}, 'evidence_sha256': SHA,
         'boundary': text(160), 'detail': text(240)}), 16, 1)})
-_preflight_report_contract = copy.deepcopy(_CONTRACTS['graphs.preflight_external'][2])
+_preflight_report_contract = _copied(_CONTRACTS['graphs.preflight_external'][2])
 _preflight_result = _preflight_report_contract['outputSchema']['oneOf'][0]['properties']['result']
 _preflight_result['properties']['preflight_report'] = PREFLIGHT_REPORT
 _preflight_result['properties']['valid'] = const(True)
@@ -936,7 +948,7 @@ _preflight_result['required'].extend(('preflight_report', 'execution_sha256', 'g
 _preflight_report_contract['description'] += ' Return a bounded exact-material preparation report with deferred admission, device, custody and publication checks; no reservation or execution.'
 _CONTRACTS['graphs.preflight_external'][3] = _preflight_report_contract
 # The retained success-only report and installed versions remain unchanged.
-PREFLIGHT_REPORT_V2 = copy.deepcopy(PREFLIGHT_REPORT)
+PREFLIGHT_REPORT_V2 = _copied(PREFLIGHT_REPORT)
 PREFLIGHT_REPORT_V2['properties'].update(
     format=const('external_preflight_report_v2'),
     state={'enum': ['prepared', 'blocked', 'unsupported', 'invalid']},
@@ -948,12 +960,12 @@ PREFLIGHT_REPORT_V2['properties'].update(
 PREFLIGHT_REPORT_V2['required'].append('refusal')
 PREFLIGHT_REPORT_V2['properties']['checks']['items']['properties']['state'] = {
     'enum': ['checked', 'deferred', 'blocked', 'unsupported', 'invalid']}
-_preflight_refusal_contract = copy.deepcopy(_preflight_report_contract)
+_preflight_refusal_contract = _copied(_preflight_report_contract)
 _preflight_refusal_contract['outputSchema']['oneOf'][0]['properties']['result']['properties']['preflight_report'] = PREFLIGHT_REPORT_V2
 _preflight_refusal_contract['outputSchema']['oneOf'][1]['properties']['result']['properties']['preflight_report'] = PREFLIGHT_REPORT_V2
 _preflight_refusal_contract['description'] += ' Preserve typed preparation refusals with bounded request-only reports; unverified material identities remain null.'
 _CONTRACTS['graphs.preflight_external'][4] = _preflight_refusal_contract
-PREFLIGHT_REPORT_V3 = copy.deepcopy(PREFLIGHT_REPORT_V2)
+PREFLIGHT_REPORT_V3 = _copied(PREFLIGHT_REPORT_V2)
 PREFLIGHT_REPORT_V3['properties'].update(
     format=const('external_preflight_report_v3'),
     graph_id={'oneOf': [ID, {'type': 'null'}]},
@@ -963,14 +975,14 @@ PREFLIGHT_REPORT_V3['properties'].update(
     execution_material_sha256={'oneOf': [SHA, {'type': 'null'}]})
 PREFLIGHT_REPORT_V3['required'].extend(('recipe_material_ref','model_ref','execution_material_sha256'))
 _material_preflight_contract = _CONTRACTS['recipes.preflight_material'][1]
-_material_preflight_success = copy.deepcopy(_NEW_OUTPUTS['recipes.material'])
+_material_preflight_success = _copied(_NEW_OUTPUTS['recipes.material'])
 _material_preflight_success['properties']['preflight_report'] = PREFLIGHT_REPORT_V3
 _material_preflight_success['required'].append('preflight_report')
 _material_preflight_contract['outputSchema']['oneOf'][0]['properties']['result'] = _material_preflight_success
 _material_preflight_contract['outputSchema']['oneOf'][1]['properties']['result']['properties']['preflight_report'] = PREFLIGHT_REPORT_V3
 # Managed Torch extends the recipe/runtime variants without rewriting the
 # independently deployed v2/v3 inspection contracts.
-_managed_inspection=copy.deepcopy(_CONTRACTS['recipes.inspect'][3])
+_managed_inspection=_copied(_CONTRACTS['recipes.inspect'][3])
 for _variant in _managed_inspection['outputSchema']['oneOf'][0]['properties']['result']['oneOf']:
     _variant['properties']['runtime']={'enum':['system_python','captured_cpu_python_v1','managed_torch_python_v1']}
     if 'extension_binding' in _variant['properties']:
@@ -978,7 +990,7 @@ for _variant in _managed_inspection['outputSchema']['oneOf'][0]['properties']['r
         _provider_runtime=_contribution['properties']['provider']['properties']['runtime']
         _provider_runtime['properties']['profile']={'enum':['captured_cpu_python_v1','managed_torch_python_v1']}
 _CONTRACTS['recipes.inspect'][4]=_managed_inspection
-_publication_status_request = copy.deepcopy(_CONTRACTS['runs.publication_status'][1])
+_publication_status_request = _copied(_CONTRACTS['runs.publication_status'][1])
 _publication_status_output = _publication_status_request['outputSchema']['oneOf'][0]['properties']['result']
 _publication_status_output['properties']['continuation_request'] = {'oneOf': [{'type': 'null'},
     obj({'actor_id': ID, 'request_key': KEY, 'request_sha256': SHA})]}
@@ -991,13 +1003,13 @@ MAX_CONTRACTS = 4
 
 
 def discovery():
-    return copy.deepcopy(dict(_PAYLOAD, digest=REGISTRY_DIGEST))
+    return _copied(dict(_PAYLOAD, digest=REGISTRY_DIGEST))
 
 
 def _semantic_schema(schema):
     """Exclude schema prose without stripping data-property names or const values."""
     if not isinstance(schema, dict):
-        return copy.deepcopy(schema)
+        return _copied(schema)
     result = {}
     for key, value in schema.items():
         if key in ('description', 'title', '$comment'):
@@ -1010,13 +1022,13 @@ def _semantic_schema(schema):
                      'additionalProperties', 'unevaluatedProperties', 'unevaluatedItems'):
             result[key] = _semantic_schema(value)
         else:
-            result[key] = copy.deepcopy(value)
+            result[key] = _copied(value)
     return result
 
 
 def contract(name, version=1):
     try:
-        op = copy.deepcopy(_CONTRACTS[name][version])
+        op = _copied(_CONTRACTS[name][version])
     except (KeyError, TypeError):
         raise AgentAPIError('Operation contract is not locally supported.', 'contract_mismatch', 409) from None
     retry = ('read' if not op['side_effects'] else 'receipt' if name == 'runs.submit_external' or name in _MODEL_RECEIPT_IDS
@@ -1153,7 +1165,7 @@ def select_request(headers, method, target):
         raise AgentAPIError('Malformed operation contract selection.', 'contract_mismatch', 409)
     name, version, digest = match[1], int(match[2]), match[3]
     current = contract(name, version)
-    op = copy.deepcopy(_CONTRACTS[name][version])
+    op = _copied(_CONTRACTS[name][version])
     parsed = urlsplit(target)
     pattern = re.sub(r'\\\{([^}]+)\\\}', r'([^/]+)', re.escape(op['path']))
     if digest != current['sha256'] or method != op['method'] or parsed.fragment or not re.fullmatch(pattern, parsed.path):
@@ -1193,7 +1205,7 @@ def validate_selected(selection, method, target, body):
     else:
         if type(body) is not dict:
             raise AgentAPIError('Selected request requires an object.', 'contract_mismatch', 409)
-        arguments = copy.deepcopy(body)
+        arguments = _copied(body)
         for key, value in op['injected'].items():
             if key not in arguments or encoded(arguments.pop(key)) != encoded(value):
                 raise AgentAPIError('Selected injected fields differ.', 'contract_mismatch', 409)
@@ -1222,7 +1234,7 @@ def tool_definitions(selected=None):
               if selected is None else selected)
     operations = [_CONTRACTS[name][version] for name, version in chosen.items()]
     return [{'name': op['mcp_name'], 'description': op['description'] + ' Required scopes: ' + ', '.join(op['scopes']) + '.',
-             'inputSchema': copy.deepcopy(op['inputSchema']), 'outputSchema': copy.deepcopy(op['outputSchema']),
+             'inputSchema': _copied(op['inputSchema']), 'outputSchema': _copied(op['outputSchema']),
              'annotations': {'readOnlyHint': not op['side_effects'], 'destructiveHint': op['side_effects'],
                              'idempotentHint': False, 'openWorldHint': op['operation_id'] == 'runs.submit_external'}}
             for op in operations]
@@ -1233,7 +1245,7 @@ def operation(name, version=None):
         raise AgentAPIError('Unknown agent operation.', 'unknown_operation')
     op = _LOOKUP[name]
     versions = _CONTRACTS[op['operation_id']]
-    return copy.deepcopy(versions[max(versions) if version is None else version])
+    return _copied(versions[max(versions) if version is None else version])
 
 
 def _finite(value, depth=0, *, nul_path=None, _path=()):
@@ -1522,7 +1534,7 @@ def validate_arguments(name, arguments, version=None):
             raise AgentAPIError('Collection item keys must be unique.')
         if sum(item['max_bytes'] for item in items) > 8*1024**2:
             raise AgentAPIError('Collection requested raw bytes exceed 8 MiB.', 'too_large', 413)
-    return copy.deepcopy(arguments)
+    return _copied(arguments)
 
 
 def project_request(name, arguments, version=None):
@@ -2084,7 +2096,7 @@ def verify_publication_artifact(client, ref, name, expected_sha256, *, consume=N
         if value['eof']:
             if checksum.hexdigest() != expected_sha256 or offset != total:
                 raise AgentAPIError('Whole recovered artifact SHA256 differs; discard provisional bytes.', 'artifact_mismatch', 409)
-            return {'result_ref': copy.deepcopy(ref), 'sha256': expected_sha256, 'bytes': total,
+            return {'result_ref': _copied(ref), 'sha256': expected_sha256, 'bytes': total,
                     'verification': 'whole_sha256_verified'}
 
 

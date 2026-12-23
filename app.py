@@ -564,7 +564,8 @@ def make_handler(dataset, observer=None):
                 if getattr(dataset, 'project_folder_mode', False) and path.startswith('/api/'):
                     # A served project folder answers its capabilities and context; its operations are POSTs.
                     if path == '/api/agent/capabilities':
-                        return self.reply(dataset.capabilities())
+                        return self.reply(dataset.capabilities_body if getattr(self, '_contract_selection', None) is None
+                                          else dataset.capabilities())
                     if path == '/api/workspace/context':
                         return self.reply({'version': 1, 'mode': 'real', 'dataset_id': dataset.db.dataset_id,
                                            'project_folder': True})

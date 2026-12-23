@@ -12,6 +12,8 @@ section 3), whose refusals carry serve_protocol's statuses. This is
 the one module of the package that imports the app's kept layers (metadata,
 access, agent_api); access errors are left to app.py, which answers them.
 """
+from functools import cached_property
+import json
 from pathlib import Path
 
 import agent_api
@@ -70,6 +72,11 @@ class ProjectHost:
 
     def capabilities(self):
         return agent_api.capabilities(self.db.dataset_id, profile='project_folder')
+
+    @cached_property
+    def capabilities_body(self):
+        """The response that states them: the same for as long as this process runs."""
+        return json.dumps(self.capabilities()).encode()
 
     def dispatch(self, name, arguments, *, contract_version=1):
         """Run project.<name> for the bound credential; return (status, result or refusal body)."""

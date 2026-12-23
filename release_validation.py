@@ -1,5 +1,6 @@
 """Closed export workflows; frozen integrity remains with existing native readers."""
 import ast
+import collections
 import hashlib
 import io
 from pathlib import Path
@@ -167,22 +168,43 @@ def decode_summary(value,recipe,*,manifest,release_id):
     return copy.deepcopy(actual)
 
 
+def _statements(tree):
+    """The statements of ast.walk, in its order. An import is one, so expressions need not be visited."""
+    pending = collections.deque([tree])
+    while pending:
+        node = pending.popleft()
+        yield node
+        for field in ('body', 'handlers', 'cases', 'orelse', 'finalbody'):
+            found = getattr(node, field, None)
+            if type(found) is list:
+                pending.extend(found)
+
+
+def _directory_files(source_path):
+    """(the bytes of a file, whether there is such a file), both read from the directory now."""
+    return lambda name: (source_path / name).read_bytes(), lambda name: (source_path / name).is_file()
+
+
 def definition_files(source_path):
     """Pin the actual local import closure, without importing or executing discovered code."""
+    return _import_closure(*_directory_files(source_path))
+
+
+def _import_closure(read, exists):
     pending = ['release_validation.py']
     files = {}
     while pending:
         name = pending.pop()
         if name in files:
             continue
-        raw = (source_path / name).read_bytes()
+        raw = read(name)
         files[name] = hashlib.sha256(raw).hexdigest()
-        for node in ast.walk(ast.parse(raw)):
+        for node in _statements(ast.parse(raw)):
             modules = [alias.name for alias in node.names] if isinstance(node, ast.Import) else (
                 [node.module] if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module else [])
             for module in modules:
                 filename = module.split('.')[0] + '.py'
-                if (source_path / filename).is_file() and filename not in files:
+                if filename not in files and exists(filename):
                     pending.append(filename)
     return files
 
@@ -231,4 +253,11 @@ def verify_directory(directory, identity, summary, recipe=RECIPE):
 
 # This adapter executes in process. Never admit disk definitions that differ from
 # the application import snapshot; restart to load changed implementation files.
-IMPORTED_DEFINITION_FILES = definition_files(Path(__file__).resolve().parent)
+# The bytes are taken now. Parsing them to find the import closure waits for the first use.
+_IMPORTED = {path.name: path.read_bytes() for path in Path(__file__).resolve().parent.glob('*.py') if path.is_file()}
+
+
+def __getattr__(name):
+    if name != 'IMPORTED_DEFINITION_FILES':
+        raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
+    return globals().setdefault(name, _import_closure(_IMPORTED.__getitem__, _IMPORTED.__contains__))
