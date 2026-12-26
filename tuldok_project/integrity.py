@@ -135,7 +135,8 @@ class _FileDigests:
         path = os.fspath(path)
         digest = self.known(path, identity)
         if digest is None and ahead is not None:
-            ahead()
+            with usage.stage('files'):
+                ahead()
             digest = self.known(path, identity)
         if digest is None:
             with usage.stage('files'):
@@ -183,9 +184,17 @@ class ReadAhead:
         # Largest first, so no long file is left to run alone at the end.
         pending.sort(key=lambda item: item[1][2], reverse=True)
         from concurrent.futures import ThreadPoolExecutor   # here: most processes never read ahead
-        workers = min(WORKERS, len(pending), len(os.sched_getaffinity(0)))
-        with usage.stage('files'), ThreadPoolExecutor(workers, thread_name_prefix='tuldok-digest') as pool:
-            for _ in pool.map(self._read, pending):
+        try:
+            workers = min(WORKERS, len(pending), len(os.sched_getaffinity(0)))
+        except OSError:
+            return
+        with ThreadPoolExecutor(workers, thread_name_prefix='tuldok-digest') as pool:
+            try:
+                results = pool.map(self._read, pending)
+            except RuntimeError:
+                # Worker startup failed. The walk will hash every outstanding file itself.
+                return
+            for _ in results:
                 pass
 
     def _unread(self, root):

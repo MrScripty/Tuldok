@@ -10,6 +10,7 @@ import io
 import json
 import os
 from pathlib import Path
+import runpy
 import sys
 import tempfile
 import threading
@@ -204,6 +205,29 @@ class QuickPaths(unittest.TestCase):
         with self.assertRaises(ValueError):
             results.summary_row(*cells[:-1])
 
+    def test_an_unreadable_unrelated_module_does_not_prevent_startup(self):
+        source = Path(release_validation.__file__)
+        read = Path.read_bytes
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            module = root / source.name
+            module.write_bytes(read(source))
+            unrelated = root / 'unrelated.py'
+            unrelated.touch()
+
+            def limited(path):
+                if path == unrelated:
+                    raise PermissionError(path)
+                return read(path)
+
+            with mock.patch.object(Path, 'read_bytes', limited):
+                loaded = runpy.run_path(str(module))
+                self.assertEqual(loaded['IMPORTED_DEFINITION_FILES'], release_validation.definition_files(root))
+                # A required module must still be readable at import time.
+                unrelated = unrelated.rename(root / 'mesh_release.py')
+                with self.assertRaises(PermissionError):
+                    runpy.run_path(str(module))
+
     def test_the_import_closure_waits_but_describes_the_files_as_imported(self):
         root = Path(release_validation.__file__).resolve().parent
         self.assertEqual(release_validation.IMPORTED_DEFINITION_FILES, release_validation.definition_files(root))
@@ -308,6 +332,16 @@ class Connections(stores.StoreCase):
         super().setUp()
         connections.close_idle()
         self.addCleanup(connections.close_idle)
+
+    def test_closing_without_a_timer_releases_the_database_session(self):
+        project = self.open()
+        used = project._connection
+        with mock.patch.object(connections, '_timer', None), mock.patch.object(
+                threading.Timer, 'start', side_effect=RuntimeError("can't start new thread")):
+            self.close(project)
+            self.assertIsNone(connections._timer)
+        self.assertTrue(used.closed)
+        self.assertIsNone(connections.take(connection_info()))
 
     def test_the_next_reader_gets_a_clean_connection(self):
         project = self.open()
