@@ -254,7 +254,12 @@ def verify_directory(directory, identity, summary, recipe=RECIPE):
 # This adapter executes in process. Never admit disk definitions that differ from
 # the application import snapshot; restart to load changed implementation files.
 # The bytes are taken now. Parsing them to find the import closure waits for the first use.
-_IMPORTED = {path.name: path.read_bytes() for path in Path(__file__).resolve().parent.glob('*.py') if path.is_file()}
+_SOURCE = Path(__file__).resolve().parent
+try:
+    _IMPORTED = {path.name: path.read_bytes() for path in _SOURCE.glob('*.py') if path.is_file()}
+except OSError:
+    # An unrelated script may be unreadable. Require only the actual dependencies in that case.
+    IMPORTED_DEFINITION_FILES = definition_files(_SOURCE)
 
 
 def __getattr__(name):

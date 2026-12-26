@@ -38,7 +38,6 @@ def take(conninfo):
 
 def give(conninfo, connection):
     """Clear a connection and keep it, or close it. Its locks are released when this returns."""
-    global _timer
     try:
         if connection.closed or connection.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
             connection.close()
@@ -51,17 +50,25 @@ def give(conninfo, connection):
     with _lock:
         _idle.append((conninfo, connection, time.monotonic()))
         extra = [_idle.pop(0) for _ in range(len(_idle) - KEPT)]
-        if _timer is None:
-            _start_timer()
+        _schedule_cleanup(extra)
     for _, old, _ in extra:
         old.close()
 
 
-def _start_timer():
+def _schedule_cleanup(closing):
+    """Under the lock, keep idle sessions only if a timer can retire them."""
     global _timer
-    _timer = threading.Timer(IDLE_SECONDS, _close_old)
-    _timer.daemon = True
-    _timer.start()
+    if _timer is not None or not _idle:
+        return
+    timer = threading.Timer(IDLE_SECONDS, _close_old)
+    timer.daemon = True
+    try:
+        timer.start()
+    except RuntimeError:
+        closing.extend(_idle)
+        _idle.clear()
+    else:
+        _timer = timer
 
 
 def _close_old():
@@ -71,8 +78,7 @@ def _close_old():
         old = [item for item in _idle if item[2] <= limit]
         _idle[:] = [item for item in _idle if item[2] > limit]
         _timer = None
-        if _idle:
-            _start_timer()
+        _schedule_cleanup(old)
     for _, connection, _ in old:
         connection.close()
 
