@@ -20,7 +20,7 @@ import re
 import threading
 
 from . import charts, documents, result_rows, results
-from .store import ProjectError
+from .errors import ProjectError
 from .documents import canonical_value as _canon
 
 RESAMPLES = 2000

@@ -201,5 +201,10 @@ def check_generations(definitions, add):
 
 def labelled(documents_by_reference):
     """{reference: generation} of the datasets, steps, recipes and benchmarks that have one."""
-    return {reference: value for reference, value in resolve(documents_by_reference).generation.items()
-            if value is not None}
+    def work():
+        return {reference: value for reference, value in resolve(documents_by_reference).generation.items()
+                if value is not None}
+
+    if isinstance(documents_by_reference, graph.Definitions):
+        return dict(documents_by_reference.known('generations', work))
+    return work()

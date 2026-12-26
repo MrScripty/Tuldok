@@ -31,7 +31,7 @@ from urllib.parse import urlencode
 
 from . import inside_archive, inside_arrays, inside_shapes
 from .inside_archive import is_archive_name, locate
-from .store import ProjectError
+from .errors import ProjectError
 
 LINE_BYTES = 64 * 1024          # one line of a record list
 WALK_FILES = 200_000            # files listed when there is no list and no view
@@ -394,6 +394,10 @@ def _shown(product, record, *, preview):
     shown = {key: record[key] for key in ('id', 'kind', 'path', 'split', 'rights', 'origin', 'meta', 'sha256',
                                           'annotations')}
     shown['bytes'] = _size_of(product, record)
+    volume = (product.view or {}).get('volume')
+    if volume and record['kind'] == 'file' and record['path'] in volume['grids']:
+        grid = volume['grids'][record['path']]
+        shown['volume'] = {**grid, **{k: volume[k] for k in ('format', 'frames', 'step_seconds', 'labels')}}
     if record['array'] is not None:
         shown['array'] = record['array']
     if preview and record['kind'] == 'text':

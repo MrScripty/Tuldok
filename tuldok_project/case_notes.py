@@ -4,9 +4,7 @@ import hashlib
 import os
 import re
 
-import jsonschema
-
-from . import dependencies, documents, folder, local_inputs, operations, replay, scripts, snapshot
+from . import dependencies, documents, folder, local_inputs, operations, replay, schema_match, scripts, snapshot
 from .errors import ProjectError
 
 SAVED_PATH = 'validation-case.md'
@@ -62,7 +60,7 @@ def _verify(parent, block):
 
 
 def validate_study(study, final):
-    if final or not jsonschema.Draft202012Validator(operations.STUDY_NOTE).is_valid(study):
+    if final or not schema_match.validator(operations.STUDY_NOTE).is_valid(study):
         raise ProjectError('For a validation study omit final work and supply the question, outcome, evidence, '
                            'limitation and next experiment. Check any optional view.', 'invalid')
     if view := study.get('view'):
@@ -250,7 +248,7 @@ def review_table(project, args):
     view['target'] = refs[0]
     if 'compare' in args:
         view['compare'] = dict(target=refs[1], **{k: v for k, v in args['compare'].items() if k != 'run'})
-    if not jsonschema.Draft202012Validator(operations.STUDY_VIEW).is_valid(view):
+    if not schema_match.validator(operations.STUDY_VIEW).is_valid(view):
         raise ProjectError('Choose a paired comparison or ordered columns for a study. Check the controls.', 'invalid')
     _check_percent(view)
     # The local page size must never change the underlying selection or its checksum.
@@ -323,7 +321,7 @@ def _read(decisions, saved):
         note, = decisions
         checksum = _verify(saved, note)
         if (set(note) != {'selection', 'observation'}
-                or not jsonschema.Draft202012Validator(operations.CASE_SELECTION).is_valid(note['selection'])):
+                or not schema_match.validator(operations.CASE_SELECTION).is_valid(note['selection'])):
             raise ValueError
         _study_paths(note['selection'].get('studies', ()))
         observation = note['observation']
@@ -345,7 +343,7 @@ def _followups(entries, note):
     """Each entry commits to its predecessor, starting at the original case checksum."""
     note['followups'] = entries
     parents = []
-    validator = jsonschema.Draft202012Validator(operations.CASE_FOLLOWUP)
+    validator = schema_match.validator(operations.CASE_FOLLOWUP)
     try:
         for entry in entries:
             note['checksum'] = _verify(note['checksum'], entry)

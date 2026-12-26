@@ -289,6 +289,16 @@ class Adopting(AdoptionCase):
 
 class Refusals(AdoptionCase):
 
+    def test_large_directory_product_checks_every_path_before_adoption(self):
+        files = {f'numbers.json/{index}': str(self.numbers) for index in range(1024)}
+        entry = self.numbers_entry(files=files)
+        self.assertEqual(self.adopt(entry, dry_run=True)['counts']['files'], 1024)
+        files.pop('numbers.json/1')
+        files.pop('numbers.json/2')
+        files['numbers.json/0-extra'] = str(self.numbers)
+        files['numbers.json/0/child'] = str(self.numbers)
+        self.assertIn('nothing can be under', ' '.join(self.refused(self.manifest(entry)[0])))
+
     def test_every_refusal_stops_the_whole_manifest(self):
         good = self.numbers_entry()
         link = self.old / 'link.json'
@@ -313,10 +323,10 @@ class Refusals(AdoptionCase):
             'an unknown entry field': (self.manifest(dict(good, size=3))[0], "'size'"),
             'an empty note': (self.manifest(dict(good, note=''))[0], 'note'),
             'a note too long': (self.manifest(dict(good, note='n' * 401))[0], 'note'),
-            'no files': (self.manifest(dict(good, files={}))[0], '1 to 200'),
-            'files not an object': (self.manifest(dict(good, files=[str(self.numbers)]))[0], '1 to 200'),
+            'no files': (self.manifest(dict(good, files={}))[0], '1 to 1024'),
+            'files not an object': (self.manifest(dict(good, files=[str(self.numbers)]))[0], '1 to 1024'),
             'too many files': (self.manifest(dict(good, files={f'numbers.json/{index}': str(self.numbers)
-                                                              for index in range(201)}))[0], '1 to 200'),
+                                                              for index in range(1025)}))[0], '1 to 1024'),
             'a key not in normal form': (self.manifest(dict(good, files={'./numbers.json': str(self.numbers)}))[0],
                                          'normal form'),
             'an absolute key': (self.manifest(dict(good, files={'/numbers.json': str(self.numbers)}))[0], 'absolute'),

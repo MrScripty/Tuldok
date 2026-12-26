@@ -8,12 +8,15 @@ workspace redesign (docs/plans/project-workspace-redesign/README.md), one hue
 for marks and the good colour for the frontier and the running best; text is
 drawn in the ink tokens only, never in a mark colour.
 """
+import functools
+import hashlib
 import html
 import math
 import re
 
 from . import display, documents, result_rows
-from .store import ProjectError
+from .errors import ProjectError
+from .kept import Kept
 
 DEFAULT_STATISTIC = 'median'
 THEMES = ('light', 'dark')
@@ -36,7 +39,9 @@ def _query(project, template, parameters=None):
     return project._execute(template, parameters).fetchall()
 
 
-def _document(project, directory, name):
+def _document(project, directory, name, stored=None):
+    if stored is not None:
+        return stored.get(documents.reference(directory, name))
     rows = _query(project, 'SELECT document FROM {schema}.definitions '
                            'WHERE directory = %s AND name = %s AND NOT removed', (directory, name))
     return rows[0][0] if rows else None
@@ -125,21 +130,29 @@ def chart_collection(project, references, *, committed=False):
     of benchmark names. Preserve a refusal for each invalid chart.
     """
     resolved = []
+    stored = project._documents(removed=False) if len(references) > 1 else None
     for reference in references:
         try:
-            resolved.append(_resolve_chart(project, reference))
+            resolved.append(_resolve_chart(project, reference, stored))
         except ProjectError as error:
             resolved.append(error)
     names = sorted({item[2] for item in resolved if not isinstance(item, ProjectError)})
+    facts = result_rows.summary_facts(project._connection, project.schema) if len(names) > 1 else {}
     problems = result_rows.observation_problems(
-        project, names, committed=committed, require_producer=False) if names else {}
+        project, names, committed=committed, require_producer=False, facts=facts) if names else {}
+
+    def summaries(benchmark, *, metric, group):
+        asked = 'chart', benchmark, metric, group
+        if asked not in facts:
+            facts[asked] = project.result_summaries(benchmark, metric=metric, group=group)
+        return facts[asked]
     answers = []
     for item in resolved:
         if isinstance(item, ProjectError):
             answers.append((None, item))
             continue
         try:
-            data = _chart_data(project, *item, problems)
+            data = _chart_data(project, *item, problems, summaries)
         except ProjectError as error:
             answers.append((None, error))
         else:
@@ -147,23 +160,24 @@ def chart_collection(project, references, *, committed=False):
     return answers
 
 
-def _resolve_chart(project, reference):
+def _resolve_chart(project, reference, stored=None):
     chart_ref = chart_reference(reference)
     if chart_ref is None:
         raise ProjectError(f'{reference!r} is not a chart name or a reference such as charts/<name>.', 'not-found',
                            references=[str(reference)])
-    chart = _document(project, 'charts', chart_ref[len('charts/'):])
+    chart = _document(project, 'charts', chart_ref[len('charts/'):], stored)
     if chart is None:
         raise ProjectError(f'There is no chart {chart_ref}.', 'not-found', references=[chart_ref])
     parsed = documents.parse_reference(chart.get('benchmark'))
-    benchmark = _document(project, *parsed) if parsed and parsed[0] == 'benchmarks' else None
+    benchmark = _document(project, *parsed, stored) if parsed and parsed[0] == 'benchmarks' else None
     if benchmark is None:
         raise ProjectError(f'{chart_ref} names no existing benchmark.', 'not-found', references=[chart_ref])
     benchmark_name = parsed[1]
     return chart_ref, chart, benchmark_name, benchmark
 
 
-def _chart_data(project, chart_ref, chart, benchmark_name, benchmark, problems):
+def _chart_data(project, chart_ref, chart, benchmark_name, benchmark, problems, summaries=None):
+    summaries = summaries or project.result_summaries
     form = chart['form']
     statistic = chart.get('statistic', DEFAULT_STATISTIC)
     group_key = chart.get('group') or ''
@@ -183,7 +197,7 @@ def _chart_data(project, chart_ref, chart, benchmark_name, benchmark, problems):
         wanted = [item['id'] for item in benchmark.get('metrics', [])]
     stats, group_values, unbound = {}, set(), set()
     for metric_id in dict.fromkeys(wanted):
-        for stored in project.result_summaries(benchmark_name, metric=metric_id, group=group_key):
+        for stored in summaries(benchmark_name, metric=metric_id, group=group_key):
             row = stored.row
             if row.subject not in subjects or row.subject in withheld:
                 continue
@@ -349,7 +363,12 @@ _CHAR = 0.58  # average advance of a character, in em, for estimating text width
 
 
 def _esc(text):
-    return html.escape(_XML_FORBIDDEN.sub('', str(text)), quote=True)
+    return _escaped(str(text))
+
+
+@functools.lru_cache(maxsize=32768)     # a report repeats its colours, sizes and coordinates tens of thousands of times
+def _escaped(text):
+    return html.escape(_XML_FORBIDDEN.sub('', text), quote=True)
 
 
 def _f(number):
@@ -517,6 +536,9 @@ def _names_line(names, width, prefix):
     return prefix + ', '.join(shown)
 
 
+_drawn = Kept(256)   # finished drawings, by the content they draw
+
+
 def render_svg(data, *, theme='light', heading=True):
     """One self-contained SVG document drawing chart_data's result; the same input gives the same bytes.
 
@@ -525,6 +547,15 @@ def render_svg(data, *, theme='light', heading=True):
     """
     if theme not in THEMES:
         raise ValueError(f'theme is one of {", ".join(THEMES)}')
+    asked = theme, bool(heading), hashlib.sha256(repr(data).encode('utf-8', 'surrogatepass')).digest()
+    drawn = _drawn.get(asked)
+    if drawn is None:
+        drawn = _render_svg(data, theme, heading)
+        _drawn.put(asked, drawn)
+    return drawn
+
+
+def _render_svg(data, theme, heading):
     svg = _Svg(_TOKENS[theme])
     note = describe(data)
     y = 8
@@ -916,14 +947,14 @@ def _plural(count, word):
     return f'{count} {word}' + ('' if count == 1 else 's')
 
 
-def render_report(project, *, theme='light'):
+def render_report(project, *, theme='light', result_digests=None):
     """One self-contained HTML page of the project: where it stands, every chart, the results, the definitions."""
     if theme not in THEMES:
         raise ValueError(f'theme is one of {", ".join(THEMES)}')
     colours = _TOKENS[theme]
     summary = display.read(project, summary=True, definitions=True)
     rows = [row for row in summary['definitions'] if not row['removed']]
-    overview = project.results_overview()
+    overview = project.results_overview(result_digests=result_digests)
     out = [f'<!DOCTYPE html>\n<html lang="en" data-theme="{theme}">\n<head>\n<meta charset="utf-8"/>\n'
            f'<meta name="viewport" content="width=device-width, initial-scale=1"/>\n'
            f'<title>{_esc(summary["name"])}</title>\n<style>{_style(colours)}</style>\n</head>\n<body>\n<main>\n']

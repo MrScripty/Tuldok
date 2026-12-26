@@ -60,7 +60,7 @@ class ProposalPlanSurface(unittest.TestCase):
                                             'revision': COMMIT, 'definition_blob': BLOB, 'definition_sha256': DIGEST},
                         'proposal_source': {'revision': NOTE, 'blob': BLOB}}
         self.proposal = SimpleNamespace(Refused=type('Refused', (Exception,), {}),
-                                        _reopen_for_plan=Mock(return_value=self.checked), _pins=decision_proposal._pins)
+                                        reopen=Mock(return_value=self.checked), _pins=decision_proposal._pins)
         self.head = SimpleNamespace(commit=COMMIT, top='/repo', prefix='project',
                                     _local=lambda name: 'project/' + name,
                                     required=Mock(side_effect=lambda *_: iter([json.dumps(self.manifest)])))
@@ -98,7 +98,7 @@ class ProposalPlanSurface(unittest.TestCase):
 
     def test_existing_planner_and_safe_projection(self):
         result = self.call()
-        self.proposal._reopen_for_plan.assert_called_once_with('/repo/project', 'review.json', revision=NOTE,
+        self.proposal.reopen.assert_called_once_with('/repo/project', 'review.json', revision=NOTE,
                                                                compare_to=COMMIT, expected_project=self.service.project_id)
         self.planner.review.assert_called_once_with(self.project, [TARGET], targets_only=True)
         self.finish.assert_called_once_with(COMMIT, {TARGET:DIGEST})
@@ -157,30 +157,19 @@ class ProposalPlanSurface(unittest.TestCase):
             made.review = {'commit': head, 'definitions': {target: definition['sha256']},
                            'targets': [target], 'scratch': False, 'steps': [{'reference': target}], 'products': {}}
             planner.review.return_value = made
-            responses, traces = [], []
-            legacy = SimpleNamespace(Refused=decision_proposal.Refused, _pins=decision_proposal._pins,
-                                     _reopen_for_plan=decision_proposal.reopen)
-            for proposal_reader in (legacy, decision_proposal):
-                method = (function(proposal_reader, planner, builds, snapshot, os_path.realpath)
-                          if proposal_reader is legacy else run)
-                with patch.object(snapshot, '_git', wraps=snapshot._git) as calls:
-                    checked = method(host, {'name': 'proposal', 'revision': note},
-                                     {'kind': 'agent', 'scopes': ['inspect']})
-                responses.append(checked)
-                traces.append([call.args for call in calls.call_args_list])
-            self.assertEqual(responses[0], responses[1])
-            self.assertEqual(responses[1]['planning_revision'], head)
-            self.assertNotIn('review', responses[1])
-            live = [[args for args in trace if args[2] == 'status' or 'HEAD^{commit}' in args]
-                    for trace in traces]
-            self.assertEqual(live[0], live[1])
-            self.assertEqual(sum(args[2] == 'status' for args in live[1]), 5)
-            self.assertEqual(len(live[1]), 11)
-            if distinct:
-                self.assertEqual(len(traces[1]), len(traces[0]))
-            else:
-                self.assertLessEqual(len(traces[1]) * 100, len(traces[0]) * 95)
-        self.assertEqual(verification.call_count, 4)
+            with patch.object(snapshot, '_git', wraps=snapshot._git) as calls:
+                checked = run(host, {'name': 'proposal', 'revision': note},
+                              {'kind': 'agent', 'scopes': ['inspect']})
+            self.assertEqual(checked['planning_revision'], head)
+            self.assertNotIn('review', checked)
+            trace = [call.args for call in calls.call_args_list]
+            for commit in {fixture.base, note, head}:
+                self.assertEqual(sum(args[2] == 'rev-parse' and f'{commit}^{{commit}}' in args
+                                     for args in trace), 1)
+            # Independent live guards still run around planning, even when HEAD is the note.
+            self.assertEqual(sum(args[2] == 'status' for args in trace), 5)
+            self.assertEqual(sum('HEAD^{commit}' in args for args in trace), 6)
+        self.assertEqual(verification.call_count, 2)
         self.assertEqual(fixture.git('status', '--porcelain'), '')
 
     def test_exact_blocked_target_explains_only_required_private_inputs(self):

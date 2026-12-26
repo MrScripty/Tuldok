@@ -15,7 +15,8 @@ import math
 from pathlib import Path
 import re
 
-import jsonschema
+from . import schema_match
+
 
 def canonical_value(value):
     """A value as it is compared: numbers by value (1 is 1.0), booleans apart from numbers."""
@@ -229,6 +230,9 @@ def reference(directory, name):
 
 def pointer(*parts):
     """Return the JSON pointer for these path parts (keys or list indexes)."""
+    text = '/'.join(map(str, parts))
+    if '~' not in text and text.count('/') == len(parts) - 1:   # nothing to escape, as nearly always
+        return '/' + text
     return ''.join('/' + str(part).replace('~', '~0').replace('/', '~1') for part in parts)
 
 
@@ -281,6 +285,8 @@ def placeholders(text):
     '{{' and '}}' are literal braces and are not returned.
     """
     names, index = [], 0
+    if isinstance(text, str) and '{' not in text and '}' not in text:
+        return names
     while index < len(text):
         char = text[index]
         if char == '{':
@@ -410,8 +416,7 @@ def argument_placeholder_problems(text, *, has_recipe):
 def validator(name):
     """Return the cached Draft 2020-12 validator for schemas/<name>.schema.json ('project' or a kind)."""
     schema = json.loads((_SCHEMAS / f'{name}.schema.json').read_text(encoding='utf-8'))
-    jsonschema.Draft202012Validator.check_schema(schema)
-    return jsonschema.Draft202012Validator(schema)
+    return schema_match.Validator(schema, check=True)
 
 
 def _short(value):

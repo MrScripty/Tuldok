@@ -92,13 +92,15 @@ def _revision(directory, commit, expected_project=None):
         project = snapshot.ProjectDocuments(directory, commit=commit)
         if project.prefix:
             _path(project.prefix)
-        snapshot.require_commit(project.top, commit)
-        if snapshot._git(project.top, 'verify the proposal revision', 'cat-file', '-t', commit).strip() != b'commit':
-            raise Refused('commit-required')
-        resolved = snapshot._git(project.top, 'resolve the exact proposal revision', 'rev-parse', '--verify',
-                                 '--end-of-options', f'{commit}^{{commit}}').strip()
-        if resolved != commit.encode('ascii'):
-            raise Refused('invalid-revision')
+        try:
+            snapshot.require_commit(project.top, commit, exact=True)
+        except snapshot.SnapshotError as error:
+            if error.code != 'invalid':
+                raise
+            # Only a mismatched resolution needs the tag vs abbreviation diagnostic.
+            if snapshot._git(project.top, 'identify the proposal object', 'cat-file', '-t', commit).strip() != b'commit':
+                raise Refused('commit-required') from None
+            raise Refused('invalid-revision') from None
         path = project._local(folder.PROJECT_FILE)
         manifest = _file(project, path, folder.PROJECT_LIMIT)
         if manifest is None:
@@ -173,15 +175,15 @@ def _target_definition(raw, path):
         raise Refused('invalid-target-definition')
 
 
-class _ReopenProofs:
-    """Successful immutable Git proofs for one directory and batch only."""
+class _ProposalRead:
+    """Share verified Git inputs within one proposal operation, never across requests."""
 
     def __init__(self, directory):
         self.directory = directory
         self.revisions = {}
         self.reports = {}
 
-    def revision(self, commit, expected_project):
+    def revision(self, commit, expected_project=None):
         if not _is(commit, _COMMIT):
             raise Refused('invalid-revision')
         if commit not in self.revisions:
@@ -199,7 +201,7 @@ class _ReopenProofs:
         return self.reports[key]
 
 
-def _report_check(directory, raw, pin, identity, *, rule=None, proofs=None, absolute_summary=None, capture=None):
+def _report_check(proofs, raw, pin, identity, *, rule=None, absolute_summary=None, capture=None):
     # Inspect selectors only to enforce project custody before the existing
     # report verifier reads benchmarks, summaries or recipes from history.
     try:
@@ -210,8 +212,7 @@ def _report_check(directory, raw, pin, identity, *, rule=None, proofs=None, abso
         raise Refused('comparison-project-mismatch')
     revision = selection['revision']
     try:
-        historical, _, historical_identity, manifest = (
-            _revision(directory, revision, identity['id']) if proofs is None else proofs.revision(revision, identity['id']))
+        historical, _, historical_identity, manifest = proofs.revision(revision, identity['id'])
     except Refused as error:
         if error.code == 'project-mismatch':
             raise Refused('comparison-project-mismatch') from None
@@ -229,15 +230,12 @@ def _report_check(directory, raw, pin, identity, *, rule=None, proofs=None, abso
     if report.get('manifest') != {'path': folder.PROJECT_FILE, 'blob': manifest[0]}:
         raise Refused('comparison-provenance-mismatch')
     try:
-        verified, coverage = (
-            saved_comparison.check_review_bytes(directory, raw, include_coverage=True,
-                                                _historical=(historical, manifest))
-            if proofs is None else proofs.report(historical, identity, manifest, raw))
+        verified, coverage = proofs.report(historical, identity, manifest, raw)
     except snapshot.SnapshotError as error:
         raise Refused(error.code) from None
     result = {'state': 'checked', 'revision': revision, 'project_path': identity['path'],
               'manifest_blob': manifest[0], 'report_blob': pin['blob'],
-              'coverage': coverage if proofs is None else deepcopy(coverage)}
+              'coverage': deepcopy(coverage)}
     if rule is not None:
         result['rule_endpoint_alignment'] = decision_rule.comparison_endpoint_alignment(rule['endpoint'], verified)
     projection = None
@@ -253,7 +251,7 @@ def _report_check(directory, raw, pin, identity, *, rule=None, proofs=None, abso
                                       unavailable=error.code == 'summary-value-unavailable')
     if capture is not None:
         capture['verified_report'] = verified
-    return result, (deepcopy(projection) if proofs is not None else projection)
+    return result, deepcopy(projection)
 
 
 def preview(directory, *, revision, question, rationale, next_test, rule, evidence, inputs, target=None,
@@ -263,7 +261,8 @@ def preview(directory, *, revision, question, rationale, next_test, rule, eviden
     rule = {'scope': 'project', 'path': _path(rule)}
     evidence, inputs = _selections(evidence), _selections(inputs)
     target_selection = _target_selection(target) if target is not None else None
-    project, document, identity, _ = _revision(directory, revision)
+    proofs = _ProposalRead(directory)
+    project, document, identity, _ = proofs.revision(revision)
     rule_pin, raw = _pin(project, document, rule, decision_rule.LIMIT)
     _rule_check(raw)
     proposal = {'format': FORMAT, 'project': identity, 'basis_revision': revision,
@@ -277,7 +276,7 @@ def preview(directory, *, revision, question, rationale, next_test, rule, eviden
     if comparison_report is not None:
         selection = {'scope': 'project', 'path': _path(comparison_report)}
         pin, raw = _pin(project, document, selection, SOURCE_LIMIT)
-        _report_check(directory, raw, pin, identity)
+        _report_check(proofs, raw, pin, identity)
         proposal['comparison_report'] = pin
     # The normal ASCII JSON CLI preview must be saveable under the reopen cap.
     if len(json.dumps(proposal, ensure_ascii=True, indent=2, allow_nan=False)) + 1 > NOTE_LIMIT:
@@ -331,13 +330,11 @@ def _unready(error):
     return {'state': 'unavailable' if error.code in _UNAVAILABLE else 'refused', 'reason': error.code}
 
 
-def _original(directory, proposal, proofs, absolute_summary_side, capture=None):
+def _original(proofs, proposal, absolute_summary_side, capture=None):
     revision = proposal['basis_revision']
     report = projection = None
     try:
-        project, document, identity, _ = (
-            _revision(directory, revision, proposal['project']['id']) if proofs is None
-            else proofs.revision(revision, proposal['project']['id']))
+        project, document, identity, _ = proofs.revision(revision, proposal['project']['id'])
         if identity != proposal['project']:
             raise Refused('project-mismatch')
         for kind, pin, limit in _pins(proposal):
@@ -351,7 +348,7 @@ def _original(directory, proposal, proofs, absolute_summary_side, capture=None):
             elif kind == 'comparison-report':
                 try:
                     explicit = (absolute_summary_side, proposal['rule']) if absolute_summary_side is not None else None
-                    report, projection = _report_check(directory, raw, pin, identity, rule=rule, proofs=proofs,
+                    report, projection = _report_check(proofs, raw, pin, identity, rule=rule,
                                                        absolute_summary=explicit, capture=capture)
                 except _ReportHistoryUnavailable as error:
                     report = {**_unready(error), 'attempted_revision': error.attempted_revision,
@@ -371,11 +368,9 @@ def _original(directory, proposal, proofs, absolute_summary_side, capture=None):
     return output, projection
 
 
-def _comparison(directory, revision, proposal, proofs):
+def _comparison(proofs, revision, proposal):
     try:
-        project, document, identity, _ = (
-            _revision(directory, revision, proposal['project']['id']) if proofs is None
-            else proofs.revision(revision, proposal['project']['id']))
+        project, document, identity, _ = proofs.revision(revision, proposal['project']['id'])
         if identity != proposal['project']:
             raise Refused('project-mismatch')
     except Refused as error:
@@ -429,12 +424,7 @@ def reopen(directory, note, *, revision, compare_to=None, expected_project=None,
     side optionally adds arithmetic membership, never a scientific verdict.
     """
     _absolute_summary_side(absolute_summary_side)
-    return _reopen(directory, note, revision, compare_to, expected_project, None, absolute_summary_side)
-
-
-def _reopen_for_plan(directory, note, *, revision, compare_to, expected_project):
-    """Share exact committed proposal proofs within this plan read, never live checkout state."""
-    return _reopen(directory, note, revision, compare_to, expected_project, _ReopenProofs(directory), None)
+    return _reopen(_ProposalRead(directory), note, revision, compare_to, expected_project, absolute_summary_side)
 
 
 def _absolute_summary_side(side):
@@ -449,13 +439,12 @@ def _note_path(note):
     return path
 
 
-def _reopen(directory, note, revision, compare_to, expected_project, proofs, absolute_summary_side, capture=None):
+def _reopen(proofs, note, revision, compare_to, expected_project, absolute_summary_side, capture=None):
     note = _note_path(note)
     if compare_to is not None and not _is(compare_to, _COMMIT):
         raise Refused('invalid-revision')
     at = revision if compare_to is None else compare_to
-    project, _, identity, _ = (_revision(directory, revision, expected_project) if proofs is None
-                               else proofs.revision(revision, expected_project))
+    project, _, identity, _ = proofs.revision(revision, expected_project)
     path = f'{folder.NOTES}/{note}'
     found = _file(project, project._local(path), NOTE_LIMIT)
     if found is None:
@@ -465,8 +454,8 @@ def _reopen(directory, note, revision, compare_to, expected_project, proofs, abs
     if proposal['project'] != identity:
         raise Refused('project-mismatch')
     source = {'revision': revision, 'path': path, 'blob': blob, 'sha256': hashlib.sha256(raw).hexdigest()}
-    original, projection = _original(directory, proposal, proofs, absolute_summary_side, capture)
-    comparison = (_comparison(directory, at, proposal, proofs) if original['state'] == 'checked'
+    original, projection = _original(proofs, proposal, absolute_summary_side, capture)
+    comparison = (_comparison(proofs, at, proposal) if original['state'] == 'checked'
                   else {'revision': at, 'state': 'not-checked', 'files': []})
     result = {'format': CHECK_FORMAT, 'proposal': proposal, 'proposal_source': source, 'original': original,
               'comparison': comparison, 'scientific_verification': False, 'notice': _NOTICE}
@@ -519,14 +508,14 @@ def reopen_many(directory, notes, *, revision, compare_to=None, expected_project
         brief_view = Brief(revision, compare_to, absolute_summary_side)
     else:
         brief_view = None
-    proofs = _ReopenProofs(directory)
+    proofs = _ProposalRead(directory)
     rows = []
     for note, error in selected:
         row = {'note': note}
         capture = {} if brief_view is not None else None
         if error is None:
             try:
-                row['result'] = _reopen(directory, note, revision, compare_to, expected_project, proofs,
+                row['result'] = _reopen(proofs, note, revision, compare_to, expected_project,
                                         absolute_summary_side, capture)
             except Refused as refused:
                 error = refused.code

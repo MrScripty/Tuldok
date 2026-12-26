@@ -346,9 +346,12 @@ def references(document, *, serving=False):
         yield document['model']
 
 
+def canonical(value):
+    return json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(',', ':'))
+
+
 def fingerprint(value):
-    raw = json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(',', ':'))
-    return hashlib.sha256(raw.encode('ascii')).hexdigest()
+    return hashlib.sha256(canonical(value).encode('ascii')).hexdigest()
 
 
 def machine(document):

@@ -1,4 +1,7 @@
 """Tuldok: local image capture and corner-label dataset workspace."""
+import gc
+if __name__ == '__main__':
+    gc.disable()    # nothing loaded here is ever garbage; main() turns it on again before serving
 import argparse
 import psycopg
 import ai
@@ -564,7 +567,8 @@ def make_handler(dataset, observer=None):
                 if getattr(dataset, 'project_folder_mode', False) and path.startswith('/api/'):
                     # A served project folder answers its capabilities and context; its operations are POSTs.
                     if path == '/api/agent/capabilities':
-                        return self.reply(dataset.capabilities())
+                        return self.reply(dataset.capabilities_body if getattr(self, '_contract_selection', None) is None
+                                          else dataset.capabilities())
                     if path == '/api/workspace/context':
                         return self.reply({'version': 1, 'mode': 'real', 'dataset_id': dataset.db.dataset_id,
                                            'project_folder': True})
@@ -831,6 +835,8 @@ def make_handler(dataset, observer=None):
                     '/workspaces-data.css': ('workspaces-data.css', 'text/css'),
                 })
                 assets.update({'/project-workspace': ('project-workspace.html', 'text/html'),
+                               '/project-workspace/volumes.html': ('project-workspace/volumes.html', 'text/html'),
+                               '/project-workspace/volumes.js': ('project-workspace/volumes.js', 'text/javascript'),
                                '/project-workspace/base.css': ('project-workspace/base.css', 'text/css'),
                                '/project-workspace/compare.css': ('project-workspace/compare.css', 'text/css'),
                                '/project-workspace/compare.js': ('project-workspace/compare.js', 'text/javascript'),
@@ -1299,6 +1305,9 @@ def main():
         parser.exit(2, str(error) + "\n")
     observer = configured_interface(args, 'http')
     server = ThreadingHTTPServer((args.host, args.port), make_handler(dataset, observer))
+    if __name__ == '__main__':
+        gc.freeze()
+        gc.enable()
     print('Tuldok: http://' + args.host + ':' + str(server.server_port), flush=True)
     try:
         server.serve_forever()

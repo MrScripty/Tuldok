@@ -191,6 +191,13 @@ for (const latest of [{same_as_producer:false},{same_as_producer:'true'},{run:'e
   cached[0].value='steps/other'; cached[0].listeners.change();
   old.listeners.click(); assert.equal(nav.length,2,'Changing the target retires the prior control.');
 
+  const states=JSON.parse(require('node:child_process').execFileSync('python3',[
+    '-c','import json; from tuldok_project.run_states import PERSISTED; print(json.dumps(PERSISTED))',
+  ],{cwd:path.join(__dirname,'..'),encoding:'utf8'}));
+  for (const state of states) {
+    const review=await readRuns({...runView,latest_attempt:{...runView.latest_attempt,state}});
+    assert.equal(buttons(review).length,2,`Review must recognize the persisted run state ${state}`);
+  }
   const same={...runView,relation:'retained-is-latest',latest_attempt:{run:id,commit:producer.commit,
     state:'succeeded',exit_status:0,same_as_producer:true}};
   assert.deepEqual(buttons(await readRuns(same)).map(b=>b.textContent),['Open retained run']);

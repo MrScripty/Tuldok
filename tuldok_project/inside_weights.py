@@ -25,7 +25,7 @@ from array import array
 
 from . import inside, inside_archive, inside_arrays
 from .inside_archive import locate
-from .store import ProjectError
+from .errors import ProjectError
 
 EXTENSIONS = ('.npz', '.safetensors', '.pt', '.pth', '.ckpt', '.bin', '.onnx')
 READABLE = ('.npz', '.safetensors')

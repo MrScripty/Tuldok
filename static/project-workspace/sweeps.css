@@ -25,6 +25,7 @@
 .sw-controls { margin-top: 12px; display: grid; gap: 6px; }
 .sw-controls .sw-ask { margin: 0; }
 .sw-state { margin-top: 14px; }
+.sw-state .sw-what { margin-top: 12px; border-left: 2px solid var(--grid); padding-left: 10px; }
 .sw-dl { grid-template-columns: minmax(110px, max-content) minmax(0, 1fr); }
 .sw-dl dd { min-width: 0; overflow-wrap: anywhere; }
 .sw-gap { margin-left: 6px; }

@@ -10,6 +10,21 @@ from tuldok_project import integrity
 
 
 class LocalProducts(unittest.TestCase):
+    def test_verification_still_reads_each_file_when_workers_cannot_start(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            expected = hashlib.sha256(b'tuldok-output-v1\0')
+            for name in ('a', 'b'):
+                data = name.encode() * (integrity.PARALLEL_BYTES // 2)
+                (root / name).write_bytes(data)
+                expected.update(b'f' + name.encode() + b'\0' + hashlib.sha256(data).digest())
+            with mock.patch('threading.Thread.start', side_effect=RuntimeError("can't start new thread")) as start:
+                self.assertEqual(integrity.tree_digest(root), expected.hexdigest())
+                start.assert_called()
+            (root / 'a').write_bytes(b'changed')
+            with self.assertRaises(OSError):
+                integrity.verified_files(root, expected.hexdigest(), [], limit=0)
+
     def test_publish_only_selected_file_digests_from_a_complete_verified_walk(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

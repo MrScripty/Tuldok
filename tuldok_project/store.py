@@ -50,10 +50,13 @@ from psycopg.types.json import Jsonb
 
 from metadata import connection_info
 
-from . import (activity, annotation_rows, annotations, build_requests, builds, check, display, documents, environments,
-               folder as folder_reader, generations, graph, result_rows, results)
+from . import (activity, annotation_rows, annotations, build_requests, builds, check, connections, definition_rows,
+               definition_versions, display, documents, environments, folder as folder_reader, generations, graph, result_rows, results)
 from .documents import Problem
 from .errors import ProjectError
+from .kept import Kept
+
+_up_to_date = Kept(1024)     # (connection, schema) -> (Project._schema_place, table oids) once this process has brought it up to date
 
 PROJECT_ID = re.compile(r'^[a-f0-9]{32}$')
 CONFLICT_CHOICES = (None, 'keep', 'discard')
@@ -141,7 +144,7 @@ _read_project_file = folder_reader.read_project_file
 @dataclass(frozen=True)
 class DiskListing:
     """The definition files on disk: reference -> SHA-256, paths that are not plain definition files, and the
-    task line files by size and mtime in nanoseconds. Results hold the CSV bytes by benchmark."""
+    task line files by size and mtime in nanoseconds. Results hold the SHA-256 of the CSV by benchmark."""
     files: dict
     irregular: tuple
     lines: dict
@@ -196,11 +199,11 @@ def _list_definitions(root_fd, directory, files, irregular, lines):
                 irregular.append(path)
                 continue
             try:
-                raw = folder_reader.read(fd, name, folder_reader.DEFINITION_LIMIT)
+                sha = folder_reader.read_sha256(fd, name, folder_reader.DEFINITION_LIMIT)
             except folder_reader.Unsafe:
                 irregular.append(path)
                 continue
-            files[documents.reference(directory, stem)] = _sha(raw)
+            files[documents.reference(directory, stem)] = sha
     finally:
         os.close(fd)
 
@@ -215,7 +218,7 @@ def _list_results(root_fd, irregular):
                 irregular.append(f'{folder_reader.RESULTS}/{name}')
                 continue
             try:
-                files[stem] = folder_reader.read(fd, name, folder_reader.RESULTS_LIMIT)
+                files[stem] = folder_reader.read_sha256(fd, name, folder_reader.RESULTS_LIMIT)
             except folder_reader.Unsafe:
                 irregular.append(f'{folder_reader.RESULTS}/{name}')
     finally:
@@ -269,6 +272,8 @@ def drop_project(project_id, dsn=None):
         if not connection.execute('SELECT pg_try_advisory_lock(%s)', (_lock_key(schema),)).fetchone()[0]:
             raise ProjectError('The project is open in another session; close it first.', 'busy')
         connection.execute(sql.SQL('DROP SCHEMA IF EXISTS {} CASCADE').format(sql.Identifier(schema)))
+        # Released by a statement, as Project.close does: the project can be opened the moment this returns.
+        connection.execute('SELECT pg_advisory_unlock(%s)', (_lock_key(schema),))
 
 
 def open_project(folder, *, rebind=False, on_conflict=None, dsn=None):
@@ -300,21 +305,32 @@ def open_project(folder, *, rebind=False, on_conflict=None, dsn=None):
 def lock_project(project_id, dsn):
     """Lock the database copy by identity. Only folder admission may import files or create a schema."""
     schema = _schema(project_id)
-    connection = psycopg.connect(connection_info(dsn), autocommit=True)
-    try:
-        if not connection.execute('SELECT pg_try_advisory_lock(%s)', (_lock_key(schema),)).fetchone()[0]:
-            raise ProjectError('This project is already open in another session.', 'busy')
-        return Project(connection, schema)
-    except BaseException:
-        connection.close()
-        raise
+    conninfo = connection_info(dsn)
+
+    def lock(connection):
+        try:
+            if not connection.execute('SELECT pg_try_advisory_lock(%s)', (_lock_key(schema),)).fetchone()[0]:
+                raise ProjectError('This project is already open in another session.', 'busy')
+            return Project(connection, schema, conninfo)
+        except BaseException:
+            connection.close()
+            raise
+
+    kept = connections.take(conninfo)
+    if kept is not None:
+        try:
+            return lock(kept)
+        except psycopg.OperationalError:
+            pass    # its server restarted or ended the session: connect as if nothing had been kept
+    return lock(psycopg.connect(conninfo, autocommit=True))
 
 
 class Project:
     """One open project, bound to one connection; every read goes to the database."""
 
-    def __init__(self, connection, schema):
+    def __init__(self, connection, schema, conninfo=None):
         self._connection = connection
+        self._conninfo = conninfo
         self.schema = schema
         self.project_id = schema[len('project_'):]
 
@@ -327,15 +343,28 @@ class Project:
         return self._connection.execute(self._sql(template), parameters)
 
     def _schema_exists(self):
-        return self._connection.execute('SELECT 1 FROM pg_namespace WHERE nspname = %s',
-                                        (self.schema,)).fetchone() is not None
+        return self._schema_place() is not None
+
+    def _schema_place(self, tables=()):
+        """What tells this schema, with the columns of these table oids, from any other of its name; None without one."""
+        return self._connection.execute(
+            """SELECT n.oid, current_database(), pg_postmaster_start_time()::text,
+                      (SELECT array_agg((SELECT count(*) FROM pg_attribute a WHERE a.attrelid = t.id
+                                         AND a.attnum > 0 AND NOT a.attisdropped) ORDER BY t.id)
+                       FROM unnest(%s::oid[]) AS t(id))
+               FROM pg_namespace n WHERE n.nspname = %s""", (list(tables), self.schema)).fetchone()
+
+    def _schema_tables(self):
+        return [oid for oid, in self._connection.execute(
+            """SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+               WHERE n.nspname = %s AND c.relkind = 'r'""", (self.schema,))]
 
     def _create_schema(self):
         from . import sweeps   # here: sweeps imports store
-        self._connection.execute(sql.SQL('CREATE SCHEMA IF NOT EXISTS {}').format(sql.Identifier(self.schema)))
-        for statement in (*_TABLES, *environments.TABLES, *builds.TABLES, *activity.TABLES, *build_requests.TABLES,
-                          *sweeps.TABLES, *_MIGRATIONS):
-            self._execute(statement)
+        statements = ('CREATE SCHEMA IF NOT EXISTS {schema}', *_TABLES, *environments.TABLES, *builds.TABLES,
+                      *definition_versions.TABLES, *activity.TABLES, *build_requests.TABLES, *sweeps.TABLES,
+                      *_MIGRATIONS)
+        self._execute(';\n'.join(statement.strip().rstrip(';') for statement in statements))   # one round trip
 
     def _state(self):
         row = self._execute('SELECT project_id, name, folder, code_root, imported_at, project '
@@ -375,9 +404,7 @@ class Project:
 
     def _documents(self, *, removed=True):
         """{reference: document} for every row (with removed=False, only rows not removed)."""
-        where = '' if removed else ' WHERE NOT removed'
-        rows = self._execute(f'SELECT {_REFERENCE_SQL}, document FROM {{schema}}.definitions{where}').fetchall()
-        return dict(rows)
+        return definition_rows.read(self._connection, self.schema).definitions(removed=removed)
 
     def _local_states(self, focus=(), *, checked=None):
         """{reference: state} recorded on this machine, for graph.states(local=...).
@@ -410,11 +437,17 @@ class Project:
     # --------------------------------------------------------------- open
 
     def _attach(self, root, project, *, rebind, on_conflict):
-        exists = self._schema_exists()
+        brought, tables = _up_to_date.get((self._conninfo, self.schema)) or (None, ())
+        place = self._schema_place(tables)
+        exists = place is not None
         if exists:
             with self._connection.transaction():
-                self._create_schema()  # brings an older schema up to date; additive only
+                if place != brought:
+                    self._create_schema()  # brings an older schema up to date; additive only
                 builds.restore_measurement_identities(self, root)
+            if place != brought:
+                tables = self._schema_tables()
+                _up_to_date.put((self._conninfo, self.schema), (self._schema_place(tables), tables))
         state = self._state() if exists else None
         if state is not None and state['folder'] != root and not rebind:
             raise ProjectError(f'This project is bound to {state["folder"]}, not {root}; '
@@ -429,11 +462,10 @@ class Project:
         if state is None:
             return self._import(root, rows, on_conflict, recorded_results, recorded_lines)
         listing = _disk_listing(root)
-        results_on_disk = listing.results
         on_disk = {reference: sha for reference, (sha, _) in rows.items() if sha is not None}
         code_root = project.get('code_root', '.')
         if (not listing.irregular and listing.files == on_disk
-                and {name: _sha(raw) for name, raw in results_on_disk.items()} == recorded_results
+                and listing.results == recorded_results
                 and state['name'] == project['name'] and state['code_root'] == code_root
                 and state['project'] == project):
             touched = _touched_lines(root, listing.lines, recorded_lines)
@@ -706,6 +738,8 @@ class Project:
             # Index authored questions and chart destinations in this same project read.
             # Neither a definition nor a chart establishes that a result reproduced.
             doc = documents_by_ref.get(row['reference'])
+            if doc and row['kind'] == 'dataset' and (doc.get('view') or {}).get('volume'):
+                row['volume_count'] = len(doc['view']['volume']['grids'])
             if doc and row['kind'] == 'benchmark':
                 row.update(description=doc.get('description', ''), assessed='assessment' in doc,
                            subject_count=len(doc['subjects']), case_count=doc.get('cases', {}).get('count'),
@@ -726,6 +760,10 @@ class Project:
         kind, title, text, document, unsaved, removed = row
         return {'reference': reference, 'kind': kind, 'title': title, 'text': text, 'document': document,
                 'unsaved': unsaved, 'removed': removed}
+
+    def plan_definition(self, plan_id, reference, *, expected=None):
+        """Exact definition text approved for this local plan, if recorded."""
+        return definition_versions.read(self, plan_id, reference, expected)
 
     def definition(self, reference):
         """The text, document and state of one definition, what it uses and what uses it (with roles), and its
@@ -775,10 +813,9 @@ class Project:
         listing = _disk_listing(state['folder'])
         recorded = {reference: sha for reference, sha, _, _ in rows if sha is not None}
         results_recorded, unsaved_results = result_rows.file_status(self._connection, self.schema, result_digests)
-        results_on_disk = listing.results
         results_changed = sorted(
-            _results_path(name) for name in set(results_on_disk) | set(results_recorded)
-            if (_sha(results_on_disk[name]) if name in results_on_disk else None) != results_recorded.get(name))
+            _results_path(name) for name in set(listing.results) | set(results_recorded)
+            if listing.results.get(name) != results_recorded.get(name))
         return {'unsaved': sorted(reference for reference, _, unsaved, removed in rows if unsaved and not removed),
                 'removed': sorted(reference for reference, _, _, removed in rows if removed),
                 'added': sorted(set(listing.files) - set(recorded)),
@@ -947,6 +984,7 @@ class Project:
         with self._connection.cursor() as cursor:
             cursor.executemany(self._sql('DELETE FROM {schema}.definitions WHERE directory = %s AND name = %s'),
                                [documents.parse_reference(reference) for reference in references])
+        definition_versions.forget(self, references)
         builds.forget_history(self._connection, self.schema, references)
 
     def _release_local_state(self, reference):
@@ -1300,18 +1338,15 @@ class Project:
         return result_rows.overview(self._connection, self.schema, result_digests)
 
     def close(self):
-        """Release the project's lock, then close the connection.
+        """Release the project's lock, then the connection.
 
         The lock is released by a statement, so the project can be opened
         again the moment this returns. Closing alone would leave it held
         until the server noticed the session had ended.
         """
-        try:
-            if not self._connection.closed:
-                self._connection.execute('SELECT pg_advisory_unlock(%s)', (_lock_key(self.schema),))
-        except psycopg.Error:
-            pass  # a connection that is already broken gives the lock up when the server ends its session
-        self._connection.close()
+        connection, self._connection = self._connection, connections.Closed()
+        if not isinstance(connection, connections.Closed):
+            connections.give(self._conninfo, connection)
 
     def __enter__(self):
         return self

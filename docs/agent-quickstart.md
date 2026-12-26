@@ -20,7 +20,11 @@ tu sources . -- python fit.py
 
 `new` creates the manifest without changing your script. `check` validates
 project files. For `sources`, substitute your unchanged original command
-after `--`; it suggests local imports without running the script or opening
+after `--`. Keep any further `--` arguments in place. For example,
+`tu sources . -- python fit.py -- --help` preserves both arguments after
+`fit.py`. The same rule applies to `script` and `trial`.
+
+`sources` suggests local imports without running the script or opening
 its data. Review the uncertainty notes and suggested paths before saving
 anything. [Source review and configured trials](agent-workflows.md#get-a-validation-result).
 

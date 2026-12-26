@@ -326,7 +326,7 @@ def installed_cpu(interpreter, packages):
     if not isinstance(packages, (list, tuple)) or not all(isinstance(name, str) for name in packages):
         raise store.ProjectError('Name the installed packages as a list.', 'invalid')
     specification = {'device': 'cpu', 'packages': dict.fromkeys(packages, '0')}
-    schema = documents.validator('environment')
+    schema = documents.validator('environment').full()
     if not schema.evolve(schema=schema.schema['properties']['packages']).is_valid(specification['packages']):
         raise store.ProjectError('Check the package names for the CPU interpreter.', 'invalid')
     found, errors = probe(interpreter, specification)

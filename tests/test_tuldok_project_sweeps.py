@@ -642,6 +642,99 @@ class Running(SweepCase):
         self.assertEqual(settings['width'], '4')
         self.assertEqual(settings['schedule'], ['-0', '1.00', '0.123456789123456789'])
 
+    def test_edited_sweep_keeps_the_recorded_winner_and_axes(self):
+        original = sweep(strategy={'kind': 'grid'}, parameters=[{'path': 'width', 'values': [4, 16]}],
+                         objectives=[{'metric': 'loss', 'better': 'lower'}, {'metric': 'step', 'better': 'higher'}],
+                         budget={'trials': 2})
+        self.write('recipes/base', recipe({**self.SETTINGS, 'steps': 4, 'sleep': 0.01}))
+        self.commit('Short stand-in trials.')
+        self.keep('sweeps/g', original)
+        with builds.opened(self.folder) as project:
+            made = plan.build_plan(project, ['sweeps/g'])
+        self.assertTrue(sweeps.execute(self.folder, made)['ok'])
+        with builds.opened(self.folder) as project:
+            before = sweeps.show(project, 'g')
+        self.assertEqual(before['best']['number'], 2)
+        self.keep('sweeps/g', sweep(objectives=[{'metric': 'loss', 'better': 'higher'}],
+                                    parameters=[{'path': 'learning_rate', 'values': [0.1, 0.2]}]))
+        with builds.opened(self.folder) as project:
+            after = sweeps.show(project, 'g', run=before['run']['id'])
+            listed = sweeps.listing(project)['sweeps'][0]
+        self.assertTrue(after['changed'])
+        self.assertEqual(after['best'], before['best'])
+        self.assertEqual(listed['run']['best'], before['best'])
+        for key in ('objectives', 'strategy', 'budget', 'recipe'):
+            self.assertEqual(after['run'][key], original[key])
+        self.assertEqual(listed['run']['objectives'], original['objectives'])
+        self.assertEqual(after['objectives'][0]['better'], 'higher')
+        for key in ('axes', 'frontier', 'rungs'):
+            self.assertEqual(after[key], before[key])
+
+    def test_one_unsaved_trial_preserves_the_entire_approved_search_space(self):
+        original = sweep(budget={'trials': 1})
+        raw = json.dumps(original, indent=3) + '\n'
+        recipe_text = (self.folder / 'recipes/base.json').read_text()
+        with builds.opened(self.folder) as project:
+            project.set_definition('sweeps/g', raw)
+            made = plan.build_plan(project, ['sweeps/g'])
+        done = sweeps.execute(self.folder, made)
+        self.assertTrue(done['ok'])
+        with builds.opened(self.folder) as project:
+            project.set_definition('sweeps/g', json.dumps(sweep(parameters=[{'path': 'steps', 'values': [7]}])))
+        with builds.opened(self.folder) as project:
+            answer = sweeps.show(project, 'g')
+            self.assertEqual(len(answer['trials']), 1)
+            self.assertEqual(answer['run']['parameters'], original['parameters'])
+            self.assertEqual([p['path'] for p in answer['axes']['settings']], ['learning_rate', 'width'])
+            self.assertEqual(answer['parameters'], [{'path': 'steps', 'values': [7]}])
+            self.assertEqual(project.plan_definition(done['plan_id'], 'sweeps/g'), raw)
+            self.assertEqual(project.plan_definition(done['plan_id'], 'recipes/base'), recipe_text)
+            self.assertEqual(answer['run']['sweep_sha256'], made.review['definitions']['sweeps/g'])
+            self.assertEqual(answer['run']['recipe_sha256'], made.review['definitions']['recipes/base'])
+
+            # Older readers need the original columns, but they cannot override a retained version.
+            project._execute("UPDATE {schema}.sweep_runs SET budget = jsonb_build_object('trials', 99)")
+            self.assertEqual(sweeps.show(project, 'g')['run']['budget'], original['budget'])
+            self.assertEqual(sweeps.listing(project)['sweeps'][0]['run']['budget'], original['budget'])
+            project._execute('UPDATE {schema}.sweep_runs SET sweep_sha256 = recipe_sha256')
+            with self.assertRaises(ProjectError) as conflict:
+                sweeps.show(project, 'g')
+            self.assertEqual(conflict.exception.code, 'stale')
+
+    def test_old_plan_without_versions_does_not_invent_the_search_space(self):
+        self.keep('sweeps/g', sweep(budget={'trials': 1}))
+        with builds.opened(self.folder) as project:
+            made = plan.build_plan(project, ['sweeps/g'])
+        self.assertTrue(sweeps.execute(self.folder, made)['ok'])
+        with builds.opened(self.folder) as project:
+            before = sweeps.show(project, 'g')
+            # Recreate a pre-upgrade project and reopen it through the normal migration.
+            project._execute('DROP TABLE {schema}.plan_definitions, {schema}.definition_versions')
+        self.keep('sweeps/g', sweep(parameters=[{'path': 'steps', 'values': [7]}]))
+        with builds.opened(self.folder) as project:
+            old = sweeps.show(project, 'g')
+            self.assertIsNone(old['run']['parameters'])
+            self.assertEqual(old['best'], before['best'])
+            self.assertEqual({s['path'] for s in old['axes']['settings']}, {'learning_rate', 'width'})
+
+    def test_sweep_publication_failure_rolls_back_the_plan_and_versions(self):
+        self.keep('sweeps/g', sweep(budget={'trials': 1}))
+        with builds.opened(self.folder) as project:
+            made = plan.build_plan(project, ['sweeps/g'])
+        execute = store.Project._execute
+
+        def interrupt(project, statement, parameters=None):
+            if 'INSERT INTO {schema}.sweep_runs' in statement:
+                raise InterruptedError('before sweep publication')
+            return execute(project, statement, parameters)
+
+        with mock.patch.object(store.Project, '_execute', interrupt), self.assertRaises(InterruptedError):
+            sweeps.execute(self.folder, made)
+        with builds.opened(self.folder) as project:
+            self.assertIsNone(sweeps.show(project, 'g')['run'])
+            self.assertEqual(project._execute('SELECT count(*) FROM {schema}.plans').fetchone(), (0,))
+            self.assertEqual(project._execute('SELECT count(*) FROM {schema}.definition_versions').fetchone(), (0,))
+
     def test_a_grid_reuses_its_built_trials(self):
         document = sweep(strategy={'kind': 'grid'}, parameters=[{'path': 'width', 'values': [4, 8, 16]}],
                          budget={'trials': 2})

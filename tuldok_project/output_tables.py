@@ -4,7 +4,7 @@ from decimal import Decimal, InvalidOperation
 import io
 
 from . import operations, step_outputs, table_controls
-from .store import ProjectError
+from .errors import ProjectError
 
 ROWS = 20_000
 COLUMNS = 64

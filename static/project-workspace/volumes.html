@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'">
+<title>Paired 3D replay · Tuldok</title>
+<style>
+body{background:#0e1822;color:#e9f2fa;font:16px/1.5 system-ui;margin:3vw auto;padding:0 3vw;max-width:1400px}
+header,section,footer{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid #344657}
+h1{font-size:1.25rem}b,output{color:#71dbeb}figure{margin:0;flex:1 1 360px;background:#172633;border:1px solid #304455;border-radius:12px}
+figcaption{padding:14px 18px;color:#cde4ec}canvas{width:100%;display:block}
+button,::file-selector-button{font:inherit;padding:.5rem 1rem;border:0;border-radius:6px;background:#8de2e7;color:#10202a;cursor:pointer}
+button:disabled{background:#a2afbf;cursor:default}input{accent-color:#71dbeb;max-width:100%}
+#time{flex:1;min-width:160px}#status{color:#ffd291}footer{margin-top:20px}small{color:#b9cddd;overflow-wrap:anywhere}
+</style>
+<script defer src="volumes.js"></script>
+<header><h1><b>t.</b> &nbsp; Paired 3D replay</h1>
+<label>Local .tvol file &nbsp; <input type="file" id="file" accept=".tvol"></label></header>
+<p id="status" role="status">Open a paired volume from a step’s output folder. Your file stays on this device.</p>
+<main hidden>
+<h2 id="name"></h2>
+<p id="scale"></p>
+<section>
+<figure><figcaption></figcaption><canvas width="960" height="540"></canvas></figure>
+<figure><figcaption></figcaption><canvas width="960" height="540"></canvas></figure>
+</section>
+<footer><label for="time">Time</label><input type="range" min="0" id="time"><output for="time" id="stamp"></output><button id="jump"></button></footer>
+<p id="error"></p>
+<section>
+<label>Orbit <input type="range" min="-180" max="180" value="24" id="orbit"></label>
+<label>Elevation <input type="range" min="0" max="89" value="23" id="tilt"></label>
+<label>Fraction cutoff <input type="range" min="1" max="254" value="127" id="cut"></label>
+<label><input type="checkbox" id="solo"> Solids only</label>
+</section>
+<p>Blue shows occupied cells above or at the cutoff. Amber shows solids. Empty space shows the other phase.</p>
+<small id="source"></small>
+</main>
+</html>

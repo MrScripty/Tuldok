@@ -22,6 +22,7 @@ import re
 
 from . import annotations, dependencies, documents, folder as folder_reader, generations, graph, results, steps
 from .documents import Problem
+from .kept import Kept
 
 _SEVERITY_ORDER = {'error': 0, 'warning': 1}
 
@@ -47,6 +48,33 @@ class Report:
         return sum(1 for problem in self.problems if problem.severity == severity)
 
 
+_judged = Kept(16384)    # what the content of one file, named by its digest, was found to be; never anything looked up on disk
+
+
+def _recall(key, work):
+    """work(), once per process for the content that key names. The answer is shared: nobody may change it."""
+    found = _judged.get(key)
+    if found is None:
+        found = work()
+        _judged.put(key, found)
+    return found
+
+
+def _remember(key, judge, add):
+    """Report what judge(add) reports, judging the same content once per process."""
+    def work():
+        found = []
+        judge(lambda *problem: found.append(problem))
+        return found
+
+    for problem in _recall(key, work):
+        add(*problem)
+
+
+def _decoded(definitions):
+    return graph.Definitions((reference, d.document) for reference, d in definitions.items() if d.document is not None)
+
+
 def check_folder(folder, *, code=True):
     """Check a folder path or an already read Folder. With code=False skip code root lookups."""
     read = folder if isinstance(folder, folder_reader.Folder) else folder_reader.read_folder(folder)
@@ -63,30 +91,48 @@ def check_folder(folder, *, code=True):
     definitions = {definition.reference: definition for definition in read.definitions}
     for definition in read.definitions:
         if definition.document is not None:
-            check_definition(definition, read.notes, add)
+            _remember((definition.path, definition.sha256, definition.document.get('card') in read.notes
+                       if isinstance(definition.document.get('card'), str) else None),
+                      lambda report: check_definition(definition, read.notes, report), add)
 
     # Single-file errors so far decide which benchmarks are sound enough to check results against.
     unsound = {problem.path for problem in problems if problem.severity == 'error'}
 
     code_root = _code_root(project, read.root, add) if code and project is not None else None
+    found = {}
     if project is not None:
-        check_project_code_paths(project, code_root, add)
+        check_project_code_paths(project, code_root, add, found)
     for definition in read.definitions:
         if definition.document is not None:
-            check_code_paths(definition, code_root, add)
+            check_code_paths(definition, code_root, add, found,
+                             _recall(('paths', definition.sha256),
+                                     lambda: tuple(dependencies.declared_paths(definition.document))))
 
-    check_references(definitions, add)
-    check_steps(definitions, add)
-    check_serve(definitions, add)
-    check_charts(definitions, unsound, add)
-    check_cycles(definitions, add)
-    check_map(project, definitions, add)
+    def judge_together():
+        together = []
+
+        def report(*problem):
+            together.append(problem)
+
+        check_references(definitions, report)
+        check_steps(definitions, report)
+        check_serve(definitions, report)
+        check_charts(definitions, unsound, report)
+        decoded = _decoded(definitions)
+        check_cycles(definitions, report, decoded)
+        check_map(project, definitions, report, decoded)
+        return together, graph.edges(decoded)
+
+    together, edges = _recall(('together', read.project.sha256 if read.project is not None else None,
+                               tuple((d.path, d.sha256, d.document is None) for d in read.definitions),
+                               frozenset(unsound)), judge_together)
+    for problem in together:
+        add(*problem)
     _check_results(read.results, definitions, unsound, add)
     _check_annotations(read.annotations, definitions, unsound, add, read.sidecars)
 
     problems.sort(key=lambda p: (p.path, p.pointer, _SEVERITY_ORDER.get(p.severity, 2), p.message))
-    decoded = {reference: d.document for reference, d in definitions.items() if d.document is not None}
-    return Report(read.root, problems, project, definitions, graph.edges(decoded))
+    return Report(read.root, problems, project, definitions, list(edges))
 
 
 # ------------------------------------------------------- one definition
@@ -137,6 +183,25 @@ def _check_view(view, path, add):
             wrong = inside_archive.address_problem(view[key], archives=archives)
             if wrong:
                 add('error', path, documents.pointer('view', key), wrong)
+
+    volume = view.get('volume')
+    if isinstance(volume, dict) and isinstance(volume.get('grids'), dict) and isinstance(view.get('files'), str):
+        from .inside import pattern_regex
+        pattern = pattern_regex(view['files'])
+        for address, grid in volume['grids'].items():
+            pointer = documents.pointer('view', 'volume', 'grids', address)
+            if inside_archive.address_problem(address, archives=0) or not pattern.fullmatch(address):
+                add('error', path, pointer, 'Use a regular product file matching view.files outside any archive.')
+            counts = grid.get('counts') if isinstance(grid, dict) else None
+            if isinstance(counts, list) and len(counts) == 3 and all(isinstance(n, int) for n in counts):
+                cells = counts[0] * counts[1] * counts[2]
+                if cells > 4_000_000:
+                    add('error', path, pointer, 'Volume inspection supports up to 4,000,000 cells.')
+                if isinstance(grid.get('section_z'), int) and grid['section_z'] > counts[2]:
+                    add('error', path, pointer, 'The cutaway depth exceeds the Z cell count.')
+                header = 16 if grid.get('periodic_x_translation') else 8
+                if isinstance(grid.get('frame_bytes'), int) and grid['frame_bytes'] < header + cells * 4:
+                    add('error', path, pointer, 'Each frame must hold its header and scalar field.')
 
 
 # The settings of each step Tuldok provides (spec-d4.md section 6): {member: required}.
@@ -580,16 +645,20 @@ def _code_root(project, root, add):
     return resolved
 
 
-def check_code_paths(definition, code_root, add):
-    """Report code-root paths in one definition that are malformed, escape the code root or do not exist (None skips lookups)."""
+def check_code_paths(definition, code_root, add, found=None, declared_paths=None):
+    """Report code-root paths in one definition that are malformed, escape the code root or do not exist (None skips lookups).
+
+    found, a dict shared by the calls of one check, keeps what each path was found to be.
+    declared_paths are the paths of the definition, when the caller has them.
+    """
     document, path = definition.document, definition.path
     missing = 'warning' if 'earlier_work' in document else 'error'
-    for declared in dependencies.declared_paths(document):
+    for declared in dependencies.declared_paths(document) if declared_paths is None else declared_paths:
         if isinstance(declared.name, str):
-            _check_code_path(declared.name, code_root, path, declared.pointer, missing, add)
+            _check_code_path(declared.name, code_root, path, declared.pointer, missing, add, found)
 
 
-def check_project_code_paths(project, code_root, add):
+def check_project_code_paths(project, code_root, add, found=None):
     """Report tuldok.json code_paths that are malformed, repeated, escape the code root or do not exist (None skips lookups)."""
     paths = project.get('code_paths')
     if not isinstance(paths, list):
@@ -604,14 +673,30 @@ def check_project_code_paths(project, code_root, add):
                 f'The code path {value!r} is listed more than once; list each path once.')
             continue
         seen.add(value)
-        _check_code_path(value, code_root, folder_reader.PROJECT_FILE, pointer, 'error', add)
+        _check_code_path(value, code_root, folder_reader.PROJECT_FILE, pointer, 'error', add, found)
 
 
 def missing_code_path_message(value):
     return f'The path {value!r} does not exist under the code root; fix the path or add the file.'
 
 
-def _check_code_path(value, code_root, path, pointer, missing, add):
+def _code_path_state(value, code_root, found):
+    directory, name = os.path.split(value)
+    if name in ('', os.curdir, os.pardir):
+        resolved = os.path.realpath(os.path.join(code_root, value))
+    else:
+        parent = found.get(('directory', directory))     # most paths share a few directories
+        if parent is None:
+            parent = found['directory', directory] = os.path.realpath(os.path.join(code_root, directory))
+        resolved = os.path.join(parent, name)
+        if os.path.islink(resolved):
+            resolved = os.path.realpath(resolved)
+    if resolved != code_root and not resolved.startswith(code_root + os.sep):
+        return 'outside'
+    return 'present' if os.path.exists(resolved) else 'missing'
+
+
+def _check_code_path(value, code_root, path, pointer, missing, add, found=None):
     """Report one path relative to the code root: its form, then (unless code_root is None) where it leads."""
     wrong = documents.relative_path_problem(value)
     if wrong:
@@ -619,10 +704,13 @@ def _check_code_path(value, code_root, path, pointer, missing, add):
         return
     if code_root is None:
         return
-    resolved = os.path.realpath(os.path.join(code_root, value))
-    if resolved != code_root and not resolved.startswith(code_root + os.sep):
+    found = {} if found is None else found
+    state = found.get(value)
+    if state is None:
+        state = found[value] = _code_path_state(value, code_root, found)
+    if state == 'outside':
         add('error', path, pointer, f'The path {value!r} leads outside the code root through a symbolic link; point at a file inside it.')
-    elif not os.path.exists(resolved):
+    elif state == 'missing':
         add(missing, path, pointer, missing_code_path_message(value))
 
 
@@ -709,9 +797,9 @@ def check_charts(definitions, unsound, add):
                     f'{reference} does not group its summary by {chart["group"]!r}; use one of its summary.group_by.')
 
 
-def check_cycles(definitions, add):
+def check_cycles(definitions, add, decoded=None):
     """Report every definition that is part of a cycle of uses."""
-    decoded = {reference: d.document for reference, d in definitions.items() if d.document is not None}
+    decoded = _decoded(definitions) if decoded is None else decoded
     for group in graph.cycles(decoded):
         members = set(group)
         listed = ', '.join(group)
@@ -752,7 +840,7 @@ def _group_problems(groups, add):
     return ids
 
 
-def check_map(project, definitions, add):
+def check_map(project, definitions, add, decoded=None):
     """Report the map's fields (spec-w1.md section 1): groups, recipe group, derived_from, compared_with, map.chart.
 
     project is the decoded tuldok.json, or None, in which case the rules that
@@ -781,7 +869,7 @@ def check_map(project, definitions, add):
                 if isinstance(item, dict) and item.get('recipe') == reference:
                     add('error', definition.path, documents.pointer('compared_with', index, 'recipe'),
                         'A recipe cannot be compared with itself; name another recipe or remove the entry.')
-    decoded = {reference: d.document for reference, d in definitions.items() if d.document is not None}
+    decoded = _decoded(definitions) if decoded is None else decoded
     for loop in graph.derived_loops(decoded):
         listed = ', '.join(loop)
         for reference in loop:
@@ -814,8 +902,11 @@ def _check_results(files, definitions, unsound, add):
         if benchmark.path in unsound:
             add('warning', file.path, '', f'Not checked, because {benchmark.path} has errors; fix those first.')
             continue
-        for severity, pointer, message in results.check_results(file.text, benchmark.document):
-            add(severity, file.path, pointer, message)
+        def judge(report):
+            for severity, pointer, message in results.check_results(file.text, benchmark.document):
+                report(severity, file.path, pointer, message)
+
+        _remember((file.path, file.sha256, benchmark.sha256), judge, add)
 
 
 def _check_annotations(files, definitions, unsound, add, sidecars=None):

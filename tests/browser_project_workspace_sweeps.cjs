@@ -254,18 +254,32 @@ const buttonText = text => `[...document.querySelectorAll('#main .sw-controls bu
   check('5. Open on the Map selected ' + trial.reference + ' on the Map: its drawer names it, its kind of change "Sweep trial", in the section "' + section + '"');
 
   // ---- 6. Light and dark, 1440 and 390 wide ---------------------------------------------------------------------------------------
+  const revised = {...JSON.parse(text), parameters:[{path:'steps',values:[5,10]}],
+    objectives:[{metric:'loss',better:'higher'}]};
+  await api('set_definition', {reference:'sweeps/lr-width',text:JSON.stringify(revised)});
+  const history = await api('sweep', {sweep:'lr-width',run:answer.run.id}, agent);
+  assert.deepEqual(history.run.parameters, JSON.parse(text).parameters);
+  assert.deepEqual(history.parameters, revised.parameters);
+  assert.deepEqual(history.best, answer.best);
+  assert.deepEqual(history.frontier, answer.frontier);
   const seen6 = [];
   for (const [w, hgt] of [[1440, 900], [390, 844]]) for (const name of ['light', 'dark']) {
     const tag = name + '-' + w;
     await size(w, hgt); await load(name, '#sweeps', 'sweep=sweeps/lr-width');
     await until(() => evaluate(`document.querySelectorAll('#main .sw-pc path.pcl').length === ${TRIALS}`), tag + ': drawn');
+    const current = await evaluate(`document.querySelector('#main .sw-head .sw-what').textContent`);
+    const recorded = await evaluate(`document.querySelector('#main .sw-state .sw-what').textContent`);
+    assert.match(await evaluate(`document.querySelector('#main .sw-head option:checked').textContent`), /previously run/);
+    assert.match(current, /steps in 5, 10.*higher is better/);
+    assert.match(recorded, /learning_rate.*width in 4, 8, 16, 32.*lower is better/);
+    assert.doesNotMatch(recorded, /steps in 5, 10|higher is better/);
     const r = await evaluate(`(() => { const m = document.getElementById('main'); const wide = [...m.querySelectorAll('*')].filter(e => { const b = e.getBoundingClientRect(); return b.width > 0 && b.right > m.getBoundingClientRect().right + 1 && !e.closest('.tv-wrap'); }).map(e => e.tagName + '.' + (typeof e.className === 'string' ? e.className : '')).slice(0, 4); return { page: document.documentElement.scrollWidth - innerWidth, main: m.scrollWidth - m.clientWidth, wide }; })()`);
     assert.ok(r.page <= 0 && r.main <= 1 && !r.wide.length, tag + ': nothing overflows sideways ' + JSON.stringify(r));
     await shot(tag + '-6-sweeps');
     seen6.push(tag);
   }
   await size(1440, 900);
-  check('6. The tab drawn with nothing overflowing sideways outside the table\'s own scrolling box: ' + seen6.join(', ') + (shots ? '; screenshots in ' + shots : ''));
+  check('6. Edited and recorded search spaces stay distinct with nothing overflowing sideways outside the table\'s own scrolling box: ' + seen6.join(', ') + (shots ? '; screenshots in ' + shots : ''));
 
   assert.deepEqual(errors, [], 'Script errors');
   assert.deepEqual(failures, [], 'Failed requests');

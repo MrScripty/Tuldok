@@ -148,6 +148,14 @@ def _text(output):
 def _repository(code_root):
     """Return (top level, prefix) of the work tree holding code_root; prefix is '' or ends without '/'."""
     try:
+        inside, top, prefix, end = _text(_git(
+            code_root, 'find the repository of the code root', 'rev-parse', '--is-inside-work-tree',
+            '--show-toplevel', '--show-prefix') + b'.').split('\n')
+        if inside == 'true' and end == '.':
+            return top, prefix.rstrip('/')
+    except (SnapshotError, ValueError):
+        pass    # not a work tree, or a path with line breaks: one question at a time says which
+    try:
         inside = _text(_git(code_root, 'tell whether the code root is in a work tree', 'rev-parse', '--is-inside-work-tree'))
     except SnapshotError as exc:
         inside, reason = 'false', exc.detail or str(exc)
@@ -166,6 +174,19 @@ def head(code_root):
     output = _git(code_root, 'read the commit HEAD names', 'rev-parse', '--verify', '--end-of-options', 'HEAD^{commit}',
                   code='no-commit')
     return _text(output)
+
+
+def located(code_root):
+    """_repository(code_root) and head(code_root) as (top, prefix, commit), asked of Git together when it can answer both."""
+    try:
+        inside, top, prefix, commit, end = _text(_git(
+            code_root, 'find the repository of the code root', 'rev-parse', '--is-inside-work-tree',
+            '--show-toplevel', '--show-prefix', 'HEAD^{commit}') + b'.').split('\n')
+        if inside == 'true' and end == '.':
+            return top, prefix.rstrip('/'), commit
+    except (SnapshotError, ValueError):
+        pass    # asked separately, the one that failed says why
+    return *_repository(code_root), head(code_root)
 
 
 def _changed_tracked(code_root, pathspecs):
@@ -223,8 +244,7 @@ def prepare(code_root, code_paths=None, *, home, scratch=False, inspection=False
     paths = _validated(code_paths)
     if scratch:
         try:
-            _repository(code_root)
-            commit = head(code_root)
+            commit = located(code_root)[2]
         except SnapshotError:
             commit = ''  # a scratch run needs no commit; outside Git it simply has none
         return Snapshot(commit, True, code_root, None, '')
@@ -233,8 +253,7 @@ def prepare(code_root, code_paths=None, *, home, scratch=False, inspection=False
 
 
 def _selection(code_root, paths):
-    top, prefix = _repository(code_root)
-    commit = head(code_root)
+    top, prefix, commit = located(code_root)
     require_clean(code_root, prefix, paths)
     return top, prefix, commit, paths
 
@@ -265,8 +284,7 @@ def require_clean(code_root, prefix, paths):
 def proposed(code_root, code_paths, home, *, inspection=False, executed=None):
     """Read the delivered archive and tracked edits without repairing a damaged execution archive."""
     paths = _validated(code_paths)
-    top, prefix = _repository(code_root)
-    commit = head(code_root)
+    top, prefix, commit = located(code_root)
     if executed is not None:
         expected, _ = _execution_paths(home, snapshot_name(executed.commit, paths, prefix))
         if executed.directory != expected or executed.checkout != os.path.join(top, prefix):
@@ -705,23 +723,52 @@ def require_commit(code_root, commit, *, exact=False):
         raise SnapshotError('Choose the full object ID of the exact commit.', 'invalid')
 
 
-def changed_since(code_root, commit):
+class WorkTree:
+    """What is asked once however many commits one read compares: where the code root and HEAD are, and the uncommitted edits."""
+
+    def __init__(self, code_root):
+        self.code_root = os.path.abspath(os.fspath(code_root))
+
+    @cached_property
+    def _place(self):
+        try:
+            _, prefix, commit = located(self.code_root)
+        except SnapshotError as exc:
+            if exc.code != 'no-commit':
+                raise
+            return _repository(self.code_root)[1], None
+        return prefix, commit
+
+    @property
+    def prefix(self):
+        return self._place[0]
+
+    @property
+    def head(self):
+        """The commit HEAD named, or None in a repository without one."""
+        return self._place[1]
+
+    @cached_property
+    def changed(self):
+        inside = (_under(self.prefix, path) for path in _changed_tracked(self.code_root, ['.']))
+        return frozenset(path for path in inside if path)
+
+
+def changed_since(code_root, commit, *, tree=None):
     """Return the paths, relative to code_root, changed since commit: committed up to HEAD, or not yet committed.
 
     Only tracked files count. Raises SnapshotError (unknown-commit) when Git
-    no longer has the commit.
+    no longer has the commit. tree is a WorkTree shared by the comparisons of one read.
     """
-    code_root = os.path.abspath(os.fspath(code_root))
-    _top, prefix = _repository(code_root)
+    tree = tree or WorkTree(code_root)
+    code_root = tree.code_root
+    if commit == tree.head:     # also refuses a code root outside Git before anything is said of the commit
+        return set(tree.changed)
     require_commit(code_root, commit)
     committed = _git(code_root, f'compare commit {commit} with HEAD', 'diff', '--name-only', '--no-renames', '-z',
                      '--relative', '--end-of-options', commit, 'HEAD', '--')
     changed = {path for path in committed.decode('utf-8', 'surrogateescape').split('\0') if path}
-    for path in _changed_tracked(code_root, ['.']):
-        inside = _under(prefix, path)
-        if inside:
-            changed.add(inside)
-    return changed
+    return changed | tree.changed
 
 
 # ------------------------------------------------------------- file_at

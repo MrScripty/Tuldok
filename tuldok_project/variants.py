@@ -4,7 +4,7 @@ import json
 import re
 
 from . import dependencies, documents, folder, scripts
-from .store import ProjectError
+from .errors import ProjectError
 
 
 _SPACE = re.compile(r'\s*')

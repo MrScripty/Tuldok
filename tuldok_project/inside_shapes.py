@@ -20,7 +20,7 @@ import struct
 import sys
 
 from . import inside_arrays
-from .store import ProjectError
+from .errors import ProjectError
 
 SHAPE_BYTES = 256 * 1024 * 1024   # a point cloud or mesh file parsed
 POINTS = 100_000                  # points returned

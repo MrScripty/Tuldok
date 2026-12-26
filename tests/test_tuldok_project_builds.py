@@ -245,6 +245,27 @@ Path(sys.argv[-1], 'weights.json').write_bytes(settings.read_bytes())
         self.assertIn('"1.00"', actual)
         self.assertEqual(self.plan(self.ref)['counts']['build'], 0)
 
+    def test_plans_share_exact_versions_and_survive_unsaved_edits(self):
+        first = self.build(self.ref)
+        again = self.build(self.ref)
+        self.assertTrue(first['ok'] and again['ok'])
+        with self.opened() as project:
+            changed = self.text.replace(self.first, self.second)
+            project.set_definition(self.ref, changed)
+            for plan_id in (first['plan_id'], again['plan_id']):
+                self.assertEqual(project.plan_definition(plan_id, self.ref), self.text)
+                self.assertIsNone(project.plan_definition(plan_id, 'recipes/unrelated'))
+            self.assertIsNone(project.plan_definition('0' * 32, self.ref))
+            rows = project._execute('SELECT count(*) FROM {schema}.definition_versions WHERE text = %s',
+                                    (self.text,)).fetchone()
+            self.assertEqual(rows, (1,))
+        later = self.build(self.ref)
+        self.assertTrue(later['ok'])
+        with self.opened() as project:
+            project.revert_definition(self.ref)
+            self.assertEqual(project.plan_definition(later['plan_id'], self.ref), changed)
+            self.assertEqual(project.plan_definition(first['plan_id'], self.ref), self.text)
+
     def test_legacy_rounded_product_is_preserved_but_not_reused(self):
         self.assertTrue(self.build(self.ref)['ok'])
         run = self.runs(self.ref)[0]['id']
@@ -706,6 +727,8 @@ class Failures(BuildCase):
         done = self.build('benchmarks/score', answer=False)
         self.assertEqual((done['confirmed'], done['ok'], done['steps']), (False, False, []))
         self.assertEqual(self.runs(), [])
+        with self.opened() as project:
+            self.assertEqual(project._execute('SELECT count(*) FROM {schema}.definition_versions').fetchone(), (0,))
 
 
 class Ownership(BuildCase):
@@ -847,6 +870,23 @@ class Ownership(BuildCase):
             project.revert_definition(ref)
         self.assertEqual(self.runs(), original)
         self.assertEqual(self.plan(ref)['counts']['build'], 0)
+
+    def test_shared_versions_survive_until_the_last_reference_is_deleted(self):
+        first, second = 'steps/gpu-one', 'steps/gpu-two'
+        text = (self.folder / (first + '.json')).read_text()
+        (self.folder / (second + '.json')).write_text(text)
+        self.commit('Use one identical step at two references.')
+        made = self.build(first, second, extra_env={'BUILDABLE_HOLD_SECONDS': '0'})
+        self.assertTrue(made['ok'])
+        with self.opened() as project:
+            for ref in (first, second):
+                project.remove_definition(ref)
+                self.assertEqual(project.plan_definition(made['plan_id'], ref), text)
+                project.save()
+                self.assertIsNone(project.plan_definition(made['plan_id'], ref))
+                remaining = project._execute('SELECT count(*) FROM {schema}.definition_versions WHERE text = %s',
+                                             (text,)).fetchone()
+                self.assertEqual(remaining, (1 if ref == first else 0,))
 
     def test_saved_deletion_forgets_history_even_if_the_same_name_is_recreated(self):
         ref = 'steps/gpu-one'

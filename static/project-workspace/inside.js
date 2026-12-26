@@ -198,6 +198,7 @@ window.LabInside = (() => {
     }
     root.appendChild(bar);
     const body = h('div', 'ds-body' + (v.mode === 'map' ? ' cur-body' : ''));
+    if (def.volume_count) body.classList.add('volume-body');
     const left = h('div', 'inside-list');
     if (v.mode === 'records') records(c, v, page, left);
     else if (v.mode === 'map') left.appendChild(window.LabCuration.panel({ ref: c.ref, em: got.em, act: c.act, live: () => here(c),
@@ -237,10 +238,18 @@ window.LabInside = (() => {
     const b = h('button', 'rec ' + r.kind); b.type = 'button'; b.dataset.id = r.id; b.dataset.key = 'rec-' + r.id; b.dataset.kind = r.kind;
     b.setAttribute('aria-pressed', String(r.id === v.sel)); b.setAttribute('aria-label', WORD[r.kind] + ' ' + r.id); b.title = r.id;
     const th = h('span', 'th');
-    if (r.kind === 'text' && r.preview != null) th.appendChild(h('span', 'pre', r.preview.slice(0, 160)));
+    if (r.volume) {
+      b.classList.add('voxel-record');
+      b.setAttribute('aria-label', '3D voxels ' + r.id);
+      if (r.volume.caption) {
+        b.title = r.volume.caption + ' · ' + r.id;
+        b.setAttribute('aria-label', b.title);
+      }
+      th.textContent = r.volume.counts.join(' × ') + ' · ' + Number((1000*r.volume.spacing).toPrecision(4)) + ' mm';
+    } else if (r.kind === 'text' && r.preview != null) th.appendChild(h('span', 'pre', r.preview.slice(0, 160)));
     else th.appendChild(glyph(r.kind));
     if (r.kind === 'image' || r.kind === 'array') b.dataset.lazy = '1';
-    const label = h('span', 'id'); label.appendChild(h('bdi', null, r.id)); b.appendChild(th); b.appendChild(label);   // cut at its start when long: the name shows
+    const label = h('span', 'id'); label.appendChild(h('bdi', null, r.volume?.caption || r.id)); b.appendChild(th); b.appendChild(label);   // cut at its start when long: the name shows
     b.addEventListener('click', () => select(c, v, r.id));
     return b;
   }
@@ -376,15 +385,20 @@ window.LabInside = (() => {
   function heading(id, line) { const hd = h('header', 'iv-head'); hd.appendChild(h('h3', 'mono', id)); if (line) hd.appendChild(h('p', 'small muted', line)); return hd; }
   async function recordView(c, v, el, got) {
     const r = got.record, k = got.content || {};
-    el.appendChild(heading(r.id, [WORD[r.kind], bytes(r.bytes), r.path && r.path !== r.id ? r.path : null].filter(Boolean).join(' · ')));
+    el.appendChild(heading(r.volume?.caption || r.id, [r.volume?.caption && r.id, r.volume ? '3D voxel trajectory' : WORD[r.kind], bytes(r.bytes), r.path && r.path !== r.id ? r.path : null].filter(Boolean).join(' · ')));
     const key = 'rec:' + r.id;
-    if (r.kind === 'text') textView(el, k);
+    if (r.volume) {
+      const camera = settingsOf(v, v.run + ':' + key, () => ({
+        index: 0, orbit: 32, tilt: 24, cut: 127, layers: r.volume.counts[1], solo: false
+      }));
+      datasetVolume(el, r, R.fileUrl(v.run, r.path), camera);
+    } else if (r.kind === 'text') textView(el, k);
     else if (r.kind === 'image') imageView(el, r.url, k.width, k.height, r.id, settingsOf(v, key, () => ({ actual: false })));
     else if (r.kind === 'audio') audioView(el, r.url, k, r.id);
     else if (r.kind === 'pointcloud') cloudView(el, k, settingsOf(v, key, turned));
     else if (r.kind === 'mesh') meshView(el, k, settingsOf(v, key, turned));
     else if (r.kind === 'array') await arrayView(el, v.run, r.path, k.arrays || [], k.show, settingsOf(v, key, () => ({})));
-    else el.appendChild(h('p', 'note', 'A file of no kind Tuldok shows: it is listed, never opened.'));
+    else el.appendChild(h('p', 'note', 'No viewer is defined for this file. For a voxel trajectory, declare its layout in the dataset view.'));
     const facts = h('dl', 'setup iv-facts');
     const put = (name, value) => { if (value == null || value === '') return; facts.appendChild(h('dt', null, name)); facts.appendChild(h('dd', typeof value === 'string' ? null : 'mono pre', typeof value === 'string' ? value : JSON.stringify(value, null, 1))); };
     put('Split', r.split); put('Rights', r.rights); put('Origin', r.origin); put('Meta', r.meta);

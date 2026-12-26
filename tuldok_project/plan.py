@@ -34,7 +34,7 @@ import math
 from . import documents, graph, local_inputs, run_limits
 from . import local as machine   # make_plan's argument local is the recorded states
 from .errors import AdditionalBuildsRequired
-from .store import ProjectError
+from .errors import ProjectError
 
 BUILT_KINDS = ('dataset', 'recipe', 'step', 'benchmark')
 ACTIONS = ('build', 'set-up', 'blocked', 'ready', 'built')

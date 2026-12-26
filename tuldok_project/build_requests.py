@@ -14,7 +14,6 @@ project closed, use a connection of their own and never the project lock.
 store.py creates the table with the project schema.
 """
 import datetime
-import hashlib
 import json
 import os
 import re
@@ -26,7 +25,8 @@ from psycopg.types.json import Jsonb
 
 from metadata import StorageError
 
-from . import builds, dependencies, launcher, operations, snapshot, steps as project_steps, store
+from . import builds, dependencies, operations, run_states, snapshot, steps as project_steps, store
+from .definition_versions import digest as _sha256
 
 STATES = operations.REQUEST_STATES
 PENDING = operations.REQUEST_PENDING
@@ -66,10 +66,6 @@ def _who(actor):
     return {key: actor.get(key) for key in ('actor_id', 'kind', 'label')}
 
 
-def _sha256(text):
-    return hashlib.sha256(text.encode('utf-8')).hexdigest()
-
-
 # ------------------------------------------------------------------- covers
 
 def covers_sha256(covers):
@@ -83,8 +79,7 @@ def _head(project, scratch):
         return None
     code_root = builds._code_root(project)
     try:
-        snapshot._repository(code_root)
-        return snapshot.head(code_root)
+        return snapshot.located(code_root)[2]
     except snapshot.SnapshotError:
         return None
 
@@ -362,7 +357,7 @@ def status(project_id, request_id, *, dsn=None):
         if run_id is None:  # The outer join's empty child, not a run.
             continue
         if (not isinstance(run_id, str) or not _STATUS_ID.fullmatch(run_id)
-                or run_state not in (*builds.ACTIVE, *launcher.STATES, builds.ADOPTED)
+                or run_state not in run_states.PERSISTED
                 or (exit_status is not None and (type(exit_status) is not int or not -(2**31) <= exit_status < 2**31))):
             raise store.ProjectError('The stored run status is unsupported.', 'unavailable')
         runs.append(dict(id=run_id, state=run_state, exit_status=exit_status))

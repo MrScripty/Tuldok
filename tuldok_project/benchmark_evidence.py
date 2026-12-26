@@ -7,7 +7,7 @@ import re
 import sys
 
 from . import documents, folder, inside_archive, inside_arrays
-from .store import ProjectError
+from .errors import ProjectError
 
 RESULT_BYTES = 16 * 1024 * 1024
 FIELDS_BYTES = 128 * 1024 * 1024

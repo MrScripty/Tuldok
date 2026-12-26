@@ -3948,7 +3948,7 @@
   // The tab has two states (spec-d1 section 7): the cards, and one dataset opened, '#data/inside:<reference>'
   // (inside.js); a selection '<reference>' is that dataset's drawer beside the cards, as before.
   const INSIDE = 'inside:';
-  const lookInside = (ref, act) => { const b = button('btn sm', 'Look inside', ev => { ev.stopPropagation(); act.go('data', INSIDE + ref); }); b.dataset.key = 'inside-' + ref; return b; };
+  const lookInside = (ref, act, volume) => { const b = button('btn sm', volume ? 'View 3D voxels' : 'Look inside', ev => { ev.stopPropagation(); act.go('data', INSIDE + ref); }); b.dataset.key = 'inside-' + ref; return b; };
   /** Data: the dataset cards, a dataset's drawer, or one dataset opened (inside.js). */
   function data_(main, aside, state, act, data) {
     const E = window.LabEditor, raw = state.sel.data || null;
@@ -3971,14 +3971,21 @@
         { id: 'embed', label: 'Embed', cls: 'btn sm', who: 'edit', hidden: !window.LabCuration, onClick: () => act.select(sel === 'new:embed' ? null : 'new:embed') }], { inline: true })); }
       frag.appendChild(head);
       if (!sets.length) { frag.appendChild(h('p', 'empty', 'The project defines no dataset.')); return; }
+      const volumes = sets.filter(d => d.volume_count);
+      if (volumes.length) head.appendChild(toggle('3D voxels only · ' + volumes.length, state.ui.volumesOnly,
+        () => act.setUI('volumesOnly', !state.ui.volumesOnly), 'volumes-only'));
       const grid = h('div', 'ds-grid');
-      for (const d of sets) {
+      for (const d of volumes.length && state.ui.volumesOnly ? volumes : sets) {
         const ps = byRef.get(d.reference) || [], outputs = ps.flatMap(p => Object.entries(p.outputs || {}).map(([k, v]) => ({ name: k, ...v, directory: p.directory }))), size = ps.reduce((a, p) => a + (p.bytes || 0), 0);
         const card = button('ds-card'); card.setAttribute('aria-pressed', String(d.reference === sel)); card.dataset.key = 'open-' + d.reference; card.dataset.ref = d.reference;
         const pv = h('div', 'pv text'); pv.setAttribute('aria-hidden', 'true');
         // A product with no declared outputs is its directory as a whole.
         const whole = !outputs.length && ps.length > 0;
         pv.textContent = outputs.length ? outputs.slice(0, 4).map(o => o.path + '  ' + bytes(o.bytes)).join('\n') + (outputs.length > 4 ? '\n…' : '') : whole ? 'the whole directory  ' + bytes(size) : 'no files on this machine';
+        if (d.volume_count && ps.length) {
+          pv.classList.add('voxel-preview');
+          pv.textContent = plural(d.volume_count, 'voxel trajectory', 'voxel trajectories') + ' · 3D';
+        }
         card.appendChild(pv);
         const t = h('div', 't'); t.appendChild(h('div', 'title', d.title));
         const meta = h('div', 'meta'); meta.appendChild(h('span', null, outputs.length ? plural(outputs.length, 'output') + ' · ' + bytes(size) : whole ? 'a directory · ' + bytes(size) : 'no files here'));
@@ -3991,7 +3998,7 @@
         card.addEventListener('click', () => act.select(d.reference === sel ? null : d.reference));
         // "Look inside" beside the card (a button cannot hold a button), when the dataset has a product here.
         const item = h('div', 'ds-item'); item.appendChild(card);
-        if (ps.some(p => p.run_id)) { const foot = h('div', 'ds-foot'); foot.appendChild(lookInside(d.reference, act)); item.appendChild(foot); }
+        if (ps.some(p => p.run_id)) { const foot = h('div', 'ds-foot'); foot.appendChild(lookInside(d.reference, act, d.volume_count)); item.appendChild(foot); }
         grid.appendChild(item);
       }
       frag.appendChild(grid);
@@ -4007,7 +4014,7 @@
       if (d.generation) { const gc = h('span', 'gen', d.generation); gc.dataset.generation = d.generation; gc.title = 'Data generation ' + d.generation; meta.appendChild(gc); }
       hd.appendChild(meta); ins.appendChild(hd);
       // Edit (spec-w3 section 3.2): the editor, in the text view.
-      if (p.products.some(x => x.run_id)) { const look = h('div', 'actions'); look.appendChild(lookInside(d.reference, act)); ins.appendChild(look); }
+      if (p.products.some(x => x.run_id)) { const look = h('div', 'actions'); look.appendChild(lookInside(d.reference, act, d.document?.view?.volume)); ins.appendChild(look); }
       const doc = d.document || {};
       ins.appendChild(A.group('dataedit:' + d.reference, [{ id: 'edit', label: 'Edit', cls: 'btn sm', who: 'edit', onClick: () => act.select('edit:' + d.reference) },
         { id: 'plan', label: 'Plan build', cls: 'btn sm', who: 'request', hidden: !(doc.run && typeof doc.run === 'object'), onClick: () => act.go('train', 'plan:' + d.reference) }]));

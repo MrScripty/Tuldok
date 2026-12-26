@@ -23,7 +23,6 @@ the working copy (set_definition), saved with the rest by save.
 """
 import copy
 import datetime
-import hashlib
 import itertools
 import json
 import math
@@ -35,7 +34,8 @@ import uuid
 from psycopg.types.json import Jsonb
 
 from . import builds, comparing, documents, launcher, local, run_limits, snapshot, store, training
-from .store import ProjectError
+from .definition_versions import digest as _sha256
+from .errors import ProjectError
 
 # Preserve runtime entry points while the pure definitions have one owner.
 from .sweep_definition import (DRAWS_WITHOUT_NEW, GRID_MOST, _number, check_sweeps, parts,
@@ -74,10 +74,6 @@ _RUN_COLUMNS = ('id', 'sweep', 'request_id', 'plan_id', 'state', 'ended', 'probl
                 'recipe_sha256', 'strategy', 'objectives', 'budget', 'started_at', 'finished_at')
 _TRIAL_COLUMNS = ('number', 'reference', 'values', 'state', 'reused', 'run_id', 'started_at', 'finished_at',
                   'seconds', 'rungs', 'objectives', 'latest', 'problem')
-
-
-def _sha256(text):
-    return hashlib.sha256(text.encode('utf-8')).hexdigest()
 
 
 # ================================================================ halving
@@ -540,7 +536,8 @@ def execute(project_folder, made, *, request_id=None, extra_env=None, scratch=Fa
         code_root = builds._code_root(project)
         home = local.home(project.project_id, create=True)
         schema = project.schema
-        sweep_text, sweep = _definition(project, reference)
+        sweep_text, _ = _definition(project, reference)
+        sweep = documents.decode(sweep_text)
         recipe_reference = sweep['recipe']
         recipe_text, _ = _definition(project, recipe_reference)
         recipe = documents.decode(recipe_text, preserve_numbers=True)
@@ -548,13 +545,13 @@ def execute(project_folder, made, *, request_id=None, extra_env=None, scratch=Fa
         build.code = snapshot.prepare(code_root, code_paths, home=home, scratch=scratch)
     except snapshot.SnapshotError as exc:
         raise builds._snapshot_error(exc) from None
-    approved = (expect or {}).get('commit') if not scratch else None
+    approved = build.expect.get('commit') if not scratch else None
     if approved is not None and build.code.commit != approved:
         raise ProjectError(f'The code is at commit {build.code.commit[:12] or "(none)"}, not at '
                            f'{approved[:12]} as approved; ask for the build again.', 'stale')
+    versions = build.expect.get('definitions') or {}
     for used, text in ((reference, sweep_text), (recipe_reference, recipe_text)):
-        wanted = ((expect or {}).get('definitions') or {}).get(used)
-        if expect is not None and wanted != _sha256(text):
+        if versions.get(used) != _sha256(text):
             raise ProjectError(f'{used} is not what the build was approved with; ask for the build again.', 'stale',
                                references=[used])
     result = {'plan_id': build.plan_id, 'confirmed': True, 'ok': False, 'steps': build.done, 'skipped': []}
@@ -563,16 +560,14 @@ def execute(project_folder, made, *, request_id=None, extra_env=None, scratch=Fa
     with _ACTIVE_LOCK:
         _ACTIVE.add(run_id)
     try:
-        with builds.opened(folder, dsn) as project:
-            project._execute('INSERT INTO {schema}.plans (id, created_at, targets, steps, scratch) '
-                             'VALUES (%s, now(), %s, %s, %s)',
-                             (build.plan_id, Jsonb(made['targets']), Jsonb(made['steps']), scratch))
+        with builds.opened(folder, dsn) as project, project._connection.transaction():
+            build.record_plan(project)
             project._execute('''INSERT INTO {schema}.sweep_runs (id, sweep, request_id, plan_id, state, sweep_sha256,
                                     recipe, recipe_sha256, strategy, objectives, budget, started_at, owner_pid,
                                     owner_boot)
                                 VALUES (%s, %s, %s, %s, 'running', %s, %s, %s, %s, %s, %s, now(), %s, %s)''',
-                             (run_id, reference, request_id, build.plan_id, _sha256(sweep_text), recipe_reference,
-                              _sha256(recipe_text), Jsonb(sweep['strategy']), Jsonb(sweep['objectives']),
+                             (run_id, reference, request_id, build.plan_id, versions[reference], recipe_reference,
+                              versions[recipe_reference], Jsonb(sweep['strategy']), Jsonb(sweep['objectives']),
                               Jsonb(sweep['budget']), os.getpid(), builds.boot_id()))
         ended, problem = _run(build, folder, dsn, connection, schema, run_id, reference, sweep, recipe_reference,
                               recipe, made, stop, clock)
@@ -809,6 +804,24 @@ def _rung_list(strategy, trials):
     return points[:max(2, reached + 2)]
 
 
+def _recorded_run(project, run):
+    """Use the exact approved definition. Older plans only recorded selected fields."""
+    text = project.plan_definition(run['plan_id'], run['sweep'], expected=run['sweep_sha256'])
+    if text is None:
+        return dict(run, parameters=None)
+    document = documents.decode(text)
+    if document['recipe'] != run['recipe']:
+        raise ProjectError('The recorded sweep refers to a different recipe.', 'stale', references=[run['sweep']])
+    return {**run, **{key: document[key] for key in ('parameters', 'strategy', 'objectives', 'budget')}}
+
+
+def _run_summary(run, trials):
+    """Interpret completed trials using the choices saved when the run started."""
+    return {**{key: run[key] for key in ('id', 'state', 'ended', 'started_at', 'finished_at',
+                                         'sweep_sha256', 'recipe', 'recipe_sha256', 'strategy', 'objectives', 'budget')},
+            'counts': _counts(trials), 'best': _best(trials, run['objectives'][0])}
+
+
 def show(project, text, run=None):
     """The answer of the read sweep (section 6)."""
     reference = find(project, text)
@@ -822,34 +835,42 @@ def show(project, text, run=None):
             raise ProjectError(f'{reference} has no run {run}.', 'not-found', references=[reference])
     elif runs:
         chosen = runs[0]
+    if chosen:
+        chosen = _recorded_run(project, chosen)
     trials = _trials_of(project, chosen['id']) if chosen else []
     defined = set(_texts(project, [trial['reference'] for trial in trials])) if trials else set()
-    objectives = document.get('objectives') or []
+    changed = chosen is not None and chosen['sweep_sha256'] != _sha256(sweep_text)
+    source = chosen or document
+    objectives = source.get('objectives') or []
     for trial in trials:
         trial['defined'] = trial['reference'] in defined
         if trial['state'] == 'running':
             trial['objectives'] = _running_objectives(trial, objectives)
     state, _ = sweep_state(project, reference)
     parameters = document.get('parameters') or []
+    axis_parameters = source.get('parameters') or parameters
+    if chosen and chosen['parameters'] is None and changed:
+        # Older plans can establish the observed paths, never the unseen choices.
+        paths = dict.fromkeys(path for trial in trials for path in trial['values'])
+        axis_parameters = [{'path': path} for path in paths]
     seconds = None
     if chosen:
         end = chosen['finished_at'] or _now()
         seconds = (end - chosen['started_at']).total_seconds()
     shown_run = None if chosen is None else {
-        'id': chosen['id'], 'state': chosen['state'], 'ended': chosen['ended'], 'problem': chosen['problem'],
-        'started_at': chosen['started_at'], 'finished_at': chosen['finished_at'], 'seconds': seconds,
-        'trials': len(trials), 'counts': _counts(trials), 'request_id': chosen['request_id']}
+        **_run_summary(chosen, trials), 'parameters': chosen['parameters'], 'problem': chosen['problem'],
+        'seconds': seconds, 'trials': len(trials), 'request_id': chosen['request_id']}
     return {'reference': reference, 'title': document.get('title'), 'description': document.get('description'),
             'recipe': document.get('recipe'), 'parameters': parameters, 'strategy': document.get('strategy'),
-            'objectives': objectives, 'budget': document.get('budget'), 'state': state,
-            'changed': bool(chosen) and chosen['sweep_sha256'] != _sha256(sweep_text),
+            'objectives': document.get('objectives') or [], 'budget': document.get('budget'), 'state': state,
+            'changed': changed,
             'request': _request_of(project, reference), 'run': shown_run,
             'runs': [{'id': item['id'], 'state': item['state'], 'started_at': item['started_at'],
                       'trials': project._execute('SELECT count(*) FROM {schema}.sweep_trials WHERE sweep_run = %s',
                                                  (item['id'],)).fetchone()[0]} for item in runs],
-            'trials': trials, 'best': _best(trials, objectives[0]) if objectives else None,
-            'frontier': _frontier(trials, objectives), 'rungs': _rung_list(document.get('strategy') or {}, trials),
-            'axes': _axes(trials, parameters, objectives) if objectives else None}
+            'trials': trials, 'best': shown_run['best'] if shown_run else None,
+            'frontier': _frontier(trials, objectives), 'rungs': _rung_list(source.get('strategy') or {}, trials),
+            'axes': _axes(trials, axis_parameters, objectives) if objectives else None}
 
 
 def listing(project):
@@ -860,13 +881,7 @@ def listing(project):
     out = []
     for reference, document in rows:
         state, last = sweep_state(project, reference)
-        brief = None
-        if last is not None:
-            trials = _trials_of(project, last['id'])
-            objectives = document.get('objectives') or []
-            brief = {'id': last['id'], 'state': last['state'], 'ended': last['ended'], 'started_at': last['started_at'],
-                     'finished_at': last['finished_at'], 'counts': _counts(trials),
-                     'best': _best(trials, objectives[0]) if objectives else None}
+        brief = _run_summary(_recorded_run(project, last), _trials_of(project, last['id'])) if last else None
         out.append({'reference': reference, 'title': document.get('title'), 'recipe': document.get('recipe'),
                     'strategy': (document.get('strategy') or {}).get('kind'), 'objectives': document.get('objectives'),
                     'budget': document.get('budget'), 'state': state, 'run': brief})

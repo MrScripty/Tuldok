@@ -3,7 +3,7 @@ import json
 import math
 
 from . import builds, documents, integrity, result_rows, results, run_lineage
-from .store import ProjectError
+from .errors import ProjectError
 
 PAGE = 50
 TRACE_BYTES = 4 * 1024 * 1024

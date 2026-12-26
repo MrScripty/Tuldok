@@ -4,6 +4,7 @@ Only the ordinary project-wide build state belongs here. An observation may
 need stricter, committed evidence. A display cannot authorize an action.
 """
 from functools import cached_property
+import hashlib
 
 from . import builds, dependencies, generations, graph
 
@@ -37,8 +38,11 @@ class _View:
         return generations.labelled(self.inspection.definitions)
 
     def key(self, summary, facts):
-        return dependencies.fingerprint([summary, self.inspection.state['project'], self.inspection.texts,
-                                         self.rows, self.local, self.status, facts])
+        """dependencies.fingerprint of the list of these, with the texts as encoded for the rows they came from."""
+        parts = [dependencies.canonical(value) for value in (summary, self.inspection.state['project'])]
+        parts.append(self.inspection.rows.encoded_texts)
+        parts += [dependencies.canonical(value) for value in (self.rows, self.local, self.status, facts)]
+        return hashlib.sha256(f'[{",".join(parts)}]'.encode('ascii')).hexdigest()
 
 
 def read(project, *, summary=False, definitions=False, kind=None, prepare_map=None, known_view=None):

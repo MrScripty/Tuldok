@@ -412,6 +412,22 @@ class Readers(unittest.TestCase):
                          {'text': 'text 4', 'characters': 6, 'truncated': False, 'replaced': 0})
         self.refused('not-found', inside.record, self.product, 'nothing')
 
+    def test_volume_layout_follows_the_declared_file_in_records_and_files(self):
+        self.write('bank/a.bin', bytes(23))
+        self.write('bank/b.bin', bytes(19))
+        self.write('bank/a.json', '{}')
+        grid = {'counts': [3, 1, 1], 'spacing': 0.125, 'frame_bytes': 20}
+        shared = {'format': 'masked-f32le-v1', 'labels': ['A', 'B', 'Mask'], 'frames': 1, 'step_seconds': 0.2}
+        view = {'files': 'bank/*.bin', 'kind': 'file', 'volume': {**shared, 'grids': {'bank/a.bin': grid}}}
+        product = inside.Product('run-1', self.root, view)
+        records = inside.records(product)['records']
+        self.assertEqual([r['id'] for r in records], ['bank/a.bin', 'bank/b.bin'])
+        for record in (records[0], inside.record(product, 'bank/a.bin')['record'],
+                       inside.record(product, path='bank/a.bin')['record']):
+            self.assertEqual(record['volume'], {**grid, **shared})
+        self.assertNotIn('volume', records[1])
+        self.assertNotIn('volume', inside.record(product, path='bank/a.json')['record'])
+
     def test_records_from_each_form_of_view(self):
         self.write('lists/all.jsonl', json.dumps({'id': 'one', 'kind': 'text', 'path': 'a.txt'}) + '\n')
         self.write('a.txt', 'alpha')
@@ -685,6 +701,26 @@ class Published(unittest.TestCase):
         import hashlib
         self.assertEqual((len(catalog['operations']), hashlib.sha256(agent_api.encoded(catalog)).hexdigest()),
                          (110, 'ad5cc7ac91646b39b7a20b9dfca5ec79ed96ded4b5e36732fcf1145f1cc24460'))
+
+    def test_volume_view_limits_and_addresses(self):
+        from tuldok_project import check, documents
+        base = {'format': 'tuldok_definition_v1', 'kind': 'dataset', 'title': 'grid',
+                'earlier_work': {'rebuild': 'no', 'reason': 'fixture'}}
+        grid = {'counts': [3, 1, 1], 'spacing': 0.125, 'frame_bytes': 20}
+        volume = {'format': 'masked-f32le-v1', 'labels': ['A', 'B', 'Mask'], 'frames': 1, 'step_seconds': 0.2,
+                  'grids': {'bank/a.bin': grid}}
+        view = {'files': 'bank/*.bin', 'kind': 'file', 'volume': volume}
+        self.assertFalse(documents.schema_problems('dataset', {**base, 'view': view}))
+        for bad in ({'kind': 'image'}, {'volume': {**volume, 'step_seconds': 0}}, {'show': 'velocity'}):
+            self.assertTrue(documents.schema_problems('dataset', {**base, 'view': {**view, **bad}}))
+        volume['grids'].update({'../a.bin': grid, 'bank/x.zip!a.bin': grid, 'other.bin': grid,
+                                'bank/b.bin': {**grid, 'frame_bytes': 19},
+                                'bank/d.bin': {**grid, 'section_z': 2},
+                                'bank/e.bin': {**grid, 'periodic_x_translation': True},
+                                'bank/c.bin': {**grid, 'counts': [500, 500, 500], 'frame_bytes': 500000008}})
+        found = []
+        check._check_view(view, 'datasets/x.json', lambda *problem: found.append(problem))
+        self.assertEqual(len(found), 7)
 
     def test_check_validates_the_shape_of_view(self):
         from tuldok_project import documents

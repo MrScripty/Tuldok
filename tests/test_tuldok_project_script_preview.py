@@ -149,6 +149,23 @@ class ScriptPreviewTests(unittest.TestCase):
                 self.assertEqual(json.loads(api.stdout), {'code': 'invalid', 'problems': []})
         self.assertEqual(self.inventory(), before)
 
+    def test_command_separator_only_consumes_the_first_double_dash(self):
+        parser = _parser()
+        command = ['python', 'fit.py', '--', '--help', '', '--', '--output', 'a b']
+        options = ['--stdlib', '--output', 'cases=cases.csv']
+        for prefix in (['sources', '.'], ['script', *options, 'project', 'baseline'],
+                       ['trial', *options, 'project', 'baseline']):
+            with self.subTest(prefix=prefix):
+                words = [*prefix, '--', *command]
+                self.assertEqual(parser.parse_args(words).argv, command)
+                self.assertEqual(words, [*prefix, '--', *command])
+        # The option terminator can also precede a positional that starts with a dash.
+        args = parser.parse_args(['trial', *options, '--', '-project', 'baseline', *command])
+        self.assertEqual((args.folder, args.name, args.argv), ('-project', 'baseline', command))
+        literal = [*command, '__tuldok_double_dash__']
+        args = parser.parse_args(['sources', '--', '--', *literal])
+        self.assertEqual((args.code_root, args.argv), ('--', literal))
+
     def test_interpreter_exit_options_never_imply_a_local_source(self):
         v1.initialize(self.root / 'project', 'Review ordinary Python argv')
         (self.root / '-V').write_text('raise AssertionError("Never execute")')
@@ -178,6 +195,7 @@ class ScriptPreviewTests(unittest.TestCase):
 
         for command, source in (
                 (['python', 'fit.py', '--version', '-h', '-V', '--help-env', '', '{output}'], 'fit.py'),
+                (['python', 'fit.py', '--', '--help', '', '--', '{output}'], 'fit.py'),
                 (['python', '-Bmfit', '--help-all', '-V', ''], 'fit.py'),
                 (['python', '--', '-V', '--help', '', '{output}'], '-V'),
                 (['python', '-Wignore:V', '-X', 'V', 'fit.py', '-VV'], 'fit.py')):

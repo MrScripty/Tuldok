@@ -5,10 +5,12 @@ are written to, read from and checked in a project folder's results/ directory.
 The format is section 2.8 of docs/plans/definition-first-projects/spec-m1-m2.md.
 """
 import csv
+import functools
 import io
 import math
+import operator
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, fields as dataclass_fields
 from datetime import datetime
 
 from . import documents
@@ -23,6 +25,8 @@ _HEADERS = {HEADER: COLUMNS, ','.join(_BOUND_COLUMNS): _BOUND_COLUMNS}
 _INTEGER = re.compile(r'[0-9]+')
 # A finite decimal number, including the exponent form repr(float) uses (1e-05).
 _DECIMAL = re.compile(r'-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?')
+# The six statistics of a row joined with commas, each a decimal or empty.
+_STATISTIC_CELLS = re.compile(','.join([r'(?:-?[0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?)?'] * len(STATISTICS)))
 _COMMIT = re.compile(r'[0-9a-f]{40}')
 _PRODUCED_FORMATS = ((re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}'), '%Y-%m-%d'),
                      (re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'),
@@ -51,6 +55,16 @@ class SummaryRow:
     @property
     def producer_token(self):
         return encode_producer(self.producer, self.identity)
+
+
+_ROW_FIELDS = tuple(field.name for field in dataclass_fields(SummaryRow))
+
+
+def summary_row(*cells):
+    """SummaryRow(*cells) with every cell given, set at once: a read makes one for each of thousands of rows."""
+    row = object.__new__(SummaryRow)
+    row.__dict__.update(zip(_ROW_FIELDS, cells, strict=True))
+    return row
 
 
 def encode_producer(producer, identity):
@@ -125,28 +139,26 @@ def _percentile(ordered, tenths):
     return low + (high - low) * (remainder / 10)
 
 
-def _sort_key(row):
-    return (row.subject, row.metric, row.group)
-
-
 def write_results(rows):
     """Return the text of a results file for these SummaryRow items, sorted as the format requires."""
+    return write_records([(row.subject, row.metric, row.group, int(row.count), int(row.unavailable),
+                           *[None if value is None else float(value)
+                             for value in (row.mean, row.median, row.p10, row.p90, row.min, row.max)],
+                           row.commit, row.produced, row.producer_token) for row in rows])
+
+
+def write_records(records):
+    """The text of a results file for these tuples of COLUMNS and the producer token, sorted as the format requires.
+
+    Cells are plain text, int, float or None: csv writes exactly those as str,
+    repr and nothing, so thousands of rows need no conversion here.
+    """
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator='\n')
-    ordered = sorted(rows, key=_sort_key)
-    columns = _BOUND_COLUMNS if any(row.producer for row in ordered) else COLUMNS
-    writer.writerow(columns)
-    for row in ordered:
-        cells = []
-        for column in columns:
-            value = row.producer_token if column == 'producer' else getattr(row, column)
-            if column in STATISTICS:
-                cells.append('' if value is None else repr(float(value)))
-            elif column in ('count', 'unavailable'):
-                cells.append(str(int(value)))
-            else:
-                cells.append(value)
-        writer.writerow(cells)
+    ordered = sorted(records, key=operator.itemgetter(0, 1, 2))
+    bound = any(split_producer(token)[0] for token in {record[-1] for record in ordered})
+    writer.writerow(_BOUND_COLUMNS if bound else COLUMNS)
+    writer.writerows(ordered if bound else [record[:-1] for record in ordered])
     return buffer.getvalue()
 
 
@@ -236,6 +248,7 @@ def _group_problems(group, group_by):
     return messages
 
 
+@functools.lru_cache(maxsize=4096)     # the rows of one evaluation share their time
 def _produced_is_valid(produced):
     for pattern, date_format in _PRODUCED_FORMATS:
         if pattern.fullmatch(produced):
@@ -247,8 +260,26 @@ def _produced_is_valid(produced):
     return False
 
 
+def _row_is_sound(fields, subjects, metrics, group_by, statistics):
+    """True only when _row_problems would find nothing, which is so of nearly every row."""
+    cells = [fields[column] for column in STATISTICS]
+    if not (fields['subject'] in subjects and fields['metric'] in metrics
+            and _INTEGER.fullmatch(fields['count']) and _INTEGER.fullmatch(fields['unavailable'])
+            and _STATISTIC_CELLS.fullmatch(','.join(cells))
+            and (fields['commit'] == '' or _COMMIT.fullmatch(fields['commit']))
+            and _produced_is_valid(fields['produced'])):
+        return False
+    if int(fields['count']) == 0:
+        sound = not any(cells)
+    else:
+        sound = '' not in cells or all(fields[column] != '' for column in statistics)
+    return sound and not _group_problems(fields['group'], group_by)
+
+
 def _row_problems(fields, subjects, metrics, group_by, statistics):
     """Return the messages for one record's thirteen cells, each a sentence without its leading 'The '."""
+    if _row_is_sound(fields, subjects, metrics, group_by, statistics):
+        return []
     messages = []
     if fields['subject'] not in subjects:
         messages.append(f'subject {fields["subject"]!r} is not a subject of the benchmark.')
@@ -313,6 +344,7 @@ def _record_problems(records, columns, benchmark_document):
     subjects, metrics, group_by, statistics = _benchmark_names(benchmark_document)
     seen = set()
     producers = {}
+    known = {}   # producer cell -> whether it is valid; one producer serves many rows
     previous = None
     for line, cells in records[1:]:
         pointer = f'line {line}'
@@ -325,7 +357,9 @@ def _record_problems(records, columns, benchmark_document):
             continue
         fields = dict(zip(columns, cells))
         producer = fields.get('producer', '')
-        if not valid_producer(producer):
+        if producer not in known:
+            known[producer] = valid_producer(producer)
+        if not known[producer]:
             problems.append(('error', pointer, 'Use a recipe reference or - with an optional @v1 digest, or leave the producer empty.'))
         if producers.setdefault(fields['subject'], producer) != producer:
             problems.append(('error', pointer, 'Each subject must have the same producer throughout the file.'))

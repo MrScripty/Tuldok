@@ -311,7 +311,7 @@ class DecisionProposalTests(unittest.TestCase):
                 manifest_tree_reads = [args for args in calls if args[0] == 'ls-tree' and historical in args
                                        and 'étude/tuldok.json' in args]
                 self.assertEqual(len(manifest_tree_reads), 1)
-                self.assertEqual(sum(args[:2] == ('cat-file', '-t') and historical in args for args in calls), 1)
+                self.assertEqual(sum(f'{historical}^{{commit}}' in args for args in calls), 1)
                 self.assertTrue(any(args[0] == 'ls-tree' and historical in args
                                     and 'étude/results/long.csv' in args for args in calls))
                 report = result['original']['comparison_report']
@@ -319,6 +319,25 @@ class DecisionProposalTests(unittest.TestCase):
                                  ('checked', historical, expected['manifest']['blob']))
                 self.assertFalse(result['scientific_verification'])
         self.assertEqual(self.git('status', '--porcelain'), status)
+
+    def test_single_and_batch_resolve_each_exact_revision_once_per_read(self):
+        revision = self.saved()
+        results = []
+        for batch in (False, True):
+            with patch.object(snapshot, '_git', wraps=snapshot._git) as reads:
+                if batch:
+                    result = d.reopen_many(self.project, ['proposal.json'], revision=revision)[0]['result']
+                else:
+                    result = d.reopen(self.project, 'proposal.json', revision=revision)
+            results.append(result)
+            for commit in (self.base, revision):
+                resolutions = [call for call in reads.call_args_list if call.args[2] == 'rev-parse'
+                               and f'{commit}^{{commit}}' in call.args]
+                self.assertEqual(len(resolutions), 1, (batch, commit))
+                manifests = [call for call in reads.call_args_list if call.args[2] == 'ls-tree'
+                             and commit in call.args and 'étude/tuldok.json' in call.args]
+                self.assertEqual(len(manifests), 1, (batch, commit))
+        self.assertEqual(*results)
 
     def test_reopen_many_reuses_shared_proofs_and_keeps_each_rule_and_note_independent(self):
         self.report_fixture()
@@ -654,6 +673,11 @@ class DecisionProposalTests(unittest.TestCase):
         result = d.reopen(self.project, 'proposal.json', revision=rev)
         self.assertNotIn('target', result['proposal'])
         self.assertNotIn('prepared_target', result)
+
+    def test_annotated_tag_is_not_a_proposal_commit(self):
+        self.git('tag', '-a', 'annotated', '-m', 'Tag the basis')
+        with self.assertRaisesRegex(d.Refused, '^commit-required$'):
+            d.preview(**(self.selection | {'revision': self.git('rev-parse', 'annotated')}))
 
     def test_full_sha256_only_on_sha256_repository(self):
         original = self.repo
