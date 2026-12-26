@@ -78,6 +78,14 @@ class ProjectHost:
         """The response that states them: the same for as long as this process runs."""
         return json.dumps(self.capabilities()).encode()
 
+    @staticmethod
+    def usage_name(path):
+        """What usage.py calls a POST to path: an operation or a prediction, never the model's own name; else None."""
+        name = path.removeprefix('/api/project/')
+        if name != path:
+            return 'project.' + name if operations.by_name(name) else None
+        return 'serve.predict' if path.startswith('/api/serve/') else None
+
     def dispatch(self, name, arguments, *, contract_version=1):
         """Run project.<name> for the bound credential; return (status, result or refusal body)."""
         operation = operations.by_name(name)

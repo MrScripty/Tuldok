@@ -27,7 +27,7 @@ import subprocess
 import tarfile
 import tempfile
 
-from . import documents, integrity
+from . import documents, integrity, usage
 
 CODE = 'code'
 GIT_SECONDS = 60
@@ -126,9 +126,10 @@ def _git(directory, purpose, *arguments, stdout=None, code='git-failed', seconds
                            TZ='UTC')
     command = ['git', '-C', os.fspath(directory), *arguments]
     try:
-        done = subprocess.run(command, stdin=subprocess.DEVNULL if input_data is None else None,
-                              input=input_data, stdout=stdout or subprocess.PIPE,
-                              stderr=subprocess.PIPE, env=environment, timeout=seconds, check=False)
+        with usage.stage('git'):
+            done = subprocess.run(command, stdin=subprocess.DEVNULL if input_data is None else None,
+                                  input=input_data, stdout=stdout or subprocess.PIPE,
+                                  stderr=subprocess.PIPE, env=environment, timeout=seconds, check=False)
     except FileNotFoundError:
         raise SnapshotError(f'Git could not {purpose}: the git program was not found on PATH.', 'git-failed') from None
     except subprocess.TimeoutExpired:

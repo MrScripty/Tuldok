@@ -63,6 +63,7 @@ def _loading():
 
 
 with _loading():
+    from . import usage
     from . import documents, folder as folder_reader, results as results_format
     from .operations import CHANGES, STUDY_NOTE, TABLE_PAGE_SIZE
     from .check import check_folder, missing_code_path_message
@@ -3358,7 +3359,7 @@ def _database_command(arguments):
         print(f'No database is set: pass --database-url or set {DATABASE_VARIABLE}.', file=sys.stderr)
         return 2
     try:
-        with _loading():
+        with usage.stage('startup'), _loading():
             import psycopg
     except ModuleNotFoundError as exc:
         if exc.name != 'psycopg':
@@ -3366,10 +3367,11 @@ def _database_command(arguments):
         print('The PostgreSQL Python client is not installed. Use an installed Tuldok profile; '
               'see docs/research-projects.md.', file=sys.stderr)
         return 2
-    with _loading():
+    with usage.stage('startup'), _loading():
         from metadata import StorageError
         from .local import SettingsError
         from .store import ProjectError
+    usage.database_loaded()
 
     if status_only:
         try:
@@ -3533,6 +3535,7 @@ def _decision_proposal(arguments):
 
 def main(argv=None):
     arguments = _parse(argv)  # exits with status 2 on a usage error
+    usage.note(name=arguments.command)
     if arguments.command == 'decision-proposal':
         return _decision_proposal(arguments)
     if arguments.command == 'script':
@@ -3726,4 +3729,4 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(usage.command(main))

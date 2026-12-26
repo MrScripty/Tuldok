@@ -69,7 +69,7 @@ import psycopg
 from . import (activity, annotation_records, annotation_review, annotation_rows, annotations, benchmark_evidence,
                build_requests, builds, charts, check, comparing, dependencies, documents, embeddings, environments, folder, inside, inside_fields,
                inside_graph, inside_weights, launcher, local, operations, output_tables, plan, pumas, result_rows, schema_match, serve_protocol, serving, snapshot, step_outputs, store,
-               sweeps, training, workspace)
+               sweeps, training, usage, workspace)
 from .documents import Problem
 from .errors import AdditionalBuildsRequired
 
@@ -260,7 +260,7 @@ class Service:
         """Open the folder once (importing what changed) and close it; raises ProjectError when it does not open."""
         self.folder = os.path.realpath(os.fspath(folder))
         self.dsn = dsn
-        self._lock = threading.Lock()
+        self._lock = usage.TimedLock(threading.Lock())
         self._result_digests = result_rows.FileDigests()
         self._worker = 'stopped'
         self._thread = None
