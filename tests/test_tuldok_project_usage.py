@@ -64,6 +64,43 @@ class Calls(Recorded):
         os.mkdir(self.log)
         self.assertEqual(usage.command(lambda: 0), 0)
 
+    def test_a_preexisting_shared_log_is_left_alone(self):
+        path = Path(self.log)
+        path.write_bytes(b'')
+        path.chmod(0o644)
+        self.assertEqual(usage.command(lambda: 0), 0)
+        self.assertEqual(path.read_bytes(), b'')
+
+    def test_a_pipe_without_a_reader_does_not_block_the_command(self):
+        os.mkfifo(self.log, 0o600)
+        result = subprocess.run([sys.executable, '-m', 'tuldok_project', '--help'],
+                                cwd=ROOT, capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_failed_rotation_does_not_close_an_unrelated_file(self):
+        Path(self.log).touch(mode=0o600)
+        real_open = os.open
+        other = []
+
+        def open_file(path, *args, **kwargs):
+            if path == self.log and not os.path.exists(path):
+                # Another request opens a file just before the new log fails to open.
+                other.append(real_open(os.devnull, os.O_RDONLY))
+                raise PermissionError(path)
+            return real_open(path, *args, **kwargs)
+
+        try:
+            with patch.object(usage, 'MAX_BYTES', 1), patch.object(os, 'open', open_file):
+                self.assertEqual(usage.command(lambda: 0), 0)
+            self.assertEqual(len(other), 1)
+            os.fstat(other[0])
+        finally:
+            for descriptor in other:
+                try:
+                    os.close(descriptor)
+                except OSError:
+                    pass
+
     def test_waiting_for_a_lock_is_told_apart(self):
         lock, held = usage.TimedLock(threading.Lock()), threading.Event()
 
@@ -122,8 +159,25 @@ class Commands(Recorded):
         [line] = self.lines()
         self.assertEqual((line['name'], line['caller'], line['outcome']), ('unknown', 'script', 'refused'))
 
+    def test_a_non_utf8_session_id_does_not_break_the_command(self):
+        result = self.run_command('--help', CLAUDE_CODE_SESSION_ID=os.fsdecode(b'\xff'))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.lines()[0]['session'])
+
 
 class Page(Recorded):
+    def test_a_missing_version_and_an_oversized_duration_are_skipped(self):
+        with usage.call('app', 'project.map'):
+            pass
+        valid = self.lines()[0]
+        missing = dict(valid)
+        del missing['v']
+        with open(self.log, 'a') as log:
+            print(json.dumps(missing), file=log)
+            print(json.dumps(dict(valid, ms=10**400)), file=log)
+        calls, skipped = usage_report.read(self.log)
+        self.assertEqual((len(calls), skipped), (1, 2))
+
     def test_only_whole_records_are_drawn_and_text_cannot_leave_the_data(self):
         with usage.call('app', '</script><b>'):
             usage.note(caller='agent')

@@ -14,8 +14,9 @@ export TULDOK_USAGE_LOG=~/.local/share/tuldok/usage.jsonl
 ```
 
 Unset it to stop. An app reads its environment when it starts, so restart it
-after either. A path that cannot be written is ignored: recording never changes,
-refuses or fails a call.
+after either. Recording skips an unwritable path, a pipe, a symbolic link or
+an existing file that you do not own or that grants access to others. Use a
+private regular file (mode `0600`). Recording failures leave the call unchanged.
 
 ## See
 
@@ -35,7 +36,7 @@ the top. The commands that builds run are left out until you include them.
 | `caller` | `agent`, `person`, `script` or `unknown` |
 | `session` | a short digest that tells one caller's calls from another's |
 | `outcome` | `done`, `refused` or `failed` |
-| `stages` | milliseconds in `startup`, `database`, `files` (hashing), `git`, `waiting` (for another request) and `command` (what a build ran); the rest is Tuldok's own work |
+| `stages` | milliseconds in `startup`, `database`, `files` (file verification and hashing), `git`, `waiting` (for another request) and `command` (what a build ran); the rest is Tuldok's own work |
 
 No arguments, paths, definition names, results or messages are kept. The file is
 readable by you alone. At 16 MB it becomes `<name>.1`, replacing the one before.

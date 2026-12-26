@@ -24,10 +24,11 @@ def _call(line):
         stages = record['stages']
         numbers = [record['at'], record['ms'], *(stages.get(name, 0) for name in STAGES)]
         texts = [record[name] for name in ('surface', 'name', 'caller', 'session', 'outcome')]
-    except (ValueError, KeyError, TypeError, AttributeError):
+        if record['v'] != 1 or not all(type(n) in (int, float) and math.isfinite(n) and n >= 0 for n in numbers):
+            return None
+    except (ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
         return None
-    if (record['v'] != 1 or not all(type(n) in (int, float) and math.isfinite(n) and n >= 0 for n in numbers)
-            or not all(isinstance(text, str) and len(text) <= 200 for text in texts)
+    if (not all(isinstance(text, str) and len(text) <= 200 for text in texts)
             or texts[2] not in CALLERS or texts[4] not in OUTCOMES):
         return None
     return [numbers[0], *texts, *numbers[1:2], numbers[2:]]

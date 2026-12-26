@@ -20,7 +20,7 @@ import agent_api
 from access import Access, AccessError
 from metadata import Metadata
 
-from . import local, operations, serve_protocol, store, usage
+from . import local, operations, serve_protocol, store
 from .service import Service
 
 REFUSAL_PROBLEMS = 50
@@ -86,17 +86,12 @@ class ProjectHost:
             return 'project.' + name if operations.by_name(name) else None
         return 'serve.predict' if path.startswith('/api/serve/') else None
 
-    def _caller(self):
-        identity = self.access.identity()
-        usage.note(caller='person' if identity['kind'] == 'owner' else 'agent', session=identity.get('credential_id'))
-        return identity
-
     def dispatch(self, name, arguments, *, contract_version=1):
         """Run project.<name> for the bound credential; return (status, result or refusal body)."""
         operation = operations.by_name(name)
         if operation is not None:
             self._require(operation.who, 'project.' + name)
-        identity = self._caller()
+        identity = self.access.identity()
         actor = {key: identity[key] for key in ('actor_id', 'kind', 'label', 'scopes')}
         try:
             if name == 'decision_review':
@@ -112,8 +107,6 @@ class ProjectHost:
         """GET /api/project/file for the bound credential, which must be allowed to inspect (as an inspect
         operation is): (200, inside.FileResponse) or (status, refusal body)."""
         self._require('inspect', 'project.file')
-        if usage.enabled():
-            self._caller()
         try:
             return 200, self.service.product_file(run, address, range_header)
         except store.ProjectError as error:
@@ -123,7 +116,7 @@ class ProjectHost:
         """POST /api/serve/<model>/predict for the bound credential, which must be allowed to inspect:
         (200, answer) or (status, refusal body)."""
         self._require('inspect', 'serve.predict')
-        identity = self._caller()
+        identity = self.access.identity()
         actor = {key: identity[key] for key in ('actor_id', 'kind', 'label', 'scopes')}
         try:
             return 200, self.service.predict(model, body, actor, received=received, size=size)

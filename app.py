@@ -484,7 +484,8 @@ def make_handler(dataset, observer=None):
                     self._observe_dispatch()
                     return self._get()
                 token, _bearer = self._credential()
-                with dataset.access.bind(token):
+                with dataset.access.bind(token) as identity:
+                    usage.note_caller(identity)
                     dataset.access.require('inspect', 'http.inspect')
                     try:
                         self._same_origin(False)
@@ -534,7 +535,8 @@ def make_handler(dataset, observer=None):
                     cookie = 'tuldok_session=' + result['token'] + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800'
                     return self.reply(result['identity'], headers=[('Set-Cookie', cookie)])
                 token, bearer = self._credential()
-                with dataset.access.bind(token):
+                with dataset.access.bind(token) as identity:
+                    usage.note_caller(identity)
                     try:
                         self._same_origin(not bearer)
                     except access.AccessError as error:

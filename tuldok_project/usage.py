@@ -13,6 +13,7 @@ import fcntl
 import functools
 import json
 import os
+import stat
 import sys
 import threading
 import time
@@ -84,9 +85,15 @@ def note(*, name=None, caller=None, session=None, outcome=None):
         call.caller = caller
     if session:
         import hashlib      # here: every build step loads this module
-        call.session = hashlib.sha256(str(session).encode()).hexdigest()[:12]
+        call.session = hashlib.sha256(os.fsencode(str(session))).hexdigest()[:12]
     if outcome is not None:
         call.outcome = outcome
+
+
+def note_caller(identity):
+    """Use the identity already returned by access.bind, even for refused operations."""
+    if getattr(_thread, 'call', None) is not None:
+        note(caller='person' if identity['kind'] == 'owner' else 'agent', session=identity.get('credential_id'))
 
 
 def enabled():
@@ -185,17 +192,30 @@ def database_loaded():
         _time_database()
 
 
-def _append(path, line):
-    flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW
+@contextlib.contextmanager
+def _private_log(path):
+    flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK
     descriptor = os.open(path, flags, 0o600)
     try:
-        if os.fstat(descriptor).st_size + len(line) > MAX_BYTES:
-            with contextlib.suppress(BlockingIOError):      # another process is doing it: this line still fits
-                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                if os.path.samestat(os.fstat(descriptor), os.stat(path)):
-                    os.replace(path, path + '.1')
-                    os.close(descriptor)
-                    descriptor = os.open(path, flags, 0o600)
-        os.write(descriptor, line)      # one write to an appending file: lines of several processes never mix
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            raise PermissionError('Usage logging requires a private regular file.')
+        yield descriptor, info
     finally:
         os.close(descriptor)
+
+
+def _append(path, line):
+    with _private_log(path) as (descriptor, info):
+        if info.st_size + len(line) > MAX_BYTES:
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                pass  # Another process is rotating this file.
+            else:
+                if os.path.samestat(info, os.stat(path)):
+                    os.replace(path, path + '.1')
+                    with _private_log(path) as (replacement, _):
+                        os.write(replacement, line)
+                    return
+        os.write(descriptor, line)
