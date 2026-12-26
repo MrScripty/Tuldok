@@ -99,13 +99,13 @@ pathlib.Path(sys.argv[2], 'times.json').write_bytes(pathlib.Path(sys.argv[3]).re
         receipt = self.client.evidence([STEP, score])
         self.rebuild(STEP, 'times.json')
         walked = []
-        walk = run_lineage.Lineage._walk
+        walk = run_lineage._walk
 
-        def count(history, chains, **kwargs):
+        def count(project, records, chains, **kwargs):
             walked.extend(c.root for c in chains)
-            return walk(history, chains, **kwargs)
+            return walk(project, records, chains, **kwargs)
 
-        with patch.object(run_lineage.Lineage, '_walk', count), \
+        with patch.object(run_lineage, '_walk', count), \
                 patch.object(run_lineage, '_read_missing', wraps=run_lineage._read_missing) as read:
             checked = self.client.resume(receipt)
         read.assert_called_once()
@@ -138,7 +138,7 @@ pathlib.Path(sys.argv[2], 'times.json').write_bytes(pathlib.Path(sys.argv[3]).re
         score = 'benchmarks/score'
         self.assertTrue(self.build(score)['ok'])
         receipt = self.client.evidence([STEP], final=[score])
-        with patch.object(run_lineage.Lineage, '_walk') as walk:
+        with patch.object(run_lineage, '_walk') as walk:
             self.assertNotIn('shared_inputs', self.client.resume(receipt))
             walk.assert_not_called()
         with patch.object(run_lineage, '_read_missing') as read:
