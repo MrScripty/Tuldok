@@ -1,4 +1,7 @@
 """Tuldok: local image capture and corner-label dataset workspace."""
+import gc
+if __name__ == '__main__':
+    gc.disable()    # nothing loaded here is ever garbage; main() turns it on again before serving
 import argparse
 import contextlib
 import psycopg
@@ -1316,6 +1319,9 @@ def main():
         parser.exit(2, str(error) + "\n")
     observer = configured_interface(args, 'http')
     server = ThreadingHTTPServer((args.host, args.port), make_handler(dataset, observer))
+    if __name__ == '__main__':
+        gc.freeze()
+        gc.enable()
     print('Tuldok: http://' + args.host + ':' + str(server.server_port), flush=True)
     try:
         server.serve_forever()

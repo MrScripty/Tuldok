@@ -500,8 +500,9 @@ class _LineFiles:
         if not self._looked:
             self._looked = True
             try:
-                if snapshot._repository(self.folder)[0] == snapshot._repository(self.code_root)[0]:
-                    self._head = snapshot.head(self.code_root)
+                top, _, commit = snapshot.located(self.code_root)
+                if snapshot._repository(self.folder)[0] == top:
+                    self._head = commit
             except snapshot.SnapshotError:
                 self._head = None
         return self._head
