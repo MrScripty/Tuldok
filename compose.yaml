@@ -4,14 +4,18 @@ services:
   postgres:
     image: postgres:17
     restart: unless-stopped
-    env_file:
-      - .env
+    environment:
+      POSTGRES_USER: "${POSTGRES_USER:-postgres}"
+      POSTGRES_DB: "${POSTGRES_DB:-tuldok}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set a database administrator password in .env}"
+      TULDOK_PASSWORD: "${TULDOK_PASSWORD:?Set a separate application password in .env}"
     ports:
       - "127.0.0.1:54329:5432"
     volumes:
+      - ./scripts/compose-init.sql:/docker-entrypoint-initdb.d/tuldok.sql:ro
       - tuldok-postgres:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1"]
+      test: ["CMD-SHELL", 'PGPASSWORD="$$TULDOK_PASSWORD" psql -X -h 127.0.0.1 -U tuldok_app -d "$$POSTGRES_DB" -w -c "SELECT 1"']
       interval: 5s
       timeout: 5s
       retries: 10

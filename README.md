@@ -121,18 +121,35 @@ AI assistance is optional. Inspect the selected provider and data it receives be
 ## Quick start with Docker Compose
 
 This starts only PostgreSQL 17 in a container; Tuldok itself runs from this
-checkout. It replaces the `scripts/local_postgres.py` steps above.
+checkout. Use this option with a new database volume. The container creates a
+dedicated application role on first start. An existing volume keeps its roles,
+data and passwords. Adding a password to .env will not create a role there.
+For an existing installation, keep the original volume and configuration.
+Back up the database before migrating and restore the application data into
+a fresh database as `tuldok_app` without restoring old ownership or grants.
+
+Create a private `.env` once, using the keys in [the example](.env.example).
+If you already have one, preserve it and add the missing keys separately.
 
 ```bash
-cp .env.example .env            # then change POSTGRES_PASSWORD
+(umask 077; set -C; python3 -c 'import secrets
+for key in ("POSTGRES_PASSWORD", "TULDOK_PASSWORD"):
+    print(key + "=" + secrets.token_hex(32))' > .env)
+```
+
+Use plain hexadecimal passwords and start from the same checkout.
+
+```bash
 docker compose up -d --wait     # database on 127.0.0.1:54329 only
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-export TULDOK_DATABASE_URL="postgresql://tuldok:change-me@127.0.0.1:54329/tuldok"
+export TULDOK_DATABASE_URL="postgresql://tuldok_app:$(sed -n 's/^TULDOK_PASSWORD=//p' .env)@127.0.0.1:54329/tuldok"
 .venv/bin/python app.py
 ```
 
-Use the user, password and database from your `.env` in `TULDOK_DATABASE_URL`.
+Keep the administrator password separate from the application connection string.
+If you customize `POSTGRES_DB`, use that name in the URL. Reserve `tuldok_app`
+for the application when choosing a bootstrap `POSTGRES_USER`.
 Open http://127.0.0.1:8091/workspaces. In a second terminal, export the same
 `TULDOK_DATABASE_URL` and create the one-time login file with
 `.venv/bin/python access.py login --data ./data --out /absolute/private/new-login-code`.
