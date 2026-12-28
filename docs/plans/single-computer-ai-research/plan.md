@@ -2111,6 +2111,22 @@ by seed, failures, runtime, forecast error, held-out control response,
 192-step extrapolation and the upwind reference. Keep the claims
 conditional on these scenes, hardware and four training seeds.
 
+### S2 first capacity series and revised admission
+
+All 24 isolated CPU checks passed. Gather completed in 4.471 seconds,
+forecasting 46.87 seconds, with 780 MiB sampled peak. The next command
+stopped on the 10% idle check before training. The same idle check
+failed after refusal. No matching kernel errors appeared. A read-only
+12-second observation saw 0–12% whole-device utilization, 53 MiB held by
+one client and 23,252 MiB free throughout. No app attribution is possible.
+
+Run both capacity commands anew in a separate project after CPU tests
+with G14 at 1d5c1db0. Keep the same bounds and stop conditions. For an
+initial 11–20% device reading, G14 takes two more samples 0.5 s apart.
+Require mean and last utilization at most 10% with no sample above 20%.
+Maintain memory and identity checks on all readings. Keep this first
+series separate from the forecasts and study times.
+
 ## S1 · Controlled transport world model
 
 Own examples/plume-world/, tests/test_tuldok_plume_world.py, the
