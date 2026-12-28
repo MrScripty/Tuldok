@@ -3476,6 +3476,31 @@ The report warns about both limitations. The ten-unit warning threshold
 is a prompt for review. It makes no guarantee about coverage. These
 simulations cannot establish coverage for the real wave process.
 
+## W6 Paired fit intervals for a fixed panel
+
+Start `feat/paired-fit-intervals` directly from `main` at `16c83a26`.
+W5 exposed the risk of narrow percentile intervals with few fits.
+Study the separate, common fixed-panel question. Add an explicit
+paired Student t option for the mean candidate minus control effect
+across seeds, under independent identically distributed normal paired
+differences. Preserve the bootstrap default and existing designs.
+Keep crossed, source, case and session analyses out of this option.
+Apply the existing lineage, pairing, missing-data and weighting rules.
+Withhold an interval on zero observed spread. Own uncertainty, matrix
+design, CLI and Python bindings, their tests, the contract and ledger.
+
+Compare the original bootstrap against this method on 10,000 studies
+per setting with 2, 4, 8 and 32 independent paired differences from
+a standard normal or a unit exponential minus one. Use NumPy seed
+20261228. Require 93.5–96.5% coverage of zero for the normal model
+and improvement over the baseline at 2 and 4 fits. Report skewed
+coverage regardless of outcome. Keep the panel fixed throughout.
+Require agreement with independent SciPy endpoints within 1e-9 on
+standard-scale data for all 2–64 fit counts and real paired CPU wave
+runs. Check the declared choice from matrix preview through final
+scoring and refusal of stale reviews. Exercise the CLI and Python on
+private Git and PostgreSQL projects with CUDA hidden.
+
 ## D6 · Preserve held-out records in default freezes
 
 Reproduced on the working tree based on da1b94b2 with ordinary
