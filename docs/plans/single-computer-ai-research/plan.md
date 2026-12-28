@@ -2071,6 +2071,46 @@ PYTHONPATH="$PWD/tests:$PWD" python -m unittest -v test_tuldok_character_flow te
 ruff check --no-cache examples/character-flow tests/test_tuldok_character_flow.py
 ```
 
+## S2 · Full CUDA transport study
+
+From 28866785 own the plume example, tests/test_tuldok_plume_world.py,
+this record, issues and s2 evidence here. Keep the original 5,000-update
+study. Add a capacity profile using the same shape and precision. Record
+counted checkpoint prefixes on capable runners and reconstruct full
+traces for recovered fits. Require original CPU checks and an isolated
+integration check with guard 9374d964, work accounting c7819386 and
+the interruption helper at a8eeef24. Use disposable local projects
+and PostgreSQL. No change to global runtime or device configuration.
+
+On the 24 GB desktop, serialize commands under the workstation GPU
+slot. Keep 8,192 MiB free, limit sampled job use to 6,144 MiB and
+allow up to 128 MiB combined for existing same-user clients at no
+more than 10% utilization before launch. Check three samples and
+kernel errors before and after each command. Stop the series on a
+monitor refusal, missing readings, pressure, timeout, driver or desktop
+trouble. No automatic retries. First run seed 17 gather and scatter
+with 128 updates including two warmups, width 128, training horizon
+12, batch 32, BF16 and a checkpoint at 64. Allow 30 seconds per
+training command. For each, forecast the full command as observed
+seconds outside the window plus the timed rate scaled to 4,998 steps.
+Advance only if each estimate is below 135 seconds and sampled peak
+below 4,096 MiB. Cap each full command at 180 seconds.
+
+Keep S1 panels, controls, metrics and learning gates. Compare gather
+with scatter at seeds 17, 29, 43 and 59, retaining scatter regardless
+of validation. Predeclare effective updates with checkpoint work.
+Use a separate uninterrupted gather 17 control. Cancel its matrix
+counterpart after 2,520 updates and continue at 2,500 by receipt.
+Require all update rows including the overlap, model tensors, scores
+and validation fields to match exactly. Verify every reported score
+and simulated family within 1e-6, unchanged validation fits for final,
+zero repeat work and aligned spatial inspection. Require each scatter
+fit to improve over persistence and zero response, remain nonnegative
+and stay within 1e-5 relative mass drift. Report endpoint differences
+by seed, failures, runtime, forecast error, held-out control response,
+192-step extrapolation and the upwind reference. Keep the claims
+conditional on these scenes, hardware and four training seeds.
+
 ## S1 · Controlled transport world model
 
 Own examples/plume-world/, tests/test_tuldok_plume_world.py, the
