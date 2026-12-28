@@ -6,6 +6,8 @@ window.LabCases = (() => {
   // Keep the full group for selection, even when its only key repeats the case ID.
   const groupLabel = row => row.group === 'id=' + row.case ? '' : row.group;
   const caseLabel = row => [row.case, groupLabel(row)].filter(Boolean).join(' · ');
+  const changeLabel = row => row.difference == null ? 'Unpaired' :
+    (row.difference > 0 ? '+' : '') + row.difference + ' · ' + row.outcome;
 
   const fullRun = run => typeof run === 'string' && /^[a-f0-9]{32}(?![\s\S])/.test(run);
   const fullCommit = commit => typeof commit === 'string' && /^[a-f0-9]{40}(?:[a-f0-9]{24})?(?![\s\S])/.test(commit);
@@ -296,6 +298,9 @@ window.LabCases = (() => {
       group: choice.group || '', offset: choice.offset || 0};
     const baseline = view.subjects.find(s => s.name === choice.baseline && s !== subject);
     if (baseline) args.baseline = baseline.name;
+    const canRank = baseline && ['lower', 'higher'].includes(metric.better);
+    const ranked = Boolean(canRank && choice.rank === 'regression');
+    if (ranked) args.rank = 'regression';
     const statistic = choice.statistic || 'median';
     const objective = fromObjective ? choice.currentObjective : null;
     const key = objective ? 'subject:' + subject.name : subject.key;
@@ -312,7 +317,8 @@ window.LabCases = (() => {
     const origin = ui.fromCase;
     const returning = origin?.returning && origin.inspection === choice && origin.key === key &&
       origin.producers?.subject ? origin : null;
-    const scopeChanged = returning && (choice.metric !== args.metric || choice.baseline !== args.baseline);
+    const scopeChanged = returning && (choice.metric !== args.metric || choice.baseline !== args.baseline ||
+      choice.rank !== args.rank);
     const stillReturning = () => ui.fromCase === returning && ui.inspection === choice && window.LabActions?.may('inspect') &&
       returning.actor === window.TuldokAuth?.identity();
     const select = h('select');
@@ -321,8 +327,18 @@ window.LabCases = (() => {
       const opt = h('option', null, m.title); opt.value = m.id; select.appendChild(opt);
     }
     select.value = metric.id;
-    select.addEventListener('change', () => change(0, choice.case == null ? null :
-      {case:choice.case, group:choice.case_group}, select.value));
+    const restart = fields => {
+      if (!active()) return;
+      const next = {...scope(), offset:0, ...fields};
+      delete next.case;
+      delete next.case_group;
+      if (next.rank !== 'regression') delete next.rank;
+      act.setUI('inspection', next);
+    };
+    select.addEventListener('change', () => {
+      if (ranked) restart({metric:select.value, rank:'value'});
+      else change(0, choice.case == null ? null : {case:choice.case, group:choice.case_group}, select.value);
+    });
     const compare = h('select');
     compare.dataset.key = 'cases:baseline';
     compare.setAttribute('aria-label', 'Compare cases against');
@@ -331,11 +347,19 @@ window.LabCases = (() => {
       if (other !== subject) compare.add(new Option(other.title + ' · ' + other.name, other.name));
     }
     compare.value = baseline?.name || '';
-    compare.addEventListener('change', () => {
-      if (active()) act.setUI('inspection', {...scope(), baseline:compare.value});
-    });
+    compare.addEventListener('change', () => restart({baseline:compare.value, rank:'value'}));
     head.append(h('h3', null, 'Inspect cases · ' + subject.title), select);
     if (view.subjects.length > 1) head.appendChild(compare);
+    if (canRank) {
+      const rank = h('select');
+      rank.dataset.key = 'cases:rank';
+      rank.setAttribute('aria-label', 'Case order');
+      rank.add(new Option('Score order', 'value'));
+      rank.add(new Option('Worst change first', 'regression'));
+      rank.value = ranked ? 'regression' : 'value';
+      rank.addEventListener('change', () => restart({rank:rank.value}));
+      head.appendChild(rank);
+    }
     head.appendChild(h('strong', null, args.group || 'All groups'));
     if (args.group) head.appendChild(action('Show all groups', 'all', () => change(0, null, metric.id, '')));
     const pending = h('p', 'note', 'Reading…');
@@ -421,7 +445,7 @@ window.LabCases = (() => {
         (metric.units ? ' ' + metric.units : '') + ' · ' + summary.count + ' measured · ' +
         summary.unavailable + ' unavailable · ' + stats.slice(1).map(k => k + ' ' + fmt(summary[k])).join(' · ')));
       const grid = h('div', 'trace-grid'), list = h('div', 'trace-list'), body = h('div', 'trace-detail');
-      const label = metric.better === 'higher' ? 'Lowest first' : 'Highest first';
+      const label = ranked ? 'Worst change first' : metric.better === 'higher' ? 'Lowest first' : 'Highest first';
       const end = data.offset + data.rows.length;
       list.appendChild(h('p', 'small', label + ' · ' + (1 + data.offset) + '–' + end + ' of ' + data.total));
       if (data.offset) list.appendChild(action('Previous', 'previous', () => change(Math.max(0, data.offset - 50))));
@@ -431,13 +455,19 @@ window.LabCases = (() => {
         const b = action('', 'row:' + i, () => change(data.offset, row));
         b.appendChild(h('span', null, caseLabel(row)));
         b.setAttribute('aria-pressed', String(matches(row)));
-        b.appendChild(h('span', 'mono', row.value == null ? 'Unavailable' : String(row.value)));
+        const value = row.value == null ? 'Unavailable' : String(row.value);
+        b.appendChild(h('span', 'mono', ranked ? changeLabel(row) : value));
         b.title = [row.group, row.reason || row.value].filter(v => v != null).join(' · ');
         list.appendChild(b);
       }
       const selected = data.rows.find(matches);
       if (selected) {
         body.appendChild(h('h4', null, caseLabel(selected) + ' · ' + (selected.reason || selected.value)));
+        if (ranked) {
+          const control = selected.baseline ?? selected.baseline_reason ?? 'Unavailable';
+          body.appendChild(h('p', 'case-change', 'Baseline ' + baseline.name + ' · ' + control +
+            ' · Change from baseline · ' + changeLabel(selected)));
+        }
         criteria(body, data);
         const other = data.comparison;
         const paired = baseline && other && !other.reason;

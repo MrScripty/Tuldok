@@ -74,6 +74,9 @@ window.TuldokProject = (() => {
           throw Error('This server needs version 2 or 3 of ' + name + ' for checkpoint continuation.');
         }
       }
+      if (name === 'inspect_cases' && body.rank && !selected.startsWith('project.inspect_cases/2/')) {
+        throw Error('This server needs inspect_cases version 2 to rank changes. Choose score order to continue.');
+      }
       if (name === 'weights_compare' && (body.select_layers || body.sample_per_tensor) &&
           !selected.startsWith('project.weights_compare/3/')) {
         throw Error('This server needs weights_compare version 3 for layer selection or sampling.');

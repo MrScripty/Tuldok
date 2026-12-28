@@ -201,6 +201,17 @@ test('only a structured event can supply a progress fraction', () => {
   assert.match(progressReading(null).activity,/unavailable/);
 });
 
+test('regression ordering cannot silently fall back to a legacy case page', async () => {
+  const window = {TuldokAuth: {fetch(url) {
+    assert.ok(url.endsWith('/capabilities'));
+    return {ok: true, json: () => ({
+      operations: [{id: 'project.inspect_cases', contracts: [{version: 1, sha256: 'sha'}]}]})};
+  }}};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../static/project-workspace/adapter.js'), 'utf8'), {window});
+  await assert.rejects(window.TuldokProject.read('inspect_cases', {baseline:'zero', rank:'regression'}),
+    /inspect_cases version 2.*score order/);
+});
+
 test('only concurrent inspections share work and invalidation isolates a new request', async () => {
   const pending = [];
   let manifests = 0;

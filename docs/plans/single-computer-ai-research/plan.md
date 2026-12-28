@@ -68,7 +68,8 @@ PyTorch and DVC. The decoder missed the throughput target in two
 shared-host trials. B2 verifies CLI case inspection on those products.
 B3 reached 93.2% of direct median throughput with fixed CPU affinity.
 One round still missed 90%. B4 verifies the ranking of paired
-regressions in six quick study panels. The three larger studies still
+regressions in six quick study panels. B5 brings that ranking to the
+workspace and Python client. The three larger studies still
 require physical GPU evidence, independent users and further comparisons
 with established research tools.
 The repository goal owns
@@ -82,23 +83,20 @@ test plan after the display failure. Do not change the display or driver.
 
 ## Branches and review
 
-Use `integration/single-computer-research` as the shared parent for this
-goal. It starts from `main` at `1b3d8952`, including usage timings and
-Compose installation. The initial CPU implementation on
-`feat/research-cpu-foundation` started at the reviewed `da1b94b2`.
-Bring the parent changes into that branch and check both workflows
-together. The first PR covers the CPU implementation and evidence.
-The GPU studies, forecast calibration and independent walkthrough remain
-open after that PR.
+Start new changes from current `main`. Commit coherent tested changes
+as work proceeds. Use one small branch and a separate PR to `main`
+for each logical change. Wait for dependencies to land before opening
+a dependent PR. Merge each ready PR after its CI passes and confirm
+the resulting tree. Preserve the evidence in the repository.
 
-For each subsequent change, start from the latest applicable parent.
-Commit each coherent tested change as work proceeds. Use a child branch
-when the change needs a separate review, including work that depends
-on a proposal still under review. Open a PR to its immediate parent
-when ready. Check the combined result before integration. Keep this
-parent synchronized with `main` as needed and propose it back to `main`
-when the overall work meets the goal. Retire branches after their
-changes merge. Preserve the evidence in the repository.
+The initial CPU work started at `da1b94b2` and incorporated usage timings
+and Compose installation from `main` at `1b3d8952`. The original
+integration branch and `main` had identical tips. PR #312 landed
+directly on `main` at `90e863de`. For the existing chain through #323,
+move one PR at a time to `main` after its predecessor lands. Verify
+the original parent and the new base have identical trees and check
+the diff before merging. If they diverge, review and test the combined
+change first. No combined integration PR is planned.
 
 ## Milestones and acceptance
 
@@ -3036,6 +3034,83 @@ for the changed Python files and Git whitespace checks passed.
   test_tuldok_project_build_requests.Requesting.test_recovery_of_an_unassessed_scratch_benchmark_needs_approval \
   test_tuldok_project_assessment.Criteria
 ```
+
+## B5 Inspect paired regressions in the workspace
+
+Branch `feat/workspace-case-regressions` starts from `7a2eec50`.
+The CLI ranks a complete panel by paired change. The workspace and
+Python comparison only offer candidate ordering. Reuse B4's checked
+query via a versioned operation in tuldok_project/operations.py,
+the Python project client and the workspace adapter and case panel.
+Own their tests, case browser acceptance, contract and ledger.
+
+Require identical CLI, Python and browser results for the largest
+decline even when hidden on page two by raw value. Preserve missing
+pairs, metric direction, group selection and both producers. Reset
+selection and paging when switching order or control. Keep the v1
+digest and explicit checked-run semantics unchanged. Verify legacy
+refusal, HTTP contracts, keyboard access and a fresh CPU project with
+private Git and PostgreSQL in headless Chromium at 390 and 1440 px.
+Require no new builds or horizontal page overflow from the controls.
+
+### B5 verification
+
+Before `88b4bd7f`, the Python call failed argument validation and the
+server offered no version 2 contract. Version 1 still has its original
+digest. The version 2 call keeps the same authority, read effects and
+response envelope. A ranked request with an exact producer selection
+is invalid. The adapter refuses an explicit ranking on a legacy server.
+
+The [browser test](../../../tests/case_inspection.cjs) uses the same
+65-case panel as the Python and CLI comparison. The largest candidate
+error, item-00, improved by 10. Item-64 had the lowest candidate error
+and was absent from the initial 50 rows. From page two, keyboard
+selection of **Worst change first** returned to page one and selected
+item-64 with a change of +64. The panel reported 63 declines, one
+improvement and one unpaired case. The last page showed the missing
+control with its reason. Returning to score order and dropping the
+control each reset the page and selection. Run records were unchanged.
+
+Verified on Linux with Python 3.12.3, PostgreSQL 16.15, Node 24.12.0
+and headless Chromium 161.0.8219.4 with GPU acceleration disabled.
+Checked the controls at 1440×900 and 390×900. No horizontal page
+overflow, console errors or failed requests occurred. Run from the
+repository with a private database and settings, a scratch project
+home, Git identity, `PYTHONPATH=tests:.` and CUDA hidden.
+
+```bash
+python -m unittest -v test_tuldok_project_http test_tuldok_project_service \
+  test_tuldok_project_case_inspection test_tuldok_project_assessment
+python -m unittest -v acceptance_case_inspection test_tuldok_project_case_inspection
+node tests/test_project_author.cjs
+node tests/test_workspace_approval_summary.cjs
+```
+
+The service group passed 131 tests. The second group passed 18,
+including five browser journeys. Both Node scripts passed. A temporary
+merge of the working changes with `f697ef35`, `9c2547db` and `aa5be96c`
+passed both Node scripts and 24 HTTP contract, case and browser tests.
+This was a local compatibility check. The PRs remain separate.
+
+The agent API and project v1 suites passed all 30 tests. The reference
+suites passed 30 tests in 281.359 s with torch 2.14.0+cpu, NumPy
+2.3.5, SafeTensors 0.8.0 and the four verified KMNIST archives.
+
+```bash
+python -m unittest -v test_agent_api test_tuldok_project_v1
+TULDOK_KMNIST_CACHE="$KMNIST" python -m unittest -v test_tuldok_byte_decoder \
+  test_tuldok_character_flow test_tuldok_plume_world
+```
+
+The [shared check](../../../tests/paired_case_check.py) verified
+validation and final rankings for seed 17 against a separate sort of
+raw observations. Both decoder configurations contributed 64 comparisons
+each, the character generator 20 and the world model 24. Across these
+172 paired rows in eight panels, Python and the CLI agreed on ordering,
+measurements, signed changes, outcomes and both histories. Inspection
+added no runs. Panels reuse cases across configurations. These are
+workflow checks on quick CPU fits. Measuring time to diagnose failures
+with independent researchers remains open.
 
 ## R4 · Verify interrupted continuations and record recovery cost
 

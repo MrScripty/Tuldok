@@ -3323,6 +3323,23 @@ one `key=value` pair. Measurements can have additional keys. The response
 includes the group and its linked summary. Changing metric or page keeps
 the group. Choose **Show all groups** or the subject table to see all
 measurements (omitted or empty group). Select a case to see its prediction.
+
+To find where a change hurt performance, select another subject under
+**Compare cases against**, then choose **Worst change first**. This
+option needs a metric where lower or higher is better. The list shows
+signed changes from the control across the full filtered panel. The
+case heading and summary keep the selected subject's actual values.
+For a loss, a change of +2 is worse. For accuracy, −2 is worse.
+Unpaired cases appear last. Use **View paired cases** to see both scores
+and how many pairs were missing. Choosing **Score order** or changing
+the control starts again at the first page.
+
+Service clients can request `rank="regression"` with a `baseline` in
+`project.inspect_cases` version 2. The response rows add `difference`
+and `outcome`. Version 1 supports only score order and takes no `rank`
+argument. In either version, use an assessment selection unchanged
+when checking specific run IDs. See the [Python and CLI examples](script-v1.md#rank-current-cases).
+
 **Code, settings and inputs** follows recorded input
 run IDs to their Git revisions. Select a run for its command and logs.
 A file-only summary cannot supply individual measurements. Connect the

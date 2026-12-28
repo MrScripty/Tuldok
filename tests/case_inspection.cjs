@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 
-module.exports = async (scenario, {open, press, key, byKey, settled, until, evaluate, shot, newestRequest, requestState}) => {
+module.exports = async (scenario, {open, press, key, byKey, settled, until, evaluate, shot, newestRequest, requestState, resize}) => {
   const text = selector => evaluate(`document.querySelector(${JSON.stringify(selector)})?.innerText`);
   async function click(selector) {
     await press(selector);
@@ -9,6 +9,58 @@ module.exports = async (scenario, {open, press, key, byKey, settled, until, eval
     await until(() => text('.trace-detail h4'), 'measurement');
   }
   await open('benchmarks');
+  if (scenario === 'regression') {
+    const baseline = byKey('cases:baseline'), rank = byKey('cases:rank');
+    const control = async value => {
+      await evaluate(`(() => {
+        const select = document.querySelector('${baseline}');
+        select.value = '${value}';
+        select.dispatchEvent(new Event('change'));
+      })()`);
+      await settled('change control');
+      await until(() => text('.trace-detail h4'), 'raw page');
+    };
+    await click('.bench-chart .hit[data-id="recipes/fit-a"]');
+    assert.equal(await text(rank), undefined);
+    await control('zero');
+    assert.match(await text('.trace-detail h4'), /item-00/);
+    assert.doesNotMatch(await text('.trace-list'), /item-64/);
+    await click(byKey('cases:next'));
+    assert.match(await text('.trace-list'), /51–65 of 65/);
+    await evaluate(`document.querySelector('${rank}').focus()`);
+    await key('ArrowDown', 'ArrowDown', 40);
+    await settled('rank by decline');
+    await until(async () => (await text('.trace-detail h4'))?.includes('item-64'), 'largest regression');
+    assert.match(await text('.trace-list'), /Worst change first.*1–50 of 65/);
+    assert.match(await text('.case-change'), /Baseline zero · -28.*\+64 · worse/);
+    assert.match(await text('.paired'), /1 improved · 63 regressed · 0 equal · 1 unpaired/);
+    for (const width of [1440, 390]) {
+      await resize(width);
+      await settled('width ' + width);
+      await evaluate(`document.querySelector('${rank}').scrollIntoView({block:'center'})`);
+      assert.ok(await evaluate(`document.documentElement.scrollWidth <= innerWidth &&
+        [...document.querySelectorAll('.case-inspection .filters select')].every(s =>
+          s.getBoundingClientRect().left >= 0 && s.getBoundingClientRect().right <= innerWidth)`));
+      await shot('regression-' + width);
+    }
+    await click(byKey('cases:next'));
+    assert.match(await text('.trace-list'), /51–65 of 65/);
+    assert.match(await text(byKey('cases:row:13')), /item-00\s*-10 · better/);
+    await click(byKey('cases:row:14'));
+    assert.match(await text('.case-change'), /Missing control.*Unpaired/);
+    await evaluate(`document.querySelector('${rank}').focus()`);
+    await key('ArrowUp', 'ArrowUp', 38);
+    await settled('rank by score');
+    await until(async () => (await text('.trace-detail h4'))?.includes('item-00'), 'highest score');
+    assert.match(await text('.trace-list'), /Highest first.*1–50 of 65/);
+    assert.equal(await text('.case-change'), undefined);
+    await click(byKey('cases:next'));
+    await control('');
+    assert.equal(await text(rank), undefined);
+    assert.match(await text('.trace-detail h4'), /item-00/);
+    assert.ok(!await newestRequest());
+    return;
+  }
   if (scenario === 'recover' || scenario === 'recover-delayed') {
     const delayed = scenario === 'recover-delayed';
     assert.match(await text('.comparison-problem'), /Historical results.*Rebuild benchmarks\/score/);
