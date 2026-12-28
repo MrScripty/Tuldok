@@ -2098,6 +2098,15 @@ session, case and pass identifiers. Four hundred timed passes from
 one session remain one unit. Distinct sessions must reflect your
 experimental design. The tool cannot establish independence from a label.
 
+For `source` and `fit-source`, each case ID must follow one path through
+the selected groups. If `scene-22` appears under both family A and family B,
+the report names a conflicting case and withholds inference. Check the
+source labels and original records before rebuilding. Use globally unique
+case IDs for distinct records that share a local identifier. Keep the
+same case ID for repeated readings of one record and put the pass number
+in a separate group outside the source path. For `session`, a case may
+be measured again in another session.
+
 The checker pairs the exact combination of case ID and all group labels
 for the chosen metric. It averages readings within each case, cases
 within each innermost group and child groups within each parent. Each
@@ -2211,7 +2220,7 @@ and the warnings before interpreting a replay.
 | --- | --- |
 | `estimated` | At least two units and the requested checks passed. Review warnings, particularly with few units or no observed variation. |
 | `descriptive` | A mean difference is available. See `issues` for why the interval is withheld. |
-| `incomplete` | Null or unmatched rows, differing fit panels, ambiguous nested source paths in `fit-source` or a case-count mismatch. Both estimate and interval are withheld. |
+| `incomplete` | Null or unmatched rows, differing fit panels, ambiguous nested source paths in `source` or `fit-source` or a case-count mismatch. Both estimate and interval are withheld. |
 
 The declared `cases.count`, when present, applies to distinct case IDs
 except in session mode. Data omitted from both sides cannot always be
