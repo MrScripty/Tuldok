@@ -960,6 +960,15 @@ once and reject live or reused identities. Cover these cases in
 and supervised suites and update `docs/contracts/project-folder.md`.
 Leave the failed study unpublished.
 
+All 12 new trials observed the live interval after the environment
+disappeared. All confirmed exit and charged the last reading. Time
+from lost identity through confirmation was 1.86–5.12 ms. Each trial
+used a real tagged Python child with a 64 MiB allocation, a scripted
+driver row and a Linux process descriptor. Tests also cover a shared
+deadline, immediate pressure and outsider stops and refusal of a live
+untagged process. All 107 CPU tests across supervision of GPU builds,
+CUDA trials, serving and sweeps passed. Ruff and whitespace checks passed.
+
 ## G4 measured work and overnight forecasts
 
 Verified on CPU. Preserve byte comparisons by recording bounded optional trainer

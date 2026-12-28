@@ -154,9 +154,33 @@ class TrainerExit(unittest.TestCase):
             with self.subTest(expected=expected):
                 self.monitor = gpu_guard.Monitor(self.budget, 'trial')
                 pid = self.finish()
-                with self.assertRaises(gpu_guard.Stop) as stop:
+                with mock.patch.object(gpu_guard, '_confirmed_exit') as wait, self.assertRaises(gpu_guard.Stop) as stop:
                     self.sample(pid, **options)
+                wait.assert_not_called()
                 self.assertEqual(stop.exception.code, expected)
+
+    def test_outsider_preempts_a_pending_exit(self):
+        pid = self.finish()
+        self.probe.read.return_value = gpu_guard.checked(reading(12000, compute=[[pid, 1], [os.getpid(), 1]]))
+        with mock.patch.object(gpu_guard, '_confirmed_exit') as wait, self.assertRaises(gpu_guard.Stop) as stop:
+            self.monitor.sample(self.probe, running=True)
+        self.assertEqual(stop.exception.code, 'external')
+        wait.assert_not_called()
+
+    def test_exiting_processes_share_one_wait_budget(self):
+        pids = [os.getpid(), os.getppid()]
+        self.probe.read.return_value = gpu_guard.checked(reading(12000, compute=[[pid, 1] for pid in pids]))
+        with mock.patch.object(launcher, 'carries_run', return_value=True):
+            self.monitor.sample(self.probe, running=True)
+        with mock.patch.object(launcher, 'carries_run', return_value=False), \
+                mock.patch.object(gpu_guard.time, 'monotonic', side_effect=[10, 10, 10.125]), \
+                mock.patch.object(gpu_guard.select, 'poll') as poll:
+            poll.return_value.poll.side_effect = lambda ms: [(1, gpu_guard.select.POLLIN)] if ms > 0 else []
+            self.monitor.sample(self.probe, running=True)
+            first, second = [call.args[0] for call in poll.return_value.poll.call_args_list]
+            self.assertIn(first, (199, 200))
+            self.assertIn(second, (74, 75))
+            self.assertFalse(self.monitor.jobs)
 
     def test_unreaped_trainer_must_match_the_recorded_start_time(self):
         with subprocess.Popen([sys.executable, '-I', '-c', 'input()'], stdin=subprocess.PIPE,
@@ -167,7 +191,7 @@ class TrainerExit(unittest.TestCase):
             os.waitid(os.P_PID, job.pid, os.WEXITED | os.WNOWAIT)
             start, exited = launcher.process_status(job.pid)
             self.assertTrue(exited)
-            self.assertFalse(gpu_guard._confirmed_exit(job.pid, start + 1))
+            self.assertFalse(gpu_guard._confirmed_exit(job.pid, start + 1, time.monotonic()))
             self.sample(job.pid, mib=300)
             self.assertEqual(self.monitor.report['peak_compute_bytes'], 300 * gpu_guard.MIB)
 
@@ -179,7 +203,11 @@ class TrainerExit(unittest.TestCase):
             with self.assertRaises(gpu_guard.Stop) as stopped:
                 self.sample(pid)
             self.assertEqual(stopped.exception.code, 'ownership')
+            with mock.patch.object(launcher, 'carries_run', return_value=True):
+                self.sample(pid)
             with mock.patch.object(os, 'pidfd_open', side_effect=PermissionError), self.assertRaises(gpu_guard.Stop):
+                self.sample(pid)
+            with mock.patch.object(launcher, 'carries_run', return_value=True):
                 self.sample(pid)
             with mock.patch.object(launcher, 'process_status', return_value=(0, True)), self.assertRaises(gpu_guard.Stop):
                 self.sample(pid)

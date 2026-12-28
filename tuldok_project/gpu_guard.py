@@ -17,6 +17,7 @@ RESERVE = 'TULDOK_GPU_RESERVE_MIB'
 LIMIT = 'TULDOK_GPU_LIMIT_MIB'
 BACKGROUND = 'TULDOK_GPU_BACKGROUND_MIB'
 IDLE_PCT = 10
+EXIT_WAIT_SECONDS = 0.2
 PROBE = Path(__file__).with_name('gpu_probe.py')
 TIMEOUT = 2.0
 MAX_REPLY = 32768
@@ -158,8 +159,8 @@ def check_available():
             raise ProjectError(str(error), 'not-ready') from error
 
 
-def _confirmed_exit(pid, start):
-    """An NVML row can outlive the process between the query and the ownership check."""
+def _confirmed_exit(pid, start, deadline):
+    """Linux can release the environment before signaling the process descriptor."""
     try:
         descriptor = os.pidfd_open(pid)
     except ProcessLookupError:
@@ -167,9 +168,13 @@ def _confirmed_exit(pid, start):
     except OSError:
         return False
     try:
+        status = launcher.process_status(pid)
+        if not status or status[0] != start:
+            return False
         exited = select.poll()
         exited.register(descriptor, select.POLLIN)
-        return bool(exited.poll(0)) and launcher.process_status(pid) == (start, True)
+        remaining = max(0, int((deadline - time.monotonic()) * 1000))
+        return any(events & select.POLLIN for _, events in exited.poll(remaining))
     finally:
         os.close(descriptor)
 
@@ -192,6 +197,7 @@ class Monitor:
         allowance = self.report['policy'].get('background_mib')
         clients = {}
         jobs = {}
+        pending = []
         background_bytes = 0
         job_bytes = None
         for pid, used in compute:
@@ -203,8 +209,10 @@ class Monitor:
                         jobs[pid] = status[0]
                 elif pid not in self.jobs:
                     raise Stop('external')
-                elif not _confirmed_exit(pid, self.jobs[pid]):
+                elif status and status[0] != self.jobs[pid]:
                     raise Stop('ownership')
+                else:
+                    pending.append((pid, self.jobs[pid]))
                 # Count a final delayed reading once, without carrying the PID forward.
                 job_bytes = (job_bytes or 0) + used
                 continue
@@ -230,7 +238,7 @@ class Monitor:
             if clients and not running and (utilization is None or utilization > IDLE_PCT):
                 raise Stop('idle')
             self.background = clients
-        return job_bytes
+        return job_bytes, pending
 
     def sample(self, probe, *, running):
         total, free, utilization, compute = probe.read()
@@ -240,7 +248,7 @@ class Monitor:
         if total != report['total_bytes']:
             raise Stop('invalid')
         report['min_free_bytes'] = min(report['min_free_bytes'], free)
-        job_bytes = self._job_memory(compute, utilization, running)
+        job_bytes, pending = self._job_memory(compute, utilization, running)
         if running:
             report['samples'] += 1
             if job_bytes is not None:
@@ -255,6 +263,11 @@ class Monitor:
             raise Stop('capacity')
         if limit and (report['peak_compute_bytes'] or 0) > limit:
             raise Stop('limit')
+        if pending:
+            deadline = time.monotonic() + EXIT_WAIT_SECONDS
+            for pid, start in pending:
+                if not _confirmed_exit(pid, start, deadline):
+                    raise Stop('ownership')
 
     def run(self, probe, arguments):
         def tick(_elapsed):

@@ -3186,8 +3186,11 @@ process environment. Only previously admitted background clients can
 remain active without that ID. A driver reading can include a trainer
 that exits before the ownership check. Tuldok charges its memory to
 the job for one last sample only if it observed the same job process
-in the preceding sample and Linux confirms exit. A live job process
-that loses its identity triggers an `ownership` stop. A repeated stale
+in the preceding sample and Linux confirms exit. Linux may release the
+environment before signaling exit. After checking for outside work and
+memory pressure, Tuldok waits up to 200 ms total per sample for these
+exit signals. A process that remains alive without its run identity
+triggers an `ownership` stop. A repeated stale
 reading or a new unrecognized process triggers an `external` stop.
 Graphics activity affects free memory and device utilization.
 
