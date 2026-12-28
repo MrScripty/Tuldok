@@ -186,6 +186,10 @@ test('GPU readings distinguish missing peaks from zero usage', () => {
   assert.match(short, /0 samples.*compute memory unavailable.*utilization unavailable/);
   const measured = gpuReading({...report, samples:1, peak_compute_bytes:512 * 1048576, peak_utilization_pct:0});
   assert.match(measured, /1 sample during.*512 MiB.*utilization 0%/);
+  assert.doesNotMatch(measured, /Background limit/);
+  const shared = gpuReading({...report, policy:{...report.policy, background_mib:128},
+    peak_background_bytes:61 * 1048576});
+  assert.match(shared, /Background limit 128 MiB.*Peak background memory 61 MiB/);
 });
 
 test('only a structured event can supply a progress fraction', () => {

@@ -389,10 +389,12 @@ window.LabScreens = (() => {
 
   function gpuReading(report) {
     const mib = value => value == null ? 'unavailable' : Number((value / 1048576).toFixed(2)) + ' MiB';
-    const {reserve_mib, limit_mib} = report.policy;
+    const {reserve_mib, limit_mib, background_mib} = report.policy;
     const use = report.peak_utilization_pct;
     return [
       'Desktop reserve ' + reserve_mib + ' MiB · Compute limit ' + (limit_mib ? limit_mib + ' MiB' : 'unset'),
+      background_mib && 'Background limit ' + background_mib + ' MiB · Peak background memory ' +
+        mib(report.peak_background_bytes),
       'Total ' + mib(report.total_bytes) + ' · Initially free ' + mib(report.initial_free_bytes) +
         ' · Minimum free ' + mib(report.min_free_bytes),
       plural(report.samples, 'sample') + ' during the run · Peak compute memory ' + mib(report.peak_compute_bytes) +

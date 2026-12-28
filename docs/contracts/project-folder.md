@@ -3241,17 +3241,34 @@ Step variables cannot disable the monitor.
 | --- | --- |
 | `TULDOK_GPU_RESERVE_MIB` | Minimum free device memory for the desktop and other activity. Required to enable monitoring. |
 | `TULDOK_GPU_LIMIT_MIB` | Optional threshold for the sum of memory attributed to this job's compute processes. Requires a reserve. |
+| `TULDOK_GPU_BACKGROUND_MIB` | Optional combined allowance for small compute clients already running under your account. Requires a reserve. |
 
-With both unset Tuldok uses the lock alone. CPU work ignores the policy.
+With all three unset Tuldok uses the lock alone. CPU work ignores the policy.
 GPU build reviews show the policy or a warning that monitoring is off.
-Changing either value invalidates the review, including queued work.
+Changing any value invalidates the review, including queued work.
 The local policy does not travel with the project.
 
 Under the lock, CUDA environment checks, GPU builds, estimates and
 local GPU serving starts require free memory covering the reserve plus
-any limit. Another compute process blocks admission. A build or estimate
+any run limit. Another compute process blocks admission by default. A build or estimate
 checks again after validating its runtime. A GPU serving session retains
 the monitor through model loading and prediction.
+
+Some desktop apps hold a small compute context even when idle. To share
+with them, set a background allowance such as 128 MiB. If clients are
+present, admission requires readable same-user identities and low device
+utilization. Up to 10% passes immediately. For an initial reading above
+10% and at most 20%, the monitor takes two more readings half a second
+apart. Both the average of all three readings and the last reading must
+be at most 10%. A missing reading or any value above 20% blocks admission.
+Memory and identity checks apply throughout. Clients must fit the allowance
+**in total**. Their allocations already reduce free memory. The check
+never adds their bytes back to the available budget. Each monitor tracks
+process IDs and start times locally from its first sample. An absent
+client loses its place. A new or replaced client, lost identity or excess
+background memory stops the job. Utilization during training covers the
+whole GPU and cannot distinguish which client is busy. Use exclusive
+mode for timing comparisons sensitive to other activity.
 
 During execution Tuldok checks approximately every half second for a
 trainer and every second for local serving, plus query time. If memory
@@ -3259,7 +3276,16 @@ falls below the reserve, attributed usage exceeds the limit, another
 compute job appears or a required reading fails, Tuldok asks its existing
 supervisor to stop the managed job. It does not stop unrelated programs.
 Attribution requires the same user and the launcher's run ID in the
-process environment. A missing or unreadable ID counts as outside work.
+process environment. Only previously admitted background clients can
+remain active without that ID. A driver reading can include a trainer
+that exits before the ownership check. Tuldok charges its memory to
+the job for one last sample only if it observed the same job process
+in the preceding sample and Linux confirms exit. Linux may release the
+environment before signaling exit. After checking for outside work and
+memory pressure, Tuldok waits up to 200 ms total per sample for these
+exit signals. A process that remains alive without its run identity
+triggers an `ownership` stop. A repeated stale
+reading or a new unrecognized process triggers an `external` stop.
 Graphics activity affects free memory and device utilization.
 
 These checks cannot enforce a hard allocation cap or guarantee a
@@ -3277,7 +3303,9 @@ can include a `gpu_report` with format `tuldok_gpu_v1`. The report records
 `samples` during execution, `peak_compute_bytes` for observed job
 processes, `peak_utilization_pct` for the whole device and a nullable
 `stop` code. Peaks are sampled maxima. Null means unavailable, including
-a command too short to observe. Reports omit process lists. For builds
+a command too short to observe. When sharing is enabled, the policy also
+records `background_mib`. The separate `peak_background_bytes` includes
+admission and execution. Reports omit process lists. For builds
 read the final run record for the outcome and problem. A supervisor
 cancellation requested by the monitor is recorded as a GPU failure.
 

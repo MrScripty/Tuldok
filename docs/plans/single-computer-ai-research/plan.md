@@ -27,7 +27,8 @@ G1b cover GPU admission, wait visibility and device masking with CPU stand-ins.
 G2 through G2b cover ordinary CUDA declarations, trials and committed
 worker execution with simulated hardware and real CPU-only torch refusal.
 G3 covers monitored builds, estimates, sweeps and serving with simulated
-memory pressure and driver failures. Physical verification remains open.
+memory pressure and driver failures. G14 verifies a short managed CUDA
+calculation alongside a desktop client. Sustained training remains open.
 G4 covers trainer timing and budget projections with two prospective
 CPU pilots. G5 covers phase storage attribution with CPU PyTorch and
 scripted allocator counters. G6 covers fixed-cadence validation and
@@ -863,6 +864,141 @@ training or load test, obtain the owner's explicit agreement on a
 bounded plan with monitoring, desktop headroom and stop conditions.
 Next use CPU workloads to compare observed throughput, data waits,
 compute time and storage with feasibility forecasts.
+
+## G14 sharing the GPU with small desktop clients
+
+At 7a2eec50 a single 61 MiB compute context blocked even the CUDA
+environment check with over 23,000 MiB free and 4% device utilization.
+Prioritize this refusal over a new status command. Add an opt-in host
+allowance for existing same-user clients in gpu_guard. Require low device
+utilization at admission and pin the processes across the second check
+and run. Reject new clients, unknown identities, missing measurements
+and aggregate growth above the allowance. Keep the desktop reserve,
+run accounting, lock and strict default. Show the allowance in review,
+CLI and workspace evidence without storing process details.
+
+First exercise the guard, simulated probe, approval and supervised
+builds on CPU. Check CUDA trials, serving and sweeps against fixtures.
+Document the policy in the project contract and quickstart. With explicit
+workstation permission, check the baseline using NVML, then try one small
+CUDA calculation with a 30 second command timeout, 8192 MiB reserve,
+1024 MiB run threshold and 128 MiB background allowance. Stop on device
+errors, pressure, unexpected work, lost telemetry or display instability.
+Record admission and observed peaks separately from training evidence.
+
+### G14 verification
+
+2026-12-27, Linux Mint 22.2, Python 3.12.3 and a disposable PostgreSQL
+cluster. The first tests reproduced refusal of a small client and the
+missing review setting. With CUDA hidden and CPU PyTorch, run
+`python -m unittest` with `PYTHONPATH=tests:.` and the modules
+`test_tuldok_project_{gpu_guard,cuda_trial,serving,sweeps}` expanded
+in Bash. All 101 passed. Cases include exact capacity, a one-byte
+overrun across two clients, identity loss and replacement, a changed
+approval, loss of headroom and supervised cleanup. The simulated
+6000 MiB trainer remained within budget alongside a 61 MiB client.
+A client growing to 129 MiB stopped the trainer without a product.
+All 17 tests in `node --test tests/test_project_author.cjs` passed.
+
+With workstation permission and the limits above, the first hardware
+trial used the workstation GPU lock and a private project, database and
+product directory. The NVIDIA GeForce RTX 5090 Laptop GPU reported
+24,463 MiB total, driver 595.84. Three preflight samples passed. Using
+`v1.trial` with Python 3.12.9 and PyTorch 2.10.0 (CUDA 12.8), sum
+`torch.arange(1024, device='cuda', dtype=torch.int64)`, assert CUDA
+placement and write the scalar to a declared output. Keep the process
+alive for 1.1 seconds to observe the context. The saved result matched
+523776. The command took 2.31 seconds including the observation delay.
+
+| Observed in the run report | Value |
+| --- | ---: |
+| Execution samples | 4 |
+| Initially free | 23,263.81 MiB |
+| Minimum free | 22,945.69 MiB |
+| Peak job compute memory | 310 MiB |
+| Peak background memory | 61.05 MiB |
+| Peak device utilization | 4% |
+
+No monitor stop. The next reading showed only the existing client
+and 23,263 MiB free. The boot kernel log had no matching NVIDIA Xid,
+modeset error, timeout or bus loss before or after the check. This
+short result does not establish display stability, sustained training
+performance or the cause of the previous desktop failure.
+
+### G14 follow-up for trainer shutdown
+
+At 7fed0645 a CPU subprocess carrying a real run ID exited zero between
+two identical scripted driver readings. The second reading classified
+the reaped trainer as outside work. This reproduces a possible cause of
+the physical decoder refusal. The actual process behind that refusal
+remains unknown.
+
+In the same guard, tests and contract, charge one final reading to a
+job process observed in the preceding sample only when Linux confirms
+exit. Do not accept an unknown, live, inaccessible or replacement client
+on that basis. Fail on repeated stale readings, excessive memory or low
+free space. Keep identities private. Check the case with and without
+desktop sharing and rerun supervised launch tests with CUDA hidden.
+
+At db5d711b both previously failing exit cases passed, with sharing on
+and off. A real child exited between readings, both before and after
+reaping. An unmatched start time, a running process missing attribution,
+a permission error and a second stale reading were refused. Final
+readings over the job threshold or below the reserve retained their
+respective stop reasons. With CUDA hidden and disposable PostgreSQL,
+all 105 GPU guard, CUDA trial, serving and sweep tests passed on CPU.
+All 17 workspace author tests passed. This verifies the simulated
+race only. Recheck physical shutdown on a fresh bounded attempt.
+
+### G14 wait for exit notification
+
+The I3 continuation stopped on ownership even though its supervised
+process exited successfully. In 12 of 12 CPU reproductions at f0cff20a,
+Linux stopped exposing the trainer environment 1–4 ms before its
+process descriptor signaled exit. The exact timing on the GPU is unknown.
+
+In `tuldok_project/gpu_guard.py`, allow a single 200 ms deadline per
+sample for Linux to confirm shutdown of previously attributed processes.
+Require the same start time when still present. Check outsiders, desktop
+usage, reserve and job limits before waiting. Keep charging final readings
+once and reject live or reused identities. Cover these cases in
+`tests/test_tuldok_project_gpu_guard.py`, rerun the real CPU reproduction
+and supervised suites and update `docs/contracts/project-folder.md`.
+Leave the failed study unpublished.
+
+All 12 new trials observed the live interval after the environment
+disappeared. All confirmed exit and charged the last reading. Time
+from lost identity through confirmation was 1.86–5.12 ms. Each trial
+used a real tagged Python child with a 64 MiB allocation, a scripted
+driver row and a Linux process descriptor. Tests also cover a shared
+deadline, immediate pressure and outsider stops and refusal of a live
+untagged process. All 107 CPU tests across supervision of GPU builds,
+CUDA trials, serving and sweeps passed. Ruff and whitespace checks passed.
+
+### G14 distinguish transient desktop utilization from sustained activity
+
+The second S2 capacity command stopped before launch. During a separate
+12-second observation, free memory stayed at 23,252 MiB and one client
+held 53 MiB. Three of 24 device readings reached 12%. Device readings
+cannot attribute that activity to an app.
+
+In `tuldok_project/gpu_guard.py`, keep immediate admission at up to 10%
+and refuse above 20% or when utilization is unavailable. For a first
+reading between those thresholds check twice more at half-second
+intervals, before starting any work. Require a mean and final reading
+at or below 10%. Enforce identity, memory and capacity on every sample.
+Exercise boundaries, changing clients, telemetry loss and supervised
+launch in `tests/test_tuldok_project_gpu_guard.py`. Check serving, CUDA
+trials and sweeps on CPU and document the rule in the project contract.
+Verify the recorded sequence with CPU fixtures before a new S2 series.
+
+Before the change, both settling cases failed, including the observed
+12%, 6%, 7% sequence. All 109 CPU tests across the guard, CUDA trials,
+serving and sweeps now pass. A supervised build launched once after the
+extra readings and kept the client allocation separate. Tests reject
+a busy last sample, sustained usage, any reading above 20%, missing
+telemetry, pressure, growth and a returning client. Ruff and whitespace
+checks passed.
 
 ## G4 measured work and overnight forecasts
 

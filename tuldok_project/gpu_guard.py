@@ -15,6 +15,10 @@ from .errors import ProjectError
 MIB = 1024 ** 2
 RESERVE = 'TULDOK_GPU_RESERVE_MIB'
 LIMIT = 'TULDOK_GPU_LIMIT_MIB'
+BACKGROUND = 'TULDOK_GPU_BACKGROUND_MIB'
+IDLE_PCT = 10
+TRANSIENT_PCT = 20
+EXIT_WAIT_SECONDS = 0.2
 PROBE = Path(__file__).with_name('gpu_probe.py')
 TIMEOUT = 2.0
 MAX_REPLY = 32768
@@ -24,7 +28,12 @@ ERRORS = {
     'driver': 'The NVIDIA management query failed. Check device health before retrying.',
     'timeout': 'The NVIDIA management query timed out. Check device health before retrying.',
     'invalid': 'The monitor returned incomplete or invalid GPU data.',
-    'external': 'Another compute process is using the GPU. Wait for it to finish.',
+    'external': ('Another compute process is using the GPU. Wait for it to finish. '
+                 f'For small desktop clients, review {BACKGROUND} before starting a new run.'),
+    'ownership': 'A previously observed job process lost its run identity without a confirmed exit.',
+    'background': 'Existing GPU clients exceeded the combined background memory allowance.',
+    'idle': (f'Sharing requires GPU utilization to settle at {IDLE_PCT}% or less before launch. '
+             f'Missing readings or spikes above {TRANSIENT_PCT}% block sharing.'),
     'capacity': 'The requested GPU memory budget and desktop reserve do not fit in free VRAM.',
     'reserve': 'Free VRAM fell below the desktop reserve.',
     'limit': 'Sampled compute memory exceeded the run budget.',
@@ -41,18 +50,26 @@ def policy():
             raise ProjectError(f'Set {name} to a positive whole number of MiB (up to eight digits).', 'invalid')
         return int(value)
 
-    if RESERVE not in os.environ and LIMIT not in os.environ:
+    if not any(name in os.environ for name in (RESERVE, LIMIT, BACKGROUND)):
         return None
-    return {'reserve_mib': mib(RESERVE), 'limit_mib': mib(LIMIT) if LIMIT in os.environ else None}
+    budget = {'reserve_mib': mib(RESERVE), 'limit_mib': mib(LIMIT) if LIMIT in os.environ else None}
+    if BACKGROUND in os.environ:
+        budget['background_mib'] = mib(BACKGROUND)
+    return budget
 
 
 def advice(budget):
     if not budget:
         return f'GPU memory monitoring is off. Set {RESERVE} on the Tuldok process to reserve desktop headroom.'
     cap = f" or compute memory exceeds {budget['limit_mib']} MiB" if budget['limit_mib'] else ''
+    sharing = 'Other compute jobs or missing memory readings block launch.'
+    if allowance := budget.get('background_mib'):
+        sharing = (f'Allow existing clients of this user up to {allowance} MiB combined at '
+                   f'{IDLE_PCT}% GPU utilization or less before launch. For spikes up to {TRANSIENT_PCT}%, '
+                   f'require a three-sample mean and final reading at or below {IDLE_PCT}%. '
+                   'New outside clients stop the run.')
     return (f"Stop if free GPU memory falls below the desktop reserve of {budget['reserve_mib']} MiB{cap}. "
-            "Other compute jobs or missing memory readings block launch. "
-            "Short spikes can go undetected between samples.")
+            f"{sharing} Short spikes can go undetected between samples.")
 
 
 class Stop(Exception):
@@ -146,16 +163,106 @@ def check_available():
             raise ProjectError(str(error), 'not-ready') from error
 
 
+def _confirmed_exit(pid, start, deadline):
+    """Linux can release the environment before signaling the process descriptor."""
+    try:
+        descriptor = os.pidfd_open(pid)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    try:
+        status = launcher.process_status(pid)
+        if not status or status[0] != start:
+            return False
+        exited = select.poll()
+        exited.register(descriptor, select.POLLIN)
+        remaining = max(0, int((deadline - time.monotonic()) * 1000))
+        return any(events & select.POLLIN for _, events in exited.poll(remaining))
+    finally:
+        os.close(descriptor)
+
+
 class Monitor:
     """Only fixed-size aggregates leave the monitor. Process IDs stay private."""
 
     def __init__(self, budget, run_id):
         self.run_id = run_id
+        self.background = None
+        self.jobs = {}
         self.report = dict(format='tuldok_gpu_v1', policy=budget, samples=0, total_bytes=None,
                            initial_free_bytes=None, min_free_bytes=None, peak_compute_bytes=None,
                            peak_utilization_pct=None, stop=None)
+        if budget.get('background_mib'):
+            self.report['peak_background_bytes'] = None
+
+    def _job_memory(self, compute, running):
+        """Pin small clients on first admission. Never enroll a process after launch."""
+        allowance = self.report['policy'].get('background_mib')
+        clients = {}
+        jobs = {}
+        pending = []
+        background_bytes = 0
+        job_bytes = None
+        for pid, used in compute:
+            known = self.background is not None and pid in self.background
+            if running and not known:
+                status = launcher.process_status(pid)
+                if launcher.carries_run(pid, self.run_id):
+                    if status and not status[1]:
+                        jobs[pid] = status[0]
+                elif pid not in self.jobs:
+                    raise Stop('external')
+                elif status and status[0] != self.jobs[pid]:
+                    raise Stop('ownership')
+                else:
+                    pending.append((pid, self.jobs[pid]))
+                # Count a final delayed reading once, without carrying the PID forward.
+                job_bytes = (job_bytes or 0) + used
+                continue
+            if not allowance or (not known and self.background is not None):
+                raise Stop('external')
+            try:
+                owner = os.stat(f'/proc/{pid}').st_uid
+            except OSError as error:
+                raise Stop('external') from error
+            status = launcher.process_status(pid)
+            if owner != os.getuid() or not status or status[1]:
+                raise Stop('external')
+            if known and self.background[pid] != status[0]:
+                raise Stop('external')
+            clients[pid] = status[0]
+            background_bytes += used
+        self.jobs = jobs
+        if allowance:
+            peak = self.report['peak_background_bytes'] or 0
+            self.report['peak_background_bytes'] = max(peak, background_bytes)
+            if background_bytes > allowance * MIB:
+                raise Stop('background')
+            self.background = clients
+        return job_bytes, pending
 
     def sample(self, probe, *, running):
+        utilization = self._sample(probe, running)
+        if running or not self.background:
+            return
+        # Device-wide utilization also includes desktop redraws. Only extend
+        # admission for a modest spike, with all safety checks still active.
+        if utilization is None or utilization > TRANSIENT_PCT:
+            raise Stop('idle')
+        if utilization <= IDLE_PCT:
+            return
+        total = utilization
+        for _ in range(2):
+            time.sleep(0.5)
+            utilization = self._sample(probe, running=False)
+            if utilization is None or utilization > TRANSIENT_PCT:
+                raise Stop('idle')
+            total += utilization
+        if total > 3 * IDLE_PCT or utilization > IDLE_PCT:
+            raise Stop('idle')
+
+    def _sample(self, probe, running):
         total, free, utilization, compute = probe.read()
         report = self.report
         if report['total_bytes'] is None:
@@ -163,12 +270,11 @@ class Monitor:
         if total != report['total_bytes']:
             raise Stop('invalid')
         report['min_free_bytes'] = min(report['min_free_bytes'], free)
-        if compute and (not running or any(not launcher.carries_run(pid, self.run_id) for pid, _ in compute)):
-            raise Stop('external')
+        job_bytes, pending = self._job_memory(compute, running)
         if running:
             report['samples'] += 1
-            if compute:
-                report['peak_compute_bytes'] = max(report['peak_compute_bytes'] or 0, sum(v for _, v in compute))
+            if job_bytes is not None:
+                report['peak_compute_bytes'] = max(report['peak_compute_bytes'] or 0, job_bytes)
             if utilization is not None:
                 report['peak_utilization_pct'] = max(report['peak_utilization_pct'] or 0, utilization)
         reserve = report['policy']['reserve_mib'] * MIB
@@ -179,6 +285,12 @@ class Monitor:
             raise Stop('capacity')
         if limit and (report['peak_compute_bytes'] or 0) > limit:
             raise Stop('limit')
+        if pending:
+            deadline = time.monotonic() + EXIT_WAIT_SECONDS
+            for pid, start in pending:
+                if not _confirmed_exit(pid, start, deadline):
+                    raise Stop('ownership')
+        return utilization
 
     def run(self, probe, arguments):
         def tick(_elapsed):
