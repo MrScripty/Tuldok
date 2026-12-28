@@ -11,6 +11,8 @@ reservation during cleanup with a CPU stand-in.
 R7 verifies explicit continuation from the interrupted run's commit.
 The [decoder trial](r7-recovery.json) preserved three later trainer
 versions and matched the direct control through update 48.
+R8 exercises actual CPU allocation failure and a full private volume
+during saving, staging and outcome publication on Linux.
 Dataset safeguards have evidence through D9a, including
 [offline image review](d9-review.html). C1 covers project contract
 compatibility. Indexed inspection has CPU evidence through M3. M4 links
@@ -4558,6 +4560,74 @@ actionable storage error, no acceptance without a successful custodian,
 no misleading report of surviving processes, and exact continuation
 after restoring free space. Check normal commands, cancellation, cleanup,
 malformed outcomes and the existing GPU guard with stand-ins.
+
+### R8 Linux verification
+
+Use an isolated test environment with the repository requirements,
+CPU PyTorch and `TULDOK_DATABASE_URL` for disposable PostgreSQL outside
+the test volume. Linux user and mount namespaces must be available.
+The test volume exists only in the private namespace. The test checks
+the mount and size before consuming space. If the mount fails, stop
+the disk tests. Never fill a host volume for this check.
+
+```bash
+export CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export PYTHONPATH="$PWD/tests:$PWD" PYTHONDONTWRITEBYTECODE=1
+(
+  set -e
+  ulimit -c 0
+  volume=$(mktemp -d /tmp/tuldok-pressure.XXXXXXXX)
+  trap 'rmdir "$volume"' EXIT
+  TMPDIR="$volume" TULDOK_TEST_PRIVATE_TMPFS=1 \
+    unshare --user --map-root-user --mount --propagation private -- sh -ec '
+      mount -n -t tmpfs -o size=8m,mode=0700,nosuid,nodev tmpfs "$TMPDIR"
+      exec python -m unittest -v test_tuldok_project_continuation
+    '
+)
+python -m unittest -v test_tuldok_project_{launcher,builds,builds_commands,completion,build_requests,gpu_guard} \
+  test_tuldok_{checkpoints,checkpoint_training}
+```
+
+Linux Mint 22.2, CPython 3.12.3 and PyTorch 2.14.0+cpu. Before
+`51fda335` both allocation and save failures reported exit 1 alone.
+The allocator reported error 12. A 9 MiB tensor in the second save
+exceeded the private 8 MiB volume. Closing the archive raised a second
+error about stream position after the original error 28. Both diagnoses
+now survive inspection from another process. The log checks reject a
+generic position error, missing or truncated evidence and signals alone.
+The staging check left one 4 KiB page free for a 20,510-byte payload.
+It confirmed no command started and no staged copy remained. A separate
+injected quota check covers EDQUOT. Neither error copies a payload path
+into the run problem.
+
+When the volume stayed full through outcome publication, the original
+message incorrectly claimed a process could not be stopped. The run
+had no survivors. Before `910a7838`, the consumer also accepted a
+success record alongside a failed supervisor exit. The new protocol
+requires a successful supervisor exit and checks the result fields.
+It reports storage exhaustion separately from the trainer's exit
+status, which remains unknown when publication fails. No failed or
+unknown attempt published a product.
+
+| Failure | Parent state | Last logged step | Replayed steps | Stage ms | Restore ms | Verify ms | Continued command s |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| CPU allocation | failed | 10 | 2 | 0.288 | 2.551 | 0.191 | 3.573 |
+| Checkpoint save | failed | 16 | 8 | 0.272 | 2.401 | 0.191 | 3.644 |
+| Outcome publication | unknown | 10 | 2 | 0.326 | 2.013 | 0.195 | 3.823 |
+
+Each explicit CLI `--continue-from` created a child and confirmed a
+restore from the original step 8 payload. Its bytes stayed unchanged.
+The new step 16 checkpoint identified that parent. Both traces matched
+the corresponding parts of the uninterrupted run, including the replayed
+steps. Scalar values and tensor bytes matched at steps 16 and 24 across
+the full saved training state. All three children finished eight updates.
+
+These are single observations on a shared CPU host. Command time includes
+trainer restore and excludes staging and verification. The continuation
+suite passed all 36 tests in 120.227 s. All 225 related tests passed in
+178.442 s. The tests used a process-local address limit, private tmpfs
+and simulated GPU readings. System-wide memory exhaustion, power loss
+and physical GPU recovery remain unverified.
 
 ## Remaining acceptance
 
