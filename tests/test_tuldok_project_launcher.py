@@ -104,6 +104,46 @@ class OwnerStatus(unittest.TestCase):
 
 
 class CancellationCadence(unittest.TestCase):
+    def test_file_notices_are_hints_and_never_replace_exit_or_cancel_checks(self):
+        from tuldok_project import _file_events
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with _file_events.listen(root) as wait:
+                self.assertIsNotNone(wait)
+                (root / 'unrelated').touch()
+                self.assertTrue(wait(0.5))
+                self.assertFalse(wait(0))
+                self.assertFalse((root / 'cancel').exists())
+            with _file_events.listen(root / 'missing') as wait:
+                self.assertIsNone(wait)
+            link = root / 'link'
+            link.symlink_to(root)
+            with _file_events.listen(link) as wait:
+                self.assertIsNone(wait)
+
+    def test_unavailable_notices_fall_back_and_close_the_private_descriptor(self):
+        from tuldok_project import _file_events
+        with mock.patch.object(_file_events, '_open', side_effect=OSError('limit')):
+            with _file_events.listen('.') as wait:
+                self.assertIsNone(wait)
+        with mock.patch.object(_file_events, '_open', wraps=_file_events._open) as opened:
+            with _file_events.listen('.') as wait:
+                self.assertIsNotNone(wait)
+                opened.assert_called_once()
+        with self.assertRaises(OSError):
+            os.fstat(wait.fd)
+
+    def test_wait_notices_child_exit_without_closing_the_borrowed_pidfd(self):
+        from tuldok_project import _file_events
+        with tempfile.TemporaryDirectory() as directory, subprocess.Popen([sys.executable, '-c', 'pass']) as child:
+            pidfd = os.pidfd_open(child.pid)
+            try:
+                with _file_events.listen(directory, pidfd=pidfd) as wait:
+                    self.assertTrue(wait(3))
+                self.assertTrue(os.fstat(pidfd))
+            finally:
+                os.close(pidfd)
+
     def test_extra_cancel_checks_do_not_multiply_process_or_disk_scans(self):
         tick = 0
         sweeper = mock.Mock()

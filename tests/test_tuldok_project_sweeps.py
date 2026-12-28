@@ -16,9 +16,11 @@ import os
 from pathlib import Path
 import random
 import shutil
+from statistics import median
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -194,6 +196,42 @@ class Halving(unittest.TestCase):
         self.assertEqual(sweeps.goes_on(1.5, [1.0, 2.0, 3.0], 'lower', 3), (True, 4, 2))
         self.assertEqual(sweeps.goes_on(1.5, [1.0, 2.0, 3.0], 'higher', 3), (False, 4, 2))
 
+    def test_score_append_wakes_a_prunable_trial_before_its_poll(self):
+        watch = self.watch('notify', {0: [0.1]}, [dict(step=1, time=0, loss=2)])
+        ready = threading.Event()
+        stopped = threading.Event()
+        original = watch.look
+
+        def observed():
+            original()
+            ready.set()
+            if watch.reason:
+                stopped.set()
+                watch.done.set()
+
+        with mock.patch.object(sweeps.launcher, 'FAST_CANCEL_INTERVAL', 3.0), mock.patch.object(watch, 'look', observed):
+            thread = threading.Thread(target=watch._loop)
+            thread.start()
+            try:
+                self.assertTrue(ready.wait(1))
+                write_log(watch.directory, [dict(step=2, time=0.1, loss=1)])
+                self.assertTrue(stopped.wait(1))
+                self.assertEqual(watch.reason, 'pruned')
+            finally:
+                watch.done.set()
+                write_log(watch.directory, [])
+                thread.join(4)
+            self.assertFalse(thread.is_alive())
+
+    def test_unavailable_watch_still_prunes_from_the_log(self):
+        watch = self.watch('poll', {0: [0.1]}, [dict(step=1, time=0, loss=2)])
+        write_log(watch.directory, [dict(step=2, time=0.1, loss=1)])
+        with mock.patch.object(sweeps._file_events, '_open', side_effect=OSError('unavailable')), \
+                mock.patch.object(watch.done, 'wait', side_effect=[False, True]) as wait:
+            watch._loop()
+        self.assertEqual(wait.call_args_list, [mock.call(0.05)] * 2)
+        self.assertEqual(watch.reason, 'pruned')
+
     def test_decisions_on_logs(self):
         recorded = {}
         # The value at a rung is the latest finite value on the line reaching it or before: here the line of
@@ -310,6 +348,41 @@ class Halving(unittest.TestCase):
 
 
 # ======================================================================= a trial's definition
+
+class SweepMeasurements(unittest.TestCase):
+    def test_paired_wakeup_measurements_match_both_rate_orders(self):
+        folder = REPOSITORY / 'docs/plans/single-computer-ai-research'
+        report = json.loads((folder / 'g24-wake.json').read_bytes())
+        controls = json.loads((folder / 'g12-halving.json').read_bytes())['results'][0]['control']['trials']
+        rates = [record['rate'] for record in controls]
+        winner = [rates[0], controls[0]['validation'][-1][1]]
+        self.assertEqual(list(report['rows']), ['A1', 'B1', 'B2', 'A2'])
+        fits = set()
+        for name, pair in report['rows'].items():
+            for key, order in [('keep', rates[::-1]), ('prune', rates)]:
+                row = pair[key]
+                self.assertEqual(row['winner'], winner)
+                self.assertEqual([fit['rate'] for fit in row['trials']], order)
+                for i, fit in enumerate(row['trials']):
+                    fits.add(fit['fit'])
+                    if i == 1 and key == 'prune':
+                        self.assertEqual(fit['state'], 'pruned')
+                        self.assertEqual(fit['decisions'], [[20, False]])
+                        self.assertEqual(fit['steps'] - 20, row['gap'])
+                        if name.startswith('B'):
+                            self.assertTrue(0 <= row['gap'] <= 2)
+                    else:
+                        self.assertEqual((fit['state'], fit['steps']), ('completed', 240))
+                        self.assertEqual(fit['trace'], report['control'][str(fit['rate'])])
+        self.assertEqual(len(fits), 16)
+        for metric, key, field in [('extra_steps', 'prune', 'gap'), ('keep_seconds', 'keep', 'extension'),
+                                   ('prune_seconds', 'prune', 'extension')]:
+            summary = report['summary'][metric]
+            for version in ('A', 'B'):
+                samples = [report['rows'][version + n][key][field] for n in ('1', '2')]
+                self.assertEqual(median(samples), summary[version])
+            self.assertAlmostEqual(summary['ratio'], summary['B'] / summary['A'])
+
 
 class Trial(unittest.TestCase):
 

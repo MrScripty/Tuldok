@@ -2165,6 +2165,115 @@ With CUDA hidden and private PostgreSQL 16, run `python -m unittest -v test_tuld
 in Bash with `PYTHONPATH=tests:.`. All 178 tests passed in 119.658 s.
 Ruff passed for the changed Python files.
 
+## G24 · Wake a live sweep on logged scores and cancellation
+
+At `90f5daf1` the two 50 ms polling loops can add work after a
+rejection. The runtime maintainer owns tuldok_project/{sweeps,
+launcher,_file_events}.py, launcher and sweep tests, the project
+contract, this log, issues.md and g24-wake.json. Use Linux file
+events only as hints. Recheck the actual metrics, cancellation file
+and child status. Preserve polling on unsupported filesystems and
+unavailable watches, ordinary launch timing, final reads, shutdown,
+reaping and GPU supervision. Bound log wakeups and descriptor use.
+
+Compare the G12 CPU decoder at 240 updates per rate on the parent
+and candidate, in AB then BA order. Use step 20 then doubling with
+exact observations. Extend a one-fit search in a new process, with
+the better rate first for pruning, then second for a full trial.
+Verify full and partial traces against unpruned direct controls,
+reuse, all decisions and the winner. Target at most two logged
+updates beyond rejection per candidate run, at least 50% reduction
+in median extra steps and at most 10% increase in median time for
+an extension that keeps the trial. No GPU work. Check unavailable
+notifications, unrelated events, late metrics and child exit.
+
+### G24 results on December 28, 2026
+
+The delayed-poll test timed out on the old reader. At `fdeaecee`
+the halving reader watches the training directory after it appears.
+It reads immediately after registration, then coalesces bursts with
+a 2 ms delay. The custodian waits on its own directory and the
+leader's pidfd. Directory events never prove cancellation or child
+exit. The original 50 ms timeout still works if a watch fails or
+events are lost. The two owners each close their own inotify fd.
+The existing launcher keeps sole ownership of the leader's pidfd.
+
+The [paired CPU measurements](g24-wake.json) used CPython 3.12.3,
+PyTorch 2.14.0+cpu, NumPy 2.3.5 and a private PostgreSQL 16 cluster
+on Linux. Times include startup and shutdown of the command adding
+the second candidate. All 16 distinct fits matched the direct
+controls through their final logged training and validation rows.
+The first fit was reused each time. Every search selected 0.002 at
+validation loss 2.4600486755371094. With that rate first, the other
+trial crossed its cutoff at step 20. With 0.002 second both finished.
+
+| Order | Version | Extra updates | Pruned extension s | Full extension s |
+| --- | --- | ---: | ---: | ---: |
+| 1 | Parent | 17 | 3.776 | 4.662 |
+| 2 | Candidate | 1 | 3.787 | 4.670 |
+| 3 | Candidate | 1 | 3.762 | 4.747 |
+| 4 | Parent | 11 | 3.808 | 4.734 |
+
+Both candidate runs met the two-update limit. Median logged waste
+fell 92.9%, from 14 to one update. The median full extension took
+0.22% longer, within the 10% allowance. Median pruned extension
+time fell just 0.46%. No claim about general elapsed time, GPU
+savings, or unlogged work follows from two pairs.
+
+Use a trusted checkout, a fresh absolute directory in BASE, a
+CPU interpreter in CPU with the application requirements and the
+packages above, and an isolated database. Export both revisions
+and use the same external measurement script from the
+[Optuna comparison](https://github.com/MrScripty/Tuldok/pull/365)
+in each. Only its Tuldok path runs here. The trainer comes from
+each export, with identical original G12 source.
+
+```bash
+export CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+mkdir "$BASE/A" "$BASE/B"
+git archive 90f5daf1 | tar -x -C "$BASE/A"
+git archive fdeaecee | tar -x -C "$BASE/B"
+for version in A B; do
+  git show a2128aed:scripts/benchmark_halving.py > "$BASE/$version/scripts/benchmark_halving.py"
+done
+for label in A1 B1 B2 A2; do
+  PYTHONPATH="$BASE/${label:0:1}" "$CPU" -P - "$BASE" "$label" <<'PY'
+from pathlib import Path
+import sys
+from scripts import benchmark_halving as bench, benchmark_research as b
+root = Path(sys.argv[1])
+where = root / sys.argv[2]
+where.mkdir()
+base = root / 'controls'
+if not base.exists():
+    base.mkdir()
+    for rate in bench.RATES:
+        bench.control(base / str(rate), rate)
+controls = {r: bench.trace(base / str(r) / 'output') for r in bench.RATES}
+rows = {}
+for key, order in [('prune', bench.RATES), ('keep', bench.RATES[::-1])]:
+    rows[key] = bench.extend(where / key, 'tuldok', order, controls)
+b.write(where / 'check.json', rows)
+PY
+done
+```
+
+On the candidate with private test storage and CUDA hidden, all
+199 tests passed in 142.783 seconds. The separate
+`test_tuldok_project_sweeps.SweepMeasurements` readback also passed.
+It checks the two orders, 16 unique run IDs, final digests, decision
+steps, medians and ratios. Run from the checkout using Bash.
+
+```bash
+export PYTHONPATH="$PWD/tests:$PWD" CUDA_VISIBLE_DEVICES=''
+python -m unittest -q test_tuldok_project_{launcher,sweeps,gpu_guard,training,work_budget}
+```
+
+A disposable integration of the pending branches with `f4053230`
+passed 65 focused checks including the search comparison and earlier
+decoder references. SafeTensors 0.8.0 enabled the optional decoder
+source test. The integration was local and did not change any PR.
+
 ## G15 Preparing and recovering a CUDA study
 
 At 7a2eec50 all three study preparations rejected a CUDA 12.8 build.
