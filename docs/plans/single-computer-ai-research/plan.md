@@ -3831,6 +3831,38 @@ code or existing project was modified. This check covers the
 reference adapter at preparation time. User scripts can still
 depend on other modules loaded later.
 
+## A5 · Review a captured script in the workspace
+
+At `6b25742b` the Overview authoring form has no import for the
+project-bound JSON produced by `tu capture`. The edit operation
+`draft_script` expects manually entered CPU fields. Preserve its
+published v1 contract and add an opt-in v2 that also accepts a CPU
+or CUDA declaration or the original preview text. Reuse the checked
+reader and create-only staging for the step and its environment.
+Check the current project binding and code root. A receipt carries
+no permission to run, save or connect, or to select local pin paths
+on the host. Keep those selections local to the CLI.
+
+Own operations and service in tuldok_project, the project HTTP tests,
+static/project-workspace adapter, author, editor and layout CSS,
+workspace actions browser checks, agent quickstart, project and
+script contracts and these tracking files. Add direct adapter or
+author tests in the existing Node tests where needed. Keep web
+review local until the researcher explicitly keeps the draft. Show
+the exact command, files, outputs, package pins and device. Offer
+a clear path to save, commit and review a build separately.
+
+Check legacy digest and arguments, edit permission, missing runtime,
+mixed options, changed receipts, project mismatch, collisions and
+unchanged source and command selection. No worker, automatic save,
+probe or execution during import. Verify in a disposable database
+and headless Chromium at desktop and phone widths. Exercise a real
+capture, review, refusal, successful draft and explicit save, then
+commit, connect, run and verify the resulting product. Use CPU and
+CUDA declarations with hardware hidden. Check regression suites
+for service, HTTP, Python and web behavior. Keep the branch
+independent of the separate CLI trial change.
+
 ## A2 · Fresh research installation and recipient diagnostics
 
 After A1 a new Python 3.12 venv with all of requirements.txt installed
