@@ -520,6 +520,9 @@ def _parser(only=None):
     setting_up = add('set-up', [reading], "install an environment with uv from its definition's install section")
     setting_up.add_argument('environment', help='for example lab-cpu or environments/lab-cpu')
     setting_up.add_argument('--dry-run', action='store_true', help='print the commands, the target and the log; run nothing')
+    setting_up.add_argument('--compile-bytecode', action='store_true',
+                            help='ask uv to compile installed packages for faster repeated starts '
+                                 '(uses extra setup time and disk space)')
     setting_up.add_argument('--replace', action='store_true', help='remove an existing target first')
     disconnecting = add('disconnect', [opening], "forget an environment's interpreter; an installed one is not deleted")
     disconnecting.add_argument('environment', help='for example lab-cpu or environments/lab-cpu')
@@ -3615,7 +3618,8 @@ def _set_up(project, arguments):
 
     from . import environments
 
-    done = environments.set_up(project, arguments.environment, dry_run=arguments.dry_run, replace=arguments.replace)
+    done = environments.set_up(project, arguments.environment, dry_run=arguments.dry_run, replace=arguments.replace,
+                               compile_bytecode=arguments.compile_bytecode)
     if arguments.json:
         _json(done)
         return 0 if done['dry_run'] or done['ok'] else 1
