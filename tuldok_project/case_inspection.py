@@ -206,7 +206,9 @@ def inspect(project, benchmark, subject, metric, *, group='', offset=0, case=Non
     result = dict(group=group, summary=None, rows=[], total=0, offset=offset, rules=rules,
                   lineage=[], truncated=False,
                   selected=None, selected_group=None, trace=[], reason=None)
-    states = builds.case_status(inspection, reference, subject, baseline)
+    subjects = (subject,) if baseline is None else (subject, baseline)
+    states = builds.status(project, reproduction_targets=[reference], recover=baseline is not None,
+                           inspection=inspection, case_subjects=subjects)
     entry = states.get(reference, {})
     item = (entry.get('subjects') or {}).get(subject, {})
     run_id = item.get('run_id')

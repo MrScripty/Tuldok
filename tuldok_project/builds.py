@@ -1059,7 +1059,7 @@ def _product_rows(inspection, scope, targets):
                             ([row[0] for row in roots], list(scope), list(scope)))
 
 
-def status(project, *, reproduction_targets=(), recover=False, focus=(), inspection=None):
+def status(project, *, reproduction_targets=(), recover=False, focus=(), inspection=None, case_subjects=()):
     """{reference: {state, causes, scratch, adopted, subjects}} for every dataset, recipe, step and benchmark with runs or products.
 
     With targets, verify just their input chains. Use focus for ordinary
@@ -1073,18 +1073,10 @@ def status(project, *, reproduction_targets=(), recover=False, focus=(), inspect
     A subject whose recipe has a
     current product would run even when the recipe's label holds it. In
     assessed and recovery target chains a scratch or adopted input cannot prove a rebuild.
+
+    Only case inspection requests a subset of one benchmark. Its result
+    describes those subjects and cannot certify the whole benchmark.
     """
-    return _status(project, reproduction_targets, recover, focus, inspection)
-
-
-def case_status(inspection, reference, subject, baseline):
-    """Verify a case selection. The result is local to this inspection, never a whole benchmark verdict."""
-    names = {subject} if baseline is None else {subject, baseline}
-    return _status(inspection.project, [reference], baseline is not None, (), inspection,
-                   selection=(reference, names))
-
-
-def _status(project, reproduction_targets, recover, focus, inspection, *, selection=None):
     connection, schema = project._connection, project.schema
     if connection.execute(_q(schema, 'SELECT NOT EXISTS (SELECT 1 FROM {schema}.runs)')).fetchone()[0]:
         return {}
@@ -1093,10 +1085,10 @@ def _status(project, reproduction_targets, recover, focus, inspection, *, select
     definitions = inspection.definitions
     # Restrict graph traversal only. Keep the complete definitions on the
     # inspection for code, settings and measured input identity checks.
-    if selection:
-        benchmark, names = selection
+    if case_subjects:
+        benchmark, = reproduction_targets
         document = definitions[benchmark]
-        selected = [item for item in _subjects(document) if item['name'] in names]
+        selected = [item for item in _subjects(document) if item['name'] in case_subjects]
         definitions = {**definitions, benchmark: dict(document, subjects=selected)}
     targets = [*focus, *reproduction_targets]
     scope = _input_chain(definitions, targets) if targets else definitions
@@ -1106,7 +1098,7 @@ def _status(project, reproduction_targets, recover, focus, inspection, *, select
     for (run_id, reference, subject, outputs, scratch, commit, definition, settings, inputs, state,
          read, directory, environment, size, digest, source_digest, evidence, measurements, identity,
          env, finished_at, is_current) in _product_rows(inspection, scope, targets):
-        if selection and reference == benchmark and subject not in names:
+        if case_subjects and reference == benchmark and subject not in case_subjects:
             continue
         if inspection.from_plans:
             if (reference, subject) in current:
