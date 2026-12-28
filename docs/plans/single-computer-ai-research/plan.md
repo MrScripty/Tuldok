@@ -2347,6 +2347,18 @@ updates separately. This establishes the individual fit's accounting.
 Panel reuse and exact equivalence to uninterrupted training need
 the complete comparison and replay.
 
+### I4 interpretation
+
+Before either panel is evaluated, keep the matrix's default fit
+bootstrap and also report a paired t interval for the same energy
+differences using `v1.uncertainty`. Use this second analysis to check
+sensitivity to the method. It assumes independent normal differences.
+The [W6 calibration](#w6-verification) shows why four pairs do not
+justify a confident choice under unknown skew. Check each mean from
+the ten class values per fit, and t endpoints against the independent
+three-degree-of-freedom critical value within 1e-9. Keep fixed draws
+and classes out of the seed count. Use the same analysis for replay.
+
 ## I1 · Conditional image generation
 
 Own examples/character-flow/, tests/test_tuldok_character_flow.py,
