@@ -1,0 +1,47 @@
+{
+  "format": "tuldok_definition_v1",
+  "kind": "dataset",
+  "title": "Check training and validation text",
+  "run": {
+    "command": [
+      "python",
+      "validation_audit.py",
+      "manifest.json",
+      "{inputs.train}",
+      "{inputs.validation}",
+      "{output}"
+    ],
+    "environment": "environments/python",
+    "sources": [
+      "validation_audit.py",
+      "corpus.py",
+      "manifest.json"
+    ],
+    "resources": {
+      "cpu_threads": 4,
+      "disk_gb": 0.1,
+      "wall_hours": 0.1666
+    },
+    "outputs": {
+      "records": {
+        "path": "records.jsonl",
+        "role": "data"
+      }
+    },
+    "env": {
+      "OMP_NUM_THREADS": "4",
+      "MKL_NUM_THREADS": "4",
+      "OPENBLAS_NUM_THREADS": "1"
+    },
+    "inputs": {
+      "train": {
+        "from": "datasets/python",
+        "output": "train"
+      },
+      "validation": {
+        "from": "datasets/python",
+        "output": "validation"
+      }
+    }
+  }
+}
