@@ -174,7 +174,7 @@ class Evidence(unittest.TestCase):
         self.assertNotIn('code/tuldok_log/probes.py', sources)
         # Other CPython distributions can have different standard library sources.
         if sources['code/manifest.json'] == '0d5d9a0bdbe59f255ab48e25f22063e379a1ab3aa299fb3d56d121a346844a60':
-            current = study.b1.read(study.REFERENCE.with_name('l2-decoder.json'))
+            current = study.b1.read(study.REFERENCE.with_name('g18-decoder.json'))
             self.assertEqual(study.b1.digest(sources), current['sources'])
 
     def test_previous_source_and_checkpoint_pairs_remain_verifiable(self):
@@ -202,8 +202,12 @@ class Evidence(unittest.TestCase):
                 study.verified_reference(current['sources'], original)
 
     def test_recomputed_comparison_keeps_full_b1_results_in_both_engines(self):
+        for name in ('l2-decoder.json', 'g18-decoder.json'):
+            with self.subTest(name=name):
+                self.check_recomputed_comparison(study.b1.read(study.REFERENCE.with_name(name)))
+
+    def check_recomputed_comparison(self, data):
         original = study.b1.read(study.REFERENCE)['studies']['byte-decoder']
-        data = study.b1.read(study.REFERENCE.with_name('l2-decoder.json'))
         self.assertEqual(data['summary'], recomputation.summarize(data))
         self.assertEqual(data['harness'], study.b1.file_digest(Path(recomputation.__file__)))
         self.assertEqual(data['profile'], study.b1.file_digest(Path(profile_decoder.__file__)))
@@ -225,7 +229,7 @@ class Evidence(unittest.TestCase):
 
     def test_refuse_incomplete_pairs_changed_ranking_and_swapped_modes(self):
         original = study.b1.read(study.REFERENCE)['studies']['byte-decoder']
-        data = study.b1.read(study.REFERENCE.with_name('l2-decoder.json'))
+        data = study.b1.read(study.REFERENCE.with_name('g18-decoder.json'))
         with self.assertRaises(ValueError):
             study.verified_reference(original['sources'], original, recompute=True)
         with self.assertRaises(ValueError):

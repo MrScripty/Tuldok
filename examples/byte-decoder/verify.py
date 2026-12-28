@@ -20,14 +20,32 @@ def read(path):
     return json.loads(path.read_bytes())
 
 
-def control(direct, managed):
+def trace(segments):
+    """Take only the retained prefix of each interrupted command."""
+    rows = []
+    for index, (directory, count) in enumerate(segments):
+        with (directory / 'trace.jsonl').open('rb') as stream:
+            for _ in range(count):
+                line = stream.readline()
+                if not line.endswith(b'\n'):
+                    raise ValueError('Incomplete decoder trace.')
+                row = json.loads(line)
+                if type(row['step']) is not int or row['step'] != len(rows) + 1:
+                    raise ValueError('Expected consecutive decoder updates.')
+                rows.append(row)
+            if index == len(segments)-1 and stream.read(1):
+                raise ValueError('Unexpected extra decoder updates.')
+    return rows
+
+
+def control(direct, managed, segments=None):
     a, b = [load_file(path / 'model.safetensors') for path in (direct, managed)]
     if a.keys() != b.keys():
         raise ValueError('Different learned parameter sets.')
     if any(a[k].shape != b[k].shape or a[k].dtype != b[k].dtype for k in a):
         raise ValueError('Different tensor shapes or precisions.')
-    left, right = [[json.loads(line) for line in (p / 'trace.jsonl').read_bytes().splitlines()]
-                   for p in (direct, managed)]
+    left = [json.loads(line) for line in (direct / 'trace.jsonl').read_bytes().splitlines()]
+    right = trace(segments or [(managed, len(left))])
     if len(left) != len(right) or not left:
         raise ValueError('The number of updates differs.')
     diff = {k: sum(x[k] != y[k] for x, y in zip(left, right, strict=True)) for k in left[0]}
@@ -91,6 +109,12 @@ def verify(root, direct=None, *, weights=False):
         raise ValueError('The paired comparison is incomplete.')
     with v1.Project(project) as client:
         products = client.call('products')['products']
+        segments = []
+        if direct:
+            fit = report['fits']['span-full-s17']
+            for attempt in fit.get('recovery', {}).get('attempts', []):
+                run = client.call('run', run=attempt['run'])
+                segments.append((Path(run['directory']) / 'output', attempt['steps'] + attempt['warmup_steps']))
     paths = {p['run_id']: Path(p['directory']) for p in products}
     data, = [paths[p['run_id']] for p in products if p['reference'] == 'datasets/python']
     result = dict(matrix=report['matrix'], validation=verify_panel(paths, data, report['validation'], 'validation'),
@@ -99,7 +123,7 @@ def verify(root, direct=None, *, weights=False):
         result['weights'] = inspect_weights(project, report)
     if direct:
         name = 'span-full-s17'
-        result['control'] = control(direct, paths[report['fits'][name]['run']])
+        result['control'] = control(direct, paths[report['fits'][name]['run']], segments)
         evaluation = paths[report['validation']['runs'][name]]
         result['control'].update(same_sample=read(evaluation / 'sample.json') == read(direct / 'sample.json'),
                                  same_values=read(evaluation / 'results.json')['values'] ==

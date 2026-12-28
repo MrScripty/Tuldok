@@ -17,6 +17,62 @@ from tuldok_project import builds, local, store, v1, work_budget
 
 
 class Meter(unittest.TestCase):
+    def test_checkpoint_prefix_times_only_completed_saves(self):
+        from tuldok_log import checkpoints
+
+        schedule = dict(checkpoint=tuldok_log.PhaseSchedule(4, offset=2, skip_last=True, keep_last=1))
+        meter = tuldok_log.WorkMeter('study', 'tokens', schedule=schedule, measured_steps=9,
+                                     training=tuldok_log.TrainingCost('dense', 'local', 11, 2))
+        prefixes = []
+        for i in range(1, 10):
+            with meter.step() as step:
+                step.compute(8)
+                with self.assertRaises(ValueError):
+                    meter.checkpoint_window()
+            if not meter.due('checkpoint'):
+                with self.assertRaises(ValueError):
+                    meter.checkpoint_window()
+                continue
+            prefix = meter.checkpoint_window()
+            self.assertEqual(prefix['steps'], i)
+            self.assertEqual(prefix['training']['total_flops'], str((i+2)*11))
+            with self.assertRaises(ValueError):
+                meter.summary()
+            with meter.phase('checkpoint') as phase:
+                with self.assertRaises(ValueError):
+                    meter.checkpoint_window()
+                phase.retain_total(80+i)
+            prefixes.append(prefix)
+        before, after = [p['phases']['checkpoint'] for p in prefixes]
+        self.assertEqual((before['count'], before['elapsed_ns'], before['retained_bytes']), (0, 0, None))
+        self.assertEqual((after['count'], after['retained_bytes']), (1, 82))
+        self.assertEqual(meter.summary()['phases']['checkpoint']['count'], 2)
+        with tempfile.TemporaryDirectory() as root:
+            item = checkpoints.publish(root, 8, lambda f: f.write(b'state'), compatibility='v1', window=prefix)
+            self.assertEqual(checkpoints.inspect_checkpoint(root, 8).window, prefix)
+            self.assertEqual(item.window, prefix)
+            for bad_step in (4, 9, 12):
+                with self.assertRaisesRegex(checkpoints.CheckpointError, 'off schedule'):
+                    checkpoints.publish(root, bad_step, lambda f: None, compatibility='v1', window=prefix)
+            for change in [dict(offset=1), dict(skip_last=False)]:
+                damaged = dict(prefix, phases=dict(checkpoint=dict(after, **change)))
+                with self.assertRaises(checkpoints.CheckpointError):
+                    checkpoints.publish(root, 12, lambda f: None, compatibility='v1', window=damaged)
+            # A final window ending between checkpoints is not a save receipt.
+            with self.assertRaises(checkpoints.CheckpointError):
+                checkpoints.publish(root, 11, lambda f: None, compatibility='v1', window=meter.summary())
+
+    def test_prefix_rejects_unmeasured_training_and_other_schedules(self):
+        phase = tuldok_log.PhaseSchedule(1, skip_last=True)
+        cost = tuldok_log.TrainingCost('dense', 'base', 10, 0)
+        for training, schedule in [(None, dict(checkpoint=phase)), (cost, dict(checkpoint=1)),
+                                   (cost, dict(checkpoint=phase, validation=3))]:
+            meter = tuldok_log.WorkMeter('study', 'tokens', training=training, schedule=schedule, measured_steps=2)
+            with meter.step() as step:
+                step.compute(4)
+            with self.subTest(schedule=schedule), self.assertRaises(ValueError):
+                meter.checkpoint_window()
+
     def test_rotating_phase_counts_global_updates_and_excludes_the_final_save(self):
         schedule = {'checkpoint': tuldok_log.PhaseSchedule(4, offset=2, skip_last=True, keep_last=1),
                     'validation': 5}

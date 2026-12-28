@@ -85,7 +85,9 @@ def verified_reference(sources, original, *, recompute=False):
 
 
 def recomputation_reference(sources, original, recompute):
-    report = b1.read(REFERENCE.with_name('l2-decoder.json'))
+    report = b1.read(REFERENCE.with_name('g18-decoder.json'))
+    if report['sources'] != sources:
+        report = b1.read(REFERENCE.with_name('l2-decoder.json'))
     b1.require(report['protocol'] == 'L2' and report['baseline'] == b1.file_digest(REFERENCE)
                and report['sources'] == sources and report['settings'] == original['settings']
                and 'summary' in report and len(report['trials']) == 8,

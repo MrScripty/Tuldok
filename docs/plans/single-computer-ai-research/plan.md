@@ -2186,6 +2186,77 @@ fits. GPU verification of this new policy remains open. The effective
 update policy does not cover scheduled phases, physical compute parity
 or a trainer that misreports its work.
 
+## G18 · Keep scheduled decoder checkpoints in paired studies
+
+At 8fb0ea32 the decoder measures rotating saves. A matrix rejects its
+continued fits even when the design permits effective updates. Bind
+the measured prefix at a checkpoint due before the final update, with
+the same single global checkpoint interval and retention policy across
+attempts. Count earlier completed saves only. Do not fabricate a time
+for the save in progress, publish an incomplete meter or combine
+throughput across attempts. Preserve existing unscheduled and strict
+designs. Refuse shifted schedules, off-boundary saves and mixed evidence.
+
+Own `tuldok_log/{work,checkpoints}.py`, `tuldok_project/work_budget.py`,
+the byte decoder trainer, verifier and guide, tests for those paths,
+the project contract, this log and issues. Use isolated CPU PyTorch,
+Git and PostgreSQL. Compare an interrupted managed fit with a direct
+control, including retained rows, tensors, sample and all validation
+values. Require the four-fit study to reuse its recovered model for
+both panels and leave zero repeat builds. Test invalid windows,
+cadence, retention, offsets, partial steps, skipped updates and damaged
+evidence. Keep hardware tests separate from the CPU change.
+
+The pinned CPU environment also rejects the trainer source on a clean
+8fb0ea32 checkout. Extend the decoder benchmark and its tests to bind
+the updated source to fresh evidence in `g18-decoder.json`. Run the
+unchanged L2 protocol on core 4. Require all eight direct and managed
+fits to reproduce B1 scientific results in both modes and agree on
+each mode's checkpoint. Preserve earlier evidence and reject unknown
+source trees.
+
+### G18 verification
+
+Before the change the interrupted CPU study failed when asked to
+establish effective training work with scheduled phases. With
+`9baf1be1` and `01276f62` the BF16 trainer stopped after update 10,
+restored update 8 and completed 16. The first two warmups and six
+measured updates preceded the child's eight. The matrix reported two
+repeated updates and the declared cost. The retained trace, all tensors,
+sample and validation values matched direct training. Validation needed
+only the other three fits and evaluation. The final panel reused all
+four fits. Replanning each panel scheduled zero builds.
+
+The twice-interrupted fixture retained 1, 2 and 2 measured updates
+plus one initial warmup for 1,200 estimated FLOPs. Changed retention,
+offset, interval and final-save behavior all prevented comparison.
+An active save cannot contribute a speculative duration to its own
+receipt. Other periodic work and physical compute parity remain outside
+this design. The intermediate decoder inspector still requires a
+continuous trace. GPU recovery under this comparison policy remains open.
+
+On Linux Mint 22.2 use CPython 3.12.3, the L2 CPU packages, PostgreSQL
+16, temporary project and Git homes, CUDA hidden and one OpenBLAS,
+MKL and OMP thread. Run from the repository root with tests and the
+root on PYTHONPATH.
+
+```bash
+python -m unittest -v test_tuldok_{checkpoints,checkpoint_training,project_work_budget,project_matrix,project_continuation,project_uncertainty,project_training,decoder_diagnostics,decoder_audit,byte_decoder}
+python scripts/benchmark_decoder_recompute.py "$NEW_DIRECTORY" --core 4
+python -m unittest -v test_tuldok_decoder_benchmark
+```
+
+The first command ran 176 tests in 353.11 s on cores 8–11. The two
+skipped private volume tests passed separately in 13.76 s using the
+R8 mount. The last command passed all 17 tests. Ruff and Git checks
+passed. A clean `8fb0ea32` checkout also failed the original source
+assertion, so `69d2c17e` retains the older reference and adds the
+[new L2 runs](g18-decoder.json). All eight 50,563,072-parameter fits
+reproduced the B1 corpus, trace, learned weights, observations, scores,
+artifacts and ranking. Both modes had new source-dependent checkpoint
+digests, each identical across the two engines and repetitions. Some
+measurements overlapped other tests. Use them for correctness only.
+
 ## W4a · Math library settings across arms
 
 L1 showed that the trainer's internal thread count and matching

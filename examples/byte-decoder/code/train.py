@@ -169,8 +169,9 @@ def train(cfg, data, out, *, bare=False, resume=None):
             if fit.step < fit.total and fit.step % cfg['save_every'] == 0:
                 when = time.perf_counter()
                 if writer:
+                    prefix = meter.checkpoint_window() if fit.step > WARMUP else None
                     with meter.phase('checkpoint') if fit.step > WARMUP else nullcontext() as phase:
-                        item = writer.save(fit.step, fit.write)
+                        item = writer.save(fit.step, fit.write, window=prefix)
                         log.checkpoint(fit.step, item.path, loss=row['loss'])
                         size = item.size
                         if phase:

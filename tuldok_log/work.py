@@ -155,6 +155,23 @@ def validate(report):
         _validate_training(report)
 
 
+def recovery_schedule(report, *, prefix):
+    """Validate counted work and return the global checkpoint policy, if any."""
+    validate(report)
+    if report['format'] == COUNTED and 'phases' not in report:
+        return None
+    if (report['format'] != PERIODIC or 'training' not in report
+            or set(report['phases']) != {'checkpoint'}):
+        raise ValueError('Use counted training with no phases or one periodic checkpoint.')
+    save = report['phases']['checkpoint']
+    every = save['every']
+    if not save['skip_last'] or save['offset'] != report['training']['warmup_steps'] % every:
+        raise ValueError('Schedule checkpoints on global update boundaries and skip the final save.')
+    if prefix and (report['steps'] + save['offset']) % every:
+        raise ValueError('The checkpoint measurement must end at a scheduled save.')
+    return every, save['keep_last']
+
+
 class _Phase:
     def __init__(self, rotating):
         self.size = None
@@ -300,15 +317,29 @@ class WorkMeter:
                 self._pending.add(name)
         self._active = False
 
-    def summary(self):
-        self._ready()
-        if self._measured_steps is not None and self._data['steps'] != self._measured_steps:
-            raise ValueError('Complete the declared measured_steps before reporting.')
+    def _report(self):
         report = deepcopy(self._data)
         if self._training is not None:
             if report['format'] != PERIODIC:
                 report['format'] = COUNTED
             report['training'] = self._training.report(report['steps'])
+        return report
+
+    def checkpoint_window(self):
+        """Snapshot a counted prefix immediately before entering the due checkpoint phase."""
+        if self._active or self._pending != {'checkpoint'}:
+            raise ValueError('Read the checkpoint window before starting a due checkpoint phase.')
+        # Treat this step as the end of the prefix. skip_last excludes the
+        # pending save, whose duration and size cannot be known until it ends.
+        report = self._report()
+        recovery_schedule(report, prefix=True)
+        return report
+
+    def summary(self):
+        self._ready()
+        if self._measured_steps is not None and self._data['steps'] != self._measured_steps:
+            raise ValueError('Complete the declared measured_steps before reporting.')
+        report = self._report()
         validate(report)
         return report
 

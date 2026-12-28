@@ -36,7 +36,7 @@ class ByteDecoder(unittest.TestCase):
         cls.addClassCleanup(torch.set_rng_state, previous[2])
         torch.set_num_threads(1)
         with patch.object(sys, 'path', [str(EXAMPLE), str(EXAMPLE / 'code'), *sys.path]), patch.dict(sys.modules):
-            for name in ['prepare', 'corpus', 'model', 'train', 'evaluate', 'diagnose']:
+            for name in ['prepare', 'corpus', 'model', 'train', 'evaluate', 'diagnose', 'verify']:
                 sys.modules.pop(name, None)
             import prepare
             import corpus
@@ -44,6 +44,8 @@ class ByteDecoder(unittest.TestCase):
             import model
             import train
             import diagnose
+            import verify
+            cls.verify = verify
             cls.diagnose = diagnose
             cls.prep, cls.corpus, cls.model, cls.train, cls.evaluate = prepare, corpus, model, train, evaluate
 
@@ -262,6 +264,19 @@ class ByteDecoder(unittest.TestCase):
         self.train.train(cfg, data, direct, bare=True)
         self.assertEqual((output / 'trace.jsonl').read_bytes(), (direct / 'trace.jsonl').read_bytes())
 
+    def test_trace_requires_all_retained_rows_and_ignores_discarded_work(self):
+        first, last = self.root / 'first', self.root / 'last'
+        first.mkdir()
+        last.mkdir()
+        (first / 'trace.jsonl').write_bytes(b'{"step":1}\n{"step":2}\n{"step":')
+        segments = [(first, 1), (last, 1)]
+        for tail in [b'', b'{"step":3}\n', b'{"step":2}', b'{"step":2}\n{"step":3}\n']:
+            (last / 'trace.jsonl').write_bytes(tail)
+            with self.subTest(tail=tail), self.assertRaises(ValueError):
+                self.verify.trace(segments)
+        (last / 'trace.jsonl').write_bytes(b'{"step":2}\n')
+        self.assertEqual(self.verify.trace(segments), [{'step': 1}, {'step': 2}])
+
     def test_bf16_interruption_after_update_ten_resumes_from_eight(self):
         self.check_interruption(self.cfg)
 
@@ -321,7 +336,11 @@ class ByteDecoder(unittest.TestCase):
     def test_managed_recompute_matches_direct_and_replays_with_probes(self):
         self.check_managed('--recompute-blocks')
 
-    def check_managed(self, *options):
+    @unittest.skipUnless(os.environ.get('TULDOK_DATABASE_URL'), 'Use a disposable PostgreSQL cluster.')
+    def test_managed_recovery_counts_scheduled_prefix_and_reuses_all_fits(self):
+        self.check_managed(interrupt=True)
+
+    def check_managed(self, *options, interrupt=False):
         from decoder_audit_check import check_managed_audit
         from paired_case_check import check_paired_cases
         from test_tuldok_project_builds import GIT, _writable
@@ -349,6 +368,17 @@ class ByteDecoder(unittest.TestCase):
 
         command(sys.executable, EXAMPLE / 'prepare.py', root, *options)
         self.addCleanup(store.drop_project, json.loads((project / 'tuldok.json').read_bytes())['id'])
+        if interrupt:
+            trainer = root / 'code/train.py'
+            point = '            if fit.step < fit.total and'
+            source = trainer.read_text()
+            self.assertEqual(source.count(point), 1)
+            trainer.write_text(source.replace(point, """            if fit.step == 10 and not bare and not resume:
+                if cfg['seed'] == 17 and not cfg['window']:
+                    raise RuntimeError('Interrupt after the scheduled save.')
+""" + point))
+            path = root / 'design.json'
+            path.write_text(json.dumps(dict(json.loads(path.read_bytes()), recovery='effective-updates')))
         command(*GIT, '-C', root, 'init', '-q')
         commit('Pin study.')
         cli('connect', 'python', sys.executable)
@@ -364,7 +394,20 @@ class ByteDecoder(unittest.TestCase):
         commit('Pair the seeds.')
         direct = self.root / 'direct'
         command(sys.executable, EXAMPLE / 'direct.py', root, direct)
-        for stage, builds in [('validation', 6), ('final', 1)]:
+        if interrupt:
+            ref = 'recipes/span-full-s17'
+            failed = subprocess.run([sys.executable, '-m', 'tuldok_project', 'build', project, ref, '--yes'],
+                                    capture_output=True, timeout=180)
+            self.assertNotEqual(failed.returncode, 0)
+            parent = next(r for r in json.loads(cli('runs', '--json')) if r['reference'] == ref)
+            detail = json.loads(cli('run', parent['id'], '--json'))
+            self.assertEqual(detail['state'], 'failed')
+            checkpoint, = detail['recovery']['checkpoints']
+            self.assertEqual(checkpoint['step'], 8)
+            review = self.root / 'review.json'
+            cli('plan', ref, '--continue-from', parent['id'], '8', checkpoint['identity'], '--save-review', review)
+            cli('build', '--review', review, '--yes')
+        for stage, builds in [('validation', 4 if interrupt else 6), ('final', 1)]:
             if stage == 'final':
                 cli('save')
                 commit('Record validation.')
@@ -376,6 +419,18 @@ class ByteDecoder(unittest.TestCase):
             self.assertEqual((plan['counts']['build'], plan['gpu_steps']), (builds, 0))
             cli('build', target, '--yes')
             self.assertEqual(json.loads(cli('plan', target, '--json'))['counts']['build'], 0)
+            if interrupt:
+                result = v1.matrix(project, design, finalist='local' if stage == 'final' else None, report=True)
+                fit = result['fits']['span-full-s17']
+                self.assertTrue(result['complete'])
+                self.assertEqual(fit['window']['steps'], 8)
+                self.assertEqual(fit['window']['phases']['checkpoint']['offset'], 0)
+                self.assertEqual(fit['recovery']['steps'], 14)
+                self.assertEqual(fit['recovery']['logged_step_gap'], 2)
+                self.assertEqual(fit['recovery']['training']['total_flops'], design['ceiling_flops'])
+                if stage == 'final':
+                    self.assertEqual(result['validation']['fits'], result['fits'])
+                continue
             check_paired_cases(self, cli, design, target)
             if stage == 'validation':
                 check_managed_audit(self, root, cli, commit, command)

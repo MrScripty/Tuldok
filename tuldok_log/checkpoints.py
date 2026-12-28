@@ -68,14 +68,17 @@ def _validate_key(key):
         raise CheckpointError('Supply a printable compatibility key of 1 to 512 characters.')
 
 
-def _encode_window(window):
+def _encode_window(window, step):
     """Freeze the measured prefix before the trainer's serialization callback."""
     try:
-        work.validate(window)
+        schedule = work.recovery_schedule(window, prefix=True)
     except ValueError as exc:
         raise CheckpointError(f'Invalid checkpoint measurement. {exc}') from exc
-    if window['format'] != work.COUNTED or 'phases' in window:
-        raise CheckpointError('Use a counted training window without scheduled phases.')
+    if schedule:
+        warmup = window['training']['warmup_steps']
+        start = step - warmup - window['steps']
+        if step % schedule[0] or start < 0 or (start and warmup):
+            raise CheckpointError('The checkpoint step is off schedule or disagrees with the measured prefix.')
     return json.dumps(window, sort_keys=True, separators=(',', ':'))
 
 
@@ -159,7 +162,7 @@ def _receipt(directory, step):
             raise CheckpointError('Missing checkpoint format.')
         version = fields.pop('format')
         if version == _MEASURED:
-            window = _encode_window(fields.pop('window', None))
+            window = _encode_window(fields.pop('window', None), step)
         elif version == _FORMAT:
             window = None
         else:
@@ -294,7 +297,7 @@ def publish(output, step, write, *, compatibility, parent=None, window=None):
 def _publish(output, step, write, compatibility, parent, window):
     name = _slot(step)
     _validate_key(compatibility)
-    window = None if window is None else _encode_window(window)
+    window = None if window is None else _encode_window(window, step)
     if parent is not None and (not isinstance(parent, Checkpoint) or parent.compatibility != compatibility
                                or parent.step >= step):
         raise CheckpointError('Use an earlier checkpoint with the same compatibility key as parent.')
