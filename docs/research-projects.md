@@ -196,6 +196,14 @@ the candidate minus control difference, interval, warnings and worst
 cases. A positive loss difference means the candidate did worse.
 Individual cases and repeated seeds answer different questions.
 
+To investigate a regression, choose a seed under the case and click
+**Inspect pair**. For repeated measurements, select the full group
+as well. The seed value averages all its groups. The opened measurement
+can have a different sign. Compare both scores, expand their sources
+and open the producing runs to check settings and inputs. Prediction
+traces appear when the evaluator recorded them. Check the matrix again
+after a rebuild.
+
 For a completed test panel, choose the final benchmark and the
 saved finalist. This reads the existing evaluation. To select and
 build one, follow the [matrix workflow](contracts/project-folder.md#review-and-interpretation).
