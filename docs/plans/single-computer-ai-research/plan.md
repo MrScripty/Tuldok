@@ -5512,6 +5512,29 @@ PYTHONPATH=tests:. TULDOK_LARGE_WEIGHT_TEST=1 python -m unittest \
   test_tuldok_project_{weights,inside,model_graph,fields,service,http,v1,cli}
 ```
 
+## M6 · Does a trained decoder use distant attention keys?
+
+Start `feat/decoder-context-probe` at `8c177015` on main. A paired
+training comparison changes the weights too. On validation only,
+keep learned tensors, positions, input bytes and target bytes fixed
+and switch the attention mask at every layer. Measure both directions
+on the same windows. For each fit report the change in mean next-byte
+loss after the first local window, then average over training seeds.
+Rank worsened cases by mean loss increase. Treat each direction as a
+separate descriptive intervention. No retraining, selection or test
+inspection. Do not treat target bytes as independent replicates.
+
+Own `examples/byte-decoder/context_probe.py`, its guide, decoder tests
+and ledger. Use the current verified matrix and exact input products.
+Require each original case to replay within 1e-5 nats and each
+unchanged prefix to agree within 1e-5 per prediction. Reject missing
+positions beyond the window, bad product identities, changed inputs,
+nonfinite results and mismatched fits. Use CPU FP32 without importing
+project code or reading optimizer checkpoints. Verify against a manual
+mask swap, a restored model and a managed quick CPU matrix. Require
+deterministic repeat reports and zero new builds. Check that the same
+probe accepts the larger study once validation is available.
+
 ## G16 CUDA decoder continuation at study shape
 
 Use the original G15 recovery gate with the shutdown fix at f0cff20a
