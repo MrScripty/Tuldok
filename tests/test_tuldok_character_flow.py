@@ -265,3 +265,24 @@ class CharacterFlow(unittest.TestCase):
                 self.assertEqual(len(row['by_class']), 10)
                 self.assertLessEqual(row['max_error'], 1e-6)
         command(sys.executable, EXAMPLE / 'compare.py', root, self.root / 'paired.png')
+        before = json.loads(cli('runs', '--json'))
+        command(sys.executable, EXAMPLE / 'samplers/add.py', root)
+        commit('Add sampler comparisons.')
+        for stage in ('validation', 'final'):
+            original = 'benchmarks/chars-' + stage
+            target = 'benchmarks/sampling-' + stage
+            self.assertEqual(json.loads(cli('plan', original, '--json'))['counts']['build'], 0)
+            plan = json.loads(cli('plan', target, '--json'))
+            self.assertEqual((plan['counts']['build'], plan['gpu_steps']), (1, 0))
+            cli('build', target, '--yes')
+            self.assertEqual(json.loads(cli('plan', target, '--json'))['counts']['build'], 0)
+        checked = json.loads(command(sys.executable, EXAMPLE / 'samplers/report.py', root))
+        after = json.loads(cli('runs', '--json'))
+        self.assertEqual(len(after), len(before) + 24)
+        self.assertTrue({r['id'] for r in before} <= {r['id'] for r in after})
+        for split in ('validation', 'test'):
+            self.assertEqual(set(checked[split]), set(report['training']))
+            for name, row in checked[split].items():
+                self.assertEqual(row['fit'], report['training'][name]['run'])
+                self.assertEqual({k: m['calls'] for k, m in row['methods'].items()},
+                                 {'euler32': 32, 'euler8': 8, 'midpoint4': 8})
