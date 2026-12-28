@@ -2379,6 +2379,7 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
     returns true the build ends there with ok false. Without them nothing
     differs.
 
+    A launched sweep also returns sweep_run, the ID for inspecting its trial outcomes.
     Returns {plan_id, confirmed, ok, steps: [{reference, subject, run_id,
     state, problem, seconds}], skipped: [references already built]}.
     """

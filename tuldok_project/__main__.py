@@ -629,6 +629,10 @@ def _parser(only=None):
     cancelling.add_argument('run', help='a run id, or at least its first six characters')
     stopping = add('stop', [reading], 'for a run whose build is gone: kill what it left running and mark it unknown')
     stopping.add_argument('run', help='a run id, or at least its first six characters')
+    sweep = add('sweep', [database], 'list searches or inspect one sweep and its recorded trial decisions')
+    sweep.add_argument('name', nargs='?', help='sweep name or sweeps/NAME (omit to list)')
+    sweep.add_argument('--run', help='full sweep run ID (default latest), distinct from a trial run ID')
+    sweep.add_argument('--json', action='store_true', help='print the sweeps or sweep operation result')
     matrix = add('matrix', [reading], 'preview, save or analyse a matched multi-seed study')
     matrix.add_argument('design', help='matrix design JSON file or - for stdin')
     matrix.add_argument('--finalist', metavar='ARM', help='select one arm for a separate test panel')
@@ -2043,6 +2047,24 @@ def _crossed_units(result):
           f"{_plural(axes['panel_units'], axes['panel_unit'])}. Independence is a study assumption.")
 
 
+def _sweep(arguments, dsn):
+    from . import v1
+
+    if arguments.name is None:
+        if arguments.run is not None:
+            raise UsageError('Supply a sweep name with --run.')
+        result = v1.sweeps(arguments.folder, dsn=dsn)
+    else:
+        result = v1.sweep(arguments.folder, arguments.name, run=arguments.run, dsn=dsn)
+    if arguments.json:
+        _json(result)
+    else:
+        from .sweep_report import lines
+        for line in lines(result):
+            print(line)
+    return 0
+
+
 def _matrix(arguments, dsn):
     from . import builds, matrix
 
@@ -2783,6 +2805,13 @@ def _build(arguments, dsn):
                           dsn=dsn, on_event=_build_event)
     if not done['confirmed']:
         return 1
+    if done.get('sweep_run'):
+        import shlex
+        # A finished schedule can include failed, cancelled and reused fits.
+        print('Sweep finished.' if done['ok'] else 'Sweep stopped.')
+        print('Inspect trials with', shlex.join(['tu', 'sweep', _positional_path(arguments.folder),
+                                                made['sweep'], '--run', done['sweep_run']]))
+        return 0 if done['ok'] else 1
     ran = len(done['steps'])
     if done['ok']:
         if not arguments.scratch and any(ref.startswith('benchmarks/') for ref in made['targets']):
@@ -4024,6 +4053,8 @@ def _database_command(arguments):
             return _single_run(arguments, dsn)
         if arguments.command == 'stop':
             return _stop(arguments, dsn)
+        if arguments.command == 'sweep':
+            return _sweep(arguments, dsn)
         if arguments.command == 'matrix':
             return _matrix(arguments, dsn)
         if arguments.command == 'uncertainty':

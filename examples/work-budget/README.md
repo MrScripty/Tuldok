@@ -6,6 +6,9 @@ using one CPU thread. Each step predicts the next token. Five warmup
 updates precede the measured window. The saved weights include those
 updates. There is no download or GPU use.
 
+To compare early stopping with training both candidates to completion,
+see [Inspect a learning-rate sweep](#inspect-a-learning-rate-sweep).
+
 Use a [configured local Tuldok project profile](../../docs/research-projects.md)
 with a database. Start at the Tuldok checkout. Set `CPU` to the absolute
 path of a trusted Python interpreter with CPU PyTorch installed. Here
@@ -262,3 +265,67 @@ tu check-trials project "$PILOT" --control "$LONGER"
 The measurement stays in private run history. Different timing records
 can accompany identical model weights. See the
 [forecast assumptions](../../docs/contracts/project-folder.md#measured-training-budgets).
+
+## Inspect a learning-rate sweep
+
+Start at the checkout root in a Bash shell. Use a fresh directory and a
+trusted Python with Tuldok's requirements and CPU-only PyTorch installed.
+The checked run used Python 3.12 and torch 2.14.0+cpu. Set `CPU` to the
+absolute interpreter path. Configure a local database as above.
+
+The trainer reuses the attention layer from `fit.py`. Each random symbol
+predicts a partner token. Each rate starts from the same initialization
+and sees the same 240 batches of 16 sequences, with 64 prediction targets
+per sequence. Every 20 updates, validation measures next-token loss on
+64 fixed sequences checked for exact overlap with training. The panel
+is used for selection. It cannot establish performance on unseen data.
+
+```bash
+export PYTHONPATH="$PWD" CUDA_VISIBLE_DEVICES=""
+STUDY="$(mktemp -d)/search"
+PROJECT="$STUDY/project"
+"$CPU" examples/work-budget/halving.py prepare "$STUDY"
+git -C "$STUDY" init -q
+git -C "$STUDY" add code project
+git -C "$STUDY" commit -m "Compare two learning rates"
+"$CPU" -m tuldok_project check "$PROJECT"
+"$CPU" -m tuldok_project connect "$PROJECT" cpu "$CPU"
+```
+
+Review and confirm each build in the terminal. The control trains
+both rates to completion. The fresh search can stop the second fit.
+The third search starts with one fit. Save its history before extending it.
+
+```bash
+"$CPU" -m tuldok_project build "$PROJECT" sweeps/control
+"$CPU" -m tuldok_project build "$PROJECT" sweeps/fresh
+"$CPU" -m tuldok_project build "$PROJECT" sweeps/extend
+"$CPU" -m tuldok_project sweep "$PROJECT" extend --json > "$STUDY/first.json"
+```
+
+In `$PROJECT/sweeps/extend.json`, change only `budget.trials` from 1
+to 2. Commit that one file. The saved report stays outside the code
+and project folders.
+
+```bash
+git -C "$STUDY" commit -m "Extend the search" -- project/sweeps/extend.json
+"$CPU" -m tuldok_project build "$PROJECT" sweeps/extend
+"$CPU" -m tuldok_project sweep "$PROJECT" extend
+"$CPU" examples/work-budget/halving.py verify "$STUDY" > "$STUDY/results.json"
+```
+
+Expect the extended search to reuse the first fit and launch only
+the second. The first target at step 10 has no validation score.
+Look for the comparison at step 20 and the last logged step of the
+pruned trial. The gap includes log polling and process shutdown.
+The final logged step can trail the last update actually executed.
+
+Verification compares the recorded first fit, every logged training and
+validation loss against the corresponding control prefix, and every
+halving decision against the expected schedule. It expects the faster
+learner at 0.002 to win and the second fit to stop before 240 updates.
+Check the exit status even when JSON was written. Short jobs can finish
+before cancellation. Compare the control's new steps with the fresh
+search or with the **sum** of the first and extended searches. Elapsed
+seconds include process startup and shutdown. Repeat on your machine
+before using timings for planning.

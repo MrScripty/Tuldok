@@ -36,7 +36,10 @@ CPU forecasts missed the timing threshold. G9 separates measured work
 from overhead and compares [four rounds of forecasts](g9-calibration.json)
 under low CPU pressure. G10 verifies [rotating checkpoint costs](g10-decoder.json)
 for a prospective 96-update CPU decoder fit. G11 verifies early stopping
-with sparse validation logs and reused trials. W2 protects comparisons with a single shared
+with sparse validation logs and reused trials. G12 reproduces those
+decisions in [two small CPU decoder searches](g12-halving.json).
+Cancellation lagged the cutoff by 27 to 135 logged updates.
+W2 protects comparisons with a single shared
 measurement. W3 covers paired fit, case, source and session estimates
 and replay of eight small CPU fits. W4 covers matched multi-seed
 studies with validation, final evaluation, case regressions and a
@@ -4854,6 +4857,89 @@ disabled and no desktop connection. Ruff, Node syntax checks and Git
 whitespace checks passed. These trainers log controlled scores. Polling
 can allow extra steps. Verify real optimization and report the historical
 decisions from the CLI and Python before assessing compute savings.
+
+## G12 Inspect and reproduce a budgeted search
+
+Start `feat/research-sweep-report` at #319 (`f2d0be23`). The service
+already answers sweep queries. Make those same results available from
+the CLI and named Python calls. Keep recent history bounded, but accept
+an exact older ID only for the sweep that owns it. Show the recorded
+rule, goals, values, missed decisions, reuse, observed work and actual
+outcomes. Preserve earlier definitions across edits. Do not describe
+cancelled or failed trial processes as successful builds. Cover the
+empty, unbuilt, historical, wrong-ID and mixed-outcome cases. Own the
+sweep lookup and execution result, CLI, v1 helpers, sweep tests,
+project-folder contract, ledger and CPU example in examples/work-budget.
+
+Use the existing small attention decoder in a private Git project with
+one CPU thread and CPU-only PyTorch. Predeclare a two-rate comparison
+(0.002 and 0.000001, seed 1 for order) with identical initial weights,
+token batches and separate fixed validation sequences. Train up to 240
+updates of 16 × 64 tokens, log training every update and validation
+every 20 updates. Compare an unpruned control, fresh exact halving
+(first target 10, factor 2), and the same search extended from one to
+two trials. Require identical validation scores at common measured
+steps, identical decisions for fresh and extended searches, a reused
+first fit, one new launch on extension, and no change to prior evidence.
+Record actual final logged steps and elapsed times. Expect an early
+stop for the slower learner before 240 updates. Report late cancellation,
+a different winner or no savings if observed. Do not infer general speed,
+test quality or GPU performance from this check.
+
+### G12 verification
+
+At `f2d0be23` exact lookup failed after 20 newer records. The CLI
+lacked a sweep read and counted cancelled processes as successes at
+the end of a finished schedule. At `0334c370`, the build prints its
+own inspection command. The CLI and Python helpers return the service
+results. Tests check the exact historical ID after 20 newer records,
+reject prefixes and other sweeps' IDs, preserve evidence after editing,
+and separate completion from pruning and process failure. At `7ca16a7a`
+the text also quantifies how far the log advanced past a pruning
+threshold, without inferring a gap on old rows or completed replays.
+
+Follow the [CPU example](../../../examples/work-budget/README.md#inspect-a-learning-rate-sweep)
+at `b7e9ae5e`. Run `prepare`, commit in a new repository, connect CPU
+PyTorch, build control, fresh and extend, save the first JSON, raise
+the trial budget, commit, rebuild extend and run `verify`. Used
+`--yes` after review. Two independent project stores on one private
+PostgreSQL 16 server, Linux Mint 22.2, Core Ultra 9 275HX, one thread,
+Python 3.12.3, torch 2.14.0+cpu and CUDA hidden. The second run used
+a folder with spaces during the regression suite. These are workflow
+repetitions with the same seeds. [Results](g12-halving.json) include
+project commits, trainer digests, fit IDs, elapsed seconds and scores.
+
+| Search | First project, new steps | Seconds | Repeat, new steps | Seconds |
+| --- | ---: | ---: | ---: | ---: |
+| Full control | 480 | 8.478 | 480 | 9.355 |
+| Fresh halving | 382 | 7.888 | 287 | 8.199 |
+| First fit | 240 | 4.158 | 240 | 4.600 |
+| Extension alone | 155 | 3.745 | 110 | 3.744 |
+| First fit and extension | 395 | 7.903 | 350 | 8.343 |
+
+All twelve distinct fits matched their control prefixes on every
+logged training and validation loss. All searches selected 0.002 at
+final validation loss 2.4600486755371094. Each extension reused the
+exact first fit and started one new process. Both skipped step 10,
+compared two scores at 20 and made the same decisions as fresh
+halving. An in-memory perturbation of one decision score failed
+verification. The weaker fits logged through steps 142 and 155 in
+the first project, 47 and 110 in the second. These figures bound
+observed work only. They do not establish a typical speedup or a
+quality advantage. Next, shorten the delay between a qualifying
+observation and cancellation and measure overhead on a full fit.
+
+With `PYTHONPATH=tests:.` and the disposable database configured,
+the following command passed 227 tests in 136.028 s, including 47
+sweep tests. A prior invocation omitted the tests directory and
+failed import before running any cases. Ruff and Git whitespace
+checks passed.
+
+```sh
+python -m unittest -v test_tuldok_project_sweeps test_tuldok_project_check \
+  test_tuldok_project_offline_check test_tuldok_project_training \
+  test_tuldok_project_build_requests test_tuldok_project_v1 test_tuldok_project_cli
+```
 
 ## Remaining acceptance
 

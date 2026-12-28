@@ -555,6 +555,18 @@ def trial(directory, name, command, *, outputs, confirm: Callable[[TrialReview],
                           dsn=dsn, on_event=on_event)
 
 
+def sweeps(directory, *, dsn=None):
+    """List the current sweeps with the latest recorded outcomes, without starting work."""
+    with Project(directory, dsn=dsn) as project:
+        return project.call('sweeps')
+
+
+def sweep(directory, name, *, run=None, dsn=None):
+    """Inspect trials under their recorded rules. Supply a full sweep run ID or omit for latest."""
+    with Project(directory, dsn=dsn) as project:
+        return project.call('sweep', sweep=name, **({'run': run} if run is not None else {}))
+
+
 def matrix(directory, design, *, save=None, report=False, finalist=None, dsn=None):
     """Preview a matched study, save reviewed definitions or analyse current products without launching work."""
     from . import builds, matrix as studies
@@ -699,6 +711,10 @@ def capabilities():
                                             'save_cli': 'tu script PROJECT --from-preview FILE',
                                             'save_python': 'save_script_preview',
                                             'requires_database_for_save': True, 'create_only': True}},
+            'sweeps': {'python': 'sweeps', 'cli': 'tu sweep', 'operation': 'sweeps',
+                       'requires_database': True, 'executes_project_code': False},
+            'sweep': {'python': 'sweep', 'cli': 'tu sweep PROJECT NAME', 'operation': 'sweep',
+                      'requires_database': True, 'executes_project_code': False},
             'matrix': {'format': 'tuldok_matrix_review_v1', 'python': 'matrix',
                        'cli': 'tu matrix', 'requires_database': True, 'executes_project_code': False},
             'uncertainty': {'format': 'tuldok_uncertainty_v1', 'python': 'uncertainty',
