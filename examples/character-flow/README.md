@@ -122,6 +122,30 @@ from a clean clone. Connect Python and build the saved definitions
 without creating another matrix. Allow space for both copies of the
 products.
 
+## Forecast one full fit
+
+For a [checked forecast](../../docs/plans/single-computer-ai-research/plan.md#g23-results),
+prepare a separate `study` project with the GPU limits above. The
+`cuda-pilot` profile changes the save interval. Before expanding any
+matrix, set `run.settings.steps` in `project/recipes/flow.json`
+to 2998. Keep `save_every` at 1000. Commit, connect Python and
+run the following using the helper in this guide. Replace PILOT
+with the training run ID. The target counts images after two warmups.
+
+```bash
+character_project plan recipes/flow
+character_project build recipes/flow
+character_project budget PILOT --hours 8 --units 5119488 --json
+```
+
+Review time, sampled GPU memory and free disk. The scheduled output
+estimate covers logs and the last two checkpoints at completion.
+Allow extra space for the pilot, staging and a third save during
+rotation. To check it, restore only `steps` to 19998, commit and
+repeat plan and build. Expect reuse of the data. Repeat the budget
+command with `--actual FULL` using the new run ID. Preserve the
+original code and logging library when resuming older studies.
+
 ## Prepare local inputs
 
 Read the [attribution and redistribution terms](ATTRIBUTION.md). The first
