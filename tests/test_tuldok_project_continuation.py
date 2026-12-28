@@ -202,9 +202,11 @@ if step == 2:
 
     def test_disk_exhaustion_during_staging_is_retryable(self):
         self.interrupt()
-        for code in (errno.ENOSPC, errno.EDQUOT):
+        for code, overlap in ((errno.ENOSPC, False), (errno.EDQUOT, False), (errno.ENOSPC, True)):
             error = OSError(code, os.strerror(code), 'private-payload')
-            with mock.patch.object(checkpoints.shutil, 'copyfileobj', side_effect=error):
+            copy = (os, 'pread') if overlap else (checkpoints.shutil, 'copyfileobj')
+            with mock.patch.object(checkpoints, '_can_overlap', return_value=overlap), \
+                    mock.patch.object(*copy, side_effect=error):
                 failed = builds.execute(self.folder, self.review(), confirm=lambda _: True)['steps'][0]
             self.assertEqual(failed['state'], 'failed')
             self.assertIn('stage the checkpoint', failed['problem'])

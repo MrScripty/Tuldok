@@ -1,5 +1,6 @@
 """Exercise the checkpoint publication boundary on a local filesystem and in fresh workers."""
 import errno
+import fcntl
 import hashlib
 import json
 import os
@@ -7,8 +8,9 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from tuldok_log import Logger, TrainingCost, WorkMeter, checkpoints as cp
 
@@ -39,6 +41,84 @@ class Checkpoints(unittest.TestCase):
         with cp.open_checkpoint(self.output, item.step, identity=item.identity, compatibility=KEY) as stream:
             self.assertFalse(stream.writable())
             return stream.read()
+
+    def stage(self, name='copy'):
+        destination = self.output / name
+        destination.mkdir()
+        with patch.object(cp, '_PARALLEL_COPY', 1):
+            cp.stage_checkpoint(self.output, destination, self.previous)
+        return destination / self.previous.path
+
+    @patch('os.sched_getaffinity', return_value={4, 6})
+    def test_staging_overlaps_digest_and_short_reads_on_a_pinned_file(self, affinity):
+        started, copying = threading.Event(), threading.Event()
+        digest, read = hashlib.file_digest, os.pread
+        offsets = []
+
+        def verify(stream, algorithm):
+            started.set()
+            self.assertTrue(copying.wait(5))
+            return digest(stream, algorithm)
+
+        def partial(fd, length, offset):
+            self.assertTrue(started.wait(5))
+            copying.set()
+            offsets.append(offset)
+            return read(fd, min(length, 3), offset)
+
+        with patch.object(hashlib, 'file_digest', verify), patch.object(os, 'pread', partial):
+            staged = self.stage()
+        self.assertEqual(offsets, [0, 3, 6])
+        self.assertFalse(staged.samefile(self.output / self.previous.path))
+        self.assertEqual(staged.read_bytes(), b'previous')
+
+    @patch('os.sched_getaffinity', return_value={4, 6})
+    def test_staging_checks_both_payloads_even_if_the_other_reads_correctly(self, affinity):
+        with patch.object(os, 'pread', return_value=b'bad copy'), self.assertRaisesRegex(
+                cp.CheckpointError, 'digest mismatch'):
+            self.stage('bad-copy')
+        self.assertEqual(self.load(self.previous), b'previous')
+        (self.output / self.previous.path).write_bytes(b'bad data')
+        with patch.object(os, 'pread', return_value=b'previous'), self.assertRaisesRegex(
+                cp.CheckpointError, 'digest mismatch'):
+            self.stage('bad-source')
+        self.assertFalse(list((self.output / 'bad-source').rglob('*.json')))
+
+    @patch('os.sched_getaffinity', return_value={4, 6})
+    def test_staging_does_not_follow_a_replaced_source(self, affinity):
+        read = os.pread
+        source = self.output / self.previous.path
+
+        def replace(fd, length, offset):
+            source.unlink()
+            source.write_bytes(b'replaced')
+            return read(fd, length, offset)
+
+        with patch.object(os, 'pread', replace), self.assertRaises(cp.CheckpointError):
+            self.stage()
+        self.assertEqual((self.output / 'copy' / self.previous.path).read_bytes(), b'previous')
+
+    @patch('os.sched_getaffinity', return_value={4, 6})
+    def test_incomplete_staging_does_not_publish_or_hold_the_read_lock(self, affinity):
+        with patch.object(os, 'pread', return_value=b''), self.assertRaisesRegex(cp.CheckpointError, 'Incomplete'):
+            self.stage('empty')
+        self.assertFalse(list((self.output / 'empty').rglob('*.json')))
+        with (self.output / self.previous.path).open('rb') as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            target = Mock()
+            target.write.return_value = 1
+            with self.assertRaisesRegex(cp.CheckpointError, 'Incomplete'):
+                cp._copy_pinned(stream.fileno(), target, self.previous)
+
+    def test_staging_can_run_serially_with_limited_cpu_or_threads(self):
+        with patch.object(os, 'pread', side_effect=AssertionError('Unexpected parallel read')):
+            with patch.object(os, 'sched_getaffinity', return_value={4}):
+                self.assertEqual(self.stage('single').read_bytes(), b'previous')
+            with patch.object(os, 'sched_getaffinity', side_effect=OSError):
+                self.assertEqual(self.stage('unknown').read_bytes(), b'previous')
+            with patch.object(os, 'sched_getaffinity', return_value={4, 6}), patch(
+                    'concurrent.futures.ThreadPoolExecutor.submit', side_effect=RuntimeError):
+                self.assertEqual(self.stage('limited').read_bytes(), b'previous')
 
     def test_measured_prefix_survives_staging_without_changing_legacy_bytes(self):
         old = dict(step=2, size=8, sha256=hashlib.sha256(b'previous').hexdigest(), compatibility=KEY,

@@ -227,8 +227,8 @@ def discover(output):
 
 
 @contextmanager
-def open_checkpoint(output, step, *, identity, compatibility):
-    """Yield the selected read-only stream, rewound after verification. Never select a fallback."""
+def _pinned(output, step, identity, compatibility):
+    """Pin the selected inode for internal readers. Payload bytes are still unverified."""
     name = _slot(step)
     _validate_key(compatibility)
     with ExitStack() as opened:
@@ -244,17 +244,67 @@ def open_checkpoint(output, step, *, identity, compatibility):
                 fcntl.flock(stream, fcntl.LOCK_SH)
         # Pin only this state during a potentially long verification or load.
         before = _check_size(stream, item)
-        if hashlib.file_digest(stream, 'sha256').hexdigest() != item.sha256 or _check_size(stream, item) != before:
-            raise CheckpointError(f'Checkpoint digest mismatch at step {step}.')
-        stream.seek(0)
-        yield stream
+        yield stream, item, before
         if _check_size(stream, item) != before:
             raise CheckpointError(f'Checkpoint changed while loading step {step}.')
 
 
+def _verify(stream, item, before):
+    if hashlib.file_digest(stream, 'sha256').hexdigest() != item.sha256 or _check_size(stream, item) != before:
+        raise CheckpointError(f'Checkpoint digest mismatch at step {item.step}.')
+
+
+@contextmanager
+def open_checkpoint(output, step, *, identity, compatibility):
+    """Yield the selected read-only stream, rewound after verification. Never select a fallback."""
+    with _pinned(output, step, identity, compatibility) as (stream, item, before):
+        _verify(stream, item, before)
+        stream.seek(0)
+        yield stream
+
+
+_PARALLEL_COPY = 64 << 20
+
+
+def _can_overlap(size):
+    try:
+        return size >= _PARALLEL_COPY and len(os.sched_getaffinity(0)) > 1
+    except (AttributeError, OSError):
+        return False
+
+
+def _copy_pinned(fd, target, item):
+    # Never share the digest reader's file position or follow a replaced path.
+    offset = 0
+    while offset < item.size:
+        data = os.pread(fd, min(1 << 20, item.size - offset), offset)
+        if not data or target.write(data) != len(data):
+            raise CheckpointError(f'Incomplete checkpoint copy at step {item.step}.')
+        offset += len(data)
+
+
+def _copy_verified(source, target, item, before):
+    """Overlap the source digest with a private copy. Both must finish before writing the receipt."""
+    if _can_overlap(item.size):
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            try:
+                verified = pool.submit(_verify, source, item, before)
+            except RuntimeError:
+                # Thread creation may be unavailable under a process limit.
+                verified = None
+            if verified is not None:
+                _copy_pinned(source.fileno(), target, item)
+                verified.result()
+                return
+    _verify(source, item, before)
+    source.seek(0)
+    shutil.copyfileobj(source, target, length=1 << 20)
+
+
 def stage_checkpoint(output, destination, item):
     """Copy one pinned receipt to an empty private staging area, preserving its origin."""
-    with open_checkpoint(output, item.step, identity=item.identity, compatibility=item.compatibility) as source:
+    with _pinned(output, item.step, item.identity, item.compatibility) as (source, selected, before):
         with _directory(destination) as target:
             os.mkdir(_ROOT, 0o700, dir_fd=target)
             with _directory(_ROOT, target) as root:
@@ -262,7 +312,7 @@ def stage_checkpoint(output, destination, item):
                 os.mkdir(name, 0o700, dir_fd=root)
                 with _directory(name, root) as directory:
                     with _file(directory, _STATE, create=True) as stream:
-                        shutil.copyfileobj(source, stream, length=1024 * 1024)
+                        _copy_verified(source, stream, selected, before)
                     with _file(directory, item.identity + '.json', create=True) as stream:
                         stream.write(item._manifest())
     with open_checkpoint(destination, item.step, identity=item.identity, compatibility=item.compatibility):
