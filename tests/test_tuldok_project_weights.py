@@ -821,6 +821,54 @@ class WeightsProducts(builds_base.BuildCase):
 @unittest.skipUnless(builds_base.DATABASE, 'TULDOK_DATABASE_URL is not set; database tests need a disposable cluster.')
 class Operations(WeightsProducts):
 
+    def test_full_scan_finds_one_change_outside_the_interactive_sample(self):
+        from scripts.check_weight_comparison import model
+        from test_tuldok_project_cli import run
+
+        def declare(document):
+            document['run']['outputs'] = {'model': {'path': 'weights', 'role': 'weights'}}
+
+        self.edit('recipes/fit-a', declare)
+        large = os.environ.get('TULDOK_LARGE_WEIGHT_TEST') == '1'
+        n = 1_000_000_000 if large else 77 * 8192
+        if large:
+            self.assertGreater(shutil.disk_usage(self.temporary).free, 9 << 30)
+        each = n // 77 // 4 * 4
+        sizes = [each] * 76 + [n - 76 * each]
+        runs = []
+        for shards in (8, 9):
+            root = self.temporary / f'model-{shards}'
+            root.mkdir()
+            model(root, 'model', shards, 'BF16', sizes, (1, 1, 1, 1))
+            if shards == 9:
+                with (root / 'model-00009-of-00009.safetensors').open('r+b') as handle:
+                    handle.seek(-2 * (sizes[-1] - 512), os.SEEK_END)
+                    handle.write(struct.pack('<H', 0x4000))
+            files = {'weights/' + p.name: str(p) for p in root.iterdir()}
+            manifest = dict(format='tuldok_adoption_v1', products=[dict(reference='recipes/fit-a', files=files)])
+            with self.opened() as project:
+                done = adoption.adopt(project, adoption.make_plan(project, manifest, replace=True))
+            runs.append(done['entries'][0]['run_id'])
+        path = 'weights/model.safetensors.index.json'
+        args = dict(run=runs[1], path=path, other_run=runs[0], other_path=path, sample_per_tensor=4096)
+        sample = self.service.call('weights_compare', args, OWNER, contract_version=3)
+        self.assertEqual(sample['total']['parameters'], 77 * 4096)
+        self.assertFalse(sample['coverage']['complete'])
+        self.assertEqual(sample['total']['difference_norm'], 0)
+        if large:
+            with self.assertRaises(store.ProjectError) as refused:
+                self.call('weights_compare', **{k: v for k, v in args.items() if k != 'sample_per_tensor'})
+            self.assertEqual(refused.exception.code, 'too-large')
+        engine = 'numpy' if large else 'python'
+        result = run('compare-weights', self.folder, runs[1], path, runs[0], path, '--json', '--engine', engine)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        scan = json.loads(result.stdout)
+        self.assertTrue(scan['coverage']['complete'])
+        self.assertEqual(scan['total']['parameters'], n)
+        self.assertEqual(scan['total']['difference_norm'], 1)
+        self.assertEqual(scan['total']['largest_change'], 1)
+        self.assertEqual([r['array'] for r in scan['tensors'] if r['difference_norm']], ['block.76.weight'])
+
     def test_cli_does_not_report_a_clean_scan_for_nonfinite_values(self):
         from test_tuldok_project_cli import run
 
@@ -954,6 +1002,32 @@ class Operations(WeightsProducts):
         self.assertEqual(before, after)
         with self.opened() as project:
             self.assertEqual(project._execute('SELECT count(*) FROM {schema}.activity').fetchone()[0], 0)
+
+
+class ScanEvidence(unittest.TestCase):
+    def test_recorded_scans_match_the_full_analytical_pattern(self):
+        path = Path(__file__).resolve().parents[1] / 'docs/plans/single-computer-ai-research/m5-scans.json'
+        record = json.loads(path.read_text())
+        self.assertEqual(record['protocol'], 'M5')
+        expected = [('python', 'BF16', 1_000_000_000, 8)]
+        expected += [('numpy', 'BF16', 1_000_000_000, 8)] * 3
+        expected += [('numpy', 'F16', 100_000_000, 4)] * 3
+        expected += [('numpy', 'F32', 100_000_000, 4)] * 3
+        expected += [('numpy', 'BF16', 20_029_440, 0)] * 3
+        for trial, settings in zip(record['trials'], expected, strict=True):
+            self.assertEqual(tuple(trial[k] for k in ('engine', 'dtype', 'parameters', 'shards')), settings)
+            self.assertTrue(trial['complete'])
+            self.assertIsNone(trial['sample_per_tensor'])
+            self.assertEqual((trial['tensors'], trial['unread']), (77, 0))
+            self.assertEqual(trial['compared'], trial['parameters'])
+            # Each four-value cycle contributes 0.5² + 0² + 0.5² + 1².
+            norm = math.sqrt(0.375 * trial['parameters'])
+            self.assertEqual(trial['expected'], norm)
+            self.assertTrue(math.isclose(trial['measured'], norm, rel_tol=1e-12))
+            self.assertTrue(0 < trial['peak_mib'] < 128)
+            self.assertGreater(trial['seconds'], 0)
+            if trial['engine'] == 'numpy':
+                self.assertLess(trial['seconds'], 30)
 
 
 class Published(unittest.TestCase):
