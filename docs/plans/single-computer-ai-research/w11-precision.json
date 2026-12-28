@@ -1,0 +1,101 @@
+{
+  "numpy": "2.5.5",
+  "scipy": "1.18.1",
+  "seed": 20261228,
+  "trials": 100000,
+  "maximum_relative_error": 1.673994276529811e-12,
+  "normal": {
+    "half_width": {
+      "scheduled": 100000,
+      "missed": 43011,
+      "fraction_all": 0.43011,
+      "fraction_scheduled": 0.43011
+    },
+    "cautious_half_width": {
+      "scheduled": 77029,
+      "missed": 1467,
+      "fraction_all": 0.01467,
+      "fraction_scheduled": 0.01904477534435083
+    }
+  },
+  "lognormal": {
+    "half_width": {
+      "scheduled": 99332,
+      "missed": 36564,
+      "fraction_all": 0.36564,
+      "fraction_scheduled": 0.3680989006563847
+    },
+    "cautious_half_width": {
+      "scheduled": 86504,
+      "missed": 9564,
+      "fraction_all": 0.09564,
+      "fraction_scheduled": 0.11056136132433182
+    }
+  },
+  "validation_examples": {
+    "decoder": {
+      "pilot_sd": 0.048625140590225914,
+      "assumptions": "Plan one fresh two-arm 95% paired t interval on the same validation cases. Assume independent, identically distributed normal seed differences. The cautious scenario allows for uncertainty in both pilot and future spread. Fix the sample size before training. Neither scenario guarantees precision or significance. Training FLOPs exclude evaluation and retries. Check result file sizes separately.",
+      "target_half_width": 0.02,
+      "half_width_plan": {
+        "pairs": 26,
+        "training_flops": "308062129942953984",
+        "half_width": 0.01964011932326511,
+        "cautious_half_width": 0.07038093903765819
+      },
+      "cautious_half_width_plan": null,
+      "at_limit": {
+        "pairs": 64,
+        "training_flops": "758306781398040576",
+        "half_width": 0.012146198728402424,
+        "cautious_half_width": 0.04059352839415537
+      }
+    },
+    "image": {
+      "pilot_sd": 7.228318754803282e-05,
+      "assumptions": "Plan one fresh two-arm 95% paired t interval on the same validation cases. Assume independent, identically distributed normal seed differences. The cautious scenario allows for uncertainty in both pilot and future spread. Fix the sample size before training. Neither scenario guarantees precision or significance. Training FLOPs exclude evaluation and retries. Check result file sizes separately.",
+      "target_half_width": 0.0001,
+      "half_width_plan": {
+        "pairs": 5,
+        "training_flops": "7562644684800000",
+        "half_width": 8.9751431653803e-05,
+        "cautious_half_width": 0.0004036236895079222
+      },
+      "cautious_half_width_plan": {
+        "pairs": 28,
+        "training_flops": "42350810234880000",
+        "half_width": 2.8028494102842147e-05,
+        "cautious_half_width": 9.975761318601673e-05
+      },
+      "at_limit": {
+        "pairs": 64,
+        "training_flops": "96801851965440000",
+        "half_width": 1.8055803027483054e-05,
+        "cautious_half_width": 6.034387953504313e-05
+      }
+    },
+    "plume": {
+      "pilot_sd": 0.0030235311252238264,
+      "assumptions": "Plan one fresh two-arm 95% paired t interval on the same validation cases. Assume independent, identically distributed normal seed differences. The cautious scenario allows for uncertainty in both pilot and future spread. Fix the sample size before training. Neither scenario guarantees precision or significance. Training FLOPs exclude evaluation and retries. Check result file sizes separately.",
+      "target_half_width": 0.01,
+      "half_width_plan": {
+        "pairs": 3,
+        "training_flops": "712460206080000",
+        "half_width": 0.00751086769081942,
+        "cautious_half_width": 0.037959958849401634
+      },
+      "cautious_half_width_plan": {
+        "pairs": 9,
+        "training_flops": "2137380618240000",
+        "half_width": 0.002324091759228217,
+        "cautious_half_width": 0.009448452338504979
+      },
+      "at_limit": {
+        "pairs": 64,
+        "training_flops": "15199151063040000",
+        "half_width": 0.0007552556036385163,
+        "cautious_half_width": 0.0025241221946627535
+      }
+    }
+  }
+}

@@ -2457,6 +2457,53 @@ The field is absent from incomplete and descriptive comparisons and
 can be absent from older reports. It has no effect on selection,
 approval or the primary analysis.
 
+**How many fresh pairs could narrow the interval?** Open **Plan a
+fresh comparison** in a validation report. Enter the margin on one
+side of the mean difference in metric units. For example, use 0.02
+for a total width of 0.04 nats per byte. The command line equivalent is
+
+```sh
+tu matrix project design.json --report --target-half-width 0.02
+```
+
+In Python use `v1.matrix("project", design, report=True, target_half_width=0.02)`.
+Each validation report includes `followup[arm]` with either a `reason`
+or the pilot sample standard deviation `pilot_sd` and a `grid` by
+fresh pair count. With a positive finite target, `half_width_plan`
+and `cautious_half_width_plan` give the first qualifying rows or null
+if out of reach. The command's exit status still describes the original
+comparison. Planning never changes it, selects a finalist or starts a fit.
+
+Both scenarios describe a separate two-sided 95% paired t interval,
+even if the pilot used a bootstrap. Fix one contrast, the validation
+panel and its weighting. Assume independent, identically distributed
+normal seed differences across both studies. Use new seeds, predeclare
+the count and keep the pilot out of the new estimate. Few seeds make
+these assumptions hard to check. Missing or shared fits, zero spread
+and crossed inference cannot supply a plan. Final reports omit planning.
+
+* **Same spread** uses the pilot SD as the future sample SD. For n
+  new pairs, `half_width` is that SD times the 97.5th percentile of
+  Student's t with n−1 degrees of freedom divided by √n.
+* **Cautious** allows for uncertainty in both SDs. Let d be the pilot
+  pair count minus one, f = n−1 and Q(p,k) the chi-square quantile
+  at probability p with k degrees of freedom. Multiply the first
+  margin by √(d/Q(0.05,d)) to use a one-sided 95% upper bound on
+  population SD, then by √(Q(0.95,f)/f) for the upper 95th percentile
+  of the future sample SD relative to population SD.
+
+Under these assumptions, in repeated studies the chance of both
+scheduling and missing the cautious target is at most 10% by the
+union bound. This includes pilots that cannot schedule. Conditioning
+on scheduling, selecting among arms, skew or stopping early can change
+the risk. Neither scenario estimates power or promises a decisive result.
+
+Each row prices two complete fits per seed using the pilot's effective
+training cost. `training_flops` is an integer string. Allow extra work
+for retries and evaluation. The grid respects 64 pairs and 200,000
+metric rows at the observed panel size. Check file sizes, available
+storage, wall time and any separate final panel before scheduling.
+
 In a report, each regression example can include `group_count` and
 `groups`. The latter contains the first 16 full measurement keys of at
 most 1,024 UTF-8 bytes each in the first control's file order. The empty
@@ -2759,6 +2806,31 @@ Buildable steps display command templates as argument arrays. Use JSON
 for exact spacing. Free space is advisory. These examples omit command
 templates and live notes for brevity.
 
+### Score CPU subjects together
+
+For an independent per-subject evaluator, try
+`tu build project benchmarks/validation --evaluation-jobs 2`.
+Choose 1 to 4. The default is 1. Review the plan and leave enough
+memory, CPU threads and disk for every simultaneous command. For
+example, two subjects using four threads each can use eight threads
+at once. Limits still apply per run. Plan totals describe work and
+storage across all subjects. They do not predict parallel elapsed time.
+
+This setting applies only to the current committed local CLI build.
+Keep one job for scratch builds, sweeps or commands that share writable
+files or depend on execution order. Each process should write only to
+its own `{output}`. Training, other steps, GPU benchmarks and builds
+requested through the workspace keep their existing order. A CPU
+evaluation can still use a previously trained GPU model.
+
+Tuldok groups pending subjects in definition order within a single
+benchmark. Commands can start or finish in either order within a
+group. Each retains its own run ID, supervisor, input checks, output
+and logs. A failure or cancellation stops the next group. Already
+admitted siblings can finish and publish valid results. To stop the
+active group use Ctrl+C. To cancel just one run use its run ID.
+Review `tu plan` before retrying. Completed subjects can be reused.
+
 ### Edit during a committed build
 
 Each command starts only on the clean, approved revision. If you
@@ -2985,7 +3057,7 @@ and up to one hour each:
 
 ```
 uv venv --python PYTHON TARGET
-uv pip install --python TARGET/bin/python -r CODE_ROOT/REQUIREMENTS [--extra-index-url URL]...
+uv pip install --python TARGET/bin/python -r CODE_ROOT/REQUIREMENTS [--extra-index-url URL]... [--compile-bytecode]
 ```
 
 `TARGET` is `<local home>/environments/<name>`, `PYTHON` the definition's
@@ -2997,6 +3069,14 @@ goes to `TARGET.log`, which is replaced each time.
 | --- | --- |
 | `--dry-run` | Prints each command on its own line as it would be run, then the target and the log path. Nothing is made and nothing is run. |
 | `--replace` | A target that exists and is not empty is refused without this option; with it, the target is removed first. |
+| `--compile-bytecode` | Asks uv to compile Python files in the installed packages during installation. This costs setup time and disk space and can shorten repeated starts. Omit it to keep the previous command and uv defaults. |
+
+Compilation requires a uv version that accepts the flag. Review the
+commands with `--dry-run` before installing. The flag applies only to
+that installation. It leaves connected interpreters alone. Treat the
+package caches as executable code and keep them private. Install package
+changes in a fresh environment instead of editing cached dependencies
+in place. The normal environment check still checks package versions.
 
 When a command fails or runs out of time, the half-made target is removed,
 the log is kept, nothing is recorded, and the refusal ends with the last lines
@@ -3017,7 +3097,7 @@ prints that directory's path, to delete by hand when it is no longer needed.
 | `environments` | Prints one row per environment: reference, state, origin, when it was last checked and the interpreter; under it the versions the last check found (with what the definition asks for where they differ) and its problems, or how to set it up. A closing line says how many are ready. |
 | `connect ENVIRONMENT INTERPRETER` | Records and checks an existing interpreter. Exit status 1 when the check fails. |
 | `check-environment [ENVIRONMENT...]` | Checks the named environments again, or every recorded one when none is named. Exit status 1 when any fails, or when a named one is not set up. |
-| `set-up ENVIRONMENT [--dry-run] [--replace]` | Installs, records and checks the environment, or with `--dry-run` prints what it would run. Exit status 1 when it is refused, a command fails, or the check fails. |
+| `set-up ENVIRONMENT [--dry-run] [--replace] [--compile-bytecode]` | Installs, records and checks the environment, or with `--dry-run` prints what it would run. Exit status 1 when it is refused, a command fails, or the check fails. |
 | `disconnect ENVIRONMENT` | Removes the record. |
 
 An environment may be named bare (`lab-cpu`) or as a reference
@@ -3120,7 +3200,9 @@ state, its command line, the code and inputs it used and how it ended.
    under the output directory, and a benchmark's results are imported. Then
    the output directory becomes the definition's current product (one per
    subject for a benchmark).
-8. A run that does not succeed stops the build. Later steps are not run.
+8. A run that does not succeed stops the build before later steps.
+   With [parallel CPU evaluation](#score-cpu-subjects-together), other
+   subjects admitted to the same group can finish.
 
 A step whose command cannot even be started (a program that is not found, an
 input with no current product, a settings file that cannot be read) is
@@ -3899,7 +3981,7 @@ run's build is alive; use `cancel` for that.
 | `progress RUN [--follow]` | The run's state, its last progress event and the last 8 KiB of each log. `--follow` looks again every two seconds and prints what is new, until the run is no longer `queued` or `running`. |
 | `cancel RUN` | Asks a `queued` or `running` run to stop by creating its `cancel` file. The build running it stops it within a second or so and records it as `cancelled`; `cancel` does not wait. |
 | `stop RUN` | For a run whose build is gone: kills the processes it left and marks it `unknown`. |
-| `products [REFERENCE] [--save-to DIRECTORY]` | Lists current products with their reference, subject, run ID, declared size, scratch flag and directory. Optionally [save a local copy](#saving-current-products). |
+| `products [REFERENCE] [--matching] [--save-to DIRECTORY]` | Lists current products with their reference, subject, run ID, declared size, scratch flag and directory. Optionally [find an earlier evaluation](#finding-an-earlier-evaluation) or [save a local copy](#saving-current-products). |
 | `verify-products DIRECTORY [--json]` | Checks a saved copy offline. Pass only the directory, with no project argument. |
 | `compare-saved-cases PROJECT DIRECTORY BENCHMARK CANDIDATE BASELINE METRIC` | [Rank paired cases in saved evaluations](#compare-saved-cases-offline) with the Git checkout and no database. |
 | `compare-saved-weights DIRECTORY RUN PATH OTHER_RUN OTHER_PATH` | [Compare SafeTensors in saved copies](#compare-saved-weights-offline) without a database. |
@@ -3937,6 +4019,34 @@ Exit statuses:
 
 Every command exits with status 2 on a usage error, such as `build` or
 `estimate` without a target or an `--env` that is not `NAME=VALUE`.
+
+#### Finding an earlier evaluation
+
+Use `tu products PROJECT benchmarks/NAME --matching` to inspect a
+previous evaluation after restoring its committed code. The command
+checks up to 16 plans with successful committed evaluations for this
+benchmark, newest completion first. It returns the first verified
+match, which can include the current results. It runs no commands
+from the project and leaves selected products and measurements intact.
+
+One plan must cover all subjects. The historical replay checks require
+ordinary commands, declared output files, unchanged execution inputs
+and intact artifacts. Every upstream product must still be current.
+An identical refit has a different run ID. A skipped subject, a split
+panel or a scratch input cannot supply a match. The search skips
+evaluations with extra environment names or changed literal environment
+settings. It cannot verify inherited variables or the values behind
+runtime placeholders. A lookup failure exits
+nonzero. Inspect the build plan or use a saved receipt for an explicit
+historical comparison. This search checks recorded evidence. It
+cannot account for undeclared inputs or guarantee a deterministic rerun.
+
+With `--json`, the result includes `plan_id`, the number of plans
+`checked` and a `products` list ordered by subject. Each item contains
+the saved inventory fields below plus `current`, `directory` and
+`outputs`. With `--save-to`, the command copies only the matched
+evaluations and returns the usual saved product inventory. Neither
+form promotes the match for future builds.
 
 #### Saving current products
 
@@ -5962,6 +6072,23 @@ This is separate from the command's own outcome.
   selected step. The gap is null if the last step is unknown or earlier
   than the checkpoint. With sparse logging or unfinished updates the
   amount of work repeated can exceed the gap.
+- A confirmed continuation can also include `first_after_checkpoint`
+  and `first_after_parent`. Each records the first observation of a
+  logged `step` strictly above that threshold and the elapsed `seconds`
+  from the start of staging. The clock includes waiting for the GPU,
+  command startup, restoration and work through the observation. It
+  excludes review and planning. The parent threshold is its last
+  logged step and requires a known gap.
+
+The builder reads the last complete metric on launcher ticks (normally
+about half a second apart) and once when the launcher returns. It stops
+reading once it has seen the applicable thresholds crossed. For example,
+after restoring step 24 from a run that logged through 26, seeing step 25
+still leaves repeated work. Seeing 27 crosses both thresholds if that
+was the first reading. Sparse logging, scheduling and cleanup can delay
+observation. The timings cannot establish exact update durations or
+prove the use of new samples. A missing observation is null. Older records
+and unconfirmed restorations omit these fields.
 
 To continue again from an interrupted child, select a later save than
 the restored step. The child's confirmation must still match. A recorded

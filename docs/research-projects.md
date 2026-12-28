@@ -118,6 +118,32 @@ exits with 1 if any check fails and 2 on usage errors. With `--json`
 each check reports a name, `ok`, detail and optional corrective action.
 A skipped runtime has `ok: null` and does not fail the other checks.
 
+## Faster starts for repeated Python runs
+
+If your project declares `install.requirements` and you plan to start
+many fresh trainers or evaluators, you can have uv compile the installed
+packages once. Pick an environment name from `tu environments "$PROJECT"`.
+For a new environment called `python`, review the commands first.
+
+```sh
+tu set-up "$PROJECT" python --compile-bytecode --dry-run
+tu set-up "$PROJECT" python --compile-bytecode
+```
+
+Review package sources before installation. Omit the flag to keep
+the usual setup cost. Existing connections and profiles need no
+changes. Projects without installation instructions still use
+`tu connect`. Keep an interpreter used for a saved run intact.
+
+On one Linux workstation, [18 CPU decoder restarts](plans/single-computer-ai-research/b21-startup.json)
+showed a tradeoff. Compiling packages added about 5.6 seconds to
+installation and used 124 MiB. Median time from launching the trainer
+through its first resumed update fell from 4.68 to 2.60 seconds.
+About three such starts would repay the setup time. Direct PyTorch
+using the same compiled packages took 2.62 seconds. These timings
+exclude project review, queueing and checkpoint staging. Your savings
+depend on the packages and whether they already have bytecode.
+
 ## CPU steps in a CUDA environment
 
 After a successful CUDA environment check, you can edit a CPU evaluator
@@ -126,6 +152,12 @@ and reuse a trained GPU model while the GPU is busy or hidden. Check
 the shared interpreter and package versions with CUDA hidden. It keeps
 the last hardware check and runs the evaluator without reserving the
 GPU. The saved device details describe that earlier check.
+
+For a benchmark with several independent CPU subjects, try
+`tu build project benchmarks/validation --evaluation-jobs 2`. Each
+evaluation needs its own memory and thread budget. Keep the default
+of one if your code writes to shared locations. See
+[concurrent evaluation and cancellation](contracts/project-folder.md#score-cpu-subjects-together).
 
 If the interpreter changed or the binding failed its last check, verify
 the environment again with the intended device visible. Each GPU command
@@ -341,6 +373,22 @@ there too. You can verify offline with Tuldok and no running database.
 Keep the copy private. Keep the original profile and Git project for
 history and continuation. [What gets saved](contracts/project-folder.md#saving-current-products)
 includes selection limits and recovery after a failed copy.
+
+### Return to an earlier evaluator
+
+After committing a return to earlier evaluation code, check whether
+you already have scores for the same trained models.
+
+```bash
+tu products "$PROJECT" benchmarks/chars-validation --matching
+```
+
+Open the output directories in the listing or add
+`--save-to "$copy"` to keep an independent copy. The lookup checks
+the most recent 16 plans for that benchmark and keeps the current
+selection unchanged. A later build can still schedule the evaluator.
+If there is no complete match, check the plan before spending more
+compute. See [what qualifies](contracts/project-folder.md#finding-an-earlier-evaluation).
 
 ### Find regressions in saved evaluations
 

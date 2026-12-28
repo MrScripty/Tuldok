@@ -8,7 +8,7 @@ from unittest.mock import patch
 from test_tuldok_project_builds import BuildCase, REPOSITORY
 from test_tuldok_project_cli import run
 from tuldok_log import checkpoints
-from tuldok_project import builds, matrix, matrix_design, plan, service, study_runs, v1
+from tuldok_project import builds, matrix, matrix_design, plan, precision, service, study_runs, v1
 from tuldok_project.errors import ProjectError
 
 
@@ -25,6 +25,33 @@ def settings():
 
 
 class Designs(unittest.TestCase):
+    def test_fresh_study_budget_uses_pairs_and_respects_the_panel_limit(self):
+        def pilot(values, **changes):
+            rows = [dict(difference=value) for value in values]
+            return dict(dict(unit='fit', status='estimated', units=len(rows), examples=rows, truncated=False,
+                             pairs=[dict(keys=20000)] * len(rows)), **changes)
+
+        cost = 2**62 + 1
+        budget = precision.plan(pilot([2, 5]), cost, 3)
+        self.assertEqual([row['pairs'] for row in budget['grid']], [2, 3, 4, 5])
+        self.assertAlmostEqual(budget['grid'][0]['half_width'], 19.05930710426)
+        self.assertEqual(budget['half_width_plan']['training_flops'], str(cost * 10))
+        self.assertIsNone(budget['cautious_half_width_plan'])
+        self.assertEqual(precision.plan(pilot([2, 5]), cost, budget['grid'][0]['cautious_half_width'])
+                         ['cautious_half_width_plan']['pairs'], 2)
+        for report in [pilot([1, 1]), pilot([1, 2], truncated=True), pilot([1, 2], unit='fit-source'),
+                       pilot([1, 2], status='incomplete'), pilot([1, 2], status='descriptive'),
+                       pilot([0, 5e-324]), pilot([-1.7e308, 1.7e308])]:
+            self.assertIn('reason', precision.plan(report, cost))
+
+    def test_half_width_only_applies_to_validation_reports(self):
+        for value in [0, False, True, '0.5', -1, float('inf'), float('nan'), 10**400]:
+            with self.assertRaisesRegex(ProjectError, 'target half width'):
+                matrix.run(None, {}, report=True, target_half_width=value)
+        for options in [{}, dict(save='review'), dict(report=True, finalist='wide')]:
+            with self.assertRaisesRegex(ProjectError, 'target half width'):
+                matrix.run(None, {}, target_half_width=1, **options)
+
     def sensitivity(self, pairs, mean):
         examples = [dict(baseline_seed=seed, difference=delta) for seed, delta in pairs]
         return matrix._seed_sensitivity(dict(estimate=dict(difference=mean), examples=examples))
@@ -568,6 +595,16 @@ class Managed(BuildCase):
         self.assertEqual(checked, {k: validation[k] for k in checked})
         self.assertEqual(checked['comparisons'], validation['comparisons'])
         self.assertEqual(checked['regressions'], validation['regressions'])
+        self.assertEqual(checked['followup'], validation['followup'])
+        priced = self.matrix(report=True, target_half_width=2)
+        self.assertEqual(priced['comparisons'], validation['comparisons'])
+        budget = priced['followup']['wide']
+        self.assertEqual(budget['half_width_plan']['pairs'], 7)
+        self.assertIsNone(budget['cautious_half_width_plan'])
+        quote = run('matrix', self.folder, self.file, '--report', '--target-half-width', '2')
+        self.assertEqual(quote.returncode, 0, quote.stderr)
+        self.assertIn('7 fresh pairs · 14 fits · 16800 estimated training FLOPs', quote.stdout)
+        self.assertIn('above target at the limit of 64 pairs', quote.stdout)
         lossy = self.file.read_text().replace('"width": 3', '"width": 3.0000000000000001')
         self.assertNotEqual(lossy, self.file.read_text())
         with self.assertRaises(ProjectError):
@@ -588,6 +625,8 @@ class Managed(BuildCase):
         self.commit('Keep the validation results.')
         final = self.build_matrix(finalist='wide')
         full = self.matrix(report=True, finalist='wide')
+        self.assertNotIn('followup', full)
+        self.assertNotIn('followup', full['validation'])
         self.assertEqual(full['validation'], {k: validation[k] for k in ('runs', 'fits', 'complete', 'comparisons', 'regressions')})
         self.assertTrue(full['selection']['same_runs'])
         panel = self.inspect_panel('study-final', finalist='wide')

@@ -1,0 +1,140 @@
+{
+  "protocol": "B22",
+  "python": "3.12.3",
+  "torch": "2.14.0+cpu",
+  "cpus": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "order": [
+    "direct",
+    "serial",
+    "parallel"
+  ],
+  "script": "8bb4f8ac42524d741087e3bc2137655bf8b8edf4c615052693fba23a0107e1a8",
+  "studies": {
+    "byte-decoder": {
+      "seconds": {
+        "direct": [
+          3.040990117006004,
+          3.0413786599965533,
+          3.0384469230048126
+        ],
+        "serial": [
+          5.700111596001079,
+          5.667341613996541,
+          5.72266374299943
+        ],
+        "parallel": [
+          3.53225594900141,
+          3.6289970369980438,
+          3.555539563007187
+        ]
+      },
+      "medians": {
+        "direct": 3.040990117006004,
+        "serial": 5.700111596001079,
+        "parallel": 3.555539563007187
+      },
+      "parallel_over_serial": 0.6237666584460523,
+      "parallel_over_direct": 1.1692045768658337,
+      "fingerprints": {
+        "span-full-s17": "1288ccbd547692efbb000fa0556e07ff910a3010f4a189e03323408b6c850fde",
+        "span-full-s29": "16fea76fa576b219072b82b5696dd874197f9e4029f4881c91bfb7b6e9fb76aa",
+        "span-local-s17": "8d53dd71855229a60ac3d1701819e731b6347e2b7407ca1c297db1a8cf8be139",
+        "span-local-s29": "e0db8536a3153b8fb4e9346b7b304ec4d13a7716c2218c4e5a638b3e23d56583"
+      },
+      "reused": {
+        "datasets/python": "dccf14a21098495d8a49ce156d4dcb8e",
+        "recipes/span-full-s17": "04f796d46a364f779d10255c813c929a",
+        "recipes/span-full-s29": "91c1c3484cd54f2bba7cc4dfc68abb2c",
+        "recipes/span-local-s17": "81b7fb6b0b2446fab0505a3adf196f67",
+        "recipes/span-local-s29": "91873a27e7aa43bfa28adec7006315fa"
+      }
+    },
+    "character-flow": {
+      "seconds": {
+        "direct": [
+          3.5881848440039903,
+          3.5383527319936547,
+          3.540296771010617
+        ],
+        "serial": [
+          7.5027825989964185,
+          6.646523069997784,
+          6.698848005995387
+        ],
+        "parallel": [
+          4.14843752401066,
+          4.160312004998559,
+          4.142746187004377
+        ]
+      },
+      "medians": {
+        "direct": 3.540296771010617,
+        "serial": 6.698848005995387,
+        "parallel": 4.14843752401066
+      },
+      "parallel_over_serial": 0.6192762576935407,
+      "parallel_over_direct": 1.171776772495387,
+      "fingerprints": {
+        "chars-add-s17": "92d7d108ac9a5ab569555b3b9e461eb4b3e68a487f161da6f4bec8cd59985829",
+        "chars-add-s29": "cbad05b45fc9ccb5ab5a83880720ac69ad29a3bed0441bfcca81df05c62ffcd6",
+        "chars-gate-s17": "054a8678432a4ab6046bf86e91e6c48e2b341b73f0bb789980d2ebe062f34bab",
+        "chars-gate-s29": "b728739979c709a82160439b727c5328b0d16340a36a0dcc35795790d5f52fba"
+      },
+      "reused": {
+        "datasets/characters": "18b9b496a5d943248715cd0cfd6ec5e5",
+        "recipes/chars-add-s17": "57de5477c7c0486f9dd7ed8dd35e4cd6",
+        "recipes/chars-add-s29": "6c8a64ef19374e20ba356f4425ab1f37",
+        "recipes/chars-gate-s17": "72e3dfd6946c44a9ac1f28e71cb62d2b",
+        "recipes/chars-gate-s29": "9f65e864d49f47fea1f93e16f356f678"
+      }
+    },
+    "plume-world": {
+      "seconds": {
+        "direct": [
+          3.438601703994209,
+          3.4899674499902176,
+          3.539275463001104
+        ],
+        "serial": [
+          6.449750193991349,
+          7.897626464997302,
+          7.433079048001673
+        ],
+        "parallel": [
+          4.320437547998154,
+          4.739611765005975,
+          4.009178171007079
+        ]
+      },
+      "medians": {
+        "direct": 3.4899674499902176,
+        "serial": 7.433079048001673,
+        "parallel": 4.320437547998154
+      },
+      "parallel_over_serial": 0.5812446659180451,
+      "parallel_over_direct": 1.2379592675026994,
+      "fingerprints": {
+        "plume-gather-s17": "16dbbec516d83f273a83111e8dc51bba423f7ba262691c7f4e1f9a67c3c479e1",
+        "plume-gather-s29": "bcfba6ea0f1dfeda3e1367d462a3d2f3ecf5ecd65caf67e18c8286abef0536f0",
+        "plume-scatter-s17": "d9150ac1d139440705c1b1f3f5c58915b95857bcc141204e024505553ed7ab20",
+        "plume-scatter-s29": "e4cdaec27bd803936820f325f68d18129a0821b7b9af726efe2dea721bb673a9"
+      },
+      "reused": {
+        "datasets/plumes": "4f9de09ceb004657ac4947b5ea893ba9",
+        "recipes/plume-gather-s17": "9bfbc060807748629b51de39cbe36b27",
+        "recipes/plume-gather-s29": "015568eb423544baba1132403a3457ae",
+        "recipes/plume-scatter-s17": "2c4b14c87098473da7aca0b250acb0bf",
+        "recipes/plume-scatter-s29": "db43a8e37bf3408ab54b9c02dbd7d457"
+      }
+    }
+  }
+}

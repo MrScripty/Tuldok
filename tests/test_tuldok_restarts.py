@@ -1,6 +1,8 @@
 """Protect the comparison protocol without requiring training frameworks in the app."""
 import copy
+from itertools import permutations
 from pathlib import Path
+from statistics import median
 import tempfile
 import unittest
 
@@ -8,6 +10,57 @@ from scripts import benchmark_restarts as restarts
 
 
 class RestartProtocol(unittest.TestCase):
+    def test_package_startup_comparison_uses_the_verified_state_and_every_launch_order(self):
+        from scripts import benchmark_decoder_startup as startup
+
+        root = Path(__file__).resolve().parents[1] / 'docs/plans/single-computer-ai-research'
+        reference = restarts.base.read(root / 'b19-decoder.json')
+        report = restarts.base.read(root / 'b21-startup.json')
+        self.assertEqual(report['script'], restarts.base.file_digest(Path(startup.__file__)))
+        self.assertEqual(report['sources'], reference['sources'])
+        for key in ['dataset', 'checkpoint', 'weights', 'trace']:
+            self.assertEqual(report['control'][key], reference['standard'][key])
+        self.assertEqual([row['step'] for row in report['trace']], [25, 26, 27])
+        self.assertEqual(report['packages'], startup.PACKAGES.splitlines())
+        self.assertEqual(report['affinity'], [4, 6])
+        installs = report['installs']
+        self.assertLess(installs['ordinary']['size'], installs['compiled']['size'])
+        self.assertLess(installs['compiled']['size'], 256 << 20)
+        trials = report['trials']
+        modes = ('ordinary', 'compiled', 'direct')
+        self.assertEqual([trial['mode'] for trial in trials], [m for order in permutations(modes) for m in order])
+        self.assertEqual(len({trial['python'] for trial in trials}), 1)
+        for trial in trials:
+            times = [trial[k] for k in ('startup', 'construction', 'restore', 'update')]
+            self.assertGreater(min(times), 0)
+            self.assertAlmostEqual(sum(times), trial['first'])
+            self.assertGreater(trial['past'], trial['first'])
+        times = {m: median(t['first'] for t in trials if t['mode'] == m) for m in modes}
+        self.assertEqual(report['median'], times)
+        self.assertLessEqual(times['compiled'], 0.85 * times['ordinary'])
+        self.assertLessEqual(times['compiled'], 1.10 * times['direct'])
+
+    def test_installed_interpreters_preserve_selective_rebuilds(self):
+        from scripts import check_study_startup
+
+        root = Path(__file__).resolve().parents[1] / 'docs/plans/single-computer-ai-research'
+        report = restarts.base.read(root / 'b21-workflows.json')
+        self.assertEqual(report['script'], restarts.base.file_digest(Path(check_study_startup.__file__)))
+        sizes = {'byte-decoder': 32, 'character-flow': 70, 'plume-world': 72}
+        self.assertEqual(set(report['studies']), set(sizes))
+        modes = ['ordinary', 'compiled', 'direct']
+        for i, (name, size) in enumerate(sizes.items()):
+            study = report['studies'][name]
+            one, two = (study['panels'][key] for key in ('1', '2'))
+            self.assertEqual(one['observations'], size)
+            self.assertEqual(one['scores'], two['scores'])
+            self.assertNotEqual(one['cases'], two['cases'])
+            self.assertEqual([run['mode'] for run in study['trials']], modes[i:] + modes[:i])
+            for run in study['trials']:
+                self.assertEqual([(r['task'], r['count'], r['stages']) for r in run['requests']],
+                                 [('first', 1, ['data', 'fit', 'evaluate']), ('note', 1, []),
+                                  ('evaluator', 2, ['evaluate'])])
+
     def test_recompute_the_reference_comparison(self):
         root = Path(__file__).resolve().parents[1] / 'docs/plans/single-computer-ai-research'
         baseline = restarts.base.read(root / 'b1-cpu.json')['studies']

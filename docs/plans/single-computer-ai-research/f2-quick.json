@@ -1,0 +1,73 @@
+{
+  "projections": 12,
+  "fp32_bytes": 1480704,
+  "packed_bytes": 360960,
+  "below_twenty_percent": false,
+  "seeds": {
+    "29": {
+      "fp32": {
+        "before": 4.693514695216436,
+        "after": 4.691740580776241,
+        "improved": 28,
+        "trace": "666e4558959e3f98dc119e9993b3f6f97ce6927b4962efbb3be6d4a24042062e",
+        "initial": "336d88f76f2eb5f1e3ceb6671790984ce746ecf8048575d04c925738e0e18028",
+        "final": "6071f73380a611a995902544fb8fb94f4eecdb37751e596c7f30edf7a2e6448a",
+        "trainable": 9216,
+        "seconds": 0.06800428900169209,
+        "peak_rss_kib": 327904
+      },
+      "int4": {
+        "before": 4.694053425104357,
+        "after": 4.692080878128763,
+        "improved": 28,
+        "trace": "63cf12c7bfce6e55d5aed036b7045eb717befa02c694ad84cf01ef229c32dd52",
+        "initial": "336d88f76f2eb5f1e3ceb6671790984ce746ecf8048575d04c925738e0e18028",
+        "final": "b581f15731e2de87e2e4ad8fa896cfeef676952bf2a34563140da431f6cacda8",
+        "trainable": 9216,
+        "seconds": 0.0670931259955978,
+        "peak_rss_kib": 327392
+      },
+      "gap": 0.0003402973525226116,
+      "met": true
+    }
+  },
+  "replay_runs": null,
+  "continuation": null,
+  "runs": {
+    "2cdf5ee0bcc34fbcb56a255a502a4401": [
+      "benchmarks/adapters",
+      "fp32-s29",
+      "04f41fcea91f9fde71d457291582aa14ee6c1697"
+    ],
+    "0f95e21cb6ca429291931f2f7691dbe0": [
+      "benchmarks/adapters",
+      "int4-s29",
+      "04f41fcea91f9fde71d457291582aa14ee6c1697"
+    ],
+    "8fc929277e8d47b481894c3a660da777": [
+      "datasets/python",
+      "",
+      "04f41fcea91f9fde71d457291582aa14ee6c1697"
+    ],
+    "927293475f7a48a7afdbfb0313e55145": [
+      "recipes/decoder",
+      "",
+      "04f41fcea91f9fde71d457291582aa14ee6c1697"
+    ],
+    "c40152be2adf4378a437979c41f2e179": [
+      "recipes/fp32-s29",
+      "",
+      "04f41fcea91f9fde71d457291582aa14ee6c1697"
+    ],
+    "d9a2560d5bee49ea927fc6a00485f4e6": [
+      "recipes/int4-s29",
+      "",
+      "04f41fcea91f9fde71d457291582aa14ee6c1697"
+    ],
+    "e87a3b2134e6419ca1dffdf56551e1dd": [
+      "recipes/pack",
+      "",
+      "04f41fcea91f9fde71d457291582aa14ee6c1697"
+    ]
+  }
+}

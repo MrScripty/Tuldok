@@ -546,6 +546,8 @@ with open("gpu.lock", "a") as slot:
     assert.match(reading, /Trainer confirmed restoration/);
     assert.match(reading, /Logged step gap 2/);
     assert.match(reading, /Trainer-reported restore 0.015 s/);
+    assert.match(reading, /First log seen past checkpoint · step 5 at [\d.]+ s from staging/);
+    assert.match(reading, /First log seen past parent · unknown/);
     assert.ok(await evaluate(`document.querySelector('#aside').scrollWidth <= document.querySelector('#aside').clientWidth + 1`));
     await evaluate(`[...document.querySelectorAll('#aside button')].find(b => b.textContent === 'Inspect parent run').click(); true`);
     await until(() => evaluate(`document.querySelector('#aside .kicker')?.textContent.includes('${parent.id}')`), 'the interrupted parent run');

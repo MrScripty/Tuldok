@@ -329,14 +329,16 @@ class Monitor:
         return utilization
 
     def run(self, probe, arguments):
-        def tick(_elapsed):
+        def tick(elapsed):
             try:
                 self.sample(probe, running=True)
             except Stop as stop:
                 self.report['stop'] = stop.code
                 return launcher.STOP
+            if observe := arguments.get('on_tick'):
+                return observe(elapsed)
 
-        outcome = launcher.run(**arguments, on_tick=tick)
+        outcome = launcher.run(**dict(arguments, on_tick=tick))
         if outcome.state == 'cancelled' and os.path.lexists(os.path.join(arguments['directory'], launcher.CANCEL_FILE)):
             return outcome
         if self.report['stop'] and outcome.state != 'unknown':
