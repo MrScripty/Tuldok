@@ -117,6 +117,8 @@ def check_sweeps(definitions, add):
         if strategy.get('kind') == 'halving' and strategy.get('unit', 'step') == 'step' and _number(strategy.get('min')) \
                 and not float(strategy['min']).is_integer():
             add('error', path, '/strategy/min', 'A rung in steps is a whole number of steps.')
+        if strategy.get('kind') == 'halving' and strategy.get('observation') == 'exact' and strategy.get('unit') == 'time':
+            add('error', path, '/strategy/observation', 'Use step rungs for exact observations or latest for time.')
         objectives = [item for item in document.get('objectives') or [] if isinstance(item, dict)]
         if len({item.get('metric') for item in objectives}) != len(objectives):
             add('error', path, '/objectives', 'The two objectives name the same metric; name two.')
