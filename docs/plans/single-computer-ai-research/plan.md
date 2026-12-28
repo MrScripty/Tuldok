@@ -1348,6 +1348,29 @@ shared GPU guard tests using stand-ins and private PostgreSQL.
 No new application dependency. Record physical testing separately
 with bounded, monitored admission after the isolated checks pass.
 
+### J1 trial design
+
+Include examples/jax-trial/{fit.py,verify.py,README.md} and compact
+`j1-runs.json` evidence. Use a two-dimensional controlled system.
+Compare a linear readout of position and action to the same readout
+with the position multiplied by the action. Predict signed quarter
+turns with 128 full-batch gradient updates from zero, 256 training
+points and 64 disjoint validation states. Hold data and update count
+fixed. At step 16 require mean endpoint error below 0.001 with
+interaction and above 0.5 without it. Compare all six weights,
+all training losses and every validation error to a separate
+double-precision calculation within 0.0001 absolute. Require exact
+working and committed output on each device and a no-work replan.
+This tests backend behavior and one inductive bias at one seed.
+
+Run a CPU pair and its replay first. Then on the shared reference GPU
+allow four sequential 60-second training commands with G14 admission,
+the normal GPU lock, 8,192 MiB free reserve, 6,144 MiB job limit
+and 128 MiB same-user background allowance. Check three idle samples
+and the kernel log before and after each. Stop on refusal, missing
+telemetry, instability, driver event, timeout, wrong device, failed
+verification or display trouble. No driver or desktop changes.
+
 ## G19 · Measure a decoder before committing a study
 
 At 47a33663 G5 has simulated GPU evidence and the real decoder has
