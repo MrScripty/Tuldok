@@ -367,6 +367,22 @@ Keep the copy private. Keep the original profile and Git project for
 history and continuation. [What gets saved](contracts/project-folder.md#saving-current-products)
 includes selection limits and recovery after a failed copy.
 
+### Return to an earlier evaluator
+
+After committing a return to earlier evaluation code, check whether
+you already have scores for the same trained models.
+
+```bash
+tu products "$PROJECT" benchmarks/chars-validation --matching
+```
+
+Open the output directories in the listing or add
+`--save-to "$copy"` to keep an independent copy. The lookup checks
+the most recent 16 plans for that benchmark and keeps the current
+selection unchanged. A later build can still schedule the evaluator.
+If there is no complete match, check the plan before spending more
+compute. See [what qualifies](contracts/project-folder.md#finding-an-earlier-evaluation).
+
 ### Find regressions in saved evaluations
 
 Keep the Git history alongside the saved outputs. For example, in the

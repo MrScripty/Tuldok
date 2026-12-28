@@ -5644,6 +5644,78 @@ the original bytes recovered seed 17. This measures a change within
 Tuldok. Repeat the external comparisons before drawing conclusions
 about relative speed.
 
+## B24 · Find an earlier evaluation after restoring its source
+
+On 5a6bff42 a one-case report requested after a two-case report
+ran the evaluator again on all three quick CPU studies. Add an
+explicit read-only search to `products` for a complete matching
+benchmark. Reuse the historical replay checks, require exact current
+upstream runs and keep publication, current selections and assessment
+unchanged. The project reader owns the CLI, replay, focused tests,
+contract, user guide and record here. Limit the search and disclose
+its scope. No permission to execute, replace or promote anything.
+
+Check a return to committed evaluator A after B, more recent
+incompatible runs, damaged products, working edits, changed upstream
+IDs, partial deployments and independent copies. For three quick
+CPU studies repeat A to B then restore A. Require the original
+evaluation IDs, all ranked cases and sample files, no run changes,
+and unchanged B as the current selection. Compare fresh command
+through checked result with DVC and the manually kept direct result
+in four rotating rounds. Require 10% less median time on each task
+for an advantage over that control. Keep human outcomes open.
+
+### B24 results on December 28, 2026
+
+At e5cda19b `tu products PROJECT benchmarks/validation --matching`
+found the original one-case evaluation in the second plan checked on
+every request. No job ran and the two-case evaluation remained current.
+The [36 timings and identities](b24-matching.json) cover four rounds
+on each quick CPU project. Read each row as round, tool and seconds.
+
+| Study | Tuldok ms | DVC ms | Direct ms | Reduction vs DVC |
+| --- | ---: | ---: | ---: | ---: |
+| Byte decoder | 361.50 | 916.74 | 0.146 | 60.6% |
+| Character flow | 378.55 | 933.60 | 0.828 | 59.5% |
+| Plume transport | 389.37 | 918.30 | 3.103 | 57.6% |
+
+All three passed the 10% threshold against DVC. All missed it
+against manually supplied paths. The operations have different
+effects. Tuldok searched committed plans and verified the recorded
+inputs, measurements and products without promotion. DVC reproduced
+the output in place from cache. We reset its active result to the
+two-case version before each return. The Python control read the
+known earlier directory in process. No software had to infer the
+path in that control. Tuldok and DVC launched a fresh command each
+time. All timers included verification of scores, samples and ranking.
+The comparison excludes preparing and committing edits, resetting
+the DVC workspace between requests, setup, training and human work.
+Four rounds rotate order but cannot balance all positions equally
+across three tools. Results cover small validation projects and
+short histories. The ordinary build still selects current products.
+
+For each study a separate offline check verified the copied one-case
+and two-case reports, including original run IDs. The local collection
+retains Git bundles and outputs. The CLI, saved product, history and
+build command suites passed 71 tests. The trial and matching suites
+passed 61. The final historical publication and matching rerun passed
+13. Counts overlap. Coverage includes damaged fits, substituted
+measurements, dirty code, scratch inputs, partial panels, evaluator
+overrides and a new fit with the same settings. Temporary measurements
+rolled back after both successful and failed reads.
+
+Use an empty path outside Git, private PostgreSQL 16 and B1's KMNIST
+inputs. We used Linux on a Core Ultra 9 275HX, CPython 3.12.3,
+PyTorch 2.14.0+cpu, NumPy 2.3.5, Pillow 12.3.0 and safetensors
+0.8.0, with DVC 3.68.0 in a separate environment.
+
+```bash
+export CUDA_VISIBLE_DEVICES='' PYTHONPATH="$PWD:$PWD/tests"
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+taskset --cpu-list 0-7 "$CPU" -m scripts.benchmark_matching_evaluations "$NEW_DIR" --dvc "$DVC" --kmnist "$KMNIST"
+python -m unittest test_tuldok_matching_evaluations test_tuldok_project_historical_publication
+```
+
 ## B20 · Diagnose case regressions from a saved study
 
 At `3f7797cf` the local Python comparison needs a live project

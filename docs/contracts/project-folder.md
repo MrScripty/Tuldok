@@ -3969,7 +3969,7 @@ run's build is alive; use `cancel` for that.
 | `progress RUN [--follow]` | The run's state, its last progress event and the last 8 KiB of each log. `--follow` looks again every two seconds and prints what is new, until the run is no longer `queued` or `running`. |
 | `cancel RUN` | Asks a `queued` or `running` run to stop by creating its `cancel` file. The build running it stops it within a second or so and records it as `cancelled`; `cancel` does not wait. |
 | `stop RUN` | For a run whose build is gone: kills the processes it left and marks it `unknown`. |
-| `products [REFERENCE] [--save-to DIRECTORY]` | Lists current products with their reference, subject, run ID, declared size, scratch flag and directory. Optionally [save a local copy](#saving-current-products). |
+| `products [REFERENCE] [--matching] [--save-to DIRECTORY]` | Lists current products with their reference, subject, run ID, declared size, scratch flag and directory. Optionally [find an earlier evaluation](#finding-an-earlier-evaluation) or [save a local copy](#saving-current-products). |
 | `verify-products DIRECTORY [--json]` | Checks a saved copy offline. Pass only the directory, with no project argument. |
 | `compare-saved-cases PROJECT DIRECTORY BENCHMARK CANDIDATE BASELINE METRIC` | [Rank paired cases in saved evaluations](#compare-saved-cases-offline) with the Git checkout and no database. |
 | `compare-saved-weights DIRECTORY RUN PATH OTHER_RUN OTHER_PATH` | [Compare SafeTensors in saved copies](#compare-saved-weights-offline) without a database. |
@@ -4007,6 +4007,34 @@ Exit statuses:
 
 Every command exits with status 2 on a usage error, such as `build` or
 `estimate` without a target or an `--env` that is not `NAME=VALUE`.
+
+#### Finding an earlier evaluation
+
+Use `tu products PROJECT benchmarks/NAME --matching` to inspect a
+previous evaluation after restoring its committed code. The command
+checks up to 16 plans with successful committed evaluations for this
+benchmark, newest completion first. It returns the first verified
+match, which can include the current results. It runs no commands
+from the project and leaves selected products and measurements intact.
+
+One plan must cover all subjects. The historical replay checks require
+ordinary commands, declared output files, unchanged execution inputs
+and intact artifacts. Every upstream product must still be current.
+An identical refit has a different run ID. A skipped subject, a split
+panel or a scratch input cannot supply a match. The search skips
+evaluations with extra environment names or changed literal environment
+settings. It cannot verify inherited variables or the values behind
+runtime placeholders. A lookup failure exits
+nonzero. Inspect the build plan or use a saved receipt for an explicit
+historical comparison. This search checks recorded evidence. It
+cannot account for undeclared inputs or guarantee a deterministic rerun.
+
+With `--json`, the result includes `plan_id`, the number of plans
+`checked` and a `products` list ordered by subject. Each item contains
+the saved inventory fields below plus `current`, `directory` and
+`outputs`. With `--save-to`, the command copies only the matched
+evaluations and returns the usual saved product inventory. Neither
+form promotes the match for future builds.
 
 #### Saving current products
 
