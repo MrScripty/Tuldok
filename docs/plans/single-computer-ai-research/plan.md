@@ -2265,6 +2265,39 @@ bank proxy nor two seed pairs establish model quality or superiority.
 The longer study, matched workflow comparison and independent user
 replay remain open.
 
+## I4 · Recover a full image study and replay it from scratch
+
+At 47a33663 I3 needed to repeat a fit to establish cost. Exercise G17
+with all eight study fits and fresh storage. Own the character flow
+preparation CLI, verifier, guide, character flow tests, this ledger,
+issues, `i4-results.json` and a fixed seed comparison grid. Expose
+effective updates and a per-fit time limit before the first preview.
+Keep uninterrupted fits as the default. Start with CPU PyTorch, a
+private database, the original publisher archives and G14 guard tests.
+
+Use the study recipe as published, with a 420 s command ceiling, one
+managed fit at a time, shared GPU slot, 8192 MiB free reserve, 6144 MiB
+sampled job limit and 128 MiB combined background allowance. Check
+the kernel log and three idle readings before and after each command.
+Stop on monitor failure, pressure, driver warnings, timeout, desktop
+trouble, under 8 GiB free product storage or a failed acceptance check.
+No automatic retries. First cancel additive seed 17 after 10,100
+updates. Review the step 10,000 receipt and continue exactly once.
+Require both attempts together to establish 20,000 effective updates.
+Complete the seven other fits at the same dense FLOP ceiling.
+
+Pair seeds 17, 29, 43 and 59. Primary measure is gated minus additive
+energy distance, lower is better. Freeze gate as finalist regardless of
+validation. Report every paired change, agreement, sampling costs and
+weakest labels. Require learning over noise on all panels, independent
+score checks within 1e-6, and reuse of every fit for the test panel.
+Compare with eight uninterrupted fits from a clean clone, fresh local
+products and fresh database. Require distinct run IDs and identical
+training traces including repeated rows, raw and EMA tensors,
+observations, case values and generated grids. Report total time and
+lost work separately. Same-host replay cannot establish independent
+adoption or superiority over another workflow.
+
 ## I1 · Conditional image generation
 
 Own examples/character-flow/, tests/test_tuldok_character_flow.py,
