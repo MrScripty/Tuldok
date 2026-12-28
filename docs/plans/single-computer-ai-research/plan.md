@@ -5231,6 +5231,70 @@ median warm time across the per-process medians on each study, and
 no more than a 10% increase on initial reads. Report all misses.
 Keep these paired observations separate from other reader comparisons.
 
+### B11 results on December 28, 2026
+
+The new tests first reproduced checks of unrequested subjects.
+At `b1c1bad3`, case inspection narrows the traversal and skips sibling
+evaluation rows. Full status still detects damage to the skipped fit.
+Requesting that fit as either subject or baseline fails, as does
+changing an input shared with a constant control. This change skips
+product verification work. The database can still return sibling rows.
+
+Use fresh quick CPU matrices with seeds 17 and 29 for byte-decoder,
+character-flow and plume-world. Build the generated validation targets
+only, leaving nine runs per project. Keep the same project paths,
+settings and private PostgreSQL database for both checkouts. This run
+used CPython 3.12.3 on Linux with one thread per math library and
+CUDA hidden. From the newer tree with a compatible application
+interpreter and an empty directory for the original code, run
+
+```bash
+git archive 9d46e2e7 | tar -x -C "$BEFORE"
+"$READER" scripts/benchmark_case_scope.py "$PROJECTS" "$BEFORE" "$PWD" > "$REPORT"
+```
+
+Each worker checked its run inventory using a separate client first.
+Initial measures the first comparison in a newly opened client.
+It excludes interpreter startup, imports and connection setup. Warm
+is the median of six process medians. Times below are milliseconds
+per comparison. The [measurements](b11-inspection.json) use seconds.
+
+| Project | Initial before | Initial after | Warm before | Warm after | Warm reduction |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Decoder | 46.38 | 39.63 | 11.31 | 10.01 | 11.5% |
+| Character flow | 66.66 | 53.61 | 11.79 | 11.00 | 6.7% |
+| Plume | 63.71 | 57.89 | 13.00 | 10.18 | 21.7% |
+
+The initial version missed the warm target on images. One of 319
+regression tests caught that the pinned case path bypassed the
+shared status function. At `d31d1e9d` the case reader supplies its
+subjects to that function directly. The original test passed unchanged.
+Repeated the complete paired protocol on the same three projects.
+
+| Project | Initial before | Initial after | Warm before | Warm after | Warm reduction |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Decoder | 44.78 | 42.12 | 12.20 | 10.13 | 17.0% |
+| Character flow | 64.23 | 57.66 | 12.00 | 10.13 | 15.6% |
+| Plume | 64.44 | 56.54 | 12.93 | 10.31 | 20.2% |
+
+Each series preserved complete response digests and producer IDs
+over 468 timed reads and 72 untimed checks. Every measured pair
+required five product checks instead of nine. The final series cleared
+both timing targets. The initial miss shows that the 10% margin for
+images is sensitive to the run. The two versions skip the same work.
+Do not credit the change in calling convention for the timing shift.
+These observations concern this machine and these small projects.
+They do not measure user effort or establish a speed ranking against
+other readers.
+
+Verified again with CUDA hidden, private PostgreSQL and the CPU
+interpreter using `python -m unittest -q` for the following
+`test_tuldok_project_` modules. All 319 cases passed across
+case_inspection, case_notes, builds, builds_commands, assessment,
+benchmark_evidence, results, service and http. Five additional
+`acceptance_case_inspection` tests passed in headless Chromium
+with GPU disabled. Ruff and Git whitespace checks passed.
+
 ## R4 · Verify interrupted continuations and record recovery cost
 
 R3 rechecks the staged input only on successful exit. Attempt to

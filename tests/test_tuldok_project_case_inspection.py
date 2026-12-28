@@ -10,8 +10,37 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_tuldok_project_builds as fixture
 from test_tuldok_project_cli import run
+from scripts import benchmark_case_scope
 from tuldok_project import case_inspection as cases
 from tuldok_project import v1
+
+
+class InspectionMeasurements(unittest.TestCase):
+    def test_recompute_paired_read_timings(self):
+        path = Path(__file__).resolve().parents[1] / 'docs/plans/single-computer-ai-research/b11-inspection.json'
+        reports = json.loads(path.read_text())
+        first, final = reports['b1c1bad3'], reports['d31d1e9d']
+        for report in (first, final):
+            self.check_series(report)
+        for name in benchmark_case_scope.STUDIES:
+            for key in ['pages', 'runs']:
+                self.assertEqual(first['studies'][name][key], final['studies'][name][key])
+
+    def check_series(self, evidence):
+        self.assertEqual(evidence['unit'], 'seconds')
+        self.assertEqual(set(evidence['studies']), set(benchmark_case_scope.STUDIES))
+        for study in evidence['studies'].values():
+            self.assertEqual(len(set(study['runs'])), 9)
+            self.assertEqual(set(study['pages']), {'17', '29'})
+            rounds = study['rounds']
+            self.assertEqual(len(rounds), 6)
+            for i, row in enumerate(rounds):
+                self.assertEqual(row['order'], ['after', 'before'] if i % 2 else ['before', 'after'])
+                for version, count in [('before', 9), ('after', 5)]:
+                    self.assertEqual(row[version]['checks'], [count, count])
+                    self.assertEqual(len(row[version]['warm']), 12)
+                    self.assertGreater(min(row[version]['first'], *row[version]['warm']), 0)
+            self.assertEqual(benchmark_case_scope.summarize(rounds), study['summary'])
 
 
 class Trace(unittest.TestCase):
