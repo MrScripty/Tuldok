@@ -2,18 +2,20 @@
 from collections import Counter
 from hashlib import sha256
 import heapq
-import io
 from itertools import chain
+import os
 import unicodedata
 
 from source_groups import SplitError, connected_components
-from . import documents, freeze_groups, image_pixels, inside, integrity, near_images
+from . import documents, folder, freeze_groups, image_pixels, inside, integrity, near_images
 from .errors import ProjectError
 
 FORMAT = 'tuldok_contamination_v1'
 LIST_BYTES = 32 << 20
 TEXT_BYTES = 1 << 20
 TOTAL_TEXT_BYTES = 32 << 20
+MAX_CORPUS_MIB = 4096
+MAX_PATH_BYTES = 32 << 20
 MAX_RECORDS = 200_000
 MAX_LINKS = 1_000_000
 MAX_PHRASES = 1_000_000
@@ -23,47 +25,76 @@ def _invalid(message):
     raise ProjectError(message, 'invalid')
 
 
-def _records(listing):
-    for number, line in enumerate(io.BytesIO(listing), 1):
-        if len(line) > inside.LINE_BYTES:
-            _invalid(f'Line {number} of records.jsonl exceeds 64 KiB.')
-        if not line.strip():
-            continue
-        try:
-            record = inside.list_entry(documents.decode(line))
-        except (ValueError, RecursionError):
-            _invalid(f'Invalid JSON record on line {number} of records.jsonl.')
-        if isinstance(record, str):
-            _invalid(f'Invalid record on line {number} of records.jsonl. {record}')
-        yield record
+def _records(root, expected, limit, coverage=None):
+    """Consume to EOF before using results. Check the exact bytes parsed on each pass."""
+    directory = os.open(root, folder.DIRECTORY_FLAGS)
+    digest = sha256()
+    size = number = 0
+    try:
+        with folder.regular_file(directory, inside.RECORD_LIST, limit) as fd, os.fdopen(fd, 'rb', closefd=False) as stream:
+            while line := stream.readline(min(inside.LINE_BYTES, limit - size) + 1):
+                size += len(line)
+                number += 1
+                if size > limit:
+                    _invalid('records.jsonl grew beyond the corpus budget.')
+                if len(line) > inside.LINE_BYTES:
+                    _invalid(f'Line {number} of records.jsonl exceeds 64 KiB.')
+                digest.update(line)
+                if not line.strip():
+                    continue
+                try:
+                    record = inside.list_entry(documents.decode(line))
+                except (ValueError, RecursionError):
+                    _invalid(f'Invalid JSON record on line {number} of records.jsonl.')
+                if isinstance(record, str):
+                    _invalid(f'Invalid record on line {number} of records.jsonl. {record}')
+                yield record
+    except folder.Unsafe as exc:
+        _invalid(f'Cannot read records.jsonl. {exc} For larger manifests set --corpus-mib or corpus_mib.')
+    finally:
+        os.close(directory)
+    if digest.hexdigest() != expected:
+        _invalid('The records.jsonl bytes changed since verification. Rebuild the product.')
+    if coverage is not None:
+        coverage['manifest_bytes'] = size
 
 
-def _verified(product):
-    """Bind list and payloads to the very same tree, including files lacking individual hashes."""
-    root, digest = product['directory'], product['content_sha256']
-    listing = integrity.verified_files(root, digest, [inside.RECORD_LIST], limit=LIST_BYTES)[inside.RECORD_LIST]
-    ids, files, texts = set(), {}, set()
-    for record in _records(listing):
+def _payloads(root, expected, limit):
+    ids, files = set(), {}
+    path_bytes = 0
+    for record in _records(root, expected, limit):
         if record['id'] in ids:
             _invalid(f'Duplicate record ID {record["id"]!r}.')
         ids.add(record['id'])
         if len(ids) > MAX_RECORDS:
             _invalid(f'More than {MAX_RECORDS:,} records. Use a smaller product.')
         path = record['path']
-        if path:
+        if path and path not in files:
             if '!' in path:
                 _invalid(f'Extract the archive member for {record["id"]!r} before checking overlap.')
+            path_bytes += len(path.encode())
+            if path_bytes > MAX_PATH_BYTES:
+                _invalid('Distinct payload paths exceed 32 MiB. Use shorter paths or smaller products.')
             files[path] = None
-            if record['kind'] == 'text':
-                texts.add(path)
-    # A second verified walk only when the manifest points to files. Never resolve
-    # a path supplied by a record outside the tree walk.
-    bodies = integrity.verified_files(root, digest, texts, limit=TEXT_BYTES, total_limit=TOTAL_TEXT_BYTES,
-                                      digests=files) if files else {}
-    remaining = TOTAL_TEXT_BYTES
-    for record in _records(listing):
+    return files
+
+
+def _verified(product, corpus_mib=None, coverage=None):
+    """Pin leaf digests to one product. Retain only the current text payload."""
+    root, digest = product['directory'], product['content_sha256']
+    limit = LIST_BYTES if corpus_mib is None else corpus_mib << 20
+    remaining = TOTAL_TEXT_BYTES if corpus_mib is None else corpus_mib << 20
+    manifest = {inside.RECORD_LIST: None}
+    integrity.verified_files(root, digest, (), limit=0, digests=manifest)
+    expected = manifest[inside.RECORD_LIST]
+    if not expected:
+        _invalid('Missing records.jsonl in this product.')
+    files = _payloads(root, expected, limit)
+    if files:
+        integrity.verified_files(root, digest, (), limit=0, digests=files)
+    for record in _records(root, expected, limit, coverage):
         path = record['path']
-        actual = files[path] if path else sha256(record['text'].encode()).hexdigest()
+        actual = files.get(path) if path else sha256(record['text'].encode()).hexdigest()
         if actual is None:
             _invalid(f'Missing file for record {record["id"]!r}.')
         if record['sha256'] is not None and record['sha256'] != actual:
@@ -71,11 +102,18 @@ def _verified(product):
         record['hash'] = actual
         passages = [record['text']] if record['text'] else []
         if path and record['kind'] == 'text':
-            remaining -= len(bodies[path])
-            if remaining < 0:
-                _invalid('Repeated text files exceed the text inspection limit.')
             try:
-                passages.append(bodies[path].decode('utf-8'))
+                raw = folder.read_relative(root, path, min(TEXT_BYTES, remaining))
+                if sha256(raw).hexdigest() != actual:
+                    _invalid(f'Text bytes for {record["id"]!r} changed since verification.')
+                remaining -= len(raw)
+                if coverage is not None:
+                    coverage['file_text_bytes'] += len(raw)
+                passages.append(raw.decode('utf-8'))
+                del raw
+            except folder.Unsafe:
+                _invalid(f'Cannot read text for {record["id"]!r}. Check access and the 1 MiB file limit. '
+                         'Set --corpus-mib or corpus_mib for the total including repeated references.')
             except UnicodeDecodeError:
                 _invalid(f'Text file for {record["id"]!r} must be UTF-8.')
         yield record, passages
@@ -83,9 +121,12 @@ def _verified(product):
 
 def _phrases(words, width):
     # Fixed-size word hashes keep windows unambiguous and long words cheap to slide over.
-    tokens = b''.join(sha256(word.encode()).digest() for word in words)
-    for start in range(0, len(tokens) - 32 * (width - 1), 32):
-        yield sha256(tokens[start:start + 32 * width]).digest()
+    carry = b''
+    for offset in range(0, len(words), 2048):
+        tokens = carry + b''.join(sha256(word.encode()).digest() for word in words[offset:offset + 2048])
+        for start in range(0, len(tokens) - 32 * (width - 1), 32):
+            yield sha256(tokens[start:start + 32 * width]).digest()
+        carry = tokens[-32 * (width - 1):]
 
 
 def _remember(index, key, identifier):
@@ -103,6 +144,7 @@ def _text_keys(passages, coverage, width):
         yield 'normalized_text', sha256(' '.join(words).encode()).digest()
         if coverage is not None and width and len(words) >= width:
             has_phrase = True
+            coverage['phrase_windows'] += len(words) - width + 1
             for key in _phrases(words, width):
                 yield 'phrase', key
     if coverage is not None:
@@ -113,8 +155,9 @@ def _text_keys(passages, coverage, width):
 class _Comparison:
     """Index benchmark keys first. Retain only one training witness per key."""
 
-    def __init__(self, fields, width, check_images, image_rmse):
+    def __init__(self, fields, width, check_images, image_rmse, corpus_mib):
         self.fields, self.width = fields, width
+        self.corpus_mib = corpus_mib
         self.check_images = check_images
         self.near = near_images.Search(image_rmse) if image_rmse is not None else None
         if self.near and not check_images:
@@ -128,7 +171,7 @@ class _Comparison:
         training = side == 'training'
         images = image_pixels.Index(product['directory'], self.check_images, audit=True,
                                     capture=self.near.capture if self.near else None)
-        for record, passages in _verified(product):
+        for record, passages in _verified(product, self.corpus_mib, coverage):
             identifier = record['id']
             selected = coverage['split'] is None or record['split'] == coverage['split']
             coverage['records'] += 1
@@ -148,6 +191,10 @@ class _Comparison:
                 # Excerpts are direct evidence only. A common phrase should never
                 # merge unrelated documents into a single source family.
                 if key[0] != 'phrase':
+                    # Source names may dominate the manifest. Use a fixed-size
+                    # key for their NFC value and keep the field namespace.
+                    if key[0] in self.fields:
+                        key = key[0], sha256(key[1].encode()).digest()
                     links.append(key)
                     self.links += 1
                     if self.links > MAX_LINKS:
@@ -180,8 +227,7 @@ class _Comparison:
             _invalid(f'{side} run {product["id"]}. {error}')
         except (OSError, RecursionError, ValueError) as error:
             raise ProjectError(f'Cannot verify {side} run {product["id"]}. Check the product digest, '
-                               'records.jsonl (32 MiB), file access and UTF-8 text files '
-                               '(1 MiB each, 32 MiB total).', 'invalid') from error
+                               'records.jsonl, file access and UTF-8 text files.', 'invalid') from error
 
     def results(self, roots, limit):
         examples, counts = {}, Counter()
@@ -206,12 +252,15 @@ class _Comparison:
 
 def _coverage(product, split):
     return dict(run=product['id'], reference=product['reference'], content_sha256=product['content_sha256'],
-                split=split, records=0, selected=0, with_text=0, with_phrase=0)
+                split=split, records=0, selected=0, with_text=0, with_phrase=0,
+                manifest_bytes=0, file_text_bytes=0, phrase_windows=0)
 
 
 def compare(training, benchmark, *, train_split=None, benchmark_split=None, group_by=None, phrase_words=None,
-            image_pixels=True, image_rmse=None, image_review=None, image_offset=0, limit=20):
+            image_pixels=True, image_rmse=None, image_review=None, image_offset=0, limit=20, corpus_mib=None):
     """Check all rows by default. Only matching examples are truncated, never the search."""
+    if corpus_mib is not None and (type(corpus_mib) is not int or not 1 <= corpus_mib <= MAX_CORPUS_MIB):
+        _invalid(f'Choose a corpus budget of 1 to {MAX_CORPUS_MIB} MiB.')
     if type(image_offset) is not int or not 0 <= image_offset < MAX_RECORDS:
         _invalid(f'Choose an image offset from 0 to {MAX_RECORDS - 1}.')
     if (image_review is not None or image_offset) and image_rmse is None:
@@ -226,7 +275,7 @@ def compare(training, benchmark, *, train_split=None, benchmark_split=None, grou
     if type(limit) is not int or not 1 <= limit <= 1000:
         _invalid('Choose a limit from 1 to 1000 examples.')
     fields = sorted(group_by or [])
-    comparison = _Comparison(fields, phrase_words, image_pixels, image_rmse)
+    comparison = _Comparison(fields, phrase_words, image_pixels, image_rmse, corpus_mib)
     left, right = _coverage(training, train_split), _coverage(benchmark, benchmark_split)
 
     def edges():
@@ -239,6 +288,7 @@ def compare(training, benchmark, *, train_split=None, benchmark_split=None, grou
         if not results['matched'] and results['near_images']['candidates']:
             results['status'] = 'review'
     report = dict(format=FORMAT, training=left, benchmark=right, group_by=fields, phrase_words=phrase_words,
+                  corpus_mib=corpus_mib if corpus_mib is not None else LIST_BYTES >> 20,
                   unicode_version=unicodedata.unidata_version, independence='unknown', **results)
     if image_review is not None:
         from .image_review import publish

@@ -1,7 +1,6 @@
 """Bounded, verified image reads for catalog-compatible project split and overlap checks."""
 from hashlib import sha256
 import io
-import os
 import struct
 
 from source_groups import SplitError, rgb_digest
@@ -17,16 +16,7 @@ FORMATS = ('PNG', 'JPEG', 'WEBP', 'BMP', 'GIF')
 def _read(root, path):
     if documents.relative_path_problem(path) or '!' in path:
         raise SplitError('Use a regular image file under the product directory.')
-    *parts, name = path.split('/')
-    fd = os.open(root, folder.DIRECTORY_FLAGS)
-    try:
-        for part in parts:
-            child = os.open(part, folder.DIRECTORY_FLAGS, dir_fd=fd)
-            os.close(fd)
-            fd = child
-        return folder.read(fd, name, MAX_BYTES)
-    finally:
-        os.close(fd)
+    return folder.read_relative(root, path, MAX_BYTES)
 
 
 def _decode(raw, remaining, capture=None):

@@ -1,0 +1,215 @@
+{
+  "protocol": "D10",
+  "benchmark": "scripts/benchmark_contamination.py",
+  "benchmark_commit": "45758ccce87ebfcc280a1e7baa79a38f7d8fcc5d",
+  "environment": {
+    "os": "Linux Mint 22.2",
+    "cpu": "Intel Core Ultra 9 275HX",
+    "python": "3.12.3",
+    "gpu_used": false
+  },
+  "method": "One fresh process per check. Each product pair prepared separately from measurement and reused across readers. MiB per storage type excludes manifest overhead. Seconds cover compare only. Peak RSS covers the full process on Linux, checked against GNU time -v. Successful checks compare all witnesses before omitting examples.",
+  "checks": {
+    "parent16": {
+      "reader_commit": "46ed7eb66b68db5d10791fa7fd8b31ba0b89eec9",
+      "mib_per_storage_type": 16,
+      "exit_code": 0,
+      "report": {
+        "format": "tuldok_contamination_v1",
+        "training": {
+          "run": "training",
+          "reference": "datasets/training",
+          "content_sha256": "0cb016e31364f4df7cacfda13c4c6221273bf16e7f3248cd968c73fef36e4b1d",
+          "split": null,
+          "records": 2064,
+          "selected": 2064,
+          "with_text": 2064,
+          "with_phrase": 2064
+        },
+        "benchmark": {
+          "run": "benchmark",
+          "reference": "datasets/benchmark",
+          "content_sha256": "d8deacf588b6bf3049eafe84727fd7871ada2515395a0459ee1b86b09efcf88b",
+          "split": null,
+          "records": 35,
+          "selected": 35,
+          "with_text": 35,
+          "with_phrase": 35
+        },
+        "group_by": [
+          "meta.source"
+        ],
+        "phrase_words": 3,
+        "unicode_version": "15.0.0",
+        "independence": "unknown",
+        "status": "overlap",
+        "matched": 33,
+        "by_reason": {
+          "meta.source": 1,
+          "phrase": 32
+        },
+        "truncated": false
+      },
+      "seconds": 1.3244685529998605,
+      "peak_kib": 102252
+    },
+    "candidate16": {
+      "reader_commit": "079065b7fc76f67dd4aaba3b78bd084a53ef8322",
+      "mib_per_storage_type": 16,
+      "exit_code": 0,
+      "report": {
+        "format": "tuldok_contamination_v1",
+        "training": {
+          "run": "training",
+          "reference": "datasets/training",
+          "content_sha256": "0cb016e31364f4df7cacfda13c4c6221273bf16e7f3248cd968c73fef36e4b1d",
+          "split": null,
+          "records": 2064,
+          "selected": 2064,
+          "with_text": 2064,
+          "with_phrase": 2064,
+          "manifest_bytes": 16950454,
+          "file_text_bytes": 16777216,
+          "phrase_windows": 2093024
+        },
+        "benchmark": {
+          "run": "benchmark",
+          "reference": "datasets/benchmark",
+          "content_sha256": "d8deacf588b6bf3049eafe84727fd7871ada2515395a0459ee1b86b09efcf88b",
+          "split": null,
+          "records": 35,
+          "selected": 35,
+          "with_text": 35,
+          "with_phrase": 35,
+          "manifest_bytes": 4568,
+          "file_text_bytes": 0,
+          "phrase_windows": 35
+        },
+        "group_by": [
+          "meta.source"
+        ],
+        "phrase_words": 3,
+        "corpus_mib": 256,
+        "unicode_version": "15.0.0",
+        "independence": "unknown",
+        "status": "overlap",
+        "matched": 33,
+        "by_reason": {
+          "meta.source": 1,
+          "phrase": 32
+        },
+        "truncated": false
+      },
+      "seconds": 1.2419971019999139,
+      "peak_kib": 45680
+    },
+    "parent128": {
+      "reader_commit": "46ed7eb66b68db5d10791fa7fd8b31ba0b89eec9",
+      "mib_per_storage_type": 128,
+      "exit_code": 1,
+      "peak_kib": 74460,
+      "error": "File exceeds the inspection limit.",
+      "report": null
+    },
+    "candidate128": {
+      "reader_commit": "079065b7fc76f67dd4aaba3b78bd084a53ef8322",
+      "mib_per_storage_type": 128,
+      "exit_code": 0,
+      "report": {
+        "format": "tuldok_contamination_v1",
+        "training": {
+          "run": "training",
+          "reference": "datasets/training",
+          "content_sha256": "0b34b28e539c73cae3636097bfc75cb93faace2bed616421719176a602778680",
+          "split": null,
+          "records": 16512,
+          "selected": 16512,
+          "with_text": 16512,
+          "with_phrase": 16512,
+          "manifest_bytes": 135632234,
+          "file_text_bytes": 134217728,
+          "phrase_windows": 16744192
+        },
+        "benchmark": {
+          "run": "benchmark",
+          "reference": "datasets/benchmark",
+          "content_sha256": "887dc3e64cd5fb985f86c169c310ec9d449ed7726856c2dff6a3a1bc872c661b",
+          "split": null,
+          "records": 259,
+          "selected": 259,
+          "with_text": 259,
+          "with_phrase": 259,
+          "manifest_bytes": 34517,
+          "file_text_bytes": 0,
+          "phrase_windows": 259
+        },
+        "group_by": [
+          "meta.source"
+        ],
+        "phrase_words": 3,
+        "corpus_mib": 256,
+        "unicode_version": "15.0.0",
+        "independence": "unknown",
+        "status": "overlap",
+        "matched": 257,
+        "by_reason": {
+          "meta.source": 1,
+          "phrase": 256
+        },
+        "truncated": false
+      },
+      "seconds": 9.673502428000575,
+      "peak_kib": 62548
+    },
+    "candidate512": {
+      "reader_commit": "0b4f75a7db049b5a1fbc5dad4eae0b61697f983b",
+      "mib_per_storage_type": 512,
+      "exit_code": 0,
+      "report": {
+        "format": "tuldok_contamination_v1",
+        "training": {
+          "run": "training",
+          "reference": "datasets/training",
+          "content_sha256": "5956d27f62b75d4c943bcc9ff6d659e78db30b12af108df555b1e5884c3b1100",
+          "split": null,
+          "records": 66048,
+          "selected": 66048,
+          "with_text": 66048,
+          "with_phrase": 66048,
+          "manifest_bytes": 542596586,
+          "file_text_bytes": 536870912,
+          "phrase_windows": 66976768
+        },
+        "benchmark": {
+          "run": "benchmark",
+          "reference": "datasets/benchmark",
+          "content_sha256": "71f809f4a0d9d18f2ab4f729583214caa13ba84c5587bf4c546db8b5988a1a7f",
+          "split": null,
+          "records": 515,
+          "selected": 515,
+          "with_text": 515,
+          "with_phrase": 515,
+          "manifest_bytes": 69273,
+          "file_text_bytes": 0,
+          "phrase_windows": 515
+        },
+        "group_by": [
+          "meta.source"
+        ],
+        "phrase_words": 3,
+        "corpus_mib": 1024,
+        "unicode_version": "15.0.0",
+        "independence": "unknown",
+        "status": "overlap",
+        "matched": 513,
+        "by_reason": {
+          "meta.source": 1,
+          "phrase": 512
+        },
+        "truncated": false
+      },
+      "seconds": 38.528420585000276,
+      "peak_kib": 105164
+    }
+  }
+}

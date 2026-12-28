@@ -75,6 +75,12 @@ class ReviewPage(unittest.TestCase):
             self.assertFalse(preview.info)
             self.assertEqual(preview.getpixel((0, 0)), (101, 101, 101))
 
+    def test_review_rechecks_with_the_same_explicit_budget(self):
+        with patch.object(contamination, 'LIST_BYTES', 1):
+            report = self.review(corpus_mib=64)
+        self.assertEqual(report['corpus_mib'], 64)
+        self.assertEqual(payload(self.page)['report'], report)
+
     def test_no_candidates_and_no_clobber_even_through_a_symlink(self):
         self.right = self.make('distinct', [('query', grey(60), {})])
         self.assertEqual(self.review()['status'], 'no_match')

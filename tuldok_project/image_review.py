@@ -52,7 +52,7 @@ def _collect(report, training, benchmark):
         if not wanted[side]:
             continue
         index = image_pixels.Index(product['directory'], True, audit=True, capture=capture)
-        for record, _ in _verified(product):
+        for record, _ in _verified(product, report.get('corpus_mib')):
             identifier = record['id']
             if identifier in wanted[side]:
                 pixels = index.observe(record, True)

@@ -13,8 +13,9 @@ The [decoder trial](r7-recovery.json) preserved three later trainer
 versions and matched the direct control through update 48.
 R8 exercises actual CPU allocation failure and a full private volume
 during saving, staging and outcome publication on Linux.
-Dataset safeguards have evidence through D9a, including
-[offline image review](d9-review.html). C1 covers project contract
+Dataset safeguards have evidence through D10, including
+[offline image review](d9-review.html) and a [1 GiB corpus check](d10-corpus.json).
+C1 covers project contract
 compatibility. Indexed inspection has CPU evidence through M3. M4 links
 two decoder checkpoints to validation changes, attention and exact
 update replays. [Open the offline comparison](m4-reference.html).
@@ -5057,6 +5058,127 @@ The additional supervisor timing assertion passed on a focused rerun.
 The CPU wheel warned that optional NumPy was absent during recovery
 testing. The tensor comparisons ran in PyTorch. GPU tests used stand-ins.
 Ruff and Git whitespace checks passed.
+
+## D10 Stream larger training corpora through overlap checks
+
+Start `feat/research-corpus-audit` at #321 (`46ed7eb6`). The D5
+checker holds the whole manifest and referenced text bodies, refusing
+either above 32 MiB. Test an explicit larger per-product budget in
+the CLI and Python. Preserve the current default and the separate
+line, individual file, record, link, image and benchmark phrase limits.
+Show how many manifest bytes, referenced text bytes and selected word
+windows were actually checked, including repeated references. Reject
+an exhausted budget or failed verification without a partial report.
+
+Use one verified product identity for all bytes, including rereads.
+Refuse unsafe paths, substitutions during verification, malformed UTF-8,
+and missing or oversized records even outside the selected splits.
+Keep exact overlap, normalized text, direct phrases, image review,
+source bridges, deterministic witnesses and truncated examples intact.
+Bound line and text reads and the retained size of long source labels.
+Own the contamination reader, local file helpers as needed, image
+review, v1 and CLI bindings, focused tests, a reproducible CPU benchmark,
+project-folder contract, this ledger and issue list.
+
+Compare fresh processes on identical synthetic corpora and CPU with
+the parent. Try a sub-limit control and a mixed training product with
+at least 128 MiB each of inline and file text and over ten million
+training windows. Plant excerpt matches including the final records,
+source-only matches and negative controls including a phrase split at
+a record boundary. Require all and only expected witnesses, exact
+coverage, no partial success, and under 160 MiB peak process RSS on
+the larger check. Record timing, peak RSS and remaining constraints.
+Exercise an actual managed project through both interfaces on CPU.
+
+After the 256 MiB scan, extend the same protocol to 512 MiB each of
+inline and file text, 1 GiB combined. Use a 1024 MiB budget. Sample
+the final trigram of every second file and every 256th inline record
+to stay within the example cap. Require 513 exact expected witnesses,
+no boundary false positive, all 66,048 training records and less than
+256 MiB peak process RSS. Record any failure without relaxing the
+initial control or its 160 MiB bound.
+
+### D10 verification
+
+The reader at `079065b7` checks the manifest in two passes against the
+same recorded product. It reads referenced text individually, including
+repeated references and excluded records. A changed file, invalid text
+or an exhausted budget stops the comparison. The [CLI and Python API](../../contracts/project-folder.md#larger-text-corpora)
+at `0b4f75a7` keep the 32 MiB default and allow 1–4096 MiB separately
+for each manifest and each product's total referenced text.
+
+On Linux Mint 22.2, Intel Core Ultra 9 275HX, Python 3.12.3, CPU only,
+the [recorded checks](d10-corpus.json) used one fresh process per cell.
+Text size excludes JSON overhead. Seconds cover the comparison and peak
+RSS covers the process. The harness checks all witness IDs before
+omitting examples from the saved reports.
+
+| Reader | Text | Training records | Training trigrams | Matched cases | Seconds | Peak RSS (KiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Parent `46ed7eb6` | 32 MiB | 2,064 | 2,093,024 expected | 33 / 35 | 1.324 | 102,252 |
+| `079065b7` | 32 MiB | 2,064 | 2,093,024 | 33 / 35 | 1.242 | 45,680 |
+| Parent `46ed7eb6` | 256 MiB | refused | — | no verdict | — | 74,460 |
+| `079065b7` | 256 MiB | 16,512 | 16,744,192 | 257 / 259 | 9.674 | 62,548 |
+| `0b4f75a7` | 1 GiB | 66,048 | 66,976,768 | 513 / 515 | 38.528 | 105,164 |
+
+The 32 MiB control had identical product hashes and 55.3% lower peak
+RSS with streaming. The parent exited 1 with empty stdout at its 32 MiB
+manifest limit on the larger pair. Both larger scans met their memory
+targets. The 1 GiB check found all 512 planted excerpts, including the
+last inline and file records, and one case linked only by source.
+A phrase spanning a record boundary and unseen words stayed clear
+at every size. The checker counted all searched windows on both sides.
+
+Reproduce from the repository root with the harness at `45758ccc`.
+Use a fresh temporary directory with room for the archive and products.
+Prepare each pair once, outside the measured processes. Each size
+argument gives MiB per storage type. Expect the parent refusal below.
+
+```bash
+export CUDA_VISIBLE_DEVICES='' PYTHONPATH="$PWD" PYTHONDONTWRITEBYTECODE=1
+work=$(mktemp -d)
+mkdir "$work/baseline"
+git archive 46ed7eb6 | tar -x -C "$work/baseline"
+script=scripts/benchmark_contamination.py
+for size in 16 128 512; do
+  .venv/bin/python "$script" prepare "$work/data$size" --mib "$size"
+done
+for size in 16 128; do
+  status=0
+  PYTHONPATH="$work/baseline" /usr/bin/time -v .venv/bin/python "$script" check "$work/data$size" || status=$?
+  (( status == (size == 128) )) || exit 1
+  /usr/bin/time -v .venv/bin/python "$script" check "$work/data$size" --corpus-mib 256
+done
+/usr/bin/time -v .venv/bin/python "$script" check "$work/data512" --corpus-mib 1024
+```
+
+In a managed Git project on private PostgreSQL 16.15, the default,
+zero and 4097 MiB requests each exited 1 with empty stdout on a
+manifest over 32 MiB. With `--corpus-mib 64 --phrase-words 3`,
+the train and test splits yielded 2,048 and one window respectively.
+Only training ID `1023` matched case `q`. CLI JSON matched Python
+and `--fail-on-overlap` exited 3. Both managed tests passed in 3.904 s,
+including historical product tampering and wrong-project refusal.
+
+All 394 tests passed in 209.649 s with the private database, temporary
+home, CUDA hidden, display variables unset, `BROWSER` pointing to
+headless Chromium and `TULDOK_TEST_IMAGE_REVIEW=1`. This included both
+offline browser checks and the managed tests above. Run in Bash with
+the same isolated settings and the project virtual environment active.
+
+```bash
+PYTHONPATH=tests:. python -m unittest -v \
+  test_tuldok_project_{contamination,image_pixels,near_images,image_review,steps} \
+  test_tuldok_project_{integrity,inside,temporal,cli,v1,case_inspection,replay} \
+  test_tuldok_project_{check,offline_check,matrix,benchmark_evidence,store}
+```
+
+These are synthetic checks with small benchmark indexes and single
+timings. Cache state was uncontrolled. The input budget does not
+predict RAM usage. Limits on records, unique paths, links, individual
+files and benchmark phrases still apply. Test natural training text
+and larger evaluation indexes before generalizing. A clean scan alone
+cannot establish independent evaluation.
 
 ## Remaining acceptance
 
