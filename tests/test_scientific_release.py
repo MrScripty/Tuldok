@@ -22,7 +22,7 @@ from workbench import WorkbenchError, encode
 
 COLD_READER_FILES = (
     'access.py', 'audio_assets.py', 'audio_classification_export.py', 'audio_export.py',
-    'bulk_import.py', 'canonical_release.py', 'caption_import.py', 'dataset_releases.py',
+    'bulk_import.py', 'canonical_release.py', 'caption_import.py', 'dataset_releases.py', 'source_groups.py',
     'image_classification_export.py', 'immutable_assets.py', 'meshes.py', 'native_text_import.py',
     'recipe_process.py', 'scientific_fields.py', 'scientific_release.py',
     'text_classification_export.py', 'text_corpus_export.py', 'workbench.py',

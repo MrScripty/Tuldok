@@ -4,10 +4,10 @@ import audio_export
 from contextlib import contextmanager
 import hashlib
 import io
-import json
 import os
 import re
 import stat
+import source_groups
 import tempfile
 import zipfile
 from collections import Counter
@@ -35,29 +35,20 @@ CAPTION_SPLITS = {'train': 'train', 'validation': 'val', 'test': 'test'}
 
 def connected_components(universe):
     """One relationship graph owns allocation and exported family identities."""
-    parent = {}
-    def root(key):
-        parent.setdefault(key, key)
-        while parent[key] != key:
-            parent[key] = parent[parent[key]]
-            key = parent[key]
-        return key
-    def join(a, b):
-        parent[root(b)] = root(a)
-    # All records participate, including unselected bridges and deleted sources.
-    for row in universe:
-        key = 'id:' + row['id']
-        root(key)
-        links = ['group:' + g for g in row['groups']] + ['id:' + p for p in row['parents']]
-        if row['content_hash']:
-            links.append('content:' + row['kind'] + ':' + row['content_hash'])
-        if row['pixel_hash']:
-            links.append('pixels:' + row['pixel_hash'])
-        if row['kind'] == 'image' and row.get('source_lineage_known', row['source_available']):
-            links.append('legacy:' + ('book:' + row['book_id'] if row['book_id'] else 'session:' + row['session_id']))
-        for link in links:
-            join(key, link)
-    return {row['id']: root('id:' + row['id']) for row in universe}
+    return source_groups.connected_components((row['id'], _links(row)) for row in universe)
+
+
+def _links(row):
+    for group in row['groups']:
+        yield 'group:' + group
+    for parent in row['parents']:
+        yield 'id:' + parent
+    if row['content_hash']:
+        yield 'content:' + row['kind'] + ':' + row['content_hash']
+    if row['pixel_hash']:
+        yield 'pixels:' + row['pixel_hash']
+    if row['kind'] == 'image' and row.get('source_lineage_known', row['source_available']):
+        yield 'legacy:' + ('book:' + row['book_id'] if row['book_id'] else 'session:' + row['session_id'])
 
 
 def family_context(selected, universe):
@@ -94,46 +85,23 @@ def allocate(selected, universe, ratios, seed, weights=None):
     if type(seed) is not int or not 0 <= seed <= 2**32 - 1:
         raise WorkbenchError('Split seed must be a nonnegative 32-bit integer.')
     roots = connected_components(universe)
-    weights = weights or {row['id']: 1 for row in selected}
-    total = sum(weights[row['id']] for row in selected)
-    weight = lambda ids: sum(weights[record_id] for record_id in ids)
     components = {}
     for row in selected:
         components.setdefault(roots[row['id']], []).append(row['id'])
-    active = [s for s in SPLITS if ratios[s]]
-    if len(components) < len(active):
-        raise WorkbenchError('Too few independent source groups for the requested nonempty splits. Select more independent groups or set unused splits to zero.')
-    fixed = {}
-    for row in universe:
-        split = row.get('source_split', 'unassigned')
-        component = roots[row['id']]
-        if component in components and not row.get('source_lineage_known', True):
-            raise WorkbenchError('A related deleted source has no retained source lineage. Its split independence cannot be established.')
-        if split in SPLITS and component in components:
-            if component in fixed and fixed[component] != split:
-                raise WorkbenchError('Connected source groups have conflicting existing splits. Resolve the source assignments before releasing.')
-            if not ratios[split] and component in components:
-                raise WorkbenchError('A selected source is already assigned to a split with zero requested weight.')
-            fixed[component] = split
-    assigned, counts = {}, Counter()
-    pending = []
-    for component, ids in components.items():
-        if component in fixed:
-            for record_id in ids:
-                assigned[record_id] = fixed[component]
-            counts[fixed[component]] += weight(ids)
-        else:
-            pending.append(ids)
-    if len(pending) < sum(not counts[split] for split in active):
-        raise WorkbenchError('Existing source splits leave too few independent groups to populate all requested splits.')
-    groups = sorted(pending, key=lambda ids: (-weight(ids), hashlib.sha256((str(seed) + ':' + ','.join(sorted(ids))).encode()).hexdigest()))
-    for index, ids in enumerate(groups):
-        empty = [s for s in active if not counts[s]]
-        choices = empty if len(groups) - index == len(empty) else active
-        split = max(choices, key=lambda s: (ratios[s] * total / 100 - counts[s], -SPLITS.index(s)))
-        for record_id in ids:
-            assigned[record_id] = split
-        counts[split] += weight(ids)
+
+    def constraints():
+        for row in universe:
+            split = row.get('source_split')
+            yield roots[row['id']], split if split in SPLITS else None, row.get('source_lineage_known', True)
+
+    def tie_break(ids):
+        return hashlib.sha256((str(seed) + ':' + ','.join(sorted(ids))).encode()).hexdigest()
+
+    try:
+        assigned, counts = source_groups.allocate(components, constraints(), {key: ratios[key] for key in SPLITS},
+                                                  tie_break, weights=weights or None)
+    except source_groups.SplitError as exc:
+        raise WorkbenchError(str(exc)) from None
     return assigned, {'requested_percentages': ratios, 'actual_counts': dict(counts), 'independent_components': len(components),
                       'note': 'Whole connected groups are indivisible; existing source splits are preserved. Requested percentages are targets, not exact quotas.'}
 
@@ -291,8 +259,10 @@ class Releases:
                     raw = source.read(max_bytes + 1)
                     after = os.fstat(source.fileno())
                     current = os.stat(release_id + '.zip', dir_fd=directory, follow_symlinks=False)
-                    identity = lambda info:(info.st_dev, info.st_ino, info.st_mode, info.st_uid,
-                                           info.st_nlink, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+                    def identity(info):
+                        return (info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_nlink,
+                                info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
                     if identity(before) != identity(after) or identity(after) != identity(current) or len(raw) != after.st_size:
                         raise WorkbenchError('Frozen input changed during capture.', 'stale', 409)
         except OSError:
@@ -391,8 +361,8 @@ class Releases:
                     with Image.open(asset) as image:
                         if image.format != 'PNG' or image.getexif().get(274, 1) != 1:
                             raise WorkbenchError('Image assets must be normalized PNGs with EXIF orientation 1.')
-                        image = image.convert('RGB'); image.load()
-                        pixel_hash = hashlib.sha256(str(image.size).encode() + image.tobytes()).hexdigest()
+                        with image.convert('RGB') as rgb:
+                            pixel_hash = source_groups.rgb_digest(rgb)
                         if image.size != (row['width'], row['height']) or pixel_hash != row['pixel_hash']:
                             raise WorkbenchError('Source pixels changed outside Tuldok.', 'conflict', 409)
                         if format_name == CAPTION_FORMAT:
@@ -563,7 +533,8 @@ class Releases:
                                     raise WorkbenchError('Source bytes changed outside Tuldok.', 'conflict', 409)
                                 if filename is not None:
                                     if stream is not None:
-                                        stream.close(); stream = None
+                                        stream.close()
+                                        stream = None
                                     if filename in ('train.txt', 'validation.txt', 'test.txt'):
                                         stream = archive.open(zipfile.ZipInfo(filename), 'w')
                                     else:
@@ -573,7 +544,8 @@ class Releases:
                         finally:
                             if stream is not None:
                                 stream.close()
-                    target.flush(); os.fsync(target.fileno())
+                    target.flush()
+                    os.fsync(target.fileno())
                 release_id = file_hash(Path(temporary))
                 os.replace(temporary, self.path / (release_id + '.zip'))
             finally:
@@ -779,7 +751,8 @@ class Releases:
                             for filename, value, expected in self._text_entries(prepared, body):
                                 if filename is not None:
                                     if stream is not None:
-                                        stream.close(); stream = None
+                                        stream.close()
+                                        stream = None
                                     if filename.endswith('/data.jsonl'):
                                         stream = archive.open(zipfile.ZipInfo(filename), 'w')
                                     else:
@@ -789,7 +762,8 @@ class Releases:
                         finally:
                             if stream is not None:
                                 stream.close()
-                    target.flush(); os.fsync(target.fileno())
+                    target.flush()
+                    os.fsync(target.fileno())
                 release_id = file_hash(Path(temporary))
                 os.replace(temporary, self.path / (release_id + '.zip'))
             finally:
@@ -933,7 +907,8 @@ class Releases:
                             'train/val/test contain normalized PNGs and metadata.jsonl (file_name, text, group).\n'
                             'validation maps explicitly to val. text is a reviewed caption, never a generation prompt.\n'
                             'manifest.json freezes canonical revisions, hashes, provenance and connected protected lineage.\n')
-                    target.flush(); os.fsync(target.fileno())
+                    target.flush()
+                    os.fsync(target.fileno())
                 release_id = file_hash(Path(temporary))
                 os.replace(temporary, self.path / (release_id + '.zip'))
             finally:
@@ -987,7 +962,8 @@ class Releases:
                             'Predictions and consumer class_to_idx use folder names; preserve this mapping with the model.\n'
                             'All selected records are retained, including same-split pixel repeats with a warning.\n'
                             'Canonical revisions, provenance, hashes and connected lineage are frozen in manifest.json.\n')
-                    target.flush(); os.fsync(target.fileno())
+                    target.flush()
+                    os.fsync(target.fileno())
                 release_id = file_hash(Path(temporary))
                 os.replace(temporary, self.path / (release_id + '.zip'))
             finally:

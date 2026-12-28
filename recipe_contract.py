@@ -44,7 +44,7 @@ BOUND_EVIDENCE_HOST_NAMES = (*EVIDENCE_HOST_NAMES, 'extension_bindings.py', 'ext
     *(f'extension_schemas/{name}-v1.json' for name in ('extension','contribution','parameter')))
 CANONICAL_POLICY_FORMAT = 'extension_field_policy_v2'
 CANONICAL_EVIDENCE_HOST_NAMES = (*BOUND_EVIDENCE_HOST_NAMES, 'extension_canonical.py',
-    'canonical_release.py', 'meshes.py', 'dataset_releases.py', 'caption_import.py',
+    'canonical_release.py', 'meshes.py', 'dataset_releases.py', 'source_groups.py', 'caption_import.py',
     'native_text_import.py', 'bulk_import.py', 'workbench.py')
 EVIDENCE_CONTEXT = 'runtime-bootstrap/model-evidence-context.json'
 EVIDENCE_CONTEXT_LIMIT = 64 * 1024
