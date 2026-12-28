@@ -3780,7 +3780,8 @@ run's build is alive; use `cancel` for that.
 | `progress RUN [--follow]` | The run's state, its last progress event and the last 8 KiB of each log. `--follow` looks again every two seconds and prints what is new, until the run is no longer `queued` or `running`. |
 | `cancel RUN` | Asks a `queued` or `running` run to stop by creating its `cancel` file. The build running it stops it within a second or so and records it as `cancelled`; `cancel` does not wait. |
 | `stop RUN` | For a run whose build is gone: kills the processes it left and marks it `unknown`. |
-| `products [REFERENCE]` | The current products: reference, subject, run id, size of the declared outputs, whether a scratch run made it, and the directory. |
+| `products [REFERENCE] [--save-to DIRECTORY]` | Lists current products with their reference, subject, run ID, declared size, scratch flag and directory. Optionally [save a local copy](#saving-current-products). |
+| `verify-products DIRECTORY [--json]` | Checks a saved copy offline. Pass only the directory, with no project argument. |
 | `estimate TARGET... [--all] [--scratch] [--env NAME=VALUE]...` | Runs the estimate commands of the steps the plan would build and stores what they print (see [Estimates](#estimates)). |
 | `budget RUN... [--hours H] [--units N] [--actual RUN] [--repeats]` | Project training time, work and output size from [saved measurements](#measured-training-budgets). |
 
@@ -3815,6 +3816,41 @@ Exit statuses:
 
 Every command exits with status 2 on a usage error, such as `build` or
 `estimate` without a target or an `--env` that is not `NAME=VALUE`.
+
+#### Saving current products
+
+`tu products PROJECT --save-to DIRECTORY` captures the same selection
+as the listing at the start of the command. An optional reference after
+PROJECT limits the copy to one definition across all its subjects.
+Dependencies are included only if selected. Current means the recorded
+product for each subject. Check the plan separately for stale definitions.
+
+Choose a trusted local parent directory outside the project, code checkout
+and product home. The new private directory must not exist. Tuldok closes
+the project before copying the complete output trees, including undeclared
+files and empty directories. Budget disk space accordingly. Links and special
+files are refused. Tuldok checks the copy against the recorded digest of
+each run and installs `products.json` last. Keep the destination private
+and free of other writers. If copying stops, inspect any incomplete
+directory and retry with a fresh name.
+
+Each run has one directory named with its 32-character hexadecimal ID.
+The UTF-8 JSON inventory (up to 16 MiB) has `format` equal to
+`tuldok_saved_products_v1`, `project_id` and a nonempty `products` array.
+Each row records `run_id`, `reference`, `subject` (empty outside a benchmark),
+`commit` (empty when unavailable), `scratch`, `adopted` and the output tree's
+`content_sha256`. A scratch commit cannot identify uncommitted edits.
+
+`tu verify-products DIRECTORY` checks the inventory, directory membership
+and every run's content after relocation. Protect the inventory separately
+if you need to detect changes to both it and the files. Both commands
+return the inventory with `--json` on success (exit 0). Empty selections,
+missing digests, damaged files and copy failures exit 1. No files are
+published. Git history, the database, earlier runs, runtime environments
+and files outside the selected output trees require separate backups.
+This copy cannot register a run or resume a checkpoint on its own.
+
+#### Command examples
 
 In these examples `FOLDER` is a committed copy of Tuldok's test project
 `tests/fixtures/tuldok_project/buildable`, whose environment is connected to

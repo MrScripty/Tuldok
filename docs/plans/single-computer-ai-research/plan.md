@@ -8662,6 +8662,31 @@ local copy to the products CLI. Keep Git export and publication separate.
   Exercise the model-family quick workflow on CPU and document omissions.
   No database restore, automatic retention, publication or new build.
 
+### A7 verification
+
+On December 28, 2026, Linux, Python 3.12.3, CPU PyTorch 2.14.0 and
+private PostgreSQL, the model-family quick build completed five fits
+and five evaluations. The [guide](../../../examples/model-families/README.md)
+now keeps the study and copied products together. The suite verifier
+accepted the fresh study. A separate recursive comparison against each
+directory listed by `products --json` matched all 50 files (504,001
+bytes excluding the inventory), five SafeTensors exports, five step-six
+checkpoints and five results files. Moving the copy and unsetting the
+database URL gave identical JSON from `verify-products`.
+
+All 133 tests passed in 138.286 s with the checkout and tests directory
+on PYTHONPATH and one math thread. Run in the same isolated environment.
+
+```bash
+python -m unittest -v test_tuldok_project_{saved_products,builds,cli,integrity,export_cli,adoption} \
+  test_tuldok_model_families
+```
+
+This checks output preservation for existing current products. It
+cannot recover lost runs, replace a profile backup, authenticate the
+inventory or prove resistance to whole-machine power loss. The large
+GPU studies did not run again for this check.
+
 ## Remaining acceptance
 
 The decoder, image generator and world model completed training, recovery,

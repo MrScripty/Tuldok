@@ -33,7 +33,10 @@ The examples run offline.
 ```bash
 export PYTHONPATH="$PWD" CUDA_VISIBLE_DEVICES=""
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
-base="$(mktemp -d)"
+studies="$HOME/Documents/Tuldok Research"
+mkdir -p "$studies"
+base="$(mktemp -d "$studies/model-families.XXXXXXXX")"
+printf 'Study folder  %s\n' "$base"
 root="$base/study"
 example="$PWD/examples/model-families"
 python "$example/prepare.py" "$root"
@@ -67,6 +70,16 @@ family_project status
 family_project save
 git -C "$root" add project/results
 git -C "$root" commit -m 'Retain every held-out case'
+```
+
+To [keep the trained outputs](../../docs/research-projects.md#keep-trained-outputs)
+with the study, allow space for a second copy of every output, including
+private data and checkpoints. Keep the whole `$base` directory. Use a
+fresh destination for each later copy.
+
+```bash
+family_project products --save-to "$base/outputs"
+python -m tuldok_project verify-products "$base/outputs"
 ```
 
 A fresh pilot has ten fits and five benchmark definitions. Each

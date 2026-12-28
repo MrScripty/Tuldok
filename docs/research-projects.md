@@ -256,6 +256,29 @@ input's version, checksum, licence and acquisition in the project notes.
   and add the new subject to the benchmark. Record interpretation and limits
   alongside the data. Use **Write summary for Git** and review the CSV diff.
 
+## Keep trained outputs
+
+Git saves the study definition and committed results. To keep weights,
+traces, samples and checkpoints as well, review the current products and
+choose a new folder outside the checkout and Tuldok storage. Allow space
+for every file in the selected output directories, including private data
+and logs. The listed sizes can cover only declared files.
+
+```bash
+tu products "$PROJECT"
+mkdir -p "$HOME/Documents/Tuldok Research"
+copy="$HOME/Documents/Tuldok Research/first-fit"
+tu products "$PROJECT" --save-to "$copy"
+tu verify-products "$copy"
+```
+
+Open `products.json` in the copy. Each run ID names the folder containing
+that run's files. Move the whole copy to a second drive and verify it
+there too. You can verify offline with Tuldok and no running database.
+Keep the copy private. Keep the original profile and Git project for
+history and continuation. [What gets saved](contracts/project-folder.md#saving-current-products)
+includes selection limits and recovery after a failed copy.
+
 ## Hand off a revision
 
 Commit saved research files in the picker. Manage source, conflicts, large
