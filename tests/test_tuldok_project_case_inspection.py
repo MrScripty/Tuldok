@@ -49,6 +49,24 @@ class Trace(unittest.TestCase):
             self.read([dict(self.row, step=i) for i in range(cases.MAX_STEPS + 1)])
 
 
+def build_regression_panel(fixture):
+    fixture.edit('benchmarks/score', lambda doc: doc['cases'].update(count=65))
+    source = (fixture.code / 'score.py').read_text()
+    fixture.write_code('score.py', source[:source.index('values = []')] + """
+values = []
+for i in range(65):
+    value = 100 - i
+    if arguments.name == 'zero':
+        value += 10 if i == 0 else -i
+    row = dict(case=f'item-{i:02d}', metric='error', value=value)
+    if i == 1 and arguments.name == 'zero':
+        row.update(value=None, reason='Missing control')
+    values.append(row)
+""" + source[source.index('document = '):])
+    fixture.commit('A low loss with the largest regression')
+    fixture.build_all()
+
+
 class ProducingRuns(fixture.BuildCase):
     def ranked(self, *options, status=0, subject='fit-a'):
         result = run('cases', self.folder, 'benchmarks/score', '--subject', subject, '--metric', 'error', *options)
@@ -102,21 +120,7 @@ document = """))
         self.assertIn('No reading', text)
 
     def test_regression_ordering_uses_the_full_panel_before_pagination(self):
-        self.edit('benchmarks/score', lambda doc: doc['cases'].update(count=65))
-        source = (self.code / 'score.py').read_text()
-        self.write_code('score.py', source[:source.index('values = []')] + """
-values = []
-for i in range(65):
-    value = 100 - i
-    if arguments.name == 'zero':
-        value += 10 if i == 0 else -i
-    row = dict(case=f'item-{i:02d}', metric='error', value=value)
-    if i == 1 and arguments.name == 'zero':
-        row.update(value=None, reason='Missing control')
-    values.append(row)
-""" + source[source.index('document = '):])
-        self.commit('A low loss with the largest regression')
-        self.build_all()
+        build_regression_panel(self)
         self.ranked('--rank', 'regression', status=2)
         options = ('--rank', 'regression', '--baseline', 'zero')
         self.assertEqual(self.ranked('--baseline', 'zero', '--json')['selected'], 'item-00')

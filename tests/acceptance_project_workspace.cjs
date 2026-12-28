@@ -162,7 +162,8 @@ const newestRequest = async () => (await api('build_requests', { limit: 1 })).re
 
   // The CPU-only workflow uses the same authenticated browser, input events and error checks.
   if (process.argv[4] === '--cases') {
-    await require('./case_inspection.cjs')(process.argv[6], {open, press, key, byKey, settled, until, evaluate, shot, newestRequest, requestState});
+    const resize = width => send('Emulation.setDeviceMetricsOverride', {width, height: HEIGHT, deviceScaleFactor: 1, mobile: false});
+    await require('./case_inspection.cjs')(process.argv[6], {open, press, key, byKey, settled, until, evaluate, shot, newestRequest, requestState, resize});
     assert.deepEqual(errors, []);
     assert.deepEqual(failures, []);
     return;

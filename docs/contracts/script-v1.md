@@ -160,6 +160,21 @@ tu cases project span-validation --subject span-local-s17 --metric nll \
   --baseline span-full-s17 --rank regression --json
 ```
 
+In a Python project session, the same ranking uses the same committed
+results. Omit `rank` to return to score order.
+
+```python
+from tuldok_project import v1
+
+with v1.Project("project") as project:
+    page = project.compare("span-validation", "span-local-s17", "span-full-s17",
+                           "nll", rank="regression")
+    for row in page["rows"]:
+        print(row["case"], row["group"], row["difference"], row["outcome"])
+    if page["reason"]:
+        print(page["reason"])
+```
+
 The candidate row's `difference` is its value minus the baseline.
 A positive difference worsens a loss where lower is better. A negative
 difference worsens accuracy where higher is better. The largest decline

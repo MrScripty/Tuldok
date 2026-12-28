@@ -5,6 +5,7 @@ import sys
 import unittest
 
 import test_tuldok_project_builds as fixture
+from test_tuldok_project_case_inspection import build_regression_panel
 
 
 class Inspection(fixture.BuildCase):
@@ -12,6 +13,12 @@ class Inspection(fixture.BuildCase):
         subprocess.run(['node', 'tests/acceptance_project_workspace.cjs', self.folder,
                         sys.executable, '--cases', os.environ.get('TULDOK_CASE_SHOTS', self.temporary / 'shots'),
                         scenario], cwd=fixture.REPOSITORY, check=True, timeout=120)
+
+    def test_paired_order(self):
+        build_regression_panel(self)
+        before = self.runs()
+        self.browse('regression')
+        self.assertEqual(self.runs(), before)
 
     def test_committed_recovery(self):
         self.recover('recover')
