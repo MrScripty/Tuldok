@@ -1864,6 +1864,14 @@ matrix design and report modules, their tests, the character flow
 trainer, guide and tests, the project contract, this log and issues.
 Keep changes on one focused branch directly against main.
 
+The first two-interruption integration test reproduced a second
+refusal. Paired statistics classified continued fits as descriptive
+even after the work check. Extend the write set to
+`tuldok_project/uncertainty.py` and its tests. Require the full checked
+attempt chain in the ancestor set before fit-level analysis and keep
+the shared-training exclusion. Ordinary comparisons with no such proof
+must remain descriptive. Check final selection and fit reuse.
+
 ## W4a · Math library settings across arms
 
 L1 showed that the trainer's internal thread count and matching
