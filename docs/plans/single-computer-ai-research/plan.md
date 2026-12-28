@@ -1210,6 +1210,31 @@ device memory overhead and sustained performance remain unverified.
 Next address variable-phase feasibility and matched-compute comparisons
 on bounded CPU workloads while retaining the hardware approval gate.
 
+## G19 · Measure a decoder before committing a study
+
+At 47a33663 G5 has simulated GPU evidence and the real decoder has
+process readings. Give researchers a short trial with the same Fit,
+packed training data and optimizer as the study. Use a separate
+`examples/byte-decoder/pilot.py`, guide and CPU tests in
+`tests/test_tuldok_decoder_pilot.py`. Leave the training tree intact.
+Own this plan, issues and `g19-pilots.json`. Report selected tensor
+storage, allocator peaks and process peaks separately. Sample the second
+warmup only. Require equal traces and final parameters with sampling
+off and on. Check weight, gradient, optimizer, activation and input
+bytes independently. Refuse mismatched devices. Start with CPU tests,
+including the existing memory and GPU guard suites.
+
+On the reference GPU use up to five sequential 60 s trials. Time
+65,536 tokens per pilot after two warmups. Compare BF16 at batch four
+with contexts 256 and 512, FP32 at four by 512 and BF16 at eight by
+512 with and without observations. Use the shared GPU slot, no other
+training, the G14 guard, 8192 MiB free reserve, 6144 MiB process limit
+and 128 MiB combined background allowance. Check kernel logs and idle
+readings before and after each trial. Stop the series on refusal,
+missing telemetry, driver error, excess memory, timeout, failed check
+or display trouble. Keep only counts, timings and digests. Do not infer
+overnight throughput or physical equality of warmup costs.
+
 ## G6 · Scheduled validation and storage
 
 Verified on da1b94b2 plus the working tree. G4 projects eight
