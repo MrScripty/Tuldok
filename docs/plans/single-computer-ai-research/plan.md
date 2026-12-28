@@ -2233,6 +2233,27 @@ training window and warmup count in `examples/plume-world/verify.py`.
 Exercise truncation and malformed update indices in the plume tests,
 then verify the original and replay with the same stricter reader.
 
+### S2 replay result
+
+All 12 standalone CPU tests passed. The stricter reader at 3ad7094c
+reproduced the original verification report byte for byte. In fresh
+storage, 15 CPU checks passed before launch. Replay training took
+475.892 command seconds. In seed order the gather times were 59.461,
+57.264, 57.863 and 68.229 seconds. Scatter took 64.409, 52.210,
+60.510 and 55.946. All 946 GPU samples passed, with peaks of 780 MiB
+for training and 53 MiB for the client, and at least 22,466 MiB free.
+
+All 40,000 retained update rows and eight sets of weights matched.
+Both panels built exactly eight CPU evaluations and replanned to zero
+builds. The verifier matched all 1,152 scores, curves and field arrays
+with distinct training and evaluation run IDs. An extra assertion
+initially expected `original_runs` to be true in the clone. That flag
+compares current runs to the selection committed in Git. Confirmed it
+was false, the recorded selection was unchanged and each test fit was
+the exact validation fit from the fresh project. This establishes
+same-machine replay with independent storage. Independent user and
+workflow comparisons remain open.
+
 ## S1 · Controlled transport world model
 
 Own examples/plume-world/, tests/test_tuldok_plume_world.py, the

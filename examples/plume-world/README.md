@@ -29,7 +29,8 @@ error averaged 4.47% for scatter, 64.12% for gather and 2.76% for the
 numerical solver. On twelve new scenes at step 192, scatter's error
 rose to 8.64% despite conserving mass. Inspect scene 33 for the largest
 held-out scatter error across seeds. These comparisons are conditional
-on the simulator and fixed evaluation scenes.
+on the simulator and fixed evaluation scenes. A [fresh local replay](../../docs/plans/single-computer-ai-research/plan.md#s2-replay-result)
+reproduced every retained training row, model tensor and case score.
 
 ## Run the study locally
 
