@@ -364,7 +364,7 @@ class ByteDecoder(unittest.TestCase):
             self.assertEqual(json.loads(cli('plan', target, '--json'))['counts']['build'], 0)
             check_paired_cases(self, cli, design, target)
             if stage == 'validation':
-                check_managed_audit(self, root, cli, commit)
+                check_managed_audit(self, root, cli, commit, command)
                 original = cli('runs', '--json')
                 report = json.loads(command(sys.executable, EXAMPLE / 'diagnose.py', root))
                 self.assertEqual(cli('runs', '--json'), original)

@@ -2,6 +2,7 @@
 import hashlib
 import json
 from pathlib import Path
+import sys
 import unicodedata
 
 
@@ -87,7 +88,8 @@ def cross_check(test, manifest, dataset, audit, report):
     return {seen[row['benchmark']]: row['training_by_reason']['phrase'] for row in expected}
 
 
-def check_managed_audit(test, root, cli, commit):
+def check_managed_audit(test, root, cli, commit, command):
+    from decoder_sensitivity_check import verify
     from tuldok_project import v1
 
     def products():
@@ -108,6 +110,7 @@ def check_managed_audit(test, root, cli, commit):
     inputs = json.loads(cli('run', run, '--json'))['inputs']
     test.assertEqual(inputs, {k: dict(output=k, reference='datasets/python', run_id=original['run_id'])
                               for k in ['train', 'validation']})
+    matched = {}
     for width in [5, 3]:
         result = json.loads(cli('contamination', run, run, '--train-split', 'train', '--benchmark-split', 'validation',
                                 '--group-by', 'meta.source', '--phrase-words', str(width), '--limit', '32', '--json'))
@@ -115,7 +118,14 @@ def check_managed_audit(test, root, cli, commit):
                                   group_by=['meta.source'], phrase_words=width, limit=32)
         test.assertEqual(result, direct)
         test.assertEqual(result['phrase_words'], width)
-        cross_check(test, root / 'code/manifest.json', Path(original['directory']), Path(audit['directory']), result)
+        found = cross_check(test, root / 'code/manifest.json', Path(original['directory']), Path(audit['directory']), result)
+        matched[width] = set(found)
+    start = cli('runs', '--json')
+    script_path = files.parent / 'sensitivity.py'
+    raw = command(sys.executable, script_path, root)
+    test.assertEqual(command(sys.executable, script_path, root), raw)
+    test.assertEqual(cli('runs', '--json'), start)
+    verify(test, json.loads(cli('products', '--json')), json.loads(raw), matched)
     test.assertEqual(json.loads(cli('plan', target, '--json'))['counts']['build'], 0)
     with script.open('a') as stream:
         stream.write('\n# Audit-only revision.\n')
