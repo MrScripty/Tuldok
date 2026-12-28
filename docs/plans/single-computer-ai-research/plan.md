@@ -5180,6 +5180,31 @@ files and benchmark phrases still apply. Test natural training text
 and larger evaluation indexes before generalizing. A clean scan alone
 cannot establish independent evaluation.
 
+## D11 Check the decoder's packed data for validation overlap
+
+Start `feat/research-decoder-audit` at #322 (`b6012ae8`). The managed
+quick corpus on CPython 3.12.3 was refused for missing `records.jsonl`
+(exit 1, empty stdout). Its existing anchor filter excludes exact
+64-byte copies. It cannot quantify shorter normalized excerpts.
+
+Add an optional managed validation audit to the decoder example.
+Read only packed training pairs and validation cases from the original
+run. Match both sides against the pinned inventory. Keep document
+boundaries, exact bytes, source names and case identities. Reject
+damage, partial text and ambiguous provenance. Keep the final panel
+out of the audit and the audit out of training dependencies. Own the
+example, decoder tests, this ledger, evidence and issue list.
+
+On the same installation compare the new managed dataset against
+the parent byte for byte for training and validation. Before viewing
+matches, choose five consecutive normalized whitespace words for the
+primary check and three for a sensitivity check. Independently compute
+every window and witness with literal tuples and a direct lookup.
+Require exact agreement with CLI and Python including all counts,
+source IDs and example witnesses. Record even zero or adverse findings.
+Confirm only the audit rebuilds after an audit code change. Exercise
+both quick training modes and reuse with private PostgreSQL, CPU only.
+
 ## Remaining acceptance
 
 All other goal claims are pending. Next milestones must cover the remaining
