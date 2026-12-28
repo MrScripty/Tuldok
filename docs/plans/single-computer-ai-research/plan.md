@@ -6173,6 +6173,55 @@ The complete journey still passed, the final write finished and no
 profile remained. This checks fixture teardown only. The CI log does
 not establish which process made the original late write.
 
+## R9 · Explain a lost builder without accepting an unverified result
+
+Start `fix/interrupted-launcher-evidence` from main at `f9194993`.
+After four exact decoder replays the supervising process exited 143.
+For full attention seed 43 the run stayed unknown. The command's
+local outcome listed cancelled, exit −15, 89.352 seconds and zero
+strays. Its 1,645 complete trace rows matched the original. No
+training process remained and the kernel check found no NVIDIA error.
+The reason for termination and peak usage in this attempt are unknown.
+The isolated replacement ran all 4,096 updates and matched the original.
+Preserve both observations. See L3 for the complete study protocol.
+
+Own launcher and build detail reads, their launcher and continuation
+tests, the project contract and ledger. Show bounded local evidence of
+termination in the existing problem text only for unknown runs with
+no stored command result. Label it unverified. Ignore successes,
+malformed and unsafe files and all free text in the record. Never
+modify state, promote a product, infer an OOM, reconstruct timing
+telemetry or change continuation eligibility from a file. Test a lost
+builder with a real CPU command through CLI and service, verify recovery
+and check the original interrupted run without changing its history.
+
+### R9 verification
+
+At `d241af89` on Linux, run the following with the R8 CPU environment
+and private database.
+
+```bash
+python -m unittest -v test_tuldok_project_{launcher,continuation,gpu_guard,builds,builds_commands}
+```
+
+The first focused run failed on the missing hint in a real interrupted
+fit. After the change 201 tests passed in 216.592 s and two private
+volume tests were skipped. Both passed separately in 32.909 s with
+the R8 namespace command and selectors
+`test_tuldok_project_continuation.Continuation.test_private_volume_full_during_save_and_restaging`
+and `test_tuldok_project_continuation.Continuation.test_private_volume_full_through_outcome_publication`.
+Ruff and whitespace checks passed. The CLI and service now show the
+unverified cancellation after the CPU builder exits at step four.
+Explicit continuation completes. Unsafe files, success records and
+untrusted messages never supply the hint.
+
+Read the original full seed 43 attempt through `tu run project RUN
+--json` and the project's `run` service. Both returned the same
+unverified 89.352 s and signal 15. Run history and the step 1,536
+checkpoint listing were unchanged, with no product or confirmed
+command status. This observation cannot recover the missing GPU
+monitor report or identify the process that sent the signal.
+
 ## R8 Recovery from operating-system resource failures
 
 Base `fix/research-resource-recovery` on #316 at `09fb7d00`. R2 raised

@@ -324,9 +324,9 @@ def _write_new(path, data, mode):
         os.close(descriptor)
 
 
-def _read_json(path, limit):
+def _read_json(path, limit, *, dir_fd=None):
     """A JSON value from a regular file of at most limit bytes, not following links."""
-    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=dir_fd)
     try:
         status = os.fstat(descriptor)
         if not stat.S_ISREG(status.st_mode) or status.st_size > limit:
@@ -544,6 +544,27 @@ def _outcome_from(record):
             or (state not in ('failed', 'unknown') and problem is not None)):
         return None
     return Outcome(**record)
+
+
+def termination_hint(directory):
+    """For diagnosis after builder loss only. The file cannot authenticate the custodian or its exit."""
+    try:
+        fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        try:
+            record = _read_json(OUTCOME_FILE, _OUTCOME_LIMIT, dir_fd=fd)
+        finally:
+            os.close(fd)
+        outcome = _outcome_from(record)
+    except (OSError, ValueError, RecursionError):
+        return None
+    if outcome is None or outcome.state in ('succeeded', 'unknown'):
+        return None
+    code = outcome.exit_status
+    if not -64 <= code <= 255 or outcome.seconds > 2**53 - 1:
+        return None
+    reason = f'signal {-code}' if code < 0 else f'exit code {code}'
+    return (f'Unverified local launcher record reports {outcome.state} after {outcome.seconds:.3f} s '
+            f'({reason}). The run remains unknown.')
 
 
 # --- the custodian ------------------------------------------------------------

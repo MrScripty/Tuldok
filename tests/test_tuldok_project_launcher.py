@@ -573,6 +573,44 @@ def event(**change):
 
 
 class OutcomeTests(unittest.TestCase):
+    def test_unverified_termination_hint_uses_only_bounded_non_success_fields(self):
+        report = dict(self.success, state='cancelled', exit_status=-15, seconds=89.352)
+        self.path.write_text(json.dumps(report))
+        hint = launcher.termination_hint(self.directory)
+        self.assertIn('Unverified', hint)
+        self.assertIn('cancelled', hint)
+        self.assertIn('signal 15', hint)
+        self.assertIn('89.352 s', hint)
+        self.path.write_text(json.dumps(dict(report, state='failed', problem='private', exit_status=1)))
+        hint = launcher.termination_hint(self.directory)
+        self.assertIn('exit code 1', hint)
+        self.assertNotIn('private', hint)
+        for change in (self.success, dict(extra=True), dict(state='unknown'), dict(exit_status=256),
+                       dict(exit_status=-999), dict(seconds=True), dict(state=[]), dict(problem='private')):
+            with self.subTest(change=change):
+                self.path.write_text(json.dumps(dict(report, **change)))
+                self.assertIsNone(launcher.termination_hint(self.directory))
+
+    def test_hint_ignores_invalid_and_unsafe_records(self):
+        for data in (b'[]', b'{', b'\xff', b'{"state":1,"state":1}', b'[' * 1200 + b']' * 1200,
+                     b' ' * 65536 + json.dumps(dict(self.success, state='cancelled')).encode()):
+            self.path.write_bytes(data)
+            self.assertIsNone(launcher.termination_hint(self.directory))
+        self.path.unlink()
+        self.assertIsNone(launcher.termination_hint(self.directory))
+        other = self.directory / 'another'
+        other.write_text(json.dumps(dict(self.success, state='cancelled', exit_status=-15)))
+        self.path.symlink_to(other)
+        self.assertIsNone(launcher.termination_hint(self.directory))
+        self.path.unlink()
+        os.mkfifo(self.path)
+        self.assertIsNone(launcher.termination_hint(self.directory))
+        self.path.unlink()
+        self.path.write_bytes(other.read_bytes())
+        link = self.directory / 'linked'
+        link.symlink_to(self.directory)
+        self.assertIsNone(launcher.termination_hint(link))
+
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)

@@ -2585,6 +2585,9 @@ def run_details(project, text):
     run_id = find_run(project, text)
     reap_orphans(project._connection, project.schema)
     row = _row(project, run_id)
+    if row['state'] == 'unknown' and row['exit_status'] is None and row['seconds'] is None and row['directory']:
+        if hint := launcher.termination_hint(row['directory']):
+            row['problem'] = ' '.join(filter(None, (row['problem'], hint)))
     if row['continuation'] is None:
         del row['continuation']
     if row['restoration'] is None:
