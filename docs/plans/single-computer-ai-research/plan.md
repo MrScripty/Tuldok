@@ -25,7 +25,8 @@ G1b cover GPU admission, wait visibility and device masking with CPU stand-ins.
 G2 through G2b cover ordinary CUDA declarations, trials and committed
 worker execution with simulated hardware and real CPU-only torch refusal.
 G3 covers monitored builds, estimates, sweeps and serving with simulated
-memory pressure and driver failures. Physical verification remains open.
+memory pressure and driver failures. G14 verifies a short managed CUDA
+calculation alongside a desktop client. Sustained training remains open.
 G4 covers trainer timing and budget projections with two prospective
 CPU pilots. G5 covers phase storage attribution with CPU PyTorch and
 scripted allocator counters. G6 covers fixed-cadence validation and
@@ -878,6 +879,45 @@ CUDA calculation with a 30 second command timeout, 8192 MiB reserve,
 1024 MiB run threshold and 128 MiB background allowance. Stop on device
 errors, pressure, unexpected work, lost telemetry or display instability.
 Record admission and observed peaks separately from training evidence.
+
+### G14 verification
+
+2026-12-27, Linux Mint 22.2, Python 3.12.3 and a disposable PostgreSQL
+cluster. The first tests reproduced refusal of a small client and the
+missing review setting. With CUDA hidden and CPU PyTorch, run
+`python -m unittest` with `PYTHONPATH=tests:.` and the modules
+`test_tuldok_project_{gpu_guard,cuda_trial,serving,sweeps}` expanded
+in Bash. All 101 passed. Cases include exact capacity, a one-byte
+overrun across two clients, identity loss and replacement, a changed
+approval, loss of headroom and supervised cleanup. The simulated
+6000 MiB trainer remained within budget alongside a 61 MiB client.
+A client growing to 129 MiB stopped the trainer without a product.
+All 17 tests in `node --test tests/test_project_author.cjs` passed.
+
+With workstation permission and the limits above, the first hardware
+trial used the workstation GPU lock and a private project, database and
+product directory. The NVIDIA GeForce RTX 5090 Laptop GPU reported
+24,463 MiB total, driver 595.84. Three preflight samples passed. Using
+`v1.trial` with Python 3.12.9 and PyTorch 2.10.0 (CUDA 12.8), sum
+`torch.arange(1024, device='cuda', dtype=torch.int64)`, assert CUDA
+placement and write the scalar to a declared output. Keep the process
+alive for 1.1 seconds to observe the context. The saved result matched
+523776. The command took 2.31 seconds including the observation delay.
+
+| Observed in the run report | Value |
+| --- | ---: |
+| Execution samples | 4 |
+| Initially free | 23,263.81 MiB |
+| Minimum free | 22,945.69 MiB |
+| Peak job compute memory | 310 MiB |
+| Peak background memory | 61.05 MiB |
+| Peak device utilization | 4% |
+
+No monitor stop. The next reading showed only the existing client
+and 23,263 MiB free. The boot kernel log had no matching NVIDIA Xid,
+modeset error, timeout or bus loss before or after the check. This
+short result does not establish display stability, sustained training
+performance or the cause of the previous desktop failure.
 
 ## G4 measured work and overnight forecasts
 
