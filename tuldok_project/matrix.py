@@ -3,7 +3,7 @@ from collections import defaultdict
 import math
 import re
 
-from . import builds, dependencies, matrix_design, plan, study_runs, uncertainty, work_budget
+from . import builds, dependencies, matrix_design, plan, result_rows, study_runs, uncertainty, work_budget
 from .errors import ProjectError
 
 
@@ -22,7 +22,23 @@ def _runs(project, matrix, finalist, selection):
     return runs
 
 
-def _regressions(study):
+def _measurement_groups(examples, panel):
+    # A matrix estimate requires identical case and group keys across every pair.
+    # Bound navigation metadata independently of the rows used for the mean.
+    lookup = {item['case']: item for item in examples}
+    for item in examples:
+        item.update(groups=[], group_count=0)
+    for case, labels in panel.rows:
+        if case in lookup:
+            item = lookup[case]
+            item['group_count'] += 1
+            if len(item['groups']) < 16:
+                key = result_rows.group_key(labels)
+                if len(key.encode('utf-8')) <= 1024:
+                    item['groups'].append(key)
+
+
+def _regressions(study, *, include_groups=False):
     """Describe the worst changes on this fixed panel. Repeated groups share one case vote per seed."""
     better = study.benchmark['metric'].get('better')
     if better not in ('lower', 'higher'):
@@ -41,10 +57,12 @@ def _regressions(study):
         raise ProjectError('Rescale both sides before comparing the per-case changes.', 'invalid') from error
     worse = sorted((case for case, d in means.items() if d * sign > 0), key=lambda c: (-sign * means[c], c))
     examples = [dict(case=case, difference=means[case], paired_differences=by_case[case]) for case in worse[:5]]
+    if include_groups and examples:
+        _measurement_groups(examples, study.pairs[0][0])
     return dict(cases=len(by_case), worse=len(worse), examples=examples)
 
 
-def _capture(project, matrix, finalist=None, *, validation=None, selection=None, retain=None):
+def _capture(project, matrix, finalist=None, *, validation=None, selection=None, retain=None, include_groups=False):
     runs = _runs(project, matrix, finalist, selection)
     selected = None
     fits, comparisons, cases, regressions = {}, {}, set(), {}
@@ -78,7 +96,7 @@ def _capture(project, matrix, finalist=None, *, validation=None, selection=None,
         comparisons[arm] = uncertainty.analyse(study, limit=len(matrix.seeds), **analysis)
         if arm == retain:
             selected = study
-        regressions[arm] = _regressions(study) if comparisons[arm]['estimate'] else None
+        regressions[arm] = (_regressions(study, include_groups=include_groups) if comparisons[arm]['estimate'] else None)
     evidence = dict(runs=runs, fits=work_budget.verify_matrix(fits),
                     comparisons=comparisons,
                     regressions=regressions,
@@ -165,7 +183,8 @@ def _run(project, matrix, save, report, finalist, *, retain=None):
         result['warnings'].append('Comparisons share controls. Intervals are marginal and conditional on the cases.')
     validation, cases, sources, selection = None, set(), set(), None
     if finalist:
-        validation, cases, sources, _ = _capture(project, matrix)
+        # Navigation metadata belongs only in reports. Preserve the reviewed validation fingerprint.
+        validation, cases, sources, _ = _capture(project, matrix, include_groups=report)
         if not validation['complete']:
             raise ProjectError('Resolve all incomplete or descriptive validation pairs before selection.', 'not-ready')
         current = dependencies.fingerprint(validation['runs'])
@@ -177,7 +196,7 @@ def _run(project, matrix, save, report, finalist, *, retain=None):
         result['warnings'].append('Final evaluation reuses the selected fits. Selection can bias fit-level inference.')
     if report:
         evidence, observed, observed_sources, study = _capture(
-            project, matrix, finalist, validation=validation, selection=selection, retain=retain)
+            project, matrix, finalist, validation=validation, selection=selection, retain=retain, include_groups=True)
         if cases & observed:
             raise ProjectError('Validation and test case IDs overlap. Review the panels before interpreting results.',
                                'invalid')

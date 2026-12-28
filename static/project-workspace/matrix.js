@@ -4,7 +4,52 @@ window.LabMatrix = (() => {
   const number = x => String(Number(x.toPrecision(6)));
   const signed = x => (x > 0 ? '+' : '') + number(x);
 
-  function contrast(arm, control, comparison, changes) {
+  function inspectPair(item, report, arm, example, index, current) {
+    // Earlier servers returned the case mean without exact measurement keys.
+    if (!Array.isArray(example.groups)) return;
+    const groupCount = example.group_count, groups = example.groups;
+    if (groupCount > 1)
+      item.append(h('p', 'small', 'Each seed averages ' + groupCount + ' groups. Inspect one measurement below.'));
+    if (groups.length < groupCount)
+      item.append(h('p', 'small', 'Available here · ' + groups.length + ' of ' + groupCount + ' groups.'));
+    if (!groups.length) return;
+
+    const choices = h('div', 'matrix-pair'), details = h('div');
+    const seed = h('select'), group = h('select');
+    for (const [i, value] of report.seeds.entries())
+      seed.add(new Option('Seed ' + value + ' · ' + signed(example.paired_differences[i]), String(value)));
+    seed.setAttribute('aria-label', 'Seed for ' + arm + ' · ' + example.case);
+    choices.append(seed);
+    for (const key of groups) group.add(new Option(key || 'Ungrouped', key));
+    if (groupCount > 1) {
+      group.setAttribute('aria-label', 'Measurement group for ' + arm + ' · ' + example.case);
+      choices.append(group);
+    }
+    choices.append(details);
+    item.append(choices);
+    function select() {
+      const value = Number(seed.value);
+      const pair = report.comparisons[arm].pairs[seed.selectedIndex];
+      const valid = side => side?.fit?.seed === value && side.run && report.runs[side.subject] === side.run;
+      details.replaceChildren();
+      if (!valid(pair?.candidate) || !valid(pair?.baseline)) {
+        details.append(h('p', 'failure', 'Check the matrix again to confirm the paired runs.'));
+        return;
+      }
+      const selection = {benchmark: report.target.slice('benchmarks/'.length), metric: report.metric,
+        subject: pair.candidate.subject, run: pair.candidate.run, case: example.case, case_group: group.value,
+        baseline: pair.baseline.subject, baseline_run: pair.baseline.run};
+      window.LabCases.checkedCase(details, 'Inspect pair', selection, 'matrix:' + arm + ':' + index, current);
+      details.querySelector('button').setAttribute('aria-label',
+        'Inspect pair for ' + arm + ' · ' + example.case + ' · seed ' + value + (group.value ? ' · ' + group.value : ''));
+    }
+    seed.addEventListener('change', select);
+    group.addEventListener('change', select);
+    select();
+  }
+
+  function contrast(report, arm, comparison, current) {
+    const control = report.control, changes = report.regressions[arm];
     const { estimate, interval, axes, units, benchmark } = comparison;
     const article = h('article'), overview = h('div'), cases = h('div');
     article.append(overview, cases);
@@ -30,10 +75,11 @@ window.LabMatrix = (() => {
     if (changes) {
       const list = h('ol');
       cases.append(h('h4', null, 'Worse on ' + changes.worse + ' of ' + changes.cases + ' cases.'));
-      for (const example of changes.examples) {
+      for (const [index, example] of changes.examples.entries()) {
         const item = h('li');
         item.append(h('strong', null, example.case + ' · ' + signed(example.difference)),
           h('div', 'small', 'By seed in order · ' + example.paired_differences.map(signed).join(', ')));
+        inspectPair(item, report, arm, example, index, current);
         list.append(item);
       }
       if (list.childElementCount) cases.append(list);
@@ -41,13 +87,13 @@ window.LabMatrix = (() => {
     return article;
   }
 
-  function render(report) {
+  function render(report, current) {
     const result = h('section');
     result.append(h('h3', null, (report.stage === 'final' ? 'Final evaluation' : 'Validation') +
       ' · ' + report.name), h('p', null, 'Seeds in order · ' + report.seeds.join(', ')),
       h('p', 'small', report.per_fit_flops + ' estimated FLOPs per fit · ' + report.training_flops + ' across the study'));
     for (const [arm, comparison] of Object.entries(report.comparisons))
-      result.append(contrast(arm, report.control, comparison, report.regressions[arm]));
+      result.append(contrast(report, arm, comparison, current));
     const limits = h('div', 'matrix-limits');
     limits.append(h('h4', null, 'Interpreting these results'));
     for (const warning of report.warnings) limits.append(h('p', 'small', warning));
@@ -132,7 +178,7 @@ window.LabMatrix = (() => {
         if (report.format !== 'tuldok_matrix_panel_v1' || report.target !== 'benchmarks/' + view.name ||
             report.finalist !== (finalist || null))
           throw Error('The report belongs to another panel. Check the design and try again.');
-        output.append(render(report));
+        output.append(render(report, active));
         status.textContent = report.complete ? 'Paired results checked.' : 'Some comparisons lack intervals.';
       } catch (error) {
         if (active()) status.textContent = 'Could not verify this design. ' + error.message;
