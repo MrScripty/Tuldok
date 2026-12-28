@@ -6640,6 +6640,19 @@ errors. The four protocol tests also recomputed the signed components
 from raw times and checked the trial order, costs and threshold decisions.
 Ruff, Node syntax and Git whitespace checks passed.
 
+## G23a · Verify CPU decoder compatibility after the budget change
+
+At `4908b956` the CPU source check fails on the B1 interpreter.
+G23 changed tuldok_log/work.py, part of the prepared source tree,
+after L3. The decoder benchmark maintainer owns the source lookup in
+scripts/benchmark_decoder.py, tests/test_tuldok_decoder_benchmark.py,
+g23a-decoder.json, this plan and issues.md. Keep the historical
+records and fail closed on unverified sources. Run the L2 protocol
+again in an isolated database. Require eight complete fits with B1
+data, traces, weights, scores, generations and case ordering intact.
+Require a single checkpoint digest in each mode and correct refusal
+of altered evidence. CPU timings are incidental to these checks.
+
 ## G23 · Forecast growing logs and rotating checkpoints together
 
 At `70433074`, scheduled output holds everything outside measured
