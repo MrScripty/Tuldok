@@ -166,6 +166,24 @@ python "$example/sample.py" /path/to/ema.safetensors "$base/new" --seed 757 --la
 
 ## Recover an interrupted fit
 
+By default the matrix requires uninterrupted fits. If the question
+is about model quality after the same number of effective updates,
+add `"recovery": "effective-updates"` at the top level of `design.json`
+**before** the first matrix preview and commit it with the design.
+
+New copies of this trainer record the measured portion of each attempt
+in the checkpoint after warmup. Use the current runner and trainer
+together. A checkpoint from an older project can lack this evidence.
+The [comparison rules](../../docs/contracts/project-folder.md#interrupted-training-in-a-matrix)
+explain how the matrix checks the entire chain. Review `fits` in
+`character_matrix --report --json` for the time spent across attempts
+and any repeated updates. Equal effective updates can cost different
+amounts of GPU time.
+
+For an opted-in study, `verify.py` reads each parent trace only through
+the selected step and checks that the assembled steps are consecutive.
+Keep failed run directories available for this check.
+
 Inspect the failed run with `character_project run RUN_ID --json`.
 Use its checkpoint step and identity in a reviewed continuation.
 For example, the pilot saves at step 800. Use the original recipe

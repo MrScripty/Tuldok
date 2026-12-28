@@ -139,6 +139,8 @@ class CharacterFlow(unittest.TestCase):
         with patch.object(self.train.Fit, 'update', interrupted), self.assertRaisesRegex(RuntimeError, 'injected'):
             self.train.train(data, cfg, parent)
         item = checkpoints.inspect_checkpoint(parent, 8)
+        self.assertEqual(item.window['steps'], 6)
+        self.assertEqual(item.window['training']['warmup_steps'], 2)
         selection = parent, 8, item.identity
         with self.assertRaisesRegex(checkpoints.CheckpointError, 'Incompatible'):
             self.train.train(data, dict(cfg, gated=True), self.root / 'changed', resume=selection)
@@ -162,6 +164,14 @@ class CharacterFlow(unittest.TestCase):
     @unittest.skipUnless(os.environ.get('TULDOK_KMNIST_CACHE'), 'Provide a verified KMNIST cache.')
     @unittest.skipUnless(os.environ.get('TULDOK_DATABASE_URL'), 'Use a disposable PostgreSQL cluster.')
     def test_managed_quick_matches_direct_and_reuses_all_fits(self):
+        self.check_study(interrupt=False)
+
+    @unittest.skipUnless(os.environ.get('TULDOK_KMNIST_CACHE'), 'Provide a verified KMNIST cache.')
+    @unittest.skipUnless(os.environ.get('TULDOK_DATABASE_URL'), 'Use a disposable PostgreSQL cluster.')
+    def test_recovered_matrix_matches_direct_through_test(self):
+        self.check_study(interrupt=True)
+
+    def check_study(self, *, interrupt):
         from paired_case_check import check_paired_cases
         from test_tuldok_project_builds import GIT, _writable
 
@@ -188,6 +198,18 @@ class CharacterFlow(unittest.TestCase):
 
         command(sys.executable, EXAMPLE / 'prepare.py', root, os.environ['TULDOK_KMNIST_CACHE'])
         self.addCleanup(store.drop_project, json.loads((project / 'tuldok.json').read_bytes())['id'])
+        if interrupt:
+            trainer = root / 'code/train.py'
+            source = trainer.read_text()
+            point = '            if fit.step %'
+            self.assertEqual(source.count(point), 1)
+            trainer.write_text(source.replace(point, """            if fit.step == 10 and not bare and not resume:
+                if cfg['seed'] == 17 and not cfg['gated']:
+                    raise RuntimeError('Stop after ten updates.')
+""" + point))
+            design_path = root / 'design.json'
+            design = dict(json.loads(design_path.read_bytes()), recovery='effective-updates')
+            design_path.write_text(json.dumps(design))
         command(*GIT, '-C', root, 'init', '-q')
         commit('Pin study.')
         cli('connect', 'python', sys.executable)
@@ -197,7 +219,20 @@ class CharacterFlow(unittest.TestCase):
         commit('Pair the seeds.')
         direct = self.root / 'direct'
         command(sys.executable, EXAMPLE / 'direct.py', root, direct)
-        for stage, builds in [('validation', 6), ('final', 1)]:
+        if interrupt:
+            ref = 'recipes/chars-add-s17'
+            failed = subprocess.run([sys.executable, '-m', 'tuldok_project', 'build', project, ref, '--yes'],
+                                    capture_output=True, timeout=180)
+            self.assertNotEqual(failed.returncode, 0)
+            parent = next(r for r in json.loads(cli('runs', '--json')) if r['reference'] == ref)
+            detail = json.loads(cli('run', parent['id'], '--json'))
+            self.assertEqual(detail['state'], 'failed')
+            checkpoint, = detail['recovery']['checkpoints']
+            self.assertEqual(checkpoint['step'], 8)
+            review = self.root / 'review.json'
+            cli('plan', ref, '--continue-from', parent['id'], '8', checkpoint['identity'], '--save-review', review)
+            cli('build', '--review', review, '--yes')
+        for stage, builds in [('validation', 4 if interrupt else 6), ('final', 1)]:
             if stage == 'final':
                 cli('save')
                 commit('Record validation.')
@@ -214,6 +249,12 @@ class CharacterFlow(unittest.TestCase):
         report = json.loads(raw)
 
         self.assertEqual(report['matched_direct'], 'chars-add-s17')
+        if interrupt:
+            full = v1.matrix(project, design, finalist='gate', report=True)
+            fit = full['fits']['chars-add-s17']
+            self.assertEqual((fit['window']['steps'], fit['recovery']['steps']), (8, 14))
+            self.assertEqual(fit['recovery']['logged_step_gap'], 2)
+            self.assertEqual(report['training']['chars-add-s17']['identity']['updates'], 16)
         for split in ('validation', 'test'):
             self.assertEqual(len(report[split]), 4)
             for row in report[split].values():

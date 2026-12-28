@@ -105,11 +105,24 @@ def score(model, observed, real, ids, bank, split, saved):
                 observations_sha256=fingerprint(observed))
 
 
-def training(path):
+def training(path, segments=()):
     raw, ema = [fingerprint(load_file(path / (key + '.safetensors'))) for key in ('raw', 'ema')]
     require(raw != ema, 'Raw and averaged parameters match unexpectedly.')
-    trace = (path / 'trace.jsonl').read_bytes()
-    return dict(raw=raw, ema=ema, trace=hashlib.sha256(trace).hexdigest(), updates=len(trace.splitlines()))
+    digest = hashlib.sha256()
+    updates = 0
+    for directory, count in segments or [(path, None)]:
+        with (directory / 'trace.jsonl').open('rb') as stream:
+            end = updates + count if count is not None else None
+            while end is None or updates < end:
+                line = stream.readline(16384)
+                if not line and count is None:
+                    break
+                updates += 1
+                require(line.endswith(b'\n') and json.loads(line)['step'] == updates, 'Incomplete training trace.')
+                digest.update(line)
+            if directory == path:
+                require(not stream.read(1), 'Extra training updates.')
+    return dict(raw=raw, ema=ema, trace=digest.hexdigest(), updates=updates)
 
 
 def outcomes(path):
@@ -150,7 +163,11 @@ def verify(root, direct=None):
     require(report['complete'], 'Complete both comparisons first.')
     with v1.Project(project) as client:
         products = client.call('products')['products']
-    paths = {p['run_id']: Path(p['directory']) for p in products}
+        paths = {p['run_id']: Path(p['directory']) for p in products}
+        for fit in report['fits'].values():
+            for attempt in fit.get('recovery', {}).get('attempts', [])[:-1]:
+                run = attempt['run']
+                paths[run] = Path(client.call('run', run=run)['directory']) / 'output'
     data, = [paths[p['run_id']] for p in products if p['reference'] == 'datasets/characters']
     check_partitions(root / 'code/source', data)
     bank, bank_ids = panel(data / 'bank.npz', 200)
@@ -167,7 +184,10 @@ def verify(root, direct=None):
             output = paths[fit['run']]
             require(report['fits'][name]['run'] == fit['run'], 'Evaluation changed the model.')
             if split == 'validation':
-                result['training'][name] = dict(identity=training(output), run=fit['run'], **read(output / 'fit.json'))
+                segments = [(paths[a['run']], a['steps'] + a['warmup_steps'])
+                            for a in fit.get('recovery', {}).get('attempts', [])]
+                result['training'][name] = dict(identity=training(output, segments), run=fit['run'],
+                                                 **read(output / 'fit.json'))
             path = paths[stage['runs'][name]]
             model = load(output / 'ema.safetensors')
             with np.load(path / 'observations.npz') as observed:
