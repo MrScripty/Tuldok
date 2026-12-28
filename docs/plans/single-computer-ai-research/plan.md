@@ -8643,6 +8643,25 @@ Keep this result conditional on one installation and very short fits.
 Repeat on a fresh source panel and more seeds before drawing broader
 conclusions. This CPU check preceded the shared GPU studies.
 
+## A7 · Keep trained outputs with a local study
+
+The model-family guide starts in temporary storage. A Git export by
+itself leaves weights, samples and recovery files in the local run
+store. Make the default study location durable and add an explicit
+local copy to the products CLI. Keep Git export and publication separate.
+
+* Builds owns selection of current products and their recorded identities.
+  Release the project before copying. Preserve the original listing.
+* Copy complete output trees into a new private directory outside the
+  project and product store. Check each copy against its run digest.
+  Publish a relative inventory last and allow offline verification.
+  Refuse empty selections, changed evidence, links and overwrites.
+* Exercise the CLI against private PostgreSQL and a disposable study.
+  Check benchmark subjects, hidden and nested outputs, edit independence,
+  corruption, interrupted copies and offline verification after relocation.
+  Exercise the model-family quick workflow on CPU and document omissions.
+  No database restore, automatic retention, publication or new build.
+
 ## Remaining acceptance
 
 The decoder, image generator and world model completed training, recovery,
