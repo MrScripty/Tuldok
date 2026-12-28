@@ -1005,6 +1005,53 @@ a busy last sample, sustained usage, any reading above 20%, missing
 telemetry, pressure, growth and a returning client. Ruff and whitespace
 checks passed.
 
+## G21 · Keep workstation limits out of simulated builds
+
+Start `test/isolate-gpu-policy` at `7ee2cb23`. The B6 benchmark
+environment changed three GPU guard test outcomes. Isolate all
+three policy variables inside the temporary BuildCase environment.
+Keep explicit test policies, CUDA visibility and the real hardware
+path unchanged. Own `tests/test_tuldok_project_builds.py`,
+`tests/test_tuldok_project_gpu_guard.py`, this plan and issues.
+Reproduce with inherited limits and an isolated test home. Verify
+that the original environment returns after cleanup, even with a
+malformed host policy. Run the guard, build, sweep and serving tests
+with desktop limits set and check the guard tests with no limits.
+
+A malformed inherited job ceiling also changed both the simulated
+sweep and serving tests. Include `tests/test_tuldok_project_sweeps.py`,
+`tests/test_tuldok_project_serving.py` and a shared
+`tests/project_test_home.py` context in G21. Verify both failures
+with the malformed ceiling after the fix.
+
+### G21 verification
+
+With CUDA hidden and the three workstation limits below, the build
+fixture inherited a 128 MiB client allowance. This changed the reviewed
+policy, turned an expected external-process refusal into an idle check
+and prevented disabling the monitor. A malformed job ceiling also
+overrode the intended sweep and serving probes. The new fixture test
+failed before the change when a malformed reserve leaked into review.
+
+On Linux with CPython 3.12.3, private project storage and PostgreSQL 16,
+run from the checkout in a disposable test environment.
+
+```bash
+export PYTHONPATH=tests:. CUDA_VISIBLE_DEVICES=""
+export TULDOK_GPU_RESERVE_MIB=8192 TULDOK_GPU_LIMIT_MIB=6144 TULDOK_GPU_BACKGROUND_MIB=128
+python -m unittest -v test_tuldok_project_{gpu_guard,builds,sweeps,serving}
+TULDOK_GPU_LIMIT_MIB=bad python -m unittest -v \
+  test_tuldok_project_serving.Supervisor.test_gpu_guard_refuses_launch_and_stops_loading_and_ready_models \
+  test_tuldok_project_sweeps.Running.test_gpu_sweep_pins_review_and_stops_after_one_failed_device_check
+unset TULDOK_GPU_RESERVE_MIB TULDOK_GPU_LIMIT_MIB TULDOK_GPU_BACKGROUND_MIB
+python -m unittest -v test_tuldok_project_gpu_guard
+```
+
+All 176 tests passed in 133.706 s. Both malformed-ceiling checks
+passed in 2.058 s and all 41 guard tests passed without a host policy
+in 23.111 s. The test home restores the caller's environment at cleanup.
+Ruff passed for the five Python files. No production policy changed.
+
 ## G20 · Check desktop sharing before launching work
 
 Start `feat/gpu-status` from `main` at `67101245`. G14 allows small

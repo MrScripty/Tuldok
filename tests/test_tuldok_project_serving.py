@@ -32,6 +32,7 @@ from urllib.request import Request, urlopen
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from project_test_home import simulated_project_home  # noqa: E402
 from tuldok_project import check, dependencies, documents, gpu_guard, launcher, local, serve_adapter, serve_protocol, serving  # noqa: E402
 from tuldok_project.serve_protocol import ServeError  # noqa: E402
 import test_tuldok_project_http as http_base  # noqa: E402
@@ -247,9 +248,7 @@ class SupervisorCase(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        patcher = mock.patch.dict(os.environ, {local.HOME_VARIABLE: str(self.root / 'home')})
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.enterContext(simulated_project_home(self.root / 'home'))
         for name, value in (('WATCH_SECONDS', 0.1), ('STOP_GRACE', 2.0)):
             patcher = mock.patch.object(serving, name, value)
             patcher.start()
