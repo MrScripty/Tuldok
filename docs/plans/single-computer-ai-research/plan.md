@@ -2001,6 +2001,36 @@ PYTHONPATH="$PWD/tests:$PWD" python -m unittest -v test_tuldok_character_flow te
 ruff check --no-cache examples/character-flow tests/test_tuldok_character_flow.py
 ```
 
+## I2 Sampling quality at a fixed inference budget
+
+Branch `feat/flow-sampler-study` starts from `7a2eec50`. Own a separate
+sampler benchmark and guide under examples/character-flow, its tests,
+this ledger and i2 evidence. Keep the original training and evaluation
+sources and their dependencies unchanged. Use the I1 CPU pilot and
+reuse all four EMA products. Compare eight Euler steps with four
+explicit midpoint steps, both eight velocity evaluations, against
+I1's 32 Euler steps. Hold all methods, fits and labels to the same
+64 Gaussian draws per panel. Reproduce I1 validation at seed 419.
+For final evaluation use seed 2821 and positions 64–127 per label
+in the shuffled test split, excluding I1's first 64. Evaluate every
+method regardless of validation. No fitting or selection on this panel.
+
+Use I1's class-mean energy and label agreement. Call a cheaper method
+competitive here only if each final fit stays within 0.002 absolute
+energy above Euler 32 and 0.02 absolute agreement below it, with at
+most half its measured sampling time. Record median wall time for
+three calls of 640 images on one CPU thread after one warmup. Retain
+all timings, spread and per-class failures. Compare midpoint with
+Euler 8 at matched work even if neither meets the gate. These margins
+are study choices. They do not establish perceptual equivalence.
+
+Require zero new fits, unchanged I1 run IDs and zero work on repeat.
+Check analytic trajectories, actual network call counts, unchanged
+initial noise, validation endpoints against I1 and an independent
+float64 metric calculation within 1e-6. Use private Git and PostgreSQL,
+CPU-only PyTorch and the verified publisher archives. Keep the I1
+600 s and 3 GiB RSS per command and 3 GiB project storage ceilings.
+
 ## S1 · Controlled transport world model
 
 Own examples/plume-world/, tests/test_tuldok_plume_world.py, the
