@@ -25,7 +25,7 @@ def validate(model, tokens):
     return loss.item()
 
 
-def fit(settings, output):
+def fit(settings, output, *, on_validation=None):
     torch.set_num_threads(1)
     torch.manual_seed(1729)
     model = Decoder()
@@ -39,7 +39,10 @@ def fit(settings, output):
             loss = update(model, optimizer, tokens, 'fp32')
             scores = {'val/loss': validate(model, validation)} if step % 20 == 0 else {}
             log.log(step, loss=loss, **scores)
+            if scores and on_validation is not None:
+                on_validation(step, scores['val/loss'])
     torch.save(model.state_dict(), output / 'weights.pt')
+    return scores['val/loss']
 
 
 if __name__ == '__main__':
