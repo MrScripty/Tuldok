@@ -351,6 +351,12 @@ window.LabScreens = (() => {
       ' · Logged step gap ' + (report.logged_step_gap ?? 'unknown'),
       'Staging ' + duration(report.staging_seconds) + ' · Trainer-reported restore ' +
       duration(report.restore_seconds) + ' · Post-run verification ' + duration(report.verification_seconds));
+    for (const [field, label] of [['first_after_checkpoint', 'checkpoint'], ['first_after_parent', 'parent']]) {
+      if (!(field in report)) continue;
+      const point = report[field];
+      const when = point ? 'step ' + point.step + ' at ' + duration(point.seconds) + ' from staging' : 'unknown';
+      lines.push('First log seen past ' + label + ' · ' + when);
+    }
     return lines.join('\n');
   }
 

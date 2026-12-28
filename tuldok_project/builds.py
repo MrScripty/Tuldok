@@ -1726,7 +1726,12 @@ class _Build:
                     self._verify_inputs(project, prepared, estimate=estimate)
                 if prepared['gpu'] and cancel and os.path.lexists(cancel):
                     raise _CancelledBeforeLaunch()
+                progress = prepared.get('progress')
+                if progress:
+                    arguments['on_tick'] = progress.observe
                 outcome = monitor.run(probe, arguments) if monitor else launcher.run(**arguments)
+                if progress:
+                    progress.observe()  # The last log may arrive between ticks or before the first one.
             except gpu_guard.Stop as error:
                 monitor.report['stop'] = error.code
                 self.gpu_problem = str(error)
@@ -2211,7 +2216,7 @@ class _Build:
         try:
             self.on_event('start', item)
             if 'checkpoint' in prepared:
-                continuation.stage(prepared)
+                continuation.stage(prepared, os.path.join(prepared['directory'], OUTPUT))
             outcome = self._launch(prepared, project_id, fast_cancel=fast_cancel)
         except _CancelledBeforeLaunch:
             outcome = launcher.Outcome('cancelled', None, 0.0, 0, _size(prepared['directory']),

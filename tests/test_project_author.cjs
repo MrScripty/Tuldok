@@ -142,6 +142,11 @@ test('a selected checkpoint alone cannot imply confirmation and missing times st
   assert.match(shown, /Trainer confirmed restoration/);
   assert.match(shown, /Logged step gap 2/);
   assert.match(shown, /Staging 0 s · Trainer-reported restore 0.01234 s · Post-run verification unknown/);
+  assert.doesNotMatch(shown, /First log seen/);
+  const timed = restorationReading(choice, {status:'confirmed', first_after_checkpoint:{step:9, seconds:3.24},
+    first_after_parent:null});
+  assert.match(timed, /First log seen past checkpoint · step 9 at 3.24 s from staging/);
+  assert.match(timed, /First log seen past parent · unknown/);
   for (const status of ['unconfirmed', 'not-staged', 'damaged']) {
     const rejected = restorationReading(choice, {status});
     assert.match(rejected, /earlier verified attempt/);

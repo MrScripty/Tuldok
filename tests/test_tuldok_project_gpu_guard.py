@@ -173,6 +173,22 @@ class Desktop(unittest.TestCase):
         return gpu_guard.checked(reading(free, compute=clients if clients is not None else [self.client],
                                          utilization=busy))
 
+    def test_progress_observer_runs_only_after_successful_device_checks(self):
+        self.observe([self.client])
+        probe = mock.Mock()
+        probe.read.side_effect = [self.desktop_reading(4), self.desktop_reading(4, free=100)]
+        observe = mock.Mock(return_value=None)
+
+        def launch(*, on_tick):
+            self.assertIsNone(on_tick(0.5))
+            self.assertIs(on_tick(1.0), launcher.STOP)
+            return launcher.Outcome('failed', 1, 1, 0, 0)
+
+        with mock.patch.object(launcher, 'run', side_effect=launch):
+            self.monitor.run(probe, dict(on_tick=observe))
+        observe.assert_called_once_with(0.5)
+        self.assertEqual(self.monitor.report['stop'], 'reserve')
+
     def test_brief_device_spike_settles_before_launch(self):
         for values in [(12, 6, 7), (20, 0, 10), (10,)]:
             with self.subTest(values=values), mock.patch.object(gpu_guard.time, 'sleep') as sleep:

@@ -42,6 +42,33 @@ report = dict(parent_run=item.run_id, parent_checkpoint=identity, restored_step=
 """
 
 
+class Progress(unittest.TestCase):
+    def test_samples_ignore_partial_lines_and_stop_after_new_work(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as root:
+            logs = Path(root, 'training')
+            logs.mkdir()
+            path = logs / 'metrics.jsonl'
+            seen = continuation.Progress(root, started=1, checkpoint=8, parent=10)
+            for contents in [b'{"step":8,"time":0}\n', b'{"step":11,"time":1}', b'not json\n']:
+                path.write_bytes(contents)
+                seen.observe()
+                self.assertIsNone(seen.first_after_checkpoint)
+            with mock.patch.object(continuation.time, 'monotonic', side_effect=[5, 8]):
+                path.write_bytes(b'{"step":10,"time":0.1}\n')
+                seen.observe()
+                self.assertIsNone(seen.first_after_parent)
+                with path.open('ab') as stream:
+                    stream.write(b'{"step":15,"time":0.4}\n')
+                seen.observe()
+            self.assertEqual(seen.first_after_checkpoint, dict(step=10, seconds=4))
+            self.assertEqual(seen.first_after_parent, dict(step=15, seconds=7))
+            with mock.patch.object(continuation, '_last_logged_step') as read:
+                seen.observe()
+                read.assert_not_called()
+
+
 class Continuation(RequestCase):
     def interrupt(self, trainer=TRAINER, step=2, *, expected_state='failed'):
         self.write_code('train.py', trainer)
@@ -85,6 +112,8 @@ class Continuation(RequestCase):
         self.assertEqual(child['restoration']['status'], 'confirmed')
         self.assertEqual(child['restoration']['restore_seconds'], 0.01)
         self.assertIsNone(child['restoration']['logged_step_gap'])
+        self.assertIsNone(child['restoration']['first_after_checkpoint'])
+        self.assertIsNone(child['restoration']['first_after_parent'])
         self.assertEqual(child['restoration']['checkpoint_bytes'], 1)
         self.assertFalse(Path(child['directory'], 'resume').exists())
         self.assertEqual(Path(child['directory'], 'output', 'weights.json').read_text(), '2')
@@ -117,7 +146,11 @@ class Continuation(RequestCase):
                 client.submit(made, key='b' * 32)
 
     def test_missing_acknowledgement_refuses_product(self):
-        self.interrupt(TRAINER.split('report =')[0])
+        self.interrupt(TRAINER.split('report =')[0] + """
+from tuldok_log import Logger
+with Logger(out) as log:
+    log.log(5, loss=0.5)
+""")
         done = builds.execute(self.folder, self.review(), confirm=lambda _: True)
         self.assertFalse(done['ok'])
         self.assertIn('continuation.json', done['steps'][0]['problem'])
@@ -125,6 +158,8 @@ class Continuation(RequestCase):
             row = builds.run_details(project, done['steps'][0]['run_id'])
         self.assertEqual(row['restoration']['status'], 'unconfirmed')
         self.assertIsNone(row['restoration']['restore_seconds'])
+        self.assertNotIn('first_after_checkpoint', row['restoration'])
+        self.assertNotIn('first_after_parent', row['restoration'])
         self.assertEqual(self.products(FIT), [])
 
     def test_changed_staged_state_refuses_product_and_preserves_parent(self):
@@ -362,6 +397,20 @@ builds.execute(sys.argv[1], made, confirm=lambda _: True)
         os.mkfifo(path)
         self.assertIsNone(continuation._last_logged_step(self.temporary))
 
+    def test_short_continuation_with_sparse_log_and_unknown_parent(self):
+        self.interrupt(TRAINER + """
+from tuldok_log import Logger
+with Logger(out) as log:
+    log.log(9, loss=1)
+""")
+        result = builds.execute(self.folder, self.review(), confirm=lambda _: True)
+        self.assertTrue(result['ok'], result)
+        with self.opened() as project:
+            report = builds.run_details(project, result['steps'][0]['run_id'])['restoration']
+        self.assertEqual(report['first_after_checkpoint']['step'], 9)
+        self.assertGreaterEqual(report['first_after_checkpoint']['seconds'], report['staging_seconds'])
+        self.assertIsNone(report['first_after_parent'])
+
     def test_timing_is_optional_and_cannot_change_the_verified_selection(self):
         self.interrupt(TRAINER.replace('restore_seconds=0.01', 'restore_seconds=True'))
         directory = self.source / 'training'
@@ -374,6 +423,7 @@ builds.execute(sys.argv[1], made, confirm=lambda _: True)
         self.assertEqual(report['last_logged_step'], 1)
         self.assertIsNone(report['logged_step_gap'])
         self.assertIsNone(report['restore_seconds'])
+        self.assertIsNone(report['first_after_parent'])
 
     def test_cannot_change_selection_or_mix_modes(self):
         self.interrupt()
@@ -909,3 +959,9 @@ if os.environ.get('TULDOK_RUN_ID') and '--resume-from' not in sys.argv:
         text = self.cli('run', self.folder, child_id).stdout
         self.assertIn('logged step gap', text)
         self.assertIn('trainer-reported restore', text)
+        first, beyond = report['first_after_checkpoint'], report['first_after_parent']
+        self.assertGreater(first['step'], 8)
+        self.assertGreater(beyond['step'], 10)
+        self.assertLessEqual(first['seconds'], beyond['seconds'])
+        self.assertIn('first log seen past checkpoint', text)
+        self.assertIn('first log seen past parent', text)

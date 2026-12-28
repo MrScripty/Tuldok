@@ -5848,6 +5848,23 @@ This is separate from the command's own outcome.
   selected step. The gap is null if the last step is unknown or earlier
   than the checkpoint. With sparse logging or unfinished updates the
   amount of work repeated can exceed the gap.
+- A confirmed continuation can also include `first_after_checkpoint`
+  and `first_after_parent`. Each records the first observation of a
+  logged `step` strictly above that threshold and the elapsed `seconds`
+  from the start of staging. The clock includes waiting for the GPU,
+  command startup, restoration and work through the observation. It
+  excludes review and planning. The parent threshold is its last
+  logged step and requires a known gap.
+
+The builder reads the last complete metric on launcher ticks (normally
+about half a second apart) and once when the launcher returns. It stops
+reading once it has seen the applicable thresholds crossed. For example,
+after restoring step 24 from a run that logged through 26, seeing step 25
+still leaves repeated work. Seeing 27 crosses both thresholds if that
+was the first reading. Sparse logging, scheduling and cleanup can delay
+observation. The timings cannot establish exact update durations or
+prove the use of new samples. A missing observation is null. Older records
+and unconfirmed restorations omit these fields.
 
 To continue again from an interrupted child, select a later save than
 the restored step. The child's confirmation must still match. A recorded
