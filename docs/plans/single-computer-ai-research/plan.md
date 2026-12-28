@@ -82,23 +82,20 @@ test plan after the display failure. Do not change the display or driver.
 
 ## Branches and review
 
-Use `integration/single-computer-research` as the shared parent for this
-goal. It starts from `main` at `1b3d8952`, including usage timings and
-Compose installation. The initial CPU implementation on
-`feat/research-cpu-foundation` started at the reviewed `da1b94b2`.
-Bring the parent changes into that branch and check both workflows
-together. The first PR covers the CPU implementation and evidence.
-The GPU studies, forecast calibration and independent walkthrough remain
-open after that PR.
+Start new changes from current `main`. Commit coherent tested changes
+as work proceeds. Use one small branch and a separate PR to `main`
+for each logical change. Wait for dependencies to land before opening
+a dependent PR. Merge each ready PR after its CI passes and confirm
+the resulting tree. Preserve the evidence in the repository.
 
-For each subsequent change, start from the latest applicable parent.
-Commit each coherent tested change as work proceeds. Use a child branch
-when the change needs a separate review, including work that depends
-on a proposal still under review. Open a PR to its immediate parent
-when ready. Check the combined result before integration. Keep this
-parent synchronized with `main` as needed and propose it back to `main`
-when the overall work meets the goal. Retire branches after their
-changes merge. Preserve the evidence in the repository.
+The initial CPU work started at `da1b94b2` and incorporated usage timings
+and Compose installation from `main` at `1b3d8952`. The original
+integration branch and `main` had identical tips. PR #312 landed
+directly on `main` at `90e863de`. For the existing chain through #323,
+move one PR at a time to `main` after its predecessor lands. Verify
+the original parent and the new base have identical trees and check
+the diff before merging. If they diverge, review and test the combined
+change first. No combined integration PR is planned.
 
 ## Milestones and acceptance
 
