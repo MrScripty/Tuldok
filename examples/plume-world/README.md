@@ -172,6 +172,30 @@ both validation and final plans reuse the fits and require zero GPU
 steps. Follow the same selection and verification steps, omitting
 `--direct` unless you made a separate direct control.
 
+## Forecast one full fit
+
+For a [checked forecast](../../docs/plans/single-computer-ai-research/plan.md#g23-results),
+prepare a separate `study` project with the GPU limits above. The
+`capacity` profile changes the save interval. Before expanding any
+matrix, set `run.settings.steps` in `project/recipes/transport.json`
+to 1498. Keep `save_every` at 500. Commit, connect Python and
+run the following using the helper in this guide. Replace PILOT
+with the training run ID. The target counts windows after two warmups.
+
+```bash
+plume_project plan recipes/transport
+plume_project build recipes/transport
+plume_project budget PILOT --hours 8 --units 159936 --json
+```
+
+Review time, sampled GPU memory and free disk. The scheduled output
+estimate covers logs and the last two checkpoints at completion.
+Allow extra space for the pilot, staging and a third save during
+rotation. To check it, restore only `steps` to 4998, commit and
+repeat plan and build. Expect reuse of the data. Repeat the budget
+command with `--actual FULL` using the new run ID. Preserve the
+original code and logging library when resuming older studies.
+
 ## Understand the forecast
 
 The world is a periodic 24×24 grid with four initial density peaks.

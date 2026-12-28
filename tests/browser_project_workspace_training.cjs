@@ -138,7 +138,7 @@ with Logger(out) as log:
             with meter.phase('save') as saved:
                 (out / 'latest.bin').write_bytes(b'm' * 100)
                 saved.retain_total(100)
-meter.publish()
+meter.publish(step_output_bytes=(out / 'training/metrics.jsonl').stat().st_size)
 (out / 'weights.json').write_text('1')
 `);
   const pilots = [['pilot', 1, 4], ['larger', 3, 4], ['observed', 1, 10], ['repeat-a', 1, 4],
@@ -388,6 +388,7 @@ with open("gpu.lock", "a") as slot:
     assert.match(projected, /65 tokens · 2 h/);
     assert.match(projected, /68 tokens/);
     assert.match(projected, /72 tokens/);
+    assert.match(projected, /Growing output .* across 4 measured steps/);
     assert.ok(projected.includes('save × 8 (1 kept)') && projected.includes('save × 3 (1 kept)'));
     assert.ok(projected.includes('offset 1 · skip final step · keep last 1'));
     for (const item of cliForecast.runs) {

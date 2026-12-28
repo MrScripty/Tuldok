@@ -11,6 +11,7 @@ FORMAT = 'tuldok_work_v1'
 SCHEDULED = 'tuldok_work_v2'
 COUNTED = 'tuldok_work_v3'
 PERIODIC = 'tuldok_work_v4'
+GROWING = 'tuldok_work_v5'
 MAX_FLOPS = 10**40 - 1
 VARIABLE = 'TULDOK_WORK_REPORT'
 MAX_INT = (1 << 53) - 1
@@ -114,14 +115,15 @@ def _validate_phases(report):
         raise ValueError('Scheduled work requires constant units per step.')
     total = report['compute_ns'] + report['data_wait_ns']
     fields = {'every', 'count', 'elapsed_ns', 'retained_bytes'}
-    if report['format'] == PERIODIC:
+    if report['format'] in (PERIODIC, GROWING):
         fields.update(('offset', 'skip_last', 'keep_last'))
     for p in phases.values():
         if type(p) is not dict or p.keys() != fields:
             raise ValueError('Invalid phase measurement.')
-        if report['format'] == PERIODIC:
+        if report['format'] in (PERIODIC, GROWING):
             PhaseSchedule(p['every'], p['offset'], p['skip_last'], p['keep_last'])
-    _schedule({name: p['every'] for name, p in phases.items()})
+    if phases or report['format'] != GROWING:
+        _schedule({name: p['every'] for name, p in phases.items()})
     for p in phases.values():
         _count(p['count'], 'phase count', minimum=0)
         _count(p['elapsed_ns'], 'phase duration', minimum=p['count'])
@@ -137,11 +139,15 @@ def _validate_phases(report):
 
 def validate(report):
     """Apply the same strict contract to handwritten private reports."""
-    if type(report) is not dict or report.get('format') not in (FORMAT, SCHEDULED, COUNTED, PERIODIC):
+    if type(report) is not dict or report.get('format') not in (FORMAT, SCHEDULED, COUNTED, PERIODIC, GROWING):
         raise ValueError('Expected a work measurement.')
-    counted = report['format'] == COUNTED or (report['format'] == PERIODIC and 'training' in report)
-    scheduled = report['format'] in (SCHEDULED, PERIODIC) or (counted and 'phases' in report)
+    periodic = report['format'] in (PERIODIC, GROWING)
+    counted = report['format'] == COUNTED or (periodic and 'training' in report)
+    scheduled = periodic or report['format'] == SCHEDULED or (counted and 'phases' in report)
     fields = FIELDS | ({'phases'} if scheduled else set()) | ({'training'} if counted else set())
+    if report['format'] == GROWING:
+        _count(report.get('step_output_bytes'), 'step_output_bytes', minimum=0)
+        fields.add('step_output_bytes')
     if report.keys() != fields or report['timing'] not in ('host', 'synchronized'):
         raise ValueError('Expected a work measurement.')
     _configuration(*(report[k] for k in ('workload', 'unit', 'batch_size', 'context_length', 'precision')))
@@ -158,9 +164,11 @@ def validate(report):
 def recovery_schedule(report, *, prefix):
     """Validate counted work and return the global checkpoint policy, if any."""
     validate(report)
-    if report['format'] == COUNTED and 'phases' not in report:
+    if prefix and report['format'] == GROWING:
+        raise ValueError('Use checkpoint_window() before publication, without final output sizes.')
+    if 'training' in report and not report.get('phases'):
         return None
-    if (report['format'] != PERIODIC or 'training' not in report
+    if (report['format'] not in (PERIODIC, GROWING) or 'training' not in report
             or set(report['phases']) != {'checkpoint'}):
         raise ValueError('Use counted training with no phases or one periodic checkpoint.')
     save = report['phases']['checkpoint']
@@ -228,6 +236,7 @@ class WorkMeter:
         self._origin = None
         self._active = self._published = False
         self._pending = set()
+        self._uniform_steps = True
         if training is not None and not isinstance(training, TrainingCost):
             raise TypeError('Pass a TrainingCost for training.')
         self._training = training
@@ -301,8 +310,10 @@ class WorkMeter:
         if item.boundary is None:
             raise ValueError('Call step.compute(units) after fetching input.')
         fixed = self._training is not None or 'phases' in self._data
-        if fixed and self._data['units'] != self._data['steps'] * item.units:
-            raise ValueError('Scheduled or costed work requires constant units per step.')
+        if self._data['units'] != self._data['steps'] * item.units:
+            self._uniform_steps = False
+            if fixed:
+                raise ValueError('Scheduled or costed work requires constant units per step.')
         if self._sync is not None:
             self._sync()
         end = time.perf_counter_ns()
@@ -343,11 +354,20 @@ class WorkMeter:
         validate(report)
         return report
 
-    def publish(self):
-        """Return the summary. Under Tuldok, atomically publish it once outside the product."""
+    def publish(self, *, step_output_bytes=None):
+        """Publish once. Optionally report bytes added across measured steps, excluding phase output."""
         report = self.summary()
         if self._published:
             raise ValueError('Already published this measurement.')
+        if step_output_bytes is not None:
+            if not self._uniform_steps:
+                raise ValueError('Projecting step output requires constant units per step.')
+            phases = report.setdefault('phases', {})
+            if report['format'] != PERIODIC:
+                for phase in phases.values():
+                    phase.update(offset=0, skip_last=False, keep_last=None)
+            report.update(format=GROWING, step_output_bytes=step_output_bytes)
+            validate(report)
         _reports.publish(VARIABLE, report)
         self._published = True
         return report

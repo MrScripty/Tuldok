@@ -2053,6 +2053,11 @@ def _show_schedule(item, unit, target):
     if steps is not None:
         print(f"{_plural(steps, 'whole step')} · {steps * schedule['units_per_step']} {unit} · Scheduled output",
               _size(size) if size is not None else 'unavailable')
+    window = item['window']
+    if 'step_output_bytes' in window:
+        print(f"Growing output · {_size(window['step_output_bytes'])} across {_plural(window['steps'], 'measured step')}")
+    if not window['phases']:
+        return
     rows = [('phase', 'every (steps)', 'observed', 'total (s)', 'retained', 'projected count')]
     for name, phase in item['window']['phases'].items():
         kept = phase['retained_bytes']

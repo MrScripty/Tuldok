@@ -6556,6 +6556,143 @@ errors. The four protocol tests also recomputed the signed components
 from raw times and checked the trial order, costs and threshold decisions.
 Ruff, Node syntax and Git whitespace checks passed.
 
+## G23 · Forecast growing logs and rotating checkpoints together
+
+At `70433074`, scheduled output holds everything outside measured
+phases fixed. A pilot with two live saves and a per-update trace
+can therefore predict no growth for thousands more updates. The
+image and transport studies publish no save schedule. Their short
+sizing profiles also use a different save interval from full fits.
+
+Extend the private WorkMeter report with opt-in measured step output.
+Keep v1–v4 behavior, recovery prefixes and the public budget operation.
+Own tuldok_log/work.py, the project budget calculation and CLI,
+workspace Train, the work budget unit and browser tests, the project
+contract, these notes and issues. Exercise a real growing file with a
+rotating save. Require exact bytes at whole and rounded step targets,
+zero capacity, overflow handling, invalid measurement rejection and
+a correct comparison against a separate command. Preserve time,
+deadline and checkpoint behavior. Verify in a private database and
+headless browser at desktop and narrow widths.
+
+Apply this accounting to the image and transport trainers, guides
+and their tests. Measure only trace and metric bytes added after
+warmup, separate checkpoint costs and track the two newest states.
+Keep the direct trainer and scheduled checkpoint format compatible
+with the existing comparison and continuation checks. Never resume
+an old checkpoint under changed training code. Require identical
+direct and resumed update rows and tensors on CPU.
+
+Before physical trials, freeze the forecast, commands, GPU limits
+and accuracy gates. Use the same study shape, data product, save
+interval and seed for pilot and observation. Report actual errors,
+including misses. Distinguish end-of-command storage from transient
+peaks and measured durations from an overnight extrapolation.
+
+### G23 prospective check
+
+Freeze this protocol before measuring. Use private disposable Git
+projects, PostgreSQL and a temporary driver of the public CLI. Rehearse
+on quick CPU transport at 22 then 78 measured updates. Publish portable
+observations in g23-forecasts.json next to this plan. Use the unexpanded
+study recipes at seed 17 with two warmup updates, unchanged data,
+training code, batch size, precision, save interval and limits.
+
+| Recipe | Pilot steps | Full steps | Save every | Full measured units | Wall cap per fit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| transport | 1,498 | 4,998 | 500 | 159,936 windows | 180 s |
+| flow | 2,998 | 19,998 | 1,000 | 5,119,488 images | 420 s |
+
+After CPU regression checks, run one at a time under the host slot
+with G14 admission and monitoring. Reserve 8 GiB, cap compute at 6 GiB
+and allow up to 128 MiB background compute. Keep the recipe disk
+limit. Check idle samples before and after, stop on kernel errors,
+lost monitoring, resource violations or fit failure. Review before
+any retry. Before each full build require two verified pilot saves,
+sampled peak below 4 GiB and a command estimate below 75% of the cap.
+
+Save the eight-hour budget JSON with the full unit target before
+changing only the measured step count. Check the same forecast with
+`--actual` after a fresh fit. Require two live checkpoints and exact
+write counts, log byte accounting, full trace and tensor agreement
+with S2 and I4. Target absolute signed error under 10% for retained
+bytes and under 30% for elapsed command time relative to observation.
+Compare holding output fixed and scaling it all proportionally.
+These are single-run predictions for the stated unit targets. No
+claim about peak disk usage, overnight accuracy or other workloads.
+
+### G23 results
+
+A real file test at `2be767b0` kept 800 bytes of weights and two
+400-byte saves. It appended 120 bytes per update. Scaling from eight
+updates to 40 predicted 2,560 bytes for a 6,400-byte output. Reporting
+the trace length to WorkMeter corrected the forecast to 6,400. A
+separate CLI regression exercises replacement and growth through the
+database. Reports through v4 keep their prior behavior.
+
+With CUDA hidden, run `python -m unittest` on the following modules
+from `tests` with the checkout on PYTHONPATH, private PostgreSQL and
+TULDOK_KMNIST_CACHE set to the verified image archives.
+
+- 69 passed across `test_tuldok_project_work_budget`,
+  `test_tuldok_project_compute`, `test_tuldok_checkpoints`,
+  `test_tuldok_checkpoint_training` and `test_tuldok_budget_calibration`.
+  An earlier shell exited 143 after 68 green tests. Its cause is
+  unknown. The final suite exited cleanly in an isolated session.
+- 70 passed across `test_tuldok_character_flow`,
+  `test_tuldok_plume_world` and `test_tuldok_project_gpu_guard`.
+  `node tests/browser_project_workspace_training.cjs` passed at
+  390 and 1440 pixels, including CLI agreement and recovery.
+
+For [the measurements](g23-forecasts.json) at `44623d67`, follow
+the single-fit instructions for [transport](../../../examples/plume-world/README.md#forecast-one-full-fit)
+and [images](../../../examples/character-flow/README.md#forecast-one-full-fit).
+Use Python 3.12.3, PyTorch 2.10.0+cu128, NumPy 1.26.4,
+SafeTensors 0.7.0, packaging 26.0 and Pillow 12.3.0 on the RTX 5090
+Laptop GPU. The CPU rehearsal used PyTorch 2.14.0+cpu, NumPy 2.3.5
+and SafeTensors 0.8.0. Use 312 measured windows and eight-step
+saves for that check. Run `tu budget PROJECT PILOT --hours 8
+--units TARGET --json` before committing the full step count.
+The forecast portion matched exactly after adding `--actual FULL`.
+Each full plan reused the dataset and rebuilt only training.
+
+| Check | Predicted / actual seconds | Time error | Predicted / actual bytes | Fixed error | Linear error | Scheduled error |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| CPU rehearsal | 1.667 / 1.692 | −1.46% | 77,244 / 78,799 | −22.75% | +173.90% | −1.97% |
+| Transport | 47.913 / 54.141 | −11.50% | 2,016,178 / 2,026,804 | −51.49% | +61.84% | −0.52% |
+| Image flow | 177.667 / 203.849 | −12.84% | 1,000,191,219 / 1,000,258,509 | −0.49% | +563.74% | −0.0067% |
+
+Errors use (forecast − observation) divided by observation. Fixed
+holds the pilot tree size constant. Linear scales that whole tree
+by measured steps. Scheduled scales the logs and handles checkpoint
+rotation separately. Recounting bytes after the first two rows of
+each trace and metrics file matched all six reports. All 12 retained
+states passed digest checks. The full fits wrote nine and 19 saves
+respectively. The two retained payloads in each fit had the same
+combined size as in its pilot. Additional snapshot metadata and
+changes in average row length still introduce error.
+
+The initial idle check immediately after the successful transport
+pilot refused admission on utilization. The driver log showed no
+matching error. No fit was repeated. A fresh status read showed 2%
+utilization. Fresh idle checks under the slot passed before continuing.
+Allow three seconds after command exit before post-run idle sampling.
+This changed the temporary measurement procedure only. All monitored
+commands completed with the same G14 policy. The shared desktop and
+overlapping CPU tests during the image run limit timing conclusions.
+A separate export of the code with #349, #350 and #351 passed 115 CPU
+checks. The one skipped packaging check passed in a second environment
+alongside 11 others with CUDA hidden.
+
+Both GPU checks cleared both error gates. Transport matched S2 for
+the entire 5,000-update trace and final weights. Image flow matched
+I4 for all 20,000 updates, the batch and learning rate schedule,
+raw and EMA tensors. Across 601 monitored samples, minimum free
+memory was 22,182.75 MiB. Background compute peaked at 53.05 MiB.
+Sampling can miss spikes. Both commands took longer than predicted.
+Check repeated pilots over longer periods before relying on an
+overnight forecast.
+
 ## G10 Budget rotating checkpoints on the reference decoder
 
 Base `feat/research-checkpoint-budget` on PR #314 at `93bd9b40`.
