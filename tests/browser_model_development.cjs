@@ -550,7 +550,10 @@ function launch(command, args, options) {
   check('H4 keyboard model-probe correction creates reviewed current revision, new release and trained trial; original evidence is immutable; changed membership refuses paired deltas');
   // Simulated revoked response checks projection, while backend access tests own actual permission enforcement.
   await send('Fetch.enable',{patterns:[{urlPattern:base+'/api/workspace/runs/'+third.id+'/model-evidence',requestStage:'Response'}]});
-  pausedRequest=null;await click('[data-model-checkpoint]');await until(()=>pausedRequest);
+  assert.equal(await evaluate('document.querySelector(\'[data-real-run][aria-current="true"]\')?.dataset.realRun'),third.id);
+  // The checkpoint can still be scrolling into view from the comparison below.
+  pausedRequest=null;await activate('[data-model-checkpoint]');
+  await until(()=>pausedRequest,'Expected the corrected run checkpoint response before simulating denial');
   await send('Fetch.fulfillRequest',{requestId:pausedRequest,responseCode:403,responseHeaders:[{name:'Content-Type',value:'application/json'}],body:Buffer.from(JSON.stringify({error:'Evidence access revoked',code:'forbidden'})).toString('base64')});
   await send('Fetch.disable');pausedRequest=null;
   // Runs owns current denials and removes every private projection, including

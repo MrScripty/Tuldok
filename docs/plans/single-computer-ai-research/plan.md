@@ -5228,6 +5228,39 @@ to its parent. No failed requests or script errors. Ruff, Node syntax and
 Git whitespace checks passed. Next compare multiple durations and seeds
 under recorded load before interpreting accuracy for long runs.
 
+## V2 Checkpoint activation during the browser denial test
+
+[Job 161501871169](https://github.com/MrScripty/Tuldok/actions/runs/52225755336/job/161501871169)
+timed out at line 553 awaiting an intercepted checkpoint response.
+The unmodified browser suite passed locally. In a disposable copy,
+enable smooth scrolling only before that click. Require the real
+checkpoint request to be intercepted, followed by the simulated
+denial, private content removal and exact recovery on explicit refresh.
+Check the active run and button state and compare physical pointer
+and keyboard activation. Keep the earlier pointer test and the actual
+server permission checks unchanged. Limit changes to this record and
+`tests/browser_model_development.cjs`. Run the full CPU browser journey
+with and without the scroll perturbation, syntax and whitespace checks.
+
+The original test at aa5be96c passed without the perturbation. Add
+`* { scroll-behavior: smooth !important }` just before the denial
+activation in a disposable copy. It timed out after H4 with the same
+comparison status as CI. With the comparison centered, three pointer
+attempts missed. The enabled checkpoint began 646 CSS pixels above
+the viewport. After scrolling it was under its new center, but no
+matching request was intercepted. The current run was correct. Enter
+on the focused checkpoint sent the request. The CI log has no pointer
+coordinates, so this reproduces one possible cause.
+
+Assert the corrected run and use the existing enabled-control and
+focus checks in `activate`. Both the normal and moving-page runs of
+`node tests/browser_model_development.cjs` passed with Node 24.12.0,
+headless Chrome for Testing 161.0.8219.4, Python 3.12.9 and PyTorch
+2.8.0+cpu on isolated PostgreSQL. Both retained the pointer-based
+stale response check, private evidence removal and explicit refresh.
+All six model HTTP tests, JavaScript syntax and whitespace checks
+passed. No CSS or diagnostic instrumentation ships with the change.
+
 ## M5 Full billion-parameter comparisons
 
 Base `feat/research-full-weight-scan` on #315 at `6c6798ae`. The M3
