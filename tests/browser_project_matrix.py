@@ -30,6 +30,11 @@ class Browser(fixture.Managed):
     def test_inspect(self):
         self.edit('benchmarks/dev', lambda doc: doc.update(summary=dict(group_by=['source', 'view'])))
         self.write_code('score.py', fixture.SCORE + """
+if p['variant'] == 'wide' and p['seed'] == 2:
+    # Preserve the aggregate while hiding a seed-5 loss on the last case.
+    rows[4]['value'] += 8
+    rows[5]['value'] -= 8
+    Path(out, 'values.json').write_text(json.dumps(doc))
 if split == 'validation':
     shift = 1 if p['variant'] == 'wide' else 0
     rows = [dict(row, group=dict(view=view, source='camera'), value=row['value'] + offset)

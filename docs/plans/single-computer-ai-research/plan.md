@@ -7368,6 +7368,27 @@ on [0, 10]. The largest endpoint difference was below 1.6e-18.
 This verifies the calculation. Normality remains uncertain with four
 pairs. The held-out interval still includes zero.
 
+## W12 · Find case regressions hidden by averaging seeds
+
+At b9d3a54a the matrix reader only lists cases with a worse mean.
+Show how many cases got worse for every seed and how many changed
+direction. Separately rank up to five cases with at least one worse
+seed despite a tied or improved mean, by greatest single-seed harm.
+Keep signed differences, measurement groups and exact run navigation.
+The matrix reader owns report data, CLI, workspace, contract, tests
+and the evidence below. Leave reviews, selections, intervals and
+existing rankings unchanged. Describe the observed fits only.
+
+Before acceptance check ties, reversed metric direction, several
+groups per case, limits and navigation in both panels. Rebuild the
+three B10 quick CPU studies from their preserved bundles in private
+storage. Compare every per-seed value with its earlier saved output,
+calculate counts and both rankings directly, and check the drill-down
+against raw rows. Require exact case IDs, order, values and producers,
+zero new builds during inspection and unchanged primary estimates.
+Retain projects and measurements. Exercise desktop and phone widths
+in a real browser. No GPU or human usability claims.
+
 ## W10a · Check how much one paired seed changes a result
 
 At `63aaa6f4` a matrix reports the full paired estimate and a few

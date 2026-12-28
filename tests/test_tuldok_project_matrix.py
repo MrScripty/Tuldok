@@ -102,6 +102,43 @@ class Designs(unittest.TestCase):
         study.benchmark['metric']['better'] = 'lower'
         self.assertEqual(matrix._regressions(study)['examples'][0]['case'], 'b')
 
+    def test_hidden_losses_are_ranked_by_worst_seed_after_averaging_each_cases_views(self):
+        changes = {'steady': [1, 1, 2], 'tied': [0, 0, 0], 'partial': [0, 1, 1],
+                   'worse_mean': [-1, 2, 2], 'better_mean': [-9, 2, 5], 'flat_mean': [5, 1, -6],
+                   'win': [-2, -1, -2], 'offset': [0, 0, 0]}
+        keys = [(case, (('view', view),)) for case in changes for view in ['a', 'b']]
+        control = study_runs.Panel({}, {key: (0, None) for key in keys})
+        pairs = []
+        for i in range(3):
+            values = {key: (changes[key[0]][i] + (10 if key[1][0][1] == 'a' else -10), None) for key in keys}
+            pairs.append((control, study_runs.Panel({}, values)))
+        study = study_runs.Study(dict(metric=dict(better='lower')), pairs)
+        self.assertNotIn('seed_agreement', matrix._regressions(study))
+        result = matrix._regressions(study, include_groups=True)
+        agreement = result['seed_agreement']
+        self.assertEqual((result['worse'], agreement['worse_every_seed'], agreement['mixed'], agreement['hidden']),
+                         (3, 1, 3, 2))
+        self.assertEqual([(x['case'], x['worst_index']) for x in agreement['examples']],
+                         [('better_mean', 2), ('flat_mean', 0)])
+        self.assertEqual(agreement['examples'][0]['groups'], ['view=a', 'view=b'])
+        self.assertEqual(agreement['examples'][1]['difference'], 0)
+        study.benchmark['metric']['better'] = 'higher'
+        agreement = matrix._regressions(study, include_groups=True)['seed_agreement']
+        self.assertEqual([x['case'] for x in agreement['examples']], ['flat_mean', 'worse_mean'])
+        self.assertEqual(agreement['worse_every_seed'], 1)
+
+    def test_hidden_case_counts_include_omitted_cases_and_first_worst_pair_wins_ties(self):
+        def panel(scale):
+            return study_runs.Panel({}, {(str(i), ()): (scale * i, None) for i in range(1, 9)})
+        pairs = [(panel(0), panel(scale)) for scale in [-2, 1, 1]]
+        study = study_runs.Study(dict(metric=dict(better='lower')), pairs)
+        result = matrix._regressions(study, include_groups=True)
+        self.assertEqual(result['examples'], [])
+        agreement = result['seed_agreement']
+        self.assertEqual(agreement['hidden'], 8)
+        self.assertEqual([(x['case'], x['worst_index']) for x in agreement['examples']],
+                         [(str(i), 1) for i in range(8, 3, -1)])
+
     def test_inspection_limit_never_truncates_the_mean_or_a_measurement_key(self):
         names = ['é' * 511] + [str(i) for i in range(17)]
         keys = [('frame', (('view', name),)) for name in names]
@@ -544,6 +581,7 @@ class Managed(BuildCase):
         self.assertIn('Omitting one seed pair at a time', shown.stdout)
         self.assertIn('Seed 2 · difference +2 · without this pair +5', shown.stdout)
         self.assertIn('worsened on 6 of 6 cases', shown.stdout)
+        self.assertIn('Cases worse on every seed · 6', shown.stdout)
         self.assertFalse((self.folder / 'benchmarks/study-final.json').exists())
         with self.opened() as project:
             project.save()

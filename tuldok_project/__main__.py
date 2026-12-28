@@ -2262,6 +2262,15 @@ def _matrix(arguments, dsn):
                 print(f"Mean score worsened on {changes['worse']} of {changes['cases']} cases.")
                 for example in changes['examples']:
                     print(f"  {example['case']!r}  {example['difference']:+.6g}")
+                if agreement := changes.get('seed_agreement'):
+                    print(f"Cases worse on every seed · {agreement['worse_every_seed']} · "
+                          f"better on some and worse on others · {agreement['mixed']}")
+                    if agreement['hidden']:
+                        print(f"Regressions despite a tied or better mean · {agreement['hidden']} · worst seed first")
+                        for example in agreement['examples']:
+                            index = example['worst_index']
+                            print(f"  {example['case']!r}  mean {example['difference']:+.6g} · "
+                                  f"seed {result['seeds'][index]} {example['paired_differences'][index]:+.6g}")
             for note in item['issues'] + item['warnings']:
                 print(note)
         for note in result['warnings']:

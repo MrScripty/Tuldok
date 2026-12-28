@@ -18,6 +18,7 @@ window.LabMatrix = (() => {
     const seed = h('select'), group = h('select');
     for (const [i, value] of report.seeds.entries())
       seed.add(new Option('Seed ' + value + ' · ' + signed(example.paired_differences[i]), String(value)));
+    if (Number.isInteger(example.worst_index)) seed.selectedIndex = example.worst_index;
     seed.setAttribute('aria-label', 'Seed for ' + arm + ' · ' + example.case);
     choices.append(seed);
     for (const key of groups) group.add(new Option(key || 'Ungrouped', key));
@@ -68,6 +69,19 @@ window.LabMatrix = (() => {
     overview.append(details);
   }
 
+  function caseList(cases, examples, report, arm, current) {
+    const list = h('ol');
+    for (const [index, example] of examples.entries()) {
+      const item = h('li');
+      item.append(h('strong', null, example.case + ' · mean ' + signed(example.difference)),
+        h('div', 'small', 'By seed in order · ' + example.paired_differences.map(signed).join(', ')));
+      const key = Number.isInteger(example.worst_index) ? 'mixed-' + index : index;
+      inspectPair(item, report, arm, example, key, current);
+      list.append(item);
+    }
+    if (list.childElementCount) cases.append(list);
+  }
+
   function contrast(report, arm, comparison, current) {
     const control = report.control, changes = report.regressions[arm];
     const { estimate, interval, axes, units, benchmark } = comparison;
@@ -94,16 +108,16 @@ window.LabMatrix = (() => {
     for (const issue of [...comparison.issues, ...comparison.warnings]) overview.append(h('p', 'small', issue));
     if (comparison.seed_sensitivity) seedSensitivity(overview, comparison.seed_sensitivity);
     if (changes) {
-      const list = h('ol');
-      cases.append(h('h4', null, 'Worse on ' + changes.worse + ' of ' + changes.cases + ' cases.'));
-      for (const [index, example] of changes.examples.entries()) {
-        const item = h('li');
-        item.append(h('strong', null, example.case + ' · ' + signed(example.difference)),
-          h('div', 'small', 'By seed in order · ' + example.paired_differences.map(signed).join(', ')));
-        inspectPair(item, report, arm, example, index, current);
-        list.append(item);
+      cases.append(h('h4', null, 'Worse on ' + changes.worse + ' of ' + changes.cases + ' cases on average'));
+      const agreement = changes.seed_agreement;
+      if (agreement) cases.append(h('p', null, 'Worse on every seed · ' + agreement.worse_every_seed),
+        h('p', null, 'Better on some seeds and worse on others · ' + agreement.mixed));
+      caseList(cases, changes.examples, report, arm, current);
+      if (agreement?.hidden) {
+        cases.append(h('h4', null, 'Regressions despite a tied or better mean · ' + agreement.hidden),
+          h('p', 'small', 'Ranked by the largest regression on one seed. That seed is selected for inspection.'));
+        caseList(cases, agreement.examples, report, arm, current);
       }
-      if (list.childElementCount) cases.append(list);
     }
     return article;
   }
