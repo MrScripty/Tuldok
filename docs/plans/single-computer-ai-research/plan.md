@@ -3652,6 +3652,26 @@ human review. Package versions alone cannot identify editable sources.
 Next check setup and transfer from a fresh installation and measure
 the effort required to diagnose a missing dependency independently.
 
+## A3 · Check training imports before creating a study
+
+During the image comparison at `de7ed06e` the CUDA interpreter
+prepared the study successfully with SafeTensors 0.7.0. Its direct
+trainer then failed importing `packaging.version` in
+`safetensors.torch` before the first update. The recorded versions
+did not include that dependency. The monitor recorded zero running
+samples. No fit existed. All three reference trainers use this writer.
+
+Own a shared check under examples, the three study preparation
+scripts and guides, a focused regression test, this ledger and issues.
+Exercise the writer import before project creation. Preserve the CPU
+and CUDA build checks and exact package pins. Include packaging for
+the adapter that requires it. Do not require it for the verified 0.8.0
+environment without that dependency. Do not probe a device, install
+anything, change existing projects or infer dependencies in arbitrary
+user scripts. Verify missing modules and usable environments with
+CUDA hidden. Exercise preparation for all three families before and
+after the change and rerun their focused tests.
+
 ## A2 · Fresh research installation and recipient diagnostics
 
 After A1 a new Python 3.12 venv with all of requirements.txt installed
