@@ -22,5 +22,5 @@ while sys.stdin.buffer.read(1) == b'.':
         if isinstance(value, dict) and 'own' in value:
             value = dict(value)
             if (root / 'pid').exists():
-                value['compute'] = [[int((root / 'pid').read_text()), value.pop('own')]]
+                value['compute'] = value.get('compute', []) + [[int((root / 'pid').read_text()), value.pop('own')]]
         print(json.dumps(value), flush=True)

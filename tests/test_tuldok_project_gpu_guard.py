@@ -19,6 +19,19 @@ STAND_IN = Path(__file__).with_name("project_gpu_probe_stand_in.py")
 
 
 class Admission(BuildCase):
+    def test_background_allowance_is_reviewed_and_pinned(self):
+        with mock.patch.dict(os.environ, {'TULDOK_GPU_RESERVE_MIB': '8192', 'TULDOK_GPU_BACKGROUND_MIB': '128'}):
+            with self.opened() as project:
+                made = plan.review(project, ['steps/gpu-one'])
+            self.assertIn('128 MiB', ' '.join(made['notes']))
+            self.assertEqual(made.review['gpu_policy']['background_mib'], 128)
+            os.environ['TULDOK_GPU_BACKGROUND_MIB'] = '256'
+            with self.assertRaisesRegex(store.ProjectError, 'GPU'):
+                builds.execute(self.folder, made, confirm=lambda _: True)
+            del os.environ['TULDOK_GPU_RESERVE_MIB']
+            with self.assertRaisesRegex(store.ProjectError, 'TULDOK_GPU_RESERVE_MIB'):
+                gpu_guard.policy()
+
     def test_policy_is_visible_in_review_without_device_access(self):
         with mock.patch.dict(os.environ, {'TULDOK_GPU_RESERVE_MIB': '3072', 'TULDOK_GPU_LIMIT_MIB': '4096'}):
             with self.opened() as project:
@@ -49,6 +62,60 @@ class Admission(BuildCase):
 def reading(free=12000, **change):
     return dict({'total': 24576 * gpu_guard.MIB, 'free': free * gpu_guard.MIB,
                  'compute': [], 'utilization': 13}, **change)
+
+
+class Desktop(unittest.TestCase):
+    def setUp(self):
+        self.budget = dict(reserve_mib=8192, limit_mib=1024, background_mib=128)
+        self.monitor = gpu_guard.Monitor(self.budget, 'trial')
+        self.client = [os.getpid(), 64 * gpu_guard.MIB]
+
+    def observe(self, clients, busy=4, free=12000, running=False):
+        probe = mock.Mock()
+        probe.read.return_value = gpu_guard.checked(reading(free, compute=clients, utilization=busy))
+        self.monitor.sample(probe, running=running)
+
+    def test_capacity_and_idle_required_even_for_tiny_clients(self):
+        for busy, free, code in [(None, 12000, 'idle'), (11, 12000, 'idle'),
+                                 (4, 8191, 'reserve'), (4, 9215, 'capacity')]:
+            with self.subTest(code=code), self.assertRaises(gpu_guard.Stop) as stop:
+                self.observe([self.client], busy, free)
+            self.assertEqual(stop.exception.code, code)
+
+    def test_aggregate_limit_and_growth(self):
+        pair = [self.client, [os.getppid(), 64 * gpu_guard.MIB]]
+        self.observe(pair, busy=10, free=9216)
+        pair[1][1] += 1
+        with self.assertRaises(gpu_guard.Stop) as stop:
+            self.observe(pair, running=True, busy=99)
+        self.assertEqual(stop.exception.code, 'background')
+
+    def test_new_and_reused_pids_do_not_inherit_the_allowance(self):
+        self.observe([self.client])
+        for running in (False, True):
+            with self.assertRaises(gpu_guard.Stop):
+                self.observe([[os.getppid(), 1]], running=running)
+        for status in (None, (0, False), (0, True)):
+            with mock.patch.object(launcher, 'process_status', return_value=status), self.assertRaises(gpu_guard.Stop):
+                self.observe([self.client], running=True)
+
+    def test_other_user_is_not_an_eligible_client(self):
+        with mock.patch.object(os, 'getuid', return_value=-1), self.assertRaises(gpu_guard.Stop):
+            self.observe([self.client])
+
+    def test_empty_baseline_cannot_absorb_an_unattributed_trainer(self):
+        self.observe([])
+        with self.assertRaises(gpu_guard.Stop):
+            self.observe([self.client], running=True)
+
+    def test_departed_client_cannot_rejoin_or_supply_trainer_attribution(self):
+        self.observe([self.client])
+        with mock.patch.object(launcher, 'carries_run', side_effect=AssertionError):
+            self.observe([self.client], running=True)
+        self.assertIsNone(self.monitor.report['peak_compute_bytes'])
+        self.observe([], running=True)
+        with self.assertRaises(gpu_guard.Stop):
+            self.observe([self.client], running=True)
 
 
 class Protocol(unittest.TestCase):
@@ -223,6 +290,30 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('{{}}')
                 self.assertEqual(detail['gpu_report']['stop'], reason)
                 self.assertFalse(detail['product'])
                 self.assertNotIn('None', detail['problem'])
+
+    def test_desktop_bytes_stay_out_of_the_training_peak(self):
+        os.environ['TULDOK_GPU_BACKGROUND_MIB'] = '128'
+        self.command('time.sleep(1.5)')
+        desktop = dict(compute=[[os.getpid(), 61 * gpu_guard.MIB]], utilization=4)
+        self.readings(reading(**desktop), reading(**desktop), reading(**desktop, own=6000 * gpu_guard.MIB))
+        self.assertTrue(self.build(self.target)['ok'])
+        record = self.detail()
+        report = record['gpu_report']
+        self.assertEqual(report['peak_compute_bytes'], 6000 * gpu_guard.MIB)
+        self.assertEqual(report['peak_background_bytes'], 61 * gpu_guard.MIB)
+        self.assertIn('61 MiB', run('run', self.folder, record['id']).stdout)
+
+    def test_background_growth_stops_only_the_managed_job(self):
+        os.environ['TULDOK_GPU_BACKGROUND_MIB'] = '128'
+        self.command('time.sleep(15)')
+        desktop = reading(compute=[[os.getpid(), 60 * gpu_guard.MIB]], utilization=4)
+        self.readings(desktop, desktop, reading(compute=[[os.getpid(), 129 * gpu_guard.MIB]]))
+        self.assertFalse(self.build(self.target)['ok'])
+        record = self.detail()
+        self.assertEqual(record['gpu_report']['stop'], 'background')
+        self.assertFalse(record['product'])
+        self.assertEqual(launcher.strays(record['id']), [])
+        self.assertLess(record['seconds'], 6)
 
     def test_success_tracks_exact_process_bytes_and_maxima_and_cli(self):
         self.command('time.sleep(1.6)')

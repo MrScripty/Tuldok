@@ -1800,6 +1800,9 @@ def _show_run(row, event):
                      ('GPU samples', gpu['samples']),
                      ('sampled peak compute', memory(gpu['peak_compute_bytes'])),
                      ('sampled peak GPU use', 'unavailable' if utilization is None else f'{utilization}%')])
+        if allowance := policy.get('background_mib'):
+            rows.extend([('background limit', f'{allowance} MiB'),
+                         ('sampled peak background', memory(gpu.get('peak_background_bytes')))])
         if gpu['stop']:
             rows.append(('GPU stop', gpu['stop']))
     if selected := row.get('continuation'):

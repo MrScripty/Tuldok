@@ -15,6 +15,8 @@ from .errors import ProjectError
 MIB = 1024 ** 2
 RESERVE = 'TULDOK_GPU_RESERVE_MIB'
 LIMIT = 'TULDOK_GPU_LIMIT_MIB'
+BACKGROUND = 'TULDOK_GPU_BACKGROUND_MIB'
+IDLE_PCT = 10
 PROBE = Path(__file__).with_name('gpu_probe.py')
 TIMEOUT = 2.0
 MAX_REPLY = 32768
@@ -25,6 +27,8 @@ ERRORS = {
     'timeout': 'The NVIDIA management query timed out. Check device health before retrying.',
     'invalid': 'The monitor returned incomplete or invalid GPU data.',
     'external': 'Another compute process is using the GPU. Wait for it to finish.',
+    'background': 'Existing GPU clients exceeded the combined background memory allowance.',
+    'idle': f'Sharing requires a GPU utilization reading of {IDLE_PCT}% or less before launch.',
     'capacity': 'The requested GPU memory budget and desktop reserve do not fit in free VRAM.',
     'reserve': 'Free VRAM fell below the desktop reserve.',
     'limit': 'Sampled compute memory exceeded the run budget.',
@@ -41,18 +45,24 @@ def policy():
             raise ProjectError(f'Set {name} to a positive whole number of MiB (up to eight digits).', 'invalid')
         return int(value)
 
-    if RESERVE not in os.environ and LIMIT not in os.environ:
+    if not any(name in os.environ for name in (RESERVE, LIMIT, BACKGROUND)):
         return None
-    return {'reserve_mib': mib(RESERVE), 'limit_mib': mib(LIMIT) if LIMIT in os.environ else None}
+    budget = {'reserve_mib': mib(RESERVE), 'limit_mib': mib(LIMIT) if LIMIT in os.environ else None}
+    if BACKGROUND in os.environ:
+        budget['background_mib'] = mib(BACKGROUND)
+    return budget
 
 
 def advice(budget):
     if not budget:
         return f'GPU memory monitoring is off. Set {RESERVE} on the Tuldok process to reserve desktop headroom.'
     cap = f" or compute memory exceeds {budget['limit_mib']} MiB" if budget['limit_mib'] else ''
+    sharing = 'Other compute jobs or missing memory readings block launch.'
+    if allowance := budget.get('background_mib'):
+        sharing = (f'Allow existing clients of this user up to {allowance} MiB combined at '
+                   f'{IDLE_PCT}% GPU utilization or less before launch. New outside clients stop the run.')
     return (f"Stop if free GPU memory falls below the desktop reserve of {budget['reserve_mib']} MiB{cap}. "
-            "Other compute jobs or missing memory readings block launch. "
-            "Short spikes can go undetected between samples.")
+            f"{sharing} Short spikes can go undetected between samples.")
 
 
 class Stop(Exception):
@@ -151,9 +161,46 @@ class Monitor:
 
     def __init__(self, budget, run_id):
         self.run_id = run_id
+        self.background = None
         self.report = dict(format='tuldok_gpu_v1', policy=budget, samples=0, total_bytes=None,
                            initial_free_bytes=None, min_free_bytes=None, peak_compute_bytes=None,
                            peak_utilization_pct=None, stop=None)
+        if budget.get('background_mib'):
+            self.report['peak_background_bytes'] = None
+
+    def _job_memory(self, compute, utilization, running):
+        """Pin small clients on first admission. Never enroll a process after launch."""
+        allowance = self.report['policy'].get('background_mib')
+        clients = {}
+        background_bytes = 0
+        job_bytes = None
+        for pid, used in compute:
+            known = self.background is not None and pid in self.background
+            if running and not known and launcher.carries_run(pid, self.run_id):
+                job_bytes = (job_bytes or 0) + used
+                continue
+            if not allowance or (not known and (running or self.background is not None)):
+                raise Stop('external')
+            try:
+                owner = os.stat(f'/proc/{pid}').st_uid
+            except OSError as error:
+                raise Stop('external') from error
+            status = launcher.process_status(pid)
+            if owner != os.getuid() or not status or status[1]:
+                raise Stop('external')
+            if known and self.background[pid] != status[0]:
+                raise Stop('external')
+            clients[pid] = status[0]
+            background_bytes += used
+        if allowance:
+            peak = self.report['peak_background_bytes'] or 0
+            self.report['peak_background_bytes'] = max(peak, background_bytes)
+            if background_bytes > allowance * MIB:
+                raise Stop('background')
+            if clients and not running and (utilization is None or utilization > IDLE_PCT):
+                raise Stop('idle')
+            self.background = clients
+        return job_bytes
 
     def sample(self, probe, *, running):
         total, free, utilization, compute = probe.read()
@@ -163,12 +210,11 @@ class Monitor:
         if total != report['total_bytes']:
             raise Stop('invalid')
         report['min_free_bytes'] = min(report['min_free_bytes'], free)
-        if compute and (not running or any(not launcher.carries_run(pid, self.run_id) for pid, _ in compute)):
-            raise Stop('external')
+        job_bytes = self._job_memory(compute, utilization, running)
         if running:
             report['samples'] += 1
-            if compute:
-                report['peak_compute_bytes'] = max(report['peak_compute_bytes'] or 0, sum(v for _, v in compute))
+            if job_bytes is not None:
+                report['peak_compute_bytes'] = max(report['peak_compute_bytes'] or 0, job_bytes)
             if utilization is not None:
                 report['peak_utilization_pct'] = max(report['peak_utilization_pct'] or 0, utilization)
         reserve = report['policy']['reserve_mib'] * MIB
