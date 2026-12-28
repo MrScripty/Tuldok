@@ -2,6 +2,7 @@
 import copy
 from importlib import metadata
 import json
+import os
 from pathlib import Path
 from statistics import median
 import tempfile
@@ -10,9 +11,87 @@ from unittest.mock import patch
 
 from scripts import benchmark_decoder as study, benchmark_recovery, profile_decoder
 from scripts import benchmark_decoder_recompute as recomputation
+from scripts import check_decoder_recovery as checker
+
+
+class RecoveryEvidence(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.schedule = benchmark_recovery.Schedule(2, 3, 4)
+        rows = [dict(step=i, offsets=[i], loss=1/i, lr=0.1, grad=1) for i in range(1, 5)]
+        self.control, self.resumed = {}, {}
+        for label, runs in [('base', self.control), ('child', self.resumed)]:
+            path = root / label
+            path.mkdir()
+            for ref in (checker.DATA, checker.FIT, checker.EVAL):
+                runs[ref] = dict(id=label + ref.split('/')[1], reference=ref, state='succeeded', scratch=False,
+                                 product=dict(current=True, directory=str(path)))
+            data = dict(run_id=runs[checker.DATA]['id'])
+            runs[checker.FIT].update(inputs={'data': dict(data, output='train')}, settings='{"batch":1,"steps":2}',
+                                     definition='same')
+            runs[checker.EVAL]['inputs'] = {'data': dict(data, output='validation'),
+                                            '{recipe}': dict(run_id=runs[checker.FIT]['id'])}
+            for file in ('train.bin', 'validation.npz', 'test.npz', 'model.safetensors'):
+                (path / file).write_bytes(b'fixture')
+            study.b1.write(path / 'sample.json', dict(seed=23, hex='ab' * 15))
+            study.b1.write(path / 'results.json', dict(values=[dict(case=i, metric='nll', value=i) for i in range(32)]))
+            study.b1.write(path / 'fit.json', dict(start_step=2 if label == 'child' else 0))
+        child = self.resumed[checker.FIT]
+        self.resumed['parent'] = dict(child, id='parent', directory=str(root), state='cancelled', product=None)
+        for name, sequence in [('base', rows), ('child', rows[2:]), ('output', rows[:3])]:
+            path = root / name
+            path.mkdir(exist_ok=True)
+            (path / 'trace.jsonl').write_text(''.join(json.dumps(row) + '\n' for row in sequence))
+            if name != 'child':
+                with patch.dict(os.environ, TULDOK_RUN_ID='parent' if name == 'output' else 'basedecoder'):
+                    saved = checker.checkpoints.publish(path, 2, lambda stream: stream.write(b'state'), compatibility='v1')
+        child.update(continuation=dict(identity=saved.identity, step=2, run='parent'),
+                     restoration=dict(status='confirmed', logged_step_gap=1, last_logged_step=3, checkpoint_bytes=5))
+        self.root = root
+
+    def test_only_the_actual_continued_fit_and_linked_validation_qualify(self):
+        with patch.object(study.b1, 'tensors', study.b1.file_digest):
+            result = checker.compare(self.control, self.resumed, self.schedule)
+            self.assertEqual(result['updates']['repeated'], 1)
+            fit = self.resumed[checker.FIT]
+            for mapping, edits in [(fit, dict(state='failed')), (fit['product'], dict(current=False)),
+                                   (fit['inputs']['data'], dict(output='test')),
+                                   (fit['continuation'], dict(run='other')), (fit['restoration'], dict(status='unknown')),
+                                   (self.resumed[checker.EVAL]['inputs']['{recipe}'], dict(run_id='other'))]:
+                with patch.dict(mapping, edits), self.assertRaises(ValueError):
+                    checker.compare(self.control, self.resumed, self.schedule)
+            for filename in ('train.bin', 'model.safetensors', 'sample.json'):
+                target = self.root / 'child' / filename
+                original = target.read_bytes()
+                target.write_bytes(original + b' ')
+                with self.assertRaises(ValueError):
+                    checker.compare(self.control, self.resumed, self.schedule)
+                target.write_bytes(original)
 
 
 class Diagnostics(unittest.TestCase):
+    def test_study_recovery_requires_the_declared_overlap_and_full_trace(self):
+        schedule = benchmark_recovery.Schedule(checkpoint=64, cancel_after=68, total=128)
+        rows = [dict(step=i, offsets=list(range(i, i + 8)), loss=1 / i, lr=0.001, grad=0.5)
+                for i in range(1, 129)]
+        check = benchmark_recovery.verify_trace
+        result = check(rows, rows[:72], rows[64:], schedule=schedule)
+        self.assertEqual((result['repeated'], result['continued']), (8, 64))
+        self.assertEqual(result['combined'], study.b1.digest(rows))
+        for prefix, suffix in [(rows[:67], rows[64:]), (rows[:72], rows[65:]), (rows[:72], rows[64:-1])]:
+            with self.assertRaises(ValueError):
+                check(rows, prefix, suffix, schedule=schedule)
+        for field in ('offsets', 'loss', 'grad', 'lr'):
+            changed = copy.deepcopy(rows)
+            changed[64][field] = [] if field == 'offsets' else 0
+            with self.assertRaises(ValueError):
+                check(rows, rows[:72], changed[64:], schedule=schedule)
+        for values in [(0, 68, 128), (64, 64, 128), (64, 128, 128), (64, 68.5, 128)]:
+            with self.assertRaises(ValueError):
+                benchmark_recovery.Schedule(*values)
+
     def test_recovery_checks_both_passes_over_the_repeated_updates(self):
         control = [dict(step=i, offsets=[i], loss=1 / i) for i in range(1, 49)]
         before, after = control[:27], control[24:]

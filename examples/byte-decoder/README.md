@@ -419,6 +419,33 @@ key includes the trainer source. Generate a fresh project to measure
 this schedule. The new control must still reproduce the original
 dataset, updates, weights, scores, case ranking and sample artifacts.
 
+## Compare two completed recovery projects
+
+Use the offline checker for two committed single-fit projects with
+one current validation subject each. The control must have trained
+without interruption. The second must have continued a cancelled
+fit. Keep the original products, checkpoints and local database.
+The checker hides CUDA and launches no training.
+
+From the checkout with PyTorch and SafeTensors installed, use the
+actual update schedule. For the [128-update CUDA comparison](../../docs/plans/single-computer-ai-research/plan.md#g16-cuda-decoder-continuation-at-study-shape)
+the command was
+
+```bash
+python scripts/check_decoder_recovery.py "$control/project" "$resumed/project" \
+  --control-home "$control/products" --resumed-home "$resumed/products" \
+  --checkpoint 64 --cancel-after 68 --total 128
+```
+
+Omit the home options when both use the default products location.
+The total includes warmup. Use the update at which you requested
+cancellation even if more updates finished before the trainer stopped.
+The JSON result includes repeated work, recovery timing and digests.
+It checks both checkpoint payloads, every logged update including
+repeated work, named tensor bytes, data, validation scores and generation.
+It expects exact replay with matching training settings. A full matrix
+has multiple subjects and uses the separate matrix verification above.
+
 ## Check recovery at reference size
 
 From the repository root, use the [reference CPU environment](../../docs/plans/single-computer-ai-research/b1-cpu.json)
