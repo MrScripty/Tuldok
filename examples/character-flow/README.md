@@ -23,12 +23,12 @@ before drawing conclusions about the architecture.
 | quick | 2 × 96 | 32 | 16 | 17, 29 | CPU FP32 |
 | pilot | 3 × 256 | 64 | 1,600 | 17, 29 | CPU FP32 |
 | [cuda-pilot](#short-cuda-study) | 8 × 768 | 256 | 2,048 | 17, 29 | CUDA BF16 |
-| study | 8 × 768 | 256 | 20,000 | 17, 29, 43, 59 | CUDA BF16, unverified |
+| [study](#full-cuda-study) | 8 × 768 | 256 | 20,000 | 17, 29, 43, 59 | CUDA BF16 |
 
 Use quick to test the workflow. Use pilot to measure learning. All profiles
 evaluate in CPU FP32 with one thread. CUDA profiles require separate
 capacity testing and approval on a shared desktop. This walkthrough uses
-only CPU profiles.
+the CPU pilot as its starting point.
 
 For `study`, follow the [CUDA build check](../byte-decoder/README.md#longer-study).
 Preparation accepts CUDA builds with or without a `+cu` package suffix.
@@ -75,6 +75,52 @@ build just `recipes/chars-add-s17`. Inspect the run and available
 memory before committing to the other three fits. A sampled limit
 cannot prevent spikes between readings. Stop on monitor errors and
 investigate the run before launching further work.
+
+## Full CUDA study
+
+On the 24 GB reference GPU, the gate reduced energy distance for all
+four training seeds on validation. On test, two seeds improved and two
+got worse. Both interval methods included zero on test. Inspect the
+[four paired results](../../docs/plans/single-computer-ai-research/plan.md#i4-measurements)
+and [fixed test draws](../../docs/plans/single-computer-ai-research/i4-paired.png)
+before choosing an architecture. The samples come from models trained on
+[KMNIST](ATTRIBUTION.md).
+
+Allow about 9 GiB for one set of products on this configuration, plus
+space for staging, data, the environment and any replay. Eight fits
+took about 27 minutes of training commands on one RTX 5090 Laptop GPU.
+Evaluation, review and verification take additional time.
+
+Use a fresh folder and the same verified archives. Start with the
+short CUDA study to check memory and time on your machine. The full
+study runs eight fits of 20,000 updates each, with a checkpoint every
+1,000 updates except the last. Each attempt keeps its last two saves.
+In the [preparation steps](#prepare-local-inputs), keep the GPU visible
+and replace the preparation command with the following to allow
+[reviewed continuations](#recover-an-interrupted-fit).
+
+```bash
+python "$example/prepare.py" "$root" "$base/data" --profile study \
+  --effective-updates --fit-seconds 420
+```
+
+The example deadline applies to each attempt on the reference host.
+Adjust it to your measured speed. Preview and save the matrix. Check
+for eight fits at 756,264,468,480,000 estimated dense FLOPs each.
+Build one recipe at a time, starting with `recipes/chars-add-s17`.
+The other recipe names use the same pattern with `add` or `gate` and
+seeds 17, 29, 43 and 59. Keep failed directories. If a fit stops,
+review the selected checkpoint before running another command.
+
+When all eight models are ready, plan validation. Expect zero GPU steps
+and one benchmark with eight evaluations. Inspect the paired differences
+on validation, freeze the predeclared gated candidate, then plan the
+final panel. All eight fits should be reused. Skip `direct.py` and
+omit `--direct` from verification. For a fresh replay, follow the
+[replay instructions](#freeze-the-comparison-and-inspect-failures)
+from a clean clone. Connect Python and build the saved definitions
+without creating another matrix. Allow space for both copies of the
+products.
 
 ## Prepare local inputs
 
@@ -182,7 +228,11 @@ python "$example/compare.py" "$root" "$base/paired.png"
 character_project products --json
 ```
 
-The verifier checks split membership against the source, replays every
+The verifier checks the number of updates and compares the batch index
+digests and learning rates across both arms at every retained step.
+The per-fit `schedule_sha256` covers those two fields in update order.
+It cannot establish that unlogged noise draws matched. The verifier
+also checks split membership against the source, replays every
 integration step, checks the saved trajectory points, and recomputes
 all seven per-class measurements with a tolerance of 1e-6. Its direct
 check requires identical training traces, raw and EMA tensor bytes,
@@ -253,10 +303,15 @@ to the solver on these weights.
 
 ## Recover an interrupted fit
 
-By default the matrix requires uninterrupted fits. If the question
-is about model quality after the same number of effective updates,
-add `"recovery": "effective-updates"` at the top level of `design.json`
-**before** the first matrix preview and commit it with the design.
+By default the matrix requires uninterrupted fits. To compare model
+quality after the same number of retained updates, pass
+`--effective-updates` to `prepare.py`. This sets
+`"recovery": "effective-updates"` in `design.json` before the first
+preview. Commit that design with the project. The optional
+`--fit-seconds` shortens the profile's wall limit for each training
+attempt independently, including a continuation. Allow time to restore,
+write checkpoints and export weights. The trainer must reach a
+checkpoint before an interruption for continuation to be possible.
 
 New copies of this trainer record the measured portion of each attempt
 in the checkpoint after warmup. Use the current runner and trainer
@@ -267,9 +322,12 @@ explain how the matrix checks the entire chain. Review `fits` in
 and any repeated updates. Equal effective updates can cost different
 amounts of GPU time.
 
-For an opted-in study, `verify.py` reads each parent trace only through
-the selected step and checks that the assembled steps are consecutive.
-Keep failed run directories available for this check.
+For an opted-in study, `verify.py` counts each parent only through
+the selected step. It checks that retained steps are consecutive and
+that every complete row beyond the checkpoint repeats exactly, including
+the batch digest, loss, gradient norm and learning rate. A truncated
+last row on an interrupted attempt cannot be checked. Keep every run
+directory available for verification.
 
 Inspect the failed run with `character_project run RUN_ID --json`.
 Use its checkpoint step and identity in a reviewed continuation.
@@ -287,11 +345,11 @@ step and random streams. The child trace starts after the selected
 step. Keep the parent trace only through that step when reconstructing
 the sequence. Uncheckpointed updates are repeated.
 
-Keep recovery experiments in their own project. In `cuda-pilot`, the
-restored command times 1,024 updates. A full fit times 2,046 after two
-warmup updates. The matrix refuses the partial window even when the
-restored weights and validation outputs exactly match a full fit. Use
-four uninterrupted fits for the cost comparison. The
+In `cuda-pilot`, a restore from step 1,024 times 1,024 more updates.
+With `--effective-updates`, the parent's 1,022 measured updates and
+two warmups complete the accounting. Under the default policy, keep
+recovery experiments in a separate project and use four uninterrupted
+fits for the cost comparison. The original
 [recovery measurements](../../docs/plans/single-computer-ai-research/i3-recovery.json)
 include the repeated work and the time spent verifying and restoring
 the checkpoint.

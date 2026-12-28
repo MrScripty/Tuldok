@@ -48,9 +48,16 @@ def write(path, doc):
         stream.write('\n')
 
 
-def prepare(root, cache, profile):
+def prepare(root, cache, profile, *, fit_seconds=None, effective_updates=False):
     cfg = settings(profile)
     cuda = cfg['device'] == 'cuda'
+    fit_hours = {'cuda-pilot': 120 / 3600, 'study': 8}.get(profile, 0.1666)
+    if fit_seconds is not None:
+        if type(fit_seconds) is not int or not 1 <= fit_seconds <= fit_hours * 3600:
+            raise ValueError(f'Choose a fit limit of 1 to {int(fit_hours * 3600)} whole seconds.')
+        fit_hours = fit_seconds / 3600
+    if type(effective_updates) is not bool:
+        raise ValueError('Choose true or false for effective_updates.')
     packages = {name: metadata.version(name) for name in ('torch', 'numpy', 'safetensors', 'pillow')}
     if not cuda and '+cpu' not in packages['torch']:
         raise ValueError('Prepare CPU profiles with CPU-only PyTorch.')
@@ -77,7 +84,7 @@ def prepare(root, cache, profile):
     def command(argv, outputs, sources, inputs=(), *, train=False):
         job = dict(command=['python', *argv], environment='environments/python', sources=sources,
                    env=dict(OMP_NUM_THREADS='1', MKL_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1'),
-                   resources=dict(cpu_threads=1, wall_hours=8 if cuda and train else 0.1666,
+                   resources=dict(cpu_threads=1, wall_hours=fit_hours if train else 0.1666,
                                   disk_gb=2 if cuda and train else 0.2),
                    outputs={k: dict(path=p, role=r) for k, (p, r) in outputs.items()})
         if inputs:
@@ -87,8 +94,6 @@ def prepare(root, cache, profile):
             if cuda:
                 job['resources']['gpu'] = True
                 job['env']['CUBLAS_WORKSPACE_CONFIG'] = ':4096:8'
-                if profile == 'cuda-pilot':
-                    job['resources']['wall_hours'] = 120 / 3600
         return job
 
     define('environment', 'python', 'Character flow', device=cfg['device'], packages=packages,
@@ -120,6 +125,8 @@ def prepare(root, cache, profile):
                  ceiling_flops=str((cfg['steps'] + 2) * per_step),
                  arms=[dict(name=name, settings=edits, flops_per_step=str(per_step), warmup_steps=2)
                        for name, edits in [('add', {}), ('gate', {'gated': True})]])
+    if effective_updates:
+        study['recovery'] = 'effective-updates'
     write(root / 'design.json', study)
 
 
@@ -128,5 +135,9 @@ if __name__ == '__main__':
     parser.add_argument('destination', type=Path)
     parser.add_argument('cache', type=Path)
     parser.add_argument('--profile', choices=['quick', 'pilot', 'cuda-pilot', 'study'], default='quick')
+    parser.add_argument('--fit-seconds', type=int, help='tighten the wall limit for each training attempt')
+    parser.add_argument('--effective-updates', action='store_true',
+                        help='allow recovered fits at equal retained updates, including the original warmup')
     args = parser.parse_args()
-    prepare(args.destination, args.cache, args.profile)
+    prepare(args.destination, args.cache, args.profile,
+            fit_seconds=args.fit_seconds, effective_updates=args.effective_updates)

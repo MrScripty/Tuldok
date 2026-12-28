@@ -2407,6 +2407,213 @@ bank proxy nor two seed pairs establish model quality or superiority.
 The longer study, matched workflow comparison and independent user
 replay remain open.
 
+## I4 · Recover a full image study and replay it from scratch
+
+At 47a33663 I3 needed to repeat a fit to establish cost. Exercise G17
+with all eight study fits and fresh storage. Own the character flow
+preparation CLI, verifier, guide, character flow tests, this ledger,
+issues, `i4-results.json` and a fixed seed comparison grid. Expose
+effective updates and a per-fit time limit before the first preview.
+Keep uninterrupted fits as the default. Start with CPU PyTorch, a
+private database, the original publisher archives and G14 guard tests.
+
+Use the study recipe as published, with a 420 s command ceiling, one
+managed fit at a time, shared GPU slot, 8192 MiB free reserve, 6144 MiB
+sampled job limit and 128 MiB combined background allowance. Check
+the kernel log and three idle readings before and after each command.
+Stop on monitor failure, pressure, driver warnings, timeout, desktop
+trouble, under 8 GiB free product storage or a failed acceptance check.
+No automatic retries. First cancel additive seed 17 after 10,100
+updates. Review the step 10,000 receipt and continue exactly once.
+Require both attempts together to establish 20,000 effective updates.
+Complete the seven other fits at the same dense FLOP ceiling.
+
+Pair seeds 17, 29, 43 and 59. Primary measure is gated minus additive
+energy distance, lower is better. Freeze gate as finalist regardless of
+validation. Report every paired change, agreement, sampling costs and
+weakest labels. Require learning over noise on all panels, independent
+score checks within 1e-6, and reuse of every fit for the test panel.
+Compare with eight uninterrupted fits from a clean clone, fresh local
+products and fresh database. Require distinct run IDs and identical
+training traces including repeated rows, raw and EMA tensors,
+observations, case values and generated grids. Report total time and
+lost work separately. Same-host replay cannot establish independent
+adoption or superiority over another workflow.
+
+### I4 preparation and verification
+
+On Linux Mint 22.2, CPython 3.12.3, PostgreSQL 16 and PyTorch
+2.14.0+cpu, the preparation tests first rejected the missing keyword
+arguments. The two-interruption fixture then accepted a changed fifth
+batch on an earlier attempt. `7cf2ffd0` adds the configuration options.
+`ae5d84b4` compares overlapping rows without counting them twice.
+The test also checks a torn last line and a parent with more updates
+than the complete run. The counted prefix still requires whole lines.
+
+Use a private home, Git identity and database, one OMP, MKL and OpenBLAS
+thread, CUDA hidden and `TULDOK_KMNIST_CACHE` set to the directory from
+`examples/character-flow/fetch.py`. With the repository and tests on
+PYTHONPATH run
+`python -m unittest -v test_tuldok_character_flow test_tuldok_project_gpu_guard`.
+All 49 tests in the original invocation passed in 368.90 s. The new
+two-interruption test passed separately in 3.63 s. Both CPU matrices
+used all four publisher archives. Ruff and Git whitespace checks passed.
+
+For hardware use the [study commands](../../../examples/character-flow/README.md#full-cuda-study)
+with runner and trainer from `ae5d84b4`, torch 2.10.0+cu128, NumPy 1.26.4,
+SafeTensors 0.7.0, Pillow 12.3.0 and nvidia-ml-py 13.620.70. The project
+check found no errors or warnings. The matrix preview declared
+6,050,115,747,840,000 estimated dense FLOPs across eight fits.
+Reserve the workstation slot even when using separate project homes.
+For the first fit request cancellation after 10,100 complete trace
+rows using `scripts.benchmark_recovery.interrupt` with
+`Schedule(10000, 10100, 20000)`. Inspect the receipt and use
+`plan --continue-from` with its identity and `--save-review` before
+building the reviewed selection.
+
+### I4 recovery
+
+On the RTX 5090 Laptop GPU, additive seed 17 cancelled at step
+10,159. The cancellation call through exit took 0.76 s. Checkpoints
+9,000 and 10,000 survived. The latter held 397,791,645 bytes.
+Staging took 0.277 s, verification 0.101 s and restoration 0.294 s.
+The reviewed child repeated all 159 complete rows byte for byte and
+published raw and EMA weights at 20,000. The two commands took 107.842 s
+and 98.105 s. The 410 GPU samples recorded at most 1,060 MiB of job
+memory, 53.05 MiB of background use and at least 22,186 MiB free.
+
+The matrix fit check joined two warmups, 9,998 measured updates from
+the selected prefix and 10,000 from the continuation. It accepted
+756,264,468,480,000 estimated dense FLOPs and reported 159 repeated
+updates separately. This establishes the individual fit's accounting.
+Panel reuse and exact equivalence to uninterrupted training need
+the complete comparison and replay.
+
+### I4 interpretation
+
+Before either panel is evaluated, keep the matrix's default fit
+bootstrap and also report a paired t interval for the same energy
+differences using `v1.uncertainty`. Use this second analysis to check
+sensitivity to the method. It assumes independent normal differences.
+The [W6 calibration](#w6-verification) shows why four pairs do not
+justify a confident choice under unknown skew. Check each mean from
+the ten class values per fit, and t endpoints against the independent
+three-degree-of-freedom critical value within 1e-9. Keep fixed draws
+and classes out of the seed count. Use the same analysis for replay.
+
+The first secondary call on the original validation pairs returned
+the same estimate as the matrix and withheld the interval. The
+standalone analysis cannot verify a continued fit's ancestors from
+benchmark IDs alone. Preserve the refusal and inspect a separate
+matrix-aware read path before accepting that secondary analysis.
+The training, panel, score and driver checks all passed. The
+uninterrupted replay can proceed under the original bounds. It
+also provides a control for the withheld interval.
+
+### I4 pairing check
+
+At 05b81f69 an uninterrupted trace could end early after any complete
+row. A paired recipe could change the training batches or learning
+rates without changing its declared seed or dense cost. After checking
+the first two seed pairs manually, extend the example verifier and
+its CPU tests to require all declared steps and compare the recorded
+batch index digests and rates across arms. Preserve older replay
+identities. Require all four pairs to pass on both GPU series.
+
+### I4 measurements
+
+The final verifier at `122c1da2` passed all 51 CPU and GPU guard tests
+in 440.52 s with CUDA hidden, including both CPU integrations. On the
+GPU study, both arms trained 24,856,336 parameters using batch 256,
+BF16 and identical schedules within each seed. The nine commands
+took 1,617.777 s. The retained windows timed 40,955,904 images in
+1,595.02 s including saves between measured steps. They exclude two
+warmups per fit, the boundary save at step 10,000 of the cancelled fit
+and its discarded tail. That is 25,677 images/s. There were 3,223 GPU
+samples. Peak job memory was 1,070 MiB, peak background memory was
+53.05 MiB and minimum free memory was 22,163.875 MiB. Sampling can
+miss short peaks. The product tree occupied 8.32 GiB.
+
+The two CPU evaluation plans each required eight evaluations and zero
+GPU steps. The test panel reused all eight validation fits. Each of
+the 16 evaluations generated 640 conditional samples with 32 Euler steps
+using EMA weights. The solver took 131.74 s in total. All 16 improved
+over noise on energy with label agreement above chance. Regenerating
+10,240 samples and checking 1,120 score values independently gave a
+maximum absolute error below 1.18e-8.
+
+Gated minus additive energy on the fixed panels is shown below.
+Negative values favor the gate.
+
+| Training seed | Validation | Test |
+| ---: | ---: | ---: |
+| 17 | −0.00039137 | −0.00046779 |
+| 29 | −0.00023312 | +0.00001685 |
+| 43 | −0.00033984 | −0.00014003 |
+| 59 | −0.00038084 | +0.00005201 |
+| Mean | −0.00033629 | −0.00013474 |
+| 95% paired bootstrap | [−0.00038611, −0.00027005] | [−0.00034663, +0.00003443] |
+| 95% paired t | [−0.00045131, −0.00022128] | [−0.00051219, +0.00024272] |
+
+For the secondary check only, the separate matrix reader at `64b444e7`
+reverified the saved attempts. Both intervals agreed within 1.6e-18
+with a calculation from the ten class values per fit using the t
+distribution with three degrees of freedom. The explicit run pairs
+alone still withheld intervals. Four seeds and a fixed panel give
+little evidence about new runs or different images.
+
+Nearest-neighbor agreement rose from 78.09% to 78.59% on validation
+and from 81.29% to 81.91% on test. Validation agreement was lowest
+for label 4 with additive conditioning and label 2 with the gate.
+Both reached their lowest test agreement on label 4 at 66.41% and
+67.97% respectively. Only label 5 worsened in mean test energy
+(+0.001505). In the [fixed draws](i4-paired.png) for seed 17, label
+5 still has disconnected strokes, while the first two examples of
+label 3 show a much clearer arc. This classifier and visual comparison
+cannot establish legibility. The test results leave the better
+conditioning method unsettled.
+
+The grid shows generated samples and trajectories, using models trained
+on the [KMNIST Dataset](../../../examples/character-flow/ATTRIBUTION.md)
+created by CODH and adapted from Kuzushiji Dataset by NIJL and others.
+The grid is shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
+### I4 clean replay
+
+The [results](i4-results.json) record local project revisions,
+per-command times, aggregate memory readings, per-seed changes and
+shared content digests. After validation, commit the evidence, save
+the declared finalist and clone that commit with `git clone --no-local`.
+Use a fresh product root and an empty PostgreSQL database. Reconnect
+the interpreter, check for zero runs and build the saved definitions
+in the same order. Avoid changing the saved selection. Compare
+`verify.py` reports with `--replay-of` and use `compare.py` to render
+the seed 17 test panel again. For the per-class digest, hash the UTF-8
+bytes of Python's `json.dumps(by_class, sort_keys=True, separators=(',', ':'))`
+with SHA-256.
+
+On December 28, 2026 the new clone ran eight fresh fits without
+interruptions. The original 24 completed training and evaluation runs,
+cancelled attempt and 24 replay runs had 49 distinct IDs. The matrix
+correctly flagged changed validation runs. The replay matched all
+160,000 retained trace rows, paired schedules, raw and EMA weights,
+observations, 1,120 class scores, 32 panel grids and the paired figure
+exactly. The test plan reused all eight new fits. With no interrupted
+fit, `v1.uncertainty` on the plain benchmark pairs reproduced both
+secondary intervals exactly. The changed validation runs and independent
+storage do not add new training seeds.
+
+Replay commands spent 1,670.293 s on training. The timed windows
+averaged 24,809 images/s. Across 3,329 GPU readings, the job peaked
+at 1,070 MiB, existing clients at 53.05 MiB and free memory stayed
+at or above 22,149.68 MiB. The product tree occupied 7.56 GiB.
+Validation and test builds including the check for no further work
+took 83.58 and 81.71 s versus 83.93 and 82.27 s originally. The
+replay solver accounted for 131.48 s of those builds. Neither series
+had a monitor stop. Different machine load and the single replay
+preclude attributing the timing difference to recovery. Independent
+recipient testing and comparison with alternative tooling remain open.
+
 ## I1 · Conditional image generation
 
 Own examples/character-flow/, tests/test_tuldok_character_flow.py,

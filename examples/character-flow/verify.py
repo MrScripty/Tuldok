@@ -2,7 +2,9 @@
 import argparse
 import hashlib
 import json
+import math
 from pathlib import Path
+import re
 import sys
 
 import numpy as np
@@ -109,7 +111,10 @@ def training(path, segments=()):
     raw, ema = [fingerprint(load_file(path / (key + '.safetensors'))) for key in ('raw', 'ema')]
     require(raw != ema, 'Raw and averaged parameters match unexpectedly.')
     digest = hashlib.sha256()
+    schedule = hashlib.sha256()
     updates = 0
+    total = sum(count for _, count in segments)
+    repeated = {}
     for directory, count in segments or [(path, None)]:
         with (directory / 'trace.jsonl').open('rb') as stream:
             end = updates + count if count is not None else None
@@ -118,11 +123,54 @@ def training(path, segments=()):
                 if not line and count is None:
                     break
                 updates += 1
-                require(line.endswith(b'\n') and json.loads(line)['step'] == updates, 'Incomplete training trace.')
+                require(line.endswith(b'\n'), 'Incomplete training trace.')
+                row = json.loads(line)
+                step, batch, rate = row['step'], row['batch'], row['lr']
+                require(type(step) is int and step == updates, 'Incomplete training trace.')
+                require(isinstance(batch, str) and re.fullmatch('[a-f0-9]{64}', batch)
+                        and type(rate) in (int, float) and math.isfinite(rate) and rate > 0,
+                        'Invalid batch digest or learning rate.')
+                schedule.update(f'{batch} {rate}\n'.encode())
+                if updates in repeated:
+                    require(repeated.pop(updates) == hashlib.sha256(line).digest(),
+                            f'Repeated update {updates} changed.')
                 digest.update(line)
             if directory == path:
                 require(not stream.read(1), 'Extra training updates.')
-    return dict(raw=raw, ema=ema, trace=digest.hexdigest(), updates=updates)
+                continue
+            # Compare every complete discarded row with the eventual retained
+            # update, even when another interruption intervenes. A killed
+            # writer may leave an incomplete last line.
+            step = updates
+            while line := stream.readline(16384):
+                if not line.endswith(b'\n'):
+                    require(not stream.read(1), 'Oversized training row.')
+                    break
+                step += 1
+                require(step <= total, 'Extra training updates.')
+                checksum = hashlib.sha256(line).digest()
+                require(repeated.setdefault(step, checksum) == checksum, f'Repeated update {step} changed.')
+    require(not repeated, 'Missing repeated training updates.')
+    return dict(raw=raw, ema=ema, trace=digest.hexdigest(), updates=updates), schedule.hexdigest()
+
+
+def paired_training(report, paths):
+    """Check the retained training inputs before comparing model outputs."""
+    fits = {}
+    for name, fit in report['fits'].items():
+        output = paths[fit['run']]
+        segments = [(paths[a['run']], a['steps'] + a['warmup_steps'])
+                    for a in fit.get('recovery', {}).get('attempts', [])]
+        if not segments:
+            window = fit['window']
+            segments = [(output, window['steps'] + window['training']['warmup_steps'])]
+        identity, schedule = training(output, segments)
+        fits[name] = dict(identity=identity, schedule_sha256=schedule, run=fit['run'], **read(output / 'fit.json'))
+    for seed in report['seeds']:
+        left, right = (fits[f"{report['name']}-{side}-s{seed}"] for side in (report['control'], report['finalist']))
+        require(left['schedule_sha256'] == right['schedule_sha256'],
+                f'Training batches or learning rates differ for seed {seed}.')
+    return fits
 
 
 def outcomes(path):
@@ -176,28 +224,24 @@ def verify(root, direct=None):
         require(len(np.union1d(ids, validation['ids'])) == 60000, 'Training and validation overlap.')
         np.testing.assert_array_equal(bank_ids, ids.reshape(10, -1)[:, :200].flatten())
         np.testing.assert_array_equal(bank, train['images'].reshape(10, -1, 784)[:, :200].reshape(-1, 784))
-    result = dict(matrix=report['matrix'], training={}, original_runs=report['selection']['same_runs'])
+    result = dict(matrix=report['matrix'], training=paired_training(report, paths),
+                  original_runs=report['selection']['same_runs'])
     for split, stage in [('validation', report['validation']), ('test', report)]:
         real, ids = panel(data / (split + '.npz'), 64)
         result[split] = {}
         for name, fit in stage['fits'].items():
-            output = paths[fit['run']]
             require(report['fits'][name]['run'] == fit['run'], 'Evaluation changed the model.')
-            if split == 'validation':
-                segments = [(paths[a['run']], a['steps'] + a['warmup_steps'])
-                            for a in fit.get('recovery', {}).get('attempts', [])]
-                result['training'][name] = dict(identity=training(output, segments), run=fit['run'],
-                                                 **read(output / 'fit.json'))
             path = paths[stage['runs'][name]]
-            model = load(output / 'ema.safetensors')
+            model = load(paths[fit['run']] / 'ema.safetensors')
             with np.load(path / 'observations.npz') as observed:
                 row = score(model, observed, real, ids, pool(bank/255), split, read(path / 'results.json')['values'])
             grids = {f: hashlib.sha256((path / f).read_bytes()).hexdigest() for f in ('samples.png', 'trajectory.png')}
             row.update(run=stage['runs'][name], sampling=read(path / 'sampling.json'), grids=grids)
             result[split][name] = row
     if direct:
-        name = 'chars-add-s17'
-        require(training(direct) == result['training'][name]['identity'], 'Training trace or weights changed.')
+        name = f"{report['name']}-{report['control']}-s17"
+        identity, _ = training(direct)
+        require(identity == result['training'][name]['identity'], 'Training trace or weights changed.')
         evaluation = paths[report['validation']['runs'][name]]
         require(outcomes(direct) == outcomes(evaluation), 'Sampling or validation scores changed.')
         result['matched_direct'] = name
