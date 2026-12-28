@@ -10,7 +10,7 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from scripts import benchmark_research as b1  # noqa: E402
+from scripts import benchmark_checkpoint_budget as budget, benchmark_decoder, benchmark_research as b1  # noqa: E402
 
 REFERENCE = b1.ROOT / 'docs/plans/single-computer-ai-research/b1-cpu.json'
 STEP, CANCEL_AFTER, TOTAL = 24, 26, 48
@@ -123,6 +123,9 @@ def resume(flow, parent, times, *, parallel_edits):
 
 def compare(root, *, parallel_edits=False):
     template, jobs, design, bench = b1.prepare(root, 'byte-decoder', 'reference', None)
+    sources = budget.sources(template)
+    baseline = benchmark_decoder.verified_reference(sources, b1.read(REFERENCE)['studies']['byte-decoder'])
+    b1.require(jobs['fit']['settings'] == baseline['settings'], 'Recovery settings differ from B1.')
     direct = b1.Workflow(template, 'direct', jobs, design, None)
     managed = b1.Workflow(template, 'tuldok', jobs, design, None)
     print('Running uninterrupted direct control', flush=True)
@@ -130,7 +133,9 @@ def compare(root, *, parallel_edits=False):
     control, fit = b1.verify_fit(dirs, jobs, 'tokens')
     expected = b1.verify_results(dirs['evaluate'], bench, design['metric'], 1)
     control.update({k: v for k, v in expected.items() if k != 'cases'})
-    b1.require(control == b1.read(REFERENCE)['studies']['byte-decoder']['fingerprint'], 'Control differs from B1.')
+    b1.require(control == baseline['fingerprint']
+               and expected['cases'] == baseline['workflows']['direct']['requests'][0]['ranking'],
+               'Control differs from the verified decoder reference.')
     print('Requesting cancellation after update', CANCEL_AFTER, flush=True)
     parent, times = interrupt(managed, design['recipe'])
     print('Resuming from update', STEP, flush=True)
@@ -151,7 +156,7 @@ def compare(root, *, parallel_edits=False):
     observed.update(b1.verify_results(products[b1.TARGET], bench, design['metric'], 1))
     b1.require(observed == dict(control, cases=expected['cases']), 'Recovered results differ from the control.')
     return dict(protocol='R7a' if edits else 'R4a', **({'edits': edits} if edits else {}),
-                reference=b1.file_digest(REFERENCE), script=b1.file_digest(Path(__file__)),
+                reference=b1.file_digest(REFERENCE), sources=sources, script=b1.file_digest(Path(__file__)),
                 torch=metadata.version('torch'), parameters=fit['parameters'], settings=jobs['fit']['settings'],
                 control=request, revision=managed.revision, selection=child['continuation'], run=child['id'],
                 seconds=times, restoration=restore, updates=updates, fingerprint=observed, final_plan=counts)

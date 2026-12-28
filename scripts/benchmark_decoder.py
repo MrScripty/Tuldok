@@ -10,7 +10,7 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from scripts import benchmark_research as b1, profile_decoder  # noqa: E402
+from scripts import benchmark_checkpoint_budget as budget, benchmark_research as b1, profile_decoder  # noqa: E402
 
 REFERENCE = b1.ROOT / 'docs/plans/single-computer-ai-research/b1-cpu.json'
 
@@ -66,15 +66,30 @@ def summary(rows):
     return dict(median_rate=rates, relative_rate=ratios, below_floor_by_round=rounds, flags=flags)
 
 
+def verified_reference(sources, original):
+    """Bind each instrumented source tree to its independently checked checkpoint."""
+    if sources == original['sources']:
+        return original
+    report = b1.read(REFERENCE.with_name('g10-decoder.json'))
+    # The checkpoint embeds a compatibility key derived from the trainer source.
+    # Every scientific result and the worst-case ranking must still match B1.
+    result = dict(original['fingerprint'], checkpoint=report['first']['sha256'])
+    ranking = original['workflows']['direct']['requests'][0]['ranking']
+    b1.require(report['protocol'] == 'G10' and report['baseline'] == b1.file_digest(REFERENCE)
+               and report['sources'] == sources and report['settings'] == original['settings']
+               and report['control'] == report['managed'] == dict(result, cases=ranking),
+               'Unknown decoder source or inconsistent reference evidence.')
+    return dict(original, sources=sources, fingerprint=result)
+
+
 def run_trial(base, engine, options, expected):
     template, jobs, design, bench = b1.prepare(base, 'byte-decoder', 'reference', None)
-    sources = b1.digest({str(p.relative_to(template)): b1.file_digest(p)
-                         for p in (template / 'code').rglob('*') if p.is_file()})
+    sources = budget.sources(template)
+    expected = verified_reference(sources, expected)
     recipe = template / 'project/recipes/decoder.json'
     doc = b1.read(recipe)
     job = jobs['fit']
-    b1.require(sources == expected['sources'] and job['settings'] == expected['settings'],
-               'Study source or settings differ from B1.')
+    b1.require(job['settings'] == expected['settings'], 'Study settings differ from B1.')
     shutil.copyfile(profile_decoder.__file__, template / 'code/profile_decoder.py')
     job['sources'].append('profile_decoder.py')
     job['command'][1:2] = ['profile_decoder.py', str(options.core)]
@@ -90,10 +105,10 @@ def run_trial(base, engine, options, expected):
     verified.update(panel)
     b1.require(verified == expected['fingerprint']
                and ranking == expected['workflows']['direct']['requests'][0]['ranking'],
-               'Results differ from the original B1 study.')
+               'Results differ from the verified decoder reference.')
     host = b1.read(dirs['fit'] / 'host.json')
     save, = b1.read(dirs['fit'] / 'fit.json')['snapshots']
-    return dict(engine=engine, setup_seconds=flow.setup, initial=initial, build=row, host=host,
+    return dict(engine=engine, sources=sources, setup_seconds=flow.setup, initial=initial, build=row, host=host,
                 save=save, training=fit, fingerprint=b1.digest(verified), ranking=ranking,
                 flags=assess(host, fit, engine, options.core))
 

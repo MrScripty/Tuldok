@@ -1763,7 +1763,14 @@ def _show_run(row, event):
                 kept = _size(p['retained_bytes']) if p['retained_bytes'] is not None else 'unknown'
                 text = (f"{p['count']} observed in {p['elapsed_ns'] / 1e9:.5g} s, retained {kept}"
                         if p['count'] else 'unobserved, extend the pilot')
-                rows.append((name, f"Every {_plural(p['every'], 'step')} · {text}"))
+                policy = f"Every {_plural(p['every'], 'step')}"
+                if p.get('offset'):
+                    policy += f" · offset {p['offset']}"
+                if p.get('skip_last'):
+                    policy += ' · skip final step'
+                if p.get('keep_last'):
+                    policy += f" · keep last {p['keep_last']}"
+                rows.append((name, f"{policy} · {text}"))
             if training := w.get('training'):
                 rows.extend([('training estimate', f"{training['total_flops']} FLOPs · {training['convention']}"),
                              ('cost per update', f"{training['flops_per_step']} FLOPs · {training['variant']}"),
@@ -1993,7 +2000,10 @@ def _show_schedule(item, unit, target):
     rows = [('phase', 'every (steps)', 'observed', 'total (s)', 'retained', 'projected count')]
     for name, phase in item['window']['phases'].items():
         kept = phase['retained_bytes']
-        count = schedule['counts'][name][key]
+        counts = schedule['counts'][name]
+        count = counts[key]
+        if counts.get(key + '_kept') is not None:
+            count = f"{count} ({counts[key + '_kept']} kept)"
         rows.append((name, phase['every'], phase['count'], f"{phase['elapsed_ns'] / 1e9:.5g}",
                      _size(kept) if kept is not None else 'unknown', count if count is not None else '-'))
     _columns(rows)

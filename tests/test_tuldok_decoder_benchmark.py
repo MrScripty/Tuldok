@@ -94,8 +94,63 @@ class Evidence(unittest.TestCase):
         self.assertNotIn('code/tuldok_log/probes.py', sources)
         # Other CPython distributions can have different standard library sources.
         if sources['code/manifest.json'] == '0d5d9a0bdbe59f255ab48e25f22063e379a1ab3aa299fb3d56d121a346844a60':
-            reference = study.b1.read(study.REFERENCE)['studies']['byte-decoder']
-            self.assertEqual(study.b1.digest(sources), reference['sources'])
+            current = study.b1.read(study.REFERENCE.with_name('g10-decoder.json'))
+            self.assertEqual(study.b1.digest(sources), current['sources'])
+
+    def test_accept_only_the_two_verified_source_and_checkpoint_pairs(self):
+        original = study.b1.read(study.REFERENCE)['studies']['byte-decoder']
+        current = study.b1.read(study.REFERENCE.with_name('g10-decoder.json'))
+        self.assertEqual(study.verified_reference(original['sources'], original), original)
+        verified = study.verified_reference(current['sources'], original)
+        self.assertNotEqual(verified['sources'], original['sources'])
+        self.assertNotEqual(verified['fingerprint']['checkpoint'], original['fingerprint']['checkpoint'])
+        self.assertEqual(verified['fingerprint'], dict(original['fingerprint'], checkpoint=current['first']['sha256']))
+        with self.assertRaises(ValueError):
+            study.verified_reference('0' * 64, original)
+        changed = copy.deepcopy(original)
+        changed['fingerprint']['trace'] = 'changed'
+        with self.assertRaises(ValueError):
+            study.verified_reference(current['sources'], changed)
+        for field in ('managed', 'control'):
+            forged = copy.deepcopy(current)
+            forged[field]['checkpoint'] = original['fingerprint']['checkpoint']
+            with patch.object(study.b1, 'read', return_value=forged), self.assertRaises(ValueError):
+                study.verified_reference(current['sources'], original)
+
+    def test_checkpoint_forecast_counts_every_save_but_only_one_live_payload(self):
+        data = study.b1.read(study.REFERENCE.with_name('g10-decoder.json'))
+        self.assertEqual(data['run_count'], 4)
+        self.assertNotEqual(data['pilot_commit'], data['observed_commit'])
+        for key, expected in [('first', [24]), ('second', [24, 48, 72])]:
+            snapshot = data[key]
+            self.assertEqual([s['step'] for s in snapshot['saves']], expected)
+            self.assertEqual(snapshot['live_step'], expected[-1])
+            self.assertEqual(snapshot['payload_bytes'], snapshot['saves'][-1]['size'])
+        pilot, = data['forecast']['runs']
+        self.assertIsNone(data['forecast']['actual'])
+        actual = data['actual']
+        self.assertNotEqual(pilot['run'], actual['run'])
+        window = pilot['window']
+        phase = window['phases']['checkpoint']
+        self.assertEqual(window['steps'], 46)
+        self.assertEqual(phase['retained_bytes'], data['first']['payload_bytes'])
+        schedule = pilot['schedule']
+        self.assertEqual(schedule['target_steps'], 94)
+        counts = schedule['counts']['checkpoint']
+        self.assertEqual((phase['count'], counts['target'], counts['target_kept']), (1, 3, 1))
+        base_ns = window['elapsed_ns'] - phase['elapsed_ns']
+        seconds = pilot['outside_seconds'] + (base_ns * 94 / 46 + 3 * phase['elapsed_ns']) / 1e9
+        self.assertAlmostEqual(pilot['target_seconds'], seconds)
+        simple = pilot['outside_seconds'] + window['elapsed_ns'] * 94 / 46 / 1e9
+        self.assertAlmostEqual(data['unscheduled_seconds'], simple)
+        self.assertAlmostEqual(data['unscheduled_error_fraction'], simple / actual['seconds'] - 1)
+        self.assertAlmostEqual(actual['time_error_seconds'], seconds - actual['seconds'])
+        self.assertEqual(data['time_pass'], abs(seconds / actual['seconds'] - 1) < .30)
+        self.assertEqual(schedule['target_output_bytes'], pilot['fixed_output_bytes'])
+        error = pilot['fixed_output_bytes'] - actual['output_bytes']
+        self.assertEqual(actual['scheduled_output_error_bytes'], error)
+        self.assertAlmostEqual(data['storage_error_fraction'], error / actual['output_bytes'])
+        self.assertEqual(data['storage_pass'], abs(error / actual['output_bytes']) < .10)
 
     def test_cancelled_decoder_matches_uninterrupted_reference(self):
         self.check_recovery('r4-recovery.json')

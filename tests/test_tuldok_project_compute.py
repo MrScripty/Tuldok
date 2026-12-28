@@ -163,6 +163,17 @@ class Comparisons(unittest.TestCase):
         with self.assertRaisesRegex(ProjectError, 'phase'):
             budget.repeat_summary(predictions + [dict(target_seconds=None, target_fits=None)])
 
+    def test_actual_requires_the_same_phase_offset_terminal_and_retention_rules(self):
+        for key, steps in [('pilot', 2), ('actual', 5)]:
+            self.rows[key] = observation(key, steps, schedule={'save': 2})
+        phase = self.rows['actual']['work_report']['window']['phases']['save']
+        for change in (dict(offset=1), dict(skip_last=True), dict(keep_last=1)):
+            with self.subTest(change=change), patch.dict(phase, change):
+                with self.assertRaisesRegex(ProjectError, 'phase schedule'):
+                    budget.budget(None, ['pilot'], actual='actual')
+                with self.assertRaisesRegex(ProjectError, 'phase schedule'):
+                    budget.budget(None, ['pilot'], flops=70, verify=['actual'])
+
     def test_error_components_follow_the_median_total_and_ignore_pilot_order(self):
         actual = self.rows['actual']
         actual['seconds'] = 10
