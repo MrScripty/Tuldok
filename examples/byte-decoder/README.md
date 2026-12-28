@@ -9,7 +9,8 @@ information beyond one window.
 The quick CPU path exercises the full workflow. The reference CPU
 path uses **50,563,072 learned parameters** and very few updates. Both
 check the mechanics of an experiment. Neither produces a useful code
-assistant. The longer CUDA configuration awaits hardware verification.
+assistant. The [longer study](#longer-study) ran twice on one GPU
+with **50,759,680 learned parameters**.
 
 ## Choose a run
 
@@ -17,7 +18,7 @@ assistant. The longer CUDA configuration awaits hardware verification.
 | --- | --- | ---: | ---: | ---: | ---: | --- | --- |
 | `quick` | 3 × 96 | 3 | 128 | 2 | 16 | 17, 29 | CPU BF16 |
 | `reference` | 16 × 512 | 8 | 128 | 2 | 48 | 17, 29 | CPU FP32 |
-| `study` | 16 × 512 | 8 | 512 | 8 | 4,096 | 17, 29, 43, 59 | CUDA BF16, unverified |
+| `study` | 16 × 512 | 8 | 512 | 8 | 4,096 | 17, 29, 43, 59 | CUDA BF16 |
 
 New `reference` projects use one CPU training thread. On the test
 machine repeated four-thread runs with identical data and seeds first
@@ -609,7 +610,7 @@ The `study` profile requires a CUDA torch build, a single selected GPU
 with native BF16, and a separate hardware plan. Preparation does not
 approve execution. Review desktop headroom, measured memory, time and
 storage before running a full matrix. Direct controls above are CPU-only.
-The CUDA configuration has no measured fit or throughput guarantee.
+The measurements below apply to one workstation.
 See [the CPU evidence and limitations](../../docs/plans/single-computer-ai-research/plan.md#l1--a-decoder-at-reference-size).
 
 After the [GPU pilot](#check-gpu-memory-before-a-study), use a fresh
@@ -637,3 +638,25 @@ The verifier also reports `first_128` and `remaining`. From prediction
 each layer. Multiple layers can still carry earlier information.
 The two segments contain different target bytes. Compare arms on the
 same segment and keep the paired training seed as the unit of analysis.
+
+### What happened on one 24 GiB GPU?
+
+On a GeForce RTX 5090 Laptop GPU the eight fits took about 29 minutes
+of training commands, including the interrupted attempt. They averaged
+78,103 timed tokens/s. Sampled job memory peaked at 2,498 MiB.
+The first project retained 6.65 GiB of products. Budget extra space
+for a fresh replay, transient copies, both Python environments and the
+database. Measure your own pilot before choosing a deadline.
+
+On 32 held-out windows the full model averaged 1.0891 nats per byte
+and local averaged 1.1220. The local model did worse for three of
+four seeds. The estimated change was +0.0329 with a paired bootstrap
+95% interval of [−0.0258, +0.0694]. These results leave the better
+architecture unsettled. The largest mean decline was on
+`multiprocessing/context.py@3985`. Use the comparison's
+`regressions.local.examples` to see how each seed contributed.
+
+The [study record](../../docs/plans/single-computer-ai-research/plan.md#l3-gpu-results)
+covers the resumed fit, the lost supervisor during replay, the
+separate uninterrupted replacement and the verification checks.
+Reproduction on other machines remains untested.
