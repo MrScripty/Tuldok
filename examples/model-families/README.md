@@ -20,6 +20,10 @@ establish large-model efficiency, natural language understanding or
 superiority to other research tools. See [run IDs, scores, checks and
 hashes](../../docs/plans/single-computer-ai-research/f1-pilot.json).
 
+The [decoder adapter study](../decoder-adapters/) scales the four-bit
+experiment to 50.56M parameters and checks the saved corrections against
+a dense model on 32 validation windows.
+
 ## Start on CPU
 
 Use Linux, Bash, Git with a local commit identity and a [configured
