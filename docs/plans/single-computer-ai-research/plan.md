@@ -5761,6 +5761,41 @@ added no runs. Panels reuse cases across configurations. These are
 workflow checks on quick CPU fits. Measuring time to diagnose failures
 with independent researchers remains open.
 
+## B17 · Reduce fresh CLI overhead on evaluator edits
+
+B7–B9 include a fresh command for each edit. A quick CPU plume
+diagnostic on December 28 at `7c3bcce8` on a busy host timed a direct
+edit at 1.89 s and a managed one at 3.80 s. A repeat on logical CPU 4
+under lower pressure took 1.87 s managed, 0.32 s unchanged and 0.34 s
+for a note. One profiled edit spent 0.157 s compiling Python sources.
+Focus on CLI startup. Keep the model process, environment, verification,
+publication, training code and project semantics unchanged.
+
+The research installer owns optional bytecode in the private profile.
+Keep existing installs usable. Never write caches in the checkout or
+study, follow caller import paths or use stale Tuldok source even on
+same-size edits within a timestamp. Test a missing cache, source edits,
+isolated entry, offline install, restart, recovery of saved work and
+installation failure. Document lifetime, cost and limitations.
+
+Compare fresh baseline and candidate profiles with the same offline
+wheels, application source except for launcher changes, separate
+PostgreSQL, matched CPU-only Python and fixed affinity. Use the B1
+quick plume control and two new projects per profile. Alternate order
+for six paired unchanged, note and evaluator requests. Time the complete
+command, excluding commits and result verification. Require no commands
+on unchanged and note builds, evaluation alone for the two, four and
+eight worst cases, and direct PyTorch agreement on all observations,
+rankings, fields, fit tensors, updates and data. Report individual times,
+medians, CPU pressure, cache size and installation overhead. Target at
+least 10% median improvement on both no-work tasks, 5% on evaluator
+edits and less than 32 MiB of private cache. Keep misses. No claim of
+faster training or advantage over direct manual stage selection.
+
+Write set covers the research installer and launcher, profile tests,
+iteration harness, research quickstart, these notes, issues and B17
+evidence. Leave unrelated user profiles and running services alone.
+
 ## B11 · Inspect only the requested benchmark subjects
 
 Profiling ten repeated Python comparisons of one plume pair found
