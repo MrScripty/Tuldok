@@ -1214,6 +1214,73 @@ device memory overhead and sustained performance remain unverified.
 Next address variable-phase feasibility and matched-compute comparisons
 on bounded CPU workloads while retaining the hardware approval gate.
 
+## G19 · Measure a decoder before committing a study
+
+At 47a33663 G5 has simulated GPU evidence and the real decoder has
+process readings. Give researchers a short trial with the same Fit,
+packed training data and optimizer as the study. Use a separate
+`examples/byte-decoder/pilot.py`, guide and CPU tests in
+`tests/test_tuldok_decoder_pilot.py`. Leave the training tree intact.
+Own this plan, issues and `g19-pilots.json`. Report selected tensor
+storage, allocator peaks and process peaks separately. Sample the second
+warmup only. Require equal traces and final parameters with sampling
+off and on. Check weight, gradient, optimizer, activation and input
+bytes independently. Refuse mismatched devices. Start with CPU tests,
+including the existing memory and GPU guard suites.
+
+On the reference GPU use up to five sequential 60 s trials. Time
+65,536 tokens per pilot after two warmups. Compare BF16 at batch four
+with contexts 256 and 512, FP32 at four by 512 and BF16 at eight by
+512 with and without observations. Use the shared GPU slot, no other
+training, the G14 guard, 8192 MiB free reserve, 6144 MiB process limit
+and 128 MiB combined background allowance. Check kernel logs and idle
+readings before and after each trial. Stop the series on refusal,
+missing telemetry, driver error, excess memory, timeout, failed check
+or display trouble. Keep only counts, timings and digests. Do not infer
+overnight throughput or physical equality of warmup costs.
+
+### G19 results
+
+At `4ef6ae17` the [decoder pilot](../../../examples/byte-decoder/README.md#check-gpu-memory-before-a-study)
+ran in an isolated project on Linux Mint, PostgreSQL 16 and CPython
+3.12.3. With CUDA hidden and torch 2.14.0+cpu the missing script
+failed both new tests before implementation. Run
+`python -m unittest test_tuldok_decoder_pilot test_tuldok_project_memory test_tuldok_project_gpu_guard`.
+All 50 tests passed in 40.09 s. Two managed quick CPU trials reproduced
+identical results. The documented shell function also ran short and
+small with the CPU interpreter and device. Ruff and Git checks passed.
+
+The [GPU trials](g19-pilots.json) used a GeForce RTX 5090 Laptop GPU,
+driver 595.84, PyTorch 2.10.0+cu128 and nvidia-ml-py 13.620.70. Follow
+the guide with the limits shown. We used the equivalent `v1.trial`
+and `v1.budget` calls, holding the workstation slot outside the private
+project home. Checked three idle samples and the kernel log before and
+after each run. All ten checks passed. Training had at least 20,735 MiB
+free and 53.05 MiB peak background use. All 40 monitor samples passed.
+
+| Case | Timed tokens/s | Allocator peak bytes through warmup | Sampled process peak MiB |
+| --- | ---: | ---: | ---: |
+| short | 36,463 | 1,131,607,040 | 1,478 |
+| small | 61,559 | 1,488,929,792 | 1,816 |
+| fp32 | 26,265 | 1,899,987,968 | 2,232 |
+| study | 82,174 | 2,175,288,320 | 2,498 |
+| control | 82,636 | unavailable | 2,498 |
+
+Each case recorded 65,536 timed tokens. The study and control matched
+byte for byte across all 18 trace rows and the final parameter digest.
+All measured shapes matched the parameter count from the layer sizes,
+four bytes per parameter and gradient, two FP32 AdamW moments and
+132 four-byte CPU counters. The study had 203,038,720 weight bytes.
+The last block's expansion held 16,777,216 bytes. The logits held
+2,113,536 bytes. Inputs shared storage with labels, totaling 65,536
+bytes. Selected tensors omit other saved activations and workspace.
+Allocator peaks include earlier allocations and exclude driver costs.
+The monitor samples the process and can miss brief peaks.
+
+These are single feasibility observations with a separate CPU benchmark
+running. The controls check numerical equivalence. Timing differences
+cannot establish a stable overhead or predict a full study with saves.
+
 ## G6 · Scheduled validation and storage
 
 Verified on da1b94b2 plus the working tree. G4 projects eight

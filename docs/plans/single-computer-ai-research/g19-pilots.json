@@ -1,0 +1,85 @@
+{
+  "revision": "4ef6ae176db476ce5157c45475d0f08daea4c350",
+  "device": "NVIDIA GeForce RTX 5090 Laptop GPU",
+  "cuda": "12.8",
+  "packages": {
+    "numpy": "1.26.4",
+    "torch": "2.10.0",
+    "safetensors": "0.7.0"
+  },
+  "python": "3.12.3",
+  "training_sha256": "2ffff77c45b6d0de954128b4869d6251052895e0a3638a1e0983b1165eb161e6",
+  "recipe_sha256": "24d0388954cba0b124909b7c333f2d0e410ea69488bfb5eb9bb06256e692a234",
+  "trials": [
+    {
+      "case": "short",
+      "settings": {"width": 512, "layers": 16, "heads": 8, "context": 256, "window": 0, "batch": 4, "precision": "bf16", "threads": 4, "seed": 17, "device": "cuda", "steps": 64, "lr": 0.0004, "dropout": 0.1, "save_every": 512},
+      "weights_sha256": "39f085a1ef033711402eff24b7bca7c6aff184e5953268398bce4bdf4bcbfcec",
+      "result_sha256": "67021633465705461193b7235e14c53b1dbb7891076f2998b7bd46c8104c60c5",
+      "seconds": 4.963,
+      "tokens_per_second": 36463.13990310282,
+      "window": {"unit": "tokens", "steps": 64, "units": 65536, "format": "tuldok_work_v3", "timing": "synchronized", "training": {"variant": "full", "convention": "dense-decoder-v1", "total_flops": "22164057096192", "warmup_steps": 2, "flops_per_step": "335819046912"}, "workload": "decoder-pilot", "precision": "bf16", "batch_size": 4, "compute_ns": 1782748720, "elapsed_ns": 1797321903, "data_wait_ns": 13842861, "context_length": 256},
+      "gpu": {"stop": null, "format": "tuldok_gpu_v1", "policy": {"limit_mib": 6144, "reserve_mib": 8192, "background_mib": 128}, "samples": 9, "total_bytes": 25651314688, "min_free_bytes": 22812753920, "initial_free_bytes": 24371068928, "peak_compute_bytes": 1549795328, "peak_utilization_pct": 66, "peak_background_bytes": 55623680},
+      "mlp": {"allocator": {"reserved_bytes": 1130364928, "allocated_bytes": 1117175808, "peak_reserved_bytes": 1130364928, "peak_allocated_bytes": 1117175808}, "inputs_bytes": null, "tensor_bytes": 611737600, "buffers_bytes": 0, "weights_bytes": 202514432, "gradients_bytes": 0, "optimizer_bytes": 405028864, "temporary_bytes": null, "activations_bytes": 4194304},
+      "logits": {"allocator": {"reserved_bytes": 1132462080, "allocated_bytes": 1125578752, "peak_reserved_bytes": 1132462080, "peak_allocated_bytes": 1128986624}, "inputs_bytes": 16384, "tensor_bytes": 608088064, "buffers_bytes": 0, "weights_bytes": 202514432, "gradients_bytes": 0, "optimizer_bytes": 405028864, "temporary_bytes": null, "activations_bytes": 528384},
+      "backward": {"allocator": {"reserved_bytes": 1155530752, "allocated_bytes": 893965312, "peak_reserved_bytes": 1155530752, "peak_allocated_bytes": 1131607040}, "inputs_bytes": null, "tensor_bytes": 810057728, "buffers_bytes": 0, "weights_bytes": 202514432, "gradients_bytes": 202514432, "optimizer_bytes": 405028864, "temporary_bytes": null, "activations_bytes": null},
+      "update": {"allocator": {"reserved_bytes": 1155530752, "allocated_bytes": 893419520, "peak_reserved_bytes": 1155530752, "peak_allocated_bytes": 1131607040}, "inputs_bytes": null, "tensor_bytes": 810057728, "buffers_bytes": 0, "weights_bytes": 202514432, "gradients_bytes": 202514432, "optimizer_bytes": 405028864, "temporary_bytes": null, "activations_bytes": null},
+      "cpu_optimizer_bytes": 528
+    },
+    {
+      "case": "small",
+      "settings": {"width": 512, "layers": 16, "heads": 8, "context": 512, "window": 0, "batch": 4, "precision": "bf16", "threads": 4, "seed": 17, "device": "cuda", "steps": 32, "lr": 0.0004, "dropout": 0.1, "save_every": 512},
+      "weights_sha256": "5071a2de8ff3584822606ea20e256425749150fb1e3c9621c6ee8ed863ec9169",
+      "result_sha256": "756bc758b719d8c400d1f082aec7a21298cd9a4c502882dd62981c4a807e92e5",
+      "seconds": 3.969,
+      "tokens_per_second": 61558.66556232785,
+      "window": {"unit": "tokens", "steps": 32, "units": 65536, "format": "tuldok_work_v3", "timing": "synchronized", "training": {"variant": "full", "convention": "dense-decoder-v1", "total_flops": "24588041846784", "warmup_steps": 2, "flops_per_step": "723177701376"}, "workload": "decoder-pilot", "precision": "bf16", "batch_size": 4, "compute_ns": 1056769056, "elapsed_ns": 1064610472, "data_wait_ns": 7503229, "context_length": 512},
+      "gpu": {"stop": null, "format": "tuldok_gpu_v1", "policy": {"limit_mib": 6144, "reserve_mib": 8192, "background_mib": 128}, "samples": 8, "total_bytes": 25651314688, "min_free_bytes": 22458335232, "initial_free_bytes": 24371068928, "peak_compute_bytes": 1904214016, "peak_utilization_pct": 98, "peak_background_bytes": 55623680},
+      "mlp": {"allocator": {"reserved_bytes": 1468006400, "allocated_bytes": 1465319424, "peak_reserved_bytes": 1468006400, "peak_allocated_bytes": 1465319424}, "inputs_bytes": null, "tensor_bytes": 617504768, "buffers_bytes": 0, "weights_bytes": 203038720, "gradients_bytes": 0, "optimizer_bytes": 406077440, "temporary_bytes": null, "activations_bytes": 8388608},
+      "logits": {"allocator": {"reserved_bytes": 1488977920, "allocated_bytes": 1479239680, "peak_reserved_bytes": 1488977920, "peak_allocated_bytes": 1484482560}, "inputs_bytes": 32768, "tensor_bytes": 610205696, "buffers_bytes": 0, "weights_bytes": 203038720, "gradients_bytes": 0, "optimizer_bytes": 406077440, "temporary_bytes": null, "activations_bytes": 1056768},
+      "backward": {"allocator": {"reserved_bytes": 1509949440, "allocated_bytes": 899228672, "peak_reserved_bytes": 1509949440, "peak_allocated_bytes": 1488929792}, "inputs_bytes": null, "tensor_bytes": 812154880, "buffers_bytes": 0, "weights_bytes": 203038720, "gradients_bytes": 203038720, "optimizer_bytes": 406077440, "temporary_bytes": null, "activations_bytes": null},
+      "update": {"allocator": {"reserved_bytes": 1509949440, "allocated_bytes": 898138112, "peak_reserved_bytes": 1509949440, "peak_allocated_bytes": 1488929792}, "inputs_bytes": null, "tensor_bytes": 812154880, "buffers_bytes": 0, "weights_bytes": 203038720, "gradients_bytes": 203038720, "optimizer_bytes": 406077440, "temporary_bytes": null, "activations_bytes": null},
+      "cpu_optimizer_bytes": 528
+    },
+    {
+      "case": "fp32",
+      "settings": {"width": 512, "layers": 16, "heads": 8, "context": 512, "window": 0, "batch": 4, "precision": "fp32", "threads": 4, "seed": 17, "device": "cuda", "steps": 32, "lr": 0.0004, "dropout": 0.1, "save_every": 512},
+      "weights_sha256": "d7bd1b7004ead94ec1a91688da94c9d73f827aab6ce834813bb8b586ae92a00a",
+      "result_sha256": "7dcddca17d7a59681b1d0e9fdc69ead66c5adb14b9735d983727b348b7c12159",
+      "seconds": 5.329,
+      "tokens_per_second": 26265.433074574987,
+      "window": {"unit": "tokens", "steps": 32, "units": 65536, "format": "tuldok_work_v3", "timing": "synchronized", "training": {"variant": "full", "convention": "dense-decoder-v1", "total_flops": "24588041846784", "warmup_steps": 2, "flops_per_step": "723177701376"}, "workload": "decoder-pilot", "precision": "fp32", "batch_size": 4, "compute_ns": 2486112622, "elapsed_ns": 2495142563, "data_wait_ns": 8669269, "context_length": 512},
+      "gpu": {"stop": null, "format": "tuldok_gpu_v1", "policy": {"limit_mib": 6144, "reserve_mib": 8192, "background_mib": 128}, "samples": 10, "total_bytes": 25651314688, "min_free_bytes": 22022127616, "initial_free_bytes": 24371068928, "peak_compute_bytes": 2340421632, "peak_utilization_pct": 99, "peak_background_bytes": 55623680},
+      "mlp": {"allocator": {"reserved_bytes": 1891631104, "allocated_bytes": 1852252160, "peak_reserved_bytes": 1891631104, "peak_allocated_bytes": 1852252160}, "inputs_bytes": null, "tensor_bytes": 625893376, "buffers_bytes": 0, "weights_bytes": 203038720, "gradients_bytes": 0, "optimizer_bytes": 406077440, "temporary_bytes": null, "activations_bytes": 16777216},
+      "logits": {"allocator": {"reserved_bytes": 1929379840, "allocated_bytes": 1879547904, "peak_reserved_bytes": 1929379840, "peak_allocated_bytes": 1880596480}, "inputs_bytes": 32768, "tensor_bytes": 611262464, "buffers_bytes": 0, "weights_bytes": 203038720, "gradients_bytes": 0, "optimizer_bytes": 406077440, "temporary_bytes": null, "activations_bytes": 2113536},
+      "backward": {"allocator": {"reserved_bytes": 1946157056, "allocated_bytes": 907625472, "peak_reserved_bytes": 1946157056, "peak_allocated_bytes": 1899987968}, "inputs_bytes": null, "tensor_bytes": 812154880, "buffers_bytes": 0, "weights_bytes": 203038720, "gradients_bytes": 203038720, "optimizer_bytes": 406077440, "temporary_bytes": null, "activations_bytes": null},
+      "update": {"allocator": {"reserved_bytes": 1946157056, "allocated_bytes": 905478144, "peak_reserved_bytes": 1946157056, "peak_allocated_bytes": 1899987968}, "inputs_bytes": null, "tensor_bytes": 812154880, "buffers_bytes": 0, "weights_bytes": 203038720, "gradients_bytes": 203038720, "optimizer_bytes": 406077440, "temporary_bytes": null, "activations_bytes": null},
+      "cpu_optimizer_bytes": 528
+    },
+    {
+      "case": "study",
+      "settings": {"width": 512, "layers": 16, "heads": 8, "context": 512, "window": 0, "batch": 8, "precision": "bf16", "threads": 4, "seed": 17, "device": "cuda", "steps": 16, "lr": 0.0004, "dropout": 0.1, "save_every": 512},
+      "weights_sha256": "1f321988c0333844785daeca02f552b05afa335b2644d9cbd7a7f5c93d7123ce",
+      "result_sha256": "3a5b0dd84487e99745acf757a7af836e4cceb0669a5e3d17f69fe35857ff8a06",
+      "seconds": 3.625,
+      "tokens_per_second": 82174.1349138824,
+      "window": {"unit": "tokens", "steps": 16, "units": 65536, "format": "tuldok_work_v3", "timing": "synchronized", "training": {"variant": "full", "convention": "dense-decoder-v1", "total_flops": "26034397249536", "warmup_steps": 2, "flops_per_step": "1446355402752"}, "workload": "decoder-pilot", "precision": "bf16", "batch_size": 8, "compute_ns": 792554891, "elapsed_ns": 797525889, "data_wait_ns": 4797660, "context_length": 512},
+      "gpu": {"stop": null, "format": "tuldok_gpu_v1", "policy": {"limit_mib": 6144, "reserve_mib": 8192, "background_mib": 128}, "samples": 7, "total_bytes": 25651314688, "min_free_bytes": 21743206400, "initial_free_bytes": 24371068928, "peak_compute_bytes": 2619342848, "peak_utilization_pct": 98, "peak_background_bytes": 55623680},
+      "mlp": {"allocator": {"reserved_bytes": 2149580800, "allocated_bytes": 2132795392, "peak_reserved_bytes": 2149580800, "peak_allocated_bytes": 2132795392}, "inputs_bytes": null, "tensor_bytes": 625893376, "buffers_bytes": 0, "weights_bytes": 203038720, "gradients_bytes": 0, "optimizer_bytes": 406077440, "temporary_bytes": null, "activations_bytes": 16777216},
+      "logits": {"allocator": {"reserved_bytes": 2187329536, "allocated_bytes": 2158274560, "peak_reserved_bytes": 2187329536, "peak_allocated_bytes": 2168760320}, "inputs_bytes": 65536, "tensor_bytes": 611295232, "buffers_bytes": 0, "weights_bytes": 203038720, "gradients_bytes": 0, "optimizer_bytes": 406077440, "temporary_bytes": null, "activations_bytes": 2113536},
+      "backward": {"allocator": {"reserved_bytes": 2208301056, "allocated_bytes": 909755392, "peak_reserved_bytes": 2208301056, "peak_allocated_bytes": 2175288320}, "inputs_bytes": null, "tensor_bytes": 812154880, "buffers_bytes": 0, "weights_bytes": 203038720, "gradients_bytes": 203038720, "optimizer_bytes": 406077440, "temporary_bytes": null, "activations_bytes": null},
+      "update": {"allocator": {"reserved_bytes": 2208301056, "allocated_bytes": 907575296, "peak_reserved_bytes": 2208301056, "peak_allocated_bytes": 2175288320}, "inputs_bytes": null, "tensor_bytes": 812154880, "buffers_bytes": 0, "weights_bytes": 203038720, "gradients_bytes": 203038720, "optimizer_bytes": 406077440, "temporary_bytes": null, "activations_bytes": null},
+      "cpu_optimizer_bytes": 528
+    },
+    {
+      "case": "control",
+      "settings": {"width": 512, "layers": 16, "heads": 8, "context": 512, "window": 0, "batch": 8, "precision": "bf16", "threads": 4, "seed": 17, "device": "cuda", "steps": 16, "lr": 0.0004, "dropout": 0.1, "save_every": 512},
+      "weights_sha256": "1f321988c0333844785daeca02f552b05afa335b2644d9cbd7a7f5c93d7123ce",
+      "result_sha256": "3a5b0dd84487e99745acf757a7af836e4cceb0669a5e3d17f69fe35857ff8a06",
+      "seconds": 3.343,
+      "tokens_per_second": 82635.70963717642,
+      "window": {"unit": "tokens", "steps": 16, "units": 65536, "format": "tuldok_work_v3", "timing": "synchronized", "training": {"variant": "full", "convention": "dense-decoder-v1", "total_flops": "26034397249536", "warmup_steps": 2, "flops_per_step": "1446355402752"}, "workload": "decoder-pilot", "precision": "bf16", "batch_size": 8, "compute_ns": 789398826, "elapsed_ns": 793071183, "data_wait_ns": 3555296, "context_length": 512},
+      "gpu": {"stop": null, "format": "tuldok_gpu_v1", "policy": {"limit_mib": 6144, "reserve_mib": 8192, "background_mib": 128}, "samples": 6, "total_bytes": 25651314688, "min_free_bytes": 21743206400, "initial_free_bytes": 24371068928, "peak_compute_bytes": 2619342848, "peak_utilization_pct": 98, "peak_background_bytes": 55623680}
+    }
+  ]
+}
