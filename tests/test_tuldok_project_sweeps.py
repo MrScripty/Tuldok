@@ -184,32 +184,103 @@ class Halving(unittest.TestCase):
         # step 3 (no loss) reaches rung 2 with 0.8, the loss of step 1.
         first = self.watch('a', recorded, [{'step': 1, 'time': 0.1, 'loss': 0.8}, {'step': 3, 'time': 0.2},
                                             {'step': 4, 'time': 0.3, 'loss': 0.6}])
-        self.assertEqual([(r['rung'], r['value'], r['goes_on']) for r in first.reached], [(0, 0.8, True), (1, 0.6, True)])
+        self.assertEqual([(r['rung'], r['value'], r['goes_on']) for r in first.progress.reached], [(0, 0.8, True), (1, 0.6, True)])
         self.assertIsNone(first.reason)
         # A second trial worse at rung 2: n = 2 = factor, kept 1, one better: pruned, its cancel file written.
         second = self.watch('b', recorded, [{'step': 2, 'time': 0.1, 'loss': 0.9}, {'step': 4, 'time': 0.2, 'loss': 0.1}])
-        self.assertEqual([(r['rung'], r['value'], r['n'], r['kept'], r['goes_on']) for r in second.reached],
+        self.assertEqual([(r['rung'], r['value'], r['n'], r['kept'], r['goes_on']) for r in second.progress.reached],
                          [(0, 0.9, 2, 1, False)])
         self.assertEqual(second.reason, 'pruned')
         self.assertTrue((self.base / 'b' / launcher.CANCEL_FILE).exists())
         self.assertIn('rung 1 (step 2)', second.problem)
         # A third, better at both rungs: n = 3, kept 2.
         third = self.watch('c', recorded, [{'step': 2, 'time': 0.1, 'loss': 0.5}, {'step': 4, 'time': 0.2, 'loss': 0.4}])
-        self.assertEqual([(r['n'], r['kept'], r['goes_on']) for r in third.reached], [(3, 2, True), (2, 1, True)])
+        self.assertEqual([(r['n'], r['kept'], r['goes_on']) for r in third.progress.reached], [(3, 2, True), (2, 1, True)])
         self.assertEqual(recorded, {0: [0.8, 0.9, 0.5], 1: [0.6, 0.4]})
         # A trial with no value of the metric records nothing and goes on.
         fourth = self.watch('d', recorded, [{'step': 2, 'time': 0.1, 'other': 1.0}])
-        self.assertEqual(fourth.reached, [])
+        self.assertEqual(fourth.progress.reached, [])
         self.assertIsNone(fourth.reason)
 
     def test_appended_lines_are_read_on(self):
         recorded = {0: [0.1]}
         watch = self.watch('a', recorded, [{'step': 1, 'time': 0.1, 'loss': 0.9}])
-        self.assertEqual(watch.reached, [])
+        self.assertEqual(watch.progress.reached, [])
         write_log(self.base / 'a', [{'step': 2, 'time': 0.2, 'loss': 0.95}])
         watch.look()
         self.assertEqual(watch.reason, 'pruned')
-        self.assertEqual(watch.latest, {'loss': 0.95})
+        self.assertEqual(watch.progress.latest, {'loss': 0.95})
+
+    def test_final_read_is_evidence_only_even_when_the_rule_would_prune(self):
+        recorded = {0: [0.1]}
+        watch = self.watch('ended', recorded, [{'step': 1, 'time': 0.1, 'loss': 0.3}])
+        write_log(self.base / 'ended', [{'step': 2, 'time': 0.2, 'loss': 0.8},
+                                        {'step': 4, 'time': 0.4, 'loss': 0.05}])
+        watch.end()
+        self.assertIsNone(watch.reason)
+        self.assertFalse((self.base / 'ended' / launcher.CANCEL_FILE).exists())
+        self.assertEqual(recorded, {0: [0.1, 0.8]})
+        self.assertFalse(watch.progress.reached[0]['goes_on'])
+
+    def test_exact_waits_for_same_step_and_never_uses_stale_or_later_validation(self):
+        strategy = dict(self.STRATEGY, observation='exact', metric='valid', better='higher')
+        recorded = {0: [0.7], 1: [0.6], 2: [0.5]}
+        watch = self.watch('sparse', recorded, [
+            dict(step=1, time=1, valid=0.1), dict(step=2, time=2, loss=1), dict(step=2, time=2.1, valid=None)
+        ], strategy)
+        self.assertIsNone(watch.reason)
+        self.assertEqual(watch.progress.reached, [])
+        write_log(self.base / 'sparse', [dict(step=2, time=2.2, valid=0.7), dict(step=2, time=2.3, valid=0.2),
+                                        dict(step=5, time=5, valid=0.15), dict(step=8, time=8, loss=1)])
+        watch.look()
+        watch.look()
+        self.assertIsNone(watch.reason)
+        self.assertEqual(recorded, {0: [0.7, 0.7], 1: [0.6], 2: [0.5]})
+        self.assertEqual(watch.progress.skipped, [dict(rung=1, at=4)])
+        write_log(self.base / 'sparse', [dict(step=8, time=8.1, valid=0.4)])
+        watch.look()
+        self.assertEqual(watch.reason, 'pruned')
+        self.assertEqual(recorded[2], [0.5, 0.4])
+        self.assertEqual([(r['observed_step'], r['observed_time']) for r in watch.progress.reached],
+                         [(2, 2.2), (8, 8.1)])
+
+    def test_exact_replay_skips_crossed_and_terminal_missing_steps(self):
+        strategy = dict(self.STRATEGY, observation='exact')
+        changed = sweep(strategy=strategy)
+        directory = self.base / 'cached'
+        write_log(directory, [dict(step=1, time=1, loss=0.1), dict(step=8, time=2, loss=0.2),
+                              dict(step=16, time=3, loss=None)])
+        recorded = {}
+        replay = sweeps._TrialMetrics(changed, recorded)
+        scores, latest = sweeps.read_objectives(directory / 'output', changed['objectives'], 'cached', replay=replay)
+        self.assertEqual(recorded, {2: [0.2]})
+        self.assertEqual(scores, dict(loss=0.2))
+        self.assertEqual(latest['skipped_rungs'], [dict(rung=0, at=2), dict(rung=1, at=4), dict(rung=3, at=16)])
+        self.assertEqual(sweeps._rung_list(strategy, [dict(latest=latest, rungs=replay.reached)]), [2, 4, 8, 16, 32])
+
+    def test_exact_missing_on_last_step_is_only_skipped_at_close(self):
+        strategy = dict(self.STRATEGY, observation='exact')
+        watch = self.watch('late', {}, [dict(step=2, time=0.1, loss=None)], strategy)
+        self.assertEqual(watch.progress.skipped, [])
+        watch.end()
+        self.assertEqual(watch.progress.skipped, [dict(rung=0, at=2)])
+        self.assertEqual(watch.progress.reached, [])
+        self.assertIsNone(watch.reason)
+
+    def test_legacy_time_crossings_report_the_actual_observation(self):
+        lines = [dict(step=2, time=0.5, loss=0.3), dict(step=5, time=5, loss=None)]
+        watch = self.watch('seconds', {}, lines, dict(self.STRATEGY, unit='time'))
+        self.assertEqual([(r['at'], r['observed_step'], r['observed_time'], r['crossed_step'], r['crossed_time'])
+                          for r in watch.progress.reached], [(2, 2, 0.5, 5, 5), (4, 2, 0.5, 5, 5)])
+
+    def test_halving_does_not_claim_an_existing_cancellation(self):
+        watch = self.watch('manual', {0: [0.1]}, [{'step': 1, 'time': 0.1, 'loss': 0.3}])
+        directory = self.base / 'manual'
+        (directory / launcher.CANCEL_FILE).write_bytes(b'owner')
+        write_log(directory, [{'step': 2, 'time': 0.2, 'loss': 0.8}])
+        watch.look()
+        self.assertIsNone(watch.reason)
+        self.assertEqual((directory / launcher.CANCEL_FILE).read_bytes(), b'owner')
 
     def test_minutes_stop_a_trial(self):
         document = sweep()
@@ -293,6 +364,14 @@ class Checking(unittest.TestCase):
 
     def test_a_good_sweep_checks(self):
         self.assertEqual(self.problems(sweep()), [])
+
+    def test_exact_validation_is_explicit_and_step_only(self):
+        rule = dict(Halving.STRATEGY, observation='exact')
+        self.assertEqual(self.problems(sweep(strategy=rule)), [])
+        self.assertIn('exact', sweeps._strategy_words(sweep(strategy=rule)))
+        self.assertEqual(self.problems(sweep(strategy=dict(rule, observation='latest', unit='time'))), [])
+        for entry in [dict(rule, unit='time'), dict(rule, observation='nearest'), dict(kind='grid', observation='exact')]:
+            self.assertTrue(any(p[2] == '/strategy/observation' for p in self.problems(sweep(strategy=entry))))
 
     def test_the_schema(self):
         found = self.problems(sweep(parameters=[{'path': 'learning_rate', 'values': [1], 'low': 0, 'high': 1}],
@@ -775,6 +854,69 @@ class Running(SweepCase):
             self.assertIsNone(sweeps.show(project, 'g')['run'])
             self.assertEqual(project._execute('SELECT count(*) FROM {schema}.plans').fetchone(), (0,))
             self.assertEqual(project._execute('SELECT count(*) FROM {schema}.definition_versions').fetchone(), (0,))
+
+    def test_extending_halving_replays_completed_measurements_before_launching_one_more_trial(self):
+        strategy = dict(Halving.STRATEGY, metric='val/loss', min=5)
+        params = [dict(path='width', values=[32, 4])]
+
+        def build(name, trials):
+            reference = 'sweeps/' + name
+            self.keep(reference, sweep(strategy=strategy, parameters=params, budget={'trials': trials}))
+            with builds.opened(self.folder) as project:
+                made = plan.build_plan(project, [reference])
+            result = sweeps.execute(self.folder, made)
+            self.assertTrue(result['ok'], result)
+            with builds.opened(self.folder) as project:
+                return sweeps.show(project, name), result['steps']
+
+        fresh, _ = build('fresh', 2)
+        earlier, _ = build('extend', 1)
+        extended, steps = build('extend', 2)
+        self.assertEqual([r['state'] for r in fresh['trials']], ['completed', 'pruned'])
+        self.assertEqual([s['reference'] for s in steps], ['recipes/extend-002'])
+        first, second = extended['trials']
+        self.assertTrue(first['reused'])
+        self.assertEqual(first['run_id'], earlier['trials'][0]['run_id'])
+        self.assertEqual(second['state'], 'pruned', second)
+        self.assertLess(second['latest']['step'], self.SETTINGS['steps'])
+        for before, after in zip(fresh['trials'], extended['trials'], strict=True):
+            def decisions(trial):
+                return [(r['at'], r['value'], r['n'], r['kept'], r['goes_on']) for r in trial['rungs']]
+            self.assertEqual(decisions(before), decisions(after))
+        self.assertEqual(second['rungs'][0]['n'], 2)
+        self.assertEqual(first['latest']['values']['loss'], first['objectives']['loss'])
+        with builds.opened(self.folder) as project:
+            self.assertEqual(sweeps.show(project, 'extend', earlier['run']['id'])['trials'], earlier['trials'])
+
+    def test_new_halving_policy_replays_but_cannot_cancel_previous_success(self):
+        params = [dict(path='width', values=[32, 4])]
+
+        def build(rule):
+            self.keep('sweeps/review', sweep(strategy=rule, parameters=params, budget={'trials': 2}))
+            with builds.opened(self.folder) as project:
+                made = plan.build_plan(project, ['sweeps/review'])
+            result = sweeps.execute(self.folder, made)
+            self.assertTrue(result['ok'], result)
+            with builds.opened(self.folder) as project:
+                return sweeps.show(project, 'review'), result['steps']
+
+        old, launched = build(dict(Halving.STRATEGY, better='higher'))
+        self.assertEqual(old['run']['counts']['completed'], 2)
+        rule = dict(Halving.STRATEGY, observation='exact', metric='val/loss', min=5)
+        new, repeated = build(rule)
+        self.assertEqual(repeated, [])
+        self.assertEqual(new['run']['strategy'], rule)
+        before, after = old['trials'], new['trials']
+        self.assertTrue(all(t['reused'] and t['state'] == 'completed' for t in after))
+        self.assertEqual([t['run_id'] for t in before], [t['run_id'] for t in after])
+        self.assertEqual([t['objectives'] for t in before], [t['objectives'] for t in after])
+        self.assertEqual([r['at'] for r in after[0]['rungs']], [5, 10, 20, 40])
+        self.assertEqual([r['goes_on'] for r in after[1]['rungs']], [False])
+        self.assertAlmostEqual(after[1]['rungs'][0]['value'], 1.1 * (0.25 + math.exp(-5 / 8)))
+        for item in launched:
+            self.assertFalse((Path(item['directory']) / launcher.CANCEL_FILE).exists())
+        with builds.opened(self.folder) as project:
+            self.assertEqual(sweeps.show(project, 'review', old['run']['id'])['trials'], before)
 
     def test_a_grid_reuses_its_built_trials(self):
         document = sweep(strategy={'kind': 'grid'}, parameters=[{'path': 'width', 'values': [4, 8, 16]}],

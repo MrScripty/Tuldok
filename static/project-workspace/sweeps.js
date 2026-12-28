@@ -113,7 +113,14 @@
   function strategyWords(s) {
     if (s.kind === 'grid') return 'Every point of the grid, in order.';
     if (s.kind === 'random') return 'Random draws (seed ' + s.seed + ').';
-    return 'Random draws (seed ' + s.seed + '), stopping a trial at a rung (' + (s.unit === 'time' ? 'seconds' : 'steps') + ' ' + s.min + ', ×' + (s.factor || 3) + ' after) when its ' + s.metric + ' is not among the best 1/' + (s.factor || 3) + ' there.';
+    const factor = s.factor || 3;
+    const observation = s.observation === 'exact'
+      ? 'Compare only scores at the exact step. Skip missing scores.'
+      : 'Use the latest finite score when the trial reaches each rung.';
+    const first = s.unit === 'time' ? s.min + ' s' : 'step ' + s.min;
+    return 'Random draws (seed ' + s.seed + '). Compare ' + s.metric + ' (' +
+      s.better + ' is better) starting at ' + first + '. Multiply the threshold by ' + factor +
+      ' for each new rung. Keep the best 1/' + factor + ' once ' + factor + ' scores are available. ' + observation;
   }
 
   /** The sweep's sections, into frag; the parts that a reading sets in place are kept in v.parts. */
@@ -267,12 +274,17 @@
   }
 
   // ---- The trials ---------------------------------------------------------------------------------------------------
+  const trialCount = a => plural(a.trials.length, 'trial') + (a.run ? ' of this run' : '');
   function trialTable(v) {
     const a = v.answer, sec = h('section', 'bench-all sw-trials');
-    sec.appendChild(sect('Trials', plural(a.trials.length, 'trial') + (a.run ? ' of this run' : '')));
+    const heading = sect('Trials', trialCount(a));
+    sec.appendChild(heading);
+    v.parts.trialCount = heading.querySelector('.sum').firstChild;
     const t = h('table', 'tv sw-table'); t.setAttribute('aria-label', 'The trials of ' + a.title);
     const thead = h('thead'), tr = h('tr');
-    for (const [label, cls] of [['#', 'n']].concat(a.parameters.map(p => [p.path, 'n mono']), [['State'], ['Rung']], a.objectives.map(o => [title(o), 'n']), [['Time', 'n'], ['']])) tr.appendChild(h('th', cls || null, label));
+    const rule = a.run?.strategy || a.strategy;
+    const rung = rule.kind === 'halving' ? 'Rung (' + rule.metric + ')' : 'Rung';
+    for (const [label, cls] of [['#', 'n']].concat(a.parameters.map(p => [p.path, 'n mono']), [['State'], [rung]], a.objectives.map(o => [title(o), 'n']), [['Time', 'n'], ['']])) tr.appendChild(h('th', cls || null, label));
     thead.appendChild(tr); t.appendChild(thead);
     const tb = h('tbody'); v.parts.rows = new Map(); v.parts.tbody = tb;
     for (const trial of a.trials) tb.appendChild(trialRow(v, trial));
@@ -301,13 +313,27 @@
     setRow(v, trial);
     return tr;
   }
+  function rungText(trial, rule) {
+    const last = (trial.rungs || []).at(-1), missed = trial.latest?.skipped_rungs || [];
+    const words = [];
+    if (last) {
+      words.push('Rung ' + (last.rung + 1));
+      if (last.observed_step != null) {
+        const time = rule?.unit === 'time' ? ' (' + shown(last.observed_time) + ' s)' : '';
+        words.push(shown(last.value) + ' at step ' + last.observed_step + time);
+      }
+      if (!last.goes_on) words.push(trial.state === 'pruned' ? 'pruned' : 'outside cutoff');
+    }
+    if (missed.length) words.push('No score at ' + (missed.length === 1 ? 'step ' : 'steps ') +
+      missed.map(r => r.at).join(', '));
+    return words.join(' · ');
+  }
   function setRow(v, trial) {
     const { tr, cells, open } = v.parts.rows.get(trial.number), a = v.answer;
     const tone = TRIAL_TONE[trial.state] || 'neutral', cls = 'state ' + (tone === 'pending' ? 'warn' : tone);
     if (cells.chip.className !== cls) cells.chip.className = cls;
     setText(cells.chipText, trial.state + (trial.reused ? ' (built before)' : ''));
-    const last = (trial.rungs || []).slice(-1)[0];
-    setText(cells.rung, last ? 'rung ' + (last.rung + 1) + (last.goes_on ? '' : ', stopped there') : '');
+    setText(cells.rung, rungText(trial, a.run?.strategy));
     a.objectives.forEach((o, i) => setText(cells.objectives[i], shown(trial.objectives && trial.objectives[o.metric])));
     setText(cells.seconds, trial.seconds == null ? (trial.state === 'running' && trial.latest ? 'step ' + trial.latest.step : '') : minutes(trial.seconds));
     if (open.disabled !== !trial.defined) open.disabled = !trial.defined;
@@ -325,7 +351,7 @@
       if (live !== v) return;
       v.parts.definition(current);
       const answer = trialView(current);
-      const columns = a => JSON.stringify([a.run?.id, a.parameters.map(p => p.path), a.objectives]);
+      const columns = a => JSON.stringify([a.run?.id, !!a.trials.length, a.parameters.map(p => p.path), a.objectives]);
       const rebuild = columns(answer) !== columns(v.answer);
       v.at = Date.now(); v.answer = answer;
       if (act) v.act = act;
@@ -334,6 +360,7 @@
       if (option && option.textContent !== word) option.textContent = word;
       if (rebuild) putInPlace(v.parts.table, trialTable(v), document.getElementById('main'));
       else for (const trial of answer.trials) { if (v.parts.rows.has(trial.number)) setRow(v, trial); else v.parts.tbody.appendChild(trialRow(v, trial)); }
+      setText(v.parts.trialCount, trialCount(answer));
       if (v.parts.pc._key !== JSON.stringify(answer.axes)) drawAxes(v);
       const done = answer.trials.filter(t => t.state === 'completed');
       if (v.parts.chart._key !== JSON.stringify([answer.objectives, done.map(t => [t.number, t.objectives]), answer.frontier])) drawChart(v);

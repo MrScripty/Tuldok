@@ -96,10 +96,13 @@ class Rungs:
     def __init__(self, points):
         self.points, self.next = points, 0
 
-    def feed(self, at, value):
+    def feed(self, at, value, *, exact=False, final=False):
         crossed = []
         while self.next < len(self.points) and at >= self.points[self.next]:
-            crossed.append((self.next, self.points[self.next], value))
+            point = self.points[self.next]
+            if exact and at == point and value is None and not final:
+                break  # A separate validation line can still arrive at this step.
+            crossed.append((self.next, point, value if not exact or at == point else None))
             self.next += 1
         return crossed
 
@@ -134,13 +137,16 @@ def _objective_of(log, objective):
     return finite[-1]
 
 
-def read_objectives(output, objectives, run_id=''):
+def read_objectives(output, objectives, run_id='', *, replay=None):
     """{metric: value} of a trial's output directory as its training log now is (None where it has none)."""
     run = training.Run(run_id, 'succeeded', output)
     with training._Read(run, training.METRICS) as log:
         if log is None:
             return {item['metric']: None for item in objectives}, None
         latest = {'step': int(log.steps[-1]), 'time': float(log.times[-1])} if len(log.steps) else None
+        if replay is not None and latest:
+            replay.consume(log, final=True)
+            latest.update(replay.details())
         return {item['metric']: _objective_of(log, item) for item in objectives}, latest
 
 
@@ -297,6 +303,10 @@ def _strategy_words(document):
         rungs = ', '.join(f'{point:g}' for point in rung_points(strategy)[:4])
         words = (f'random draws (seed {strategy.get("seed")}) with successive halving on {strategy.get("metric")} at '
                  f'{strategy.get("unit", "step")}s {rungs}, … (keeping the best 1/{strategy.get("factor", DEFAULT_FACTOR)})')
+        if strategy.get('observation') == 'exact':
+            words += ' using exact steps only, skipping missing scores'
+        else:
+            words += ' using the latest finite score at each crossing'
     limit = f'at most {budget["trials"]} trials' + (f' and {budget["minutes"]:g} minutes' if budget.get('minutes') else '')
     return f'Trials of {document["recipe"]} by {words}, {limit}, one at a time.'
 
@@ -379,13 +389,12 @@ def _connect(dsn):
     return psycopg.connect(store.connection_info(dsn), autocommit=True)
 
 
-class _Watch:
-    """Reads a running trial's metrics, records where it is, and stops it when halving prunes it or time is up."""
+class _TrialMetrics:
+    """Consume each log line once, whether read live or from an earlier completed fit."""
 
-    def __init__(self, sweep, connection, schema, run_id, number, recorded, deadline, clock):
-        self.sweep, self.connection, self.schema = sweep, connection, schema
-        self.sweep_run, self.number, self.recorded = run_id, number, recorded
-        self.deadline, self.clock = deadline, clock
+    def __init__(self, sweep, recorded):
+        self.recorded = recorded
+        self.prune = None
         strategy = sweep['strategy']
         self.halving = strategy if strategy['kind'] == 'halving' else None
         self.rungs = Rungs(rung_points(strategy)) if self.halving else None
@@ -394,9 +403,75 @@ class _Watch:
             self.metrics.append(self.halving['metric'])
         self.pointer = {name: 0 for name in self.metrics}
         self.latest = {name: None for name in self.metrics}
-        self.best = {name: None for name in self.metrics}
+        self.observed = None
         self.position = 0
-        self.reached = []        # the rungs recorded: {rung, at, value, n, kept, goes_on}
+        self.reached = []
+        self.skipped = []
+
+    def details(self):
+        details = dict(values=dict(self.latest))
+        if self.skipped:
+            details['skipped_rungs'] = list(self.skipped)
+        return details
+
+    def consume(self, log, *, compare=True, final=False):
+        count = len(log.steps)
+        if count < self.position or not count:
+            return False
+        previous = self.position
+        skipped = len(self.skipped)
+        for index in range(self.position, count):
+            for name in self.metrics:
+                held = log.series.get(name)
+                if held is None:
+                    continue
+                positions, values = held
+                while self.pointer[name] < len(positions) and positions[self.pointer[name]] <= index:
+                    value = values[self.pointer[name]]
+                    if math.isfinite(value):
+                        self.latest[name] = value
+                        if self.halving and name == self.halving['metric']:
+                            self.observed = positions[self.pointer[name]]
+                    self.pointer[name] += 1
+            if compare and self.halving and self.prune is None:
+                self._compare(log, index)
+        if compare and final and self.halving and self.prune is None:
+            # The final read can have zero new lines and an unresolved exact rung.
+            self._compare(log, count - 1, final=True)
+        self.position = count
+        return previous != count or len(self.skipped) != skipped
+
+    def _compare(self, log, index, *, final=False):
+        rule = self.halving
+        unit = rule.get('unit', 'step')
+        exact = rule.get('observation') == 'exact'
+        at = log.steps[index] if unit == 'step' else log.times[index]
+        score = self.latest[rule['metric']] if not exact or self.observed == index else None
+        for rung, point, value in self.rungs.feed(at, score, exact=exact, final=final):
+            if value is None:
+                if exact:
+                    self.skipped.append(dict(rung=rung, at=point))
+                continue
+            held = self.recorded.setdefault(rung, [])
+            keep, n, kept = goes_on(value, held, rule['better'], rule.get('factor', DEFAULT_FACTOR))
+            held.append(value)
+            self.reached.append(dict(rung=rung, at=point, value=value, n=n, kept=kept, goes_on=keep,
+                                     observed_step=log.steps[self.observed], observed_time=log.times[self.observed],
+                                     crossed_step=log.steps[index], crossed_time=log.times[index]))
+            if not keep:
+                self.prune = (f"Pruned by successive halving at rung {rung + 1} ({unit} {point}). "
+                              f"{rule['metric']} {value:.6g} was not among the best {kept} of {n}.")
+                break
+
+
+class _Watch:
+    """Reads a running trial's metrics, records where it is, and stops it when halving prunes it or time is up."""
+
+    def __init__(self, sweep, connection, schema, run_id, number, recorded, deadline, clock):
+        self.connection, self.schema = connection, schema
+        self.sweep_run, self.number = run_id, number
+        self.deadline, self.clock = deadline, clock
+        self.progress = _TrialMetrics(sweep, recorded)
         self.reason = None       # pruned, minutes
         self.problem = None
         self.directory = self.output = self.run_id = None
@@ -431,23 +506,27 @@ class _Watch:
             pass
 
     def _stop(self, reason, problem):
-        if self.reason is None:
-            self.reason, self.problem = reason, problem
-            try:
-                os.close(os.open(os.path.join(self.directory, launcher.CANCEL_FILE),
-                                 os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644))
-            except OSError:
-                pass  # the run ended meanwhile
+        if self.reason is not None or self.done.is_set():
+            return
+        try:
+            os.close(os.open(os.path.join(self.directory, launcher.CANCEL_FILE),
+                             os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644))
+        except OSError:
+            return  # Do not take credit for an existing cancellation. Retry transient failures on the next look.
+        self.reason, self.problem = reason, problem
 
     def look(self, final=False):
         with self.lock:
             if self.output is None:
                 return
+            previous = len(self.progress.reached) + len(self.progress.skipped)
             changed = False
             run = training.Run(self.run_id or '', 'running', self.output)
             with training._Read(run, training.METRICS) as log:
                 if log is not None:
-                    changed = self._lines(log)
+                    changed = self.progress.consume(log, compare=self.reason is None, final=final)
+                    if not final and self.progress.prune:
+                        self._stop('pruned', self.progress.prune)
                     step = int(log.steps[-1]) if len(log.steps) else None
                     at = float(log.times[-1]) if len(log.times) else None
                 else:
@@ -455,49 +534,13 @@ class _Watch:
             if not final and self.reason is None and self.deadline is not None and self.clock() >= self.deadline:
                 self._stop('minutes', 'The sweep\'s minutes were spent while it ran.')
             now = self.clock()
-            if changed and (final or now - self.written >= LATEST_SECONDS or self.reached and self._fresh_rung):
-                self._fresh_rung = False
+            fresh = len(self.progress.reached) + len(self.progress.skipped) > previous
+            if changed and (final or now - self.written >= LATEST_SECONDS or fresh):
                 self.written = now
-                latest = {'step': step, 'time': at, 'values': dict(self.latest)}
+                latest = {'step': step, 'time': at, **self.progress.details()}
                 self.connection.execute(_q(self.schema, 'UPDATE {schema}.sweep_trials SET latest = %s, rungs = %s '
                                                         'WHERE sweep_run = %s AND number = %s'),
-                                        (Jsonb(latest), Jsonb(self.reached), self.sweep_run, self.number))
-
-    _fresh_rung = False
-
-    def _lines(self, log):
-        count = len(log.steps)
-        if count <= self.position:
-            return False
-        for index in range(self.position, count):
-            for name in self.metrics:
-                held = log.series.get(name)
-                if held is None:
-                    continue
-                positions, values = held
-                while self.pointer[name] < len(positions) and positions[self.pointer[name]] <= index:
-                    value = values[self.pointer[name]]
-                    if math.isfinite(value):
-                        self.latest[name] = value
-                    self.pointer[name] += 1
-            if self.halving and self.reason is None:
-                at = log.steps[index] if self.halving.get('unit', 'step') == 'step' else log.times[index]
-                for rung, point, value in self.rungs.feed(at, self.latest[self.halving['metric']]):
-                    if value is None:
-                        continue
-                    held = self.recorded.setdefault(rung, [])
-                    keep, n, kept = goes_on(value, held, self.halving['better'], self.halving.get('factor', DEFAULT_FACTOR))
-                    held.append(value)
-                    self.reached.append({'rung': rung, 'at': point, 'value': value, 'n': n, 'kept': kept,
-                                         'goes_on': keep})
-                    self._fresh_rung = True
-                    if not keep:
-                        unit = self.halving.get('unit', 'step')
-                        self._stop('pruned', f'Pruned by successive halving at rung {rung + 1} ({unit} {point}): '
-                                             f'{self.halving["metric"]} {value:.6g} was not among the best {kept} of {n}.')
-                        break
-        self.position = count
-        return True
+                                        (Jsonb(latest), Jsonb(self.progress.reached), self.sweep_run, self.number))
 
 
 def _now():
@@ -653,9 +696,10 @@ def _run(build, folder, dsn, connection, schema, run_id, reference, sweep, recip
             _end_trial(connection, schema, run_id, number, 'failed', problem=problem)
             continue
         if built:
-            found, latest = read_objectives(product['directory'], sweep['objectives'], product['run_id'])
+            replay = _TrialMetrics(sweep, recorded) if sweep['strategy']['kind'] == 'halving' else None
+            found, latest = read_objectives(product['directory'], sweep['objectives'], product['run_id'], replay=replay)
             _end_trial(connection, schema, run_id, number, 'completed', run=product['run_id'], objectives=found,
-                       latest=latest)
+                       latest=latest, rungs=replay.reached if replay else None)
             continue
         if build.expect is not None:
             build.expect.setdefault('definitions', {})[trial] = _sha256(text)
@@ -676,7 +720,7 @@ def _run(build, folder, dsn, connection, schema, run_id, reference, sweep, recip
         outer('end', item)
         output = os.path.join(item['directory'], builds.OUTPUT)
         found, latest = read_objectives(output, sweep['objectives'], item['run_id'])
-        latest = latest and {**latest, 'values': {name: value for name, value in watch.latest.items()}}
+        latest = latest and {**latest, **watch.progress.details()}
         if item['state'] == 'succeeded':
             state, why = 'completed', None
         elif item['state'] == 'cancelled' and watch.reason == 'pruned':
@@ -689,7 +733,7 @@ def _run(build, folder, dsn, connection, schema, run_id, reference, sweep, recip
             connection.execute(_q(schema, 'UPDATE {schema}.runs SET problem = %s WHERE id = %s'),
                                (why, item['run_id']))
         _end_trial(connection, schema, run_id, number, state, run=item['run_id'], objectives=found, latest=latest,
-                   problem=why, seconds=item.get('seconds'), rungs=watch.reached)
+                   problem=why, seconds=item.get('seconds'), rungs=watch.progress.reached)
         if build.gpu_problem:
             return 'failed', build.gpu_problem
         if state == 'stopped':
@@ -807,7 +851,8 @@ def _rung_list(strategy, trials):
     if strategy['kind'] != 'halving':
         return []
     points = rung_points(strategy)
-    reached = max([rung['rung'] for trial in trials for rung in trial['rungs'] or []], default=-1)
+    reached = max((rung['rung'] for trial in trials
+                   for rung in (trial['rungs'] or []) + (trial.get('latest') or {}).get('skipped_rungs', [])), default=-1)
     return points[:max(2, reached + 2)]
 
 

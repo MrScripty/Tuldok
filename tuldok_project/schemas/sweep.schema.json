@@ -290,6 +290,12 @@
                   "time"
                 ]
               },
+              "observation": {
+                "enum": [
+                  "latest",
+                  "exact"
+                ]
+              },
               "min": {
                 "type": "number",
                 "exclusiveMinimum": 0

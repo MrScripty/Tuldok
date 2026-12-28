@@ -1411,7 +1411,7 @@ build of it alone, and one approval covers its whole budget.
 | --- | --- | --- |
 | `recipe` | yes | reference to `recipes/`: the recipe whose `run.settings` it varies. That recipe has `run.command` and its settings written in it (not `settings_file`) |
 | `parameters` | yes | 1 to 16 objects: `path`, a dotted path into `run.settings` (a part of digits indexes a list; every part but the last exists in the recipe as an object or a list), and either `values` (1 to 64 distinct numbers, texts, booleans or null) or a range `low` < `high` with `scale` (`linear`, the default, or `log`, then `low` > 0), `integer` (whole numbers) and `count` (2 to 64 points, for a grid). Each path once |
-| `strategy` | yes | `{"kind": "grid"}` (every range has `count`; at most 100,000 points), `{"kind": "random", "seed"}`, or `{"kind": "halving", "seed", "metric", "better", "unit", "min", "factor"}`: random draws, and a trial stops early at a rung `min × factor^k` (in `step`s, the default, or seconds of `time`) where it is not among the best `1/factor` of the values of `metric` recorded there (`factor` 2 to 8, default 3) |
+| `strategy` | yes | Use `grid` with a `count` for each range and at most 100,000 points, `random` with a `seed`, or `halving` with `seed`, `metric`, `better`, `min` and optional `unit`, `factor`, `observation`. |
 | `objectives` | yes | one or two objects with distinct `metric` (a series the trials log in `training/metrics.jsonl`, or `time` or `step`, the last logged), `better` (`lower` or `higher`), `take` (`last`, the default, or `best`) and an optional `title` |
 | `budget` | yes | `trials` (1 to 1,000), optional `minutes` (above 0, at most 10,080) and `concurrency` (only 1: trials run one after another) |
 
@@ -1427,6 +1427,39 @@ and its values set in `run.settings`, `derived_from` the recipe, `change`
 an unsaved edit and saved like any other. A trial of the same sweep with the
 same text that is built already is reused, not run again.
 
+**Early stopping with successive halving.** Randomly drawn trials
+reach comparison points (rungs) at `min × factor^k`, starting at
+`k = 0` for up to 32 rungs. The factor ranges from 2 to 8 and
+defaults to 3. Use `unit: "step"` (default) for whole training steps
+or `unit: "time"` for elapsed seconds from the log.
+
+- Omit `observation` or choose `"latest"` to keep the original rule.
+  Use the latest finite score at or before the first log line reaching
+  or crossing each threshold. A single score can count at several
+  rungs. With sparse logging, trials may have measured that score at
+  different steps. A rung with no score contributes nothing.
+- Choose `"exact"` for step-based validation. Log the metric at
+  the scheduled step before advancing. The first finite value at that
+  step counts, including on a separate validation line. Passing the
+  step or ending there without a finite score skips the comparison.
+  Later lines cannot reopen it. Log steps in order. Time-based sweeps
+  require `"latest"`. Older versions reject the new field, so omit
+  it for projects that must remain readable there.
+
+Each score joins the earlier scores for that rung in this sweep run.
+With `n` scores including this one, continue until `n` reaches the
+factor. Then request cancellation when at least `ceil(n / factor)`
+scores are strictly better. Ties at the cutoff continue. This is a
+sequential search and trial order matters. Use validation metrics
+here, reserve final evaluation for later and compare scientific
+claims at matched budgets. A pruned fit has done less work.
+
+Reusing a completed trial consumes one trial slot and launches no
+trainer. Its log contributes under the new run's approved rule, up
+to and including the first decision to stop. The prior product,
+its original run and earlier sweep history stay intact. Previously
+saved runs with no recorded comparisons for reused fits stay that way.
+
 Example, `sweeps/lr-width.json`:
 
 ```json
@@ -1439,7 +1472,7 @@ Example, `sweeps/lr-width.json`:
     {"path": "training.learning_rate", "low": 0.0001, "high": 0.01, "scale": "log"},
     {"path": "model.width", "values": [16, 32, 64]}
   ],
-  "strategy": {"kind": "halving", "seed": 7, "metric": "val/loss", "better": "lower", "min": 200, "factor": 3},
+  "strategy": {"kind": "halving", "seed": 7, "metric": "val/loss", "better": "lower", "min": 200, "factor": 3, "observation": "exact"},
   "objectives": [{"metric": "val/loss", "take": "best", "better": "lower"}, {"metric": "time", "better": "lower"}],
   "budget": {"trials": 24, "minutes": 120}
 }
@@ -5761,6 +5794,18 @@ answers a benchmark's subjects: `metrics` the objectives, `settings` the
 parameters, `subjects` the trials (`subject` and `recipe` the trial's
 reference, `number`, `state`, `metrics`, `settings`). Rankings, objective
 values, frontier and rungs use the selected run's recorded rules.
+
+New rung records also give `observed_step` and `observed_time` for
+the score and `crossed_step` and `crossed_time` for the log line
+that triggered the comparison. Times use seconds. Old records can
+lack these fields. With exact observations, `latest.skipped_rungs`
+lists any missed comparisons as zero-based `rung` and target step
+`at`. A skipped comparison adds no score. The table numbers rungs
+from one. A false `goes_on` describes the decision. Only trial state
+`pruned` confirms cancellation by this rule. Reused fits and fits
+already finished when the log is read can remain `completed` even
+when a score fell outside the cutoff.
+
 `run.parameters` gives the approved ranges and choices, including untried
 ones. The axes describe observed trial values. For older runs without a
 retained definition, `run.parameters` is null. If the definition changed,
