@@ -9396,6 +9396,31 @@ Keep this result conditional on one installation and very short fits.
 Repeat on a fresh source panel and more seeds before drawing broader
 conclusions. This CPU check preceded the shared GPU studies.
 
+## A9 · Find models and evaluations in a saved copy
+
+At `63aaa6f4`, offline verification tells a recipient to look up a
+reference in products.json and then find its opaque run directory.
+The curves study alone has 33 directories. Give the recipient a
+portable offline index with run folders, nested filenames, sizes,
+benchmark subjects and enough provenance to distinguish revisions,
+working files and adopted outputs. The local product reader owns
+the CLI option, index, verification walk, tests and user guidance.
+Keep the inventory and ordinary verification unchanged.
+
+Generate only on request, beside the copy. Check the whole copy
+before publishing. Collect file sizes in the same integrity walk.
+Bound the extra memory. Do not overwrite a file, follow an output
+link or load scripts, remote assets or saved file contents in the
+page. Expose the status at generation time and how to recheck it.
+Retain exact JSON behavior and avoid machine-specific paths.
+
+Check moved copies without a database, nested and unusual names,
+altered bytes, broken links, interrupted publication, access modes
+and limits. Verify both phone and desktop layouts in an isolated
+browser. Check the actual image, plume and nonlinear regression
+studies against independent counts and sizes and repeat the restore
+from the user's local backup. Preserve all original archives.
+
 ## A8 · Keep trained outputs with a local study
 
 The model-family guide starts in temporary storage. A Git export by
