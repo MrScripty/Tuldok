@@ -5299,6 +5299,27 @@ for the changed Python files and Git whitespace checks passed.
   test_tuldok_project_assessment.Criteria
 ```
 
+## B18 · Reduce repeated diagnosis latency across three studies
+
+At `df779116`, profile repeated B11 comparisons in the committed
+project reader. Scope any optimization to measured redundant work
+inside a request. Keep per-request checks of both evaluations, both
+fits and shared data, fresh status after edits and damage, exact
+rankings and lineage. The case reader owns the affected implementation,
+focused tests, benchmark harness and acceptance record. Stop if a
+shortcut requires trusting a previous request. No project format or
+public API change.
+
+Run the B10 quick validation matrices in disposable storage on CPU.
+Use B11's six alternating pairs of fresh processes per project, both
+seeds and 12 warm requests per process. Compare the median of warm
+process medians with the unmodified checkout on the same projects.
+Target at least 10% less warm time on each, with no more than 10%
+increase in first access on any. Require identical complete response
+digests and run IDs, 5 product checks per comparison, agreement with
+the raw case files and rejection of changed selected products. Record
+misses and host pressure. These are automated latency measurements.
+
 ## B10 · Recover the worst regressions from local experiment records
 
 The research benchmarking maintainer owns
