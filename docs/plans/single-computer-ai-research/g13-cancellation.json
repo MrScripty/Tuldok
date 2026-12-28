@@ -1,0 +1,1595 @@
+{
+  "protocol": "G13",
+  "A": "101902239b99df2e4778e56757136228ef3d42a3",
+  "B": "7d8435b22b1c8d83cd8bd296fd52abaa3349a81c",
+  "observations": [
+    "target",
+    "observed_step",
+    "crossed_step",
+    "val/loss",
+    "population",
+    "kept",
+    "goes_on"
+  ],
+  "skipped_exact_step": 10,
+  "metrics": {
+    "A": {
+      "median_gap": 68,
+      "median_full_seconds": 4.257
+    },
+    "B": {
+      "median_gap": 14,
+      "median_full_seconds": 4.395
+    }
+  },
+  "results": {
+    "1A": {
+      "steady": {
+        "id": "3e4c82f81b084705a2eb371174bde900",
+        "elapsed": 8.727198,
+        "trials": [
+          {
+            "rate": 1e-06,
+            "fit": "19f3ab1b18ce4ea08c18b3d4f1b11eab",
+            "state": "completed",
+            "seconds": 4.271,
+            "logged_steps": 240,
+            "cutoff_gap": null,
+            "observations": [
+              [
+                20,
+                20,
+                20,
+                5.710134983062744,
+                1,
+                1,
+                true
+              ],
+              [
+                40,
+                40,
+                40,
+                5.709609508514404,
+                1,
+                1,
+                true
+              ],
+              [
+                80,
+                80,
+                80,
+                5.708566665649414,
+                1,
+                1,
+                true
+              ],
+              [
+                160,
+                160,
+                160,
+                5.706479072570801,
+                1,
+                1,
+                true
+              ]
+            ],
+            "losses_sha256": "eb38760d2588f58b1cfe5f429693ced749617e03847d46bb9b448c80212c1b84"
+          },
+          {
+            "rate": 0.002,
+            "fit": "53445a2317f7414caa10baf46192599d",
+            "state": "completed",
+            "seconds": 4.252,
+            "logged_steps": 240,
+            "cutoff_gap": null,
+            "observations": [
+              [
+                20,
+                20,
+                20,
+                4.679516792297363,
+                2,
+                1,
+                true
+              ],
+              [
+                40,
+                40,
+                40,
+                3.6855039596557617,
+                2,
+                1,
+                true
+              ],
+              [
+                80,
+                80,
+                80,
+                2.8599119186401367,
+                2,
+                1,
+                true
+              ],
+              [
+                160,
+                160,
+                160,
+                2.48321533203125,
+                2,
+                1,
+                true
+              ]
+            ],
+            "losses_sha256": "7abca603dcc4a7bb6bcbf7a97c79077a90ead26c40da9c8ffba4d92445bc76ef"
+          }
+        ]
+      },
+      "fresh": {
+        "id": "02e3959050f24289b7b74255bf03b41c",
+        "elapsed": 8.079921,
+        "trials": [
+          {
+            "rate": 0.002,
+            "fit": "41675ae8a06049319f6a50d586a54e28",
+            "state": "completed",
+            "seconds": 4.269,
+            "logged_steps": 240,
+            "cutoff_gap": null,
+            "observations": [
+              [
+                20,
+                20,
+                20,
+                4.679516792297363,
+                1,
+                1,
+                true
+              ],
+              [
+                40,
+                40,
+                40,
+                3.6855039596557617,
+                1,
+                1,
+                true
+              ],
+              [
+                80,
+                80,
+                80,
+                2.8599119186401367,
+                1,
+                1,
+                true
+              ],
+              [
+                160,
+                160,
+                160,
+                2.48321533203125,
+                1,
+                1,
+                true
+              ]
+            ],
+            "losses_sha256": "7abca603dcc4a7bb6bcbf7a97c79077a90ead26c40da9c8ffba4d92445bc76ef"
+          },
+          {
+            "rate": 1e-06,
+            "fit": "0e9615e8d2dc4531a7731cb97e228c0f",
+            "state": "pruned",
+            "seconds": 3.616,
+            "logged_steps": 88,
+            "cutoff_gap": 68,
+            "observations": [
+              [
+                20,
+                20,
+                20,
+                5.710134983062744,
+                2,
+                1,
+                false
+              ]
+            ],
+            "losses_sha256": "2e084c8e203c04044476ba408968d39a0829b432d2c48a90ffb28acdf6d2fb10"
+          }
+        ]
+      }
+    },
+    "1B": {
+      "steady": {
+        "id": "aadc4ae9a15f4eba9e0a50d70ed46385",
+        "elapsed": 8.857177,
+        "trials": [
+          {
+            "rate": 1e-06,
+            "fit": "a6cb5bb28ee04a9a82be12a123e449c7",
+            "state": "completed",
+            "seconds": 4.273,
+            "logged_steps": 240,
+            "cutoff_gap": null,
+            "observations": [
+              [
+                20,
+                20,
+                20,
+                5.710134983062744,
+                1,
+                1,
+                true
+              ],
+              [
+                40,
+                40,
+                40,
+                5.709609508514404,
+                1,
+                1,
+                true
+              ],
+              [
+                80,
+                80,
+                80,
+                5.708566665649414,
+                1,
+                1,
+                true
+              ],
+              [
+                160,
+                160,
+                160,
+                5.706479072570801,
+                1,
+                1,
+                true
+              ]
+            ],
+            "losses_sha256": "eb38760d2588f58b1cfe5f429693ced749617e03847d46bb9b448c80212c1b84"
+          },
+          {
+            "rate": 0.002,
+            "fit": "6ee55736ae074956ad80c32e4ea50707",
+            "state": "completed",
+            "seconds": 4.395,
+            "logged_steps": 240,
+            "cutoff_gap": null,
+            "observations": [
+              [
+                20,
+                20,
+                20,
+                4.679516792297363,
+                2,
+                1,
+                true
+              ],
+              [
+                40,
+                40,
+                40,
+                3.6855039596557617,
+                2,
+                1,
+                true
+              ],
+              [
+                80,
+                80,
+                80,
+                2.8599119186401367,
+                2,
+                1,
+                true
+              ],
+              [
+                160,
+                160,
+                160,
+                2.48321533203125,
+                2,
+                1,
+                true
+              ]
+            ],
+            "losses_sha256": "7abca603dcc4a7bb6bcbf7a97c79077a90ead26c40da9c8ffba4d92445bc76ef"
+          }
+        ]
+      },
+      "fresh": {
+        "id": "57dd582ef5dc4ca1adcf266af16e1145",
+        "elapsed": 7.787004,
+        "trials": [
+          {
+            "rate": 0.002,
+            "fit": "e927ab4b25d84e09a81b00713d4c368c",
+            "state": "completed",
+            "seconds": 4.224,
+            "logged_steps": 240,
+            "cutoff_gap": null,
+            "observations": [
+              [
+                20,
+                20,
+                20,
+                4.679516792297363,
+                1,
+                1,
+                true
+              ],
+              [
+                40,
+                40,
+                40,
+                3.6855039596557617,
+                1,
+                1,
+                true
+              ],
+              [
+                80,
+                80,
+                80,
+                2.8599119186401367,
+                1,
+                1,
+                true
+              ],
+              [
+                160,
+                160,
+                160,
+                2.48321533203125,
+                1,
+                1,
+                true
+              ]
+            ],
+            "losses_sha256": "7abca603dcc4a7bb6bcbf7a97c79077a90ead26c40da9c8ffba4d92445bc76ef"
+          },
+          {
+            "rate": 1e-06,
+            "fit": "2ed94cdff07f4bacb6b0c0f4d4646251",
+            "state": "pruned",
+            "seconds": 3.369,
+            "logged_steps": 34,
+            "cutoff_gap": 14,
+            "observations": [
+              [
+                20,
+                20,
+                20,
+                5.710134983062744,
+                2,
+                1,
+                false
+              ]
+            ],
+            "losses_sha256": "d9ceca0efdca43d54968db9404113ac6045a7e219529656cb6c96962ccc58237"
+          }
+        ]
+      }
+    },
+    "2B": {
+      "steady": {
+        "id": "9a289b34993849bf85db41211c1322e3",
+        "elapsed": 8.725416,
+        "trials": [
+          {
+            "rate": 1e-06,
+            "fit": "f33772344a154fdf84aad09f5834ac99",
+            "state": "completed",
+            "seconds": 4.274,
+            "logged_steps": 240,
+            "cutoff_gap": null,
+            "observations": [
+              [
+                20,
+                20,
+                20,
+                5.710134983062744,
+                1,
+                1,
+                true
+              ],
+              [
+                40,
+                40,
+                40,
+                5.709609508514404,
+                1,
+                1,
+                true
+              ],
+              [
+                80,
+                80,
+                80,
+                5.708566665649414,
+                1,
+                1,
+                true
+              ],
+              [
+                160,
+                160,
+                160,
+                5.706479072570801,
+                1,
+                1,
+                true
+              ]
+            ],
+            "losses_sha256": "eb38760d2588f58b1cfe5f429693ced749617e03847d46bb9b448c80212c1b84"
+          },
+          {
+            "rate": 0.002,
+            "fit": "4ffff440025340989869b81cf99d325f",
+            "state": "completed",
+            "seconds": 4.256,
+            "logged_steps": 240,
+            "cutoff_gap": null,
+            "observations": [
+              [
+                20,
+                20,
+                20,
+                4.679516792297363,
+                2,
+                1,
+                true
+              ],
+              [
+                40,
+                40,
+                40,
+                3.6855039596557617,
+                2,
+                1,
+                true
+              ],
+              [
+                80,
+                80,
+                80,
+                2.8599119186401367,
+                2,
+                1,
+                true
+              ],
+              [
+                160,
+                160,
+                160,
+                2.48321533203125,
+                2,
+                1,
+                true
+              ]
+            ],
+            "losses_sha256": "7abca603dcc4a7bb6bcbf7a97c79077a90ead26c40da9c8ffba4d92445bc76ef"
+          }
+        ]
+      },
+      "fresh": {
+        "id": "8931036a72d046cb897ef93e5e3b076e",
+        "elapsed": 8.057387,
+        "trials": [
+          {
+            "rate": 0.002,
+            "fit": "31fd55867fb34e0b97b16b5c97d20652",
+            "state": "completed",
+            "seconds": 4.392,
+            "logged_steps": 240,
+            "cutoff_gap": null,
+            "observations": [
+              [
+                20,
+                20,
+                20,
+                4.679516792297363,
+                1,
+                1,
+                true
+              ],
+              [
+                40,
+                40,
+                40,
+                3.6855039596557617,
+                1,
+                1,
+                true
+              ],
+              [
+                80,
+                80,
+                80,
+                2.8599119186401367,
+                1,
+                1,
+                true
+              ],
+              [
+                160,
+                160,
+                160,
+                2.48321533203125,
+                1,
+                1,
+                true
+              ]
+            ],
+            "losses_sha256": "7abca603dcc4a7bb6bcbf7a97c79077a90ead26c40da9c8ffba4d92445bc76ef"
+          },
+          {
+            "rate": 1e-06,
+            "fit": "9fad681201a64ba0a25d756b436ef3ee",
+            "state": "pruned",
+            "seconds": 3.468,
+            "logged_steps": 34,
+            "cutoff_gap": 14,
+            "observations": [
+              [
+                20,
+                20,
+                20,
+                5.710134983062744,
+                2,
+                1,
+                false
+              ]
+            ],
+            "losses_sha256": "d9ceca0efdca43d54968db9404113ac6045a7e219529656cb6c96962ccc58237"
+          }
+        ]
+      }
+    },
+    "2A": {
+      "steady": {
+        "id": "417aa0798623486f97320b36512ec3b5",
+        "elapsed": 8.759863,
+        "trials": [
+          {
+            "rate": 1e-06,
+            "fit": "4ba12dd16717451287bb88d202822c0f",
+            "state": "completed",
+            "seconds": 4.291,
+            "logged_steps": 240,
+            "cutoff_gap": null,
+            "observations": [
+              [
+                20,
+                20,
+                20,
+                5.710134983062744,
+                1,
+                1,
+                true
+              ],
+              [
+                40,
+                40,
+                40,
+                5.709609508514404,
+                1,
+                1,
+                true
+              ],
+              [
+                80,
+                80,
+                80,
+                5.708566665649414,
+                1,
+                1,
+                true
+              ],
+              [
+                160,
+                160,
+                160,
+                5.706479072570801,
+                1,
+                1,
+                true
+              ]
+            ],
+            "losses_sha256": "eb38760d2588f58b1cfe5f429693ced749617e03847d46bb9b448c80212c1b84"
+          },
+          {
+            "rate": 0.002,
+            "fit": "e2a5e85306654fc8ad6405e19616453b",
+            "state": "completed",
+            "seconds": 4.264,
+            "logged_steps": 240,
+            "cutoff_gap": null,
+            "observations": [
+              [
+                20,
+                20,
+                20,
+                4.679516792297363,
+                2,
+                1,
+                true
+              ],
+              [
+                40,
+                40,
+                40,
+                3.6855039596557617,
+                2,
+                1,
+                true
+              ],
+              [
+                80,
+                80,
+                80,
+                2.8599119186401367,
+                2,
+                1,
+                true
+              ],
+              [
+                160,
+                160,
+                160,
+                2.48321533203125,
+                2,
+                1,
+                true
+              ]
+            ],
+            "losses_sha256": "7abca603dcc4a7bb6bcbf7a97c79077a90ead26c40da9c8ffba4d92445bc76ef"
+          }
+        ]
+      },
+      "fresh": {
+        "id": "683be178af8a4f94b14dbfb0f0a1bbb0",
+        "elapsed": 8.153059,
+        "trials": [
+          {
+            "rate": 0.002,
+            "fit": "9d9240351a8541a3bf6f261fc68ce109",
+            "state": "completed",
+            "seconds": 4.34,
+            "logged_steps": 240,
+            "cutoff_gap": null,
+            "observations": [
+              [
+                20,
+                20,
+                20,
+                4.679516792297363,
+                1,
+                1,
+                true
+              ],
+              [
+                40,
+                40,
+                40,
+                3.6855039596557617,
+                1,
+                1,
+                true
+              ],
+              [
+                80,
+                80,
+                80,
+                2.8599119186401367,
+                1,
+                1,
+                true
+              ],
+              [
+                160,
+                160,
+                160,
+                2.48321533203125,
+                1,
+                1,
+                true
+              ]
+            ],
+            "losses_sha256": "7abca603dcc4a7bb6bcbf7a97c79077a90ead26c40da9c8ffba4d92445bc76ef"
+          },
+          {
+            "rate": 1e-06,
+            "fit": "8d077df2c49d41819c96f75d1254f3cb",
+            "state": "pruned",
+            "seconds": 3.615,
+            "logged_steps": 85,
+            "cutoff_gap": 65,
+            "observations": [
+              [
+                20,
+                20,
+                20,
+                5.710134983062744,
+                2,
+                1,
+                false
+              ]
+            ],
+            "losses_sha256": "611aa6039eb549ff1f5517801724c65e91f5afbcd567d101d89ccd34d57c9045"
+          }
+        ]
+      }
+    },
+    "3A": {
+      "steady": {
+        "id": "b174e8eaab42410fb1527c5afd129626",
+        "elapsed": 8.755849,
+        "trials": [
+          {
+            "rate": 1e-06,
+            "fit": "f0985e7bb2a64a9196109de3f1c3a052",
+            "state": "completed",
+            "seconds": 4.306,
+            "logged_steps": 240,
+            "cutoff_gap": null,
+            "observations": [
+              [
+                20,
+                20,
+                20,
+                5.710134983062744,
+                1,
+                1,
+                true
+              ],
+              [
+                40,
+                40,
+                40,
+                5.709609508514404,
+                1,
+                1,
+                true
+              ],
+              [
+                80,
+                80,
+                80,
+                5.708566665649414,
+                1,
+                1,
+                true
+              ],
+              [
+                160,
+                160,
+                160,
+                5.706479072570801,
+                1,
+                1,
+                true
+              ]
+            ],
+            "losses_sha256": "eb38760d2588f58b1cfe5f429693ced749617e03847d46bb9b448c80212c1b84"
+          },
+          {
+            "rate": 0.002,
+            "fit": "92b9ecd2c23747c2bf151006ba824f5a",
+            "state": "completed",
+            "seconds": 4.257,
+            "logged_steps": 240,
+            "cutoff_gap": null,
+            "observations": [
+              [
+                20,
+                20,
+                20,
+                4.679516792297363,
+                2,
+                1,
+                true
+              ],
+              [
+                40,
+                40,
+                40,
+                3.6855039596557617,
+                2,
+                1,
+                true
+              ],
+              [
+                80,
+                80,
+                80,
+                2.8599119186401367,
+                2,
+                1,
+                true
+              ],
+              [
+                160,
+                160,
+                160,
+                2.48321533203125,
+                2,
+                1,
+                true
+              ]
+            ],
+            "losses_sha256": "7abca603dcc4a7bb6bcbf7a97c79077a90ead26c40da9c8ffba4d92445bc76ef"
+          }
+        ]
+      },
+      "fresh": {
+        "id": "95ec3bef6abe48e1884f638fcad25865",
+        "elapsed": 8.056333,
+        "trials": [
+          {
+            "rate": 0.002,
+            "fit": "c9e796d5bbb5480e8f4bce39babd9e94",
+            "state": "completed",
+            "seconds": 4.248,
+            "logged_steps": 240,
+            "cutoff_gap": null,
+            "observations": [
+              [
+                20,
+                20,
+                20,
+                4.679516792297363,
+                1,
+                1,
+                true
+              ],
+              [
+                40,
+                40,
+                40,
+                3.6855039596557617,
+                1,
+                1,
+                true
+              ],
+              [
+                80,
+                80,
+                80,
+                2.8599119186401367,
+                1,
+                1,
+                true
+              ],
+              [
+                160,
+                160,
+                160,
+                2.48321533203125,
+                1,
+                1,
+                true
+              ]
+            ],
+            "losses_sha256": "7abca603dcc4a7bb6bcbf7a97c79077a90ead26c40da9c8ffba4d92445bc76ef"
+          },
+          {
+            "rate": 1e-06,
+            "fit": "626c024bb8f3494db2a1daf379d490e0",
+            "state": "pruned",
+            "seconds": 3.619,
+            "logged_steps": 128,
+            "cutoff_gap": 108,
+            "observations": [
+              [
+                20,
+                20,
+                20,
+                5.710134983062744,
+                2,
+                1,
+                false
+              ]
+            ],
+            "losses_sha256": "afe3183db6a269807d75e3b37d740b48595e1863503773f2c617fe3ffce9cb72"
+          }
+        ]
+      }
+    },
+    "3B": {
+      "steady": {
+        "id": "fb7744d304db49a0868ea4182dec6ad1",
+        "elapsed": 8.959302,
+        "trials": [
+          {
+            "rate": 1e-06,
+            "fit": "efa5f3dbff164e558f7bc16c5362f7d2",
+            "state": "completed",
+            "seconds": 4.189,
+            "logged_steps": 240,
+            "cutoff_gap": null,
+            "observations": [
+              [
+                20,
+                20,
+                20,
+                5.710134983062744,
+                1,
+                1,
+                true
+              ],
+              [
+                40,
+                40,
+                40,
+                5.709609508514404,
+                1,
+                1,
+                true
+              ],
+              [
+                80,
+                80,
+                80,
+                5.708566665649414,
+                1,
+                1,
+                true
+              ],
+              [
+                160,
+                160,
+                160,
+                5.706479072570801,
+                1,
+                1,
+                true
+              ]
+            ],
+            "losses_sha256": "eb38760d2588f58b1cfe5f429693ced749617e03847d46bb9b448c80212c1b84"
+          },
+          {
+            "rate": 0.002,
+            "fit": "346acde6d2154a63831c4cd76078af35",
+            "state": "completed",
+            "seconds": 4.572,
+            "logged_steps": 240,
+            "cutoff_gap": null,
+            "observations": [
+              [
+                20,
+                20,
+                20,
+                4.679516792297363,
+                2,
+                1,
+                true
+              ],
+              [
+                40,
+                40,
+                40,
+                3.6855039596557617,
+                2,
+                1,
+                true
+              ],
+              [
+                80,
+                80,
+                80,
+                2.8599119186401367,
+                2,
+                1,
+                true
+              ],
+              [
+                160,
+                160,
+                160,
+                2.48321533203125,
+                2,
+                1,
+                true
+              ]
+            ],
+            "losses_sha256": "7abca603dcc4a7bb6bcbf7a97c79077a90ead26c40da9c8ffba4d92445bc76ef"
+          }
+        ]
+      },
+      "fresh": {
+        "id": "b456fcea64714a7988d9b846667d4687",
+        "elapsed": 7.755463,
+        "trials": [
+          {
+            "rate": 0.002,
+            "fit": "b8b247b751ed4f05b74f6a9f4c95dd05",
+            "state": "completed",
+            "seconds": 4.398,
+            "logged_steps": 240,
+            "cutoff_gap": null,
+            "observations": [
+              [
+                20,
+                20,
+                20,
+                4.679516792297363,
+                1,
+                1,
+                true
+              ],
+              [
+                40,
+                40,
+                40,
+                3.6855039596557617,
+                1,
+                1,
+                true
+              ],
+              [
+                80,
+                80,
+                80,
+                2.8599119186401367,
+                1,
+                1,
+                true
+              ],
+              [
+                160,
+                160,
+                160,
+                2.48321533203125,
+                1,
+                1,
+                true
+              ]
+            ],
+            "losses_sha256": "7abca603dcc4a7bb6bcbf7a97c79077a90ead26c40da9c8ffba4d92445bc76ef"
+          },
+          {
+            "rate": 1e-06,
+            "fit": "66e9826d000445989d55e20ef8a1f679",
+            "state": "pruned",
+            "seconds": 3.168,
+            "logged_steps": 24,
+            "cutoff_gap": 4,
+            "observations": [
+              [
+                20,
+                20,
+                20,
+                5.710134983062744,
+                2,
+                1,
+                false
+              ]
+            ],
+            "losses_sha256": "8cdd6988c858e8c2e8d91569d8a8bf9952149ebffd435471b64b1bed0adcc716"
+          }
+        ]
+      }
+    }
+  },
+  "extension_check": {
+    "control": {
+      "id": "da9bb52785184d9aa25e4b5965598c12",
+      "seconds": 8.87888,
+      "trials": [
+        {
+          "rate": 0.002,
+          "fit": "952408233ad94095a8f8dd8c629a3fe9",
+          "state": "completed",
+          "reused": false,
+          "logged_steps": 240,
+          "decisions": [],
+          "missed": [],
+          "validation": [
+            [
+              20,
+              4.679516792297363
+            ],
+            [
+              40,
+              3.6855039596557617
+            ],
+            [
+              60,
+              3.1045384407043457
+            ],
+            [
+              80,
+              2.8599119186401367
+            ],
+            [
+              100,
+              2.6661033630371094
+            ],
+            [
+              120,
+              2.5525975227355957
+            ],
+            [
+              140,
+              2.505929470062256
+            ],
+            [
+              160,
+              2.48321533203125
+            ],
+            [
+              180,
+              2.4702956676483154
+            ],
+            [
+              200,
+              2.46471905708313
+            ],
+            [
+              220,
+              2.456031560897827
+            ],
+            [
+              240,
+              2.4600486755371094
+            ]
+          ]
+        },
+        {
+          "rate": 1e-06,
+          "fit": "1cd607e68c1a4d2aa6dc2cc254b27413",
+          "state": "completed",
+          "reused": false,
+          "logged_steps": 240,
+          "decisions": [],
+          "missed": [],
+          "validation": [
+            [
+              20,
+              5.710134983062744
+            ],
+            [
+              40,
+              5.709609508514404
+            ],
+            [
+              60,
+              5.70908784866333
+            ],
+            [
+              80,
+              5.708566665649414
+            ],
+            [
+              100,
+              5.708044052124023
+            ],
+            [
+              120,
+              5.707521915435791
+            ],
+            [
+              140,
+              5.7069993019104
+            ],
+            [
+              160,
+              5.706479072570801
+            ],
+            [
+              180,
+              5.705959796905518
+            ],
+            [
+              200,
+              5.705438613891602
+            ],
+            [
+              220,
+              5.704914093017578
+            ],
+            [
+              240,
+              5.704392910003662
+            ]
+          ]
+        }
+      ],
+      "winner": {
+        "number": 1,
+        "reference": "recipes/control-001",
+        "value": 2.4600486755371094
+      },
+      "new_steps": 480
+    },
+    "fresh": {
+      "id": "2d8e459dfd834da0ba893ebf007bfeea",
+      "seconds": 7.982794,
+      "trials": [
+        {
+          "rate": 0.002,
+          "fit": "cd8bdb9d19a641048bece3d79b006ad9",
+          "state": "completed",
+          "reused": false,
+          "logged_steps": 240,
+          "decisions": [
+            {
+              "at": 20,
+              "observed_step": 20,
+              "value": 4.679516792297363,
+              "n": 1,
+              "kept": 1,
+              "goes_on": true
+            },
+            {
+              "at": 40,
+              "observed_step": 40,
+              "value": 3.6855039596557617,
+              "n": 1,
+              "kept": 1,
+              "goes_on": true
+            },
+            {
+              "at": 80,
+              "observed_step": 80,
+              "value": 2.8599119186401367,
+              "n": 1,
+              "kept": 1,
+              "goes_on": true
+            },
+            {
+              "at": 160,
+              "observed_step": 160,
+              "value": 2.48321533203125,
+              "n": 1,
+              "kept": 1,
+              "goes_on": true
+            }
+          ],
+          "missed": [
+            10
+          ],
+          "validation": [
+            [
+              20,
+              4.679516792297363
+            ],
+            [
+              40,
+              3.6855039596557617
+            ],
+            [
+              60,
+              3.1045384407043457
+            ],
+            [
+              80,
+              2.8599119186401367
+            ],
+            [
+              100,
+              2.6661033630371094
+            ],
+            [
+              120,
+              2.5525975227355957
+            ],
+            [
+              140,
+              2.505929470062256
+            ],
+            [
+              160,
+              2.48321533203125
+            ],
+            [
+              180,
+              2.4702956676483154
+            ],
+            [
+              200,
+              2.46471905708313
+            ],
+            [
+              220,
+              2.456031560897827
+            ],
+            [
+              240,
+              2.4600486755371094
+            ]
+          ]
+        },
+        {
+          "rate": 1e-06,
+          "fit": "d097fa65278c4c299c605dbddd69413b",
+          "state": "pruned",
+          "reused": false,
+          "logged_steps": 26,
+          "decisions": [
+            {
+              "at": 20,
+              "observed_step": 20,
+              "value": 5.710134983062744,
+              "n": 2,
+              "kept": 1,
+              "goes_on": false
+            }
+          ],
+          "missed": [
+            10
+          ],
+          "validation": [
+            [
+              20,
+              5.710134983062744
+            ]
+          ]
+        }
+      ],
+      "winner": {
+        "number": 1,
+        "reference": "recipes/fresh-001",
+        "value": 2.4600486755371094
+      },
+      "new_steps": 266
+    },
+    "extend": {
+      "id": "245850ffd43f47d9bfe28d4da4287abd",
+      "seconds": 3.615205,
+      "trials": [
+        {
+          "rate": 0.002,
+          "fit": "85224b7ae41c403aa740ec3f594a443e",
+          "state": "completed",
+          "reused": true,
+          "logged_steps": 240,
+          "decisions": [
+            {
+              "at": 20,
+              "observed_step": 20,
+              "value": 4.679516792297363,
+              "n": 1,
+              "kept": 1,
+              "goes_on": true
+            },
+            {
+              "at": 40,
+              "observed_step": 40,
+              "value": 3.6855039596557617,
+              "n": 1,
+              "kept": 1,
+              "goes_on": true
+            },
+            {
+              "at": 80,
+              "observed_step": 80,
+              "value": 2.8599119186401367,
+              "n": 1,
+              "kept": 1,
+              "goes_on": true
+            },
+            {
+              "at": 160,
+              "observed_step": 160,
+              "value": 2.48321533203125,
+              "n": 1,
+              "kept": 1,
+              "goes_on": true
+            }
+          ],
+          "missed": [
+            10
+          ],
+          "validation": [
+            [
+              20,
+              4.679516792297363
+            ],
+            [
+              40,
+              3.6855039596557617
+            ],
+            [
+              60,
+              3.1045384407043457
+            ],
+            [
+              80,
+              2.8599119186401367
+            ],
+            [
+              100,
+              2.6661033630371094
+            ],
+            [
+              120,
+              2.5525975227355957
+            ],
+            [
+              140,
+              2.505929470062256
+            ],
+            [
+              160,
+              2.48321533203125
+            ],
+            [
+              180,
+              2.4702956676483154
+            ],
+            [
+              200,
+              2.46471905708313
+            ],
+            [
+              220,
+              2.456031560897827
+            ],
+            [
+              240,
+              2.4600486755371094
+            ]
+          ]
+        },
+        {
+          "rate": 1e-06,
+          "fit": "117f817cbaf24a3d8d96d82faf6d7608",
+          "state": "pruned",
+          "reused": false,
+          "logged_steps": 25,
+          "decisions": [
+            {
+              "at": 20,
+              "observed_step": 20,
+              "value": 5.710134983062744,
+              "n": 2,
+              "kept": 1,
+              "goes_on": false
+            }
+          ],
+          "missed": [
+            10
+          ],
+          "validation": [
+            [
+              20,
+              5.710134983062744
+            ]
+          ]
+        }
+      ],
+      "winner": {
+        "number": 1,
+        "reference": "recipes/extend-001",
+        "value": 2.4600486755371094
+      },
+      "new_steps": 25
+    },
+    "first": {
+      "id": "915eccdb254e46e8a8c6d9ef15a71727",
+      "seconds": 4.682786,
+      "trials": [
+        {
+          "rate": 0.002,
+          "fit": "85224b7ae41c403aa740ec3f594a443e",
+          "state": "completed",
+          "reused": false,
+          "logged_steps": 240,
+          "decisions": [
+            {
+              "at": 20,
+              "observed_step": 20,
+              "value": 4.679516792297363,
+              "n": 1,
+              "kept": 1,
+              "goes_on": true
+            },
+            {
+              "at": 40,
+              "observed_step": 40,
+              "value": 3.6855039596557617,
+              "n": 1,
+              "kept": 1,
+              "goes_on": true
+            },
+            {
+              "at": 80,
+              "observed_step": 80,
+              "value": 2.8599119186401367,
+              "n": 1,
+              "kept": 1,
+              "goes_on": true
+            },
+            {
+              "at": 160,
+              "observed_step": 160,
+              "value": 2.48321533203125,
+              "n": 1,
+              "kept": 1,
+              "goes_on": true
+            }
+          ],
+          "missed": [
+            10
+          ],
+          "validation": [
+            [
+              20,
+              4.679516792297363
+            ],
+            [
+              40,
+              3.6855039596557617
+            ],
+            [
+              60,
+              3.1045384407043457
+            ],
+            [
+              80,
+              2.8599119186401367
+            ],
+            [
+              100,
+              2.6661033630371094
+            ],
+            [
+              120,
+              2.5525975227355957
+            ],
+            [
+              140,
+              2.505929470062256
+            ],
+            [
+              160,
+              2.48321533203125
+            ],
+            [
+              180,
+              2.4702956676483154
+            ],
+            [
+              200,
+              2.46471905708313
+            ],
+            [
+              220,
+              2.456031560897827
+            ],
+            [
+              240,
+              2.4600486755371094
+            ]
+          ]
+        }
+      ],
+      "winner": {
+        "number": 1,
+        "reference": "recipes/extend-001",
+        "value": 2.4600486755371094
+      },
+      "new_steps": 240
+    }
+  },
+  "settings": {
+    "seed": 1729,
+    "training_seed": 100,
+    "validation_seed": 101,
+    "order_seed": 1,
+    "batch_size": 16,
+    "context": 64,
+    "updates": 240,
+    "validation_every": 20,
+    "validation_sequences": 64
+  },
+  "repetitions": "Fixed model and data seeds, new project and local store per measurement. One CPU thread. No GPU work.",
+  "torch": "2.14.0+cpu",
+  "python": "3.12.3",
+  "cpu": "Intel Core Ultra 9 275HX",
+  "database": "PostgreSQL 16"
+}
