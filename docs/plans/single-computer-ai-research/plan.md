@@ -6350,6 +6350,15 @@ multiple saves and an earlier choice, refuse bad input and changed
 checkpoints, continue through a saved review, and retain explicit
 original-commit recovery. Check ordinary build and run commands.
 
+Extend scripts/benchmark_recovery.py with an opt-in comparison for
+the 50.56M CPU decoder. Keep the existing modes. Before launching
+the shorter review at step 24 require identical saved plans including
+the original trainer commit. Preserve committed, staged and unstaged
+edits through launch. Require exact trace, weights, 32 validation
+scores and final reuse against the existing R7a checks. Record
+r10-review.json here. One pair measures agreement only, with no
+claim about researcher effort or timing.
+
 ## R7 Continue training after moving to another experiment
 
 Offer the interrupted run's exact commit as an explicit choice in

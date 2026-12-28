@@ -217,6 +217,27 @@ average with mass-conserving transport, track errors over 48 steps
 and [inspect a difficult scene](plans/single-computer-ai-research/s1-scene-33.html)
 offline with synchronized controls.
 
+## Resume an interrupted training run
+
+For a committed recipe that saved checkpoints, inspect the run and
+choose a step. Replace RUN with its ID or a unique prefix of six or
+more characters. Replace STEP with a listed step. Pick a new review
+file outside the project and its Git repository.
+
+```sh
+tu run "$PROJECT" RUN
+tu plan "$PROJECT" --continue-at RUN STEP --save-review "$PROFILE/resume.json"
+```
+
+Check the recipe, step, identity and code before continuing. If you
+have since changed the trainer, inspect the original commit with
+`tu run "$PROJECT" RUN --json`. To use that code explicitly, include
+`--parent-commit FULL_COMMIT_ID` in the plan. To launch the saved
+selection, run `tu build "$PROJECT" --review "$PROFILE/resume.json"`
+and confirm. The separate `--recover` option plans a rebuild from
+the beginning. See the [continuation rules](contracts/project-folder.md)
+for verification and failure handling.
+
 ## Add your own PyTorch model
 
 The [model family walkthrough](../examples/model-families/) shows how
