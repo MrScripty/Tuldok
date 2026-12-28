@@ -4629,6 +4629,37 @@ suite passed all 36 tests in 120.227 s. All 225 related tests passed in
 and simulated GPU readings. System-wide memory exhaustion, power loss
 and physical GPU recovery remain unverified.
 
+## L2 Decoder activation recomputation
+
+Start `feat/research-decoder-recompute` from #317 at `9ba9f8d0`.
+The decoder stores block intermediates for backward. Offer a choice
+at project preparation that trades extra work for lower activation
+storage. Own the byte decoder model, trainer, preparation, README,
+decoder tests, a CPU comparison script in `scripts/`, this plan,
+its measurements and the issue list. Keep the default settings and
+cost unchanged. Keep existing generated studies on their own code.
+
+Test full and local masks with dropout. Require exact CPU agreement for
+samples, traces and final weights with the ordinary trainer. Verify a
+BF16 interruption and restore, rejection across modes, offline probes,
+inference, the managed matrix, direct control and selective reuse.
+Count the extra forward block matrix products in both the work report
+and design. Check the estimate with independent PyTorch operation counts.
+
+Compare the existing reference trainer before editing. Then run four
+alternating pairs of fresh processes with and without recomputation
+on the same pinned Python corpus, seed 17, full attention, 50,563,072
+parameters, 48 CPU FP32 updates, one core, one save at 24. Keep all
+rounds. Require identical trace and named tensor digests across all
+fits. Report per-fit process peak RSS and throughput over the 46
+measured updates including checkpoint time. Use the B3 ceiling of
+4 GiB trainer RSS and report scheduling pressure. Separately measure
+unique non-parameter storage saved by autograd in the first forward
+pass, including shared inputs once. Require a reduction in this
+storage and report whether median process peak falls. No throughput
+improvement is assumed. Never translate CPU results to VRAM or
+GPU speed. Physical verification requires separate authorization.
+
 ## Remaining acceptance
 
 All other goal claims are pending. Next milestones must cover the remaining
