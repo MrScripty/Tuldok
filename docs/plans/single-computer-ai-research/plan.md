@@ -4683,6 +4683,19 @@ headless combined browser with its pinned consumer. Require success,
 both downloaded archives and no leftover test profile. Keep application
 startup and all browser assertions unchanged.
 
+At 5ad9a25f, `node tests/test_browser_owned_cleanup.cjs` covered the
+300 ms late write, ignored termination and already exited children.
+`node tests/browser_combined_workbench.cjs` passed with Node 24.12.0,
+Chrome for Testing 161.0.8219.4 and the pinned CPU instruction consumer.
+The existing headless suite disables GPU acceleration and the browser
+sandbox. It ran with no desktop display, a private home, temp and QA
+roots, a 32 GiB shared memory mount and CUDA hidden. Both ZIPs were
+verified, and the browser profile disappeared. A separate fixture
+wrapper wrote into the temporary directory 350 ms after browser exit.
+The complete journey still passed, the final write finished and no
+profile remained. This checks fixture teardown only. The CI log does
+not establish which process made the original late write.
+
 ## R8 Recovery from operating-system resource failures
 
 Base `fix/research-resource-recovery` on #316 at `09fb7d00`. R2 raised
