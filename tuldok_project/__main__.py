@@ -669,6 +669,15 @@ def _parser(only=None):
     paired.add_argument('--require-interval', action='store_true', help='exit with status 3 if no interval is available')
     paired.add_argument('--interval-method', choices=('bootstrap', 'paired-t'), default='bootstrap',
                         help='paired-t assumes independent normal fit differences on a fixed panel (--unit fit)')
+    cases = commands.add_parser('compare-saved-cases', help='rank case regressions in verified saved outputs offline')
+    cases.add_argument('project', help='project folder in the Git checkout containing the recorded commits')
+    cases.add_argument('directory', help='directory from products --save-to')
+    cases.add_argument('benchmark', help='benchmark name or reference')
+    cases.add_argument('candidate', help='candidate subject name')
+    cases.add_argument('baseline', help='baseline subject name')
+    cases.add_argument('metric', help='metric declaring which direction is better')
+    cases.add_argument('--limit', type=int, default=20, help='show 1 to 200 pairs, default 20')
+    cases.add_argument('--json', action='store_true', help='include both run identities and output digests')
     live_scan = add('compare-weights', [reading], 'scan SafeTensors weights in two runs, up to 1B matched parameters')
     saved_scan = commands.add_parser('compare-saved-weights', help='compare saved SafeTensors products offline')
     saved_scan.add_argument('directory', help='directory from products --save-to')
@@ -2285,6 +2294,48 @@ def _compare_weights(arguments, dsn):
                                 engine=arguments.engine, dsn=dsn, rebind=arguments.rebind,
                                 on_conflict=arguments.on_conflict)
     return _weight_report(arguments, result)
+
+
+def _compare_saved_cases(arguments):
+    from . import v1
+
+    try:
+        report = v1.compare_saved_cases(arguments.project, arguments.directory, arguments.benchmark,
+                                        arguments.candidate, arguments.baseline, arguments.metric,
+                                        limit=arguments.limit)
+    except v1.Error as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    if arguments.json:
+        _json(report)
+    else:
+        print(f"{report['benchmark']} · {report['metric']} · {report['better']} is better")
+        for role in ('candidate', 'baseline'):
+            row = report[role]
+            print(f"{role.capitalize()} {row['subject']} · evaluation {row['run_id']} · commit {row['commit']}")
+        print('Checked the two saved evaluations. Training inputs and fit lineage remain unverified.')
+        cases = report['cases']
+        declared = 'unknown' if cases['declared'] is None else cases['declared']
+        print(f"Distinct cases · {cases['candidate']} candidate · {cases['baseline']} baseline · {declared} declared")
+        counts = report['counts']
+        print(f"{counts['regressed']} worse · {counts['improved']} better · {counts['tied']} tied")
+        if not report['complete']:
+            print(f"Incomplete coverage · {counts['candidate_only']} candidate only · "
+                  f"{counts['baseline_only']} baseline only · {counts['unavailable']} unavailable")
+            for example in report['missing_examples']:
+                label = f"{example['case']!r} · {example['group']!r}" if example['group'] else repr(example['case'])
+                for side in ('candidate', 'baseline'):
+                    if reason := example[side + '_reason']:
+                        print(f"  {label} · {side} unavailable · {reason!r}")
+        if report['rows']:
+            print('Largest declines first · difference is candidate minus baseline')
+        for row in report['rows']:
+            group = f" · {row['group']!r}" if row['group'] else ''
+            print(f"{row['case']!r}{group} · {row['candidate']:.6g} vs {row['baseline']:.6g} "
+                  f"· {row['difference']:+.6g}")
+        if report['omitted']:
+            print(f"{report['omitted']} more measured pairs")
+    return 0 if report['complete'] else 3
 
 
 def _compare_saved_weights(arguments):
@@ -4396,6 +4447,8 @@ def main(argv=None):
     usage.note(name=arguments.command)
     if arguments.command == 'verify-products':
         return _saved_products(arguments)
+    if arguments.command == 'compare-saved-cases':
+        return _compare_saved_cases(arguments)
     if arguments.command == 'compare-saved-weights':
         return _compare_saved_weights(arguments)
     if arguments.command == 'gpu-status':

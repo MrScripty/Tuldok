@@ -650,6 +650,15 @@ def compare_weights(directory, run, path, other_run, other_path, *, select_layer
                                        select_layers=select_layers, engine=engine)
 
 
+def compare_saved_cases(project, directory, benchmark, subject, baseline, metric, *, limit=20):
+    """Rank saved evaluations against their committed benchmark without opening a database."""
+    from . import saved_cases, snapshot
+    try:
+        return saved_cases.compare(project, Path(directory), benchmark, subject, baseline, metric, limit)
+    except (OSError, ValueError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
+        raise Error(f'Cannot compare saved cases: {exc}', 'invalid') from exc
+
+
 def compare_saved_weights(directory, run, path, other_run, other_path, *, other_directory=None,
                           select_layers=None, engine='python'):
     """Compare selected SafeTensors products in trusted saved copies without a database."""

@@ -1,0 +1,208 @@
+"""Case diagnosis in a transferred Git project without its database or training environment."""
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from test_tuldok_project_builds import BuildCase
+from test_tuldok_project_cli import run
+from tuldok_project import integrity, saved_products, v1
+
+
+class Transfer(BuildCase):
+    def test_moved_copy_and_clean_clone_recover_live_ranking_without_a_database(self):
+        self.assertTrue(self.build('benchmarks/score')['ok'])
+        with v1.Project(self.folder) as client:
+            live = client.compare('score', 'fit-a', 'zero', 'error', rank='regression')
+        outputs = self.temporary / 'outputs'
+        saved = run('products', self.folder, '--save-to', outputs)
+        self.assertEqual(saved.returncode, 0, saved.stderr)
+        copy = outputs.rename(self.temporary / 'received')
+        clone = self.temporary / 'clone'
+        self.git('clone', '--no-local', '-q', '.', str(clone))
+        with patch('psycopg.connect', side_effect=AssertionError):
+            report = v1.compare_saved_cases(clone / 'project', copy, 'score', 'fit-a', 'zero', 'error')
+        self.assertTrue(report['complete'])
+        self.assertEqual(len(report['rows']), 6)
+        self.assertEqual(report['candidate']['run_id'], live['lineage'][0]['run'])
+        self.assertEqual(report['baseline']['run_id'], live['comparison']['lineage'][0]['run'])
+        for saved, actual in zip(report['rows'], live['rows'], strict=True):
+            self.assertEqual(saved, dict(case=actual['case'], group=actual['group'], candidate=actual['value'],
+                                         baseline=actual['baseline'], difference=actual['value'] - actual['baseline']))
+
+
+class SavedCases(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.project = Path(temp.name) / 'nested' / 'project'
+        fixture = Path(__file__).parent / 'fixtures/tuldok_project/buildable/project'
+        shutil.copytree(fixture, self.project)
+        self.definition = self.project / 'benchmarks/score.json'
+        self.doc = json.loads(self.definition.read_bytes())
+        self.doc['summary'] = dict(group_by=['view'])
+        self.doc['metrics'][0]['better'] = 'higher'
+        self.definition.write_text(json.dumps(self.doc))
+        self.git('init', '-q')
+        commit = self.commit()
+        self.root = Path(temp.name) / 'outputs'
+        self.root.mkdir()
+        project_id = json.loads((self.project / 'tuldok.json').read_bytes())['id']
+        self.rows = []
+        self.manifest = dict(format=saved_products.FORMAT, project_id=project_id, products=self.rows)
+        for i, subject in enumerate(['fit-a', 'zero'], 1):
+            key = str(i) * 32
+            (self.root / key).mkdir()
+            self.rows.append(dict(reference='benchmarks/score', subject=subject, run_id=key, commit=commit,
+                                  scratch=False, adopted=False))
+        self.save(0, [('same', 'l', 9), ('same', 'r', 1), ('tie', 'r', 4), ('unknown', 'l', None), ('new', 'r', 3)])
+        self.save(1, [('same', 'r', 5), ('tie', 'r', 4), ('same', 'l', 8), ('unknown', 'l', 5), ('old', 'l', 1)])
+
+    def git(self, *args):
+        return subprocess.check_output(['git', '-C', str(self.project.parent), '-c', 'user.name=Example',
+                                        '-c', 'user.email=test@example.invalid', *args], text=True).strip()
+
+    def commit(self):
+        self.git('add', 'project')
+        self.git('commit', '-qm', 'Record study')
+        return self.git('rev-parse', 'HEAD')
+
+    def record(self):
+        (self.root / 'products.json').write_text(json.dumps(self.manifest))
+
+    def save(self, index, values):
+        row = self.rows[index]
+        folder = self.root / row['run_id']
+        observations = [dict(case=k, metric='error', group=dict(view=g), value=v,
+                             **(dict(reason='missing') if v is None else {})) for k, g, v in values]
+        doc = dict(format='tuldok_results_v1', benchmark='score', subject=row['subject'],
+                   commit='', produced='2026-12-28', values=observations)
+        (folder / 'values.json').write_text(json.dumps(doc))
+        row['content_sha256'] = integrity.tree_digest(folder)
+        self.record()
+
+    def read(self, **kwargs):
+        return v1.compare_saved_cases(self.project, self.root, 'score', 'fit-a', 'zero', 'error', **kwargs)
+
+    def test_direction_group_counts_and_citations_survive_a_new_checkout_revision(self):
+        self.doc['metrics'][0]['better'] = 'lower'
+        self.definition.write_text(json.dumps(self.doc))
+        self.commit()
+        report = self.read()
+        self.assertEqual(report['better'], 'higher')
+        self.assertEqual(report['counts'], dict(regressed=1, improved=1, tied=1, unavailable=1,
+                                                candidate_only=1, baseline_only=1))
+        self.assertEqual([(r['case'], r['group'], r['difference']) for r in report['rows']],
+                         [('same', 'view=r', -4), ('tie', 'view=r', 0), ('same', 'view=l', 1)])
+        self.assertFalse(report['complete'])
+        self.assertFalse(report['fit_lineage_verified'])
+        self.assertEqual([(item['case'], item['candidate_reason'], item['baseline_reason'])
+                          for item in report['missing_examples']],
+                         [('unknown', 'missing', None), ('new', None, 'No row'), ('old', 'No row', None)])
+        self.assertEqual(report['candidate']['run_id'], self.rows[0]['run_id'])
+        short = self.read(limit=1)
+        self.assertEqual(short['counts'], report['counts'])
+        self.assertEqual(short['rows'], report['rows'][:1])
+        self.assertEqual(short['omitted'], 2)
+        args = ('compare-saved-cases', self.project, self.root, 'benchmarks/score', 'fit-a', 'zero', 'error')
+        done = run(*args, '--json', database=False)
+        self.assertEqual(done.returncode, 3, done.stderr)
+        self.assertEqual(json.loads(done.stdout), report)
+        text = run(*args, database=False)
+        self.assertEqual(text.returncode, 3)
+        self.assertIn('Incomplete', text.stdout)
+        self.assertIn('view=r', text.stdout)
+        self.assertIn('view=l', text.stdout)
+
+    def test_same_missing_case_on_both_sides_and_stable_order_at_limit(self):
+        values = [('one', 'b', 1), ('one', 'a', 1), ('two', 'a', 1)]
+        self.save(0, values)
+        self.save(1, values[::-1])
+        report = self.read(limit=2)
+        self.assertEqual(report['cases'], dict(candidate=2, baseline=2, declared=6))
+        self.assertFalse(report['complete'])
+        self.assertEqual(report['counts']['tied'], 3)
+        self.assertEqual([x['group'] for x in report['rows']], ['view=a', 'view=b'])
+        self.assertEqual(report['omitted'], 1)
+
+    def test_two_commits_with_one_definition_and_lower_is_better(self):
+        self.doc['metrics'][0]['better'] = 'lower'
+        self.doc['cases']['count'] = 2
+        self.definition.write_text(json.dumps(self.doc))
+        self.rows[0]['commit'] = self.commit()
+        self.save(0, [('a', 'l', 1), ('b', 'r', 4)])
+        self.save(1, [('b', 'r', 1), ('a', 'l', 2)])
+        with self.assertRaisesRegex(v1.Error, 'definitions differ'):
+            self.read()
+        (self.project / 'notes.txt').write_text('Later note')
+        self.rows[1]['commit'] = self.commit()
+        self.record()
+        with patch('psycopg.connect', side_effect=AssertionError):
+            report = self.read()
+        self.assertTrue(report['complete'])
+        self.assertEqual([r['case'] for r in report['rows']], ['b', 'a'])
+        self.assertEqual(report['counts']['regressed'], 1)
+        self.assertEqual(report['counts']['improved'], 1)
+        cli = run('compare-saved-cases', self.project, self.root, 'score', 'fit-a', 'zero', 'error', database=False)
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertIn('lower is better', cli.stdout)
+
+    def test_only_verified_files_and_stable_inventory_are_used(self):
+        file = self.root / self.rows[1]['run_id'] / 'values.json'
+        raw = file.read_bytes()
+        self.read()
+        file.write_bytes(raw.replace(b'"value": 5', b'"value": 6'))
+        with self.assertRaisesRegex(v1.Error, 'identity'):
+            self.read()
+        file.write_bytes(raw)
+        extra = file.with_name('unrelated.bin')
+        extra.write_bytes(b'added to selected evaluation')
+        with self.assertRaisesRegex(v1.Error, 'identity'):
+            self.read()
+        extra.unlink()
+        capture = integrity.verified_files
+
+        def change(*args, **kwargs):
+            result = capture(*args, **kwargs)
+            self.manifest['project_id'] = 'c' * 32
+            self.record()
+            return result
+
+        with patch.object(integrity, 'verified_files', side_effect=change):
+            with self.assertRaisesRegex(v1.Error, 'metadata changed'):
+                self.read()
+
+    def test_invalid_selections_or_missing_history_fail_closed(self):
+        for limit in (True, 0, 201):
+            with self.assertRaises(v1.Error):
+                self.read(limit=limit)
+        for subject, metric in [('missing', 'error'), ('zero', 'error'), ('fit-a', 'other')]:
+            with self.assertRaises(v1.Error):
+                v1.compare_saved_cases(self.project, self.root, 'score', subject, 'zero', metric)
+        for field, replacement in [('commit', 'f' * 40), ('scratch', True), ('subject', 'zero')]:
+            with self.subTest(field=field), patch.dict(self.rows[0], {field: replacement}):
+                self.record()
+                with self.assertRaises(v1.Error):
+                    self.read()
+        self.manifest['project_id'] = 'f' * 32
+        self.record()
+        bad = run('compare-saved-cases', self.project, self.root, 'score', 'fit-a', 'zero', 'error',
+                  '--json', database=False)
+        self.assertEqual((bad.returncode, bad.stdout), (1, ''))
+        self.assertIn('another project', bad.stderr)
+
+    def test_refuse_ambiguous_measurements_mismatched_subject_and_unrepresentable_change(self):
+        self.save(0, [('x', 'l', 3), ('x', 'l', 4)])
+        with self.assertRaisesRegex(v1.Error, 'earlier'):
+            self.read()
+        self.save(0, [('x', 'l', 1e308)])
+        self.save(1, [('x', 'l', -1e308)])
+        with self.assertRaisesRegex(v1.Error, 'Rescale'):
+            self.read()
+        self.rows[0]['subject'], self.rows[1]['subject'] = 'zero', 'fit-a'
+        self.record()
+        with self.assertRaisesRegex(v1.Error, 'Expected results'):
+            self.read()

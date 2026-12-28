@@ -124,6 +124,21 @@ def _inventory(root):
     return inventory
 
 
+def evaluation_metadata(root, benchmark, subjects):
+    """Locate committed evaluations. The caller must verify each tree while capturing its values."""
+    inventory = _inventory(root)
+    index = {row['subject']: row for row in inventory['products'] if row['reference'] == benchmark}
+    rows = []
+    for subject in subjects:
+        row = index.get(subject)
+        if not row:
+            raise ValueError(f'No saved evaluation for {benchmark} and {subject}. Check products.json.')
+        if row['scratch'] or row['adopted']:
+            raise ValueError(f'Choose committed evaluation outputs for {subject}.')
+        rows.append(row)
+    return inventory['project_id'], rows
+
+
 def selected(root, *selectors):
     """Check the inventory and all output bytes of each selected run once."""
     inventory = _inventory(root)
