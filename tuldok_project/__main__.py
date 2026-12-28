@@ -652,6 +652,8 @@ def _parser(only=None):
     matrix = add('matrix', [reading], 'preview, save or analyse a matched multi-seed study')
     matrix.add_argument('design', help='matrix design JSON file or - for stdin')
     matrix.add_argument('--finalist', metavar='ARM', help='select one arm for a separate test panel')
+    matrix.add_argument('--target-half-width', type=float, metavar='MARGIN',
+                        help='with a validation report, price a fresh paired t study in metric units')
     mode = matrix.add_mutually_exclusive_group()
     mode.add_argument('--save', metavar='REVIEW', help='save the reviewed definitions without running them')
     mode.add_argument('--report', action='store_true', help='verify fit costs and compare current products')
@@ -2202,12 +2204,29 @@ def _sweep(arguments, dsn):
     return 0
 
 
+def _followup(plan):
+    if 'reason' in plan:
+        print('Fresh study unavailable.', plan['reason'])
+        return
+    print(plan['assumptions'])
+    print(f"Target half width {plan['target_half_width']:.6g} · pilot SD {plan['pilot_sd']:.6g}")
+    for key, label in [('half_width', 'Same spread'), ('cautious_half_width', 'Cautious')]:
+        row = plan[key + '_plan']
+        if row:
+            print(f"{label} · {row['pairs']} fresh pairs · {2 * row['pairs']} fits · "
+                  f"{row['training_flops']} estimated training FLOPs · half width {row[key]:.6g}")
+        else:
+            last = plan['grid'][-1]
+            print(f"{label} · above target at the limit of {last['pairs']} pairs · half width {last[key]:.6g}")
+
+
 def _matrix(arguments, dsn):
     from . import builds, matrix
 
     design = _read_object(arguments.design, 'matrix design', regular=True, preserve_numbers=True)
     with builds.opened(arguments.folder, dsn, rebind=arguments.rebind, on_conflict=arguments.on_conflict) as project:
-        result = matrix.run(project, design, save=arguments.save, report=arguments.report, finalist=arguments.finalist)
+        result = matrix.run(project, design, save=arguments.save, report=arguments.report, finalist=arguments.finalist,
+                            target_half_width=arguments.target_half_width)
     if arguments.json:
         _json(result)
     else:
@@ -2248,6 +2267,8 @@ def _matrix(arguments, dsn):
                 for omission in sensitivity['omissions']:
                     print(f"  Seed {omission['seed']} · difference {omission['difference']:+.6g} · "
                           f"without this pair {omission['remaining_mean']:+.6g}{labels[omission['effect']]}")
+            if arguments.target_half_width is not None:
+                _followup(result['followup'][name])
             changes = result['regressions'][name]
             if changes:
                 print(f"Mean score worsened on {changes['worse']} of {changes['cases']} cases.")

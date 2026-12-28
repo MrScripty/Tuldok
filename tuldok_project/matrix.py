@@ -3,8 +3,9 @@ from collections import defaultdict
 import math
 import re
 import statistics
+import sys
 
-from . import builds, dependencies, matrix_design, plan, result_rows, study_runs, uncertainty, work_budget
+from . import builds, dependencies, matrix_design, plan, precision, result_rows, study_runs, uncertainty, work_budget
 from .errors import ProjectError
 
 
@@ -152,13 +153,21 @@ def _stage(project, additions, review, save, *, stage_only):
             project.save()
 
 
-def run(project, design, *, save=None, report=False, finalist=None, expected_target=None, stage_only=False):
+def run(project, design, *, save=None, report=False, finalist=None, expected_target=None, stage_only=False,
+        target_half_width=None):
     if type(report) is not bool or (report and save is not None):
         raise ProjectError('Choose either a report or a save.', 'invalid')
-    matrix = matrix_design.expand(project, design, validation_report=report and finalist is None)
+    validation = report and finalist is None
+    if target_half_width is not None and (not validation or type(target_half_width) not in (int, float)
+                                          or not 0 < target_half_width <= sys.float_info.max):
+        raise ProjectError('Choose a positive finite target half width for a validation report only.', 'invalid')
+    matrix = matrix_design.expand(project, design, validation_report=validation)
     if expected_target is not None and expected_target != matrix.target(finalist):
         raise ProjectError('Choose the matching matrix benchmark and supply the finalist only for a final panel.', 'invalid')
     result, _ = _run(project, matrix, save, report, finalist, stage_only=stage_only)
+    if validation:
+        result['followup'] = {arm: precision.plan(item, matrix.total, target_half_width)
+                              for arm, item in result['comparisons'].items()}
     return result
 
 

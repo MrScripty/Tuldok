@@ -953,6 +953,8 @@ class Service:
                                 expected_target='benchmarks/' + arguments['benchmark'])
         result = {key: report[key] for key in operations.by_name('matrix_report').result if key != 'format'}
         result['format'] = 'tuldok_matrix_panel_v1'
+        if 'followup' in report:
+            result['followup'] = report['followup']
         if report['stage'] == 'validation' and 'final' in design:
             result['has_final'] = True
         if 'selection' in report:

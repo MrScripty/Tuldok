@@ -2457,6 +2457,53 @@ The field is absent from incomplete and descriptive comparisons and
 can be absent from older reports. It has no effect on selection,
 approval or the primary analysis.
 
+**How many fresh pairs could narrow the interval?** Open **Plan a
+fresh comparison** in a validation report. Enter the margin on one
+side of the mean difference in metric units. For example, use 0.02
+for a total width of 0.04 nats per byte. The command line equivalent is
+
+```sh
+tu matrix project design.json --report --target-half-width 0.02
+```
+
+In Python use `v1.matrix("project", design, report=True, target_half_width=0.02)`.
+Each validation report includes `followup[arm]` with either a `reason`
+or the pilot sample standard deviation `pilot_sd` and a `grid` by
+fresh pair count. With a positive finite target, `half_width_plan`
+and `cautious_half_width_plan` give the first qualifying rows or null
+if out of reach. The command's exit status still describes the original
+comparison. Planning never changes it, selects a finalist or starts a fit.
+
+Both scenarios describe a separate two-sided 95% paired t interval,
+even if the pilot used a bootstrap. Fix one contrast, the validation
+panel and its weighting. Assume independent, identically distributed
+normal seed differences across both studies. Use new seeds, predeclare
+the count and keep the pilot out of the new estimate. Few seeds make
+these assumptions hard to check. Missing or shared fits, zero spread
+and crossed inference cannot supply a plan. Final reports omit planning.
+
+* **Same spread** uses the pilot SD as the future sample SD. For n
+  new pairs, `half_width` is that SD times the 97.5th percentile of
+  Student's t with n−1 degrees of freedom divided by √n.
+* **Cautious** allows for uncertainty in both SDs. Let d be the pilot
+  pair count minus one, f = n−1 and Q(p,k) the chi-square quantile
+  at probability p with k degrees of freedom. Multiply the first
+  margin by √(d/Q(0.05,d)) to use a one-sided 95% upper bound on
+  population SD, then by √(Q(0.95,f)/f) for the upper 95th percentile
+  of the future sample SD relative to population SD.
+
+Under these assumptions, in repeated studies the chance of both
+scheduling and missing the cautious target is at most 10% by the
+union bound. This includes pilots that cannot schedule. Conditioning
+on scheduling, selecting among arms, skew or stopping early can change
+the risk. Neither scenario estimates power or promises a decisive result.
+
+Each row prices two complete fits per seed using the pilot's effective
+training cost. `training_flops` is an integer string. Allow extra work
+for retries and evaluation. The grid respects 64 pairs and 200,000
+metric rows at the observed panel size. Check file sizes, available
+storage, wall time and any separate final panel before scheduling.
+
 In a report, each regression example can include `group_count` and
 `groups`. The latter contains the first 16 full measurement keys of at
 most 1,024 UTF-8 bytes each in the first control's file order. The empty
