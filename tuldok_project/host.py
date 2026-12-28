@@ -94,7 +94,7 @@ class ProjectHost:
         identity = self.access.identity()
         actor = {key: identity[key] for key in ('actor_id', 'kind', 'label', 'scopes')}
         try:
-            if name == 'decision_review':
+            if contract_version != 1:
                 # Only the app's selected contract supplies the keyword, never request JSON.
                 return 200, self.service.call(name, arguments, actor, contract_version=contract_version)
             return 200, self.service.call(name, arguments, actor)

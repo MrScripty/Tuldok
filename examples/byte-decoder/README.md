@@ -1,0 +1,315 @@
+# How much context does a byte decoder need?
+
+Train on Python source from your interpreter. Compare unrestricted
+causal attention with a sliding window of one quarter of the training
+context per layer. This changes which keys each query can read. Both
+arms do the same dense matrix work. Multiple local layers can carry
+information beyond one window.
+
+The quick CPU path exercises the full workflow. The reference CPU
+path uses **50,563,072 learned parameters** and very few updates. Both
+check the mechanics of an experiment. Neither produces a useful code
+assistant. The longer CUDA configuration awaits hardware verification.
+
+## Choose a run
+
+| Profile | Layers × width | Heads | Context | Batch | Updates per fit | Seeds | Training |
+| --- | --- | ---: | ---: | ---: | ---: | --- | --- |
+| `quick` | 3 × 96 | 3 | 128 | 2 | 16 | 17, 29 | CPU BF16 |
+| `reference` | 16 × 512 | 8 | 128 | 2 | 48 | 17, 29 | CPU FP32 |
+| `study` | 16 × 512 | 8 | 512 | 8 | 4,096 | 17, 29, 43, 59 | CUDA BF16, unverified |
+
+New `reference` projects use one CPU training thread. On the test
+machine repeated four-thread runs with identical data and seeds first
+differed in gradients at update two. The
+[iteration comparison](../../docs/plans/single-computer-ai-research/plan.md#b1a--prospective-correction-after-the-first-failed-comparison)
+records the discrepancy. The evaluation setting remains four threads.
+Older projects retain their recorded settings. Keep those settings
+for continuation. To compare with the revised default, generate a
+fresh study and train both arms from the start. Exact replay on
+different hardware or library versions is unverified.
+
+For a performance comparison, see [the controlled CPU runs](../../docs/plans/single-computer-ai-research/plan.md#b3--separate-decoder-throughput-from-scheduling-delays).
+The profiler measures process CPU time, scheduling delay, updates and
+checkpoint work. It leaves the study trainer and saved state intact.
+
+Start on Linux with a [configured local project database](../../docs/research-projects.md),
+Git with a commit identity and a trusted checkout. Use one Python
+environment containing the project requirements, NumPy, SafeTensors
+and CPU-only PyTorch for the CPU profiles. Tested with CPython 3.12.3,
+NumPy 2.3.5, safetensors 0.8.0 and torch 2.14.0+cpu. Check that the
+interpreter includes the CPython standard library sources. A fresh
+reference CPU study including the direct control retains roughly
+4 GB plus the database and environment. Allow space for temporary
+files, local snapshots and the operating system. Use a new private
+directory outside the Tuldok checkout. These commands assume Bash.
+
+### Prepare and review
+
+```bash
+export PYTHONPATH="$PWD"
+base="$(mktemp -d)"
+root="$base/study"
+python examples/byte-decoder/prepare.py "$root" --profile quick
+git -C "$root" init
+git -C "$root" add code project design.json
+git -C "$root" commit -m 'Pin Python corpus and attention comparison'
+function decoder_project() { python -m tuldok_project "$1" "$root/project" "${@:2}"; }
+function decoder_matrix() { decoder_project matrix "$root/design.json" "$@"; }
+decoder_project check
+decoder_project connect python "$(python -c 'import sys; print(sys.executable)')"
+decoder_matrix
+```
+
+Preparation copies the scripts and logging package and pins file names,
+sizes and SHA-256 digests in `code/manifest.json`. No training or
+download happens here. Keep the full installation and relevant licence
+information for replay. Source contents stay in local products. Check
+permissions before sharing products, completions or training inputs.
+A changed source inventory stops extraction. To study another Python
+installation, prepare a new project.
+
+### Train and compare
+
+Inspect `design.json` and use the exact review ID printed above. Read
+the generated definitions before committing. Change `quick` to
+`reference` during preparation to run the same CPU workflow at 50M.
+The direct control runs the first seed and full attention in PyTorch
+with the same model, settings, corpus and optimizer. It writes one
+ordinary torch checkpoint. Managed training uses Tuldok's verified
+writer, logging, work reports and product checks.
+
+```bash
+decoder_matrix --save REVIEW_ID
+git -C "$root" add project
+git -C "$root" diff --cached --stat
+git -C "$root" commit -m 'Pair attention variants across seeds'
+python examples/byte-decoder/direct.py "$root" "$base/direct"
+decoder_project plan benchmarks/span-validation
+decoder_project build benchmarks/span-validation
+decoder_matrix --report
+decoder_matrix --report --json > "$base/validation.json"
+decoder_project status
+```
+
+Review the CPU plan before confirming. Expect one dataset, four fits,
+four evaluations and zero GPU steps. A repeated build should execute
+nothing. Keep the comparison even when restricted attention loses.
+Check the sign and the individual case regressions. NLL is mean
+negative log likelihood in nats per byte. Negative candidate-minus-control
+differences favor the restricted model. Treat intervals from two seeds
+as exploratory. The only unsaved result should be `span-validation`.
+
+### Inspect an intermediate checkpoint
+
+After validation, inspect one matched seed from a trusted local quick
+or reference CPU study. Use the same interpreter and repository
+`PYTHONPATH` as above. The script calls the trainer's checkpoint loader
+in a separate process. Only use runs and training state you trust.
+
+```bash
+python examples/byte-decoder/diagnose.py "$root" --seed 17 > "$base/diagnostics.json"
+python examples/byte-decoder/diagnostics_view.py "$base/diagnostics.json" "$base/diagnostics.html"
+```
+
+Open the HTML file locally. Choose **Last query** to compare how much
+probability each head assigns to keys outside the 32-token window.
+Expand the case list to see which changes persisted. The renderer
+uses only the Python standard library and requires a new output file.
+The exported page works offline without scripts. It checks internal
+consistency when rendered. Keep the JSON to inspect unrounded values.
+
+In the [50.56M CPU example](../../docs/plans/single-computer-ai-research/m4-reference.html),
+the largest increase in validation loss at update 24 disappeared by
+update 48. Read the [paired observations](../../docs/plans/single-computer-ai-research/m4-reference.json)
+and [timing limits](../../docs/plans/single-computer-ai-research/plan.md#m4-results)
+before interpreting a short run.
+
+The report pins five products by run, commit and content hash. It checks
+the two fits and their validation runs against the same dataset, and
+verifies both checkpoint identities. It expects complete uninterrupted
+fits and the original single-thread CPU settings. No build is requested.
+Keep the report outside the study checkout. Case IDs, generated bytes
+and training offsets can reveal information about the corpus.
+
+1. **At the save** compare the FP32 validation losses of the two models
+   and their fixed-seed generated bytes. `local_minus_full_nll` follows
+   `cases` in order. Positive means higher loss with a local window.
+   The selected case has the largest signed increase, with a separate
+   flag indicating whether it actually regressed. Its selected query
+   is the position with the greatest increase in next-byte loss.
+2. **Inside the model** inspect head zero at that position and at the
+   last query of the same case, in the first and last blocks. Each
+   distribution is reconstructed from projected queries and keys with
+   the actual masking rule. The script checks the weighted values against
+   the vector going into the output projection. This describes attention
+   on one case. It cannot establish why a model made a particular error.
+3. **On the next training update** look under `arms.full.replay` and
+   `arms.local.replay`. Compare activation and gradient scales, AdamW
+   moments, actual parameter changes and overhead. The trainer restores
+   the save for each timed update. One warmup pair and four measured
+   pairs run per arm. The timing includes collecting and encoding the
+   observations. Setup, loading, full-state hashing and validation are
+   separate. Expect significantly more work than a single update.
+4. **At the end** check `replay.suffix`. The last instrumented replay
+   continues through training. Every subsequent trace row and every
+   final tensor must match. `final_validation_nll` comes from the
+   existing benchmark at the end of training. The diagnostic never
+   scores the test panel.
+
+### Evaluate the predeclared candidate
+
+Use the separate test panel once, even if validation looks unfavorable.
+Save and commit the reviewed summary. A new review creates only the
+test benchmark. Substitute its own review ID.
+
+```bash
+decoder_project save
+git -C "$root" add project/results
+git -C "$root" commit -m 'Record the validation comparison'
+decoder_matrix --finalist local
+decoder_matrix --finalist local --save NEW_REVIEW_ID
+git -C "$root" add project
+git -C "$root" commit -m 'Evaluate the same fits on unseen modules'
+decoder_project plan benchmarks/span-final
+decoder_project build benchmarks/span-final
+decoder_matrix --finalist local --report
+decoder_matrix --finalist local --report --json > "$base/final.json"
+python examples/byte-decoder/verify.py "$root" --direct "$base/direct/fit" --weights
+```
+
+Expect four evaluations and zero training. The verifier re-scores
+each sequence using float64 log-sum-exp with an absolute tolerance of
+1e-5, regenerates raw completions and checks every learned tensor
+against the direct control for seed 17. It requires exact local
+control agreement, including training traces and evaluation values.
+`--weights` compares the first seed across arms with Tuldok's streaming
+SafeTensors reader. Check coverage, relative movement and the largest
+layer changes. Those changes alone do not demonstrate improvement.
+
+### Try a different prompt
+
+Get a trusted fit from your own project. Use the same CPU interpreter
+and seed to reproduce a sample. Only the last context of the prompt and
+generated bytes is visible at each step. The command prints escaped JSON.
+
+```bash
+weights="$(decoder_project products recipes/span-full-s17 --json | python -c '
+import json, sys
+from pathlib import Path
+product, = json.load(sys.stdin)
+print(Path(product["directory"]) / "model.safetensors")
+')"
+python examples/byte-decoder/sample.py "$weights" 'def average(values):' --tokens 24
+```
+
+### Inspect failures, resume and replay
+
+- Use `decoder_project cases span-validation --subject span-local-s17
+  --metric nll --baseline span-full-s17 --limit 4` to inspect the four
+  largest local losses beside their controls. Add `--rank regression`
+  to see the biggest losses relative to full attention first. A positive
+  difference means worse local loss. Check both seeds before interpreting
+  an example. IDs record the module path and byte offset. Use `values`
+  to list raw measurements.
+  `decoder_project products --json` gives the local directories.
+  `sample.json` stores the prompt, sampling seed, completion bytes as hex
+  and a display string. Never execute generated text.
+- The trainer saves at update 8, 24 or every 512 updates respectively,
+  before the end of training. For an interrupted recipe, inspect
+  `decoder_project run RUN --json`. Choose an intact checkpoint in
+  `recovery.checkpoints`. Review
+  `decoder_project plan recipes/span-full-s17 --continue-from RUN STEP IDENTITY
+  --save-review "$base/resume.json"`, then
+  `decoder_project build --review "$base/resume.json"`. Use the actual
+  interrupted recipe name. Restore requires the same settings, sources,
+  data, torch build and runtime. Check `continuation.json` and the
+  resumed trace. The matrix requires fresh fits for its matched-cost
+  estimates. Use a separate project for the interruption exercise.
+- In a clean clone of a completed experiment, connect the interpreter,
+  build validation and final in order and run the verifier. Skip matrix
+  creation. Use a fresh database and product directory. A different set
+  of validation IDs is expected on replay. Compare numerical results,
+  fit IDs and revisions separately. See the
+  [matrix contract](../../docs/contracts/project-folder.md#matched-seed-and-ablation-matrices).
+
+## Data and model details
+
+The 258-token vocabulary has one token per byte plus start and end.
+Training uses top-level standard library modules. Validation draws
+from asyncio, email, unittest and xml. Test draws from http, urllib,
+multiprocessing, importlib, ctypes and concurrent. Only regular sources
+of 1 KiB through 1 MiB are eligible, with a 32 MiB total input limit.
+The actual panel uses at most one window per file. Each panel requires
+32 windows of 129 bytes, scoring the last 128 given preceding bytes.
+The extractor drops exact duplicate training files and rejects a window
+when one of its aligned 32-byte chunks occurs in earlier splits or
+earlier windows of the panel. This excludes exact contiguous 64-byte
+matches. Shorter copies, transformed code and shared conventions remain
+possible. The study measures source prediction on one installation.
+
+The trainer reads packed little-endian uint16 input and target pairs
+by memory map. For each file it pairs start with the first byte and the
+last byte with end. Position and attention masks reset at each document.
+Each epoch traverses whole blocks with a deterministic coprime stride,
+discarding fewer than one context of trailing pairs. The update number
+identifies the next batch. Epochs can repeat data.
+
+The pre-norm decoder uses learned positions, tied token embeddings,
+GELU, dropout and AdamW with clipping and cosine decay. CPU BF16 keeps
+GELU in FP32 for backward compatibility. Checkpoints contain weights,
+optimizer, schedule, update count and RNG state. There is one update
+per batch with no gradient accumulation or loss scaling. The readout
+and sampler run on CPU in FP32. OMP, MKL and OpenBLAS thread settings
+are recorded separately for training and evaluation. The same seed
+alone did not guarantee exact equality across process environments.
+
+With batch `B`, context `T`, layer count `L` and width `d`, the training
+estimate per step is `6 B T [L (12 d² + 2 d T) + 258 d]`. It counts
+dense forward and backward matrix products including the output projection.
+It excludes nonlinearities, normalization, optimizer work and transfers.
+The first two updates count toward compute and are excluded from the
+throughput window. That window includes intermediate checkpoint time.
+
+## Check recovery at reference size
+
+From the repository root, use the [reference CPU environment](../../docs/plans/single-computer-ai-research/b1-cpu.json)
+with a disposable local PostgreSQL database in `TULDOK_DATABASE_URL` and
+at least 6 GiB free. Choose a new directory outside Git.
+
+```sh
+python scripts/benchmark_recovery.py /tmp/decoder-recovery
+```
+
+The check repeats the seed 17 control and requires the same interpreter
+corpus and results as the recorded CPU run. It requests cancellation after
+update 26, continues from step 24 through 48 and validates the result.
+Inspect `report.json` in that directory for the actual number of repeated
+updates, timings and hashes. The check compares every trace entry against
+the uninterrupted run, including offsets, losses, gradient norms and
+learning rates. It also checks the saved state, final named tensors,
+validation scores, worst case, generated outputs and reuse of the data.
+
+To test recovery after starting a new experiment, use a second directory.
+
+```sh
+python scripts/benchmark_recovery.py /tmp/decoder-edits --parallel-edits
+```
+
+This version changes the trainer in the disposable repository after
+cancellation. It reviews the interrupted run's commit, then stages a
+different draft and edits it again. Each later trainer would raise an
+exception if launched. The check verifies that the original trainer
+finishes, all three drafts survive, and an ordinary plan recognizes the
+changed trainer. It then commits the original trainer again in the
+fixture so evaluation can reuse the resumed result. Inspect `edits` in
+`report.json` for the two checkout readings and the evaluation commit.
+
+## Longer study
+
+The `study` profile requires a CUDA torch build, a single selected GPU
+with native BF16, and a separate hardware plan. Preparation does not
+approve execution. Review desktop headroom, measured memory, time and
+storage before running a full matrix. Direct controls above are CPU-only.
+The CUDA configuration has no measured fit or throughput guarantee.
+See [the CPU evidence and limitations](../../docs/plans/single-computer-ai-research/plan.md#l1--a-decoder-at-reference-size).

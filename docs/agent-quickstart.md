@@ -1,6 +1,9 @@
 # Start from an ordinary script
 
-Here `tu` runs `python -m tuldok_project`.
+Use the [private launcher](research-projects.md#install-a-private-research-profile)
+to run `tu` from your own research directory. Run `tu doctor` to check
+the installation. With a manually configured source checkout, read
+`tu` as `python -m tuldok_project`.
 
 ## Before connecting a database
 
@@ -45,6 +48,158 @@ and reports the requested environment. It creates no project or step and
 checks neither project dependencies nor installed packages. It is not a plan
 or approval. Use [the normal save and review flow](agent-workflows.md#save-a-command-without-running-it)
 when ready.
+
+## Capture an existing Python environment
+
+If your script already works in a trusted virtual environment, you can
+skip the separate source review and manual package list. After `tu new`,
+set `CPU` to the absolute path of that environment's Python. This
+example uses [fit.py](../examples/first-trial/fit.py), which takes
+an output directory, accepts `--scale` and writes `cases.csv`.
+
+```bash
+draft=$(mktemp)
+tu capture --interpreter "$CPU" --seconds 60 --output cases=cases.csv \
+  project captured -- python fit.py '{output}' --scale > "$draft"
+cat "$draft"
+```
+
+Capture runs the selected interpreter to read package metadata with
+CUDA hidden. It does not run your script. Check the command, sources,
+package versions and notes. Keep secrets out of arguments. Pass
+`--source settings.yaml` for an extra configuration file, or
+`--use PACKAGE` for a plugin loaded at runtime. Repeat capture if
+anything looks wrong. [Import matching and corrections](contracts/script-v1.md#capture-a-script-in-a-trusted-environment).
+
+With a [configured local profile](#connect-before-requesting-work),
+save the reviewed declaration and check the same interpreter.
+
+```bash
+tu script project --from-preview "$draft"
+tu connect project cpu "$CPU"
+tu plan project steps/captured --scratch
+```
+
+To try the working files after review, use
+`tu build project steps/captured --scratch`. For a recorded result,
+commit the reviewed code, manifest, step and environment, then use
+`tu build project steps/captured`. Keep the temporary preview outside Git.
+
+## Estimate a night's training from a pilot
+
+Time a representative stretch after warmup using
+[`WorkMeter`](contracts/project-folder.md#measured-training-budgets).
+Use a unit that stays meaningful across batch sizes. For a language
+model, count tokens that contribute to the loss. Put data loading inside
+the step so it counts toward elapsed time.
+
+```python
+from tuldok_log import WorkMeter
+
+meter = WorkMeter("decoder-v1", "tokens", batch_size=8, context_length=96,
+                  precision="fp32")
+for _ in range(160):
+    with meter.step() as step:
+        batch = next(batches)
+        step.compute(batch.valid_tokens)
+        train_step(batch)
+meter.publish()
+```
+
+For asynchronous GPU work, pass a synchronization callback such as
+`synchronize=torch.cuda.synchronize`. This waits after each measured
+step and can change performance. Combine several updates into one
+measured step if synchronization is expensive. Count the whole group.
+
+Open a finished run in Train to see the rate, time breakdown and
+eight-hour projection. Compare up to 16 runs with the same workload
+and unit. Save a forecast before the longer run and check it afterward.
+
+```bash
+tu budget project PILOT ALTERNATIVE --hours 8 --units 1228800
+tu budget project PILOT --units 1228800 --json > ../forecast.json
+tu budget project PILOT --units 1228800 --actual LONGER
+```
+
+Use the fixed output scenario for one retained checkpoint and the
+linear scenario for an output stream that grows with work. Keep a
+separate allowance for logs, temporary files and checkpoint rotation.
+Try the [runnable CPU decoder pilot](../examples/work-budget/README.md).
+
+## See which tensors occupy memory
+
+Use `MemoryMeter` on one representative update after the optimizer
+has initialized its state. Supply the activations and temporary buffers
+you want counted while they are live. Keep the probe outside the timed
+throughput window unless you want to include its cost.
+
+```python
+from tuldok_log import MemoryMeter
+
+with MemoryMeter(model, optimizer) as memory:
+    optimizer.zero_grad(set_to_none=True)
+    logits = model(inputs)
+    loss = criterion(logits, targets)
+    memory.sample("forward", inputs=(inputs, targets), activations=(logits, loss))
+    loss.backward()
+    memory.sample("backward", inputs=(inputs, targets), activations=(logits, loss))
+    optimizer.step()
+    memory.sample("update")
+```
+
+Open **Tensor storage** in the run drawer and switch phases. The same
+measurements appear in `tu run project RUN` and alongside a measured
+pilot in `tu budget project RUN`. Shared storage counts once. Treat
+these totals as the [selected tensor storage](contracts/project-folder.md#tensor-storage-by-phase)
+at each observation. Leave headroom for unobserved activations, workspaces
+and other processes.
+
+## Try an ordinary PyTorch script on CUDA
+
+Use a [configured local project](research-projects.md) and a trusted CUDA
+Python interpreter. The first trial reads installed package versions,
+saves the step, checks the interpreter and asks before it runs your code.
+This example assumes `fit.py` accepts a device name, batch size and output
+directory and writes `cases.csv`. It must select CUDA explicitly and raise
+an error if CUDA is unavailable. Keep an independent memory margin on a
+display GPU. The time limit does not cap GPU memory.
+
+On Linux with a single NVIDIA GPU you can opt into
+[GPU memory checks](contracts/project-folder.md#gpu-memory-checks).
+Install [nvidia-ml-py](https://pypi.org/project/nvidia-ml-py/) in the
+interpreter that runs Tuldok. Set `TULDOK_GPU_RESERVE_MIB` in the shell
+that starts the CLI or workspace to the free memory you want to leave
+for other activity. Optionally set `TULDOK_GPU_LIMIT_MIB` to the largest
+sampled compute allocation you will accept. Choose both values for your
+machine before starting Tuldok. Leave both unset to disable monitoring.
+Read the plan before approving work. Afterward, `tu run project RUN_ID`
+shows sampled peaks and any stop reason. A spike between readings can
+still exhaust memory or disrupt the display.
+
+```bash
+tu trial --cuda "$CUDA_PYTHON" --use torch --seconds 60 --output cases=cases.csv \
+  project small -- python fit.py --device cuda --batch 4 --out '{output}'
+tu vary project small larger --replace 4=8 --preview
+```
+
+Add `--use` for each additional package. The arguments after `--` belong
+to your script. For another trial in the same connected environment,
+use `--device cuda` in place of `--cuda "$CUDA_PYTHON" --use torch`.
+Review memory use before increasing the batch. To try the saved variant
+proposal, rerun the second command without `--preview` and review its plan.
+Commit the reviewed sources, manifest and definitions. Compare the
+committed rebuild with the two working-file results using
+`tu check-trials project steps/larger --control steps/small --build`.
+This checks bytes. Stochastic training needs a separate evaluation with
+declared tolerances.
+
+In the workspace, add a CUDA environment with an exact `torch==VERSION`
+pin. Choosing it in **New definition** reserves the GPU for the step,
+recipe or benchmark. Review time and disk limits, save and connect the
+runtime in Train. Plan the step from Overview. Choose the working-file
+checkbox for exploration. After committing, reopen the normal plan and
+choose **Review committed rebuild** to inspect the work before submission.
+See the [device and approval contract](contracts/project-folder.md#local-trials).
 
 ## Receive a saved comparison
 
@@ -158,6 +313,10 @@ step. See [how to retry](agent-workflows.md#get-a-validation-result).
 
 **Received a project?** From its Git root, find the manifest with
 `git ls-files '*tuldok.json'`. Replace `project` with its folder.
+Check declared dependencies before connecting a trusted interpreter
+with `tu doctor project --environment cpu --interpreter "$CPU"`. To
+check the published baseline too, add `--benchmark NAME`. Preserve
+the original Git history for earlier producer evidence.
 Run `tu experiment-notes project` to see what others have already tried.
 This lists [committed experiment reports](contracts/script-v1.md#find-earlier-experiment-notes).
 Check the evidence separately. Run `tu saved-case project --summary`
@@ -290,6 +449,31 @@ If the same ID occurs in several splits of one CSV, use
 to find errors and add `--where case ID` for a particular example.
 [Single-file filters](contracts/script-v1.md#find-rows-in-one-csv)
 keep every matching occurrence.
+
+## Find the worst measured cases
+
+After the [decoder comparison](../examples/byte-decoder/README.md),
+read the four largest local-attention validation losses and check
+which evaluation, fit and dataset produced them.
+
+```sh
+tu cases project span-validation --subject span-local-s17 --metric nll --limit 4
+```
+
+Use `--offset 4` for the next four, or change the limit without
+running another evaluation. To find the cases where local attention
+lost the most ground to full attention, rank their paired changes.
+
+```sh
+tu cases project span-validation --subject span-local-s17 --metric nll \
+  --baseline span-full-s17 --rank regression --limit 4
+```
+
+Check the outcome column. The list also includes equal measurements,
+improvements and missing pairs. For grouped studies use `--group KEY=VALUE`.
+Check the first row's prediction trace if the evaluator recorded one.
+See [ranking and exit status](contracts/script-v1.md#rank-current-cases)
+for automation.
 
 ## Hand off a deterministic comparison
 

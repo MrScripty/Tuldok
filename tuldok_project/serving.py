@@ -23,6 +23,7 @@ after STOP_GRACE, and sweeps every process carrying the session's run id
 (launcher.stop_strays). Nothing here imports the project's code.
 """
 import collections
+from contextlib import ExitStack
 import dataclasses
 import datetime
 import errno
@@ -36,7 +37,8 @@ import threading
 import time
 import uuid
 
-from . import builds, launcher, local, serve_protocol
+from . import builds, gpu_guard, launcher, local, serve_protocol
+from .errors import ProjectError
 from .serve_protocol import ServeError
 
 SERVING = 'serving'                 # <local home>/serving/<session>/
@@ -112,6 +114,7 @@ class Session:
         self.stopping = threading.Event()   # set by a stop; a process started after it is stopped at once
         self.runtime_lock = threading.Lock()
         self.runtime = {}                # the backend's own: process, pipes, threads
+        self.gpu_report = None
 
     def output_tail(self):
         return b''.join(self.tail).decode('utf-8', 'replace')
@@ -119,6 +122,7 @@ class Session:
     def to_dict(self):
         launch = self.launch
         return {'id': self.id, 'model': self.model, 'title': self.title, 'backend': self.backend,
+                **({'gpu_report': self.gpu_report} if self.gpu_report else {}),
                 'state': self.state, 'reason': self.reason, 'problem': self.problem,
                 'requested_by': self.requested_by, 'requested_at': _text(self.requested_at),
                 'decided_by': self.decided_by,
@@ -138,7 +142,7 @@ class Session:
 
 # ----------------------------------------------------------------- local backend
 
-def _read_line(session, fd, deadline, limit):
+def _read_line(session, fd, deadline, limit, *, on_tick=None):
     """One line (without its newline) from fd by deadline (monotonic); ServeError timed-out or serve-failed."""
     buffer = session.runtime.setdefault('buffer', bytearray())
     while True:
@@ -152,8 +156,10 @@ def _read_line(session, fd, deadline, limit):
         left = deadline - time.monotonic()
         if left <= 0:
             raise ServeError('The served process did not answer in time.', 'timed-out')
-        ready, _, _ = select.select([fd], [], [], min(left, 1.0))
+        ready, _, _ = select.select([fd], [], [], min(left, WATCH_SECONDS))
         if not ready:
+            if on_tick and time.monotonic() < deadline:
+                on_tick()
             continue
         try:
             chunk = os.read(fd, 1 << 20)
@@ -207,6 +213,40 @@ class LocalBackend:
         thread.start()
 
     def _run(self, session, launch, on_ready, on_exit):
+        # Acquire before opening any pipes. Keep the slot until the serving process exits.
+        with ExitStack() as stack:
+            monitor = probe = None
+
+            def sample(*, running=True):
+                try:
+                    monitor.sample(probe, running=running)
+                except gpu_guard.Stop as error:
+                    monitor.report['stop'] = error.code
+                    raise ServeError(str(error), 'serve-failed') from error
+                finally:
+                    session.gpu_report = dict(monitor.report)
+
+            try:
+                gpu = launch.serve.get('gpu')
+                stack.enter_context(builds.gpu_slot(gpu))
+                if gpu and (budget := gpu_guard.policy()):
+                    monitor = gpu_guard.Monitor(budget, 'serve-' + session.id)
+                    probe = stack.enter_context(gpu_guard.Probe())
+                    sample(running=False)
+            except (OSError, local.SettingsError, ProjectError, gpu_guard.Stop, ServeError) as error:
+                problem = (str(error) if isinstance(error, (ProjectError, gpu_guard.Stop, ServeError))
+                           else 'Cannot reserve the GPU. Check the projects home.')
+                session.exited.set()
+                on_ready(ServeError(problem, 'serve-failed'))
+                on_exit(None)
+                return
+            if session.stopping.is_set():
+                session.exited.set()
+                on_exit(None)
+                return
+            self._serve(session, launch, on_ready, on_exit, sample if monitor else None)
+
+    def _serve(self, session, launch, on_ready, on_exit, sample):
         requests_read, requests_write = os.pipe()
         answers_read, answers_write = os.pipe()
         output_read, output_write = os.pipe()
@@ -254,9 +294,10 @@ class LocalBackend:
         logger.start()
         deadline = time.monotonic() + float(serve.get('start_seconds', DEFAULTS['start_seconds']))
         try:
-            line = _read_line(session, answers_read, deadline, serve_protocol.ANSWER_LIMIT)
+            line = _read_line(session, answers_read, deadline, serve_protocol.ANSWER_LIMIT, on_tick=sample)
             ready = serve_protocol.check_ready(line)
         except ServeError as error:
+            sample = None
             if error.code == 'timed-out':
                 error = ServeError(f'The model did not load within {serve.get("start_seconds", 120)} seconds.',
                                    'timed-out')
@@ -268,6 +309,13 @@ class LocalBackend:
                 status = process.wait(timeout=WATCH_SECONDS)
                 break
             except subprocess.TimeoutExpired:
+                if sample and not session.stopping.is_set():
+                    try:
+                        sample()
+                    except ServeError as error:
+                        sample = None
+                        on_exit(error)
+                        continue
                 on_exit(...)   # a tick: the supervisor looks at idleness
         _close(session.runtime.pop('requests', None))
         logger.join(5)
@@ -531,6 +579,16 @@ class Supervisor:
             threading.Thread(target=BACKENDS[session.backend].stop, args=(session,), daemon=True).start()
 
     def _on_exit(self, session, status):
+        if isinstance(status, ServeError):
+            # Stop on a separate thread so the backend can keep waiting for the process.
+            with self._lock:
+                if session.state not in LIVE:
+                    return
+                session.state, session.problem, session.reason = 'failed', str(status), str(status)
+                session.ended_at = _now()
+                self._write(session)
+            threading.Thread(target=BACKENDS[session.backend].stop, args=(session,), daemon=True).start()
+            return
         if status is ...:   # a tick of the process's thread: is it idle?
             with self._lock:
                 idle = (session.state == 'ready' and not session.in_flight and session.waiting == 0

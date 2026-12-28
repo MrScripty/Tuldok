@@ -137,7 +137,9 @@ const newestRequest = async () => (await api('build_requests', { limit: 1 })).re
 (async () => {
   let output = '';
   const catalog = path.join(temporary, 'catalog');
-  server = launch(python, ['-u', 'app.py', '--port', '0', '--data', catalog, '--project-folder', folder], { cwd: root, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const simulated = process.argv[4] === '--text-study' && ['cuda-scratch','cuda-replay'].includes(process.env.TULDOK_TEST_PHASE);
+  const app = simulated ? ['-c', 'import sys; sys.path.insert(0, "tests"); from acceptance_cuda_project import serve_fixture; serve_fixture()'] : ['app.py'];
+  server = launch(python, ['-u', ...app, '--port', '0', '--data', catalog, '--project-folder', folder], { cwd: root, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', chunk => { output += chunk; }); server.stderr.on('data', chunk => { serverErrors += chunk; });
   const port = await until(() => { if (server.exitCode !== null) throw Error('Tuldok exited: ' + serverErrors); return output.match(/127\.0\.0\.1:(\d+)/)?.[1]; }, 'Tuldok start-up', 1800);
   origin = 'http://127.0.0.1:' + port;

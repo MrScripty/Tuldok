@@ -5,13 +5,13 @@ above the readers. A run's weights files are the outputs its product records
 with role "weights" (a declared output that is a directory gives the files at
 its top with a weights extension), else the files at the top of the product
 whose extension is a weights extension and whose name holds "weight" or
-"model", not beginning "initial-". Only .npz and .safetensors are opened; a
+"model", not beginning "initial-". Only .npz, .safetensors and SafeTensors indexes are opened; a
 PyTorch file is a pickle and is listed by name and size with the reason, never
 opened, not even to look at its first bytes. weights, weights_compare and
 array_tiles answer the operations of those names. Norms are Euclidean over
 64-bit floats (math.sumprod per piece, math.fsum over the pieces); a quantity
 that includes a non-finite value is None. Bounds: TENSORS tensors listed or
-compared per file, COMPARE_VALUES values read by one comparison, tiles of at
+compared per file, separate direct SafeTensors and archive read limits, tiles of at
 most TILE_SIDE by TILE_SIDE and at most TILES_MOST of them. Nothing here opens
 the project or writes anything; the files are found and confined by
 inside_archive.
@@ -22,8 +22,9 @@ import math
 import operator
 import os
 from array import array
+from contextlib import contextmanager, nullcontext
 
-from . import inside, inside_archive, inside_arrays
+from . import inside, inside_archive, inside_arrays, inside_shards
 from .inside_archive import locate
 from .errors import ProjectError
 
@@ -33,10 +34,11 @@ PICKLES = ('.pt', '.pth', '.ckpt', '.bin')
 ROLE = 'weights'
 INITIAL = 'initial-'
 TENSORS = 10_000                 # tensors listed (weights) or compared (weights_compare) per file
-COMPARE_VALUES = 32_000_000      # values read by one weights_compare, both files together
+COMPARE_VALUES = 32_000_000      # both files together if either needs an archive reader
+STREAM_VALUES = 300_000_000      # direct SafeTensors files, both sides together
 TILE_SIDE = 64                   # rows and columns of one tile
 TILES_MOST = 64                  # tiles in one answer
-_PIECE = 1 << 20                 # values compared at a time
+_PIECE = 1 << 18                 # values compared at a time
 _LOG = logging.getLogger(__name__)
 
 Tensor = collections.namedtuple('Tensor', 'name header place')
@@ -49,7 +51,7 @@ def _extension(name):
 def unreadable_reason(name):
     """Why a weights file called name is not opened, or None when it is read."""
     extension = _extension(name)
-    if extension in READABLE:
+    if extension in READABLE or name.lower().endswith(inside_shards.SUFFIX):
         return None
     if extension in PICKLES:
         return (f'A PyTorch file ({extension}) is a pickle, and Tuldok never opens a pickle; have the training code '
@@ -61,9 +63,13 @@ def unreadable_reason(name):
 
 # ---------------------------------------------------------------- tensors
 
-def tensors(place, most=None):
+def tensors(place, most=None, *, root=None, observe=None):
     """([Tensor] in the order of the file, how many it holds) of an .npz or .safetensors Place; at most most listed."""
     lower = place.name.lower()
+    if lower.endswith(inside_shards.SUFFIX):
+        indexed = inside_shards.resolve(root, place, observe=observe)
+        found = [Tensor(name, header, shard) for name, (header, shard) in indexed.items()]
+        return found, len(found)
     if lower.endswith('.safetensors'):
         found = [Tensor(name, header, place) for name, header in inside_arrays.safetensors_headers(place)]
         return (found if most is None else found[:most]), len(found)
@@ -82,9 +88,8 @@ def layers(listed):
     """The layers of tensors in file order: a tensor's layer is its name without its last dotted part."""
     grouped = collections.OrderedDict()
     for tensor in listed:
-        layer, dot, last = tensor.name.rpartition('.')
-        if not dot:
-            layer = last = tensor.name
+        layer = _layer(tensor.name)
+        last = tensor.name.rpartition('.')[2]
         grouped.setdefault(layer, []).append({'array': tensor.name, 'name': last, 'shape': tensor.header.shape,
                                               'dtype': tensor.header.dtype, 'parameters': tensor.header.count})
     return [{'name': name, 'parameters': sum(item['parameters'] for item in items), 'tensors': items}
@@ -95,21 +100,27 @@ def layers(listed):
 
 def _top_files(product, place, *, by_name):
     """Addresses of the regular files directly in a directory Place with a weights extension, sorted by name."""
-    found = []
+    found, indexes, parts = [], [], set()
     for item in sorted(os.scandir(place.path), key=lambda item: item.name):
         name = item.name
         lower = name.lower()
-        if lower.startswith(INITIAL) or _extension(name) not in EXTENSIONS:
+        indexed = lower.endswith(inside_shards.SUFFIX)
+        if lower.startswith(INITIAL) or (not indexed and _extension(name) not in EXTENSIONS):
             continue
-        if by_name and 'weight' not in lower and 'model' not in lower:
+        if by_name and not indexed and 'weight' not in lower and 'model' not in lower:
             continue
         address = f'{place.address}/{name}' if place.address else name
         try:
-            if locate(product.root, address).kind == 'file':
+            file = locate(product.root, address)
+            if indexed:
+                indexes.append(address)
+                mapping, _ = inside_shards.manifest(product.root, file)
+                parts.update(os.path.join(place.address, path) for path in mapping.values())
+            else:
                 found.append(address)
         except ProjectError:
             continue   # a link that leaves the product, or not a regular file
-    return found
+    return indexes + [address for address in found if address not in parts]
 
 
 def weight_files(product):
@@ -162,7 +173,10 @@ def _weights_file(product, address, output):
     if entry['reason'] is not None:
         return entry
     try:
-        listed, total = tensors(place, TENSORS)
+        listed, total = tensors(place, TENSORS, root=product.root)
+        if place.name.lower().endswith(inside_shards.SUFFIX):
+            shards = {tensor.place for tensor in listed}
+            entry.update(shards=len(shards), bytes=place.size + sum(shard.size for shard in shards))
     except ProjectError as error:
         entry['reason'] = f'It could not be read: {error}'
         return entry
@@ -192,23 +206,59 @@ def _weights_place(product, path):
     return place
 
 
-def _all_tensors(place, path):
-    listed, total = tensors(place)
+class _Inputs:
+    """Pin file identities before parsing headers and detect replacement during a streamed comparison."""
+
+    def __init__(self):
+        self.stamps = {}
+
+    def observe(self, place, descriptor=None):
+        if not place.path:
+            return
+        info = os.stat(place.path, follow_symlinks=False) if descriptor is None else os.fstat(descriptor)
+        stamp = info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+        if self.stamps.setdefault(place, stamp) != stamp:
+            raise ProjectError(f'{place.address} changed during comparison. Read the model again.', 'stale')
+
+    @contextmanager
+    def stream(self, place):
+        def open_file(path, flags):
+            return os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with open(place.path, 'rb', opener=open_file) as handle:
+            self.observe(place, handle.fileno())
+            yield handle
+
+    def verify(self):
+        for place in self.stamps:
+            self.observe(place)
+
+
+def _all_tensors(product, place, path, inputs):
+    inputs.observe(place)
+    listed, total = tensors(place, root=product.root, observe=inputs.observe)
     if total > TENSORS:
         raise ProjectError(f'{path} holds {total} tensors; at most {TENSORS} are compared.', 'too-large')
     return listed
 
 
-def _reader(tensor, label, logical):
+def _reader(tensor, label, logical, stream):
     """A function (first, count) -> array('d') of the tensor's values from first, in storage order, or in C order
     when logical (a Fortran-ordered array is then read whole once)."""
     header = tensor.header
-    blob = tensor.place.blob()
-    inside_arrays.check_length(blob, header, label)
+    if stream is None:
+        blob = tensor.place.blob()
+        inside_arrays.check_length(blob, header, label)
     size = header.itemsize
 
     def piece(first, count):
-        raw = inside_arrays.gather(blob.view, header.offset + first * size, size, count, size)
+        offset = header.offset + first * size
+        if stream is None:
+            raw = inside_arrays.gather(blob.view, offset, size, count, size)
+        else:
+            stream.seek(offset)
+            raw = stream.read(count * size)
+            if len(raw) != count * size:
+                raise ProjectError(f'{label} is shorter than its shape says.', 'unsupported')
         return array('d', inside_arrays.decode(raw, header))
     if not logical or not header.fortran or len(header.shape) < 2:
         return piece
@@ -266,6 +316,8 @@ class _Sums:
     def result(self):
         here, there, difference, dot = (_total(self.here), _total(self.there), _total(self.difference),
                                         _total(self.dot))
+        if not self.parameters:
+            here = there = difference = dot = None
         norm, other_norm, difference_norm = (None if value is None else math.sqrt(value)
                                              for value in (here, there, difference))
         relative = difference_norm / other_norm if difference_norm is not None and other_norm else None
@@ -281,11 +333,55 @@ class _Sums:
                 'largest_change': largest, 'nonfinite': self.nonfinite}
 
 
+def _layer(name):
+    prefix, dot, _ = name.rpartition('.')
+    return prefix if dot else name
+
+
+def _selection(here, there, select_layers):
+    if select_layers is None:
+        return here, there
+    if (not isinstance(select_layers, list) or not 1 <= len(select_layers) <= 1024
+            or not all(isinstance(name, str) and 1 <= len(name) <= 1024 for name in select_layers)
+            or len(set(select_layers)) != len(select_layers)):
+        _refuse('Select 1 to 1024 distinct layer names.')
+    selected = set(select_layers)
+    missing = selected - {_layer(t.name) for t in here + there}
+    if missing:
+        _refuse(f'No layer named {min(missing)!r} in either weights file.')
+    return [t for t in here if _layer(t.name) in selected], [t for t in there if _layer(t.name) in selected]
+
+
+def _ranges(size, cap):
+    """Half-open ranges of flat values. Spread at most sixteen blocks over the entire tensor."""
+    if cap is None or size <= cap:
+        return [[0, size]]
+    if cap == 1:
+        return [[size // 2, size // 2 + 1]]
+    blocks = min(16, cap)
+    ranges = []
+    for i in range(blocks):
+        gap = i * (size - cap) // (blocks - 1)
+        ranges.append([i * cap // blocks + gap, (i + 1) * cap // blocks + gap])
+    return ranges
+
+
 @inside.reading
-def weights_compare(product, *, path, other, other_path):
-    """How the arrays of the weights file at path differ from those of other_path in the product other."""
-    here = _all_tensors(_weights_place(product, path), path)
-    there = {tensor.name: tensor for tensor in _all_tensors(_weights_place(other, other_path), other_path)}
+def weights_compare(product, *, path, other, other_path, select_layers=None, sample_per_tensor=None):
+    """Compare a pair of files or indexed models with explicit, reproducible coverage."""
+    left, right = _weights_place(product, path), _weights_place(other, other_path)
+    direct = all(place.path and place.name.lower().endswith(('.safetensors', inside_shards.SUFFIX))
+                 for place in (left, right))
+    if sample_per_tensor is not None:
+        if type(sample_per_tensor) is not int or not 1 <= sample_per_tensor <= 150_000_000:
+            _refuse('sample_per_tensor must be an integer from 1 to 150000000.')
+        if not direct:
+            raise ProjectError('Sampling needs direct SafeTensors files or indexes on both sides.', 'unsupported')
+    inputs = _Inputs()
+    all_here = _all_tensors(product, left, path, inputs)
+    all_there = _all_tensors(other, right, other_path, inputs)
+    here, selected_there = _selection(all_here, all_there, select_layers)
+    there = {tensor.name: tensor for tensor in selected_there}
     names_here = {tensor.name for tensor in here}
     compared, reshaped, unread = [], [], []
     for tensor in here:
@@ -298,26 +394,54 @@ def weights_compare(product, *, path, other, other_path):
             unread.append({'array': tensor.name, 'dtype': tensor.header.dtype, 'other_dtype': match.header.dtype})
         else:
             compared.append((tensor, match))
-    values = 2 * sum(tensor.header.count for tensor, _ in compared)
-    if values > COMPARE_VALUES:
-        raise ProjectError(f'Comparing {path} with {other_path} reads {values} values; at most {COMPARE_VALUES} '
-                           'are read.', 'too-large')
-    rows, everything = [], _Sums()
-    for tensor, match in compared:
-        logical = tensor.header.fortran != match.header.fortran
-        read_here = _reader(tensor, f'{path} {tensor.name}', logical)
-        read_there = _reader(match, f'{other_path} {match.name}', logical)
-        sums = _Sums()
-        count = tensor.header.count
-        for first in range(0, count, _PIECE):
-            taken = min(_PIECE, count - first)
-            sums.add(read_here(first, taken), read_there(first, taken))
-        rows.append({'array': tensor.name, **sums.result()})
-        everything.merge(sums)
-    return {'tensors': rows, 'total': everything.result(),
+    counts = [tensor.header.count for tensor, _ in compared]
+    values = 2 * sum(min(n, sample_per_tensor) if sample_per_tensor else n for n in counts)
+    limit = STREAM_VALUES if direct else COMPARE_VALUES
+    if values > limit:
+        remedy = ' Select layers or request a sample.' if direct else ' Select fewer layers.'
+        raise ProjectError(f'Comparing {path} with {other_path} reads {values} values; at most {limit} '
+                           f'are read.{remedy}', 'too-large')
+    rows, total = _compare_tensors(compared, path, other_path, inputs if direct else None, sample_per_tensor)
+    inputs.verify()
+    sampled = sum(n > sample_per_tensor for n in counts) if sample_per_tensor else 0
+    covered = bool(total['parameters']) and not sampled and len(rows) == len(here) == len(there)
+    coverage = {'here_parameters': sum(t.header.count for t in all_here),
+                'other_parameters': sum(t.header.count for t in all_there),
+                'selected_here_parameters': sum(t.header.count for t in here),
+                'selected_other_parameters': sum(t.header.count for t in selected_there),
+                'compared_parameters': total['parameters'], 'here_tensors': len(all_here),
+                'other_tensors': len(all_there), 'compared_tensors': len(rows),
+                'select_layers': select_layers, 'sample_per_tensor': sample_per_tensor,
+                'sampled_tensors': sampled, 'selection_complete': covered,
+                'complete': covered and len(rows) == len(all_here) == len(all_there)}
+    source = {'run': product.run_id, 'path': path, 'other_run': other.run_id, 'other_path': other_path}
+    return {'tensors': rows, 'total': total, 'coverage': coverage, 'source': source,
             'only_here': [tensor.name for tensor in here if tensor.name not in there],
             'only_there': [name for name in there if name not in names_here],
             'reshaped': reshaped, 'unread': unread}
+
+
+def _compare_tensors(compared, path, other_path, inputs, cap):
+    rows, everything = [], _Sums()
+    for tensor, match in compared:
+        logical = tensor.header.fortran != match.header.fortran
+        sums = _Sums()
+        count = tensor.header.count
+        with (inputs.stream(tensor.place) if inputs else nullcontext()) as a, (
+                inputs.stream(match.place) if inputs else nullcontext()) as b:
+            read_here = _reader(tensor, f'{path} {tensor.name}', logical, a)
+            read_there = _reader(match, f'{other_path} {match.name}', logical, b)
+            ranges = _ranges(count, cap)
+            for begin, end in ranges:
+                for first in range(begin, end, _PIECE):
+                    taken = min(_PIECE, end - first)
+                    sums.add(read_here(first, taken), read_there(first, taken))
+        row = {'array': tensor.name, **sums.result()}
+        if sums.parameters < count:
+            row.update(ranges=ranges, full_parameters=count)
+        rows.append(row)
+        everything.merge(sums)
+    return rows, everything.result()
 
 
 # ------------------------------------------------------------------ tiles

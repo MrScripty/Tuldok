@@ -511,6 +511,17 @@ class Worker(RequestCase):
         rows = [(row['operation'], row['outcome']) for row in self.activity()]
         self.assertEqual(rows[:2], [('cancel_build', 'not-cancellable'), ('cancel_build', 'done')])
 
+    def test_worker_pid_reuse_fails_the_request_without_retrying(self):
+        served = self.service(start=False)
+        asked = self.call(served, 'request_build', SCORE)
+        with self.opened() as project:
+            build_requests.take(project)
+            self.assertEqual(build_requests.reap_orphans(project), [])
+            with builds_base.reused_pid():
+                self.assertEqual(build_requests.reap_orphans(project), [asked['id']])
+            self.assertIsNone(build_requests.take(project))
+        self.assertEqual(self.shown(asked['id'])['state'], 'failed')
+
     def test_a_running_request_whose_process_is_gone_fails(self):
         served = self.service(start=False)
         asked = self.call(served, 'request_build', SCORE)

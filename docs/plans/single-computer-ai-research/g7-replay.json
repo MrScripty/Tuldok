@@ -1,0 +1,270 @@
+{
+  "check": {
+    "format": "tuldok_compute_budget_v1",
+    "hours": 8,
+    "workload": "toy-decoder",
+    "unit": "tokens",
+    "convention": "dense-matmul-v1",
+    "ceiling_flops": "60000000000",
+    "target_flops": "57755566080",
+    "unused_flops": "2244433920",
+    "runs": [
+      {
+        "run": "41a56cd74c854424a11e836221710b27",
+        "reference": "steps/base",
+        "commit": "78dd82c04f2dcd8d1336296b42ebe4999585281f",
+        "scratch": false,
+        "device": "cpu",
+        "window": {
+          "unit": "tokens",
+          "steps": 160,
+          "units": 122880,
+          "format": "tuldok_work_v3",
+          "timing": "host",
+          "training": {
+            "variant": "toy-v1-seed1729-b8-t96",
+            "convention": "dense-matmul-v1",
+            "total_flops": "31142707200",
+            "warmup_steps": 5,
+            "flops_per_step": "188743680"
+          },
+          "workload": "toy-decoder",
+          "precision": "fp32",
+          "batch_size": 8,
+          "compute_ns": 1550926267,
+          "elapsed_ns": 1563901572,
+          "data_wait_ns": 9648974,
+          "context_length": 96
+        },
+        "seconds": 5.075,
+        "units_per_second": 78572.71979262387,
+        "outside_seconds": 3.511098428,
+        "budget_units": 2262617856,
+        "budget_linear_output_bytes": 3414273405,
+        "target_seconds": 6.453188260325,
+        "target_fits": true,
+        "fixed_output_bytes": 185425,
+        "linear_output_bytes": 348831,
+        "peak_compute_bytes": null,
+        "planned_units": 231168,
+        "planned_steps": 301,
+        "total_steps": 306
+      },
+      {
+        "run": "42224a4a045242a3856eac7953c5c3fc",
+        "reference": "steps/wide",
+        "commit": "78dd82c04f2dcd8d1336296b42ebe4999585281f",
+        "scratch": false,
+        "device": "cpu",
+        "window": {
+          "unit": "tokens",
+          "steps": 80,
+          "units": 122880,
+          "format": "tuldok_work_v3",
+          "timing": "host",
+          "training": {
+            "variant": "toy-v1-seed1729-b16-t96",
+            "convention": "dense-matmul-v1",
+            "total_flops": "32086425600",
+            "warmup_steps": 5,
+            "flops_per_step": "377487360"
+          },
+          "workload": "toy-decoder",
+          "precision": "fp32",
+          "batch_size": 16,
+          "compute_ns": 558499788,
+          "elapsed_ns": 560837155,
+          "data_wait_ns": 1748892,
+          "context_length": 96
+        },
+        "seconds": 1.978,
+        "units_per_second": 219101.0329905835,
+        "outside_seconds": 1.417162845,
+        "budget_units": 6309798912,
+        "budget_linear_output_bytes": 9521439317,
+        "target_seconds": 2.45471158175,
+        "target_fits": true,
+        "fixed_output_bytes": 185425,
+        "linear_output_bytes": 343037,
+        "peak_compute_bytes": null,
+        "planned_units": 227328,
+        "planned_steps": 148,
+        "total_steps": 153
+      },
+      {
+        "run": "1b2686522259490f874b069b9eda842b",
+        "reference": "steps/short",
+        "commit": "78dd82c04f2dcd8d1336296b42ebe4999585281f",
+        "scratch": false,
+        "device": "cpu",
+        "window": {
+          "unit": "tokens",
+          "steps": 320,
+          "units": 122880,
+          "format": "tuldok_work_v3",
+          "timing": "host",
+          "training": {
+            "variant": "toy-v1-seed1729-b8-t48",
+            "convention": "dense-matmul-v1",
+            "total_flops": "26070220800",
+            "warmup_steps": 5,
+            "flops_per_step": "80216064"
+          },
+          "workload": "toy-decoder",
+          "precision": "fp32",
+          "batch_size": 8,
+          "compute_ns": 552738555,
+          "elapsed_ns": 561418162,
+          "data_wait_ns": 6275723,
+          "context_length": 48
+        },
+        "seconds": 2.064,
+        "units_per_second": 218874.2871485515,
+        "outside_seconds": 1.502581838,
+        "budget_units": 6303250560,
+        "budget_linear_output_bytes": 9511557903,
+        "target_seconds": 2.75700054371875,
+        "target_fits": true,
+        "fixed_output_bytes": 185425,
+        "linear_output_bytes": 414309,
+        "peak_compute_bytes": null,
+        "planned_units": 274560,
+        "planned_steps": 715,
+        "total_steps": 720
+      }
+    ],
+    "verified": [
+      {
+        "run": "dd2b9f10245a4a4cbb787e7f5cc44148",
+        "seconds": 5.831,
+        "output_bytes": 185425,
+        "time_error_seconds": 0.6221882603249993,
+        "fixed_output_error_bytes": 0,
+        "linear_output_error_bytes": 163406,
+        "pilot": "41a56cd74c854424a11e836221710b27",
+        "reference": "steps/base-matched",
+        "commit": "78dd82c04f2dcd8d1336296b42ebe4999585281f",
+        "scratch": false,
+        "window": {
+          "unit": "tokens",
+          "steps": 301,
+          "units": 231168,
+          "format": "tuldok_work_v3",
+          "timing": "host",
+          "training": {
+            "variant": "toy-v1-seed1729-b8-t96",
+            "convention": "dense-matmul-v1",
+            "total_flops": "57755566080",
+            "warmup_steps": 5,
+            "flops_per_step": "188743680"
+          },
+          "workload": "toy-decoder",
+          "precision": "fp32",
+          "batch_size": 8,
+          "compute_ns": 1184831831,
+          "elapsed_ns": 1193543968,
+          "data_wait_ns": 6448537,
+          "context_length": 96
+        }
+      },
+      {
+        "run": "3c6bf298c34943c888ccf1560088ba4a",
+        "seconds": 2.457,
+        "output_bytes": 185425,
+        "time_error_seconds": -0.002288418250000035,
+        "fixed_output_error_bytes": 0,
+        "linear_output_error_bytes": 157612,
+        "pilot": "42224a4a045242a3856eac7953c5c3fc",
+        "reference": "steps/wide-matched",
+        "commit": "78dd82c04f2dcd8d1336296b42ebe4999585281f",
+        "scratch": false,
+        "window": {
+          "unit": "tokens",
+          "steps": 148,
+          "units": 227328,
+          "format": "tuldok_work_v3",
+          "timing": "host",
+          "training": {
+            "variant": "toy-v1-seed1729-b16-t96",
+            "convention": "dense-matmul-v1",
+            "total_flops": "57755566080",
+            "warmup_steps": 5,
+            "flops_per_step": "377487360"
+          },
+          "workload": "toy-decoder",
+          "precision": "fp32",
+          "batch_size": 16,
+          "compute_ns": 1046558243,
+          "elapsed_ns": 1050820031,
+          "data_wait_ns": 3285418,
+          "context_length": 96
+        }
+      },
+      {
+        "run": "d338d544f3be4f588cb131d10047b5cb",
+        "seconds": 2.612,
+        "output_bytes": 185425,
+        "time_error_seconds": 0.14500054371875004,
+        "fixed_output_error_bytes": 0,
+        "linear_output_error_bytes": 228884,
+        "pilot": "1b2686522259490f874b069b9eda842b",
+        "reference": "steps/short-matched",
+        "commit": "78dd82c04f2dcd8d1336296b42ebe4999585281f",
+        "scratch": false,
+        "window": {
+          "unit": "tokens",
+          "steps": 715,
+          "units": 274560,
+          "format": "tuldok_work_v3",
+          "timing": "host",
+          "training": {
+            "variant": "toy-v1-seed1729-b8-t48",
+            "convention": "dense-matmul-v1",
+            "total_flops": "57755566080",
+            "warmup_steps": 5,
+            "flops_per_step": "80216064"
+          },
+          "workload": "toy-decoder",
+          "precision": "fp32",
+          "batch_size": 8,
+          "compute_ns": 1155011035,
+          "elapsed_ns": 1172681445,
+          "data_wait_ns": 12704546,
+          "context_length": 48
+        }
+      }
+    ]
+  },
+  "weights": [
+    {
+      "original": "8960bde7fd8e43c484737fc3d358b929",
+      "replay": "41a56cd74c854424a11e836221710b27",
+      "weights_sha256": "8de39a25e13a13c3bcc08c7cb269b33a97f52053fa8430c750154157944789d0"
+    },
+    {
+      "original": "5a8dad6bd12a44c09618e9c112621711",
+      "replay": "42224a4a045242a3856eac7953c5c3fc",
+      "weights_sha256": "071819d5d2b0fc4bf8220f4dbc9fae225a0097829c20427421e7a8fcef86ab4a"
+    },
+    {
+      "original": "8b7c3866e8484bc7a49732a2adbced95",
+      "replay": "1b2686522259490f874b069b9eda842b",
+      "weights_sha256": "9e3a5b96cf00b8416080260d64701e5e00bb6eced997dd2fc9fb47166e7304a6"
+    },
+    {
+      "original": "9188f1b6a2104fb898bcd5d3ed16fc5a",
+      "replay": "dd2b9f10245a4a4cbb787e7f5cc44148",
+      "weights_sha256": "549bc6954589a4a71887e593db85500e2451eeacf14ec7524d8898c577d28647"
+    },
+    {
+      "original": "1500de208d474f0fa55f54f11133fb22",
+      "replay": "3c6bf298c34943c888ccf1560088ba4a",
+      "weights_sha256": "fdb039ccf7edbde5a878485b75e64d3db312e7c8069f4a8b0217add51887d47a"
+    },
+    {
+      "original": "845c915cb9944f4196551003199715a3",
+      "replay": "d338d544f3be4f588cb131d10047b5cb",
+      "weights_sha256": "308dee7b9bd75a6c2da0c0cc764770f34d7cfda6818e6b3219f582d2a0c02884"
+    }
+  ]
+}

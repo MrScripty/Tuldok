@@ -1,0 +1,164 @@
+"""The CPU diagnosis must measure real saves and reject invalid or unbalanced observations."""
+import copy
+from importlib import metadata
+import json
+from pathlib import Path
+from statistics import median
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from scripts import benchmark_decoder as study, benchmark_recovery, profile_decoder
+
+
+class Diagnostics(unittest.TestCase):
+    def test_recovery_checks_both_passes_over_the_repeated_updates(self):
+        control = [dict(step=i, offsets=[i], loss=1 / i) for i in range(1, 49)]
+        before, after = control[:27], control[24:]
+        report = benchmark_recovery.verify_trace(control, before, after)
+        self.assertEqual(report['repeated'], 3)
+        self.assertEqual(report['overlap'], study.b1.digest(control[24:27]))
+        self.assertEqual(report['combined'], study.b1.digest(control))
+        changed = dict(control[24], offsets=[26])
+        for prefix, suffix in [(before[:24] + [changed] + before[25:], after),
+                               (before, [changed] + after[1:]), (before[:25], after),
+                               (before, after[1:]), (before, after[:-1]), (control, after)]:
+            with self.assertRaises(ValueError):
+                benchmark_recovery.verify_trace(control, prefix, suffix)
+
+    def test_counters_use_different_units_and_unavailable_is_not_zero(self):
+        start = dict(wall=1, process=2, runtime=3, waiting=4, cpu=5, io=6)
+        end = dict(wall=1_000_000_001, process=700_000_002, runtime=600_000_003,
+                   waiting=10_000_004, cpu=100_005, io=20_006)
+        result = profile_decoder.difference(start, end)
+        self.assertEqual(result, dict(wall=1, process=0.7, runtime=0.6, waiting=0.01, cpu=0.1, io=0.02))
+        for unavailable in [dict(runtime=3), dict(runtime=None, waiting=None)]:
+            unknown = profile_decoder.difference(start, dict(end, **unavailable))
+            self.assertIsNone(unknown['runtime'])
+            self.assertIsNone(unknown['waiting'])
+        with self.assertRaisesRegex(ValueError, 'backwards'):
+            profile_decoder.difference(start, dict(end, io=0))
+
+    def test_busy_host_timeout_never_returns_a_quiet_start(self):
+        readings = dict(cpu=dict(avg10=0.1), io=dict(avg10=1.0))
+        with patch.object(profile_decoder, 'pressure', return_value=readings), \
+                patch.object(study.time, 'monotonic', side_effect=[1, 181]), \
+                self.assertRaisesRegex(RuntimeError, 'busy'):
+            study.quiet_start()
+
+    def test_gate_distinguishes_pressure_from_missing_checkpoint_work(self):
+        phases = {name: dict(seconds=0.1, count=count) for name, count in
+                  [('update', 46), ('serialize', 1), ('sync', 5), ('hash', 1)]}
+        fit = dict(peak_rss_kib=4 * 1024**2, updates=48, seconds=10)
+        host = dict(affinity=[4], phases=phases, window=dict(wall=10, process=9, cpu=0.5, io=0, waiting=None))
+        self.assertEqual(study.assess(host, fit, 'tuldok', 4), [])
+        host['window'].update(cpu=0.6, io=3, waiting=1)
+        fit['peak_rss_kib'] += 1
+        self.assertEqual(study.assess(host, fit, 'tuldok', 4),
+                         ['trainer RSS above 4 GiB', 'cpu above 5%', 'io above 5%', 'waiting above 5%'])
+        with self.assertRaisesRegex(ValueError, 'affinity'):
+            study.assess(host, fit, 'tuldok', 5)
+        for key in phases:
+            damaged = copy.deepcopy(host)
+            damaged['phases'][key]['count'] = 0
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                study.assess(damaged, fit, 'tuldok', 4)
+
+    def test_round_and_median_failures_remain_separate(self):
+        rows = []
+        for index in range(3):
+            rates = dict(direct=100, dvc=[30, 90, 110][index], tuldok=[89.99, 88, 100][index])
+            for name in study.b1.order(index):
+                rows.append(dict(round=index + 1, engine=name, training=dict(rate=rates[name]), flags=[]))
+        result = study.summary(rows)
+        self.assertEqual(result['flags'], ['tuldok median below 90% of direct'])
+        self.assertEqual(result['below_floor_by_round'], [['dvc', 'tuldok'], ['tuldok'], []])
+        for incomplete in [rows[:-1], rows[:3] * 3, list(reversed(rows))]:
+            with self.assertRaises(ValueError):
+                study.summary(incomplete)
+
+
+class Evidence(unittest.TestCase):
+    def test_offline_diagnostics_preserve_training_sources(self):
+        try:
+            if not metadata.version('torch').endswith('+cpu'):
+                self.skipTest('Use the CPU decoder environment.')
+            metadata.version('safetensors')
+            metadata.version('numpy')
+        except metadata.PackageNotFoundError:
+            self.skipTest('Use the CPU decoder environment.')
+        with tempfile.TemporaryDirectory() as temp:
+            root, *_ = study.b1.prepare(Path(temp), 'byte-decoder', 'reference', None)
+            sources = {str(p.relative_to(root)): study.b1.file_digest(p)
+                       for p in (root / 'code').rglob('*') if p.is_file()}
+        self.assertNotIn('code/tuldok_log/probes.py', sources)
+        # Other CPython distributions can have different standard library sources.
+        if sources['code/manifest.json'] == '0d5d9a0bdbe59f255ab48e25f22063e379a1ab3aa299fb3d56d121a346844a60':
+            reference = study.b1.read(study.REFERENCE)['studies']['byte-decoder']
+            self.assertEqual(study.b1.digest(sources), reference['sources'])
+
+    def test_cancelled_decoder_matches_uninterrupted_reference(self):
+        self.check_recovery('r4-recovery.json')
+
+    def test_parallel_edits_preserve_checkout_and_uninterrupted_reference(self):
+        report = self.check_recovery('r7-recovery.json')
+        self.assertEqual(report['protocol'], 'R7a')
+        self.assertEqual(report['selection']['parent_commit'], report['revision'])
+        edits = report['edits']
+        self.assertEqual(edits['before'], edits['after'])
+        self.assertEqual(set(edits['before']), {'head', 'committed', 'staged', 'draft'})
+        self.assertEqual(len(set(edits['before'].values())), 4)
+        self.assertEqual(len({report['revision'], edits['before']['head'], edits['evaluation_commit']}), 3)
+        self.assertEqual(edits['ordinary_state'], 'out-of-date')
+
+    def check_recovery(self, filename):
+        reference = study.b1.read(study.REFERENCE)['studies']['byte-decoder']
+        report = study.b1.read(study.REFERENCE.with_name(filename))
+        self.assertEqual(report['reference'], study.b1.file_digest(study.REFERENCE))
+        self.assertEqual(report['settings'], reference['settings'])
+        self.assertEqual(report['parameters'], 50563072)
+        ranking = reference['workflows']['direct']['requests'][0]['ranking']
+        self.assertEqual(report['fingerprint'], dict(reference['fingerprint'], cases=ranking))
+        self.assertNotEqual(report['selection']['run'], report['run'])
+        self.assertEqual(report['selection']['step'], 24)
+        restore, updates = report['restoration'], report['updates']
+        self.assertEqual(restore['status'], 'confirmed')
+        self.assertEqual(restore['checkpoint_bytes'], 606915037)
+        self.assertEqual(restore['last_logged_step'], updates['interrupted'])
+        self.assertEqual(restore['logged_step_gap'], updates['repeated'])
+        self.assertGreaterEqual(updates['repeated'], 2)
+        self.assertEqual(updates['interrupted'] - updates['repeated'], 24)
+        self.assertEqual(updates['continued'], 24)
+        self.assertEqual(updates['combined'], reference['fingerprint']['trace'])
+        for field in ['staging_seconds', 'restore_seconds', 'verification_seconds']:
+            self.assertGreater(restore[field], 0)
+            self.assertLess(restore[field], report['seconds']['continuation'])
+        self.assertEqual(report['final_plan']['build'], 0)
+        return report
+
+    def test_full_comparison_is_balanced_and_matches_reference(self):
+        reference = json.loads(study.REFERENCE.read_text())
+        report = json.loads(study.REFERENCE.with_name('b3-decoder.json').read_text())
+        self.assertEqual(report['reference'], study.b1.file_digest(study.REFERENCE))
+        self.assertEqual(report['packages'], reference['packages'])
+        decoder = reference['studies']['byte-decoder']
+        expected = decoder['workflows']['direct']['requests'][0]
+        rows = report['trials']
+        self.assertEqual(len(rows), 9)
+        by_engine = {}
+        for row in rows:
+            self.assertEqual(row['fingerprint'], study.b1.digest(decoder['fingerprint']))
+            self.assertEqual(row['ranking'], expected['ranking'])
+            self.assertEqual(row['build']['stages'], ['data', 'fit', 'evaluate'])
+            self.assertEqual(row['build']['task'], 'first')
+            self.assertLess(max(r['avg10'] for r in row['initial'].values()), 1)
+            fit = row['training']
+            self.assertEqual((fit['parameters'], fit['updates'], fit['work']), (50563072, 48, 11776))
+            self.assertEqual(row['save']['step'], 24)
+            self.assertEqual(row['save']['size'], 606915037)
+            self.assertGreaterEqual(row['save']['seconds'], row['host']['phases']['serialize']['seconds'])
+            self.assertAlmostEqual(fit['rate'], 11776 / fit['seconds'])
+            self.assertEqual(row['flags'], study.assess(row['host'], fit, row['engine'], report['core']))
+            by_engine.setdefault(row['engine'], []).append(fit['rate'])
+        self.assertEqual(report['summary']['median_rate'], {e: median(v) for e, v in by_engine.items()})
+        self.assertEqual(report['summary'], study.summary(rows))

@@ -1,0 +1,215 @@
+"""Explicit PyTorch storage snapshots. Importing or validating reports needs no PyTorch."""
+from collections.abc import Mapping
+from copy import deepcopy
+import re
+
+from . import _reports
+
+FORMAT = 'tuldok_memory_v1'
+VARIABLE = 'TULDOK_MEMORY_REPORT'
+MAX_SAMPLES = 16
+MAX_DEVICES = 4
+MAX_NODES = 200_000
+MAX_BYTES = (1 << 53) - 1
+# Priority for shared bytes. A phase is a census of reachable storage, not an allocation trace.
+GROUPS = ('weights', 'buffers', 'gradients', 'optimizer', 'inputs', 'activations', 'temporary')
+COUNTERS = ('allocated_bytes', 'reserved_bytes', 'peak_allocated_bytes', 'peak_reserved_bytes')
+_DEVICE_FIELDS = {name + '_bytes' for name in GROUPS} | {'tensor_bytes', 'allocator'}
+
+
+def _valid_count(value):
+    return type(value) is int and 0 <= value <= MAX_BYTES
+
+
+def _valid_phase(value):
+    return type(value) is str and re.fullmatch('[A-Za-z0-9][A-Za-z0-9_.-]{0,47}', value)
+
+
+def _valid_stats(stats):
+    return (type(stats) is dict and stats.keys() == set(COUNTERS)
+            and all(_valid_count(value) for value in stats.values())
+            and stats['allocated_bytes'] <= stats['peak_allocated_bytes']
+            and stats['reserved_bytes'] <= stats['peak_reserved_bytes'])
+
+
+def _check_device(name, amounts):
+    if (type(name) is not str or not re.fullmatch('cpu|cuda:[0-9]{1,3}', name)
+            or type(amounts) is not dict or amounts.keys() != _DEVICE_FIELDS):
+        raise ValueError('Invalid tensor memory device record.')
+    total = 0
+    for group in GROUPS:
+        value = amounts[group + '_bytes']
+        if value is None and group in ('optimizer', 'inputs', 'activations', 'temporary'):
+            continue
+        if not _valid_count(value):
+            raise ValueError('Invalid category byte count.')
+        total += value
+    if not _valid_count(amounts['tensor_bytes']) or total != amounts['tensor_bytes']:
+        raise ValueError('Inconsistent attributed storage total.')
+    stats = amounts['allocator']
+    if stats is not None and (name == 'cpu' or not _valid_stats(stats)):
+        raise ValueError('Inconsistent allocator readings.')
+
+
+def validate(report):
+    if (type(report) is not dict or report.keys() != {'format', 'samples'} or report['format'] != FORMAT
+            or type(report['samples']) is not list or not 1 <= len(report['samples']) <= MAX_SAMPLES):
+        raise ValueError('Expected bounded tuldok_memory_v1 samples.')
+    for sample in report['samples']:
+        if (type(sample) is not dict or sample.keys() != {'phase', 'skipped_tensors', 'devices'}
+                or not _valid_phase(sample['phase']) or not _valid_count(sample['skipped_tensors'])
+                or sample['skipped_tensors'] > MAX_NODES or type(sample['devices']) is not dict
+                or len(sample['devices']) > MAX_DEVICES):
+            raise ValueError('Invalid memory sample.')
+        for name, amounts in sample['devices'].items():
+            _check_device(name, amounts)
+
+
+def _allocator(torch, device):
+    """Read existing counters without synchronizing, initializing CUDA or resetting peaks."""
+    if not device.startswith('cuda:'):
+        return None
+    try:
+        if not torch.cuda.is_initialized():
+            return None
+        stats = torch.cuda.memory_stats(device)
+        result = {prefix + field: stats[field + '.all.' + suffix]
+                  for field in ('allocated_bytes', 'reserved_bytes')
+                  for prefix, suffix in (('', 'current'), ('peak_', 'peak'))}
+        if _valid_stats(result) and result['allocated_bytes']:
+            return result
+    except (RuntimeError, ValueError, KeyError, AttributeError, OSError):
+        pass
+    return None
+
+
+def _attribute(events, present):
+    """Sweep partially overlapping address intervals on one device. No address leaves this function."""
+    active = [0] * len(GROUPS)
+    amounts = {name + '_bytes': 0 if name in present else None for name in GROUPS}
+    previous = 0
+    for address, group, delta in sorted(events):
+        if address > previous:
+            for index, count in enumerate(active):
+                if count:
+                    amounts[GROUPS[index] + '_bytes'] += address - previous
+                    break
+        active[group] += delta
+        previous = address
+    amounts['tensor_bytes'] = sum(size or 0 for size in amounts.values())
+    return amounts
+
+
+class _Census:
+    """Collect intervals only while all the source tensors are alive in the caller."""
+    def __init__(self, torch):
+        self.torch = torch
+        self.present = set()
+        self.devices = {}
+        self.skipped = self.nodes = 0
+
+    def _tensor(self, group, tensor):
+        try:
+            device = str(tensor.device)
+            if (tensor.device.type not in ('cpu', 'cuda') or tensor.layout != self.torch.strided
+                    or tensor.is_nested):
+                self.skipped += 1
+                return
+            storage = tensor.untyped_storage()
+            size = storage.nbytes()
+            base = storage.data_ptr() if size else 0
+            if size and not base:
+                self.skipped += 1
+                return
+        except (ValueError, RuntimeError, AttributeError, NotImplementedError):
+            self.skipped += 1
+            return
+        events = self.devices.setdefault(device, [])
+        if len(self.devices) > MAX_DEVICES:
+            raise ValueError('Too many devices in a memory sample.')
+        if size:
+            events.append((base, group, 1))
+            events.append((base + size, group, -1))
+
+    def add(self, name, values):
+        self.present.add(name)
+        group = GROUPS.index(name)
+        seen = set()
+
+        def visit(value, depth):
+            self.nodes += 1
+            if self.nodes > MAX_NODES or depth > 64:
+                raise ValueError('Memory sample exceeds the traversal limit.')
+            if isinstance(value, self.torch.Tensor):
+                self._tensor(group, value)
+            elif isinstance(value, (Mapping, list, tuple)) and id(value) not in seen:
+                seen.add(id(value))
+                for item in value.values() if isinstance(value, Mapping) else value:
+                    visit(item, depth + 1)
+
+        for item in values:
+            visit(item, 0)
+
+    def finish(self, phase):
+        devices = {}
+        for device, events in self.devices.items():
+            devices[device] = dict(_attribute(events, self.present), allocator=_allocator(self.torch, device))
+        return dict(phase=phase, skipped_tensors=self.skipped, devices=devices)
+
+
+class MemoryMeter:
+    """Record selected phases without changing model state or installing hooks.
+
+    Use as a context manager to publish completed snapshots on exit, including
+    when the trainer raises an exception. Otherwise call publish() explicitly.
+    """
+    def __init__(self, model, optimizer=None):
+        self._model = model
+        self._optimizer = optimizer
+        self._samples = []
+        self._published = False
+
+    def sample(self, phase, *, inputs=None, activations=None, temporary=None):
+        """Count model and optimizer storage plus explicitly supplied tensor trees."""
+        import torch
+
+        if self._published or len(self._samples) >= MAX_SAMPLES:
+            raise ValueError('Use up to 16 samples before publishing the memory report.')
+        if not _valid_phase(phase):
+            raise ValueError('Choose a short memory phase identifier.')
+        census = _Census(torch)
+        census.add('weights', self._model.parameters())
+        census.add('buffers', self._model.buffers())
+        census.add('gradients', (p.grad for p in self._model.parameters() if p.grad is not None))
+        if self._optimizer is not None:
+            census.add('optimizer', self._optimizer.state.values())
+        for name, value in [('inputs', inputs), ('activations', activations), ('temporary', temporary)]:
+            if value is not None:
+                census.add(name, (value,))
+        sample = census.finish(phase)
+        validate(dict(format=FORMAT, samples=[sample]))
+        self._samples.append(sample)
+
+    def summary(self):
+        report = dict(format=FORMAT, samples=deepcopy(self._samples))
+        validate(report)
+        return report
+
+    def publish(self):
+        if self._published:
+            raise ValueError('Already published the memory report.')
+        report = self.summary()
+        _reports.publish(VARIABLE, report)
+        self._published = True
+        return report
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        if self._samples and not self._published:
+            try:
+                self.publish()
+            except (OSError, ValueError):
+                if exc_type is None:
+                    raise

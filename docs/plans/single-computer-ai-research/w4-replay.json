@@ -1,0 +1,256 @@
+{
+  "matrix": "dcd1e195c4e3bbd20f47d24616af0c44d97c7fc5a139ffb7167e87e9ed27850b",
+  "original_selection": {
+    "original": "b1dc5a9cedc85073f9e2f77d06384bf0f0ac30c9d99994de6abe2890e8bf6697",
+    "current": "b1dc5a9cedc85073f9e2f77d06384bf0f0ac30c9d99994de6abe2890e8bf6697",
+    "same_runs": true
+  },
+  "replay_selection": {
+    "original": "b1dc5a9cedc85073f9e2f77d06384bf0f0ac30c9d99994de6abe2890e8bf6697",
+    "current": "dcc828c4175d2bd0bfd2cf9adbcc08756877fa1fc3742d69f239444213daa32e",
+    "same_runs": false
+  },
+  "crosscheck": {
+    "validation": {
+      "rows": 1536,
+      "max_absolute_error": 4.093960814799402e-07
+    },
+    "test": {
+      "rows": 1024,
+      "max_absolute_error": 3.273969590988912e-07
+    }
+  },
+  "products": [
+    {
+      "reference": "benchmarks/curves-final",
+      "subject": "curves-base-s11",
+      "original": "5c5a4b65236c4e6788436df706ea39c1",
+      "replay": "82eff9a5cfb04487aadb4e491fd567b7",
+      "values_sha256": "828304dc6f31ec804d74e7a141a213ad8420cb24c8599f0e40bc37a5fa9d51b4"
+    },
+    {
+      "reference": "benchmarks/curves-final",
+      "subject": "curves-base-s19",
+      "original": "255828d4073f4451881b53964cd7e5e6",
+      "replay": "c4046b0a24de4711b72dd1755a1e56bc",
+      "values_sha256": "9e48cbdb4f2179272e5944d33b678f3d52f82759df080ffa717587833bc5a51c"
+    },
+    {
+      "reference": "benchmarks/curves-final",
+      "subject": "curves-base-s3",
+      "original": "d5d794dc6ddb4a4487a3779f91c2abb6",
+      "replay": "9c8e16f8609c45698caa8dc65cb525b5",
+      "values_sha256": "6b14588d9986b888dba86ba883ae340d4b0dccf5a812b0f604aca5d61be85911"
+    },
+    {
+      "reference": "benchmarks/curves-final",
+      "subject": "curves-base-s7",
+      "original": "8b7f7368019d4986a20a92833159be3a",
+      "replay": "3559802daf194d8aa563e7e508cea41c",
+      "values_sha256": "b47f59edd64b75c06c1f5e368fa31292f430ad9b381c2abb757189194048db37"
+    },
+    {
+      "reference": "benchmarks/curves-final",
+      "subject": "curves-relu-s11",
+      "original": "54d5dd24464a40799e7de99fa1d1f7c4",
+      "replay": "25b8b6403b944aeaa79fc31aef23a67e",
+      "values_sha256": "77383e2547ee96bf044821928363e19aa7e9fb42da50a107f175db9cd3253554"
+    },
+    {
+      "reference": "benchmarks/curves-final",
+      "subject": "curves-relu-s19",
+      "original": "d29819996ff945e0a4f28473126e16ee",
+      "replay": "cebae66320a34389b197f6d3bfb0e233",
+      "values_sha256": "cd41c6035e25e9f92171bd7674dca34a68ddf5fabce9f66453209218b338bc18"
+    },
+    {
+      "reference": "benchmarks/curves-final",
+      "subject": "curves-relu-s3",
+      "original": "ae9819151b9843fd9a1a587ee5f2d4ee",
+      "replay": "ec2a257b3be84907a20531f08c53228a",
+      "values_sha256": "7b189bd3aaac0d2eb1db6ebc3659dee7b812d3c9bd7e40bc1346cc8da48be55a"
+    },
+    {
+      "reference": "benchmarks/curves-final",
+      "subject": "curves-relu-s7",
+      "original": "23c45bd3cd81422f9690677dd3403137",
+      "replay": "f20fb0224eef4ff6aaacd809fd973dce",
+      "values_sha256": "024fa686c70ed8204beff0e1fc7f3b273df635e03250ceb9206c8f17b48ec30d"
+    },
+    {
+      "reference": "benchmarks/curves-validation",
+      "subject": "curves-base-s11",
+      "original": "f8caa961a08b4a4c8ae640d7a4e4b475",
+      "replay": "c2d7036d538148d388174f84e1173db7",
+      "values_sha256": "e8fc4333cc3fdbb4cf1c44ba81c67eea25ea4f8e3b65bdd6823a9103d2ffa0a5"
+    },
+    {
+      "reference": "benchmarks/curves-validation",
+      "subject": "curves-base-s19",
+      "original": "f4c59cc5f64c4af4a1655e4ad88bbced",
+      "replay": "a30df00a476945d6b99f44b620425e6a",
+      "values_sha256": "d33ac603403c09ec2ce5bd26316e68fac7bdd012b9b479452210e330fa1de2b6"
+    },
+    {
+      "reference": "benchmarks/curves-validation",
+      "subject": "curves-base-s3",
+      "original": "ceb5443176744dfa8098ab20589257ba",
+      "replay": "7652520bec7045b289a26f6ac4e04231",
+      "values_sha256": "c11a13f1b5a370ad0e7dc56cc83756c5e2c2978c0e6c9fa1f3edd170f53f2033"
+    },
+    {
+      "reference": "benchmarks/curves-validation",
+      "subject": "curves-base-s7",
+      "original": "ca512ed4616944b49eddc617eebba33b",
+      "replay": "436bfee6be1840829c5f0f480fe12b37",
+      "values_sha256": "7dd83ceb0d2d13ce1a1e32654ceef1d12cc5462c011ee290fdc3b0e4bfd9b27e"
+    },
+    {
+      "reference": "benchmarks/curves-validation",
+      "subject": "curves-relu-s11",
+      "original": "ae1cc73588eb497d8ea8f0f0f0520790",
+      "replay": "101b3c7a981245429a6d14139cb05824",
+      "values_sha256": "8f9dbe54b468348d2cf6e4a260673ce429e068897c4bb96272f593bc3682ffd2"
+    },
+    {
+      "reference": "benchmarks/curves-validation",
+      "subject": "curves-relu-s19",
+      "original": "0fc622bc98414ebaa82fb99c99d7d63c",
+      "replay": "be03915d52bb4afd9686124209398895",
+      "values_sha256": "73c1909408e7897f17922b0e8879de33da545e6f61e4661b9f050ecdf03f434f"
+    },
+    {
+      "reference": "benchmarks/curves-validation",
+      "subject": "curves-relu-s3",
+      "original": "e21ae55c68324b9795cab11500de21b1",
+      "replay": "efda70ac71964be3a4a299868872d42c",
+      "values_sha256": "c645719bfffea9eea0a86faeed8451efb3ec3031b775dfe553ad524d14a67f42"
+    },
+    {
+      "reference": "benchmarks/curves-validation",
+      "subject": "curves-relu-s7",
+      "original": "67f60580ebc6407aa4a2a8a76c39429a",
+      "replay": "55f2d2151a6641e8b657f185c2af1cee",
+      "values_sha256": "17f2fe3358265feaf7e06f633efde7f6f2256661244b70412fb95a5d34a3396f"
+    },
+    {
+      "reference": "benchmarks/curves-validation",
+      "subject": "curves-wide-s11",
+      "original": "22bada34b6724123bc01e983cee4c341",
+      "replay": "a69420eadb2a49488c77560bfbd27bb6",
+      "values_sha256": "759616a6cd951c5b0b6fc88055e8d5e265888441b734b66f15c938ac70658bc9"
+    },
+    {
+      "reference": "benchmarks/curves-validation",
+      "subject": "curves-wide-s19",
+      "original": "09999a200f244590981cf9d0829a39f4",
+      "replay": "8896045234e0430abcb6ce6d3eab0064",
+      "values_sha256": "4e226393f2c6c9e0d429972abe7822d44e5435cbb65455f7f8b42e18c1357be2"
+    },
+    {
+      "reference": "benchmarks/curves-validation",
+      "subject": "curves-wide-s3",
+      "original": "c0be0d58329246d6ab93af2def0cc231",
+      "replay": "0166395242854317a447f4436bd2b761",
+      "values_sha256": "3335debf97f9ee3f8f27767a8b7681d42583b21bb602cf0789929a0bd952dd60"
+    },
+    {
+      "reference": "benchmarks/curves-validation",
+      "subject": "curves-wide-s7",
+      "original": "e58a9daf7f194b0caa373b32cc16b329",
+      "replay": "2c47c5e3df114942bb55ece8e61e3020",
+      "values_sha256": "fdec931d118cca56717d0439e1a934e7493b6eae7081b7b0767c755e57ec20ff"
+    },
+    {
+      "reference": "datasets/curves",
+      "subject": "",
+      "original": "f25d4bc89fa2407b9ddca5225bfeaf89",
+      "replay": "6ba26c2e9cb347edb84ac6836017c89c",
+      "values_sha256": "df425244ee34dbff556c4137773456e95685a156154d533763bdea000054e290"
+    },
+    {
+      "reference": "recipes/curves-base-s11",
+      "subject": "",
+      "original": "c3f7cb24f2df4d24ab82065c8e8b6e07",
+      "replay": "5be90883e49044b4be7b64bcb18a8f64",
+      "values_sha256": "847118386ebaa71fdd17609897d760b18698261f1d1f5612de38f33c48d0e86f"
+    },
+    {
+      "reference": "recipes/curves-base-s19",
+      "subject": "",
+      "original": "f9077c31d5a148c6a1b0c62cc8b03185",
+      "replay": "cf222e73e4004be380282b3537d4b78e",
+      "values_sha256": "7bc3aaa01c6f77bd522ab3e05df80aa62003c0792b7d469747c0939a8a57edb8"
+    },
+    {
+      "reference": "recipes/curves-base-s3",
+      "subject": "",
+      "original": "7e2d0d2d9b8746dd93cde09cc9ed3ea6",
+      "replay": "24169ba20e6241c5b497ac0377376416",
+      "values_sha256": "a54a0c9503dca0de8ea253aa1c1af8eeac32439b43b806f4aad64ef9e63333f1"
+    },
+    {
+      "reference": "recipes/curves-base-s7",
+      "subject": "",
+      "original": "9a834a9bcebc4093aa91abf574e9811b",
+      "replay": "031916f262c04f6e9b907377c16e2dfc",
+      "values_sha256": "79d7bc35ebb223140dbaeb0badc94d092ed60a0b7ebff89aa3f0f9a400444e08"
+    },
+    {
+      "reference": "recipes/curves-relu-s11",
+      "subject": "",
+      "original": "f0a2cabc503348239b2aa598ee111a18",
+      "replay": "06503d810f084a54a7c206f6348c4ddb",
+      "values_sha256": "febd1d03025ee318e4fc7bb28291bd64e7e1f114d0995628772e92a4d74d2394"
+    },
+    {
+      "reference": "recipes/curves-relu-s19",
+      "subject": "",
+      "original": "c7253ed90b084e87be459a429fa75286",
+      "replay": "0280b402835f4d5ca71855b4603c504b",
+      "values_sha256": "0420f32227cadc8c6e5a283ee5be690d7a66d3b1c686b607509bedc9a1665d31"
+    },
+    {
+      "reference": "recipes/curves-relu-s3",
+      "subject": "",
+      "original": "abc9b1efcf684a98bde0ff8d1394ed2b",
+      "replay": "a6f0d4c7026a4620a5937ab984c9773e",
+      "values_sha256": "878a8f15dda124903a6a947c512b20941af1f78c9a1b3eb0ab1ae108a59445fe"
+    },
+    {
+      "reference": "recipes/curves-relu-s7",
+      "subject": "",
+      "original": "da737d7bf96342d99a755b662ba4213a",
+      "replay": "b853ce766ce34f0bb895a717c459ac4a",
+      "values_sha256": "6a4410eff9027ff7ccfb7dc4c1a7cd27011d2222f8e1e877051973641ac76606"
+    },
+    {
+      "reference": "recipes/curves-wide-s11",
+      "subject": "",
+      "original": "4aa59345f61b42a5989677aee62aa277",
+      "replay": "bb0ded540bfa49a78bd06fcae79e393a",
+      "values_sha256": "192e6cb76fb678460982013acb265caf8c7f3e5087f93b0dbd11a0e4550fe216"
+    },
+    {
+      "reference": "recipes/curves-wide-s19",
+      "subject": "",
+      "original": "91c8489eee15430c9c01c79adba2993b",
+      "replay": "d02380ae86894eda835e32571cabc2d3",
+      "values_sha256": "06f05c11668722a9365194d7f34439b5c6882359e43fc168ced12d8b47dbe5bd"
+    },
+    {
+      "reference": "recipes/curves-wide-s3",
+      "subject": "",
+      "original": "4f5aecfc43af4fed8ba78a555c061737",
+      "replay": "d833a197025b4bd19c5e5d691f477666",
+      "values_sha256": "5b1474305492c7aa6c77660c2606ed05f3177f5025a703241f1c55de5aff3592"
+    },
+    {
+      "reference": "recipes/curves-wide-s7",
+      "subject": "",
+      "original": "6e33f297da9647f997bdac9ccfea2992",
+      "replay": "083d28f673cd4ef3b9f3f9a4560a20ec",
+      "values_sha256": "a3935b3b534023d30e0bc2ce0b272adfac3fe11a98210371674bcb232720eb4e"
+    }
+  ]
+}

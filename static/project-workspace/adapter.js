@@ -65,6 +65,19 @@ window.TuldokProject = (() => {
   async function call(name, body = {}) {
     try {
       const selected = await selection('project.' + name);
+      if ((name === 'plan' || name === 'request_build') && Object.hasOwn(body, 'continuation')) {
+        const original = Object.hasOwn(body.continuation || {}, 'parent_commit');
+        if (original && !selected.startsWith('project.' + name + '/3/')) {
+          throw Error('This server needs version 3 of ' + name + ' to use the original trainer commit.');
+        }
+        if (!['2','3'].some(v => selected.startsWith('project.' + name + '/' + v + '/'))) {
+          throw Error('This server needs version 2 or 3 of ' + name + ' for checkpoint continuation.');
+        }
+      }
+      if (name === 'weights_compare' && (body.select_layers || body.sample_per_tensor) &&
+          !selected.startsWith('project.weights_compare/3/')) {
+        throw Error('This server needs weights_compare version 3 for layer selection or sampling.');
+      }
       if (name === 'decision_review' && (Object.hasOwn(body, 'expected_producer') || Object.hasOwn(body, 'expected_latest')) &&
           !decisionReviewV2(selected)) throw Object.assign(Error('Exact Decision Review run checks are not supported.'),
                                                             {code:'run-guards-unavailable'});
@@ -216,7 +229,7 @@ window.TuldokProject = (() => {
     // A model's weights (spec-d2.md, weights.js): its weights files, a comparison of two, and tiles of a tensor
     // of three or more axes (asked for each time the person moves through them unless kept).
     weights: run => read('weights', { run }),
-    compare: (run, path, otherRun, otherPath) => read('weights_compare', { run, path, other_run: otherRun, other_path: otherPath }),
+    compare: (run, path, otherRun, otherPath, scope) => read('weights_compare', { run, path, other_run: otherRun, other_path: otherPath, ...scope }),
     tiles: (run, { path, array, across, axes, index, first, most }, fresh = false) => (fresh ? call : read)('array_tiles', defined({ run, path, array, across, axes, index, first, most })),
     // The fields a run kept (spec-d6.md, fields.js): its cases, and one slice of a case's native field, prediction
     // and signed error with the error's figures (asked for each time the person moves through it unless kept).
@@ -382,11 +395,13 @@ window.TuldokProject = (() => {
         new Set(targets).size === targets.length && targets.every(target => typeof target === 'string' &&
           /^(?:datasets|models|recipes|benchmarks|steps|environments|charts|annotations|sweeps)\/[a-z0-9][a-z0-9._-]{0,119}(?![\s\S])/.test(target));
       const targetReviewCount = exact && targets.length > limit ? targets.length : 0;
-      const canDecideFromSummary = exact && !targetReviewCount;
+      const continuing = Object.hasOwn(r, 'continuation');
+      const canDecideFromSummary = exact && !targetReviewCount && !continuing;
       const description = exact ? 'A build of ' + listed(targets, limit) :
         r.every === true ? 'A build of everything buildable' : 'A build request';
       const text = description + ', asked by ' + who + ' on ' + day(r.requested_at) + ', awaits your approval.';
-      const note = targetReviewCount ? ' Not all targets are shown here.' : ' Review the request’s scope on Train.';
+      const note = continuing ? ' Review the selected checkpoint on Train.' :
+        targetReviewCount ? ' Not all targets are shown here.' : ' Review the request’s scope on Train.';
       const card = { kind: 'approval', key: 'request:' + r.id, request: r, canDecideFromSummary, targetReviewCount,
         text: canDecideFromSummary ? text : text + ' Request ' + r.id + '.' + note };
       out.push(card);

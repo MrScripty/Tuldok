@@ -21,12 +21,19 @@ def _review(project, step, variables, runtime):
 def execute(directory, step, *, interpreter, variables, confirm, dsn, on_event, variant=None):
     target = step['target']
     with builds.opened(directory, dsn) as project:
+        if step['definition']['run'].get('resources', {}).get('gpu') and builds.GPU_VARIABLE in variables:
+            raise store.ProjectError('Select CUDA_VISIBLE_DEVICES before starting Tuldok for the check and the trial.',
+                                     'invalid')
         runtime = environments.ensure_connected(project, step['environment'], interpreter)
         made = _review(project, step, variables, runtime)
+    if runtime['device'] == 'cuda':
+        # Private to this in-process approval. Never put the local mask in a portable definition.
+        made.cuda_selection = (runtime['reference'], runtime['found'], os.environ.get(builds.GPU_VARIABLE))
     run = step['definition']['run']
     limits, = (row['limits'] for row in made['steps'] if row['action'] == 'build')
     review = dict(target=target, plan=made, sources=sorted(made.working_sources[target]['files']), variables=sorted(variables),
                   interpreter=runtime['interpreter'], python=runtime['python'], packages=runtime['packages'],
+                  device=runtime['device'], cuda=runtime['found'].get('cuda'),
                   outputs=run['outputs'], seconds=limits['wall_seconds'],
                   disk_gb=limits['disk_bytes'] / run_limits.GB, scratch=True)
     if variant is not None:
@@ -37,8 +44,10 @@ def execute(directory, step, *, interpreter, variables, confirm, dsn, on_event, 
             return False
         with builds.opened(directory, dsn) as project:
             current = _review(project, step, variables, runtime)
-            if (current.review != made.review
-                    or environments.show(project, step['environment'])['interpreter'] != runtime['interpreter']):
+            checked = environments.show(project, step['environment'])
+            if (current.review != made.review or checked['interpreter'] != runtime['interpreter']
+                    or (runtime['device'] == 'cuda' and made.cuda_selection != (
+                        checked['reference'], checked['found'], os.environ.get(builds.GPU_VARIABLE)))):
                 raise store.ProjectError('Trial inputs changed during review. Check the saved step first.', 'stale')
         return True
 

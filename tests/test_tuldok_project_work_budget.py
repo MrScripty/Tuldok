@@ -1,0 +1,585 @@
+"""Measurements from real local commands and deterministic timing oracles. CPU only."""
+from importlib import metadata
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from test_tuldok_project_cli import DATABASE, REPOSITORY, run
+from test_tuldok_project_service import Service, agent
+import tuldok_log
+from tuldok_project import builds, local, store, v1, work_budget
+
+
+class Meter(unittest.TestCase):
+    def test_terminal_phases_are_inside_the_window_and_snapshots_are_detached(self):
+        syncs = []
+        meter = tuldok_log.WorkMeter('toy', 'tokens', schedule={'check': 1, 'save': 2},
+                                     synchronize=lambda: syncs.append(1))
+        with patch('time.perf_counter_ns', side_effect=[1, 2, 5, 6, 7, 8, 9, 12, 15, 18, 20, 25]):
+            for i in range(2):
+                with meter.step() as step:
+                    step.compute(5)
+                self.assertTrue(meter.due('check'))
+                self.assertEqual(meter.due('save'), bool(i))
+                with meter.phase('check') as phase:
+                    if not i:
+                        phase.retain(0)
+                if not i:
+                    first = meter.summary()
+            with meter.phase('save') as phase:
+                phase.retain(100)
+        report = meter.summary()
+        self.assertEqual(len(syncs), 6)
+        self.assertEqual(first['phases']['check']['retained_bytes'], 0)
+        self.assertEqual(first['elapsed_ns'], 6)
+        self.assertEqual(report['elapsed_ns'], 24)
+        self.assertEqual(report['phases'], {
+            'check': dict(count=2, every=1, retained_bytes=None, elapsed_ns=4),
+            'save': dict(count=1, every=2, retained_bytes=100, elapsed_ns=5)})
+
+    def test_cannot_skip_duplicate_or_nest_phases_or_change_work_per_step(self):
+        for bad in ({}, {'check': False}, {'check': 0}, {'a b': 1}, {str(i): 1 for i in range(9)}, []):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                tuldok_log.WorkMeter('toy', 'tokens', schedule=bad)
+        meter = tuldok_log.WorkMeter('toy', 'tokens', schedule={'check': 1})
+        with self.assertRaises(ValueError), meter.phase('check'):
+            pass
+        with meter.step() as step:
+            step.compute(1)
+        with self.assertRaises(ValueError):
+            meter.publish()
+        with self.assertRaises(ValueError), meter.step():
+            pass
+        with meter.phase('check') as phase:
+            with self.assertRaises(ValueError), meter.phase('check'):
+                pass
+            with self.assertRaises(ValueError):
+                phase.retain(-1)
+            phase.retain(0)
+            with self.assertRaises(ValueError):
+                phase.retain(0)
+        with self.assertRaises(ValueError), meter.phase('check'):
+            pass
+        with self.assertRaisesRegex(ValueError, 'constant units'), meter.step() as step:
+            step.compute(2)
+        with self.assertRaises(ValueError):
+            meter.summary()
+
+    def test_failed_phase_does_not_yield_a_partial_measurement(self):
+        meter = tuldok_log.WorkMeter('toy', 'tokens', schedule={'save': 1})
+        with meter.step() as step:
+            step.compute(1)
+        with self.assertRaises(OSError), meter.phase('save'):
+            raise OSError('disk full')
+        with self.assertRaises(ValueError):
+            meter.summary()
+
+    def test_publishing_is_atomic_and_a_second_writer_cannot_overwrite(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, 'work.json')
+            with patch.dict(os.environ, {'TULDOK_WORK_REPORT': str(path)}):
+                def measured(count):
+                    meter = tuldok_log.WorkMeter('small', 'images')
+                    with meter.step() as step:
+                        step.compute(count)
+                    return meter
+
+                first = measured(4)
+                report = first.publish()
+                with self.assertRaises(ValueError):
+                    first.publish()
+                with self.assertRaises(FileExistsError):
+                    measured(8).publish()
+                self.assertEqual(json.loads(path.read_bytes()), report)
+                self.assertEqual(list(Path(folder).iterdir()), [path])
+
+    def test_one_contiguous_window_excludes_warmup_and_keeps_gaps(self):
+        calls = []
+        meter = tuldok_log.WorkMeter('decoder', 'tokens', batch_size=2, context_length=4, precision='fp32',
+                                     synchronize=lambda: calls.append('sync'))
+        with patch('time.perf_counter_ns', side_effect=[20, 25, 35, 40, 43, 70]):
+            for count in (8, 7):
+                with meter.step() as step:
+                    step.compute(count)
+        self.assertEqual(meter.summary(), dict(
+            format='tuldok_work_v1', workload='decoder', unit='tokens', timing='synchronized',
+            batch_size=2, context_length=4, precision='fp32', steps=2, units=15,
+            elapsed_ns=50, data_wait_ns=8, compute_ns=37))
+        self.assertEqual(len(calls), 3)
+
+    def test_incomplete_step_never_counts_and_cannot_be_silently_skipped(self):
+        meter = tuldok_log.WorkMeter('classifier', 'images')
+        with meter.step() as step:
+            step.compute(4)
+        with self.assertRaisesRegex(RuntimeError, 'failed batch'):
+            with meter.step() as step:
+                step.compute(8)
+                raise RuntimeError('failed batch')
+        with self.assertRaises(ValueError):
+            meter.summary()
+
+    def test_refuses_ambiguous_time_or_unit_counts(self):
+        for bad in (True, 0, -1, 1.5, 10**20):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                with tuldok_log.WorkMeter('a', 'images').step() as step:
+                    step.compute(bad)
+        with self.assertRaises(ValueError):
+            with tuldok_log.WorkMeter('a', 'images').step():
+                pass
+        with self.assertRaises(ValueError):
+            with tuldok_log.WorkMeter('a', 'images').step() as step:
+                step.compute(1)
+                step.compute(1)
+
+
+class Observations(unittest.TestCase):
+    def setUp(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.folder = Path(root.name)
+        self.path = self.folder / 'work.json'
+        self.window = dict(format='tuldok_work_v1', workload='sound', unit='frames',
+                           precision=None, context_length=None, batch_size=5, timing='host',
+                           steps=12, units=60, elapsed_ns=3_000_000_000,
+                           data_wait_ns=250_000_000, compute_ns=2_500_000_000)
+
+    def capture(self, *, gpu=False):
+        return work_budget.capture(self.folder, 5, gpu, lambda: 123)
+
+    def periodic(self, **changes):
+        phase = dict(every=4, count=3, elapsed_ns=150_000_000, retained_bytes=60)
+        self.window.update(format='tuldok_work_v2', phases={'save': {**phase, **changes}})
+        self.path.write_text(json.dumps(self.window))
+        return self.capture()
+
+    def test_strict_handwritten_phase_reports(self):
+        self.assertEqual(self.periodic()['status'], 'measured')
+        for change in (dict(every=0), dict(every=True), dict(count=1), dict(elapsed_ns=250_000_001),
+                       dict(retained_bytes=124), dict(retained_bytes=-1), dict(other=0), dict(elapsed_ns=0),
+                       dict(count=0, every=13, elapsed_ns=0), dict(retained_bytes=True)):
+            with self.subTest(change=change):
+                self.assertEqual(self.periodic(**change), {'status': 'invalid'})
+        self.window['units'] = 61
+        self.assertEqual(self.periodic(), {'status': 'invalid'})
+        self.window['units'] = 60
+        for phases in (None, {}, [], {'validation': None}, {'save': {}}, {'x': ['every']}):
+            self.path.write_text(json.dumps(dict(self.window, phases=phases)))
+            self.assertEqual(self.capture(), {'status': 'invalid'})
+
+    def test_scheduled_capacities_match_naive_simulation_at_every_boundary(self):
+        ns = 10**9
+        self.assertEqual(work_budget._capacity(dict(units=5, elapsed_ns=9 * ns), 0, 15 / 3600), 8)
+        for schedule in ({'check': (4, 4)}, {'save': (2, 3), 'check': (3, 2)}):
+            phases = {name: dict(every=every, count=5 // every, elapsed_ns=5 // every * seconds * ns,
+                                 retained_bytes=0) for name, (every, seconds) in schedule.items()}
+            window = dict(self.window, steps=5, units=15, compute_ns=5 * ns, data_wait_ns=0, phases=phases,
+                          format='tuldok_work_v2', elapsed_ns=5 * ns + sum(p['elapsed_ns'] for p in phases.values()))
+            work_budget.work.validate(window)
+            seconds = 0
+            for step in range(1, 70):
+                seconds += 1 + sum(cost for every, cost in schedule.values() if step % every == 0)
+                for delta, expected in [(-1, step - 1), (0, step), (1, step)]:
+                    hours = (seconds * ns + delta) / (3600 * ns)
+                    self.assertEqual(work_budget._capacity(window, 0, hours), 3 * expected)
+            self.assertEqual(work_budget._capacity(window, 2 * ns, 1 / 3600), 0)
+
+    def test_partial_target_counts_complete_steps_and_scales_only_retained_bytes(self):
+        row = dict(state='succeeded', id='p', scratch=True, commit='', reference='steps/p', seconds=5,
+                   work_report=self.periodic(), memory_report=None)
+        projection = work_budget._project(row, 5 / 3600, 61)
+        self.assertEqual(projection['budget_units'], 60)
+        self.assertFalse(projection['target_fits'])
+        self.assertEqual(projection['target_seconds'], 5.2375)
+        self.assertEqual(projection['schedule']['target_steps'], 13)
+        self.assertEqual(projection['schedule']['target_output_bytes'], 123)
+        self.assertEqual(projection['linear_output_bytes'], 134)
+        projection = work_budget._project(row, 5 / 3600, 76)
+        self.assertEqual(projection['schedule']['target_output_bytes'], 143)
+        self.assertEqual(projection['schedule']['counts']['save'], dict(target=4, budget=3))
+        row['work_report'] = self.periodic(retained_bytes=None)
+        projection = work_budget._project(row, 5 / 3600, 60)
+        self.assertTrue(projection['target_fits'])
+        self.assertIsNone(projection['schedule']['target_output_bytes'])
+        row['work_report'] = self.periodic(every=100, count=0, elapsed_ns=0, retained_bytes=None)
+        projection = work_budget._project(row, 5 / 3600, 500)
+        self.assertEqual(projection['schedule']['unobserved'], ['save'])
+        for field in ('target_fits', 'target_seconds', 'budget_units'):
+            self.assertIsNone(projection[field])
+
+    def test_occupancy_floor_and_overhead_do_not_scale_with_target(self):
+        self.path.write_text(json.dumps(self.window))
+        report = self.capture()
+        self.assertEqual(report['units_per_second'], 20)
+        self.assertEqual(report['outside_ns'], 2_000_000_000)
+        self.assertEqual(report['overnight_units'], (8 * 3600 - 2) * 20)
+        self.assertEqual(self.capture(gpu=True), {'status': 'unsynchronized'})
+        self.path.write_text(json.dumps(dict(self.window, timing='synchronized')))
+        self.assertEqual(self.capture(gpu=True)['status'], 'measured')
+
+    def test_malformed_reports_remain_unavailable(self):
+        self.assertIsNone(self.capture())
+        for bad in [dict(units=True), dict(steps=61), dict(units=1.0), dict(elapsed_ns=5_000_500_001),
+                    dict(data_wait_ns=-1), dict(data_wait_ns=500_000_001), dict(compute_ns=0),
+                    dict(unit='wrong\nline'), dict(workload='x' * 65), dict(timing='cuda'),
+                    dict(precision=['fp16']), dict(precision=''), dict(context_length=False),
+                    dict(extra=123), dict(format='new')]:
+            with self.subTest(bad=bad):
+                self.path.write_text(json.dumps(dict(self.window, **bad)))
+                self.assertEqual(self.capture(), {'status': 'invalid'})
+        for data in [b'', b'\xff', b'[' * 1500, b' ' * 4097,
+                     b'{"steps":1,' + json.dumps(self.window).encode()[1:]]:
+            self.path.write_bytes(data)
+            self.assertEqual(self.capture(), {'status': 'invalid'})
+        self.path.unlink()
+        os.mkfifo(self.path)
+        self.assertEqual(self.capture(), {'status': 'invalid'})
+
+
+@unittest.skipUnless(DATABASE, 'Use a disposable project database.')
+class Trials(unittest.TestCase):
+    def setUp(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.root = Path(root.name)
+        self.folder = self.root / 'project'
+        env = patch.dict(os.environ, {local.HOME_VARIABLE: str(self.root / 'private'), 'CUDA_VISIBLE_DEVICES': ''})
+        env.start()
+        self.addCleanup(env.stop)
+        self.addCleanup(self.drop)
+        (self.root / 'fit.py').write_text("""import os, pathlib, sys, time
+from tuldok_log import WorkMeter
+out = pathlib.Path(sys.argv[1])
+meter = WorkMeter('small', 'tokens', batch_size=int(sys.argv[2]), context_length=4, precision='fp32')
+for _ in range(int(sys.argv[3])):
+    with meter.step() as step:
+        time.sleep(0.002)
+        step.compute(int(sys.argv[2]) * 4)
+        time.sleep(0.004)
+meter.publish()
+out.joinpath('weights.bin').write_bytes(b'M' * 1024)
+""")
+
+    def drop(self):
+        path = self.folder / 'tuldok.json'
+        if path.exists():
+            store.drop_project(json.loads(path.read_text())['id'])
+
+    def test_documented_decoder_forecast_and_held_out_duration_on_cpu(self):
+        try:
+            version = metadata.version('torch')
+        except metadata.PackageNotFoundError:
+            self.skipTest('Use an environment with CPU-only PyTorch.')
+        if not version.endswith('+cpu'):
+            self.skipTest('Only use a CPU-only build of PyTorch for this fixture.')
+        example = REPOSITORY / 'examples/work-budget'
+        (self.root / 'fit.py').write_bytes((example / 'fit.py').read_bytes())
+        guide = (example / 'README.md').read_text().splitlines()
+
+        def trial(name):
+            line, = [line for line in guide if line.startswith('tu trial ') and f'project {name} ' in line]
+            paths = {'$CPU': sys.executable, 'PYTHONPATH=$TULDOK_ROOT': 'PYTHONPATH=' + str(REPOSITORY),
+                     'project': str(self.folder)}
+            command = [paths.get(word, word) for word in shlex.split(line)[1:]]
+            done = run(*command, stdin='y\n')
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            with store.open_project(self.folder) as project:
+                return builds.runs(project, f'steps/{name}')[0]['id']
+
+        pilot = trial('reference')
+        forecast = v1.budget(self.folder, [pilot], units=1228800)
+        actual = trial('longer')
+        check = v1.budget(self.folder, [pilot], units=1228800, actual=actual)
+        self.assertEqual(forecast['runs'], check['runs'])
+        self.assertEqual(check['runs'][0]['window']['units'], 122880)
+        self.assertGreater(check['actual']['seconds'], 0)
+        self.assertEqual(check['actual']['fixed_output_error_bytes'], 0)
+        served = Service(self.folder)
+        self.addCleanup(served.close)
+        checked = served.call('training_budget', dict(runs=[pilot], actual=actual), agent('inspect'))
+        self.assertEqual(checked['forecast'], check)
+
+        periodic = trial('periodic')
+        expected = v1.budget(self.folder, [periodic], units=652800)
+        extended = trial('extended')
+        result = v1.budget(self.folder, [periodic], units=652800, actual=extended)
+        self.assertEqual(result['runs'], expected['runs'])
+        counts = result['runs'][0]['schedule']['counts']
+        self.assertEqual({name: p['target'] for name, p in counts.items()}, {'validation': 21, 'snapshot': 8})
+        self.assertEqual(result['actual']['scheduled_output_error_bytes'], 0)
+
+    def test_compute_example_saves_prospective_plan_and_checks_variants(self):
+        try:
+            version = metadata.version('torch')
+        except metadata.PackageNotFoundError:
+            self.skipTest('Requires CPU-only PyTorch.')
+        if not version.endswith('+cpu'):
+            self.skipTest('Use CPU-only PyTorch.')
+        root = self.root / 'fresh'
+        self.folder = root / 'decoder' / 'project'
+        command = [sys.executable, str(REPOSITORY / 'examples/work-budget/match.py'), str(root),
+                   '--cpu', sys.executable]
+        env = dict(os.environ, PYTHONPATH=str(REPOSITORY))
+        done = subprocess.run(command, cwd=self.root, env=env, input='y\n' * 6, text=True, capture_output=True,
+                              timeout=400)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(done.stdout.count('Run these working files?'), 6)
+        plan = json.loads((root / 'plan.json').read_text())
+        checked = json.loads((root / 'verified.json').read_text())
+        self.assertIsNone(plan['verified'])
+        self.assertEqual(plan['runs'], checked['runs'])
+        self.assertEqual(checked['target_flops'], '57755566080')
+        self.assertEqual([r['window']['steps'] for r in checked['verified']], [301, 148, 715])
+        self.assertEqual({r['window']['training']['total_flops'] for r in checked['verified']}, {'57755566080'})
+        self.assertEqual(len({r['window']['training']['total_flops'] for r in plan['runs']}), 3)
+        again = subprocess.run(command, cwd=self.root, env=env, input='', text=True, capture_output=True, timeout=10)
+        self.assertNotEqual(again.returncode, 0)
+        self.assertIn('new directory', again.stderr)
+        self.assertEqual(json.loads((root / 'plan.json').read_text()), plan)
+
+    def trial(self, name, batch=8, steps=5, **env):
+        done = v1.trial(self.folder, name, ['python', 'fit.py', '{output}', str(batch), str(steps)],
+                        outputs={'weights': 'weights.bin'}, interpreter=sys.executable, stdlib=True,
+                        extra_env={'PYTHONPATH': str(REPOSITORY), **env}, confirm=lambda _: True)
+        self.assertEqual(done['state'], 'succeeded', done)
+        return done['run']
+
+    def test_cli_and_service_flag_thread_changes_and_refuse_them_as_actuals(self):
+        pilot = self.trial('pilot', OMP_NUM_THREADS='1')
+        altered = self.trial('altered', OMP_NUM_THREADS='2')
+        service = Service(self.folder)
+        self.addCleanup(service.close)
+        reply = service.call('training_budget', dict(runs=[pilot, altered]), agent('inspect'))
+        self.assertEqual(reply['forecast']['differences'], ['thread limits'])
+        self.assertNotIn('OMP_NUM_THREADS', json.dumps(reply))
+        text = run('budget', self.folder, pilot, altered)
+        self.assertEqual(text.returncode, 0, text.stderr)
+        self.assertIn('thread limits', text.stdout)
+        checked = run('budget', self.folder, pilot, '--actual', altered, '--json')
+        self.assertNotEqual(checked.returncode, 0)
+        self.assertFalse(checked.stdout)
+        with self.assertRaisesRegex(store.ProjectError, 'thread limits'):
+            service.call('training_budget', dict(runs=[pilot], actual=altered), agent('inspect'))
+
+    def test_repeat_forecast_keeps_each_pilot_and_checks_a_separate_run(self):
+        pilots = [self.trial('pilot-' + str(i)) for i in range(3)]
+        first = v1.budget(self.folder, pilots, units=320, repeats=True)
+        times = sorted(row['target_seconds'] for row in first['runs'])
+        self.assertEqual(first['repeats'], dict(min_seconds=times[0], median_seconds=times[1],
+                                              max_seconds=times[2], within_time=3))
+        actual = self.trial('actual', steps=10)
+        check = v1.budget(self.folder, pilots, repeats=True, actual=actual)
+        self.assertEqual(first['runs'], check['runs'])
+        self.assertEqual(first['repeats'], check['repeats'])
+        self.assertEqual(check['actual']['time_error_seconds'], times[1] - check['actual']['seconds'])
+        cli = run('budget', self.folder, *pilots, '--actual', actual, '--repeats', '--json')
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertEqual(json.loads(cli.stdout), check)
+        service = Service(self.folder)
+        self.addCleanup(service.close)
+        self.assertEqual(service.call('training_budget', dict(runs=pilots, actual=actual, repeats=True),
+                                      agent('inspect'))['forecast'], check)
+        for args in (dict(), dict(actual=pilots[-1]), dict(flops=100), dict(units=320, repeats='yes')):
+            with self.subTest(args=args), self.assertRaises(store.ProjectError):
+                v1.budget(self.folder, pilots, **{'repeats': True, **args})
+        changed = self.trial('more-steps', steps=6)
+        with self.assertRaises(store.ProjectError):
+            v1.budget(self.folder, pilots + [changed], units=320, repeats=True)
+        other = v1.trial(self.folder, 'other', ['python', 'fit.py', '{output}', '8', '5', '--different-method'],
+                         outputs={'weights': 'weights.bin'}, interpreter=sys.executable, stdlib=True,
+                         extra_env={'PYTHONPATH': str(REPOSITORY)}, confirm=lambda _: True)['run']
+        with self.assertRaisesRegex(store.ProjectError, 'command'):
+            v1.budget(self.folder, pilots + [other], units=320, repeats=True)
+        file = self.root / 'fit.py'
+        file.write_text(file.read_text() + '\n# new source\n')
+        edited = self.trial('edited')
+        for kwargs in (dict(runs=pilots + [edited], units=320), dict(runs=pilots, actual=edited)):
+            with self.assertRaisesRegex(store.ProjectError, 'sources'):
+                v1.budget(self.folder, repeats=True, **kwargs)
+
+    def test_served_budget_discovers_only_other_measured_runs_and_never_builds(self):
+        pilot = self.trial('pilot')
+        large = self.trial('wide', batch=16)
+        actual = self.trial('actual', steps=10)
+        file = self.root / 'fit.py'
+        source = file.read_text()
+        file.write_text(source.replace("'tokens'", "'images'"))
+        self.trial('images')
+        file.write_text(source.replace('meter.publish()', ''))
+        self.trial('unmeasured')
+        served = Service(self.folder)
+        self.addCleanup(served.close)
+
+        def read(runs, **options):
+            return served.call('training_budget', dict(runs=runs, **options), agent('inspect'))
+
+        with self.assertRaises(store.ProjectError) as refused:
+            served.call('training_budget', dict(runs=[pilot]), agent('execute'))
+        self.assertEqual(refused.exception.code, 'forbidden')
+        reply = read([pilot], hours=2, units=320)
+        self.assertEqual(reply['forecast'], v1.budget(self.folder, [pilot], hours=2, units=320))
+        self.assertEqual([item['run'] for item in reply['candidates']], [actual, large])
+        self.assertEqual(reply['candidates'][1]['batch_size'], 16)
+        self.assertFalse(reply['truncated'])
+        self.assertNotIn(str(REPOSITORY), json.dumps(reply))
+        self.assertNotIn('PYTHONPATH', json.dumps(reply))
+        self.assertEqual(read([pilot, large], hours=1)['forecast'], v1.budget(self.folder, [pilot, large], hours=1))
+        self.assertEqual(read([pilot], actual=actual)['forecast'], v1.budget(self.folder, [pilot], actual=actual))
+        with patch.object(work_budget, 'CANDIDATES', 1):
+            limited = read([pilot])
+            self.assertTrue(limited['truncated'])
+            self.assertEqual(limited['candidates'], reply['candidates'][:1])
+        for bad in (dict(units=True), dict(hours=0), dict(actual=large), dict(flops=100), dict(flops='1\n')):
+            with self.subTest(bad=bad), self.assertRaises(store.ProjectError):
+                read([pilot], **bad)
+        self.assertEqual(len(served.call('runs', {}, agent('inspect'))['runs']), 5)
+
+    def test_scheduled_storage_forecast_cli_and_comparison_guards(self):
+        file = self.root / 'fit.py'
+        template = file.read_text().replace("precision='fp32'", "precision='fp32', schedule={'save': INTERVAL}")
+        template = template.replace('meter.publish()', """    if meter.due('save'):
+        with meter.phase('save') as phase:
+            out.joinpath(f'snapshot-{_}').write_bytes(b'a' * 300)
+            phase.retain(300)
+meter.publish()""")
+        file.write_text(template.replace('INTERVAL', '3'))
+        short = self.trial('short', steps=2)
+        pilot = self.trial('pilot', steps=5)
+        prediction = v1.budget(self.folder, [pilot], units=320)
+        actual = self.trial('actual', steps=10)
+        result = v1.budget(self.folder, [pilot], actual=actual)
+        self.assertEqual(prediction['runs'], result['runs'])
+        self.assertEqual(result['runs'][0]['schedule']['target_output_bytes'], 1924)
+        self.assertEqual(result['actual']['scheduled_output_error_bytes'], 0)
+        detail = run('run', self.folder, pilot)
+        self.assertIn('Every 3 steps', detail.stdout)
+        shown = run('budget', self.folder, pilot, '--actual', actual)
+        self.assertIn('Scheduled output minus observed +0 B', shown.stdout)
+        show_short = run('budget', self.folder, short, '--units', '320')
+        self.assertIn('Extend the pilot to measure save', show_short.stdout)
+        with self.assertRaisesRegex(store.ProjectError, 'Measure each'):
+            v1.budget(self.folder, [short], actual=actual)
+        for name, change in [('cadence', template.replace('INTERVAL', '2')),
+                             ('units', template.replace('INTERVAL', '3').replace(' * 4)', ' * 5)'))]:
+            file.write_text(change)
+            other = self.trial(name)
+            with self.assertRaisesRegex(store.ProjectError, 'schedule'):
+                v1.budget(self.folder, [pilot], actual=other)
+
+    def test_costed_pilots_are_exact_in_cli_python_and_run_history(self):
+        file = self.root / 'fit.py'
+        file.write_text(file.read_text().replace('import WorkMeter', 'import TrainingCost, WorkMeter').replace(
+            "precision='fp32'", """precision='fp32',
+                  training=TrainingCost('matmul-v1', 'batch-' + sys.argv[2], 9007199254740993 * int(sys.argv[2]), 1)"""))
+        pilots = [self.trial('one', batch=1), self.trial('three', batch=3)]
+        common = 9007199254740993 * 12
+        ceiling = common + 1
+        forecast = v1.budget(self.folder, pilots, flops=ceiling)
+        self.assertEqual(forecast['target_flops'], str(common))
+        self.assertEqual(forecast['unused_flops'], '1')
+        self.assertIsNone(forecast['verified'])
+        self.assertEqual([p['planned_steps'] for p in forecast['runs']], [11, 3])
+        self.assertEqual([p['planned_units'] for p in forecast['runs']], [44, 36])
+        with store.open_project(self.folder) as project:
+            row = builds.run_details(project, pilots[0])
+        Path(row['directory'], 'work.json').write_text('{}')
+        actual = [self.trial('first', batch=1, steps=11), self.trial('second', batch=3, steps=3)]
+        checked = v1.budget(self.folder, pilots, flops=ceiling, verify=actual)
+        served = Service(self.folder)
+        self.addCleanup(served.close)
+        args = dict(runs=pilots, flops=str(ceiling), verify=actual)
+        self.assertEqual(served.call('training_budget', args, agent('inspect'))['forecast'], checked)
+        self.assertEqual(forecast['runs'], checked['runs'])
+        self.assertEqual([r['run'] for r in checked['verified']], actual)
+        args = ['budget', self.folder, *pilots, '--flops', ceiling, '--verify', *actual]
+        cli = run(*args, '--json')
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertEqual(json.loads(cli.stdout), checked)
+        self.assertIn('Verified declared training totals', run(*args).stdout)
+        self.assertIn(str(common), run('run', self.folder, actual[0]).stdout)
+        extra = self.trial('extra', batch=3, steps=4)
+        bad = run(*args[:-1], extra, '--json')
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn(f'Expected {common}', bad.stderr)
+        self.assertFalse(bad.stdout)
+        for verify in ([actual[0]], pilots, actual[::-1], [actual[0], actual[0]], [actual[0], extra]):
+            with self.subTest(verify=verify), self.assertRaises(store.ProjectError):
+                v1.budget(self.folder, pilots, flops=ceiling, verify=verify)
+
+    def test_cli_and_python_read_frozen_observations_and_check_the_next_run(self):
+        pilot = self.trial('pilot')
+        with store.open_project(self.folder) as project:
+            row = builds.run_details(project, pilot)
+        self.assertEqual(sorted(os.listdir(row['product']['directory'])), ['weights.bin'])
+        self.assertIn('work_report', row)
+        report = row['work_report']
+        self.assertEqual(report['window']['units'], 160)
+        self.assertGreater(report['window']['data_wait_ns'], 0)
+        self.assertGreater(report['window']['compute_ns'], 0)
+        self.assertEqual(report['output_bytes'], 1024)
+        self.assertGreater(report['overnight_units'], 160)
+        self.assertEqual(v1.budget(self.folder, [pilot], hours=1 / 3600)['runs'][0]['budget_units'],
+                         max(0, 10**9 - report['outside_ns']) * 160 // report['window']['elapsed_ns'])
+        forecast = v1.budget(self.folder, [pilot], hours=2, units=320)
+        predicted = forecast['runs'][0]
+        self.assertEqual(predicted['fixed_output_bytes'], 1024)
+        self.assertEqual(predicted['linear_output_bytes'], 2048)
+        self.assertTrue(predicted['target_fits'])
+        self.assertFalse(v1.budget(self.folder, [pilot], hours=1 / 3600, units=10**10)['runs'][0]['target_fits'])
+        self.assertEqual(predicted['budget_linear_output_bytes'], (predicted['budget_units'] * 1024 + 159) // 160)
+        self.assertAlmostEqual(predicted['target_seconds'], row['seconds'] + report['window']['elapsed_ns'] / 1e9)
+        Path(row['directory'], 'work.json').write_text('{}')
+        actual = self.trial('longer', steps=10)
+        other = self.trial('larger', batch=16)
+        checked = v1.budget(self.folder, [pilot], hours=2, units=320, actual=actual)
+        self.assertEqual(checked['runs'], forecast['runs'])
+        self.assertEqual(checked['actual']['fixed_output_error_bytes'], 0)
+        self.assertEqual(checked['actual']['linear_output_error_bytes'], 1024)
+        self.assertAlmostEqual(checked['actual']['time_error_seconds'],
+                               predicted['target_seconds'] - checked['actual']['seconds'])
+        shown = run('budget', self.folder, pilot[:10], '--hours', '2', '--units', '320', '--actual', actual, '--json')
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertEqual(json.loads(shown.stdout), checked)
+        comparison = run('budget', self.folder, pilot, other, '--hours', '2', '--units', '320')
+        self.assertEqual(comparison.returncode, 0, comparison.stderr)
+        for word in ('tokens/s', 'fp32', '320 tokens', '8', '16', 'estimate'):
+            self.assertIn(word, comparison.stdout)
+        detail = run('run', self.folder, pilot)
+        self.assertIn('tokens/s', detail.stdout)
+        self.assertIn('8 h', detail.stdout)
+        for kwargs in (dict(actual=pilot), dict(actual=other), dict(actual=actual, units=100),
+                       dict(hours=False), dict(hours=float('nan')), dict(units=0)):
+            with self.subTest(kwargs=kwargs), self.assertRaises(store.ProjectError):
+                v1.budget(self.folder, [pilot], **kwargs)
+        for runs in ([], [pilot, pilot[:8]], [pilot] * 17, pilot):
+            with self.subTest(runs=runs), self.assertRaises(store.ProjectError):
+                v1.budget(self.folder, runs)
+
+    def test_different_work_or_missing_window_cannot_be_pooled(self):
+        pilot = self.trial('pilot')
+        file = self.root / 'fit.py'
+        file.write_text(file.read_text().replace("'tokens'", "'images'"))
+        different = self.trial('other')
+        with self.assertRaisesRegex(store.ProjectError, 'same work unit'):
+            v1.budget(self.folder, [pilot, different])
+        file.write_text(file.read_text().replace('meter.publish()', ''))
+        unmeasured = self.trial('unmeasured')
+        with self.assertRaisesRegex(store.ProjectError, 'measurement'):
+            v1.budget(self.folder, [unmeasured])
+
+    def test_invalid_private_measurement_preserves_the_model_and_refuses_forecast(self):
+        (self.root / 'fit.py').write_text("""import os, pathlib, sys
+pathlib.Path(sys.argv[1], 'weights.bin').write_bytes(b'contents')
+pathlib.Path(os.environ['TULDOK_WORK_REPORT']).symlink_to('/dev/zero')
+""")
+        pilot = self.trial('unsafe')
+        with store.open_project(self.folder) as project:
+            row = builds.run_details(project, pilot)
+        self.assertEqual(row['work_report']['status'], 'invalid')
+        with self.assertRaisesRegex(store.ProjectError, 'measurement'):
+            v1.budget(self.folder, [pilot])

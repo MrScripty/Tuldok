@@ -20,7 +20,7 @@ with Tuldok's code first on the module path and the snapshot's code off it
 its output directory; it opens no database, follows no symbolic link out of
 its source, writes nowhere else and deletes nothing. It prints
 tuldok_progress_v1 lines and, at its end, what it counted, one plain line
-each. The standard library alone is used by import and freeze: the record
+each. Decoded image checks use Pillow. Other import and freeze operations use the standard library. The record
 rules they share with inside.py (the kinds by extension, the pattern form, an
 id's characters) are repeated here and a test keeps the two equal. generate
 reaches the endpoint only through pumas.py, the one module that imports
@@ -38,6 +38,7 @@ select_records are the steps as functions on directories; main() is the
 command line.
 """
 import argparse
+from bisect import bisect_left
 import hashlib
 import json
 import os
@@ -49,7 +50,7 @@ import threading
 import time
 import uuid
 
-from . import annotations, integrity
+from . import annotations, documents, freeze_groups, image_pixels, integrity
 
 KINDS = ('text', 'image', 'audio', 'pointcloud', 'mesh', 'array', 'file')
 EXTENSIONS = {
@@ -437,17 +438,27 @@ def _list_record(value):
     return value
 
 
-def _input_records(root, view, counts):
-    """(records in order, {id: record}) of the input product: its records.jsonl, else every regular file."""
+def _input_records(root, view, counts, *, strict=False):
+    """Records by ID, from the input listing or its regular files."""
+    if strict:
+        from .inside import list_entry
     listed = os.path.join(root, RECORD_LIST)
     records = []
     if os.path.isfile(listed) and not os.path.islink(listed):
         with open(listed, 'rb') as handle:
-            for raw in handle:
+            lines = iter(lambda: handle.readline(LINE_BYTES + 1), b'') if strict else handle
+            for number, raw in enumerate(lines, 1):
+                if strict and len(raw) > LINE_BYTES:
+                    raise StepError(f'Cannot group an oversized record on line {number}.')
                 if not raw.strip():
                     continue
                 try:
-                    value = _list_record(json.loads(raw))
+                    if strict:
+                        value = list_entry(documents.decode(raw))
+                        if isinstance(value, str):
+                            raise StepError(f'Cannot group invalid record on line {number}. {value}')
+                    else:
+                        value = _list_record(json.loads(raw))
                 except (ValueError, RecursionError):
                     value = None
                 if value is None:
@@ -473,15 +484,17 @@ def _input_records(root, view, counts):
             counts['bad_lines'] += 1
         else:
             by_id[record['id']] = record
+    if strict and counts['bad_lines']:
+        raise StepError(f"Cannot group sources with {counts['bad_lines']} invalid or duplicate input records.")
     return by_id
 
 
-def _record_hash(root, record):
+def _record_hash(root, record, *, verify=False):
     """The record's SHA-256: as its list gives it, else of its file or text; None over HASH_LIMIT or in an archive."""
-    if 'hash' in record:
+    if not verify and 'hash' in record:
         return record['hash']
     given = record.get('sha256')
-    if isinstance(given, str) and _SHA256.fullmatch(given):
+    if not verify and isinstance(given, str) and _SHA256.fullmatch(given):
         found = given
     elif record.get('path') is None:
         found = _sha256_text(record['text'])
@@ -489,7 +502,17 @@ def _record_hash(root, record):
         found = None
     else:
         full = _confined(root, record['path'])
-        found = sha256_file(full)[0] if full is not None else None
+        if full is None:
+            found = None
+        elif verify:
+            # Many annotated windows can refer to one recording. Recheck file identity
+            # on every lookup and still verify the emitted copy independently.
+            info = os.lstat(full)
+            found = integrity.file_digest(full, info=info).hex() if info.st_size <= HASH_LIMIT else None
+        else:
+            found = sha256_file(full)[0]
+    if verify and found is not None and given is not None and given != found:
+        raise StepError(f'Record {record["id"]!r} disagrees with its sha256. Check the input and rebuild.')
     record['hash'] = found
     return found
 
@@ -525,17 +548,40 @@ def _stale(row, record, root):
     return row['sha256'] is not None and row['sha256'] != _record_hash(root, record)
 
 
-def _cut(count, shares):
-    """[(split, start, end)] cutting count items by shares, the splits taken in the order of their names.
+def _group_ends(records, splits):
+    """Return legal cut points when duplicates constrain the seeded order."""
+    if splits < 2 or not records:
+        return None
+    ends = [i for i in range(1, len(records)) if records[i - 1]['hash'] != records[i]['hash']]
+    ends.append(len(records))
+    if len(ends) == len(records):
+        return None
+    if len(ends) < splits:
+        raise StepError(f'Only {len(ends)} distinct content group(s) for {splits} requested splits. '
+                        'Add distinct records or set unused shares to zero.')
+    return ends
 
-    By name, not as written: a definition's settings reach the step through
-    the database, which keeps no order of an object's keys.
-    """
+
+def _cut(records, shares):
+    """Cut at cumulative floor targets, moving to the nearest feasible group end (ties go lower)."""
+    remaining = sum(weight > 0 for weight in shares.values())
+    ends = _group_ends(records, remaining)
     total = sum(shares.values())
-    found, start, running = [], 0, 0
+    found, start, running, first = [], 0, 0, 0
     for name, weight in sorted(shares.items()):
         running += weight
-        end = count * running // total
+        end = start
+        if weight:
+            remaining -= 1
+            end = len(records) * running // total
+            if ends:
+                # Reserve at least one whole group per remaining positive share.
+                last = len(ends) - remaining - 1
+                index = min(last, bisect_left(ends, end, first))
+                if index > first and end - ends[index - 1] <= ends[index] - end:
+                    index -= 1
+                end = ends[index]
+                first = index + 1
         found.append((name, start, end))
         start = end
     return found
@@ -550,6 +596,45 @@ def order_key(seed, record_hash, identifier):
 _FROZEN_KEYS = ('id', 'kind', 'path', 'text', 'array', 'sha256', 'bytes', 'rights', 'origin', 'meta')
 
 
+class _RecordFiles:
+    """One output address per input file, even when adding files/ creates a collision."""
+
+    def __init__(self, root, output, counts, *, verify=False):
+        self.root = root
+        self.output = output
+        self.counts = counts
+        self.verify = verify
+        self.targets = set()
+        self.placed = {}
+
+    def attach(self, line):
+        if 'path' not in line:
+            return True
+        address = line['path']
+        outer = address.split('!', 1)[0]
+        if problem := documents.relative_path_problem(outer):
+            raise StepError(f'The file path of record {line["id"]!r} {problem}.')
+        if outer not in self.placed:
+            source = _confined(self.root, outer)
+            if source is None:
+                self.counts['missing_files'] += 1
+                return False
+            preferred = outer if outer.startswith(f'{FILES}/') else f'{FILES}/{outer}'
+            target = unique(preferred, self.targets)
+            path = os.path.join(self.output, *target.split('/'))
+            if _place(source, path) == 'copy':
+                self.counts['copied'] += 1
+            digest, size = sha256_file(path) if self.verify else (None, os.path.getsize(path))
+            self.placed[outer] = target, digest, size
+        target, digest, size = self.placed[outer]
+        if self.verify and (digest is None or digest != line['sha256']):
+            raise StepError(f'Content changed while freezing record {line["id"]!r}. Check the source and rebuild.')
+        line['path'] = target + address[len(outer):]
+        if '!' not in address and (self.verify or not isinstance(line.get('bytes'), int)):
+            line['bytes'] = size
+        return True
+
+
 def freeze_records(settings, output, *, records, tasks, view=None, out=print):
     """The freeze step: settings as section 6 gives them, from the input product at records, into output.
 
@@ -557,14 +642,25 @@ def freeze_records(settings, output, *, records, tasks, view=None, out=print):
     sha256 (of that file, checked, or None)}, the first being the one whose
     states include a record. Returns the counts.
     """
-    seed, shares = settings['seed'], dict(settings['shares'])
+    seed = settings['seed']
+    try:
+        shares = freeze_groups.split_shares(settings)
+        images = image_pixels.Index(records, settings.get('image_pixels', True))
+    except freeze_groups.SplitError as exc:
+        raise StepError(str(exc)) from None
     include = set(settings.get('include', DEFAULT_INCLUDE))
     if not tasks:
         raise StepError('freeze needs at least one task.')
     root = os.path.realpath(records)
     counts = dict.fromkeys(('records', 'included', 'stale', 'excluded', 'unannotated', 'invalid', 'stale_other',
                             'missing_files', 'too_long', 'bad_lines', 'copied', 'not_named'), 0)
-    by_id = _input_records(root, view, counts)
+    if 'group_by' in settings and not freeze_groups.valid_fields(settings['group_by']):
+        raise StepError(freeze_groups.FIELDS_HELP)
+    # A malformed or duplicate row could conceal a held-out assignment even for a train-only freeze.
+    by_id = _input_records(root, view, counts, strict=True)
+    universe = by_id
+    declared = any(key in settings for key in ('group_by', 'temporal', 'image_links'))
+    grouped = declared or freeze_groups.needs_assignment(universe, shares, force_images=settings.get('image_pixels'))
     counts['records'] = len(by_id)
     rows = []
     for task in tasks:
@@ -584,9 +680,29 @@ def freeze_records(settings, output, *, records, tasks, view=None, out=print):
     progress = Progress('freeze', len(first), out)
     progress(0, {})
     chosen = []
+    splitting = sum(weight > 0 for weight in shares.values()) > 1
+    if not declared and splitting:
+        out('Source independence is unknown. Exact duplicates and existing splits are protected. '
+            'Set group_by to protect shared sources.')
+    if grouped and not declared:
+        out('Checking all records for existing splits and matching file or inline content before assigning groups.')
+    if grouped:
+        # A discarded bridge can connect two examples through its bytes.
+        for identifier, record in universe.items():
+            if _record_hash(root, record, verify=True) is None:
+                raise StepError(f'Cannot verify content for {identifier!r}. Grouping requires readable files '
+                                'up to 1 GiB or inline text for all inputs, including unselected records.')
     for done, (identifier, row) in enumerate(sorted(first.items(), key=lambda item: item[0].encode('utf-8')), 1):
         record = by_id.get(identifier)
-        if _stale(row, record, root):
+        if not grouped and record is not None:
+            record.pop('hash', None)  # Only hashes cached by this freeze are trusted.
+        if (not grouped and splitting and record is not None and row['state'] in include
+                and _record_hash(root, record, verify=True) is None):
+            if _confined(root, record['path'].split('!', 1)[0]) is not None:
+                raise StepError(f'Cannot verify content for {identifier!r}. Extract archive members or provide '
+                                'files up to 1 GiB before splitting, or use a single split.')
+            counts['missing_files'] += 1
+        elif _stale(row, record, root):
             counts['stale'] += 1
         elif row['state'] not in include:
             counts['excluded'] += 1
@@ -595,18 +711,59 @@ def freeze_records(settings, output, *, records, tasks, view=None, out=print):
         progress(done, {'included': len(chosen), 'stale': counts['stale'], 'excluded': counts['excluded']})
     counts['unannotated'] = sum(1 for identifier in by_id if identifier not in first)
     chosen.sort(key=lambda record: (order_key(seed, _record_hash(root, record), record['id']), record['id']))
-    used_ids, placed = set(), {}
+    assignment = None
+    if grouped:
+        try:
+            assignment = freeze_groups.assign(universe, chosen, settings, images=images)
+        except freeze_groups.SplitError as exc:
+            raise StepError(str(exc)) from None
+        if images.images:
+            if images.enabled:
+                out(f'Checked oriented RGB pixels of {images.images} image records, including excluded records.')
+            else:
+                out('Image pixel checks are disabled. Different encodings of the same image can cross splits.')
+        if 'temporal' in settings:
+            counts['temporal_excluded'] = len(assignment.excluded)
+            chosen = [record for record in chosen if record['id'] not in assignment.excluded]
+            if 'test_from' in settings['temporal']:
+                out(f'{len(assignment.excluded)} eligible windows excluded by time boundaries or gaps. '
+                    'See split-exclusions.jsonl.')
+            else:
+                shared = assignment.report['sources_in_multiple_splits']
+                out(f'Sources present in multiple splits: {shared}. This check protects time separation only. '
+                    'Use group_by to hold out whole sources.')
+        chosen.sort(key=lambda record: assignment.splits[record['id']])
+        assignments = ((record, assignment.splits[record['id']]) for record in chosen)
+    else:
+        assignments = ((chosen[i], split) for split, start, end in _cut(chosen, shares) for i in range(start, end))
+    written = dict.fromkeys(sorted(shares), 0)
+    used_ids = set()
+    files = _RecordFiles(root, output, counts, verify=grouped or splitting)
+    emitted = []
     with open(os.path.join(output, RECORD_LIST), 'x', encoding='utf-8') as listing:
-        for split, start, end in _cut(len(chosen), shares):
-            for record in chosen[start:end]:
-                line = _frozen(record, split, tasks, rows, root, output, placed, used_ids, counts)
-                if line is not None:
-                    listing.write(line)
-                    counts['included'] += 1
+        for record, split in assignments:
+            result = _frozen(record, split, tasks, rows, files, used_ids, counts)
+            if result is None:
+                if grouped:
+                    raise StepError(f"Cannot emit grouped record {record['id']!r}. Check file access and line size.")
+                continue
+            identifier, line = result
+            listing.write(line)
+            counts['included'] += 1
+            written[split] += 1
+            if grouped:
+                emitted.append((record['id'], identifier))
+    if assignment:
+        assignment.write(output, emitted)
+        out(f"{assignment.report['selected_groups']} connected source groups. "
+            'See split-report.json and split-groups.jsonl for assignments and counts.')
     progress(len(first), {'included': counts['included'], 'stale': counts['stale'],
                           'excluded': counts['excluded']}, final=True)
     out(f'{counts["included"]} of {counts["records"]} records frozen by {first_name}: '
-        + ', '.join(f'{split} {end - start}' for split, start, end in _cut(len(chosen), shares)) + '.')
+        + ', '.join(f'{split} {size}' for split, size in written.items()) + '.')
+    empty = [name for name, size in written.items() if shares[name] and not size]
+    if empty:
+        out(f'Warning: no records in {", ".join(empty)}. Check accepted records and shares before evaluation.')
     _say(out, counts, (('stale', f'annotations of {first_name} are stale (the record is gone or its content '
                                  'differs) and were left out.'),
                        ('excluded', f'records were left out by their state under {first_name}.'),
@@ -621,28 +778,16 @@ def freeze_records(settings, output, *, records, tasks, view=None, out=print):
     return counts
 
 
-def _frozen(record, split, tasks, rows, root, output, placed, used_ids, counts):
-    """The records.jsonl line of one frozen record, its file linked under files/; None when it is left out."""
+def _frozen(record, split, tasks, rows, files, used_ids, counts):
+    """The frozen ID and records.jsonl line with its file linked under files/, or None if omitted."""
     line = {key: record[key] for key in _FROZEN_KEYS if record.get(key) is not None}
     extra = {key: value for key, value in record.items() if key not in _FROZEN_KEYS
              and key not in ('split', 'annotations', 'hash')}
     if extra:
         line['meta'] = {**extra, **(line.get('meta') or {})}
-    line['sha256'] = _record_hash(root, record)
-    if record.get('path') is not None:
-        outer = record['path'].split('!', 1)[0]
-        source = _confined(root, outer)
-        if source is None:
-            counts['missing_files'] += 1
-            return None
-        target = outer if outer.startswith(f'{FILES}/') else f'{FILES}/{outer}'
-        if target not in placed:
-            if _place(source, os.path.join(output, *target.split('/'))) == 'copy':
-                counts['copied'] += 1
-            placed[target] = os.path.getsize(source)
-        line['path'] = target + record['path'][len(outer):]
-        if '!' not in record['path'] and not isinstance(line.get('bytes'), int):
-            line['bytes'] = placed[target]
+    line['sha256'] = _record_hash(files.root, record)
+    if not files.attach(line):
+        return None
     identifier = record['id'] if _ID.fullmatch(record['id']) else id_from(record['id'])
     line['id'] = unique(identifier, used_ids, ID_LIMIT)
     line['split'] = split
@@ -651,7 +796,7 @@ def _frozen(record, split, tasks, rows, root, output, placed, used_ids, counts):
         row = found.get(record['id'])
         if row is None:
             continue
-        if _stale(row, record, root):
+        if _stale(row, record, files.root):
             counts['stale_other'] += 1
             continue
         carried[task['reference'].split('/', 1)[1]] = {'state': row['state'], 'value': row['value']}
@@ -661,7 +806,7 @@ def _frozen(record, split, tasks, rows, root, output, placed, used_ids, counts):
     if len(text.encode('utf-8')) > LINE_BYTES:
         counts['too_long'] += 1
         return None
-    return text
+    return line['id'], text
 
 
 # ----------------------------------------------------------------- generate
@@ -1170,12 +1315,13 @@ def select_records(settings, output, *, records, view=None, out=print):
     named = set(wanted)
     progress = Progress('select', len(named), out)
     progress(0, {})
-    used_ids, placed = set(), {}
+    used_ids = set()
+    files = _RecordFiles(root, output, counts)
     with open(os.path.join(output, RECORD_LIST), 'x', encoding='utf-8') as listing:
         for record in by_id.values():
             if record['id'] not in named:
                 continue
-            line = _selected(record, root, output, placed, used_ids, counts)
+            line = _selected(record, files, used_ids, counts)
             if line is not None:
                 listing.write(line)
                 counts['selected'] += 1
@@ -1189,30 +1335,19 @@ def select_records(settings, output, *, records, view=None, out=print):
     return counts
 
 
-def _selected(record, root, output, placed, used_ids, counts):
+def _selected(record, files, used_ids, counts):
     """The records.jsonl line of one selected record, as the input has it, its file linked under files/."""
+    record.pop('hash', None)  # Ignore any user-supplied value of the private digest cache.
     keys = (*_FROZEN_KEYS, 'split', 'annotations')
     line = {key: record[key] for key in keys if record.get(key) is not None}
     extra = {key: value for key, value in record.items() if key not in keys and key != 'hash'}
     if extra:
         line['meta'] = {**extra, **(line.get('meta') or {})}
-    line['sha256'] = _record_hash(root, record)
+    line['sha256'] = _record_hash(files.root, record)
     if line['sha256'] is None:
         del line['sha256']
-    if record.get('path') is not None:
-        outer = record['path'].split('!', 1)[0]
-        source = _confined(root, outer)
-        if source is None:
-            counts['missing_files'] += 1
-            return None
-        target = outer if outer.startswith(f'{FILES}/') else f'{FILES}/{outer}'
-        if target not in placed:
-            if _place(source, os.path.join(output, *target.split('/'))) == 'copy':
-                counts['copied'] += 1
-            placed[target] = os.path.getsize(source)
-        line['path'] = target + record['path'][len(outer):]
-        if '!' not in record['path'] and not isinstance(line.get('bytes'), int):
-            line['bytes'] = placed[target]
+    if not files.attach(line):
+        return None
     identifier = record['id'] if _ID.fullmatch(record['id']) else id_from(record['id'])
     line['id'] = unique(identifier, used_ids, ID_LIMIT)
     if identifier != record['id']:

@@ -98,8 +98,8 @@ def _baseline_trace(project, traces, run, name, baseline, metric, row):
     return _read_trace(traces.files[run], row['case'], metric, row['baseline'], row['group'], saved[0])
 
 
-def _compare(inspection, name, subject, baseline, metric, states, page, history, *, exact):
-    """Count the union in SQL. Only bring matches for the visible page across."""
+def _control(inspection, name, subject, baseline, states, history):
+    """Check the pair before using the control to rank any measurements."""
     project = inspection.project
     entry = states.get('benchmarks/' + name, {})
     other = (entry.get('subjects') or {}).get(baseline, {})
@@ -112,6 +112,11 @@ def _compare(inspection, name, subject, baseline, metric, states, page, history,
     lineage, truncated = history.describe(other['run_id'], 'benchmarks/' + name, baseline)
     if not lineage:
         return dict(reason=f'Rebuild {baseline} with committed inputs before comparing cases.')
+    return dict(lineage=lineage, truncated=truncated)
+
+
+def _compare(project, name, subject, baseline, metric, page, *, exact):
+    """Count the union in SQL. Only bring matches for the visible page across."""
     # Direct selections need the outcome of just this pair, even on a large panel.
     condition = 'case_id = %s AND grp = %s' if exact else "(%s = '' OR %s = ANY(string_to_array(grp, ';')))"
     filters = (page['rows'][0]['case'], page['rows'][0]['group']) if exact else (page['group'], page['group'])
@@ -135,12 +140,49 @@ def _compare(inspection, name, subject, baseline, metric, states, page, history,
     lookup = {(case, group): (value, reason) for case, group, value, reason in values}
     for row in rows:
         row['baseline'], row['baseline_reason'] = lookup.get((row['case'], row['group']), (None, 'No matching row'))
-    return dict(counts=dict(zip(('lower', 'higher', 'equal', 'missing'), counts, strict=True)),
-                lineage=lineage, truncated=truncated)
+    return dict(zip(('lower', 'higher', 'equal', 'missing'), counts, strict=True))
+
+
+def _changes(project, name, subject, baseline, metric, group, offset, order):
+    """Sort the entire paired panel. Keep the candidate's case multiplicity across all groups."""
+    from psycopg.errors import NumericValueOutOfRange
+
+    try:
+        with project._connection.transaction():
+            return project._execute(f'''WITH candidate AS (
+                  SELECT case_id, grp, value, reason, count(*) OVER (PARTITION BY case_id) AS occurrences
+                  FROM {{schema}}.result_values WHERE benchmark = %s AND subject = %s AND metric = %s
+                )
+                SELECT c.case_id, c.grp, c.value, c.reason, count(*) OVER (), c.occurrences,
+                       c.value - b.value AS difference
+                FROM candidate c LEFT JOIN {{schema}}.result_values b
+                  ON b.benchmark = %s AND b.subject = %s AND b.metric = %s
+                  AND b.case_id = c.case_id AND b.grp = c.grp
+                WHERE %s = '' OR %s = ANY(string_to_array(c.grp, ';'))
+                ORDER BY difference {order} NULLS LAST, c.case_id COLLATE "C", c.grp COLLATE "C"
+                LIMIT %s OFFSET %s''',
+                                    (name, subject, metric, name, baseline, metric, group, group, PAGE, offset)).fetchall()
+    except NumericValueOutOfRange as exc:
+        raise ProjectError('Rescale both subjects before comparing differences of this magnitude.', 'invalid') from exc
+
+
+def _values(project, name, subject, metric, group, offset, order, run, case, case_group):
+    # A pinned lookup can narrow by ID before counting all its groups, never by group before counting.
+    where = ' AND case_id = %s' if run is not None else ''
+    selection = 'grp = %s' if run is not None else "(%s = '' OR %s = ANY(string_to_array(grp, ';')))"
+    filters = (case, case_group) if run is not None else (group, group)
+    return project._execute(f'''WITH measurements AS (
+          SELECT case_id, grp, value, reason, count(*) OVER (PARTITION BY case_id) AS occurrences
+          FROM {{schema}}.result_values WHERE benchmark = %s AND subject = %s AND metric = %s{where}
+        )
+        SELECT case_id, grp, value, reason, count(*) OVER (), occurrences
+        FROM measurements WHERE {selection}
+        ORDER BY value {order} NULLS LAST, case_id COLLATE "C", grp COLLATE "C" LIMIT %s OFFSET %s''',
+                            (name, subject, metric, *filters, PAGE, offset)).fetchall()
 
 
 def inspect(project, benchmark, subject, metric, *, group='', offset=0, case=None, case_group=None, baseline=None,
-            run=None, baseline_run=None):
+            run=None, baseline_run=None, rank='value'):
     name = documents.bare_name(benchmark, 'benchmarks')
     reference = 'benchmarks/' + name
     traces = _Predictions(reference, subject, baseline)
@@ -151,6 +193,10 @@ def inspect(project, benchmark, subject, metric, *, group='', offset=0, case=Non
     spec = next((m for m in doc['metrics'] if m['id'] == metric), None)
     if spec is None:
         raise ProjectError('Choose a metric declared by the benchmark.', 'not-found')
+    if rank not in ('value', 'regression'):
+        raise ProjectError('Choose value or regression ranking.', 'invalid')
+    if rank == 'regression' and (not baseline or run is not None or spec.get('better') not in ('lower', 'higher')):
+        raise ProjectError('Rank regressions with a baseline and a metric declaring lower or higher as better.', 'invalid')
     if ';' in group or results._group_problems(group, doc.get('summary', {}).get('group_by', [])):
         raise ProjectError('Choose one declared key=value group or all groups.', 'invalid')
     if case_group is not None and case is None:
@@ -187,25 +233,18 @@ def inspect(project, benchmark, subject, metric, *, group='', offset=0, case=Non
     result['summary'] = dict(zip(('count', 'unavailable', *results.STATISTICS), product, strict=True))
     # Nulls come last. In the absence of an optimisation direction, show the largest values first.
     order = 'ASC' if spec.get('better') == 'higher' else 'DESC'
-    # A chart pools every observation containing its pair. Trace ambiguity
-    # is measured across the entire metric, before filtering or pagination.
-    # A pinned lookup can narrow by ID before counting all its groups, never by group before counting.
-    where = ' AND case_id = %s' if run is not None else ''
-    selection = 'grp = %s' if run is not None else "(%s = '' OR %s = ANY(string_to_array(grp, ';')))"
-    filters = (case, case_group) if run is not None else (group, group)
-    rows = project._execute(f'''WITH measurements AS (
-          SELECT case_id, grp, value, reason, count(*) OVER (PARTITION BY case_id) AS occurrences
-          FROM {{schema}}.result_values WHERE benchmark = %s AND subject = %s AND metric = %s{where}
-        )
-        SELECT case_id, grp, value, reason, count(*) OVER (), occurrences
-        FROM measurements WHERE {selection}
-        ORDER BY value {order} NULLS LAST, case_id COLLATE "C", grp COLLATE "C" LIMIT %s OFFSET %s''',
-                            (name, subject, metric, *filters, PAGE, offset)).fetchall()
+    history = run_lineage.Lineage(inspection)
+    if rank == 'regression':
+        control = _control(inspection, name, subject, baseline, states, history)
+        if control.get('reason'):
+            return dict(result, reason=control['reason'], comparison=control)
+        rows = _changes(project, name, subject, baseline, metric, group, offset, order)
+    else:
+        rows = _values(project, name, subject, metric, group, offset, order, run, case, case_group)
     if run is not None and not rows:
         raise ProjectError('The checked case and group are unavailable. Check the comparison again.', 'stale')
     if not rows:
         return dict(result, reason='No measurements on this page. Return to the first page or rebuild the benchmark.')
-    history = run_lineage.Lineage(inspection)
     result['lineage'], result['truncated'] = history.describe(run_id, reference, subject)
     if not result['lineage']:
         if run is not None:
@@ -213,10 +252,23 @@ def inspect(project, benchmark, subject, metric, *, group='', offset=0, case=Non
         return dict(result, reason='Incomplete, adopted or scratch inputs. Rebuild from committed sources.')
     result.update(total=rows[0][4], rows=[dict(case=r[0], group=r[1], value=r[2], reason=r[3]) for r in rows])
     if baseline is not None:
-        result['comparison'] = _compare(inspection, name, subject, baseline, metric, states, result, history,
-                                        exact=run is not None)
-        if run is not None and (result['comparison'].get('reason') or result['rows'][0]['baseline'] is None):
+        if rank == 'value':
+            control = _control(inspection, name, subject, baseline, states, history)
+        result['comparison'] = control
+        if not control.get('reason'):
+            control['counts'] = _compare(project, name, subject, baseline, metric, result, exact=run is not None)
+        if run is not None and (control.get('reason') or result['rows'][0]['baseline'] is None):
             raise ProjectError('The checked control is unavailable. Check the comparison again.', 'stale')
+        if rank == 'regression':
+            for item, raw in zip(result['rows'], rows, strict=True):
+                delta = raw[6]
+                if delta is None:
+                    outcome = 'missing'
+                elif delta == 0:
+                    outcome = 'equal'
+                else:
+                    outcome = 'worse' if (delta > 0) == (spec['better'] == 'lower') else 'better'
+                item.update(difference=delta, outcome=outcome)
     selected = rows[0]
     if case is not None:
         selected = next((r for r in rows if r[0] == case and (case_group is None or r[1] == case_group)), None)

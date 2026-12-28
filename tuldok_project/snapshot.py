@@ -77,8 +77,8 @@ class Snapshot:
     clean run, the code root itself for a scratch run. directory is
     <local home>/code/<snapshot_name> for a clean run and None for a scratch run.
     A locked inspection may instead use the replaceable code-previews directory.
-    commit is HEAD of the code root's repository ('' for a scratch run outside
-    Git); prefix is the code root's path inside the repository ('' at its top).
+    commit is the selected revision, normally HEAD, or '' for a scratch run
+    outside Git. prefix is the code root's path inside the repository ('' at its top).
     """
     commit: str
     scratch: bool
@@ -259,11 +259,22 @@ def _selection(code_root, paths):
     return top, prefix, commit, paths
 
 
-def reserve(code_root, code_paths, *, home, scratch=False):
+def _original(code_root, commit):
+    top, prefix = _repository(code_root)
+    require_commit(code_root, commit, exact=True)
+    return top, prefix, commit
+
+
+def reserve(code_root, code_paths, *, home, scratch=False, parent_commit=None):
     """Select under the project lock. Call the result outside it to verify or extract execution code."""
-    if scratch or not os.path.lexists(os.path.join(home, 'code-previews')):
+    if parent_commit is not None:
+        if scratch:
+            raise SnapshotError('Choose a committed run for continuation.', 'invalid')
+        selected = (*_original(code_root, parent_commit), _validated(code_paths))
+    elif scratch or not os.path.lexists(os.path.join(home, 'code-previews')):
         return partial(prepare, code_root, code_paths, home=home, scratch=scratch)
-    selected = _selection(os.path.abspath(code_root), _validated(code_paths))
+    else:
+        selected = _selection(os.path.abspath(code_root), _validated(code_paths))
     _, prefix, commit, paths = selected
     try:
         _claim_preview(home, snapshot_name(commit, paths, prefix))
@@ -282,11 +293,13 @@ def require_clean(code_root, prefix, paths):
                             f'Commit or discard them, or ask for a scratch run.', 'dirty', files=shown)
 
 
-def proposed(code_root, code_paths, home, *, inspection=False, executed=None):
+def proposed(code_root, code_paths, home, *, inspection=False, executed=None, parent_commit=None):
     """Read the delivered archive and tracked edits without repairing a damaged execution archive."""
     paths = _validated(code_paths)
-    top, prefix, commit = located(code_root)
+    top, prefix, commit = _original(code_root, parent_commit) if parent_commit is not None else located(code_root)
     if executed is not None:
+        if parent_commit is not None and executed.commit != parent_commit:
+            raise SnapshotError('The executed commit differs from the interrupted run.', 'stale')
         expected, _ = _execution_paths(home, snapshot_name(executed.commit, paths, prefix))
         if executed.directory != expected or executed.checkout != os.path.join(top, prefix):
             raise SnapshotError('The executed source selection changed. Review a fresh plan.', 'stale')
@@ -297,6 +310,8 @@ def proposed(code_root, code_paths, home, *, inspection=False, executed=None):
         code = executed
     else:
         code = _materialize(top, prefix, commit, paths, home, inspection=inspection)
+    if parent_commit is not None:
+        return code, None
     edits = _changed_tracked(code_root, paths or ['.'])
     if not edits:
         return code, None
@@ -765,11 +780,17 @@ def changed_since(code_root, commit, *, tree=None):
     code_root = tree.code_root
     if commit == tree.head:     # also refuses a code root outside Git before anything is said of the commit
         return set(tree.changed)
+    return committed_changes(code_root, commit, 'HEAD') | tree.changed
+
+
+def committed_changes(code_root, commit, revision):
+    """Compare the producer and proposed revisions without consulting the working tree."""
     require_commit(code_root, commit)
-    committed = _git(code_root, f'compare commit {commit} with HEAD', 'diff', '--name-only', '--no-renames', '-z',
-                     '--relative', '--end-of-options', commit, 'HEAD', '--')
-    changed = {path for path in committed.decode('utf-8', 'surrogateescape').split('\0') if path}
-    return changed | tree.changed
+    if commit == revision:
+        return set()
+    committed = _git(code_root, f'compare commit {commit} with {revision}', 'diff', '--name-only', '--no-renames', '-z',
+                     '--relative', '--end-of-options', commit, revision, '--')
+    return {path for path in committed.decode('utf-8', 'surrogateescape').split('\0') if path}
 
 
 # ------------------------------------------------------------- file_at

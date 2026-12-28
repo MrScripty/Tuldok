@@ -1,4 +1,4 @@
-"""Declare CPU commands once for local saves and delegated project edits."""
+"""Declare Python commands once for local saves and delegated project edits."""
 import hashlib
 import json
 import os
@@ -48,9 +48,20 @@ def require_portable_command(command):
         raise ProjectError('Keep absolute paths local. Use named inputs or a checked local data adapter.', 'invalid')
 
 
-def declare(name, command, *, outputs, sources=(), inputs=None, environment='cpu', seconds=None,
+def require_device(device, packages=None):
+    if device not in ('cpu', 'cuda'):
+        raise ProjectError('Choose cpu or cuda for the device.', 'invalid')
+    if device == 'cuda' and packages is not None and (not isinstance(packages, dict) or 'torch' not in packages):
+        raise ProjectError('CUDA requires a pinned torch package. Use --use torch for a first trial or '
+                           '--package torch=VERSION for a script.', 'invalid')
+
+
+def declare(name, command, *, outputs, sources=(), inputs=None, environment=None, device='cpu', seconds=None,
             title=None, study=None, local_inputs=None):
     """Construct a portable definition without opening a workspace or executing code."""
+    require_device(device)
+    if environment is None:
+        environment = device
     if not documents.is_name(name) or not documents.is_name(environment):
         if (documents.is_name(name) and isinstance(environment, str)
                 and re.fullmatch(r'[A-Z_][A-Z0-9_]*', environment.partition('=')[0])
@@ -83,6 +94,10 @@ def declare(name, command, *, outputs, sources=(), inputs=None, environment='cpu
             raise ProjectError('Declare at least one study subject and an output named results.', 'invalid')
         kind = 'benchmark'
     resources = {'cpu_threads': 1}
+    if device == 'cuda':
+        resources['gpu'] = True
+        if seconds is None:
+            seconds = 60
     if seconds is not None:
         try:
             resources['wall_hours'] = seconds / 3600
@@ -110,22 +125,25 @@ def require_packages(packages):
                            'library alone (--stdlib or packages={}).', 'invalid')
 
 
-def _new_environment(runtime, packages, python):
+def _new_environment(runtime, packages, python, device='cpu'):
     return {'format': documents.DEFINITION_FORMAT, 'kind': 'environment', 'title': runtime.split('/')[1],
             'python': python or f'{sys.version_info.major}.{sys.version_info.minor}',
-            'device': 'cpu', 'packages': packages}
+            'device': device, 'packages': packages}
 
 
-def _environment(project, runtime, packages, python, *, reviewed_preview=False):
+def _environment(project, runtime, packages, python, *, device, reviewed_preview=False):
     try:
         existing = project.definition_record(runtime)['document']
     except ProjectError as exc:
         if exc.code != 'not-found':
             raise
+        if device == 'cuda' and packages is None:
+            raise ProjectError('Supply package versions including torch for a new CUDA environment.', 'invalid')
         require_packages(packages)
-        return {runtime: _new_environment(runtime, packages, python)}
-    if existing['device'] != 'cpu' or (packages is not None and packages != existing['packages']):
+        return {runtime: _new_environment(runtime, packages, python, device)}
+    if existing['device'] != device or (packages is not None and packages != existing['packages']):
         raise ProjectError(f'{runtime} differs. Select another environment or review its definition.', 'conflict')
+    require_device(device, existing['packages'])
     if python is not None and python != existing['python']:
         if reviewed_preview:
             raise ProjectError('The environment definition’s Python version differs from this preview. Review its definition, '
@@ -207,10 +225,7 @@ def _source_selection_advice(manifest, sources):
     return f'Declared sources outside code_paths: {shown}. Review the selection in tuldok.json before building.'
 
 
-def preview(directory, target, definition, *, packages=None, python=None, local_files=None, for_save=False):
-    """Check an inert declaration without staging it or validating project-wide references."""
-    from . import source_review
-
+def preview_root(directory, *, for_save):
     try:
         root = Path(directory).absolute()
         manifest = folder.read_project_file(root)
@@ -221,6 +236,17 @@ def preview(directory, target, definition, *, packages=None, python=None, local_
             raise ValueError
     except (OSError, ValueError, TypeError, RecursionError) as exc:
         raise ProjectError('Choose a project directory with an existing code root.', 'invalid') from exc
+    return code_root, manifest
+
+
+def preview(directory, target, definition, *, packages=None, python=None, local_files=None, for_save=False,
+            capture_notes=None, expected_manifest=None):
+    """Check an inert declaration without staging it or validating project-wide references."""
+    from . import source_review
+
+    code_root, manifest = preview_root(directory, for_save=for_save)
+    if expected_manifest is not None and manifest != expected_manifest:
+        raise ProjectError('The project changed during capture. Review a fresh declaration.', 'stale')
     # Find only the safe literal local entry point(s); never parse imports
     # or execute the script. The canonical checker inspects declared paths.
     run = definition['run']
@@ -246,13 +272,17 @@ def preview(directory, target, definition, *, packages=None, python=None, local_
         _prepare_preview_file_selection(definition, local_files)
     definition = _static_definition(target, definition, code_root=str(code_root))
     runtime = definition['run']['environment']
+    device = 'cuda' if definition['run']['resources'].get('gpu') else 'cpu'
+    require_device(device, packages)
+    if device == 'cuda' and packages is None:
+        raise ProjectError('Include --package torch=VERSION to preview the CUDA environment offline.', 'invalid')
     if packages is not None or for_save:
         require_packages(packages)
     if python is not None and (not isinstance(python, str) or not python):
         raise ProjectError('Specify the requested Python version as major.minor.', 'invalid')
-    requested = _new_environment(runtime, {} if packages is None else packages, python)
+    requested = _new_environment(runtime, {} if packages is None else packages, python, device)
     requested = _static_definition(runtime, requested)
-    notes = [SOURCE_ADVICE]
+    notes = [SOURCE_ADVICE] if capture_notes is None else list(capture_notes)
     if local_files:
         from .local_inputs import pin_project_file
 
@@ -260,11 +290,15 @@ def preview(directory, target, definition, *, packages=None, python=None, local_
             definition['run']['local_inputs'][name] = pin_project_file(code_root, relative)
         notes.append('Selected files were read from the working code root; only their content pins were included. '
                      'Supply matching local input paths separately if you later request execution.')
+    if capture_notes is None:
+        notes.append('Nothing was saved or run. Git, project references, existing environments, '
+                     'installed packages, reuse and approvals were not checked.')
     answer = {'state': 'declaration-only', 'target': target, 'environment': runtime,
               'definition': definition, 'environment_request': {
                   'python': requested['python'], 'packages': None if packages is None else requested['packages']},
-              'notes': [*notes, 'Nothing was saved or run. Git, project references, existing environments, '
-                                'installed packages, reuse and approvals were not checked.']}
+              'notes': notes}
+    if device == 'cuda':
+        answer['environment_request']['device'] = device
     if for_save:
         if any(not pin.startswith('file:') for pin in definition['run'].get('local_inputs', {}).values()):
             raise ProjectError('Saveable previews support bounded local file pins, not tree pins.', 'invalid')
@@ -312,9 +346,13 @@ def reopen_preview(directory, draft, local_files):
     env = documents.parse_reference(draft['environment'])
     request = draft['environment_request']
     if (reference is None or reference[0] not in ('steps', 'benchmarks') or env is None
-            or env[0] != 'environments' or type(request) is not dict or request.keys() != {'python', 'packages'}
+            or env[0] != 'environments' or type(request) is not dict
+            or request.keys() not in ({'python', 'packages'}, {'python', 'packages', 'device'})
+            or ('device' in request and request['device'] != 'cuda')
             or not isinstance(request['python'], str) or not request['python'] or not isinstance(request['packages'], dict)):
         raise ProjectError(invalid, 'invalid')
+    device = request.get('device', 'cpu')
+    require_device(device, request['packages'])
     definition = _static_definition(draft['target'], draft['definition'])
     run = definition.get('run')
     if not isinstance(run, dict):
@@ -331,7 +369,7 @@ def reopen_preview(directory, draft, local_files):
         _, made = declare(reference[1], run['command'], outputs={k: v['path'] for k, v in run['outputs'].items()},
                           sources=run['sources'], inputs={k: (v['from'], v['output'])
                                                          for k, v in run.get('inputs', {}).items()},
-                          environment=env[1], seconds=seconds, title=definition['title'],
+                          environment=env[1], device=device, seconds=seconds, title=definition['title'],
                           study=study if reference[0] == 'benchmarks' else None, local_inputs=run.get('local_inputs'))
     except (KeyError, TypeError, OverflowError, ValueError):
         raise ProjectError(invalid, 'invalid') from None
@@ -370,14 +408,16 @@ def reopen_preview(directory, draft, local_files):
             if local_inputs.pin_project_file(code, selection[name]) != pin:
                 raise ProjectError(f'Local input {name} does not match the reviewed pin. Select matching contents '
                                    'to retry; make a new preview only if you intend to change this input.', 'stale')
-    return manifest, draft['target'], definition, request
+    return manifest, draft['target'], definition, {key: request[key] for key in ('python', 'packages')}
 
 
 def stage(project, target, definition, *, packages=None, python=None, exact_sources=False):
     """Use the ordinary create-only transaction and checker. Saving remains the caller's decision."""
     run = definition['run']
     runtime = run['environment']
-    additions = _environment(project, runtime, packages, python, reviewed_preview=exact_sources)
+    device = 'cuda' if run['resources'].get('gpu') else 'cpu'
+    require_device(device, packages)
+    additions = _environment(project, runtime, packages, python, device=device, reviewed_preview=exact_sources)
     state = project._state()
     code = Path(state['folder']) / state['code_root']
     try:

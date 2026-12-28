@@ -45,6 +45,7 @@ LOG_TAIL = 8192          # bytes read from the end of each log by progress()
 EVENT_LINE_LIMIT = 4096  # longer stdout lines are never progress events
 
 RUN_ID_VARIABLE = 'TULDOK_RUN_ID'
+STOP = object()  # An on_tick request to stop through the custodian and collect its exit report.
 CANCEL_FILE = 'cancel'
 DESCRIPTION_FILE = 'custodian.json'
 OUTCOME_FILE = 'outcome.json'
@@ -116,11 +117,33 @@ def _proc_file(pid, name):
         os.close(descriptor)
 
 
+def _stat_fields(pid):
+    data = _proc_file(pid, 'stat')
+    return data[data.rindex(b')') + 2:].split()
+
+
+def process_status(pid):
+    """Return (start ticks since boot, exited) or None when /proc cannot tell.
+
+    Fields 20 and 22 count threads and identify the start of this process.
+    A zombie thread group leader can still have live worker threads.
+    """
+    try:
+        fields = _stat_fields(pid)
+        return int(fields[19]), fields[0] in (b'Z', b'X') and int(fields[17]) == 1
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def owner_start_ticks():
+    status = process_status(os.getpid())
+    return status[0] if status else None
+
+
 def _stat(pid):
     """(state, ppid, pgrp, session) of a process, or None when it is gone."""
     try:
-        data = _proc_file(pid, 'stat')
-        fields_ = data[data.rindex(b')') + 2:].split()
+        fields_ = _stat_fields(pid)
         return fields_[0].decode('ascii'), int(fields_[1]), int(fields_[2]), int(fields_[3])
     except (OSError, ValueError, IndexError):
         return None
@@ -142,6 +165,12 @@ def _pids():
     except OSError:
         return []
     return [int(name) for name in names if name.isdigit()]
+
+
+def carries_run(pid, run_id):
+    """Whether the process reports this launcher's run ID for the current user."""
+    _check_run_id(run_id)
+    return _carries(pid, f'{RUN_ID_VARIABLE}={run_id}'.encode(), os.getuid())
 
 
 def _check_run_id(run_id):
@@ -328,12 +357,13 @@ def _check_arguments(argv, env, run_id, directory, limits):
 
 # --- the caller's side ----------------------------------------------------------
 
-def run(argv, *, cwd, env, run_id, directory, limits, on_tick=None):
+def run(argv, *, cwd, env, run_id, directory, limits, on_tick=None, reservation_fd=None):
     """Run argv under a custodian until it and every process it started are gone.
 
     env is the command's whole environment; TULDOK_RUN_ID is added. Standard
     output and error are appended to <directory>/stdout.log and stderr.log.
-    on_tick(elapsed_seconds) is called about every WATCH_INTERVAL. Called from
+    on_tick(elapsed_seconds) is called about every WATCH_INTERVAL. Returning
+    STOP requests cancellation once and collects the custodian's outcome. Called from
     the main thread, SIGINT and SIGTERM received by this process are forwarded
     to the custodian, which cancels the run, and the previous handlers are
     restored before returning. Called from another thread, nothing is
@@ -343,6 +373,9 @@ def run(argv, *, cwd, env, run_id, directory, limits, on_tick=None):
     the custodian meets before the command runs (prctl refused, the program
     not found) are raised here; a custodian that ends without an outcome gives
     'unknown' after stop_strays(run_id).
+
+    If supplied, the custodian holds a copy of the caller's GPU reservation
+    until cleanup ends, even if the caller dies. The command cannot inherit it.
     """
     _check_arguments(argv, env, run_id, directory, limits)
     directory = os.path.abspath(directory)
@@ -356,7 +389,7 @@ def run(argv, *, cwd, env, run_id, directory, limits, on_tick=None):
     try:
         previous = _install_forwarding(target)
         try:
-            custodian = _start_custodian(description_path)
+            custodian = _start_custodian(description_path, reservation_fd)
             target['pid'] = custodian.pid
             for signum in target['pending']:
                 os.kill(custodian.pid, signum)
@@ -381,7 +414,7 @@ def _write_description(path, argv, cwd, env, run_id, directory, limits):
     _write_new(path, json.dumps(description).encode(), 0o600)
 
 
-def _start_custodian(description_path):
+def _start_custodian(description_path, reservation_fd):
     package_parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     env = {'PYTHONPATH': package_parent, 'PYTHONDONTWRITEBYTECODE': '1'}
     # Blocked here, SIGINT and SIGTERM stay blocked in the custodian until its
@@ -391,7 +424,8 @@ def _start_custodian(description_path):
         return subprocess.Popen(
             [sys.executable, '-P', '-s', '-m', 'tuldok_project.launcher', description_path],
             cwd='/', env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            start_new_session=True, close_fds=True)
+            start_new_session=True, close_fds=True,
+            pass_fds=() if reservation_fd is None else (reservation_fd,))
     finally:
         signal.pthread_sigmask(signal.SIG_SETMASK, before)
 
@@ -435,8 +469,9 @@ def _wait(custodian, started, on_tick):
     try:
         exited.register(pidfd, select.POLLIN)
         while not _leader_exited(exited, WATCH_INTERVAL):
-            if on_tick is not None:
-                on_tick(time.monotonic() - started)
+            if on_tick is not None and on_tick(time.monotonic() - started) is STOP:
+                custodian.send_signal(signal.SIGTERM)
+                on_tick = None
     finally:
         os.close(pidfd)
     custodian.wait()

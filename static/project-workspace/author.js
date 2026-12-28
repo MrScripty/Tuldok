@@ -106,16 +106,66 @@ window.LabAuthor = (() => {
     };
   }
 
-  function packagePins(text) {
+  function packagePins(text, device = 'cpu') {
     if (!text.trim()) throw Error('Declare the packages or enter stdlib for Python alone on CPU.');
-    if (text.trim() === 'stdlib') return {};
-    const packages = lines(text).map(line => {
+    const packages = text.trim() === 'stdlib' ? [] : lines(text).map(line => {
       const pair = line.split('==').map(s => s.trim());
       if (pair.length !== 2 || !pair.every(Boolean)) throw Error('Pin each package with name==version.');
       return pair;
     });
     if (new Set(packages.map(([name]) => name)).size !== packages.length) throw Error('Use each package once.');
+    if (device === 'cuda' && !packages.some(([name]) => name === 'torch')) {
+      throw Error('CUDA needs a torch pin. Include torch==VERSION in the required packages.');
+    }
     return Object.fromEntries(packages);
+  }
+
+  function commandResources(runtime, seconds, disk) {
+    if (!['cpu', 'cuda'].includes(runtime?.device)) throw Error('Choose a runtime and wait for its device to load.');
+    const resources = {};
+    if (runtime.device === 'cuda') {
+      if (!runtime.packages?.torch) throw Error('Pin torch in this CUDA runtime before using it.');
+      resources.gpu = true;
+      if (!seconds.trim()) seconds = '60';
+    }
+    if (seconds.trim()) {
+      if (!/^[0-9]+$/.test(seconds.trim()) || !Number.isSafeInteger(Number(seconds)) || Number(seconds) < 1) {
+        throw Error('Enter a positive whole number of seconds for the time limit.');
+      }
+      resources.wall_hours = Number(seconds) / 3600;
+    }
+    if (disk.trim()) {
+      const bytes = Number(disk) * 1e9;
+      if (!(bytes >= 1 && Number.isFinite(bytes))) throw Error('Enter a positive disk limit in GB of at least one byte.');
+      resources.disk_gb = numeric(disk, 'the disk limit in GB');
+    }
+    return Object.keys(resources).length ? resources : null;
+  }
+
+  function runtimeFields(box, field, runtime, values) {
+    const status = h('p', 'note');
+    status.setAttribute('role', 'status');
+    box.appendChild(status);
+    const seconds = field('seconds', 'Time limit (seconds)', '', 'Applies to each command after launch.');
+    field('disk', 'Run disk limit (GB)', '', 'Leave blank for the default of 50 GB.');
+    let environments;
+    const selected = () => environments?.find(e => e.reference === runtime.value);
+    function showDevice() {
+      const env = selected();
+      seconds.placeholder = env?.device === 'cuda' ? '60' : '86400';
+      status.textContent = !runtime.value ? 'Create a runtime before saving this command.'
+        : !environments ? 'Reading runtime…'
+        : !env ? 'Runtime unavailable. Reopen the form to refresh.'
+        : env.device === 'cuda' ? 'CUDA · Reserves the shared GPU. Select CUDA in your script. The default time limit is 60 seconds.'
+        : 'CPU · CUDA is hidden. The default time limit is 24 hours.';
+    }
+    runtime.addEventListener('change', showDevice);
+    showDevice();
+    P.read('environments').then(result => {
+      environments = result.environments;
+      showDevice();
+    }, error => { status.textContent = 'Cannot read the runtime. ' + error.message; });
+    return () => commandResources(selected(), values.seconds, values.disk);
   }
 
   // Each form yields a project document fragment. The same fragment can be opened
@@ -130,7 +180,7 @@ window.LabAuthor = (() => {
       field('python', 'Python version', '3.12', 'Major and minor version');
       field('device', 'Device', 'cpu', '', [['cpu', 'CPU'], ['cuda', 'CUDA']]);
       field('packages', 'Required packages', '', 'One name==version per line, including torch for CUDA. Enter stdlib for Python alone on CPU.', null, 3);
-      return () => ({ python: v.python.trim(), device: v.device, packages: packagePins(v.packages) });
+      return () => ({ python: v.python.trim(), device: v.device, packages: packagePins(v.packages, v.device) });
     }
     if (kind === 'model') {
       field('entry', 'Implementation (optional)', '', 'Module or function name');
@@ -191,7 +241,7 @@ window.LabAuthor = (() => {
       field('target', 'Target for every case (optional)', '', 'Inclusive limit in the chosen direction');
     }
     if (kind === 'step') box.appendChild(h('p', 'small', 'For a focused test, use a check script that exits with an error on failure and writes a report inside {output} on success. Plan this step from Overview.'));
-    pick('environment', 'Runtime');
+    const resources = runtimeFields(box, field, pick('environment', 'Runtime'), v);
     field('dataset', 'Input dataset', '', 'Use {inputs.data} for its directory.', [['', 'No dataset'], ...referenceOptions(all, 'dataset')]);
     field('command', 'Command and arguments', '', 'One argument per line, starting with python or a program. Use {output} for the result directory.', null, 5);
     field('sources', 'Source paths', '', 'One file or directory per line, relative to the code root', null, 2);
@@ -200,6 +250,8 @@ window.LabAuthor = (() => {
     return () => {
       const command = lines(v.command);
       const run = { command, environment: v.environment, sources: lines(v.sources), outputs: { [role]: { path: v.output.trim(), role } } };
+      const limits = resources();
+      if (limits) run.resources = limits;
       if (v.dataset) run.inputs = { data: v.dataset };
       if (kind === 'recipe') {
         const settings = lines(v.settings).map(item => {
@@ -510,5 +562,5 @@ window.LabAuthor = (() => {
     return panel;
   }
 
-  return { create, derive, packagePins, parseDefinition, numberText, numeric, branchValues, branchDocument, addSubject, finding, guide };
+  return { create, derive, packagePins, commandResources, parseDefinition, numberText, numeric, branchValues, branchDocument, addSubject, finding, guide };
 })();

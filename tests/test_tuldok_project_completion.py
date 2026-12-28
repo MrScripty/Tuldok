@@ -1,5 +1,6 @@
 """A running command owns a result even if an unrelated draft cannot be imported."""
 from contextlib import contextmanager
+from pathlib import Path
 from unittest import mock
 
 from test_tuldok_project_build_requests import AGENT, RequestCase
@@ -10,6 +11,78 @@ FIT = 'recipes/fit-a'
 
 
 class Completion(RequestCase):
+    def run_fit_across_edit(self, edit):
+        self.edit(FIT, lambda doc: doc['run'].update(env={'BUILDABLE_HOLD': f'train:{self.hold}'}))
+        self.commit('Pause the trainer')
+        self.build(DATA)
+        served = self.service()
+        asked = self.call(served, 'request_build', {'targets': [FIT]}, actor=AGENT)
+        self.call(served, 'approve_build', {'request': asked['id']})
+        self.wait_until(lambda: (self.hold / 'started').exists())
+        try:
+            before, = self.runs(FIT)
+            self.write_code('score.py', '# revised evaluator\n')
+            if edit == 'stage':
+                self.git('add', 'code/score.py')
+            elif edit == 'commit':
+                self.commit('Revise the evaluator during training')
+        finally:
+            (self.hold / 'release').touch()
+        done = self.wait_for(asked['id'])
+        self.assertEqual(done['state'], 'succeeded', done['problem'])
+        after, = self.runs(FIT)
+        self.assertEqual(after['commit'], before['commit'])
+        self.assertEqual(self.products(FIT)[0]['run_id'], before['id'])
+        self.assertEqual(self.plan(FIT)['counts']['build'], 0)
+
+    def test_fit_survives_unrelated_dirty_file(self):
+        self.run_fit_across_edit('dirty')
+
+    def test_fit_survives_unrelated_staged_file(self):
+        self.run_fit_across_edit('stage')
+
+    def test_fit_survives_unrelated_commit(self):
+        self.run_fit_across_edit('commit')
+
+    def test_fit_refuses_changed_training_code_or_settings(self):
+        self.build(DATA)
+        for name in ('train.py', 'settings/fit-a.json'):
+            with self.subTest(name=name), self.during_command(self.code / name):
+                done = self.build(FIT)
+                self.assertFalse(done['ok'])
+                self.assertIn(name, done['steps'][0]['problem'])
+                self.assertFalse(self.products(FIT))
+
+    def test_fit_refuses_damaged_execution_archive(self):
+        self.build(DATA)
+        launch = builds.launcher.run
+
+        def damage(*args, **kwargs):
+            outcome = launch(*args, **kwargs)
+            trainer = Path(kwargs['cwd']) / 'train.py'
+            trainer.chmod(0o600)
+            trainer.write_text('# damaged\n')
+            return outcome
+
+        with mock.patch.object(builds.launcher, 'run', side_effect=damage):
+            done = self.build(FIT)
+        self.assertFalse(done['ok'])
+        self.assertFalse(self.products(FIT))
+
+    def test_fit_cannot_start_on_an_unapproved_commit(self):
+        self.build(DATA)
+
+        def advance(event, item):
+            if event == 'start':
+                self.write_code('score.py', '# revised\n')
+                self.commit('Advance HEAD before training')
+
+        with mock.patch.object(builds.launcher, 'run') as launch:
+            done = builds.execute(self.folder, self.plan(FIT), confirm=lambda _: True, on_event=advance)
+        launch.assert_not_called()
+        self.assertIn('commit', done['steps'][0]['problem'])
+        self.assertFalse(self.products(FIT))
+
     @contextmanager
     def during_command(self, path, *, remove=False, interrupt=False):
         launch = builds.launcher.run

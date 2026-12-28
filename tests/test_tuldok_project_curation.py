@@ -356,6 +356,79 @@ class Searched(Product):
         self.assertEqual({(pair['record'], pair['near']) for pair in loose['pairs']}, own)
         none = embeddings.embedding_leakage(self.product(), self.product(), 'texts', train='nothing')
         self.assertEqual((none['pairs'], none['total']), ([], 0))
+        self.assertEqual((none['status'], none['complete'], none['examined']), ('unavailable', False, 0))
+        self.assertEqual((got['status'], got['coverage']['training'], got['coverage']['held_out']),
+                         ('complete', 147, 37))
+
+    def change_splits(self, records):
+        (self.root / 'records.jsonl').write_text(''.join(json.dumps(record) + '\n' for record in records))
+
+    def leakage(self, **options):
+        return embeddings.embedding_leakage(self.product(), self.product(), 'texts', **options)
+
+    def test_leakage_rechecks_training_membership_when_held_rows_are_unchanged(self):
+        complete = self.leakage(threshold=0.99)
+        self.assertEqual(complete['leaked'], 1)
+        del self.records[40]['split']
+        self.change_splits(self.records)
+        revised = self.leakage(threshold=0.99)
+        self.assertEqual((revised['status'], revised['complete'], revised['leaked']), ('partial', False, 0))
+        self.assertEqual(revised['coverage']['unassigned'], 1)
+        self.assertEqual(revised['pairs'], [])
+        embeddings.forget()
+        self.assertEqual(revised, self.leakage(threshold=0.99))
+        self.records[40]['split'] = 'train'
+        self.change_splits(self.records)
+        self.assertEqual(complete, self.leakage(threshold=0.99))
+
+    def test_no_splits_and_no_held_rows_cannot_be_clean_results(self):
+        for split in (None, 'train'):
+            self.change_splits([dict(record, split=split) for record in self.records])
+            answer = self.leakage()
+            self.assertEqual((answer['status'], answer['examined'], answer['complete']), ('unavailable', 0, False))
+            self.assertEqual(answer['pairs'], [])
+
+    def test_ambiguous_or_unselectable_labels_do_not_create_held_out_coverage(self):
+        for label in ('unassigned', ' ', ' train', 'train\n', 'x' * 201):
+            with self.subTest(label=repr(label)):
+                self.change_splits([dict(r, split='train' if r['split'] == 'train' else label)
+                                    for r in self.records])
+                got = self.leakage()
+                self.assertEqual(got['status'], 'unavailable')
+                self.assertEqual(got['splits'], {'train': 147})
+                self.assertEqual(got['coverage']['unassigned'], 37)
+
+    def test_coverage_reports_alignment_gaps_and_keeps_positive_findings(self):
+        self.change_splits([*self.records[1:], dict(id='extra', kind='text', text='missing', split='test')])
+        got = self.leakage(threshold=0.99)
+        self.assertEqual((got['status'], got['leaked'], got['complete']), ('partial', 1, False))
+        self.assertEqual((got['coverage']['missing'], got['coverage']['unembedded']), (1, 1))
+        self.change_splits([*self.records, self.records[1]])
+        self.assertEqual(self.leakage()['status'], 'partial')
+
+    def test_leakage_budget_and_display_limit_are_different(self):
+        with mock.patch.object(embeddings, 'COMPARE_BUDGET', 1):
+            limited = self.leakage(threshold=0.9)
+        self.assertEqual((limited['status'], limited['examined'], limited['complete']), ('partial', 1, False))
+        embeddings.forget()
+        full = self.leakage(threshold=0.9, limit=10000)
+        short = self.leakage(threshold=0.9, limit=2)
+        self.assertGreater(full['total'], 2)
+        self.assertEqual(short['pairs'], full['pairs'][:2])
+        self.assertEqual((short['leaked'], short['total']), (full['leaked'], full['total']))
+        self.assertEqual((short['status'], short['truncated'], full['truncated']), ('complete', True, False))
+        clean = self.leakage(threshold=1)
+        self.assertEqual((clean['status'], clean['total'], clean['examined']), ('complete', 0, 37))
+
+    def test_leakage_counts_all_ties_and_ranks_them_in_source_order(self):
+        ids = ['h2', 't2', 'h1', 't1']
+        records = [dict(id=name, kind='text', text=name, split='train' if name.startswith('t') else 'test')
+                   for name in ids]
+        write_set(self.root, 'ties', ids, [[1, 0]] * len(ids), records=records)
+        got = embeddings.embedding_leakage(self.product(), self.product(), 'ties', threshold=1, limit=3)
+        self.assertEqual((got['total'], got['leaked'], got['examined'], got['truncated']), (4, 2, 2, True))
+        self.assertEqual([(p['record'], p['near']) for p in got['pairs']],
+                         [('h2', 't2'), ('h2', 't1'), ('h1', 't2')])
 
     def test_the_map_its_colours_and_thin_cells(self):
         drawn = embeddings.embedding_map(self.product(), self.product(), 'texts', colour='split', cells=8, thin=0.5)

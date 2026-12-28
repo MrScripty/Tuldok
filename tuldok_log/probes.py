@@ -1,0 +1,108 @@
+"""Opt-in diagnostics inside trusted PyTorch scripts. Return plain numbers, never live tensors."""
+from contextlib import contextmanager, ExitStack
+import math
+
+VALUES = 4_194_304
+KEYS = 4096
+SELECTIONS = 16
+
+
+def _values(tensor, limit=VALUES):
+    import torch
+    if (not isinstance(tensor, torch.Tensor) or tensor.layout != torch.strided
+            or not tensor.is_floating_point() or not 0 < tensor.numel() <= limit):
+        raise ValueError(f'Choose a dense floating-point tensor with 1 to {limit} values.')
+    return tensor.detach().to(dtype=torch.float64)
+
+
+def summary(tensor):
+    """Measure a single dense tensor, reducing in FP64 without recording autograd history."""
+    values = _values(tensor)
+    norm = values.norm().item()
+    mean = values.mean().item()
+    if not (math.isfinite(norm) and math.isfinite(mean)):
+        raise ValueError('Nonfinite tensor or reduction overflow.')
+    return dict(shape=list(tensor.shape), dtype=str(tensor.dtype).removeprefix('torch.'),
+                mean=mean, l2=norm, rms=norm / math.sqrt(values.numel()), maximum_absolute=values.abs().max().item())
+
+
+def attention_row(query, keys, allowed):
+    """Reconstruct one standard scaled dot-product distribution before dropout, with an explicit key mask."""
+    import torch
+    q, k = _values(query, VALUES // KEYS), _values(keys)
+    if (q.ndim != 1 or k.ndim != 2 or k.shape[1] != q.numel() or k.shape[0] > KEYS
+            or not isinstance(allowed, torch.Tensor) or allowed.dtype != torch.bool
+            or allowed.shape != (k.shape[0],) or allowed.device != q.device or k.device != q.device
+            or not allowed.any().item()):
+        raise ValueError('Use a query vector, 1 to 4096 matching keys and a nonempty boolean mask on one device.')
+    scores = (k @ q) / math.sqrt(q.numel())
+    if not scores.isfinite().all().item():
+        raise ValueError('Nonfinite attention score.')
+    probabilities = scores.masked_fill(~allowed, -math.inf).softmax(0)
+    return dict(weights=probabilities.tolist(), allowed=int(allowed.sum().item()),
+                entropy_nats=torch.special.entr(probabilities).sum().item())
+
+
+def _select(names, available):
+    if (not isinstance(names, (tuple, list)) or len(names) > SELECTIONS
+            or any(not isinstance(name, str) or name not in available for name in names)
+            or len(set(names)) != len(names)):
+        raise ValueError(f'Select up to {SELECTIONS} distinct existing names.')
+    return {key: available[key] for key in names}
+
+
+@contextmanager
+def observe_update(model, optimizer, *, modules, parameters):
+    """Observe exactly one optimizer step. Modules must each run once and return a single tensor.
+
+    The gradient is the value presented to the optimizer after any clipping or unscaling.
+    Optimizer statistics cover Adam moments when present, after the step. Use eager mode
+    and call backward before step, without closures. No parameter values leave the context.
+    """
+    selected = _select(modules, dict(model.named_modules()))
+    params = _select(parameters, dict(model.named_parameters()))
+    if not params or sum(p.numel() for p in params.values()) > VALUES:
+        raise ValueError(f'Select parameters with a combined size of 1 to {VALUES} values.')
+    groups = {id(p): group for group in optimizer.param_groups for p in group['params']}
+    if any(id(p) not in groups for p in params.values()):
+        raise ValueError('Every selected parameter must belong to the optimizer.')
+    before, rows, outputs = {}, {}, {}
+
+    def capture(name):
+        def observe(module, inputs, output):
+            if name in outputs:
+                raise ValueError(f'Module {name!r} ran more than once.')
+            outputs[name] = summary(output)
+        return observe
+
+    def pre_step(opt, args, kwargs):
+        if rows or len(args) > 1 or kwargs.get('closure') is not None:
+            raise ValueError('Observe one optimizer step without a closure.')
+        for name, p in params.items():
+            lr = float(groups[id(p)]['lr'])
+            if p.grad is None or not math.isfinite(lr):
+                raise ValueError(f'Expected a gradient and finite learning rate for {name}.')
+            before[name] = p.detach().clone()
+            rows[name] = dict(before=summary(p), gradient=summary(p.grad), lr=lr)
+
+    def post_step(opt, args, kwargs):
+        for name, p in params.items():
+            state = opt.state.get(p, {})
+            stats = {key: summary(state[key]) for key in ('exp_avg', 'exp_avg_sq') if key in state}
+            if 'step' in state:
+                value = float(state['step'])
+                if not value.is_integer() or not 0 <= value < 2**53:
+                    raise ValueError('Expected an exact, nonnegative optimizer step.')
+                stats['step'] = int(value)
+            rows[name].update(delta=summary(_values(p) - _values(before.pop(name))), optimizer=stats)
+
+    with ExitStack() as hooks:
+        for name, module in selected.items():
+            hooks.callback(module.register_forward_hook(capture(name)).remove)
+        hooks.callback(optimizer.register_step_pre_hook(pre_step).remove)
+        hooks.callback(optimizer.register_step_post_hook(post_step).remove)
+        report = {}
+        yield report
+        if before or rows.keys() != params.keys() or outputs.keys() != selected.keys():
+            raise ValueError('Expected one completed step and one output per selected module.')
+        report.update(optimizer=type(optimizer).__name__, parameters=rows, activations=outputs)

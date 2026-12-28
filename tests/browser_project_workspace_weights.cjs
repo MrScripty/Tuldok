@@ -185,15 +185,17 @@ function tileRange(values, shape, first, count, index, minus = null) {
   const git = ['-c', 'user.name=Tuldok Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', '-C', path.join(temporary, 'fixture')];
   execFileSync('git', [...git, 'init', '-q']); execFileSync('git', [...git, 'add', '-A']); execFileSync('git', [...git, 'commit', '-q', '-m', 'The fixture.']);
   const files = path.join(temporary, 'weights');
-  const X = JSON.parse(execFileSync(python, [path.join(root, 'tests', 'project_weights_browser_fixture.py'), '--out', files]).toString());
+  const sharded = process.argv.includes('--sharded');
+  const X = JSON.parse(execFileSync(python, [path.join(root, 'tests', 'project_weights_browser_fixture.py'), '--out', files, ...(sharded ? ['--sharded'] : [])]).toString());
+  const inventory = dir => Object.fromEntries(fs.readdirSync(path.join(files, dir)).map(f => [f, path.join(files, dir, f)]));
   const home = path.join(temporary, 'home'), catalog = path.join(temporary, 'catalog'); fs.mkdirSync(home);
   const env = { ...process.env, TULDOK_PROJECT_HOME: home, TULDOK_SETTINGS: path.join(temporary, 'settings.json') };
   owned = [folder, catalog]; dropOwned(folder, catalog);
   const cli = (...args) => execFileSync(python, ['-m', 'tuldok_project', ...args], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] }).toString();
   const manifest = path.join(temporary, 'adopt.json');
   fs.writeFileSync(manifest, JSON.stringify({ format: 'tuldok_adoption_v1', products: [
-    { reference: PARENT, files: { 'weights.npz': path.join(files, 'parent', 'weights.npz') } },
-    { reference: CHILD, files: { 'weights.npz': path.join(files, 'child', 'weights.npz'), 'initial-weights.npz': path.join(files, 'child', 'initial-weights.npz') } },
+    { reference: PARENT, files: inventory('parent') },
+    { reference: CHILD, files: inventory('child') },
     { reference: PICKLE, files: { 'model.pt': path.join(files, 'pickle', 'model.pt') } }
   ] }));
   cli('adopt', folder, manifest, '--copy');
@@ -246,7 +248,8 @@ function tileRange(values, shape, first, count, index, minus = null) {
   await until(() => evaluate(`!!document.querySelector('#aside .wts table')`), 'the Weights block');
   await settled('the child\'s drawer');
   const b1 = await block();
-  assert.equal(b1.path, 'weights.npz');
+  assert.equal(b1.path, sharded ? 'weights.safetensors.index.json' : 'weights.npz');
+  if (sharded) assert.match(b1.size, /2 shards/);
   assert.match(b1.size, new RegExp(X.parameters.toLocaleString('en-GB') + ' parameters · ' + X.layers.length + ' layers, 8 tensors'), 'The parameter count is the fixture\'s');
   assert.deepEqual(b1.rows.map(r => r.layer), X.layers.map(l => l.name), 'The layers in file order');
   assert.deepEqual(b1.rows.map(r => r.parameters), X.layers.map(l => l.parameters), 'Each layer\'s parameters');
@@ -332,6 +335,31 @@ function tileRange(values, shape, first, count, index, minus = null) {
   const since4 = Date.now();
   await choose('#aside [data-key="wts-compare"]', 'start'); await settled('compare with the start');
   assert.equal(asked('weights_compare', since4).length, 1, 'One weights_compare for the choice');
+  const coverage = () => evaluate(`document.querySelector('#aside [role="status"][aria-label="Comparison coverage"]').textContent`);
+  assert.match(await coverage(), /All parameters compared/);
+  await choose(byKey('wts-scope'), 'conv'); await settled('one layer');
+  assert.match(await coverage(), /selected layer compared.*7,220 of 7,416/);
+  assert.equal(await evaluate('document.activeElement.dataset.key'), 'wts-scope');
+  if (sharded) {
+    await evaluate(`document.querySelector('[data-key="wts-cap"]').focus()`);
+    await key('ArrowDown', 40); await settled('sample by keyboard');
+    assert.equal(await evaluate('document.activeElement.dataset.key'), 'wts-cap');
+    assert.match(await coverage(), /Sampled comparison.*1,044 of 7,416/);
+    const downloads = path.join(temporary, 'downloads'); fs.mkdirSync(downloads);
+    await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
+    await press(byKey('wts-export'));
+    const exported = await until(async () => fs.readdirSync(downloads).find(f => f.endsWith('.json')), 'exported comparison');
+    const report = JSON.parse(fs.readFileSync(path.join(downloads, exported), 'utf8'));
+    assert.equal(report.source.run, runOf(CHILD));
+    assert.equal(report.source.other_path, 'initial-weights.safetensors.index.json');
+    assert.equal(report.coverage.complete, false);
+    assert.deepEqual(report.coverage.select_layers, ['conv']);
+    assert.equal(report.total.parameters, 1044);
+    assert.equal(report.tensors[0].ranges.length, 16);
+    await choose(byKey('wts-cap'), ''); await settled('remove sample');
+  }
+  await choose(byKey('wts-scope'), ''); await settled('remove layer selection');
+  assert.match(await coverage(), /All parameters compared/);
   const b4 = await block();
   for (const r of b4.rows) {
     const want = X.against_initial.relative[r.layer];
@@ -365,6 +393,7 @@ function tileRange(values, shape, first, count, index, minus = null) {
   const parentKey = await evaluate(`[...document.querySelectorAll('#aside [data-key="wts-compare"] option')].find(o => o.value.startsWith('model')).value`);
   await choose('#aside [data-key="wts-compare"]', parentKey); await settled('compare with the parent');
   assert.equal(asked('weights_compare', since4b).length, 1, 'One weights_compare for the parent');
+  assert.match(await coverage(), /Incomplete comparison/);
   const b5 = await block();
   for (const r of b5.rows) {
     const want = X.against_parent.relative[r.layer];
@@ -373,7 +402,7 @@ function tileRange(values, shape, first, count, index, minus = null) {
   }
   assert.deepEqual(b5.rows.find(r => r.layer === 'head').marks, ['weight reshaped']); assert.deepEqual(b5.rows.find(r => r.layer === 'extra').marks, ['only here']);
   assert.match(await evaluate(`document.querySelector('#aside .wts-there').textContent`), /Only in the other: old\.weight\./);
-  check('4. Against initial-weights.npz (one weights_compare): ' + b4.rows.map(r => r.layer + ' ' + (r.figure || r.change)).join(', ') + ', as the fixture computes; sorted by change: ' + sorted.join(', ') + '; the difference drawn apart from this, "' + diff4.range.split(',')[0] + '"; against the parent (one more): ' + b5.rows.map(r => r.layer + ' ' + (r.figure || r.change) + (r.marks.length ? ' [' + r.marks.join(', ') + ']' : '')).join(', ') + ', old.weight only in the other');
+  check('4. Against initial-' + b1.path + ' (one weights_compare on selection): ' + b4.rows.map(r => r.layer + ' ' + (r.figure || r.change)).join(', ') + ', as the fixture computes; sorted by change: ' + sorted.join(', ') + '; the difference drawn apart from this, "' + diff4.range.split(',')[0] + '"; against the parent (one more): ' + b5.rows.map(r => r.layer + ' ' + (r.figure || r.change) + (r.marks.length ? ' [' + r.marks.join(', ') + ']' : '')).join(', ') + ', old.weight only in the other');
 
   // ---- 5. Nothing changed: the window regains focus, the timer reads ---------------------------------------------------------
   await choose('#aside [data-key="wts-compare"]', 'start'); await settled('compare with the start again');

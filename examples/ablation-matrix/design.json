@@ -1,0 +1,18 @@
+{
+  "format": "tuldok_matrix_v1",
+  "name": "curves",
+  "recipe": "recipes/template",
+  "validation": "benchmarks/dev",
+  "final": "benchmarks/test",
+  "metric": "mae",
+  "argument": "{recipe}/model.npz",
+  "seeds": [3, 7, 11, 19],
+  "step_path": "steps",
+  "convention": "linear-v1",
+  "ceiling_flops": "1250000",
+  "arms": [
+    {"name": "base", "settings": {}, "flops_per_step": "19456", "warmup_steps": 2},
+    {"name": "wide", "settings": {"width": 32}, "flops_per_step": "38912", "warmup_steps": 2},
+    {"name": "relu", "settings": {"activation": "relu"}, "flops_per_step": "19456", "warmup_steps": 2}
+  ]
+}

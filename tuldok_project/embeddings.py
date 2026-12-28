@@ -637,9 +637,8 @@ def forget():
 
 # ---------------------------------------------------------------------- the reads
 
-def _records(records_product, made):
+def _records(index, made):
     """(the records index's record for each row, or None, how many rows have none)."""
-    index = inside.index_of(records_product)
     found = [index.records[index.by_id[identifier]] if identifier in index.by_id else None
              for identifier in made.ids]
     return found, sum(record is None for record in found)
@@ -781,7 +780,7 @@ def embedding_map(product, records_product, name, *, colour=None, cells=24, thin
             found = [math.sumprod(row, axis) - offset for axis, offset in zip(axes, offsets)]
             points.append((found[0] if found else 0.0, found[1] if len(found) > 1 else 0.0))
         explained = [variance / total if total > 0 else 0.0 for variance in variances[:2]]
-    records, missing = _records(records_product, made)
+    records, missing = _records(inside.index_of(records_product), made)
     bounds = _bounds(points)
     counts, members = grid(points, bounds, cells)
     choices = _colour_choices(records)
@@ -808,7 +807,7 @@ def embedding_neighbours(product, records_product, name, *, record, limit=12):
     mine = made.row(i)
     scores = [math.sumprod(mine, made.row(j)) for j in range(made.n)]
     best = heapq.nlargest(limit + 1, ((score, -j) for j, score in enumerate(scores) if j != i))[:limit]
-    records, _ = _records(records_product, made)
+    records, _ = _records(inside.index_of(records_product), made)
     return {'record': record, 'neighbours': [{'id': made.ids[-j], 'cosine': score, **_shown(records, -j)}
                                              for score, j in best]}
 
@@ -849,7 +848,7 @@ def embedding_duplicates(product, records_product, name, *, threshold=0.98, limi
     made = analysis(product, name)
     pairs, examined, complete = _kept_answer(made, ('duplicates', threshold),
                                              lambda: duplicate_pairs(made, threshold))
-    records, _ = _records(records_product, made)
+    records, _ = _records(inside.index_of(records_product), made)
     ranked = sorted(pairs.items(), key=lambda item: (-item[1], item[0]))
     members = {row for pair in pairs for row in pair}
     return {'threshold': threshold, 'total': len(pairs), 'groups': len(members), 'complete': complete,
@@ -881,7 +880,7 @@ def outlier_scores(made, k):
 def embedding_outliers(product, records_product, name, *, k=5, limit=50):
     made = analysis(product, name)
     scores, complete = _kept_answer(made, ('outliers', k), lambda: outlier_scores(made, k))
-    records, _ = _records(records_product, made)
+    records, _ = _records(inside.index_of(records_product), made)
     ranked = sorted(scores, key=lambda item: (-item[0], item[1]))
     return {'k': k, 'complete': complete, 'examined': len(scores), 'rows': made.n,
             'median': statistics.median([score for score, _, _ in scores]) if scores else None,
@@ -889,37 +888,66 @@ def embedding_outliers(product, records_product, name, *, k=5, limit=50):
                           'split': _shown(records, i)['split']} for distance, i, nearest in ranked[:limit]]}
 
 
+def _leakage_search(made, membership, threshold, limit):
+    """Count every hit for each examined query. Only the best display rows enter the cache."""
+    radius_squared = max(0.0, 2.0 - 2.0 * threshold)
+    in_train = [role == 1 for role in membership]
+    budget, best = _budget(), []
+    examined = leaked = total = 0
+    for i in made.shuffled():
+        if budget.spent():
+            break
+        if membership[i] != 2:
+            continue
+        hits = made.within(i, radius_squared, budget, in_train)
+        examined += 1
+        if hits:
+            leaked += 1
+            total += len(hits)
+        for j, cosine in hits:
+            # Prefer lower row indices on ties, as for a full stable ranking.
+            entry = cosine, -i, -j
+            if len(best) < limit:
+                heapq.heappush(best, entry)
+            else:
+                heapq.heappushpop(best, entry)
+    return sorted(best, reverse=True), examined, leaked, total
+
+
+def _leakage_split(record):
+    """Without the freeze recipe we cannot tell an intentional 'unassigned' from a missing label."""
+    label = record and record['split']
+    if label and len(label) <= 200 and label != 'unassigned' and label.strip() == label and label.isprintable():
+        return label
+    return None
+
+
 @inside.reading
 def embedding_leakage(product, records_product, name, *, threshold=0.95, train='train', limit=200):
     made = analysis(product, name)
-    records, _ = _records(records_product, made)
-    splits = collections.Counter(record['split'] for record in records if record and record['split'])
-    if not splits:
-        return {'threshold': threshold, 'train': train, 'splits': {}, 'pairs': [], 'total': 0, 'leaked': 0,
-                'complete': True, 'examined': 0, 'rows': made.n}
-    in_train = [bool(record) and record['split'] == train for record in records]
-    held = [i for i in made.shuffled() if records[i] and records[i]['split'] and records[i]['split'] != train]
-
-    def compute():
-        radius_squared = max(0.0, 2.0 - 2.0 * threshold)
-        budget, found, examined = _budget(), [], 0
-        if any(in_train):
-            for i in held:
-                if budget.spent():
-                    break
-                found.extend((cosine, i, j) for j, cosine in made.within(i, radius_squared, budget, in_train))
-                examined += 1
-        else:
-            examined = len(held)
-        return found, examined
-
-    found, examined = _kept_answer(made, ('leakage', threshold, train, tuple(held)), compute)
-    ranked = sorted(found, key=lambda item: (-item[0], item[1], item[2]))
-    return {'threshold': threshold, 'train': train, 'splits': dict(sorted(splits.items())), 'total': len(found),
-            'leaked': len({i for _, i, _ in found}), 'complete': examined == len(held), 'examined': examined,
-            'rows': made.n,
-            'pairs': [{'record': made.ids[i], 'split': records[i]['split'], 'near': made.ids[j], 'cosine': cosine}
-                      for cosine, i, j in ranked[:limit]]}
+    index = inside.index_of(records_product)
+    records, missing = _records(index, made)
+    labels = [_leakage_split(record) for record in records]
+    splits = collections.Counter(label for label in labels if label)
+    training = splits[train]
+    held = sum(splits.values()) - training
+    gaps = dict(missing=missing, unassigned=made.n - missing - training - held,
+                unembedded=len(index.records) - (made.n - missing), record_problems=len(index.problems))
+    coverage = dict(training=training, held_out=held, **gaps)
+    if not training or not held:
+        status, best, examined, leaked, total = 'unavailable', [], 0, 0, 0
+    else:
+        # An unassigned row can join or leave training without changing the held-out query IDs.
+        membership = bytes(0 if not label else 1 if label == train else 2 for label in labels)
+        best, examined, leaked, total = _kept_answer(
+            made, ('leakage', threshold, limit, membership),
+            lambda: _leakage_search(made, membership, threshold, limit))
+        status = 'partial' if any(gaps.values()) or examined < held else 'complete'
+    return {'threshold': threshold, 'train': train, 'splits': dict(sorted(splits.items())), 'total': total,
+            'leaked': leaked, 'complete': status == 'complete', 'examined': examined, 'rows': made.n,
+            'status': status, 'coverage': coverage, 'truncated': total > len(best),
+            'pairs': [{'record': made.ids[-i], 'split': labels[-i], 'near': made.ids[-j], 'cosine': cosine}
+                      for cosine, i, j in best]}
 
 
 def write_npy(path, rows, dimensions, values):

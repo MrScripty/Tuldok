@@ -807,11 +807,13 @@ class FileRoute(ProductCase):
         request = Request(f'{self.root}/api/project/file?run={self.run_id}', headers={'Authorization': 'Bearer ' + token})
         with self.assertRaises(HTTPError) as caught:
             urlopen(request, timeout=30)
-        self.assertEqual(caught.exception.code, 400)
+        with caught.exception as response:
+            self.assertEqual(response.code, 400)
         request = Request(f'{self.root}/api/samples', headers={'Authorization': 'Bearer ' + token})
         with self.assertRaises(HTTPError) as caught:
             urlopen(request, timeout=30)
-        self.assertEqual(caught.exception.code, 409)   # every other /api/ GET is still refused
+        with caught.exception as response:
+            self.assertEqual(response.code, 409)   # every other /api/ GET is still refused
 
 
 if __name__ == '__main__':

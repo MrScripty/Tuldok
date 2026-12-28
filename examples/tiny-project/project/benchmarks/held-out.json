@@ -7,13 +7,16 @@
     "command": ["python", "bench.py", "--data", "{inputs.cases}", "--subject", "{subject}", "--name", "{subject.name}", "--output", "{output}"],
     "environment": "environments/gpu",
     "inputs": {"cases": {"from": "datasets/waves", "output": "data"}},
-    "outputs": {"results": {"path": "results.json", "role": "results"}},
+    "outputs": {
+      "results": {"path": "results.json", "role": "results"},
+      "timing": {"path": "timing.json", "role": "report"}
+    },
     "resources": {"gpu": true},
     "sources": ["bench.py", "net.py"]
   },
   "metrics": [
     {"id": "error", "title": "Prediction error (RMSE)", "better": "lower"},
-    {"id": "time_ms", "title": "Time per wave", "units": "ms", "better": "lower"}
+    {"id": "time_ms", "title": "Median batch time per wave", "units": "ms", "better": "lower"}
   ],
   "subjects": [
     {"name": "small-net-a", "title": "Small net, 6,000 updates", "recipe": "recipes/small-net-a", "argument": "model:{recipe}/model.pt"},

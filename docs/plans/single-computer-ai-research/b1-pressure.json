@@ -1,0 +1,662 @@
+{
+  "start": {
+    "cpu": {
+      "avg10": "0.11",
+      "avg60": "1.97",
+      "avg300": "5.16",
+      "total": "921626830"
+    },
+    "io": {
+      "avg10": "0.17",
+      "avg60": "0.41",
+      "avg300": "0.38",
+      "total": "339869922"
+    }
+  },
+  "events": [
+    {
+      "label": "start",
+      "seconds": 1.8860009731724858e-06,
+      "compiling": false,
+      "cpu": 921626920,
+      "io": 339869922
+    },
+    {
+      "label": "byte-decoder first direct",
+      "seconds": 2.095842642000207,
+      "compiling": false,
+      "cpu": 921629202,
+      "io": 339941394
+    },
+    {
+      "label": "byte-decoder first dvc",
+      "seconds": 55.55510273300024,
+      "compiling": true,
+      "cpu": 922373157,
+      "io": 340036446
+    },
+    {
+      "label": "byte-decoder first tuldok",
+      "seconds": 141.54465567700026,
+      "compiling": true,
+      "cpu": 929813962,
+      "io": 340084160
+    },
+    {
+      "label": "byte-decoder unchanged dvc",
+      "seconds": 265.30657719100054,
+      "compiling": true,
+      "cpu": 958623387,
+      "io": 340400492
+    },
+    {
+      "label": "byte-decoder unchanged tuldok",
+      "seconds": 268.4481282900015,
+      "compiling": true,
+      "cpu": 959018299,
+      "io": 340402584
+    },
+    {
+      "label": "byte-decoder unchanged direct",
+      "seconds": 271.2911244720017,
+      "compiling": true,
+      "cpu": 959385977,
+      "io": 340403373
+    },
+    {
+      "label": "byte-decoder note dvc",
+      "seconds": 271.36994207700263,
+      "compiling": true,
+      "cpu": 959399787,
+      "io": 340403373
+    },
+    {
+      "label": "byte-decoder note tuldok",
+      "seconds": 275.3560525280009,
+      "compiling": true,
+      "cpu": 959900343,
+      "io": 340405488
+    },
+    {
+      "label": "byte-decoder note direct",
+      "seconds": 277.7974825150013,
+      "compiling": true,
+      "cpu": 960229122,
+      "io": 340406132
+    },
+    {
+      "label": "byte-decoder evaluator dvc",
+      "seconds": 277.8707279090013,
+      "compiling": true,
+      "cpu": 960242191,
+      "io": 340406132
+    },
+    {
+      "label": "byte-decoder evaluator tuldok",
+      "seconds": 296.36358195400317,
+      "compiling": true,
+      "cpu": 963845926,
+      "io": 340416857
+    },
+    {
+      "label": "byte-decoder evaluator direct",
+      "seconds": 304.88252627600014,
+      "compiling": true,
+      "cpu": 964338204,
+      "io": 340419269
+    },
+    {
+      "label": "byte-decoder unchanged tuldok",
+      "seconds": 309.629038113002,
+      "compiling": true,
+      "cpu": 964340607,
+      "io": 340433249
+    },
+    {
+      "label": "byte-decoder unchanged direct",
+      "seconds": 311.03714408200176,
+      "compiling": true,
+      "cpu": 964359944,
+      "io": 340434091
+    },
+    {
+      "label": "byte-decoder unchanged dvc",
+      "seconds": 311.1764983030007,
+      "compiling": true,
+      "cpu": 964365549,
+      "io": 340434091
+    },
+    {
+      "label": "byte-decoder note tuldok",
+      "seconds": 313.9116897260028,
+      "compiling": true,
+      "cpu": 964524160,
+      "io": 340435134
+    },
+    {
+      "label": "byte-decoder note direct",
+      "seconds": 315.8314586050001,
+      "compiling": true,
+      "cpu": 964527572,
+      "io": 340435375
+    },
+    {
+      "label": "byte-decoder note dvc",
+      "seconds": 315.8756697320023,
+      "compiling": true,
+      "cpu": 964527680,
+      "io": 340435375
+    },
+    {
+      "label": "byte-decoder evaluator tuldok",
+      "seconds": 317.8094198570034,
+      "compiling": true,
+      "cpu": 964529199,
+      "io": 340435803
+    },
+    {
+      "label": "byte-decoder evaluator direct",
+      "seconds": 332.7444542560006,
+      "compiling": true,
+      "cpu": 966500203,
+      "io": 340441155
+    },
+    {
+      "label": "byte-decoder evaluator dvc",
+      "seconds": 336.2631845420001,
+      "compiling": true,
+      "cpu": 966503674,
+      "io": 340453590
+    },
+    {
+      "label": "byte-decoder unchanged direct",
+      "seconds": 341.0791468850002,
+      "compiling": true,
+      "cpu": 966508072,
+      "io": 340478637
+    },
+    {
+      "label": "byte-decoder unchanged dvc",
+      "seconds": 341.10501392600054,
+      "compiling": true,
+      "cpu": 966508088,
+      "io": 340478637
+    },
+    {
+      "label": "byte-decoder unchanged tuldok",
+      "seconds": 342.0982406000003,
+      "compiling": true,
+      "cpu": 966511267,
+      "io": 340488331
+    },
+    {
+      "label": "byte-decoder note direct",
+      "seconds": 342.890681795001,
+      "compiling": false,
+      "cpu": 966512024,
+      "io": 340513876
+    },
+    {
+      "label": "byte-decoder note dvc",
+      "seconds": 342.9080261500021,
+      "compiling": false,
+      "cpu": 966512955,
+      "io": 340513876
+    },
+    {
+      "label": "byte-decoder note tuldok",
+      "seconds": 343.70747987900177,
+      "compiling": false,
+      "cpu": 966513188,
+      "io": 340517029
+    },
+    {
+      "label": "byte-decoder evaluator direct",
+      "seconds": 344.37928306400136,
+      "compiling": false,
+      "cpu": 966514397,
+      "io": 340517842
+    },
+    {
+      "label": "byte-decoder evaluator dvc",
+      "seconds": 348.0234981640024,
+      "compiling": false,
+      "cpu": 966516975,
+      "io": 340548806
+    },
+    {
+      "label": "byte-decoder evaluator tuldok",
+      "seconds": 352.2958783210015,
+      "compiling": false,
+      "cpu": 966521493,
+      "io": 340558742
+    },
+    {
+      "label": "character-flow first dvc",
+      "seconds": 359.3886778660017,
+      "compiling": false,
+      "cpu": 966527467,
+      "io": 340629119
+    },
+    {
+      "label": "character-flow first tuldok",
+      "seconds": 377.39514915100153,
+      "compiling": false,
+      "cpu": 966558324,
+      "io": 340652708
+    },
+    {
+      "label": "character-flow first direct",
+      "seconds": 395.6298827640021,
+      "compiling": false,
+      "cpu": 966578232,
+      "io": 340774049
+    },
+    {
+      "label": "character-flow unchanged tuldok",
+      "seconds": 413.92098951900334,
+      "compiling": false,
+      "cpu": 966595914,
+      "io": 340783591
+    },
+    {
+      "label": "character-flow unchanged direct",
+      "seconds": 414.42923544300356,
+      "compiling": false,
+      "cpu": 966596800,
+      "io": 340784576
+    },
+    {
+      "label": "character-flow unchanged dvc",
+      "seconds": 414.4470770540029,
+      "compiling": false,
+      "cpu": 966596806,
+      "io": 340784576
+    },
+    {
+      "label": "character-flow note tuldok",
+      "seconds": 415.23798949200136,
+      "compiling": false,
+      "cpu": 966598217,
+      "io": 340789069
+    },
+    {
+      "label": "character-flow note direct",
+      "seconds": 415.8001956350017,
+      "compiling": false,
+      "cpu": 966598959,
+      "io": 340789822
+    },
+    {
+      "label": "character-flow note dvc",
+      "seconds": 415.8177779150028,
+      "compiling": false,
+      "cpu": 966598959,
+      "io": 340789822
+    },
+    {
+      "label": "character-flow evaluator tuldok",
+      "seconds": 416.6236774470017,
+      "compiling": false,
+      "cpu": 966599458,
+      "io": 340794142
+    },
+    {
+      "label": "character-flow evaluator direct",
+      "seconds": 419.1226723590007,
+      "compiling": false,
+      "cpu": 966601029,
+      "io": 340794997
+    },
+    {
+      "label": "character-flow evaluator dvc",
+      "seconds": 420.91785446500216,
+      "compiling": false,
+      "cpu": 966601852,
+      "io": 340794997
+    },
+    {
+      "label": "character-flow unchanged direct",
+      "seconds": 423.82875376300217,
+      "compiling": true,
+      "cpu": 966605830,
+      "io": 340802371
+    },
+    {
+      "label": "character-flow unchanged dvc",
+      "seconds": 423.8532213210019,
+      "compiling": true,
+      "cpu": 966605855,
+      "io": 340802621
+    },
+    {
+      "label": "character-flow unchanged tuldok",
+      "seconds": 424.8451176970011,
+      "compiling": true,
+      "cpu": 966607034,
+      "io": 340821911
+    },
+    {
+      "label": "character-flow note direct",
+      "seconds": 425.48056528000234,
+      "compiling": true,
+      "cpu": 966607998,
+      "io": 340827129
+    },
+    {
+      "label": "character-flow note dvc",
+      "seconds": 425.507447324002,
+      "compiling": true,
+      "cpu": 966608002,
+      "io": 340827375
+    },
+    {
+      "label": "character-flow note tuldok",
+      "seconds": 426.611991820002,
+      "compiling": true,
+      "cpu": 966608745,
+      "io": 340834735
+    },
+    {
+      "label": "character-flow evaluator direct",
+      "seconds": 427.4588823710001,
+      "compiling": true,
+      "cpu": 966609591,
+      "io": 340835254
+    },
+    {
+      "label": "character-flow evaluator dvc",
+      "seconds": 429.6634484790011,
+      "compiling": true,
+      "cpu": 966611699,
+      "io": 340835609
+    },
+    {
+      "label": "character-flow evaluator tuldok",
+      "seconds": 437.17148944800283,
+      "compiling": true,
+      "cpu": 967413604,
+      "io": 340843226
+    },
+    {
+      "label": "character-flow unchanged dvc",
+      "seconds": 440.26386539300074,
+      "compiling": true,
+      "cpu": 967416245,
+      "io": 340843982
+    },
+    {
+      "label": "character-flow unchanged tuldok",
+      "seconds": 441.1855292520013,
+      "compiling": true,
+      "cpu": 967417358,
+      "io": 340847790
+    },
+    {
+      "label": "character-flow unchanged direct",
+      "seconds": 441.74548066600255,
+      "compiling": true,
+      "cpu": 967417762,
+      "io": 340848465
+    },
+    {
+      "label": "character-flow note dvc",
+      "seconds": 441.7652735590018,
+      "compiling": true,
+      "cpu": 967417763,
+      "io": 340848465
+    },
+    {
+      "label": "character-flow note tuldok",
+      "seconds": 442.68286523200004,
+      "compiling": true,
+      "cpu": 967418392,
+      "io": 340850815
+    },
+    {
+      "label": "character-flow note direct",
+      "seconds": 443.31363266000335,
+      "compiling": true,
+      "cpu": 967419058,
+      "io": 340851436
+    },
+    {
+      "label": "character-flow evaluator dvc",
+      "seconds": 443.3371239790031,
+      "compiling": true,
+      "cpu": 967419077,
+      "io": 340851436
+    },
+    {
+      "label": "character-flow evaluator tuldok",
+      "seconds": 446.43238180700064,
+      "compiling": true,
+      "cpu": 967421089,
+      "io": 340855587
+    },
+    {
+      "label": "character-flow evaluator direct",
+      "seconds": 449.3031414420002,
+      "compiling": true,
+      "cpu": 967422443,
+      "io": 340856138
+    },
+    {
+      "label": "plume-world first tuldok",
+      "seconds": 453.51900089600167,
+      "compiling": true,
+      "cpu": 967426178,
+      "io": 340896411
+    },
+    {
+      "label": "plume-world first direct",
+      "seconds": 468.0119267770024,
+      "compiling": true,
+      "cpu": 967439554,
+      "io": 340967739
+    },
+    {
+      "label": "plume-world first dvc",
+      "seconds": 492.2169304880008,
+      "compiling": true,
+      "cpu": 972101280,
+      "io": 340976389
+    },
+    {
+      "label": "plume-world unchanged direct",
+      "seconds": 531.8174413370034,
+      "compiling": true,
+      "cpu": 981270382,
+      "io": 340999215
+    },
+    {
+      "label": "plume-world unchanged dvc",
+      "seconds": 531.8523184380028,
+      "compiling": true,
+      "cpu": 981270392,
+      "io": 340999215
+    },
+    {
+      "label": "plume-world unchanged tuldok",
+      "seconds": 532.7455844680007,
+      "compiling": true,
+      "cpu": 981270662,
+      "io": 341002503
+    },
+    {
+      "label": "plume-world note direct",
+      "seconds": 533.3213344960022,
+      "compiling": true,
+      "cpu": 981271404,
+      "io": 341002930
+    },
+    {
+      "label": "plume-world note dvc",
+      "seconds": 533.3407616930017,
+      "compiling": true,
+      "cpu": 981271423,
+      "io": 341002930
+    },
+    {
+      "label": "plume-world note tuldok",
+      "seconds": 534.6612088810034,
+      "compiling": true,
+      "cpu": 981271856,
+      "io": 341003969
+    },
+    {
+      "label": "plume-world evaluator direct",
+      "seconds": 535.7352416250033,
+      "compiling": true,
+      "cpu": 981272313,
+      "io": 341004077
+    },
+    {
+      "label": "plume-world evaluator dvc",
+      "seconds": 539.5761452650004,
+      "compiling": true,
+      "cpu": 981274674,
+      "io": 341005423
+    },
+    {
+      "label": "plume-world evaluator tuldok",
+      "seconds": 544.0179959440029,
+      "compiling": true,
+      "cpu": 981277584,
+      "io": 341010690
+    },
+    {
+      "label": "plume-world unchanged dvc",
+      "seconds": 549.1668588240027,
+      "compiling": true,
+      "cpu": 981280386,
+      "io": 341011973
+    },
+    {
+      "label": "plume-world unchanged tuldok",
+      "seconds": 551.1724529010025,
+      "compiling": true,
+      "cpu": 981280763,
+      "io": 341012457
+    },
+    {
+      "label": "plume-world unchanged direct",
+      "seconds": 552.1717827950015,
+      "compiling": true,
+      "cpu": 981281167,
+      "io": 341032918
+    },
+    {
+      "label": "plume-world note dvc",
+      "seconds": 552.2006081,
+      "compiling": true,
+      "cpu": 981281170,
+      "io": 341032918
+    },
+    {
+      "label": "plume-world note tuldok",
+      "seconds": 553.3467859300035,
+      "compiling": true,
+      "cpu": 981281929,
+      "io": 341034035
+    },
+    {
+      "label": "plume-world note direct",
+      "seconds": 553.9944470190021,
+      "compiling": true,
+      "cpu": 981282322,
+      "io": 341034981
+    },
+    {
+      "label": "plume-world evaluator dvc",
+      "seconds": 554.0141214920004,
+      "compiling": true,
+      "cpu": 981282359,
+      "io": 341034981
+    },
+    {
+      "label": "plume-world evaluator tuldok",
+      "seconds": 557.167493424,
+      "compiling": true,
+      "cpu": 981284144,
+      "io": 341038356
+    },
+    {
+      "label": "plume-world evaluator direct",
+      "seconds": 560.2520664000003,
+      "compiling": true,
+      "cpu": 981287575,
+      "io": 341069272
+    },
+    {
+      "label": "plume-world unchanged tuldok",
+      "seconds": 562.1196992430014,
+      "compiling": true,
+      "cpu": 981289249,
+      "io": 341069280
+    },
+    {
+      "label": "plume-world unchanged direct",
+      "seconds": 562.6902743280007,
+      "compiling": true,
+      "cpu": 981290268,
+      "io": 341070120
+    },
+    {
+      "label": "plume-world unchanged dvc",
+      "seconds": 562.7102018050027,
+      "compiling": true,
+      "cpu": 981290268,
+      "io": 341070120
+    },
+    {
+      "label": "plume-world note tuldok",
+      "seconds": 564.2202661480005,
+      "compiling": false,
+      "cpu": 981291629,
+      "io": 341303051
+    },
+    {
+      "label": "plume-world note direct",
+      "seconds": 565.0751398190005,
+      "compiling": false,
+      "cpu": 981347030,
+      "io": 341303309
+    },
+    {
+      "label": "plume-world note dvc",
+      "seconds": 565.1056861890029,
+      "compiling": false,
+      "cpu": 981350303,
+      "io": 341303309
+    },
+    {
+      "label": "plume-world evaluator tuldok",
+      "seconds": 566.2876578080031,
+      "compiling": false,
+      "cpu": 981389157,
+      "io": 341304634
+    },
+    {
+      "label": "plume-world evaluator direct",
+      "seconds": 568.9739137210017,
+      "compiling": false,
+      "cpu": 981413134,
+      "io": 341305599
+    },
+    {
+      "label": "plume-world evaluator dvc",
+      "seconds": 570.89780083,
+      "compiling": false,
+      "cpu": 981416899,
+      "io": 341307282
+    },
+    {
+      "label": "end",
+      "seconds": 574.3064257640035,
+      "compiling": false,
+      "cpu": 981423294,
+      "io": 341334885
+    }
+  ]
+}

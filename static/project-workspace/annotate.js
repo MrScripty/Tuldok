@@ -879,7 +879,7 @@ window.LabAnnotate = (() => {
     formDrawer(aside, sel, () => Promise.all([P.read('definitions', { kind: 'dataset' }), freeze ? P.annotations.tasks() : null]), (ins, [defs, tasks]) => {
       const s = A.slot(key), sets = defs.definitions.filter(d => !d.removed);
       header(ins, freeze ? 'new dataset · freeze' : 'new dataset · import', freeze ? 'Freeze a dataset' : 'Import files',
-        freeze ? 'A dataset with splits made from another dataset\'s records and their annotations: the records the first task includes, ordered by the seed and cut by the shares. It reads the tasks\' annotations as saved and committed.'
+        freeze ? 'Choose records by the first task’s review state. A committed build uses the saved and committed annotations. The seed controls ordering within splits.'
           : 'A dataset of files on this machine: each file under the source (or each line, with lines) becomes a record. A source relative to the code root is read from the commit a build uses.');
       const f = h('div', 'form');
       let nameBox = null;
@@ -919,13 +919,13 @@ window.LabAnnotate = (() => {
           }
           putInPlace(named, box);
         };
-        f.appendChild(choice(s, key, 'dataset', 'The dataset whose records are frozen', sets.map(d => [d.reference, d.title + ' · ' + d.reference]), sets.length ? sets[0].reference : '', ds => { drawTasks(ds); drawNamed(ds); }));
+        const available = new Set(sets.map(d => d.reference));
+        const candidates = tasks.tasks.filter(t => available.has(t.dataset));
+        const preferred = candidates.find(t => t.run && t.records)?.dataset || candidates[0]?.dataset || sets[0]?.reference || '';
+        f.appendChild(choice(s, key, 'dataset', 'The dataset whose records are frozen', sets.map(d => [d.reference, d.title + ' · ' + d.reference]), preferred, ds => { drawTasks(ds); drawNamed(ds); }));
         f.appendChild(named); drawNamed(s.text.dataset);
         f.appendChild(ofTasks); drawTasks(s.text.dataset);
-        const two = h('div', 'two');
-        two.appendChild(input(s, key, 'seed', 'Seed (required)', { type: 'number', value: '7', hint: 'an integer' }));
-        two.appendChild(input(s, key, 'shares', 'Shares (required)', { value: 'train 8, validation 1, test 1', hint: 'each split and its relative size' }));
-        f.appendChild(two);
+        splitFields(f, s, key);
         const st = h('div', 'ann-field'); st.appendChild(h('h3', null, 'Which states of the first task take a record in'));
         if (!Array.isArray(s.text.include)) s.text.include = ['accepted'];
         for (const [v, label] of [['accepted', 'Accepted'], ['needs-work', 'Needs work'], ['rejected', 'Rejected'], ['draft', 'Draft']]) {
@@ -954,17 +954,91 @@ window.LabAnnotate = (() => {
     if (x.lines) settings.lines = true;
     return { format: FORMAT, kind: 'dataset', title: (x.title || '').trim(), run: { step: 'import', settings } };
   }
-  /** The definition a freeze writes; shares are read from "train 8, validation 1, test 1". */
+  function splitFields(f, s, key) {
+    const shares = input(s, key, 'shares', 'Shares', { value: 'train 8, validation 1, test 1', hint: 'Relative split sizes' });
+    const clock = h('div', 'form');
+    const guidance = h('p', 'small');
+    guidance.setAttribute('aria-live', 'polite');
+    const source = input(s, key, 'windowSource', 'Source ID field', { placeholder: 'meta.episode' });
+    const cutoffs = h('div', 'two');
+    cutoffs.appendChild(input(s, key, 'validationFrom', 'Validation starts', { placeholder: 'Optional' }));
+    cutoffs.appendChild(input(s, key, 'testFrom', 'Test starts', { placeholder: 'Required' }));
+    function show(mode) {
+      shares.hidden = mode === 'future';
+      clock.hidden = mode === 'shares';
+      source.hidden = mode !== 'windows';
+      cutoffs.hidden = mode !== 'future';
+      guidance.textContent = mode === 'future'
+        ? 'Use one integer clock for every source. The freeze lists and omits windows that cross a cutoff or enter the gap before it.'
+        : mode === 'windows'
+          ? 'Overlapping or close windows from the same source stay together. Separated windows can share a source across splits.'
+          : 'Freezing preserves existing splits and keeps exact copies together. Add source fields to protect related records.';
+    }
+    f.appendChild(choice(s, key, 'splitMode', 'Split method', [
+      ['shares', 'By shares'], ['windows', 'Group nearby windows'], ['future', 'Hold out future windows']
+    ], 'shares', show));
+    f.appendChild(guidance);
+    const pair = h('div', 'two');
+    pair.appendChild(input(s, key, 'seed', 'Seed (required)', { type: 'number', value: '7', hint: 'An integer' }));
+    pair.appendChild(shares);
+    f.appendChild(pair);
+    clock.appendChild(source);
+    const endpoints = h('div', 'two');
+    endpoints.appendChild(input(s, key, 'windowStart', 'Start field', { placeholder: 'meta.start' }));
+    endpoints.appendChild(input(s, key, 'windowEnd', 'End field', { placeholder: 'meta.stop' }));
+    clock.appendChild(endpoints);
+    clock.appendChild(h('p', 'small', 'Include inputs and prediction targets. The end is the first tick outside the window.'));
+    const scale = h('div', 'two');
+    scale.appendChild(input(s, key, 'windowUnit', 'Clock unit', { placeholder: 'frame' }));
+    scale.appendChild(input(s, key, 'windowGap', 'Gap in ticks', { value: '0' }));
+    clock.appendChild(scale);
+    clock.appendChild(cutoffs);
+    f.appendChild(clock);
+    f.appendChild(input(s, key, 'groupBy', 'Keep related records together (optional)', {
+      placeholder: 'meta.speaker, origin.path',
+      hint: 'Separate fields with commas. A shared value in any field keeps the whole group in one split.'
+    }));
+    const pixels = h('label', 'check'), box = h('input');
+    box.type = 'checkbox'; box.checked = s.text.imagePixels !== false; box.dataset.key = key + ':field:imagePixels';
+    box.addEventListener('change', () => { s.text.imagePixels = box.checked; });
+    pixels.appendChild(box);
+    pixels.appendChild(document.createTextNode(' Keep identical RGB images together across file encodings'));
+    f.appendChild(pixels);
+    f.appendChild(h('p', 'small', 'For still images up to 25 MiB and 40 megapixels. Turning this off can let re-encoded copies cross splits.'));
+    show(s.text.splitMode);
+  }
+
+  function tick(value, label) {
+    const text = String(value ?? '').trim();
+    if (!/^-?\d+$/.test(text) || !Number.isSafeInteger(Number(text))) {
+      throw Object.assign(Error(label + ' needs a whole number between −9007199254740991 and 9007199254740991.'), { code: 'invalid' });
+    }
+    return Number(text);
+  }
+
   function freezeDoc(x) {
     const shares = {};
-    for (const part of String(x.shares || '').split(',').map(p => p.trim()).filter(Boolean)) {
+    for (const part of (x.splitMode === 'future' ? [] : String(x.shares || '').split(',').map(p => p.trim()).filter(Boolean))) {
       const m = /^(\S+)\s*[ :=]\s*(\d+)$/.exec(part);
       if (!m) throw Object.assign(Error('Shares are written as names and whole numbers, for example "train 8, validation 1, test 1"; "' + part + '" is not.'), { code: 'invalid' });
       shares[m[1]] = Number(m[2]);
     }
     const seed = Number(String(x.seed || '').trim());
     if (!Number.isInteger(seed) || String(x.seed || '').trim() === '') throw Object.assign(Error('The seed is a whole number.'), { code: 'invalid' });
-    const settings = { seed, shares };
+    const settings = { seed };
+    if (x.imagePixels === false) settings.image_pixels = false;
+    if (x.splitMode !== 'future') settings.shares = shares;
+    if (x.groupBy?.trim()) settings.group_by = x.groupBy.split(',').map(field => field.trim());
+    if (x.splitMode === 'future' || x.splitMode === 'windows') {
+      const temporal = { start: (x.windowStart || '').trim(), end: (x.windowEnd || '').trim(),
+        unit: (x.windowUnit || '').trim(), gap: tick(x.windowGap, 'Gap') };
+      if (x.splitMode === 'windows') temporal.source = (x.windowSource || '').trim();
+      else {
+        temporal.test_from = tick(x.testFrom, 'Test start');
+        if (x.validationFrom?.trim()) temporal.validation_from = tick(x.validationFrom, 'Validation start');
+      }
+      settings.temporal = temporal;
+    }
     if (Array.isArray(x.records) && x.records.length && x.recordsOf === x.dataset) settings.records = x.records.slice();
     const include = (x.include || []).slice().sort((a, b) => ['accepted', 'needs-work', 'rejected', 'draft'].indexOf(a) - ['accepted', 'needs-work', 'rejected', 'draft'].indexOf(b));
     if (!(include.length === 1 && include[0] === 'accepted')) settings.include = include;

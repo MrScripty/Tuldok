@@ -26,6 +26,7 @@ import tempfile
 import unittest
 from unittest import mock
 import uuid
+import venv
 from importlib import metadata
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -140,11 +141,30 @@ class Probe(unittest.TestCase):
         self.assertEqual(problems, [])
         self.assertNotIn('cuda', found)
 
+    def test_probe_respects_the_callers_device_visibility(self):
+        record = self.temporary / 'visibility'
+        interpreter = self.script(
+            'printf "%s" "${CUDA_VISIBLE_DEVICES-unset}" > ' + shlex.quote(str(record)) + '\n'
+            'echo \'{"python":"3.12.1","executable":"x","packages":{},"cuda":{"available":false}}\'')
+        for device, mask, expected in [('cuda', '', ''), ('cuda', '-1', '-1'), ('cuda', '3,1', '3,1'),
+                                       ('cuda', None, 'unset'), ('cpu', '3,1', ''), ('cpu', None, '')]:
+            with self.subTest(device=device, mask=mask), mock.patch.dict(os.environ):
+                if mask is None:
+                    os.environ.pop('CUDA_VISIBLE_DEVICES', None)
+                else:
+                    os.environ['CUDA_VISIBLE_DEVICES'] = mask
+                _, problems = environments.probe(interpreter, {'device': device, 'packages': {}})
+                self.assertEqual(problems, [])
+                self.assertEqual(record.read_text(encoding='utf-8'), expected)
+
     def test_a_cuda_definition_with_torch_reports_what_torch_says(self):
-        # torch is not in the test venv: the import fails and the report says so; no GPU is touched.
-        found, problems = environments.probe(PYTHON, {'python': MINOR, 'device': 'cuda',
-                                                     'packages': {'torch': '2.5.1'}})
+        # Exercise a missing installation even when the test runner has PyTorch.
+        empty = self.temporary / 'empty'
+        venv.EnvBuilder(with_pip=False, symlinks=True).create(empty)
+        found, problems = environments.probe(str(empty / 'bin/python'),
+                                              {'python': MINOR, 'device': 'cuda', 'packages': {'torch': '2.5.1'}})
         self.assertEqual(problems, [])
+        self.assertIsNone(found['packages']['torch'])
         self.assertIs(found['cuda']['available'], False)
         self.assertIn('ModuleNotFoundError', found['cuda']['error'])
 

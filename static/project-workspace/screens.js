@@ -318,10 +318,92 @@ window.LabScreens = (() => {
     return evidence.join(' · ') || (counts ? 'No summary' : '');
   }
 
+  function memoryReading(device, item) {
+    const names = ['Weights', 'Buffers', 'Gradients', 'Optimizer', 'Inputs', 'Activations', 'Temporary'];
+    const rows = names.map(name => {
+      const count = item[name.toLowerCase() + '_bytes'];
+      const share = count == null || !item.tensor_bytes ? null : count / item.tensor_bytes;
+      return {name, amount: count == null ? 'Unreported' : bytes(count), share};
+    });
+    const stats = item.allocator;
+    const allocator = stats ? 'PyTorch allocated ' + bytes(stats.allocated_bytes) + ' · Reserved ' +
+      bytes(stats.reserved_bytes) + '\nPeak allocated ' + bytes(stats.peak_allocated_bytes) +
+      ' · Peak reserved ' + bytes(stats.peak_reserved_bytes) :
+      (device.startsWith('cuda:') ? 'PyTorch allocator readings unavailable' : null);
+    return {rows, allocator, total: bytes(item.tensor_bytes)};
+  }
+
+  function restorationReading(choice, report) {
+    const step = Number.isSafeInteger(choice.step) ? choice.step : 'outside display range';
+    const lines = ['Parent run ' + choice.run + ' · Step ' + step, 'Checkpoint ' + choice.identity];
+    if (choice.parent_commit) lines.push('Original trainer commit ' + choice.parent_commit);
+    if (!report) return [...lines, 'No verification result recorded.'].join('\n');
+    const duration = value => value == null ? 'unknown' : Number(value.toPrecision(4)) + ' s';
+    const verdict = {
+      confirmed: 'Staged checkpoint verified. Trainer confirmed restoration.',
+      damaged: 'The staged checkpoint failed verification.',
+      'not-staged': 'Checkpoint staging did not finish.',
+      unconfirmed: 'Trainer restoration was not confirmed.'
+    };
+    lines.push(verdict[report.status] || 'Verification result unknown.');
+    if (report.status !== 'confirmed') lines.push('Use an earlier verified attempt.');
+    lines.push('Parent last logged step ' + (report.last_logged_step ?? 'unknown') +
+      ' · Logged step gap ' + (report.logged_step_gap ?? 'unknown'),
+      'Staging ' + duration(report.staging_seconds) + ' · Trainer-reported restore ' +
+      duration(report.restore_seconds) + ' · Post-run verification ' + duration(report.verification_seconds));
+    return lines.join('\n');
+  }
+
+  function workReading(report) {
+    if (report.status === 'unsynchronized') return 'Throughput unavailable. Pass a synchronization callback to WorkMeter for GPU work.';
+    if (report.status !== 'measured') return 'Throughput unavailable. Check the training measurement file.';
+    const w = report.window;
+    const seconds = ns => Number((ns / 1e9).toPrecision(4)) + ' s';
+    const estimate = report.overnight_units == null ? 'unavailable' : report.overnight_units + ' ' + w.unit;
+    const phases = Object.entries(w.phases || {});
+    const other = w.elapsed_ns - w.data_wait_ns - w.compute_ns -
+      phases.reduce((sum, [, p]) => sum + p.elapsed_ns, 0);
+    const assumption = phases.length ? ' in whole scheduled steps' : w.training ? ' in whole steps' : ' at this rate';
+    const cost = w.training;
+    return [
+      w.workload + ' · ' + report.device + ' · ' + (w.precision || 'precision unknown') +
+        ' · Batch ' + (w.batch_size ?? 'unknown') + ' · Context ' + (w.context_length ?? 'unknown'),
+      w.units + ' ' + w.unit + ' over ' + plural(w.steps, 'step') + ' · ' +
+        Number(report.units_per_second.toPrecision(5)) + ' ' + w.unit + '/s (' + w.timing + ')',
+      'Input wait ' + seconds(w.data_wait_ns) + ' · Compute ' + seconds(w.compute_ns) +
+        (phases.length ? ' · Other gaps ' : ' · Between steps ') + seconds(other),
+      ...phases.map(([name, p]) => name + ' every ' + plural(p.every, 'step') + ' · ' +
+        (p.count ? p.count + ' observed in ' + seconds(p.elapsed_ns) +
+          (p.retained_bytes == null ? ' · Retained size unknown' : ' · Retained ' + p.retained_bytes + ' B')
+          : 'Extend the pilot to measure this phase')),
+      ...(cost ? [
+        'Training estimate · ' + cost.total_flops + ' FLOPs · ' + cost.convention,
+        cost.variant + ' · ' + cost.flops_per_step + ' FLOPs/update · Includes ' +
+          plural(cost.warmup_steps, 'warmup update')
+      ] : []),
+      '8 h estimate · ' + estimate + assumption + ' with ' + seconds(report.outside_ns) + ' outside the measured window'
+    ].join('\n');
+  }
+
+  function gpuReading(report) {
+    const mib = value => value == null ? 'unavailable' : Number((value / 1048576).toFixed(2)) + ' MiB';
+    const {reserve_mib, limit_mib} = report.policy;
+    const use = report.peak_utilization_pct;
+    return [
+      'Desktop reserve ' + reserve_mib + ' MiB · Compute limit ' + (limit_mib ? limit_mib + ' MiB' : 'unset'),
+      'Total ' + mib(report.total_bytes) + ' · Initially free ' + mib(report.initial_free_bytes) +
+        ' · Minimum free ' + mib(report.min_free_bytes),
+      plural(report.samples, 'sample') + ' during the run · Peak compute memory ' + mib(report.peak_compute_bytes) +
+        ' · Peak device utilization ' + (use == null ? 'unavailable' : use + '%'),
+      report.stop && 'Stopped by GPU check · ' + report.stop
+    ].filter(Boolean).join('\n');
+  }
+
   // The strip and run list need sizes only. Keep log contents in the run drawer.
   function progressReading(p) {
     if (!p) return {activity: 'Progress unavailable'};
     if (p.event) return {event: p.event};
+    if (p.run?.waiting_for_gpu) return {activity: 'Waiting for the GPU'};
     const streams = [];
     if (p.stdout?.size) streams.push(bytes(p.stdout.size) + ' on Standard output');
     if (p.stderr?.size) streams.push(bytes(p.stderr.size) + ' on Standard error');
@@ -535,7 +617,7 @@ window.LabScreens = (() => {
   };
 
   // The Data, Train, Benchmarks and Analysis screens are added by tabs.js, which builds with these parts.
-  const parts = { plural, studyMatches, studyEvidence, summaryLabel, progressReading, sect, cell, block, time, bytes, failure, modelState, graphFor, putInPlace, putDrawer, turn };
+  const parts = { plural, studyMatches, studyEvidence, summaryLabel, memoryReading, restorationReading, workReading, gpuReading, progressReading, sect, cell, block, time, bytes, failure, modelState, graphFor, putInPlace, putDrawer, turn };
   const S = { map, overview, inspectorModel, needsList, icon, stateEl, theme, parts };
   return S;
 })();

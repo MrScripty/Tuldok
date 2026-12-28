@@ -7,7 +7,7 @@ import re
 import stat
 import zipfile
 
-from . import documents, integrity, local, snapshot, steps
+from . import documents, freeze_groups, image_pixels, integrity, local, snapshot, steps
 
 
 @dataclass(frozen=True)
@@ -371,6 +371,19 @@ def machine(document):
     return None
 
 
+def split_policy(document):
+    """Bind record placement, source constraints and split rules to the produced dataset."""
+    run = document.get('run', {})
+    if run.get('step') == 'freeze':
+        settings = run.get('settings', {})
+        pixels = image_pixels.POLICY if settings.get('image_pixels', True) else 'bytes-only'
+        links = '+' + freeze_groups.IMAGE_LINKS_POLICY if 'image_links' in settings else ''
+        return freeze_groups.policy(settings) + '+' + pixels + links
+    if run.get('step') == 'select':
+        return 'record-paths-v1'
+    return None
+
+
 def capture(document, definitions, code, *, edits=None, estimate=False, serving=False, runtime_env=None,
             exact_settings=None):
     """Return declared evidence and dirty dependencies separately.
@@ -399,6 +412,8 @@ def capture(document, definitions, code, *, edits=None, estimate=False, serving=
         changed.update(dirty)
     evidence = {'version': 1, 'files': files, 'definitions': consumed,
                 'root': code.prefix if files else None, 'machine': None if serving else machine(document)}
+    if policy := split_policy(document):
+        evidence['split_policy'] = policy
     return with_settings(evidence, exact_settings), changed
 
 
@@ -426,6 +441,8 @@ def difference(before, now, dirty):
         return 'its working directory or environment overrides changed. Review the plan and rebuild'
     if before.get('machine') != now['machine']:
         return 'its endpoint or embedder settings changed. Review the settings and rebuild'
+    if before.get('split_policy') != now.get('split_policy'):
+        return 'its record placement or split policy changed or was not recorded. Review the dataset and rebuild'
     for ref in sorted(before['definitions'].keys() | now['definitions'].keys()):
         if before['definitions'].get(ref) != now['definitions'].get(ref):
             return f'its dependency {ref} changed. Review the definition and rebuild'

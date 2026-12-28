@@ -1,0 +1,135 @@
+{
+  "protocol": "B1b",
+  "size": 606915037,
+  "pairs": [
+    {
+      "direct": {
+        "engine": "direct",
+        "seconds": 0.27171613199971034,
+        "cpu_seconds": 0.17981119900000003,
+        "phases": {
+          "write": 0.1432202550022339,
+          "sync": 0.1284446499994374,
+          "digest": 0.0
+        },
+        "stall_us": {
+          "cpu": 1066,
+          "io": 54578
+        },
+        "sha256": "0db7930d5f6bef32287ea6da949c4395e098621a332c1f81259ede3db7da7b5c"
+      },
+      "tuldok": {
+        "engine": "tuldok",
+        "seconds": 0.4313079210005526,
+        "cpu_seconds": 0.32008877999999985,
+        "phases": {
+          "write": 0.1074670240013802,
+          "sync": 0.14904988399939612,
+          "digest": 0.1740923049983394
+        },
+        "stall_us": {
+          "cpu": 1625,
+          "io": 44576
+        },
+        "sha256": "0db7930d5f6bef32287ea6da949c4395e098621a332c1f81259ede3db7da7b5c"
+      }
+    },
+    {
+      "tuldok": {
+        "engine": "tuldok",
+        "seconds": 0.4082340839995595,
+        "cpu_seconds": 0.3350945919999999,
+        "phases": {
+          "write": 0.11529945399888675,
+          "sync": 0.11597374900156865,
+          "digest": 0.1764220920013031
+        },
+        "stall_us": {
+          "cpu": 616,
+          "io": 26625
+        },
+        "sha256": "0db7930d5f6bef32287ea6da949c4395e098621a332c1f81259ede3db7da7b5c"
+      },
+      "direct": {
+        "engine": "direct",
+        "seconds": 0.2095883829970262,
+        "cpu_seconds": 0.14486088200000014,
+        "phases": {
+          "write": 0.10728614700201433,
+          "sync": 0.10225494900078047,
+          "digest": 0.0
+        },
+        "stall_us": {
+          "cpu": 210,
+          "io": 43095
+        },
+        "sha256": "0db7930d5f6bef32287ea6da949c4395e098621a332c1f81259ede3db7da7b5c"
+      }
+    },
+    {
+      "direct": {
+        "engine": "direct",
+        "seconds": 0.21182403599959798,
+        "cpu_seconds": 0.14817917599999975,
+        "phases": {
+          "write": 0.10692829000254278,
+          "sync": 0.10485963999963133,
+          "digest": 0.0
+        },
+        "stall_us": {
+          "cpu": 1099,
+          "io": 42785
+        },
+        "sha256": "0db7930d5f6bef32287ea6da949c4395e098621a332c1f81259ede3db7da7b5c"
+      },
+      "tuldok": {
+        "engine": "tuldok",
+        "seconds": 0.38822848700147006,
+        "cpu_seconds": 0.2971517320000001,
+        "phases": {
+          "write": 0.10506697399978293,
+          "sync": 0.12936830500257201,
+          "digest": 0.1532421849988168
+        },
+        "stall_us": {
+          "cpu": 2429,
+          "io": 47518
+        },
+        "sha256": "0db7930d5f6bef32287ea6da949c4395e098621a332c1f81259ede3db7da7b5c"
+      }
+    },
+    {
+      "tuldok": {
+        "engine": "tuldok",
+        "seconds": 0.3801030920003541,
+        "cpu_seconds": 0.3020206889999999,
+        "phases": {
+          "write": 0.1060501040010422,
+          "sync": 0.11935852299939143,
+          "digest": 0.15424406800229917
+        },
+        "stall_us": {
+          "cpu": 1443,
+          "io": 24982
+        },
+        "sha256": "0db7930d5f6bef32287ea6da949c4395e098621a332c1f81259ede3db7da7b5c"
+      },
+      "direct": {
+        "engine": "direct",
+        "seconds": 0.2128989399971033,
+        "cpu_seconds": 0.14408383900000032,
+        "phases": {
+          "write": 0.10681101899899659,
+          "sync": 0.1060526729997946,
+          "digest": 0.0
+        },
+        "stall_us": {
+          "cpu": 157,
+          "io": 50567
+        },
+        "sha256": "0db7930d5f6bef32287ea6da949c4395e098621a332c1f81259ede3db7da7b5c"
+      }
+    }
+  ],
+  "median_extra_seconds": 0.17180430150256143
+}

@@ -11,10 +11,10 @@ those of its section 2, under training/ of the run's output directory:
 
     track = autolog(model, optimizer, directory=output, every=10, loss=criterion)
 
-A project's script imports this in the project's environment; Tuldok's server
-never does. Standard library only: PyTorch is imported only inside autolog,
-and the functions that take a model or a tensor use the object's own methods
-(named_parameters, detach, histc, numpy) without importing anything. Every
+A project's script imports this in the project's environment. Tuldok's server
+can read checkpoint metadata and private measurement reports using only the
+standard library. PyTorch imports happen inside autolog and MemoryMeter.sample.
+WorkMeter and MemoryMeter publish beside the output directory. Every
 line is written whole with one write() on a file opened for appending, so a
 reader sees whole lines (or, while a write lands, a partial last line it
 leaves for later). A sample's file is written under a temporary name and
@@ -29,7 +29,10 @@ import struct
 import threading
 import time
 
-__all__ = ['Logger', 'autolog', 'Autolog']
+from .memory import MemoryMeter
+from .work import TrainingCost, WorkMeter
+
+__all__ = ['Logger', 'autolog', 'Autolog', 'WorkMeter', 'MemoryMeter', 'TrainingCost']
 __version__ = '1'
 
 DIRECTORY = 'training'

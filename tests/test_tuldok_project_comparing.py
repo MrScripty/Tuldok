@@ -158,6 +158,18 @@ class Bootstrap(unittest.TestCase):
         self.assertEqual((got['paired'], got['count']), (True, 5))
         self.assertTrue(got['significant'])   # every case of the first is about 0.5 above the second
 
+    def test_one_shared_key_cannot_become_an_independent_sample(self):
+        left = {('common', ''): 0, ('train-only', ''): 1}
+        right = {('common', ''): 7, ('second-only', ''): 8}
+        for statistic in comparing.STATISTICS:
+            self.assertIsNone(comparing.difference(left, right, statistic))
+            self.assertIsNone(comparing.difference(right, left, statistic))
+        right['common', 'other'] = right.pop(('common', ''))
+        self.assertFalse(comparing.difference(left, right, 'mean')['paired'])
+        right.update(left)
+        result = comparing.difference(left, right, 'mean')
+        self.assertEqual((result['count'], result['low'], result['high'], result['paired']), (2, 0, 0, True))
+
     def test_independent_difference_and_not_significant(self):
         first = {('a', ''): 1.0, ('b', ''): 2.0, ('c', ''): 3.0}
         second = {('x', ''): 1.5, ('y', ''): 2.5, ('z', ''): 2.0, ('w', ''): 3.5}
@@ -195,6 +207,11 @@ class FrontierPairs(unittest.TestCase):
         self.assertEqual((pairs[0]['separated'], pairs[1]['separated']), (True, False))
         self.assertEqual(comparing._frontier_pairs(chart, held, touching={'a'})[0]['subjects'], ['a', 'b'])
         self.assertEqual(len(comparing._frontier_pairs(chart, held, touching={'c'})), 1)
+        held['c', 'ms'] = {cases[0]: 10.0, ('different', ''): 11.0}
+        partial = comparing._frontier_pairs(chart, held)[1]
+        self.assertIsNone(partial['metric_x'])
+        self.assertIsNone(partial['separated'])
+        self.assertTrue(partial['metric']['paired'])
         del held['c', 'ms']
         self.assertIsNone(comparing._frontier_pairs(chart, held)[1]['separated'])
         self.assertEqual(comparing._frontier_pairs({**chart, 'group': 'horizon'}, held), [])

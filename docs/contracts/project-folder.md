@@ -353,9 +353,13 @@ their annotations. Its run takes one input, `"inputs": {"records":
 | Setting | Required | Rule |
 | --- | --- | --- |
 | `seed` | yes | an integer of at most 63 bits |
-| `shares` | yes | 1 to 16 splits and their relative sizes, integers from 0 to 1,000,000, at least one above 0, for example `{"train": 8, "validation": 1, "test": 1}` |
+| `shares` | except for chronological cutoffs | 1 to 16 splits and their relative sizes, integers from 0 to 1,000,000, at least one above 0, for example `{"train": 8, "validation": 1, "test": 1}` |
 | `include` | no | the states of the first task's annotations that take a record in; default `["accepted"]` |
 | `records` | no | 1 to 20,000 different record ids of the input: only those are taken, before the first task's states decide (a selection on the map); an id the input does not have fails the step |
+| `group_by` | no | 1 to 16 distinct fields such as `origin.path`, `meta.speaker` or `meta.trajectory`. Records sharing **any** value of the same field stay together. |
+| `image_pixels` | no | Compare oriented RGB pixels for image splits by default. Use `true` to request the check even on a single destination or `false` to use only byte and source checks. |
+| `image_links` | no | Keep [reviewed image pairs](#resolve-image-pairs-offline) together by file SHA-256. Supply 1 to 3,000 distinct pairs. |
+| `temporal` | no | [Group nearby windows or hold out future windows](#time-windows). Specify the complete interval used for inputs and targets. |
 
 It reads each task's line file from the commit the build uses, at the
 project folder's place in the code's Git repository (a scratch build reads
@@ -363,13 +367,484 @@ the working tree): annotations that are not saved and committed are not
 frozen, as code is not. A build from a commit refuses a project folder that
 is not in the code's repository. The input's records are its product's
 `records.jsonl`, or its files (an input shown through a `view` is refused).
+Freeze checks the entire manifest for invalid records and duplicate
+IDs before filtering. Correct invalid or oversized lines and repeated
+JSON keys first, even when making only a training set. A discarded line
+could otherwise hide an existing test assignment.
 A record is taken when the first task has an annotation of it in a state of
 `include` that is not stale: its record exists and, when the annotation
 carries a `sha256`, the record's hash is the same. The records taken are
 ordered by the SHA-256 of `<seed>:<record's sha256>` (`<seed>:id:<id>` for a
-record with no hash), then cut by the shares, the splits taken in the order
-of their names (`test`, `train`, `validation`), each split's end being
-`count × shares so far ÷ all shares`, rounded down. The output holds their
+record with no hash), breaking ties by record id. Within each split, this
+order is stable. Splits are written in name order.
+
+**Existing holdouts take precedence over shares.** A second freeze
+preserves a record's assigned split, even if the seed or weights change.
+For example, if a test record and an accepted training candidate have
+identical content, omitting the test ID from `records` still leaves
+the candidate in the test group. A train-only freeze refuses that
+candidate. Include `test` with a positive weight or remove the whole
+group from the training selection. Use the original unsplit data for
+a new study with different holdouts and keep previously inspected
+examples out of its final evaluation.
+
+Even without `group_by` or `temporal`, freeze uses the connected
+group rules below if an existing assignment could change or multiple
+positive shares involve images or files with nonempty inline text. This protects
+shared transcripts and captions alongside different media files and
+can require checking unselected files. The resulting `split-report.json`
+has `group_by: []`. Distinct files with different transcripts can
+still share a speaker. Declare `group_by` to protect that relationship.
+
+For a simple freeze without any of those constraints, each target end is
+`count × shares so far ÷ all shares`, rounded down.
+
+With two or more positive shares, freeze verifies SHA-256 from the actual
+UTF-8 text or file bytes. A conflicting digest stops the build. Extract
+archive members and break files larger than 1 GiB into smaller records
+before requesting splits. A single positive share still supports those
+records when no connected group checks are needed. Exact copies stay
+together. For repeated content in a simple freeze the cut moves
+to the nearest group boundary that leaves at least one group for each
+positive share, preferring the earlier boundary on ties. If repeats leave
+too few distinct groups, add distinct data or set unused shares to zero.
+In a simple freeze, empty selections and tiny selections of distinct records retain the
+original rounding rule. Check the run log for actual counts and warnings
+about empty splits. Different bytes alone cannot establish independence
+between records from the same source.
+
+**Keeping related records together**
+
+For text imported with `lines: true`, use `"group_by": ["origin.path"]`
+to keep sentences from the same file in one split. For speech recorded
+in multiple sessions, the following freeze protects both the speakers
+and the sessions.
+
+```json
+{
+  "step": "freeze",
+  "inputs": {"records": "datasets/clips"},
+  "annotations": ["annotations/quality"],
+  "settings": {
+    "seed": 17,
+    "shares": {"train": 8, "validation": 1, "test": 1},
+    "group_by": ["meta.speaker", "meta.session"]
+  }
+}
+```
+
+Use this as the dataset's `run`. Each field names one key of `meta` or
+`origin`. Keys may contain ASCII letters, digits, underscores and hyphens,
+up to 128 characters, with no leading hyphen. Each record needs a nonempty
+printable string or a nonempty list of such strings per field. Remove
+surrounding whitespace. Values are case-sensitive and normalized to Unicode
+NFC. A clip with two speakers links both speakers' other clips. A speaker
+and a session with the same name remain distinct. Other useful fields
+include `meta.document`, `meta.video`, `meta.trajectory` and
+`meta.simulation_family`.
+
+Tuldok checks the **entire input** for identical bytes and linked field
+values, including records outside `records` and those without accepted
+annotations. A nonempty inline transcript beside a file also links records
+with matching text. A missing field, duplicate record ID, invalid line or
+unverifiable content stops the grouped freeze. An excluded clip can connect
+two accepted clips. Apply `records` on this freeze if excluded clips are
+needed to establish those relationships. An earlier `select` product can
+only supply the records it retained.
+
+Each connected group with selected members inherits its members' existing
+split, including assignments on excluded records. Omitted or null splits
+and `unassigned` (unless named in `shares`) leave the choice open.
+Conflicting assignments, absent or zero-weight destinations and too few
+groups to populate every positive share stop the freeze. After fixed
+assignments, the largest remaining groups go first by selected count,
+with seeded ties. Tuldok chooses the split furthest below its target,
+reserving enough groups to fill empty splits. Ties favor `train`, then
+`validation`, then `test`, then custom names in sorted order.
+Whole groups can make exact ratios impossible.
+
+A grouped freeze writes two extra files. `split-report.json` gives the
+policy, fields, seed, requested shares, input and selected counts, linked
+unselected count, fixed group count and actual record and group counts
+per split. Each line of `split-groups.jsonl` gives a frozen `id`, `split`
+and `group` digest of the sorted input IDs in its connected component.
+The digest is local to that membership. Use it to count groups when
+analyzing this dataset. These checks cover declared relationships and
+exact bytes. Missing relationships and near-duplicates can still leak.
+
+#### Images saved in different encodings
+
+In **Data → Freeze**, leave **Keep identical RGB images together across
+file encodings** checked. A PNG saved at two compression levels can have
+different file bytes and identical decoded pixels. These copies belong
+in one split. To build both training and evaluation sets you need
+another independent group. Keep `group_by` for shared sources such as
+different frames of the same video.
+
+Freeze checks every `kind: image` record when making multiple splits,
+applying grouping or temporal rules, or checking an existing assignment
+that could change. This includes excluded images that connect other
+records. A simple freeze to a single destination can still copy images
+without decoding. Image checks require Pillow in Tuldok's interpreter.
+They accept readable still PNG, JPEG, WebP, BMP and GIF files up to
+25 MiB and 40 million pixels each. An unreadable or animated image
+stops the check. Extract animation frames with explicit source IDs
+before splitting.
+
+The checker verifies the encoded file hash, applies EXIF orientation
+and compares dimensions and RGB bytes using the catalog's pixel
+digest. Metadata differences alone do not separate identical RGB
+images. The comparison ignores alpha and converts to 8-bit RGB.
+It preserves the original files. Lossy recompression, cropping,
+resizing or changes to a single pixel may evade this check. Images
+declared as generic files receive only file and source checks.
+For resized or recompressed copies, [review similar images](#review-similar-images)
+before using the split for evaluation.
+
+For scientific formats where RGB is inappropriate, uncheck the option
+or use `"image_pixels": false` in the freeze settings. Keep explicit
+source groups and verify the measurements with the appropriate reader.
+Byte checks remain active. The plan warns about the weaker protection.
+For a grouped freeze involving images, `split-report.json` records
+`image_pixels.method` (`oriented-rgb-v1` or `bytes_only`), total image
+`records`, `selected` images, distinct file hashes `decoded` and
+`decoded_pixels`. When decoding, it also gives `distinct_rgb` and
+the Pillow and codec versions. Record these versions when comparing
+replays on different machines.
+
+#### Time windows
+
+In **Data → Freeze**, choose a split method. For an unseen speaker,
+video or simulation family, use **By shares** and enter the source
+fields under **Keep related records together**. For temporal studies,
+use one of the following two methods. Each example is a freeze's
+`run.settings` object.
+
+**Group nearby windows** when a source can contribute separated
+windows to different splits. This protects against frame overlap and
+short gaps. It permits training on later windows than a test example.
+
+```json
+{
+  "seed": 17,
+  "shares": {"train": 8, "validation": 1, "test": 1},
+  "temporal": {
+    "source": "meta.episode",
+    "start": "meta.first",
+    "end": "meta.stop",
+    "unit": "frame",
+    "gap": 2
+  }
+}
+```
+
+Use a single printable source identifier per window, with the same
+string and normalization rules as a group label. Within each source,
+windows must stay together if they overlap or have fewer than `gap`
+unused ticks between them. With a gap of two, [0,10) and [12,18)
+may separate. A third window [9,13) links them, even when excluded
+from selection. Dense sliding windows can join an entire episode.
+Inspect `selected_sources` and `sources_in_multiple_splits` in the
+report. Separated clips from one source can still be correlated.
+
+**Hold out future windows** to evaluate forecasting on a common clock.
+Omit `shares` and `source`. Supply the first allowed tick of the test
+period and optionally the first tick of validation. The same cutoffs
+apply to every input. Align the clocks before freezing.
+
+```json
+{
+  "seed": 17,
+  "temporal": {
+    "start": "meta.first",
+    "end": "meta.stop",
+    "unit": "frame",
+    "gap": 2,
+    "validation_from": 10,
+    "test_from": 20
+  }
+}
+```
+
+| Example interval | Result |
+| --- | --- |
+| [0,8) | Train |
+| [5,12) | Excluded for crossing into validation |
+| [8,10) | Excluded for entering the gap before validation |
+| [10,18) | Validation |
+| [18,20) | Excluded for entering the gap before test |
+| [20,30) | Test |
+
+Each window must fit completely inside one period. A gap removes ticks
+immediately before each cutoff. The freeze fails if any requested
+period would be empty, an existing assignment disagrees with its time
+period or a connected group would cross periods. The seed still orders
+rows within each split. Sort by the clock fields for sequential loading.
+
+**Clock and coverage.** Give distinct paths in `meta` or `origin` for
+the required fields, including the source when used. Every record must
+have integer start and end ticks with start less than end. The interval
+includes the first input tick and ends one tick past the final target.
+For example, predict frames 6 and 7 from frames 0 through 5 using
+[0,8). A shorter declared interval can hide leakage. Use integers with
+magnitude at most 9,007,199,254,740,991 for all ticks, including
+cutoffs and the nonnegative gap. The unit is a 1 to 32 character ASCII
+identifier starting with a letter and containing letters, digits,
+hyphens or underscores. There is no automatic unit conversion.
+
+Both methods verify the full input, preserve identical content and
+honor optional `group_by` constraints. Temporal metadata must cover
+every input row, including records outside a map selection. Prepare
+`records.jsonl` with the window metadata in the producing dataset.
+Each window needs its own content. Reusing the same file bytes under
+different window labels connects those records. Catalog sequence
+releases retain whole trajectories and their existing family rules.
+
+The grouped report includes `temporal`, `bounds_by_split`,
+`eligible_before_exclusions`, `excluded_windows` and
+`exclusions_by_reason`. Bounds give the earliest start and latest
+exclusive end of emitted records per split. For chronological splits
+`shares` is null. Each omitted eligible window appears in
+`split-exclusions.jsonl` with its input ID, start, end and first reason
+in time order. The file is empty if none were omitted. This audit
+excludes records already filtered by selection or annotation state.
+
+#### Benchmark contamination
+
+Before opening a final evaluation, compare its data with the material
+used for training. For a committed study, find the producer IDs with
+`tu run project FIT_RUN --lineage` and `tu run project EVALUATION_RUN
+--lineage`. Use the **data runs** that produced the records. Save the
+JSON report with the study. For a new benchmark, check the proposed
+inputs before running the evaluator.
+
+```sh
+tu contamination project TRAIN_DATA_RUN EXAM_DATA_RUN \
+  --train-split train --benchmark-split test \
+  --group-by meta.document --phrase-words 13 --fail-on-overlap --json > overlap.json
+```
+
+Both selectors accept a full ID or unique prefix of at least six
+characters. Supply the same ID twice to check two splits of one run.
+Omit a split filter to check every record on that side, including
+unassigned rows. Omit `--group-by` for data without comparable source
+labels. Omit `--phrase-words` to skip excerpt matching. The Python
+equivalent returns the report and raises `v1.Error` if inspection fails.
+
+```python
+from tuldok_project import v1
+
+report = v1.contamination("project", train_data_run, exam_data_run,
+                          train_split="train", benchmark_split="test",
+                          group_by=["meta.document"], phrase_words=13)
+if report["matched"]:
+    print(report["examples"])
+    raise SystemExit("Review possible contamination before scoring.")
+```
+
+The CLI returns 0 for a completed check, or 3 with `--fail-on-overlap`
+when it finds overlap or a requested image review candidate.
+Treat any other nonzero status as an incomplete
+check. An empty selection, missing data, bad individual hash, changed
+product or exceeded limit prevents a report. Inspection verifies both
+complete product digests, including historical products. It runs no
+project code.
+
+Each `tuldok_contamination_v1` report names both runs, references,
+product digests and split filters. Each side gives `records` in the
+manifest, `selected`, selected records `with_text` after normalization
+and selected records `with_phrase` long enough for the requested search
+(zero when disabled). The report records the grouping fields, phrase
+length and Unicode version. It counts affected benchmark records once
+in `matched`. The counts in `by_reason` can overlap.
+
+| Reason | What was shared |
+| --- | --- |
+| `content` | Exact file bytes or UTF-8 inline text, including a nonempty transcript attached to media |
+| `image_pixels` | Same oriented dimensions and RGB pixels, even across different file encodings |
+| `normalized_text` | A whole nonblank text passage after Unicode NFKC normalization, case folding and collapsing whitespace |
+| `phrase` | A contiguous sequence of 2–64 whitespace-delimited words of the chosen length in normalized text. Punctuation stays attached. Phrases cannot cross record or passage boundaries. |
+| A field such as `meta.document` | A shared source label in this field. Repeat `--group-by` for up to 16 fields using the freeze rules. Labels must have the same meaning in both products. |
+| `connected` | An indirect connection through exact content, decoded images, normalized text or declared labels without a direct match on those keys. Records outside both selections may form links. Phrases never join groups. |
+
+Text comparisons include inline text and UTF-8 files marked `kind:
+text`. Record IDs alone never establish a match. For each shown benchmark
+ID, `training_by_reason` gives the first matching training ID in lexical
+order for each reason. `--limit` (1–1,000, default 20) caps the example
+list in benchmark ID order. `truncated` applies only to that list.
+
+The [image checks](#images-saved-in-different-encodings) also run on
+historical products even if the original split used only bytes. Each
+side with image records includes its own `image_pixels` coverage.
+The audit allows four billion decoded pixels per product, counting
+each distinct encoded image once. It decodes one file at a time.
+Use `--skip-image-pixels` or `image_pixels=False` in Python only when
+you accept that the check can miss re-encoded images.
+
+Each product must have a root `records.jsonl` up to 32 MiB, with
+at most 200,000 unique records and 64 KiB per line. Extract archive
+members first. Text files can use up to 1 MiB each and 32 MiB per
+product counting repeated references. Across the two products the
+checker allows one million content, image, normalized text and source links
+combined, plus one million phrase occurrences in selected benchmark
+passages. It scans training phrases against this index.
+
+Review `overlap` findings before interpreting scores. Boilerplate and
+legitimate shared context can match. A `no_match` result covers only
+these checks. Independence remains `unknown`. The report cannot see
+omitted data, prove which records a script sampled, identify every
+paraphrase or detect re-encoded media in general.
+
+#### Review similar images
+
+If training and evaluation may share resized or recompressed images,
+use the optional thumbnail comparison. This example checks two splits
+of a single data product. It leaves the source files and split unchanged.
+
+```sh
+tu contamination project DATA_RUN DATA_RUN --train-split train \
+  --benchmark-split test --image-rmse 5 --fail-on-overlap --json > images.json
+```
+
+```python
+report = v1.contamination("project", data_run, data_run,
+                          train_split="train", benchmark_split="test", image_rmse=5)
+for pair in report["near_images"]["examples"]:
+    print(pair["benchmark"], pair["training"], pair["rmse"], pair["alternatives"])
+if report["status"] in ("overlap", "review"):
+    raise SystemExit("Review the data before scoring.")
+```
+
+Choose an integer cutoff from 0 to 32. Lower values require closer
+agreement. Start by checking known copies and unrelated examples from
+your own training data, then fix the cutoff before checking the holdout.
+The example value 5 was tested on synthetic images and screenshots.
+It has no universal interpretation. Even zero error can hide a changed
+label or symbol. Crops, rotations, contrast changes and other edits
+can escape detection. Compare the originals, including the alternatives.
+For confirmed copies, [link the reviewed files](#resolve-image-pairs-offline)
+or add a reliable shared source ID such as
+`meta.original`, include it in the freeze's `group_by`, rebuild the
+affected split and repeat the audit. For a fixed external benchmark,
+exclude the shared sources from training and rebuild affected fits.
+
+The existing `matched`, `by_reason` and `examples` keep their original
+meaning. Similarity alone never joins source groups. When requested,
+`near_images` reports the following information.
+
+- `already_exact` counts selected benchmark images with identical
+  oriented RGB pixels in the training selection. The search covers
+  the remaining `searched` images. A text or source match can also
+  have a visual candidate.
+- `candidates` counts benchmark records with a training image within
+  `max_rmse`. `ambiguous` counts those with several. The overall
+  status is `overlap` for existing match reasons, `review` for visual
+  candidates alone and `no_match` if both checks found nothing.
+- `examples` shows the nearest training record and up to two
+  `alternatives` within the cutoff, ordered by error then training ID.
+  `within_threshold` counts all eligible training records for the
+  example and `tied_records` counts those tied for first. Examples
+  are ordered by best error then benchmark ID. The same `--limit`
+  applies separately to each example list. Each has its own
+  `truncated` flag. `offset` counts skipped image cases, starting at zero.
+
+The method `oriented-rgb-bilinear-16-gaussian-rmse-v1` resizes
+the verified RGB image to 16 × 16 using Pillow bilinear resampling
+with `reducing_gap=4.0`, then applies a Gaussian blur of radius
+0.5. `squared_error` sums the squared differences over all 768
+channel values on the 0–255 scale. The score is
+`rmse = sqrt(squared_error / 768)`. The cutoff is inclusive.
+Search uses sums over the entire thumbnail and then over disjoint tiles
+to rule out pairs. The `training_thumbnails` and `query_thumbnails`
+counts reflect deduplication for search. Counts of candidates and ties
+still use record IDs.
+
+Both selections must include images, and pixel checks must be enabled.
+The additional limits are 100,000 distinct oriented rasters across
+both full products, 25 million pairs reaching the tile check
+(`coarse_pairs`) and 250,000 reaching the full distance calculation
+(`fine_pairs`). Exceeding a limit stops the audit. For a larger corpus,
+partition it into smaller products and check every training partition
+against every benchmark partition. Keep the full source grouping checks
+separate so partitioning cannot hide a transitive connection.
+
+#### Resolve image pairs offline
+
+Create a local review page outside the repository. Use the same
+data run twice for two splits of one freeze. Both run IDs and the
+split filters appear under **Inputs and search limits**.
+
+```sh
+tu contamination project DATA_RUN DATA_RUN --train-split train \
+  --benchmark-split test --image-rmse 5 --limit 10 \
+  --image-review ~/pairs-01.html
+```
+
+Python accepts `image_review=path` on `v1.contamination`. Choose a new
+`.html` file. The exporter verifies the product digests and file hashes
+again and publishes the complete file with owner-only permissions.
+Keep it private. It contains the audit report and embedded RGB previews
+with metadata removed. Previews retain the aspect ratio and have a
+maximum edge of 1,024 pixels. Inspect the originals if fine details,
+alpha or color profiles matter.
+
+1. Open the HTML locally with JavaScript enabled. Use **Next** to
+   inspect alternatives. The lowest error can point to the wrong
+   source. [Try the example](../plans/single-computer-ai-research/d9-review.html)
+   where the correct screenshot is second.
+2. Choose **Same source**, **Different sources** or **Undecided**.
+   Each decision applies to every occurrence of the same pair of file
+   hashes on this page. Only **Same source** creates a link.
+3. Choose **Save decisions** before closing or reloading. The page
+   holds changes in memory. The downloaded `tuldok_image_review_v1`
+   JSON records the report, record and file identities, decisions and
+   proposed settings. It omits the images. Keep this evidence with
+   the study. The page cannot modify project files.
+4. Open **Freeze settings** and merge the proposed `image_links`
+   into `run.settings` of the freeze that assigned the splits. The
+   same object is under `settings` in the download. Preserve prior
+   pairs and remove duplicates. An empty object adds no constraints.
+   Save and commit the definition, review the plan, build and audit
+   the new run. Previous products and audits remain historical.
+
+Each link is an array of two different lowercase SHA-256 digests of
+the encoded image files. Both must still occur as images in the
+freeze input, even if excluded by annotation or selection. Replacing
+an image can invalidate a link and require another review. Links join
+transitively with identical content, source fields, other links and
+temporal constraints. Conflicting prior assignments or chronological
+cutoffs stop the build. Repair the original split upstream. A second
+freeze cannot undo a holdout. The split report retains the canonical
+pairs. A decision of **Different sources** never overrides a constraint.
+
+Preview data after base64 encoding is limited to 24 MiB. Reduce
+`--limit` for large images. To continue after the first ten cases,
+repeat the command with the same selections, `--image-offset 10`
+and a fresh filename. Python accepts `image_offset=10`. The offset
+counts benchmark cases, including all shown alternatives together.
+It changes only the image example page. The full search, totals and
+exit status stay the same. Each page shows at most three training
+matches per case. Check `within_threshold` for additional candidates.
+
+#### Reuse and file identity
+
+Freeze and select now assign unique paths when different input files
+would otherwise land at the same address under `files/`. Multi-split and
+grouped freezes verify output file bytes against the grouped digest.
+Review and rebuild older affected products before reuse. Committed and
+scratch runs record `separated-windows-v1` for proximity groups,
+`chronological-windows-v1` for forward cutoffs,
+`connected-sources-v1` for explicit `group_by` without time windows,
+`whole-content-v3` for all other freezes and `record-paths-v1` for
+selections. Freeze dependency evidence appends `+oriented-rgb-v1`
+or `+bytes-only` to the base policy. Earlier freeze evidence cannot
+show whether decoded pixels were checked. Review the new plan before
+rebuilding, including for single-destination or non-image datasets.
+Earlier versions could also overwrite a test assignment with `train`.
+Earlier files and run history remain available. Import and selection
+policies are unchanged.
+
+The output holds their
 files linked under `files/` (an archive member brings its whole archive)
 and `records.jsonl` with each record's keys, `split` and `annotations`: per
 task by name, its `state` and `value`, for each task whose annotation of the
@@ -380,9 +855,9 @@ record is not stale.
 ```
 
 Stale annotations, records left out by their state, records with no
-annotation, invalid lines, stale annotations of the other tasks and records
-whose file is missing are counted in the run's progress and printed in its
-log. A record whose id is not one of `records.jsonl` (a file of an input
+annotation, invalid annotation lines, stale annotations of the other tasks
+and missing files skipped by a simple freeze are counted in the run's log.
+A record whose id is not one of `records.jsonl` (a file of an input
 with no `records.jsonl`) gets one made as `import` makes them.
 
 A frozen dataset's run records the SHA-256 of each task's line file as it
@@ -522,7 +997,10 @@ different ids). Its product holds exactly those records in the input's
 order, each line as the input has it (its `split` and `annotations` kept),
 its file linked under `files/`, its hash added when the input has none. An
 id the input does not have fails the step. A selection on the map becomes
-such a dataset.
+such a dataset. Distinct source files that would map to the same output
+path get separate addresses. When grouping sources for evaluation, apply
+`freeze` with `records` and `group_by` to the full dataset so the grouping
+can include links through unselected records.
 
 ##### `annotate`: an annotation set made by an annotator
 
@@ -1469,6 +1947,302 @@ error  bad.json  /values/0/reason  A null value needs a reason of 1 to 400 chara
 Nothing was imported: 1 problem in the values files.
 ```
 
+### Interpreting case intervals
+
+The Benchmarks and Compare tabs resample local numeric observations
+within each subject and metric. Read these as exploratory intervals
+conditional on the runs shown. A measurement key is the combination
+of case ID and group. Null values are omitted. Check their reasons
+with `tu values` before interpreting results. If a model diverges on
+the hardest examples, the surviving cases can make it look better.
+
+For each statistic, the 95% percentile interval uses 2,000 resamples
+with replacement (seed 20261119). At least two values are required.
+The tradeoff frontier compares neighbors separately on each axis.
+
+| Shared measured keys | How the difference interval is calculated |
+| --- | --- |
+| Two or more | Draw the same keys on both sides from the intersection. Subtract the second statistic from the first within each draw. The tooltip shows omitted unmatched measurements when both counts are available. |
+| One | Comparison unavailable. Earlier versions treated the two overlapping samples as independent. |
+| Zero | Resample the two sets separately when both have at least two measurements. This assumes independent samples. |
+
+A missing interval on either axis leaves separation unknown. A dashed
+ring means both comparisons were available and at least one interval
+included zero. Chart coordinates can use more observations than the
+paired difference. For example, five measured cases on one side and
+four on the other with two matching keys leave five observations outside
+the paired calculation.
+
+Use the study design to identify independent units. Several horizons of
+one trajectory, repeated readings of one timing session and evaluations
+of one fitted model can be correlated. Matching IDs alone cannot verify
+pairing or independence. These intervals do not estimate variation
+between fits from a single fit or correct for selecting winners across
+multiple comparisons.
+
+### Paired experimental units
+
+Use `tu uncertainty` to compare means at a replication level chosen
+before looking at the results. Supply **benchmark run IDs**, in
+baseline then candidate order. Use `tu runs project benchmarks/NAME`
+to find them. The [paired wave example](../../examples/paired-waves/README.md)
+prepares all eight fits and resolves their IDs for you.
+
+```bash
+tu uncertainty project error --unit fit --pair A3 B3 --pair A7 B7 --pair A11 B11
+tu uncertainty project error --unit fit-case --pair A3 B3 --pair A7 B7 --pair A11 B11
+tu uncertainty project rmse --unit fit-source --group-by family --group-by trajectory --pair A3 B3 --pair A7 B7
+tu uncertainty project rmse --unit source --group-by family --group-by trajectory --pair A B
+tu uncertainty project time_ms --unit session --group-by session --pair A B
+tu uncertainty project error --unit case --pair A B --json --require-interval
+```
+
+Replace the placeholders with full run IDs or unambiguous prefixes
+of at least six characters. In Python, provide a sequence of pairs.
+
+```python
+from tuldok_project import v1
+
+report = v1.uncertainty("project", "rmse", [(control, candidate)],
+                        unit="source", group_by=["family", "trajectory"])
+if report["interval"] is None:
+    print(report["issues"])
+else:
+    print(report["estimate"]["difference"], report["interval"])
+print(report["warnings"])
+```
+
+| Unit | What varies | What stays fixed |
+| --- | --- | --- |
+| `fit` | One matched pair of fits per seed. Repeat `--pair`. | The evaluation panel and each side's training design apart from seed |
+| `fit-case` | Paired training seeds and a shared sample of independent case IDs | Training data, training designs and evaluation protocol |
+| `fit-source` | Paired training seeds and a shared sample of outer source groups | Training data, training designs, protocol and observations within each sampled source |
+| `case` | Distinct case IDs. Each case gets one vote across all its readings. | One pair of evaluated subjects |
+| `source` | The first named source group, such as patient, speaker or simulation family | One pair of subjects, with all nested observations kept together |
+| `session` | The first named group identifying distinct paired hardware sessions | One pair of subjects measured in those sessions |
+
+For sources and sessions, declare the group keys in benchmark
+`summary.group_by` and write the corresponding `group` labels on
+every observation. Repeat `--group-by` in outermost-to-innermost order.
+For example, label each timing row with `{"session":"machine-a-day-1",
+"pass":3}` and group by `session` alone. The two sides need matched
+session, case and pass identifiers. Four hundred timed passes from
+one session remain one unit. Distinct sessions must reflect your
+experimental design. The tool cannot establish independence from a label.
+
+The checker pairs the exact combination of case ID and all group labels
+for the chosen metric. It averages readings within each case, cases
+within each innermost group and child groups within each parent. Each
+sibling receives equal weight. In the family example, each trajectory
+counts equally within its family, then each family counts equally.
+For `fit`, optional grouping fields control the weighting of the fixed
+case panel inside each seed. Use `case` without grouping fields.
+
+The estimate is the mean **candidate minus baseline** difference across
+outer units, with original metric direction and units preserved. Negative
+favors the candidate for a lower-is-better error metric. Each of 2,000
+bootstrap draws samples entire paired units with replacement at the
+original unit count. The 95% interval uses the 2.5 and 97.5 percentiles
+of the drawn mean differences, linear interpolation and seed 20261119.
+The single-axis choices describe one source of variation at a time.
+For example, `fit` conditions on exactly the observed panel.
+See the [cluster bootstrap discussion](https://pmc.ncbi.nlm.nih.gov/articles/PMC7148287/)
+for why repeated measurements travel together and
+[Agarwal et al.](https://proceedings.neurips.cc/paper/2021/hash/f514cec81cb148559cf475e7426eed5e-Abstract.html)
+for the hazards of comparing models with few runs.
+
+Choose `fit-case` when the question covers new fits and new independent
+examples. For windows from simulations, use `fit-source` with the
+independent simulation family first. Each case must have exactly one
+path through the named groups. Use globally meaningful source IDs.
+For either choice every pair must cover the same complete panel. Each
+axis needs at least two units. The two samples must be independent of
+one another, with exchangeable units within each axis. A handpicked
+challenge set may be better treated as fixed.
+
+For each draw, resample paired seeds in numeric seed order and panel
+units in lexicographic ID order, independently with replacement.
+Every drawn seed uses the **same** drawn panel on both sides. Average
+the paired differences at their intersections. For this paired design
+see [The MultiBERTs, section 3](https://arxiv.org/abs/2106.16163)
+and for the two-axis resampling scheme see
+[Owen's pigeonhole bootstrap](https://arxiv.org/abs/0712.1111).
+The report uses `interval.method = "paired_crossed_percentile"`.
+`units` and `examples` refer to the fit pairs. `axes` gives `fits`,
+`panel_unit` and `panel_units` for the complete panel. Incomplete
+panels have zero usable counts. Four fits evaluated on 400 cases
+provide four fit pairs and 400 cases, never 1,600 independent fits.
+
+Treat 95% as nominal. Few fits can give intervals that are too narrow,
+even with many cases. Variation specific to each seed and case together
+can give intervals that are too wide. See the
+[simulation results](../plans/single-computer-ai-research/plan.md#w5-coverage-check).
+
+The `tuldok_uncertainty_v1` report records each benchmark product digest,
+subject, recipe fit, recorded seed and upstream training IDs. It checks
+original results against the saved definition and product digest.
+All evaluation runs must share the benchmark revision, definition,
+recorded environment, settings and non-recipe input runs. Scratch,
+mixed-generation and adopted evaluations are unsupported. Historical
+runs remain usable if their products and input history are available.
+No project code runs during analysis.
+
+For `fit`, `fit-case` and `fit-source`, use a top-level integer `seed` in each recipe's JSON settings.
+Pair seeds exactly and use each seed once. The design check compares
+recipe revision, model, run block excluding settings and settings-file
+path, settings apart from seed, input run bindings, recorded environment
+and evaluator subject argument within each side. Continued fits, repeated
+training ancestors or inconsistent designs disable fit intervals. This
+check cannot establish how a script used a seed, what untracked files it
+read or whether two sessions on a shared machine were independent.
+
+| Status | Interpretation |
+| --- | --- |
+| `estimated` | At least two units and the requested checks passed. Review warnings, particularly with few units or no observed variation. |
+| `descriptive` | A mean difference is available. See `issues` for why the interval is withheld. |
+| `incomplete` | Null or unmatched rows, differing fit panels, ambiguous nested source paths in `fit-source` or a case-count mismatch. Both estimate and interval are withheld. |
+
+The declared `cases.count`, when present, applies to distinct case IDs
+except in session mode. Data omitted from both sides cannot always be
+detected. Check `pairs` for missing examples and reasons. `examples`
+shows outer-unit means. A fit unit is a zero-based index into `pairs`.
+`--limit` (default 20, range 1–1,000) limits displayed examples only.
+Maximum input is 64 pairs, 64 MiB of distinct results files, 200,000
+selected rows across both sides counting reused rows and 20,000 outer
+units per axis. Exceeding a bound or failing integrity checks refuses the request.
+The CLI normally exits 0 for a completed analysis. With
+`--require-interval` it returns 3 if the report has no interval.
+Python raises `v1.Error` on refusal. No status implies a winner,
+independent replication or a correction for multiple comparisons.
+
+## Matched seed and ablation matrices
+
+Use `tu matrix` when the alternatives and compute budget are known
+before training. Start with the [CPU walkthrough](../../examples/ablation-matrix/)
+or adapt its [design file](../../examples/ablation-matrix/design.json).
+The command prepares ordinary recipes and benchmark subjects. Only
+the existing build command starts project code.
+
+```bash
+tu matrix project design.json
+tu matrix project design.json --save REVIEW_ID
+# Inspect and commit the generated files.
+tu plan project benchmarks/curves-validation
+tu build project benchmarks/curves-validation
+tu matrix project design.json --report --json
+tu status project
+# After reviewing all pending edits, save and commit the validation results.
+tu save project
+tu matrix project design.json --finalist relu
+tu matrix project design.json --finalist relu --save NEW_REVIEW_ID
+# Inspect and commit the final panel.
+tu plan project benchmarks/curves-final
+tu build project benchmarks/curves-final
+tu matrix project design.json --finalist relu --report
+```
+
+```python
+import json
+from pathlib import Path
+from tuldok_project import v1
+
+design = json.loads(Path("design.json").read_bytes())
+preview = v1.matrix("project", design)
+# After review, use v1.matrix("project", design, save=preview["review"]).
+# After committing and building, use v1.matrix("project", design, report=True).
+# For the test panel add finalist="relu" to each of those calls.
+```
+
+### Design and budget
+
+`tuldok_matrix_v1` takes a JSON object, at most 1 MiB. Use a file or
+`-` on the CLI. Supply all fields in the example except `final`,
+which is optional. Use finite JSON scalars in edits, canonical numeric
+literals and decimal strings for large integer FLOP counts.
+
+- `name` and each distinct arm name start with a lowercase letter
+  followed by lowercase letters, digits, underscores or hyphens,
+  up to 32 characters total. Use 2–64 distinct nonnegative integer
+  `seeds` through 2^53 − 1. Choose 2–8 `arms` with at most 128 fits
+  and 8 MiB of expanded recipes in total. Put the control first.
+- `recipe` references a saved recipe that receives `{settings}` with
+  a top-level integer `seed`. A regular JSON `settings_file` under the
+  code root is copied inline. **Review the settings for secrets before
+  saving.** `step_path` is the existing integer timed step count.
+  Each arm supplies `settings` with up to 32 edits to existing scalar
+  fields. Dotted paths may index lists, for example `blocks.0.width`.
+  Seeds and step counts are reserved. Use distinct configurations.
+- Give every arm a positive `flops_per_step` and optionally a
+  nonnegative `warmup_steps` (default zero). Use one `convention` and
+  positive per-fit `ceiling_flops`. The largest common multiple of the
+  update costs under the ceiling must leave at least one timed update
+  per arm after warmup. The trainer must perform warmup separately,
+  then publish a [work measurement](../../examples/work-budget/)
+  for the timed steps with `TrainingCost.variant` equal to the arm
+  name. Match workload, unit, precision, timing, input runs, training
+  revision, recorded environment, device and CUDA mask. The recorded
+  `OMP_NUM_THREADS`, `MKL_NUM_THREADS` and `OPENBLAS_NUM_THREADS` must
+  also agree across fits, including whether each was set. Declare them
+  in `run.env` for repeatability. Equal declarations cannot verify how a
+  trainer or native library used the threads. Keep reported
+  units, batch size, context and schedule cadence fixed within each arm.
+- `validation` and optional `final` reference saved benchmarks with
+  `cases.split` of `validation` and `test` respectively. Declare positive
+  case counts, globally distinct case IDs across panels, identical
+  metrics including `metric`, and distinct commands or evaluator inputs.
+  Use single-generation templates without assessment rules. The
+  evaluator must receive `{subject}`, `{subject.name}` and
+  `{benchmark.name}`. `argument` contains one `{recipe}` placeholder.
+  Generated panels replace template subjects. Empty subjects on the
+  templates help avoid accidental evaluation during other builds.
+- Optional `uncertainty` applies to every arm and both panels. Omit it
+  to keep the original fixed-panel fit analysis, or specify
+  `{"unit":"fit-case"}` for independent cases. For grouped observations
+  use e.g. `{"unit":"fit-source","group_by":["family","trajectory"]}`.
+  Declare these fields in both templates' `summary.group_by`. Keep the
+  two panels' outer source IDs disjoint for `fit-source`. To keep the
+  families fixed and use the same weighting, choose `"unit":"fit"`
+  with the group list. The analysis choice enters the review ID and
+  saved benchmark. Changing it requires another design. Use
+  `tu uncertainty` on the original run IDs for exploratory analyses.
+
+### Review and interpretation
+
+Preview checks all generated names and definitions together, rolling
+back the edits. Saving verifies the review ID and creates new files.
+Resolve pending edits and unsaved benchmark summaries first. Existing
+names are reserved. Keep the design, templates and generated definitions
+in Git. For another design, choose a fresh name. Review the execution
+plan separately, including the code, data and resource requests.
+
+The `tuldok_matrix_review_v1` report verifies current, committed
+products, recorded fit seeds and training windows. Each entry of
+`comparisons` uses the paired fit procedure above with the same
+control. Its input bounds apply per contrast. `regressions` counts
+worsening cases and shows the five largest mean regressions with
+signed candidate-minus-control differences in seed order. It averages
+repeated rows within case and seed first. Without a direction or
+estimate this field for the arm is null. Use `pairs` for exact
+benchmark and fit IDs. To inspect the current subject rows, use
+`tu values project curves-validation --subject curves-wide-s3 --metric mae`.
+
+A missing measurement or inconsistent lineage can withhold an interval.
+A completed report without all intervals exits 3. A refused report,
+for instance a mismatched training cost, exits 1. `complete` describes
+the evidence checks. It says nothing about improvement. These intervals
+share controls and have no multiple-comparison or selection correction.
+FLOPs are trainer estimates and do not equalize exposure, memory or time.
+
+Only select a finalist after full validation. A dedicated test benchmark
+pairs it with the control on the same fits. The saved description pins a
+digest of the original validation run IDs. The final report includes all
+current validation contrasts and flags a changed run set, including on
+clean replay, in `selection.same_runs`. Keep the original report outside
+the project when comparing replays. Overlapping case IDs block the final
+report. Different IDs cannot prove independent data. Audit the splits,
+seed use and access to test data in arbitrary scripts separately. Git
+edits and independent build commands remain under the researcher's control.
+
 ## Charts and the report
 
 | Command | Does |
@@ -1692,9 +2466,9 @@ templates and live notes for brevity.
 Each command starts only on the clean, approved revision. If you
 edit or commit while it runs, the next command may need a new plan.
 
-A custom step with a command and explicit `run.sources` can finish
-across an unrelated edit. For example, you can write a new evaluator
-while its native recorder compiles. Tuldok checks the original archive,
+A custom step or recipe with a command and nonempty `run.sources` can
+finish across unrelated edits. For example, you can edit, stage and
+commit an evaluator while training runs. Tuldok checks the original archive,
 the current dependency evidence and all inputs before accepting the
 output. The result still cites the commit you approved. A changed
 source or helper blocks acceptance. Declare every dependency the
@@ -1852,8 +2626,12 @@ INTERPRETER -I -c PROBE '{"device": ..., "packages": {...}}'
 
 The child gets an environment of `PATH=/usr/bin:/bin`, `LANG=C.UTF-8` and
 `HOME` set to a new empty temporary directory, which is also its working
-directory and is removed afterwards. It has 180 seconds. Its output is
-captured and never shown as it is. No project code is involved.
+directory and is removed afterwards. CPU checks set `CUDA_VISIBLE_DEVICES`
+to the empty string. CUDA checks inherit the variable exactly, including
+an empty mask, leaving it unset if the parent has no selection. The check
+has 180 seconds. Its output is captured and never shown as it is. No project
+code is involved. A stored check describes that interpreter at check time.
+Repeat the check after changing the device selection.
 
 The probe reads each package's installed version with `importlib.metadata`
 and imports no package, with one exception: when the device is `cuda` and
@@ -2235,6 +3013,22 @@ earlier ones:
    the source tree only. Settings, inputs and local products have their own identities.
 7. `TULDOK_RUN_ID`, the run id. Every process the command starts inherits it,
    which is how Tuldok finds anything a run left behind.
+8. `TULDOK_WORK_REPORT`, a private path for a build command's optional
+   [training measurement](#measured-training-budgets). The builder reserves
+   the name and omits the path from estimate commands.
+9. `TULDOK_MEMORY_REPORT`, the private path for optional
+   [tensor storage snapshots](#tensor-storage-by-phase). The same reservation
+   and estimate exclusion apply.
+
+A CPU step refuses an effective `CUDA_VISIBLE_DEVICES` override other
+than an empty string or `-1`. To select a device for a build with both
+CPU and GPU steps, set the variable in the environment of the Tuldok
+process and declare `run.resources.gpu` on the steps that use it. The
+CPU steps still receive an empty mask by default. If Tuldok inherited
+a mask, a GPU step must keep that exact value. A conflicting `run.env`
+or `--env` value fails before launch. When the parent left it unset,
+GPU steps retain their existing override behavior. This protects against
+accidental overrides at launch. Project code itself has the user's permissions.
 
 The working directory is the code root in the snapshot (or the code root
 itself for a scratch run). Standard input is `/dev/null`; standard output and
@@ -2301,11 +3095,93 @@ strays.
 
 ### The GPU lock
 
-A step that declares `gpu: true` holds an exclusive lock on
-`<project directory>/gpu.lock` while its command runs. The lock is shared by
-every project on this machine, so two GPU steps never run at the same time; a
-build that finds the lock taken waits for it. Steps without `gpu: true` take no
-lock.
+Managed GPU builds, CUDA checks, estimates and local serving sessions that share a
+projects home use one exclusive lock at `<projects home>/gpu.lock`.
+CPU commands do not acquire it. A build step declaring `gpu: true`
+waits without holding the project open. The start event identifies the
+attempt, including any wait. During contention, the workspace and CLI
+show “Waiting for the GPU”. The optional `waiting_for_gpu: true` appears
+on the run in CLI `run` and `progress` JSON and inside `run` for follow
+and workspace progress readings. It clears when the wait ends. This is
+independent of trainer events. Cancelling the run during the wait records
+`cancelled` and prevents the command from starting. Launch checks run
+again after acquiring the lock.
+
+For builds and estimates, the command's custodian holds the same
+reservation through shutdown. If the builder dies while the trainer is
+still handling termination, a waiting build stays queued for the slot.
+The trainer receives no lock descriptor. If the custodian also dies or
+reports surviving processes, check for remaining work before starting
+another job.
+
+An estimate or serving start that needs the occupied slot fails before
+launch. Wait for the other command to finish or stop the serving session
+and retry. A busy CUDA interpreter check or connection also fails before
+starting the probe and preserves the prior binding. A device query error
+fails the check even if torch initially reported CUDA available.
+A serving process holds the slot even when idle because its
+model can remain resident. The lock coordinates Tuldok processes using
+that home. Other homes, external programs and the desktop can still use
+the device. Taking the lock does not measure free memory or driver health.
+
+### GPU memory checks
+
+Monitoring is optional. The first adapter supports Linux with one
+physical NVIDIA GPU, MIG off and readable compute process accounting.
+The Tuldok interpreter must have the
+[NVIDIA Python binding](https://pypi.org/project/nvidia-ml-py/) available
+in isolated mode. A separate helper reads the
+[NVML device queries](https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html)
+for memory, compute processes and device utilization. Each query round
+has a two-second response deadline. No project code runs in the helper.
+
+Set these variables on the Tuldok process. Each value is a positive
+decimal integer in MiB, one to eight digits without a leading zero.
+Step variables cannot disable the monitor.
+
+| Variable | Meaning |
+| --- | --- |
+| `TULDOK_GPU_RESERVE_MIB` | Minimum free device memory for the desktop and other activity. Required to enable monitoring. |
+| `TULDOK_GPU_LIMIT_MIB` | Optional threshold for the sum of memory attributed to this job's compute processes. Requires a reserve. |
+
+With both unset Tuldok uses the lock alone. CPU work ignores the policy.
+GPU build reviews show the policy or a warning that monitoring is off.
+Changing either value invalidates the review, including queued work.
+The local policy does not travel with the project.
+
+Under the lock, CUDA environment checks, GPU builds, estimates and
+local GPU serving starts require free memory covering the reserve plus
+any limit. Another compute process blocks admission. A build or estimate
+checks again after validating its runtime. A GPU serving session retains
+the monitor through model loading and prediction.
+
+During execution Tuldok checks approximately every half second for a
+trainer and every second for local serving, plus query time. If memory
+falls below the reserve, attributed usage exceeds the limit, another
+compute job appears or a required reading fails, Tuldok asks its existing
+supervisor to stop the managed job. It does not stop unrelated programs.
+Attribution requires the same user and the launcher's run ID in the
+process environment. A missing or unreadable ID counts as outside work.
+Graphics activity affects free memory and device utilization.
+
+These checks cannot enforce a hard allocation cap or guarantee a
+responsive display. A spike between samples, a stalled driver or slow
+cleanup can still disrupt the desktop. The monitor cannot diagnose a
+display engine timeout. A failed CUDA launch check, a monitor stop or
+a failed GPU command with a recognized CUDA out-of-memory message in
+the final 8192 bytes of standard error ends the sweep or estimate batch.
+Review the run and device before submitting another request.
+
+Monitored run details, estimate items and local serving session details
+can include a `gpu_report` with format `tuldok_gpu_v1`. The report records
+`policy` with `reserve_mib` and nullable `limit_mib`, `total_bytes`,
+`initial_free_bytes`, `min_free_bytes` across admission and execution,
+`samples` during execution, `peak_compute_bytes` for observed job
+processes, `peak_utilization_pct` for the whole device and a nullable
+`stop` code. Peaks are sampled maxima. Null means unavailable, including
+a command too short to observe. Reports omit process lists. For builds
+read the final run record for the outcome and problem. A supervisor
+cancellation requested by the monitor is recorded as a GPU failure.
 
 ### Results published by a benchmark
 
@@ -2590,8 +3466,20 @@ command. When `build` dies, even by `SIGKILL`, the custodian notices, stops
 the run and kills every process that carries its run id. Its row in the
 database still says `running`. The next time builds are looked at (`list`,
 `plan`, `runs`, `run` and the others), a `queued` or `running` run whose build
-process is not running on this boot becomes `unknown`, with a problem saying
-so. It is never restarted; build again to make the product.
+process is no longer running on this boot becomes `unknown`. Tuldok never
+restarts it automatically. Once the processes have stopped, inspect the
+published checkpoints in `tu run FOLDER RUN --json`. For an interrupted
+committed recipe, review a build with `--continue-from RUN STEP IDENTITY`.
+A plain build starts a fresh attempt. An incomplete save is never offered.
+
+On Linux, new runs, build requests and sweeps record the owner's PID,
+boot ID and process start time in clock ticks. This lets Tuldok recognize
+a reused PID and a process that has exited but whose parent has yet to
+collect its exit status. The worker marks abandoned requests failed.
+An abandoned sweep fails and its outstanding trials are marked stopped.
+Earlier records without start times cannot distinguish PID reuse on the
+same boot. If process information is unavailable, Tuldok treats a PID
+that may still be live as occupied.
 
 `stop` is for a run whose build is gone: it kills every process of this user
 that carries the run's id, whatever is left after the custodian, and marks the
@@ -2610,6 +3498,7 @@ run's build is alive; use `cancel` for that.
 | `stop RUN` | For a run whose build is gone: kills the processes it left and marks it `unknown`. |
 | `products [REFERENCE]` | The current products: reference, subject, run id, size of the declared outputs, whether a scratch run made it, and the directory. |
 | `estimate TARGET... [--all] [--scratch] [--env NAME=VALUE]...` | Runs the estimate commands of the steps the plan would build and stores what they print (see [Estimates](#estimates)). |
+| `budget RUN... [--hours H] [--units N] [--actual RUN] [--repeats]` | Project training time, work and output size from [saved measurements](#measured-training-budgets). |
 
 `RUN` is a run id or a prefix of at least six of its characters that no other
 run's id starts with. A prefix that matches several runs is refused, and the
@@ -2788,6 +3677,370 @@ No process of the run was left running: run 48856079a1694a8391a8083fafe7fbb1 (re
 It was running; it is now unknown, and is never restarted.
 ```
 
+### Tensor storage by phase
+
+Use [the memory example](../../examples/work-budget/README.md#inspect-storage-at-four-phases)
+to inspect one representative update. With
+`tuldok_log.MemoryMeter(model, optimizer)` as a context manager, call
+`memory.sample(phase, inputs=..., activations=..., temporary=...)` when
+the tensors of interest are live. Pass individual tensors, dictionary
+values, lists or tuples. Names must start with an ASCII letter or digit
+and contain at most 48 ASCII letters, digits, periods, underscores or
+hyphens. The optional optimizer and three optional keyword arguments
+allow a partial observation. Values of null mean unreported. A measured
+zero means no additional bytes were attributed to that category.
+
+Each snapshot counts [PyTorch backing storage](https://docs.pytorch.org/docs/2.12/storage.html)
+on each observed device. A view can keep a much larger storage alive.
+The helper counts the union of the selected address ranges, including
+partially overlapping allocations. It assigns each byte to the first
+applicable category in this order.
+
+| Field | Selected tensors |
+| --- | --- |
+| `weights_bytes` | All module parameters, including frozen weights |
+| `buffers_bytes` | Registered module buffers |
+| `gradients_bytes` | Currently present parameter gradients |
+| `optimizer_bytes` | Tensors reachable through values of `optimizer.state` |
+| `inputs_bytes` | Inputs supplied to the snapshot |
+| `activations_bytes` | Activations supplied to the snapshot |
+| `temporary_bytes` | Temporary tensors supplied to the snapshot |
+
+`tensor_bytes` sums the attributed bytes at that instant. The trainer
+keeps storage addresses and tensor contents out of the report.
+Only dense strided CPU and CUDA tensors with accessible
+storage are supported. Unsupported tensors such as sparse, nested,
+uninitialized or meta tensors increment `skipped_tensors` for the phase.
+The counts then describe only the measurable subset. The traversal
+visits dictionary values and list or tuple items, ignoring scalar
+metadata. Pass tensors from custom objects explicitly. It stops with
+an error above 200,000 visited nodes or depth 64.
+
+For CUDA tensors the helper can read the existing
+[PyTorch allocator counters](https://docs.pytorch.org/docs/2.12/generated/torch.cuda.memory.memory_stats.html).
+`allocator` is null on CPU or if the counters are unavailable. Otherwise
+it contains `allocated_bytes`, `reserved_bytes`, `peak_allocated_bytes`
+and `peak_reserved_bytes`. Peaks cover the process on that device since
+initialization or the caller's last reset. Collection leaves the counters
+intact. [Reserved memory includes allocator caching](https://docs.pytorch.org/docs/2.12/notes/cuda.html#memory-management).
+Avoid adding these overlapping figures to the tensor totals or the
+[device monitor's readings](#gpu-memory-checks).
+
+No hooks intercept autograd. Hidden saved tensors, workspace allocations,
+unregistered optimizer internals and short-lived allocations between
+snapshots can be missing. Avoid interpreting a snapshot as the full
+device requirement. For a consistent observation, sample from the
+training thread when other threads are not changing the selected state.
+
+**Private record.** The context publishes completed samples once on
+exit, including on a Python exception. Without the context, call
+`memory.publish()` explicitly. An abrupt process death before publication
+can leave the measurement unavailable. A published observation on failure
+describes only the phases reached. It cannot make a failed run usable as
+a forecast or a model product.
+
+The trainer writes one UTF-8 JSON object of at most 64 KiB to
+`TULDOK_MEMORY_REPORT`, beside the output directory. Use
+`format: tuldok_memory_v1` and a `samples` array of 1 to 16 entries.
+Each entry contains `phase`, `skipped_tensors` and `devices`. A device
+map has at most four entries keyed by `cpu` or `cuda:N` with a one to
+three digit logical index. Each entry contains the seven category
+fields above, `tensor_bytes` and `allocator`. Counts are nonnegative
+integers of at most 53 bits. Duplicate keys, inconsistent sums, missing
+fields, unknown fields, links and nonregular files are rejected.
+
+On command exit, Tuldok stores the validated `memory_report` in local
+run history. Later changes to the file have no effect. Malformed data
+gives `{"status":"invalid"}` without invalidating a successful model.
+Missing data omits the field. Inspect `tu run PROJECT RUN --json`,
+choose a phase in the workspace run drawer, or compare reports alongside
+[training budgets](#measured-training-budgets) for timed pilots.
+
+### Measured training budgets
+
+Use `tu budget PROJECT RUN... --hours 8 --units 1000000 --json` or
+`tuldok_project.v1.budget(directory, runs, hours=8, units=1000000)`.
+Both use the project's local run history and return `tuldok_budget_v1`.
+Neither launches work. Supply 1 to 16 distinct successful run IDs or
+unambiguous prefixes. All must have recorded the same workload name
+and unit. The table preserves the order of runs. It displays variation
+in batch size, context length and precision where reported. A workload
+name is a trainer declaration. Check data, model code, device and other
+conditions before interpreting a comparison.
+
+**Train workspace.** Open a successful measured run and expand
+**Compare training budgets**. The open run is the pilot. Choose
+**Add pilot** for each alternative. Estimate capacity in a time window,
+set a work target, or match estimated training FLOPs. **Update estimate**
+reads saved measurements. It never starts a job. Bars compare estimated
+work at the selected duration. A result within time can still exceed
+available memory or disk space. The sampled GPU peak can miss short
+allocations. Keep desktop headroom.
+
+Use **Download forecast JSON** before training a longer run. This saves
+the same forecast as the CLI for the same arguments, including the run
+IDs and any memory reports. **Check against a run** compares the
+open pilot with the selected observation by default. For several
+identical trials, select **Use the median of 3 to 16 matching pilots**
+and add the other pilots. The check projects to the observed
+work count afresh. Compare those predictions with your saved file.
+Changing a control clears the previous estimate and download.
+
+The read-only `project.training_budget` operation requires `inspect`.
+Supply `runs` as 1 to 16 distinct full run IDs. Optional `hours`,
+`units`, `actual`, `repeats`, `flops` and `verify` use the same rules as
+`tu budget`. Supply full IDs for `actual` and `verify`. For the wire
+operation only, supply `flops` as a positive decimal string of up to
+40 digits with no leading zeros. The response contains `forecast`,
+`candidates` and `truncated`. The forecast is the CLI JSON object.
+Candidates are up to 64 other successful measured runs of the same
+workload and unit, newest queued first, excluding the selected pilots.
+These are choices for comparison. They can have different settings.
+Each gives its run ID, reference, device, batch size, context length,
+precision and measured unit count. If `truncated` is true, use the
+full ID to select an older run.
+
+When measured pilots differ in input runs, environment, thread limits,
+device selection, timing, phase schedule or checkpoint selection, the
+forecast includes a `differences` list naming the changed controls.
+It omits environment values. Matching names or controls cannot prove
+that the trainer, external data, hardware and host load were identical.
+
+**Recording work.** The standard-library helper `tuldok_log.WorkMeter`
+times a contiguous window with a monotonic clock. Enter `meter.step()`
+before fetching input. Call `step.compute(units)` exactly once when input
+is ready. Exit the step after computation. The initial synchronization
+callback precedes the clock and each end synchronization counts toward
+compute. Input wait measures time to supply a batch to the trainer,
+including any work before the boundary. Compute measures elapsed time
+in the rest of the block. Gaps between steps count toward the window.
+The helper refuses to report a partially completed step.
+
+Call `meter.publish()` once from one writer after the last measured step.
+It returns the summary outside Tuldok too. Under Tuldok it publishes a
+complete file without replacing an existing measurement. The private
+file lives beside the output directory so timings never enter the
+product digest. The [example](../../examples/work-budget/README.md)
+shows an ordinary script. Other trainers can write the same JSON to
+`TULDOK_WORK_REPORT` before exiting.
+
+| Required key | Value |
+| --- | --- |
+| `format` | `tuldok_work_v1` |
+| `workload`, `unit` | Short identifiers, such as `toy-decoder` and `tokens` |
+| `precision` | Short identifier or null |
+| `batch_size`, `context_length` | Positive integers or null |
+| `timing` | `host` or `synchronized` |
+| `steps`, `units` | Positive counts. At least one unit per measured step |
+| `elapsed_ns`, `compute_ns`, `data_wait_ns` | Integer nanoseconds. Only input wait may be zero. Wait plus compute cannot exceed elapsed time |
+
+Identifiers use 1 to 64 ASCII letters, digits, periods, underscores or
+hyphens and start with a letter or digit. Integers must fit in 53 bits.
+The report is one UTF-8 object with exactly those keys, at most 4096 bytes
+in a regular file without links. On success the builder checks the window
+against command duration with 0.5 ms rounding tolerance. It stores the
+observation and total logical bytes of the output tree with the run.
+Later changes to the private file cannot change the recorded measurement.
+No report gives no `work_report` key. A malformed report gives status
+`invalid`. GPU allocations require `synchronized` timing or receive
+`unsynchronized`. Neither status blocks valid model outputs or yields
+a forecast. Device labels reflect the GPU request. Tuldok cannot verify
+the trainer's units, placement, synchronization or time boundaries.
+
+**Forecast model.** A measured report contains the original `window`,
+the requested `device`, `units_per_second`, `outside_ns`, `output_bytes`
+and `overnight_units`. Rate is units divided by the entire window.
+Time outside the measurement is the command duration less the window,
+floored at zero. Each projection includes this cost once. It excludes
+queueing, environment checks and any time beyond the managed command.
+
+- `budget_units` is the whole number of units that fit at that rate after
+  outside time, floored at zero. Hours default to eight and can range
+  from one second to 8760 hours. No adjustment is made for batch granularity.
+- With a positive integer target, `target_seconds` adds outside time to
+  target divided by rate. `target_fits` checks that target against the
+  projected count. No deadline or device setting changes.
+- `fixed_output_bytes` repeats the observed total. `linear_output_bytes`
+  scales it by target divided by measured units, rounding up.
+  `budget_linear_output_bytes` uses the time budget's projected count.
+  These are scenarios. Neither estimates peak temporary disk use.
+  Missing targets and projections exceeding safe integer counts give
+  null for the corresponding fields.
+- With `--actual RUN` or `actual=run_id`, give one pilot by default and a
+  separate observed run. Batch, context, precision, workload, unit, timing,
+  recorded environment, input runs, checkpoint selection, GPU request
+  and visibility mask must match. The recorded `OMP_NUM_THREADS`,
+  `MKL_NUM_THREADS` and `OPENBLAS_NUM_THREADS` overrides must also
+  match, including absence. The same controls apply to FLOP verification.
+  The target defaults to the observed count and must agree if supplied.
+  Errors are predicted minus observed, in seconds and bytes. Negative
+  values mean underestimation. Save the original JSON before the test
+  to distinguish a prospective forecast from a retrospective calculation.
+- With `--repeats`, Python `repeats=True` or JSON `"repeats": true`,
+  supply 3 to 16 distinct fresh pilots and a work target or an observation.
+  This mode excludes FLOP ceilings. Repeat the same command and run definition,
+  measured steps and work count, training cost and schedule. Keep recorded
+  sources, settings, dependencies, inputs and environment fixed across all
+  runs. The observation can use a different command to extend the run.
+  Check that only the intended duration changed. The `repeats` object gives
+  minimum, median and maximum projected seconds and counts projections
+  confirmed to fit within the time limit. It describes the selected pilots
+  and gives no statistical coverage guarantee. The observed errors use
+  median predictions for elapsed time and each available output scenario.
+
+Rates can change with thermal state, sequence length, data availability,
+validation frequency or checkpoint saves. Repeat short pilots and review
+the observed errors before committing a long run.
+
+#### Periodic validation and snapshots
+
+If every measured step does the same number of work units, declare the
+tasks that run after every N measured steps. For example, set
+`schedule={"validation": 40, "snapshot": 100}` on `WorkMeter`. Start
+counting at the first step of the window. After each step run each
+task for which `meter.due(name)` is true, even on the last step.
+
+```python
+if meter.due("validation"):
+    with meter.phase("validation") as phase:
+        validate_model()
+        phase.retain(0)
+if meter.due("snapshot"):
+    with meter.phase("snapshot") as phase:
+        path = save_new_weights()
+        phase.retain(path.stat().st_size)
+```
+
+Each phase includes end synchronization when supplied. The window
+ends after the last step or its final scheduled phase. A missed task
+prevents advancing or publishing. Nested phases and changing work
+counts are errors. Count only new bytes retained in the final output
+tree, once per phase occurrence. Use zero for no growth. Omit
+`retain` when unsure. In particular, rotating checkpoints, scratch
+space and a continuation store outside the output do not follow this
+additive output model. Budget their disk needs separately.
+
+Scheduled windows have format `tuldok_work_v2` and the same fields as
+v1 plus `phases`, a map of 1 to 8 short identifiers. Each value has
+exactly these fields under the same file and integer limits.
+
+| Field | Meaning |
+| --- | --- |
+| `every` | Positive whole interval in measured steps |
+| `count` | Number of occurrences, equal to floor(steps / every) |
+| `elapsed_ns` | Total duration, zero when unobserved and at least one nanosecond per occurrence otherwise |
+| `retained_bytes` | Nonnegative total or null if unobserved or missing any retention reading |
+
+Train and `tu run` show the observed counts and aggregate durations.
+Compute, input wait and all phase times together cannot exceed the
+window. Declared growth cannot exceed total output. The measured rate
+still covers the whole window. The schedule changes the forecasts.
+
+- Subtract the measured phase durations and scale the remaining time
+  by steps. Add each mean phase duration for every occurrence through
+  the final step. Count time outside the window once. Capacity is the
+  largest complete step count that fits, expressed in units. Round
+  positive targets **up** to a whole step, including for linear storage.
+- For scheduled output, subtract all reported growth from the pilot's
+  output size. Keep this remainder fixed. Add mean growth per occurrence
+  times the projected count for each phase. Round the final total up
+  to a byte. Any unknown retention makes scheduled storage unavailable.
+- Each scheduled budget row adds `schedule` with `units_per_step`,
+  `target_steps`, `budget_steps`, `target_output_bytes`,
+  `budget_output_bytes`, the `unobserved` phase names and the per-phase
+  `counts` for `target` and `budget`. Extend the pilot through every
+  interval before relying on estimates. A missing occurrence makes
+  duration, capacity, fit and scheduled storage null.
+- Actual checks also require identical names, intervals and units per
+  step. The pilot must have observed every phase. The optional
+  `scheduled_output_error_bytes` uses the same signed convention.
+
+A window starting partway through an existing cadence, adaptive
+validation, changing update sizes or a one-off final evaluation needs
+different treatment. Use a representative unscheduled window for
+irregular work. Keep fixed completion tasks outside either window.
+
+#### Match estimated training FLOPs
+
+Two runs can process the same number of tokens yet differ in attention
+cost and work before the measured window. For fixed-shape training,
+pass an explicit arithmetic model to the meter.
+
+```python
+from tuldok_log import TrainingCost, WorkMeter
+
+cost = TrainingCost(convention="dense-matmul-v1", variant="decoder-a-seed1729",
+                    flops_per_step=188743680, warmup_steps=5)
+meter = WorkMeter("toy-decoder", "tokens", batch_size=8, context_length=96,
+                  precision="fp32", training=cost)
+```
+
+One step must represent one complete update with a constant number
+of units and a constant estimated training cost. Include every update
+before measurement in `warmup_steps` and measure through the final
+update. For accumulation, count all microbatches in the update. A
+schedule can still time separate evaluation and snapshot work. Keep
+that time outside the training FLOP count. Do not apply a fixed
+estimate to variable shapes, routing or uncounted training stages.
+
+The trainer owns the calculation. Document the versioned convention,
+including the forward and backward operations, masking, recomputation
+and optimizer coverage. Use a variant identifier that fixes the model,
+data, training configuration and seed independent of run length. If
+the calculation changes, use a different convention. The
+[CPU example](../../examples/work-budget/README.md#match-training-compute)
+shows a dense matrix estimate and its exclusions. Tuldok validates
+the arithmetic and declarations. Checking implementation, data,
+seeds and hardware remains part of experiment review.
+
+**Private record.** `tuldok_work_v3` has the v1 fields, optionally the
+v2 `phases`, and one required `training` object with exactly five keys.
+`convention` and `variant` are short identifiers. `warmup_steps` is a
+nonnegative integer. `flops_per_step` and `total_flops` are canonical
+positive decimal strings of at most 40 digits for lossless JSON.
+The latter must equal the former times `steps + warmup_steps`.
+Combined steps must fit the 53-bit count limit. Other file checks
+are unchanged. Train and `tu run` label the estimates. Ordinary
+`--units` forecasts round up to complete steps and include
+`planned_units` for the rounded target. Capacity rounds down.
+An `--actual` check also requires matching cost declarations and
+units per step.
+
+**Planning.** Run `tu budget PROJECT PILOT_A PILOT_B --flops 60000000000 --json`
+or `v1.budget(directory, [a, b], flops=60_000_000_000)`. Give a positive
+integer ceiling per run up to 40 digits. Omit `units` and `actual`.
+All pilots need the same workload, unit, convention, explicit
+precision, timing, device request, recorded environment and visibility
+mask. Use fresh runs. A continuation can leave earlier work unaccounted
+for and cannot enter this comparison.
+
+The common total is the largest multiple of all costs per update
+within the ceiling. Each pilot must fit its own warmup and at least
+one timed update. Infeasible matches fail with a minimum cost when
+representable. A very small common total may leave much of the ceiling
+unused. Inspect it before launching. The separate hours budget only
+predicts whether each target fits in time. Nothing runs automatically.
+
+The response format is `tuldok_compute_budget_v1`. It gives `hours`,
+`workload`, `unit`, `convention`, decimal strings `ceiling_flops`,
+`target_flops` and `unused_flops`, and the ordinary `runs` projections
+in pilot order. Each row includes `planned_steps` and `planned_units`
+for the measured window, plus `total_steps` including warmup. Keep
+the original JSON for a prospective comparison.
+
+**Checking results.** Repeat the same pilot IDs and ceiling, appending
+`--verify RUN_A RUN_B` or passing `verify=[ra, rb]`. Use one distinct
+successful new run per pilot in the same order. Each needs its pilot's
+recorded inputs, timing and configuration controls, training declaration
+and schedule. Each must reach the exact total. A mismatch fails the
+command. On success `verified` holds the run observations with pilot
+IDs, windows, references, scratch flags, commits and signed forecast
+errors. Without a check it is null. Verification recomputes the plan
+from saved pilots. It cannot prove when a researcher chose the ceiling
+or whether unrecorded inputs changed. Equal declared arithmetic alone
+does not establish equal elapsed time, statistical independence or a
+quality advantage.
+
 ### Estimates
 
 A definition's `run.estimate.command` says how big and how long its build will
@@ -2806,7 +4059,8 @@ it is project code. For each step the plan would build:
 - a step whose estimate command or `env` names an input with no current
   product is skipped, with that reason;
 - the command has five minutes and may write 100 MB (10^8 bytes) in its
-  directory; it takes no GPU lock.
+  directory. A step declaring `gpu: true` must acquire the [GPU lock](#the-gpu-lock)
+  immediately or its estimate fails.
 
 The command's standard output must be exactly one JSON object, at most 64 KiB,
 with any of these fields; other fields are ignored:
@@ -2973,6 +4227,37 @@ other code. Other `/api/` routes answer 409 `unavailable`, except sign-in,
 credentials, `GET /api/agent/capabilities`, `GET /api/agent/operations`,
 `GET /api/workspace/context` and `GET /api/project/file` (see
 [Looking inside a product](#looking-inside-a-product)).
+
+### Negotiating research features
+
+Select versions independently for each operation. The original version 1
+contracts and their identifiers remain available. The workspace and
+`AgentClient` negotiate the newest versions they support. A version 1
+reader can receive additional result keys. Require the following version 2
+contracts when depending on the extensions.
+
+| Operation | What version 2 guarantees |
+| --- | --- |
+| `plan`, `request_build` | Accept an optional `continuation` object containing `run`, `step` and `identity`. |
+| `training` | Includes `recovery` with checkpoint discovery information. |
+| `weights_compare` | Includes `coverage` for the comparison. |
+| `embedding_leakage` | Includes `coverage`, `status` and `truncated` for interpreting search results. |
+
+Version 3 of `weights_compare` adds optional `select_layers` and
+`sample_per_tensor` arguments and a required `source` in the result.
+Do not drop these arguments to retry against an older server. That could
+turn a small read into an expensive one.
+
+Select version 3 of both `plan` and `request_build` for the optional
+`continuation.parent_commit` field. If unavailable, stop before requesting
+the build. Dropping it would change which code is approved.
+
+If either build operation lacks version 2 or later, stop and report that continuation
+is unavailable. Omitting the selection would request an ordinary build.
+Use the negotiated contract header to select a version. Adding a version
+field to the JSON body is invalid. Approval, permissions, checkpoint formats
+and the `tuldok_project.v1` Python module version are unchanged. The local
+Python module exposes the extensions through its own `capabilities()`.
 
 ### Requests and approval
 
@@ -3364,12 +4649,15 @@ by `array` as they are in its header, listed in the order of its header. The
 file is 8 bytes (the header's length, little-endian), a JSON header of at most
 16 MiB (each tensor's `dtype`, `shape` and `data_offsets`, and
 `__metadata__`, which is not shown), then the data, read where it lies. The
-types `F16 F32 F64 I8 I16 I32 I64 U8 U16 U32 U64 BOOL` are read, little-endian
-and in C order, and named as an NPY array's are; a tensor of another type
-(`BF16` and the rest) is listed with its type as written and refused
+types `BF16 F16 F32 F64 I8 I16 I32 I64 U8 U16 U32 U64 BOOL` are read, little-endian
+and in C order. BF16 keeps its name and expands exactly to float32 for
+reading. Other supported types use NPY names. A tensor of another type
+is listed with its type as written and refused
 `unsupported` when read. A header longer than the file, data offsets outside
 the file or reaching into the header, and data whose length does not match
-its shape and type are refused `unsupported`.
+its shape and type are refused `unsupported`. Duplicate JSON keys, gaps,
+overlaps and unclaimed trailing bytes are also refused. Shapes are limited
+to 128 axes with dimensions and element counts below 2^63.
 
 **`array_slice`** takes `path`, `array` (for an `.npz`), `axes` (the two axes
 drawn, by default the last two), `index` (one position per axis, by default
@@ -3443,11 +4731,30 @@ a damaged file refused `unsupported`. Nothing runs the model.
 it with one of the extensions below. When the product records none, they are
 the files at the top of the product whose extension is `.npz`,
 `.safetensors`, `.pt`, `.pth`, `.ckpt`, `.bin` or `.onnx` and whose name
-contains `weight` or `model` (in any case), not beginning `initial-`. Only
-`.npz` and `.safetensors` files are read. A PyTorch file (`.pt`, `.pth`,
+contains `weight` or `model` (in any case), not beginning `initial-`.
+SafeTensors indexes are also discovered by their full suffix. Only
+`.npz`, `.safetensors` and indexed SafeTensors are read. A PyTorch file (`.pt`, `.pth`,
 `.ckpt`, `.bin`) is a pickle: it is listed by name and size with the reason,
 and never opened, not even to look at its first bytes. The weights a file
 started from are the file beside it with the same name prefixed `initial-`.
+
+**Sharded models.** Give the path to `model.safetensors.index.json` or
+another file ending in `.safetensors.index.json`. Use a direct local
+index of up to 4 MiB. Its nonempty JSON `weight_map` maps tensor names
+to sibling `.safetensors` basenames. The index and shards must be regular
+files without symbolic links. Paths with directory components, archive
+members or drive letters are refused. The declared inventory must match
+every named shard exactly. Optional `metadata.total_size` must match the
+combined tensor payload in bytes. The limits per index are 1,024 shards,
+10,000 tensors and 16 MiB of combined shard headers.
+
+Directory discovery lists the index ahead of ordinary files and suppresses
+its named shards. The index gives tensor order. Its `bytes` includes the
+index and all referenced files, and `shards` gives the file count excluding
+the index. Use the index path for summaries, slices and tiles too. Access
+by an individual shard path still describes only that file. Comparing two
+indexes works across different partitions, as does comparing an index with
+one unsharded file. An index only describes the shards it names.
 
 **Layers.** A tensor's layer is its name without its last dotted part:
 `encoders.0.layers.0.weight` and `encoders.0.layers.0.bias` are the tensors
@@ -3483,10 +4790,57 @@ of those whose shapes differ, and `unread` gives `array`, `dtype` and
 `other_dtype` of those with the same shape that one side's type keeps from
 being read; neither is compared. Norms are Euclidean, over 64-bit floats; a
 quantity that includes a non-finite value is null. Arrays are compared
-element by element in C order, whichever order each is stored in. At most
-32,000,000 values are read in all (both files together) and at most 10,000
-tensors per file; beyond either the call is refused `too-large`, saying how
-many there are.
+element by element in C order, whichever order each is stored in.
+
+Check `coverage` before interpreting the totals. It reports `here_tensors`,
+`other_tensors`, `compared_tensors` and the corresponding `here_parameters`,
+`other_parameters` and `compared_parameters`. The `complete` flag requires
+at least one compared parameter and coverage of every tensor on both sides.
+The totals describe only matched, readable tensors. With zero compared
+parameters the norms and change measures are null. Check `nonfinite` even
+with full coverage.
+
+Two direct `.safetensors` files stream in pieces of up to 262,144 values
+per side, with a limit of 300,000,000 values across both files. An NPZ or
+an archive member on either side keeps the 32,000,000 combined limit.
+At most 10,000 tensors per file are compared. Exceeding a limit returns
+`too-large` with the count.
+
+**Large checkpoints.** In the model's **Weights** drawer, pick a comparison,
+then use **Compare layers** to restrict it to a single layer or **Values per
+tensor** for a deterministic sample. Both default to all. For example, this
+local Python call limits the read to two layers and a sample of each tensor.
+
+```python
+from tuldok_project import v1
+
+with v1.Project(folder) as project:
+    result = project.call(
+        "weights_compare", run=run, path="model.safetensors.index.json",
+        other_run=baseline, other_path="model.safetensors.index.json",
+        select_layers=["blocks.2.attn", "blocks.3.attn"], sample_per_tensor=16_384,
+    )
+print(result["coverage"])
+```
+
+`select_layers` accepts 1 to 1,024 distinct exact layer names. A name
+missing from both models fails the comparison. Missing, reshaped and
+unreadable tensor lists refer to the selected layers. `sample_per_tensor`
+accepts a positive integer up to 150,000,000 on two direct SafeTensors
+models, including indexes. It never relaxes the combined read limit.
+Small tensors are read in full. Larger tensors contribute up to 16 evenly
+spaced blocks in flat storage order, spanning the first and last values.
+A cap of one selects the middle element. Each sampled row carries its
+`full_parameters` and zero-based, end-exclusive `ranges`.
+
+All statistics use only values actually read. A sample can miss changes
+or nonfinite values and is unsuitable for establishing equality.
+`coverage` reports the layer names and cap, `sampled_tensors`,
+`selected_here_parameters`, `selected_other_parameters` and whether the
+selection was compared in full (`selection_complete`). The original model
+counts and `complete` always refer to the entire pair of inputs. **Download
+comparison JSON** saves the result, including `source` with both full run
+IDs and product paths. Retain the original products to reproduce the read.
 
 ### The fields a run kept
 
@@ -3655,6 +5009,245 @@ other's, with `status` `same`, `changed` (its class differs, or a tensor
 directly in it changed shape or is on one side only), `added` (here only) or
 `missing` (there only), both classes and parameter counts, `reshaped`,
 `only_here` and `only_there`; and `counts` by status.
+### Continuing training from a checkpoint
+
+The [CPU PyTorch example](../../examples/continuation/README.md) shows how
+to resume at the next microbatch and compare the trajectory. A log entry
+marks an event on a curve. Continuing an optimizer requires its saved state.
+Replaying a study to verify evidence is a separate operation.
+
+**Publication.** Use the standard-library module `tuldok_log.checkpoints`
+in a fresh local Linux output directory controlled by one training attempt.
+Call `publish(output, step, write, compatibility=key, parent=None)`. The
+trainer's callback writes one complete, nonempty state into a seekable
+binary stream and leaves it open. Use an integer step from 0 through
+2⁶³−1 and a printable, nonblank compatibility key up to 512 characters.
+The trainer chooses the key to cover serialization, data, architecture,
+runtime, settings and training clocks. Keep secrets out of it. Supply a
+previously verified earlier `Checkpoint` as the parent on continuation.
+
+Each `checkpoints-v1/step-N/` contains `state` and `<identity>.json`.
+The identity is the SHA-256 of the manifest bytes. The manifest records
+`format` (`tuldok_checkpoint_v1`), `step`, `compatibility`, `run_id` from the
+launcher or null, `parent` identity or null, state length `size` and payload
+`sha256`. Its JSON uses sorted keys, ASCII escapes, compact separators and
+one trailing newline. The limit is 8 KiB. Extra keys and files are rejected.
+
+The writer syncs both files and the private staging directory before
+renaming the directory into place. Writers serialize publication and
+never replace an occupied step. Successful return requires a final sync
+of the parent directory. If that fails, `PublicationUncertain` means the
+rename succeeded but durability is uncertain. Inspect the step and identity
+before proceeding. Private `.writing-*` and `.retiring-*` directories left
+after a crash can consume disk space. Discovery ignores them. Preserve
+them for inspection and never edit a completed product.
+
+**Selection.** `discover(output)` checks metadata and lengths and lists
+receipts by step. It refuses more than 10,000 directory entries. Use
+`inspect_checkpoint(output, step)` to inspect a specific step independently.
+The context manager `open_checkpoint(output, step, identity=expected,
+compatibility=key)` checks the pinned identity, compatibility and complete
+payload digest before yielding a read-only stream. Missing, changed or
+incompatible state stops the operation. There is no automatic fallback.
+Only load checkpoints from trusted sources. A digest cannot establish
+authorship.
+
+**Retention.** `CheckpointWriter(output, compatibility=key, parent=selected,
+keep_last=K)` chains successive `save(step, write)` calls. Omit the limit
+to retain all. A positive K keeps the latest K saves this writer made.
+It retires older saves only after successful publication. It checks file
+identity and change times and protects readers holding open streams.
+A `RetentionError` carries the new save as `published`. Inspect the cause.
+For a busy reader retry `writer.prune()` after the stream closes. These
+rules rely on local Linux directory locks, rename, sync and reliable
+change times.
+
+**Project inspection.** For a recipe, `run FOLDER RUN --json` and the
+`training` operation include `recovery` with a `status`, `count` and the
+last 200 `checkpoints` by step. Each entry gives `step`, `identity`, `bytes`
+and `parent`. The plain run command shows the latest listed identity.
+The status is `none` for no saves, `listed` for manifest and length checks
+bound to this run, `invalid` for rejected metadata or a foreign run,
+`unsupported` for unknown formats and `unavailable` for busy or inaccessible
+storage. Inspection never loads state. An inventory alone cannot authorize
+execution or establish compatibility.
+
+**Reviewed continuation.** Select one checkpoint of an interrupted committed
+recipe. Use the full run ID and the step and identity from the same entry.
+
+```sh
+tu run FOLDER RUN --json
+tu plan FOLDER recipes/NAME --continue-from RUN STEP IDENTITY --save-review FILE
+tu build FOLDER --review FILE
+```
+
+Keep FILE outside the project and its Git repository. A direct
+`tu build FOLDER recipes/NAME --continue-from RUN STEP IDENTITY` also
+displays the choice before confirmation. For the service, pass the same
+`continuation` object with `run` (32 lowercase hex digits), `step` (integer)
+and `identity` (64 lowercase hex digits) to `plan` and `request_build`,
+along with the plan's `review` on the request. The selection is part of
+the approval. Ordinary builds, retries and study replay never choose a
+checkpoint automatically.
+
+**Continue after changing the trainer.** By default, the current committed
+trainer must still match the interrupted run's declared dependencies.
+To resume with the original code, copy the full `commit` from
+`tu run FOLDER RUN --json`. Use **Review with original code** in Train,
+set `continuation.parent_commit` in Python or the service, or run
+
+```sh
+tu plan FOLDER recipes/NAME --continue-from RUN STEP IDENTITY \
+    --parent-commit COMMIT --save-review FILE
+tu build FOLDER --review FILE
+```
+
+The choice is part of the approval. Only the interrupted run's own commit
+is valid, using all 40 or 64 lowercase hex digits. Its Git object must
+remain available locally. Tuldok runs from the verified archive. You can
+keep staged edits, uncommitted files and later commits in place. This
+choice covers code in the archive. The project definition, connected
+runtime and recorded input runs must still match. Declare all code and
+data dependencies. An arbitrary program can still read outside the archive.
+
+If the recipe already has a current product, that product stays selected.
+Inspect the new attempt with `tu run FOLDER NEW_RUN --json`. Its
+`product.current` is false. If there was no current product, the new
+product becomes current. Status still evaluates it against today's
+checkout and can report it as out of date.
+
+In the workspace, open the interrupted recipe run under **Train**.
+Under **Continue training**, choose a checkpoint and select **Review
+continuation**. The initial choice is empty. Check the step, byte count
+and full identity against the intended save. The address holds the
+selection so a reload can request a fresh plan for the same checkpoint.
+Review only reads the plan. **Request build** submits the selected plan.
+Use **Save for approval** to hold it for a later decision. The request
+drawer shows the parent run, step and identity. The `build_requests`
+listing includes `continuation` only on requests with a checkpoint
+selection. The full request keeps the choice in `covers.continuation`.
+Open the request on Train to approve it. A fresh plan from a cancelled
+continuation keeps that choice. Use the CLI for steps above
+9,007,199,254,740,991, which the browser cannot represent reliably.
+
+The Python client also carries this selection through retries. As with
+other local Python requests, the owner reviews it before a worker can run.
+
+```python
+from tuldok_project import v1
+
+with v1.Project(folder, request=True) as project:
+    selected = dict(run=run_id, step=step, identity=identity)
+    preview = project.plan("recipes/fit", continuation=selected)
+    request = project.submit(preview, key=request_key)
+```
+
+Use a fresh 32-character lowercase hex request key for a new decision.
+Keep the same preview and key to reconnect after a lost reply.
+
+The source attempt must have ended as failed, cancelled, timed-out,
+over-disk or unknown with no live processes detected. Choose a command
+recipe with the same definition and exact input runs already built. A
+continuation without `parent_commit` also requires pending work.
+Keep the recorded sources, settings, environment and runtime variables.
+An unrelated commit can change the snapshot ID. Tuldok checks declared
+dependencies, so declare every file the trainer reads. The trainer still
+checks its own compatibility key. This operation excludes scratch builds,
+adopted inputs, sweeps, private local inputs and environment overrides.
+
+After approval, Tuldok stages an independent verified copy in the new run
+directory. Allow enough space in the run's disk budget for that copy as
+well as logs, checkpoints and outputs. The trainer receives three extra
+arguments, `--resume-from DIRECTORY --step STEP --identity IDENTITY`.
+Reserve those flags in the recipe. Read the checkpoint from DIRECTORY
+through `open_checkpoint` and restore all training state before proceeding.
+Write `{output}/continuation.json` as a regular UTF-8 JSON object of at
+most 4096 bytes containing the selected `parent_run`, `parent_checkpoint`
+and integer `restored_step`. Additional fields such as `restore_seconds`
+are allowed. This is the trainer's assertion of restoration. Only a
+trajectory comparison can test a trainer's numerical behavior.
+
+Tuldok checks the staged state again when the command ends, including
+failure, timeout and cancellation. A damaged copy or missing or mismatched
+confirmation prevents product publication. The new run records the
+selection under `continuation` even if it failed. Follow `continuation.run`
+to see the preceding attempt in the workspace or with `tu run`.
+
+Run details in the service and `tu run FOLDER RUN --json` can include a
+`restoration` object when the builder has finished. Its `status` is
+`not-staged` if copying could not finish, `damaged` if the post-run check
+failed, `unconfirmed` if the copy was made but restoration could not be
+confirmed, or `confirmed` if both the copy and the trainer's report passed.
+This is separate from the command's own outcome.
+
+- `checkpoint_bytes` gives the selected state size. `staging_seconds`
+  measures preparation of the copy including integrity checks.
+  `verification_seconds` measures the final check of the staged state.
+  `restore_seconds` comes from the trainer. Omitted, invalid or unmeasured
+  durations appear as null. These times exclude queueing and retraining.
+- `last_logged_step` comes from the last complete line in a bounded read
+  of the parent's training metrics. `logged_step_gap` subtracts the
+  selected step. The gap is null if the last step is unknown or earlier
+  than the checkpoint. With sparse logging or unfinished updates the
+  amount of work repeated can exceed the gap.
+
+To continue again from an interrupted child, select a later save than
+the restored step. The child's confirmation must still match. A recorded
+verification failure rules out that child even if someone later edits
+its confirmation. For older runs or a builder that disappeared before
+recording the result, Tuldok also requires the child's retained staged
+copy and verifies it before launch. If that copy is gone, choose an
+earlier verified attempt. Published products retain the
+usual freshness checks. Replay of an experiment can reuse a current product
+or build the declared recipe from the beginning. A portable evidence
+receipt does not grant access to the author's private training state.
+
+### Inspect one optimizer update
+
+The optional `tuldok_log.probes` module runs inside a trusted eager
+PyTorch script. For example, after restoring a verified checkpoint,
+run an update with your usual forward, backward, clipping and optimizer
+step inside the context.
+
+```python
+from tuldok_log.probes import observe_update
+
+with observe_update(model, optimizer, modules=['blocks.0'],
+                    parameters=['blocks.0.output.weight']) as observation:
+    train_one_batch()
+print(observation['parameters']['blocks.0.output.weight']['delta']['l2'])
+```
+
+Select exact names from `named_modules()` and `named_parameters()`.
+Choose up to 16 of each, including at least one parameter. Each selected
+module must run once and return one dense floating-point tensor. Each
+activation and the combined parameter selection are limited to
+4,194,304 values. For an update with multiple forwards or recomputation,
+select only parameters by passing `modules=[]`. The context requires one
+step without an optimizer closure. It removes the hooks on exit.
+
+The result contains output activations, gradients presented to the
+optimizer, parameters before the step, changes across it, learning rates
+and any recorded Adam first and second moments and step counters after
+the update. Gradients can already be clipped. Summaries include shape,
+dtype, mean, RMS, L2 norm and largest absolute value. The delta is
+computed in FP64. Missing gradients, nonfinite values and invalid shapes
+fail the diagnostic. Missing moment entries mean unavailable.
+
+`attention_row(query, keys, allowed)` reconstructs one head at one
+position using scaled dot products and a boolean mask in which true
+allows a key. Supply a vector of up to 1,024 values, up to 4,096 key
+vectors of the same width and one mask value per key. Results include
+probabilities, eligible key count and entropy in nats. This describes
+standard attention before dropout. Custom scaling, score biases and
+other attention mechanisms require their own calculation.
+
+These calls allocate temporary storage, use FP64 reductions and can
+synchronize the device. They return plain data to the script. They do
+not publish an artifact or prove which checkpoint was loaded. Record the
+exact run, save identity and inputs with observations. For a worked
+comparison see [the decoder study](../../examples/byte-decoder/README.md#inspect-an-intermediate-checkpoint).
+
 ### What a training script logged
 
 A run's own script may log its training into `training/` of its output
@@ -3700,7 +5293,7 @@ pairs, 100,000 samples, 10,000 checkpoints.
 
 | Operation | Arguments | Result |
 | --- | --- | --- |
-| `training` | `run` | `run` (`id`, `state`, `active`), `present`, `started_at`, `series` (`name`, `points`, `nonfinite`, `first_step`, `last_step`, `last`, `min`, `max`), `lines`, `last_step`, `last_time`, `other_keys`, `histograms` (`name`, `kind`, `rows`, `first_step`, `last_step`), `histogram_lines`, `samples` (`name`, `count`, `last_step`), `sample_lines`, `checkpoints` (the last 200), `problems`, `bad_lines`, `truncated` |
+| `training` | `run` | `run` (`id`, `state`, `active`), `present`, `started_at`, `series` (`name`, `points`, `nonfinite`, `first_step`, `last_step`, `last`, `min`, `max`), `lines`, `last_step`, `last_time`, `other_keys`, `histograms` (`name`, `kind`, `rows`, `first_step`, `last_step`), `histogram_lines`, `samples` (`name`, `count`, `last_step`), `sample_lines`, `checkpoints` (the last 200), `recovery`, `problems`, `bad_lines`, `truncated` |
 | `training_series` | `run`, `series` (1 to 16 of `{name, size, since}`), `most` (default 1,000, at most 4,000) | `series` (`name`, `points`, `nonfinite`, `size`, `first`, `buckets`), `lines` |
 | `training_histograms` | `run`, `name`, `kind`, `most` (rows, default 120, at most 500), `bins` (default 48, at most 128) | `name`, `kind`, `rows` (`step`, `time`), `stride`, `low`, `high`, `bins`, `counts`, `totals`, `nonfinite` |
 | `training_samples` | `run`, `name`, `offset`, `limit` (at most 200) | `samples` (`index`, `step`, `time`, `name`, `path`, `kind`, `bytes`, `problem`, and `url` for an image), `total` |
@@ -3774,9 +5367,10 @@ what they leave out, which bound the distance of two rows from below, to rule
 pairs out without reading them, and compute the rest exactly: what they list
 is never approximate. Each search examines rows in a fixed shuffled order and
 stops after 20,000,000 comparisons of coordinates or 400,000,000 values
-multiplied exactly; a row is examined whole or not at all, and `complete`
-says whether every row was. What is computed is kept while the files are
-unchanged.
+multiplied exactly. Each query finishes before the budget is checked again.
+For duplicates and outliers, `complete` says whether every row was examined.
+Leakage uses only held-out rows as queries and also checks record coverage.
+The workspace can reuse results while the files and the rows' roles are unchanged.
 
 | Operation | Arguments | Result |
 | --- | --- | --- |
@@ -3785,7 +5379,32 @@ unchanged.
 | `embedding_neighbours` | `run`, `name`, `records_run`, `record`, `limit` (default 12, at most 200) | `record`, `neighbours` (`id`, `cosine`, `split`, `kind`), most alike first |
 | `embedding_duplicates` | `run`, `name`, `records_run`, `threshold` (0.5 to 1, default 0.98), `limit` (default 200, at most 1,000) | `threshold`, `pairs` (`a`, `b`, `cosine`, `a_split`, `b_split`), `total`, `groups` (records in some pair), `complete`, `examined`, `rows` |
 | `embedding_outliers` | `run`, `name`, `records_run`, `k` (1 to 50, default 5), `limit` (default 50) | `k`, `outliers` (`id`, `distance` (one minus the cosine to its k-th nearest), `nearest`, `split`), farthest first, `median`, `complete`, `examined`, `rows` |
-| `embedding_leakage` | `run`, `name`, `records_run`, `threshold` (default 0.95), `train` (default `train`), `limit` | `threshold`, `train`, `splits`, `pairs` (`record` of another split, `split`, `near` (the training record), `cosine`), `total`, `leaked`, `complete`, `examined`, `rows` |
+| `embedding_leakage` | `run`, `name`, `records_run`, `threshold` (default 0.95), `train` (default `train`), `limit` | `threshold`, `train`, `splits`, `pairs` (`record` of another split, `split`, `near` (the training record), `cosine`), `total`, `leaked`, `complete`, `examined`, `rows`, `status`, `coverage`, `truncated` |
+
+In **Map → Leakage**, choose the training split and a cosine threshold.
+Each embedded record assigned to another split is a held-out query.
+`rows` counts all embeddings. `examined` counts finished queries.
+`coverage.training` and `coverage.held_out` count embeddings matched to
+records on each side. The remaining coverage counts are `missing` (no
+record for the vector), `unassigned` (a matching record without a usable split),
+`unembedded` (a record without a vector) and `record_problems` (diagnostics
+from reading the record index). For leakage review, label each split with
+1 to 200 printable characters without surrounding whitespace. The read
+counts the literal `unassigned` as a gap even if a freeze deliberately
+used that name. Use a distinct name for an evaluation split.
+
+| Leakage status | How to interpret zero matches |
+| --- | --- |
+| `unavailable` | There are no eligible queries or no training candidates. Check split labels and the selected training split. |
+| `partial` | The search hit its computation limit or has coverage gaps. Other records could still match. |
+| `complete` | All held-out queries were checked with full record coverage. No pair reached this cosine threshold in this embedding set. Other forms of contamination remain possible. |
+
+Only the last status sets `complete` to true. Even a partial search reports
+the matching pairs found. `total` counts all such pairs and `leaked` counts
+distinct held-out records with a match. The read retains the top `limit`
+pairs by cosine, breaking ties by held-out then training row order.
+`truncated` flags additional matches beyond this display limit. Use source
+groups when freezing to keep known related material together.
 
 A set that breaks a rule is listed by `embeddings` with its `problem` and
 refused `unsupported` by the reads (`too-large` past a bound); a record not
@@ -3907,7 +5526,10 @@ Tuldok runs them in a separate process through its adapter
 interpreter); Tuldok's server never imports the project's code. Standard
 output and standard error go to the session's log. The process gets
 `TULDOK_PRODUCT`, `TULDOK_SERVE_MODEL` and `TULDOK_RUN_ID=serve-<session>`,
-and `CUDA_VISIBLE_DEVICES` empty unless `gpu`.
+and `CUDA_VISIBLE_DEVICES` empty unless `gpu`. With `serve.gpu` enabled,
+the session reserves the [GPU lock](#the-gpu-lock) before starting its
+adapter. If the GPU is busy, check the failed session's `problem` and retry
+when it is available.
 
 **The endpoint.** `POST /api/serve/<name>/predict` on Tuldok's own address
 (loopback by default; nothing new listens), with Tuldok's credential (a bearer
@@ -4396,7 +6018,7 @@ nonzero. Missing or changed files never produce a successful match.
 
 ## Local trials
 
-A trial adds one new CPU step through the ordinary script writer.
+A trial adds one new Python step through the ordinary script writer.
 See [a first trial](../agent-quickstart.md#get-a-validation-result).
 For a script with NumPy and a local data variable, use the
 [local data example](script-v1.md#local-data-arguments) or
@@ -4426,10 +6048,50 @@ and use. To change an existing binding, explicitly review and connect the
 replacement. Avoid secrets and machine paths in scripts and arguments.
 Keep logs and results local. User code can print private data.
 
+### Device selection for ordinary scripts
+
+CPU is the default. `tu trial --cuda /absolute/path/to/python --use torch`
+selects CUDA and pins the installed torch version. Add other packages with
+repeated `--use`. Reuse a connected runtime with `--device cuda`. For
+`tu script`, use `--device cuda` and exact `--package torch=VERSION` pins
+for a new environment or an offline preview. A named `--environment`
+selects the definition, independently of the device choice. It defaults
+to the device name. Existing CPU definitions and old CPU preview receipts
+keep their meaning. Choose a fresh name if the device or pins differ.
+
+CUDA commands created this way declare `run.resources.gpu: true`. They
+default to 60 seconds per launch, including CUDA steps, recipes and
+benchmarks created in the workspace form. Use `--seconds` or change the
+time limit on the form for longer work. Existing definitions keep their
+own limits. Handwritten and advanced JSON definitions still control
+the runtime and GPU request independently. Set both for CUDA training.
+
+For a local trial, set `CUDA_VISIBLE_DEVICES` in the calling process before
+starting Tuldok. The isolated package inventory hides CUDA. A first trial
+connection needs the [GPU slot](#the-gpu-lock) for its device check. If
+busy, the step is already saved. Wait, connect the named environment and
+review the step with `tu plan project steps/NAME --scratch`. A connected
+trial can wait for the slot like other builds. A local CUDA trial refusal
+leaves no trainer process. For a failed check, fix the environment and
+use `tu check-environment project cuda` with the appropriate runtime name.
+
+Once a CUDA command holds the slot, Tuldok checks availability with the
+launch mask, verifies the declared package versions and compares the
+interpreter and device report to the recorded check. A mismatch stops
+launch. Check the environment again before reviewing new work. The device
+name alone cannot distinguish two boards of the same model. Queue and
+interpreter checks are outside the command's wall limit. This procedure
+cannot prove that arbitrary code places every tensor on CUDA. The script
+owns placement. See [GPU memory checks](#gpu-memory-checks) for optional
+device monitoring.
+
+### Reviewing a trial
+
 The trial saves definitions and the local binding before confirmation.
 Review the proposed working files, selected runtime, inputs, commands,
 output roles, variable names and limits. Unknown costs stay unknown.
-TrialReview.seconds and disk_gb can include fractional values.
+`TrialReview.device` names the environment device. `cuda` carries the last
+CUDA report or null. TrialReview.seconds and disk_gb can include fractional values.
 The plan supplies the exact run-directory threshold in bytes.
 Limits apply to the new command. The launcher checks elapsed time
 and disk usage periodically. One requested CPU thread is advisory.

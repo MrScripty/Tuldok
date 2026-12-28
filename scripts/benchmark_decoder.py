@@ -1,0 +1,137 @@
+"""Run the B3 counterbalanced first-build comparison on one Linux CPU core."""
+import argparse
+from importlib import metadata
+import os
+from pathlib import Path
+import shutil
+from statistics import median
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts import benchmark_research as b1, profile_decoder  # noqa: E402
+
+REFERENCE = b1.ROOT / 'docs/plans/single-computer-ai-research/b1-cpu.json'
+
+
+def quiet_start():
+    deadline = time.monotonic() + 180
+    while True:
+        readings = profile_decoder.pressure()
+        if all(0 <= row['avg10'] < 1 for row in readings.values()):
+            return readings
+        if time.monotonic() >= deadline:
+            raise RuntimeError('Host still busy after 180 s. Keep the measurements so far.')
+        time.sleep(2)
+
+
+def assess(host, fit, engine, core):
+    phases, window = host['phases'], host['window']
+    b1.require(host['affinity'] == [core] and phases['update']['count'] == fit['updates'] - 2,
+               'Unexpected training affinity or update count.')
+    b1.require(phases['serialize']['count'] == 1 and phases['sync']['count'] >= 1
+               and phases['hash']['count'] == int(engine == 'tuldok'), 'Missing checkpoint phase.')
+    b1.require(0 < window['wall'] <= fit['seconds'] and 0 < window['process']
+               and sum(row['seconds'] for row in phases.values()) <= window['wall'],
+               'Invalid or overlapping measurements.')
+    flags = []
+    if fit['peak_rss_kib'] > 4 * 1024**2:
+        flags.append('trainer RSS above 4 GiB')
+    for key in ('cpu', 'io', 'waiting'):
+        value = window[key]
+        if value is not None and value > 0.05 * window['wall']:
+            flags.append(key + ' above 5%')
+    return flags
+
+
+def summary(rows):
+    b1.require(len(rows) == 9, 'Require all three rounds.')
+    by_engine = {e: [] for e in b1.ENGINES}
+    flags = []
+    for i, row in enumerate(rows):
+        index, position = divmod(i, 3)
+        engine = b1.order(index)[position]
+        b1.require(row['engine'] == engine and row['round'] == index + 1, 'Unbalanced execution order.')
+        by_engine[engine].append(row['training']['rate'])
+        flags.extend(f'{engine} round {index + 1} {flag}' for flag in row['flags'])
+    rates = {e: median(values) for e, values in by_engine.items()}
+    ratios = {e: rate / rates['direct'] for e, rate in rates.items()}
+    for e, ratio in ratios.items():
+        if ratio < 0.90:
+            flags.append(e + ' median below 90% of direct')
+    rounds = []
+    for index in range(3):
+        rounds.append([e for e, values in by_engine.items() if values[index] < 0.90 * by_engine['direct'][index]])
+    return dict(median_rate=rates, relative_rate=ratios, below_floor_by_round=rounds, flags=flags)
+
+
+def run_trial(base, engine, options, expected):
+    template, jobs, design, bench = b1.prepare(base, 'byte-decoder', 'reference', None)
+    sources = b1.digest({str(p.relative_to(template)): b1.file_digest(p)
+                         for p in (template / 'code').rglob('*') if p.is_file()})
+    recipe = template / 'project/recipes/decoder.json'
+    doc = b1.read(recipe)
+    job = jobs['fit']
+    b1.require(sources == expected['sources'] and job['settings'] == expected['settings'],
+               'Study source or settings differ from B1.')
+    shutil.copyfile(profile_decoder.__file__, template / 'code/profile_decoder.py')
+    job['sources'].append('profile_decoder.py')
+    job['command'][1:2] = ['profile_decoder.py', str(options.core)]
+    doc['run'] = job
+    b1.write(recipe, doc)
+    flow = b1.Workflow(template, engine, jobs, design, options.dvc)
+    initial = quiet_start()
+    b1.require(shutil.disk_usage(base).free >= 6 << 30, 'Need at least 6 GiB free before a build.')
+    dirs, row = flow.request('first')
+    verified, fit = b1.verify_fit(dirs, jobs, 'tokens')
+    panel = b1.verify_results(dirs['evaluate'], bench, design['metric'], 1)
+    ranking = panel.pop('cases')
+    verified.update(panel)
+    b1.require(verified == expected['fingerprint']
+               and ranking == expected['workflows']['direct']['requests'][0]['ranking'],
+               'Results differ from the original B1 study.')
+    host = b1.read(dirs['fit'] / 'host.json')
+    save, = b1.read(dirs['fit'] / 'fit.json')['snapshots']
+    return dict(engine=engine, setup_seconds=flow.setup, initial=initial, build=row, host=host,
+                save=save, training=fit, fingerprint=b1.digest(verified), ranking=ranking,
+                flags=assess(host, fit, engine, options.core))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('destination', type=Path, help='new directory outside Git for results')
+    parser.add_argument('--dvc', type=Path, required=True, help='absolute DVC 3.68.0 executable path')
+    parser.add_argument('--core', type=int, required=True, help='permitted logical CPU number for all trainers')
+    options = parser.parse_args()
+    root = options.destination.resolve()
+    b1.require(not root.is_relative_to(b1.ROOT) and not any((p / '.git').exists() for p in root.parents),
+               'Choose a new directory outside Git.')
+    b1.require(options.dvc.is_absolute() and options.core in os.sched_getaffinity(0), 'Check DVC path and core.')
+    b1.require(os.environ.get('TULDOK_DATABASE_URL'), 'Configure a disposable database.')
+    original = b1.read(REFERENCE)
+    packages = {key: metadata.version(key) for key in original['packages']}
+    b1.require(packages == original['packages'] and packages['torch'].endswith('+cpu'), 'Use the B1 CPU environment.')
+    b1.require(b1.file_digest(Path(b1.__file__)) == original['script'], 'The B1 runner changed.')
+    root.mkdir(mode=0o700)
+    (root / 'home').mkdir()
+    os.environ.update(HOME=str(root / 'home'), CUDA_VISIBLE_DEVICES='')
+    b1.require(b1.invoke(root, options.dvc, '--version').strip() == original['dvc'], 'Use DVC 3.68.0.')
+    report = dict(protocol='B3', core=options.core, reference=b1.file_digest(REFERENCE),
+                  harness=b1.file_digest(Path(__file__)), profile=b1.file_digest(Path(profile_decoder.__file__)),
+                  packages=packages, trials=[])
+    for index in range(3):
+        for engine in b1.order(index):
+            print(f'Round {index+1} {engine}', flush=True)
+            with tempfile.TemporaryDirectory(dir=root) as temp:
+                row = run_trial(Path(temp), engine, options, original['studies']['byte-decoder'])
+                report['trials'].append(dict(round=index + 1, **row))
+                b1.write(root / 'progress.json', report)
+                print(row['training']['rate'], row['flags'], flush=True)
+    report['summary'] = summary(report['trials'])
+    b1.write(root / 'report.json', report)
+    print(report['summary'])
+
+
+if __name__ == '__main__':
+    main()

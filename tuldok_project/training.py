@@ -26,6 +26,8 @@ import os
 import threading
 from array import array
 
+from tuldok_log import checkpoints
+
 from . import inside, inside_shapes
 from .inside_archive import locate
 from .errors import ProjectError
@@ -67,6 +69,7 @@ class Run:
 
     def __init__(self, run_id, state, output):
         self.run_id, self.state = run_id, state
+        self.output = output
         self.root = os.path.realpath(output) if output and os.path.isdir(output) else None
 
     @property
@@ -415,13 +418,36 @@ def _started(run):
 
 # ----------------------------------------------------------------------------- operations
 
+def recovery(run):
+    """List run-bound manifests only. No payload verification, deserialization or automatic selection."""
+    result = {'status': 'none', 'count': 0, 'checkpoints': []}
+    if run.root is None:
+        return result
+    try:
+        entries = checkpoints.discover(run.output)
+    except checkpoints.UnsupportedCheckpoint:
+        return dict(result, status='unsupported')
+    except checkpoints.CheckpointError:
+        return dict(result, status='invalid')
+    except OSError:
+        return dict(result, status='unavailable')
+    if not entries:
+        return result
+    if any(item.run_id != run.run_id for item in entries):
+        return dict(result, status='invalid')
+    return {'status': 'listed', 'count': len(entries),
+            'checkpoints': [dict(step=item.step, identity=item.identity, bytes=item.size, parent=item.parent)
+                            for item in entries[-CHECKPOINTS_SHOWN:]]}
+
+
 def overview(run):
     """The operation training: what the run logged, by series, tensor, sample name and checkpoint."""
     present = run.root is not None and os.path.isdir(os.path.join(run.root, DIRECTORY))
     result = {'run': {'id': run.run_id, 'state': run.state, 'active': run.active}, 'present': present,
               'started_at': _started(run) if present else None, 'series': [], 'lines': 0, 'last_step': None,
               'last_time': None, 'other_keys': [], 'histograms': [], 'histogram_lines': 0, 'samples': [],
-              'sample_lines': 0, 'checkpoints': [], 'problems': [], 'bad_lines': 0, 'truncated': False}
+              'sample_lines': 0, 'checkpoints': [], 'recovery': recovery(run), 'problems': [],
+              'bad_lines': 0, 'truncated': False}
     if not present:
         return result
     problems = []

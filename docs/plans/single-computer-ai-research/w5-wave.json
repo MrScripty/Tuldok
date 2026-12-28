@@ -1,0 +1,249 @@
+{
+  "format": "tuldok_uncertainty_v1",
+  "status": "estimated",
+  "benchmark": {
+    "reference": "benchmarks/held-out",
+    "commit": "b061233256621da7b0cd8b667b181a50a83295d8",
+    "metric": {
+      "id": "error",
+      "title": "Prediction error (RMSE)",
+      "better": "lower"
+    },
+    "cases": {
+      "dataset": "datasets/waves",
+      "split": "test",
+      "count": 400
+    },
+    "inputs": {
+      "cases": {
+        "output": "data",
+        "run_id": "48291bbb9b954225a4887b818eb75ba0",
+        "reference": "datasets/waves"
+      }
+    },
+    "evaluator_sha256": "d8dd26690220754a42c5c8d3e7049150e3167d6b47a297684ce05c58124cc761"
+  },
+  "unit": "fit-case",
+  "group_by": [],
+  "contrast": "candidate_minus_baseline",
+  "weighting": "equal_at_each_level",
+  "independence": "assumed",
+  "pairs": [
+    {
+      "baseline": {
+        "run": "86a34f5e467440ef9aba5ed6146437b1",
+        "subject": "wave-0-3",
+        "content_sha256": "44c5dfc88e47e9cb2c6d8e1ae0a24d546752710bbecc1cc2fd0b430e833fc6a0",
+        "fit": {
+          "run": "52b009d9a54e4512ad5c3f0332be36b6",
+          "reference": "recipes/wave-0-3",
+          "commit": "b061233256621da7b0cd8b667b181a50a83295d8",
+          "seed": 3,
+          "continued": false,
+          "design_sha256": "029f63823eeb3332ee745aba7014c960c2ffb86024ac8c0a29b624b6b9694118"
+        },
+        "training_runs": [
+          "52b009d9a54e4512ad5c3f0332be36b6"
+        ]
+      },
+      "candidate": {
+        "run": "e5f0c22075e04d56846eced50345a4a2",
+        "subject": "wave-1-3",
+        "content_sha256": "ad6ba37373ed4dc097b1c16b44775601a2383cd40b2bbf4d29cd5a0b0444b231",
+        "fit": {
+          "run": "3058dc0045e34b25b888bef449c498bc",
+          "reference": "recipes/wave-1-3",
+          "commit": "b061233256621da7b0cd8b667b181a50a83295d8",
+          "seed": 3,
+          "continued": false,
+          "design_sha256": "42a2242dd732b4aecaea4a4b74b24f33a509ca17ba9b92e34294321355f5ab14"
+        },
+        "training_runs": [
+          "3058dc0045e34b25b888bef449c498bc"
+        ]
+      },
+      "keys": 400,
+      "cases": 400,
+      "paired": 400,
+      "missing": 0,
+      "missing_examples": [],
+      "missing_truncated": false
+    },
+    {
+      "baseline": {
+        "run": "09e1ef13184a4b4189005f2c4f03c1aa",
+        "subject": "wave-0-7",
+        "content_sha256": "1835441b44876c6dae05e64ac740aea4bf56c6e47ae2e5b486dbfccef5bcc0a3",
+        "fit": {
+          "run": "5e68ecb856274dcead73aa280d7f36f6",
+          "reference": "recipes/wave-0-7",
+          "commit": "b061233256621da7b0cd8b667b181a50a83295d8",
+          "seed": 7,
+          "continued": false,
+          "design_sha256": "029f63823eeb3332ee745aba7014c960c2ffb86024ac8c0a29b624b6b9694118"
+        },
+        "training_runs": [
+          "5e68ecb856274dcead73aa280d7f36f6"
+        ]
+      },
+      "candidate": {
+        "run": "b275d57fef3a43b1a5866b73681bd7f3",
+        "subject": "wave-1-7",
+        "content_sha256": "2150f6c2c9a0e88a8564df945d267becbf8c93602a80a7d9abd4dc63fcac784a",
+        "fit": {
+          "run": "d9c9e0b6f1c64820b8b31726678ab085",
+          "reference": "recipes/wave-1-7",
+          "commit": "b061233256621da7b0cd8b667b181a50a83295d8",
+          "seed": 7,
+          "continued": false,
+          "design_sha256": "42a2242dd732b4aecaea4a4b74b24f33a509ca17ba9b92e34294321355f5ab14"
+        },
+        "training_runs": [
+          "d9c9e0b6f1c64820b8b31726678ab085"
+        ]
+      },
+      "keys": 400,
+      "cases": 400,
+      "paired": 400,
+      "missing": 0,
+      "missing_examples": [],
+      "missing_truncated": false
+    },
+    {
+      "baseline": {
+        "run": "3c8a6176a7834bbc948195e55626f05e",
+        "subject": "wave-0-11",
+        "content_sha256": "1475d4d6f927b247bd1f676edf7a86e87889321019abbc6d0bda21d3845a9706",
+        "fit": {
+          "run": "56b38ac482614c82b84449d63b4db6ff",
+          "reference": "recipes/wave-0-11",
+          "commit": "b061233256621da7b0cd8b667b181a50a83295d8",
+          "seed": 11,
+          "continued": false,
+          "design_sha256": "029f63823eeb3332ee745aba7014c960c2ffb86024ac8c0a29b624b6b9694118"
+        },
+        "training_runs": [
+          "56b38ac482614c82b84449d63b4db6ff"
+        ]
+      },
+      "candidate": {
+        "run": "b0b903b980dc4436905b4f6922420329",
+        "subject": "wave-1-11",
+        "content_sha256": "0a699c221c849a60b50a3c7338a48cfc261347ffabbf5b7d94f548c9f2d3a0b5",
+        "fit": {
+          "run": "c1b27b6a2a6c43bea5ee52fa05f592c9",
+          "reference": "recipes/wave-1-11",
+          "commit": "b061233256621da7b0cd8b667b181a50a83295d8",
+          "seed": 11,
+          "continued": false,
+          "design_sha256": "42a2242dd732b4aecaea4a4b74b24f33a509ca17ba9b92e34294321355f5ab14"
+        },
+        "training_runs": [
+          "c1b27b6a2a6c43bea5ee52fa05f592c9"
+        ]
+      },
+      "keys": 400,
+      "cases": 400,
+      "paired": 400,
+      "missing": 0,
+      "missing_examples": [],
+      "missing_truncated": false
+    },
+    {
+      "baseline": {
+        "run": "d3872b3f4fed4003a3e06898b7aa2583",
+        "subject": "wave-0-19",
+        "content_sha256": "1c34890c96a9067b0004464b115d2b280ef42e111cec94b61016b77b74b93f61",
+        "fit": {
+          "run": "cd5900338e3b4de2955605a4251e6c2f",
+          "reference": "recipes/wave-0-19",
+          "commit": "b061233256621da7b0cd8b667b181a50a83295d8",
+          "seed": 19,
+          "continued": false,
+          "design_sha256": "029f63823eeb3332ee745aba7014c960c2ffb86024ac8c0a29b624b6b9694118"
+        },
+        "training_runs": [
+          "cd5900338e3b4de2955605a4251e6c2f"
+        ]
+      },
+      "candidate": {
+        "run": "2bda0905eb7d4a63a0991db751b2b7c1",
+        "subject": "wave-1-19",
+        "content_sha256": "764290931a256d51545ba066f9edfc05a2aff674ccdfe12f5d2f6c754d637222",
+        "fit": {
+          "run": "ea63a85fb99c47cc976cfee4bceecfd0",
+          "reference": "recipes/wave-1-19",
+          "commit": "b061233256621da7b0cd8b667b181a50a83295d8",
+          "seed": 19,
+          "continued": false,
+          "design_sha256": "42a2242dd732b4aecaea4a4b74b24f33a509ca17ba9b92e34294321355f5ab14"
+        },
+        "training_runs": [
+          "ea63a85fb99c47cc976cfee4bceecfd0"
+        ]
+      },
+      "keys": 400,
+      "cases": 400,
+      "paired": 400,
+      "missing": 0,
+      "missing_examples": [],
+      "missing_truncated": false
+    }
+  ],
+  "shared_training_runs": [],
+  "units": 4,
+  "estimate": {
+    "baseline": 0.061724508311985664,
+    "candidate": 0.05650062426489301,
+    "difference": -0.005223884047092648
+  },
+  "interval": {
+    "low": -0.0068861554094175,
+    "high": -0.003572624158484452,
+    "level": 0.95,
+    "resamples": 2000,
+    "seed": 20261119,
+    "method": "paired_crossed_percentile"
+  },
+  "examples": [
+    {
+      "unit": 0,
+      "baseline": 0.0617602347598198,
+      "candidate": 0.05730143838942868,
+      "difference": -0.004458796370391122,
+      "baseline_seed": 3
+    },
+    {
+      "unit": 1,
+      "baseline": 0.06331950071447537,
+      "candidate": 0.05897593346908502,
+      "difference": -0.004343567245390339,
+      "baseline_seed": 7
+    },
+    {
+      "unit": 2,
+      "baseline": 0.061748887509516355,
+      "candidate": 0.05511426861522163,
+      "difference": -0.006634618894294728,
+      "baseline_seed": 11
+    },
+    {
+      "unit": 3,
+      "baseline": 0.06006941026413112,
+      "candidate": 0.05461085658583672,
+      "difference": -0.005458553678294405,
+      "baseline_seed": 19
+    }
+  ],
+  "truncated": false,
+  "issues": [],
+  "warnings": [
+    "Few fits or panel units. Coverage may fall well below 95%. Collect more independent observations on the smaller axis.",
+    "Crossed intervals can be too wide when variation is mostly specific to each combination of seed and panel unit."
+  ],
+  "axes": {
+    "fits": 4,
+    "panel_unit": "case",
+    "panel_units": 400
+  }
+}

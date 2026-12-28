@@ -50,7 +50,7 @@ def _parse(path):
         return ast.parse(raw.decode('utf-8-sig'))
 
 
-def _local_kind(root, notes=None):
+def _local_kind(root, notes=None, *, strict=False):
     """Cache one review only. Links and special files require manual review."""
     @cache
     def kind(name):
@@ -66,6 +66,8 @@ def _local_kind(root, notes=None):
         except FileNotFoundError:
             return None
         except OSError:
+            if strict:
+                raise ProjectError(f'Cannot inspect {name}. Check permissions or declare manually.', 'invalid') from None
             if notes is None:
                 raise
             notes[f'Cannot inspect {name}. Review manually.'] = None
@@ -74,6 +76,8 @@ def _local_kind(root, notes=None):
             return 'directory'
         if stat.S_ISREG(bits):
             return 'file'
+        if strict:
+            raise ProjectError(f'Cannot capture a link or special file at {name}. Declare manually.', 'invalid')
         if notes is None:
             raise ValueError
         notes[f'Skipped link or special file {name}. Review manually.'] = None
@@ -102,7 +106,8 @@ def local_entries(root, env, *entries):
     return [_entry_files(entry, root, env, kind) for entry in entries]
 
 
-def review(root, command):
+def review(root, command, *, external=None):
+    """Suggest paths. Opt-in capture also needs complete, readable local modules and import origins."""
     python3 = (isinstance(command, (list, tuple)) and bool(command) and command[0] == 'python3'
                and all(isinstance(word, str) for word in command))
     if not python3 and not documents.is_python_command(command):
@@ -129,7 +134,7 @@ def review(root, command):
         notes['No interpreter or version was selected. For a saved declaration, use python with '
               'the intended environment.'] = None
 
-    kind = _local_kind(root, notes)
+    kind = _local_kind(root, notes, strict=external is not None)
 
     def include(name, *, python=True):
         if name in paths:
@@ -146,6 +151,7 @@ def review(root, command):
     directory = Path(next(iter(paths))).parent if mode == 'script' else Path('.')
     search = dependencies.python_search({}, flags, directory='' if directory == Path('.') else str(directory))
     visited = set()
+    local = set()
 
     def inspect_path(name, node):
         if isinstance(node, ast.Call):
@@ -166,20 +172,38 @@ def review(root, command):
 
     def inspect_import(name, module, optional):
         if module not in visited:
+            top = module.partition('.')[0]
             try:
                 for path in dependencies.module_files(root, module, search, kind, entry=False):
                     include(path)
+                    if external is not None:
+                        # A namespace may only yield files for a later
+                        # from-import member, after visiting the bare root.
+                        local.add(top)
+                        external.pop(top, None)
             except snapshot.SnapshotError:
                 if not optional:
+                    if external is not None:
+                        raise ProjectError(f'Cannot resolve {module} in {name}. Check local packages or declare '
+                                           'manually with script --preview.', 'invalid') from None
                     notes[f'Check import {module} in {name}.'] = None
                 return
             visited.add(module)
+        if external is not None and not optional:
+            top = module.partition('.')[0]
+            if top not in local:
+                external.setdefault(top, name)
+                if len(external) > 256:
+                    raise ProjectError('Too many imports to capture. Declare packages manually.', 'invalid')
 
     for name in pending:
         package = Path(name).relative_to(directory).parent.parts
         try:
             tree = _parse(root / name)
         except (OSError, ValueError, SyntaxError, RecursionError):
+            if external is not None:
+                raise ProjectError(f'Cannot scan {name}. Check syntax, UTF-8 and the 1 MiB limit or declare '
+                                   'manually with script --preview.', 'invalid') from None
             notes[f'Cannot parse {name}. Check syntax, UTF-8 and the 1 MiB limit.'] = None
             continue
         for node in ast.walk(tree):
@@ -190,5 +214,7 @@ def review(root, command):
                     for module, optional in _imports(node, package):
                         inspect_import(name, module, optional)
                 except ValueError:
+                    if external is not None:
+                        raise ProjectError(f'Check relative imports in {name} before capture.', 'invalid') from None
                     notes[f'Check relative imports in {name}.'] = None
     return {'sources': list(paths), 'notes': list(notes)}

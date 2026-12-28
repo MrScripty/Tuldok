@@ -217,7 +217,7 @@ def _benchmark_text(original, command, sources, edits, diff):
 def _can_explain_missing_step_limit(project, run):
     resources, outputs = run.get('resources', {}), run.get('outputs')
     command, environment = run.get('command'), documents.parse_reference(run.get('environment'))
-    if (not isinstance(resources, dict) or 'wall_hours' in resources or resources.get('gpu')
+    if (not isinstance(resources, dict) or 'wall_hours' in resources
             or not isinstance(outputs, dict) or not outputs
             or not environment or environment[0] != 'environments'
             or not documents.is_python_command(command)):
@@ -230,7 +230,8 @@ def _can_explain_missing_step_limit(project, run):
         runtime = project.definition_record(run['environment'])
     except ProjectError:
         return False  # Keep the generic refusal if the saved runtime cannot be verified.
-    return not (runtime['removed'] or runtime['unsaved']) and runtime['document'].get('device') == 'cpu'
+    return not (runtime['removed'] or runtime['unsaved']) and (
+        runtime['document'].get('device') == ('cuda' if resources.get('gpu') else 'cpu'))
 
 
 def propose(project, parent, name, *, replace=None, drop=(), append=(), outputs=None, script=None, module=None,
@@ -263,8 +264,8 @@ def propose(project, parent, name, *, replace=None, drop=(), append=(), outputs=
                                'invalid')
         raise ProjectError('Choose a Python step with an environment, named outputs and a wall limit.', 'invalid')
     runtime = project.definition_record(run['environment'])
-    if not benchmark and runtime['document']['device'] != 'cpu':
-        raise ProjectError('Only local CPU steps can be tried this way.', 'invalid')
+    if not benchmark and runtime['document']['device'] == 'cuda' and not run['resources'].get('gpu'):
+        raise ProjectError('A CUDA variant needs a parent with run.resources.gpu set to true.', 'invalid')
     outputs = {} if outputs is None else outputs
     edits = dict(replace={} if replace is None else replace, drop=drop, append=append, outputs=outputs)
     if script is not None:

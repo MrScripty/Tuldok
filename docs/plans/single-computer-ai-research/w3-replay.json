@@ -1,0 +1,104 @@
+{
+  "revision": "c11303723afb8782345a80dbebf426baddefc28f",
+  "torch": "2.14.0+cpu",
+  "numpy": "2.3.5",
+  "same_host": true,
+  "separate_databases": true,
+  "matching_array_sha256": {
+    "train_inputs": "08c496d5e8ca11f37a0a872c9ca4a3af904b9333bc0e30a61473474ad95f0438",
+    "train_targets": "efde94ebd0d7692857a6d91c369ed7a77413843684547ff887f2e9f8b63e672c",
+    "test_inputs": "95ad3ad62251dfb63405d551b7ba24c61c8fc36db43e1a44374a8b327d0fda3f",
+    "test_targets": "3271819fdbc5c2ef6a8223c909fb80af62961ee43206b7b91f94fec3543ac181"
+  },
+  "exact_estimates_and_interval": true,
+  "subjects": {
+    "wave-0-11": {
+      "replay_benchmark": "26c15a00fac84f70b13b71fd2ba62779",
+      "replay_fit": "1e16ed509bf84059ab6b92a9ec21e659",
+      "matched_errors": 400,
+      "matched_tensors": 6,
+      "matched_parameters": 86544,
+      "tensor_bytes_sha256": "471e60d05b04c0be19bffea1c7629b08fa408c9eac2477eb038ef62c668a94d1",
+      "error_sha256": "52453da42f64f43f22b6d13cac9085aa2c7411d69d890b36ae827b42baad6fbf",
+      "timing_passes": 50,
+      "changed_timings": 50
+    },
+    "wave-0-19": {
+      "replay_benchmark": "5b8509ae2bc94b59b934923882c6ebed",
+      "replay_fit": "5e70a0a7443a47c1bca7730010358733",
+      "matched_errors": 400,
+      "matched_tensors": 6,
+      "matched_parameters": 86544,
+      "tensor_bytes_sha256": "618cb5e8d8d5634f5877abecac99aafcb668dcb757b751813d7ae20599a5444c",
+      "error_sha256": "2d5827de03543b12b9a5ea4931716c7ee7fd4c4209c69448ccd145546c506813",
+      "timing_passes": 50,
+      "changed_timings": 50
+    },
+    "wave-0-3": {
+      "replay_benchmark": "cfe9d97d3ade445aa91b4c0aa8db5267",
+      "replay_fit": "9e0a3a5213084218aaa4174196ea74ad",
+      "matched_errors": 400,
+      "matched_tensors": 6,
+      "matched_parameters": 86544,
+      "tensor_bytes_sha256": "f7a52c7f784fc2bb24829c3d48358531089e110422a0be64011a77aae6edab60",
+      "error_sha256": "dd862407dc2df6031f5f63f78e960928c34610691a40c4d2e4ced80e24dc6a37",
+      "timing_passes": 50,
+      "changed_timings": 50
+    },
+    "wave-0-7": {
+      "replay_benchmark": "4ccef2513b97466c8fbf7282ac07a689",
+      "replay_fit": "59a7d8a7542a4b6da9074a373bd633f3",
+      "matched_errors": 400,
+      "matched_tensors": 6,
+      "matched_parameters": 86544,
+      "tensor_bytes_sha256": "1c00576e5d00c16e1139b79489bd3f931c17d3ab1260d22cf8975a79a1ae335a",
+      "error_sha256": "14b88c8993701f2c001f80594303b19cac05a4b93b2ac7e0e7c1208e43573cf0",
+      "timing_passes": 50,
+      "changed_timings": 50
+    },
+    "wave-1-11": {
+      "replay_benchmark": "fce81294ed29424cbe248875b020dcbe",
+      "replay_fit": "62c841d54e8042578ca42dcdf16ca5e4",
+      "matched_errors": 400,
+      "matched_tensors": 6,
+      "matched_parameters": 86544,
+      "tensor_bytes_sha256": "d46c10e3ecc95c1b0acd4f3b5aa58de8b9dd43173942a8c680494f9a1adc944a",
+      "error_sha256": "d444e76c6b558632e8f2b8a5aea970efefe51d2ac6f9015243b3aefe3df3e227",
+      "timing_passes": 50,
+      "changed_timings": 50
+    },
+    "wave-1-19": {
+      "replay_benchmark": "4f9890119186474bb120ae6d9d0c6d4c",
+      "replay_fit": "68f11dbc7f974d268bb6f4aba67cd322",
+      "matched_errors": 400,
+      "matched_tensors": 6,
+      "matched_parameters": 86544,
+      "tensor_bytes_sha256": "500ba07a81c972043a25b730da36a7600e2900e5e246ccea0b53e62564142344",
+      "error_sha256": "2ca6657bcc40e52099cc2dfe9129db7b66131c9cdc199de3e502930347646147",
+      "timing_passes": 50,
+      "changed_timings": 50
+    },
+    "wave-1-3": {
+      "replay_benchmark": "8f568be692a9474ea0b007f5041e19d8",
+      "replay_fit": "e2f6acda9a814f72b77ae9b5391fbad2",
+      "matched_errors": 400,
+      "matched_tensors": 6,
+      "matched_parameters": 86544,
+      "tensor_bytes_sha256": "a84f592f810fa3ff20b2d2266b9d443cdaa63e62f62298ac2ffa1108881d09b6",
+      "error_sha256": "82f26263340b2a797de5b187fbe38b44c33c40e170d4297dbf5cb2ade4252fc5",
+      "timing_passes": 50,
+      "changed_timings": 50
+    },
+    "wave-1-7": {
+      "replay_benchmark": "e96a5a04fbab49c7801a1cd910477437",
+      "replay_fit": "51674fc41ebb4121a465d80c9ab82b16",
+      "matched_errors": 400,
+      "matched_tensors": 6,
+      "matched_parameters": 86544,
+      "tensor_bytes_sha256": "562a020e975d817ba869c587025d0154619d1f3e02490b511bff3a9f39a12a74",
+      "error_sha256": "08fc1df2f869229be0dcbad6985f5f9239b92fdac64fcb8d57c6418343f43ba5",
+      "timing_passes": 50,
+      "changed_timings": 50
+    }
+  }
+}

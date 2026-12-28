@@ -181,6 +181,7 @@ const cells = (row, model, rows, cols) => evaluate(`(${CELLS})(${JSON.stringify(
     group: [...document.querySelectorAll('tr.cmpv-group th')].map(t => t.textContent), metrics: [...document.querySelectorAll('tr.cmpv-metric')].map(r => [r.dataset.metric, [...r.querySelectorAll('td')].map(t => [Number(t.dataset.value), Number(t.dataset.low), Number(t.dataset.high), t.classList.contains('best')])]),
     front: [...document.querySelectorAll('tr.cmpv-front td')].map(t => [t.dataset.on, t.dataset.nsig]), tab: document.querySelector('#tabs [aria-current]').dataset.tab }))()`);
   assert.deepEqual(t1.cols, MODELS, 'One column per model, in the set\'s order'); assert.equal(t1.tab, 'compare');
+  assert.match(await evaluate(`document.querySelector('table.cmpv').textContent`), /assumes independent cases/);
   assert.deepEqual(t1.diffs.map(d => d[1]), ['change', 'derived_from', 'run.inputs.extra', 'run.settings.learning_rate', 'run.settings.optimizer', 'run.settings.width'], 'Only the paths that differ, in order');
   assert.deepEqual(t1.diffs.map(d => d[0]), ['change', 'parent', 'data', 'setting', 'setting', 'setting']);
   assert.deepEqual(t1.diffs[3][2], ['0.01', '0.001', '0.001']); assert.deepEqual(t1.diffs[1][2], ['—', '—', 'recipes/cm-b']);
@@ -226,6 +227,7 @@ const cells = (row, model, rows, cols) => evaluate(`(${CELLS})(${JSON.stringify(
   // ---- 3 and 4. Benchmarks: parallel coordinates, brushing, intervals --------------------------------------------------
   await load('light', 'benchmark=' + BENCH, 'benchmarks');
   await until(() => evaluate(`!!document.querySelector('.bench-iv') && !!document.querySelector('section.pc svg')`), 'the intervals and parallel coordinates'); await settled('benchmarks with intervals');
+  assert.match(await evaluate(`document.querySelector('.bench-iv').textContent`), /assumes independent cases/);
   await until(() => evaluate(`document.querySelectorAll('.benchmark-evidence .fld-cv').length === 3`), 'retained worst-output panels');
   const retained = await evaluate(`(() => { const section = document.querySelector('.benchmark-evidence');
     return { caseId: section.querySelector('[data-key="retained-case"]').value,

@@ -40,6 +40,15 @@ def configuration(directory):
         ('user', 'tuldok'), ('passfile', directory / 'app.pgpass')))
 
 
+def checked_pg_ctl():
+    pg_ctl = postgres_program('pg_ctl')
+    version = subprocess.check_output([pg_ctl, '--version'], text=True)
+    match = re.search(r'PostgreSQL\) (\d+)', version)
+    if not match or not 16 <= int(match.group(1)) <= 18:
+        raise RuntimeError('This helper requires PostgreSQL 16–18.')
+    return pg_ctl
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('init', 'start', 'stop', 'status', 'env'))
@@ -53,11 +62,7 @@ def main():
             raise RuntimeError('Initialize this service before requesting its configuration.')
         print('export TULDOK_DATABASE_URL=' + shlex.quote(configuration(directory)))
         return
-    pg_ctl = postgres_program('pg_ctl')
-    version = subprocess.check_output([pg_ctl, '--version'], text=True)
-    match = re.search(r'PostgreSQL\) (\d+)', version)
-    if not match or not 16 <= int(match.group(1)) <= 18:
-        raise RuntimeError('This helper requires PostgreSQL 16–18.')
+    pg_ctl = checked_pg_ctl()
     if args.action == 'init':
         if directory.exists() and any(directory.iterdir()):
             raise RuntimeError('Service directory is not empty; initialization never replaces existing state.')
@@ -102,6 +107,12 @@ def main():
             command += ['-w', '-m', 'fast', 'stop']
         else:
             command += ['status']
+            result = subprocess.run(command)
+            if result.returncode == 3:
+                # A stopped cluster is an ordinary status, not a failed command.
+                raise SystemExit(1)
+            result.check_returncode()
+            return
         subprocess.run(command, check=True)
 
 

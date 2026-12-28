@@ -19,7 +19,8 @@ class TrialDeclineCli(unittest.TestCase):
         step = dict(target=target, environment='environments/cpu',
                     definition={'run': {'outputs': {'cases': {'path': 'cases.csv', 'role': 'file'}}}})
         project = SimpleNamespace(definition_record=lambda _ref: {'document': step['definition']})
-        runtime = {'interpreter': '/already-selected/python', 'python': '3.12', 'packages': {}}
+        runtime = {'interpreter': '/already-selected/python', 'python': '3.12', 'packages': {},
+                   'device': 'cpu', 'found': {'packages': {}}}
 
         class Plan(dict):
             review = 'exact-plan'

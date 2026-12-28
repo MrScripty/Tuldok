@@ -166,12 +166,15 @@ def interval_set(values, statistics=STATISTICS, *, resamples=RESAMPLES):
 def difference(first, second, name, *, resamples=RESAMPLES):
     """The interval of statistic(first) − statistic(second), first and second {case key: value} (section 2).
 
-    {low, high, paired, count, significant}; None when either has fewer than MIN_VALUES values.
+    Return None with insufficient measurements on either side or insufficient pairs in overlapping samples.
     """
     if len(first) < MIN_VALUES or len(second) < MIN_VALUES:
         return None
     rng, draws = random.Random(SEED), []
     shared = sorted(set(first) & set(second))
+    if 0 < len(shared) < MIN_VALUES:
+        # Shared cases rule out treating these samples as disjoint.
+        return None
     if len(shared) >= MIN_VALUES:
         a, b, m = [float(first[key]) for key in shared], [float(second[key]) for key in shared], len(shared)
         positions = range(m)

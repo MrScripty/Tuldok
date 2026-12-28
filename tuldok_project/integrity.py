@@ -242,13 +242,14 @@ def tree_digest(root, *, snapshot=False, ahead=None):
     return _tree_digest(root, snapshot, {}, 0, ahead=ahead)
 
 
-def verified_files(root, expected, paths, *, limit, digests=None, optional=False):
+def verified_files(root, expected, paths, *, limit, digests=None, optional=False, total_limit=None):
     """Capture selected regular files during the same walk that checks their product identity."""
     selected = {path: None for path in paths}
     # Only publish requested leaf hashes once the full product has passed.
     leaves = dict.fromkeys(digests) if digests is not None else {}
     # Optional files can be absent or too large to display. Their bytes still count toward identity.
-    if (not expected or _tree_digest(root, False, selected, limit, leaves, optional=optional) != expected
+    if (not expected or _tree_digest(root, False, selected, limit, leaves, optional=optional,
+                                     total_limit=total_limit) != expected
             or (not optional and None in selected.values())):
         raise OSError('Product identity changed or a declared file is missing.')
     if digests is not None:
@@ -256,11 +257,12 @@ def verified_files(root, expected, paths, *, limit, digests=None, optional=False
     return selected
 
 
-def _tree_digest(root, snapshot, selected, limit, leaves=None, *, optional=False, ahead=None):
+def _tree_digest(root, snapshot, selected, limit, leaves=None, *, optional=False, ahead=None, total_limit=None):
     digest = hashlib.sha256(b'tuldok-code-v1\0' if snapshot else b'tuldok-output-v1\0')
     ahead = ahead or ReadAhead([root], skip=selected)
 
     def visit(directory, prefix):
+        nonlocal total_limit
         before = os.lstat(directory)
         if not stat.S_ISDIR(before.st_mode):
             raise OSError('expected an output directory')
@@ -283,7 +285,10 @@ def _tree_digest(root, snapshot, selected, limit, leaves=None, *, optional=False
                 if not stat.S_ISREG(mode):
                     raise OSError('expected a regular file')
                 selected[relative] = bytearray()
-                leaf = _digest(path, _identity(info), capture=selected[relative], limit=limit)
+                allowed = limit if total_limit is None else min(limit, total_limit)
+                leaf = _digest(path, _identity(info), capture=selected[relative], limit=allowed)
+                if total_limit is not None:
+                    total_limit -= len(selected[relative])
             else:
                 leaf = file_digest(path, info=info, ahead=ahead)
             if leaves and relative in leaves:

@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import agent_api  # noqa: E402
-from tuldok_project import (builds, check, environments, launcher, local, operations, plan,  # noqa: E402
+from tuldok_project import (builds, check, environments, gpu_guard, launcher, local, operations, plan,  # noqa: E402
                             service as service_module, store, sweeps, training)
 from tuldok_project.service import Service  # noqa: E402
 from tuldok_project.store import ProjectError  # noqa: E402
@@ -489,6 +489,30 @@ class Planning(SweepCase):
 
 class Running(SweepCase):
 
+    def test_gpu_sweep_pins_review_and_stops_after_one_failed_device_check(self):
+        base = recipe(dict(self.SETTINGS), group='small')
+        base['run']['resources'] = {'gpu': True}
+        self.keep('recipes/base', base)
+        self.keep('sweeps/s', sweep())
+        helper = self.temporary / 'probe.py'
+        shutil.copyfile(STAND_IN.with_name('project_gpu_probe_stand_in.py'), helper)
+        (self.temporary / 'readings.json').write_text('[{"error":"driver"}]')
+        with mock.patch.object(gpu_guard, 'PROBE', helper), \
+                mock.patch.dict(os.environ, {gpu_guard.RESERVE: '3000', 'CUDA_VISIBLE_DEVICES': ''}):
+            served = self.service()
+            targets = {'targets': ['sweeps/s']}
+            asked = served.call('request_build', targets, AGENT)
+            os.environ[gpu_guard.RESERVE] = '2500'
+            with self.assertRaisesRegex(ProjectError, 'GPU memory policy'):
+                served.call('approve_build', {'request': asked['id']}, OWNER)
+            self.assertFalse((self.temporary / 'count').exists())
+            asked = served.call('request_build', targets, OWNER)
+            done = self.wait_for(served, asked['id'])
+            self.assertEqual(done['state'], 'failed', done)
+            shown = served.call('sweep', {'sweep': 'sweeps/s'}, OWNER)
+            self.assertEqual(len(shown['trials']), 1)
+            self.assertEqual((self.temporary / 'count').read_text(), '1\n')
+
     def test_halving_through_a_service_approved_once(self):
         strategy = {'kind': 'halving', 'seed': 3, 'metric': 'loss', 'better': 'lower', 'min': 2, 'factor': 2}
         self.keep('sweeps/s', sweep(strategy=strategy, budget={'trials': 6},
@@ -716,6 +740,23 @@ class Running(SweepCase):
             self.assertIsNone(old['run']['parameters'])
             self.assertEqual(old['best'], before['best'])
             self.assertEqual({s['path'] for s in old['axes']['settings']}, {'learning_rate', 'width'})
+
+    def test_sweep_pid_reuse_stops_outstanding_trials(self):
+        from test_tuldok_project_builds import reused_pid
+
+        self.keep('sweeps/g', sweep(budget={'trials': 1}))
+        with builds.opened(self.folder) as project:
+            made = plan.build_plan(project, ['sweeps/g'])
+        sweeps.execute(self.folder, made)
+        with builds.opened(self.folder) as project, mock.patch.object(sweeps, '_active', return_value=True):
+            project._execute("UPDATE {schema}.sweep_runs SET state = 'running', finished_at = NULL")
+            project._execute("UPDATE {schema}.sweep_trials SET state = 'running', finished_at = NULL")
+            sweeps.reap(project)
+            self.assertEqual(project._execute('SELECT state FROM {schema}.sweep_runs').fetchone(), ('running',))
+            with reused_pid():
+                sweeps.reap(project)
+            self.assertEqual(project._execute('SELECT state FROM {schema}.sweep_runs').fetchone(), ('failed',))
+            self.assertEqual(project._execute('SELECT state FROM {schema}.sweep_trials').fetchone(), ('stopped',))
 
     def test_sweep_publication_failure_rolls_back_the_plan_and_versions(self):
         self.keep('sweeps/g', sweep(budget={'trials': 1}))

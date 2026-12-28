@@ -26,6 +26,24 @@ module.exports = async function study(phase, {
       const name='new:'+kind+':'+field;
       if(Array.isArray(value))await choose(name,value[0]); else await replace(byKey(name),value);
     }
+    if (phase === 'cuda-author' && kind === 'step') {
+      const status = () => evaluate("document.querySelector('#aside .author-fields [role=status]')?.innerText || ''");
+      await until(async () => (await status()).includes('Reserves the shared GPU'), 'selected CUDA environment');
+      await choose('new:step:environment','environments/cpu');
+      assert.match(await status(), /CUDA is hidden/);
+      await choose('new:step:environment','environments/cuda');
+      assert.match(await status(), /Reserves the shared GPU/);
+      await openPanel('new:properties');
+      await replace(byKey('new:step:seconds'), '0');
+      await press('#aside .author-fields details button');
+      assert.match(await evaluate("document.querySelector('#aside .author-fields [role=alert]').innerText"), /seconds/);
+      await replace(byKey('new:step:seconds'), '45');
+      await press('#aside .author-fields details button');
+      const text = await evaluate("document.querySelector('[data-key=\"new:properties\"]').value");
+      assert.deepEqual(JSON.parse(text).run.resources, {gpu:true, wall_hours:45/3600, disk_gb:2});
+      await replace(byKey('new:properties'), '');
+      await shot('cuda-step');
+    }
     if(kind==='benchmark'||kind==='environment')await shot(kind+'-creation');
     await press('[data-key^="new:"][data-key$=":create"]');
     await until(async()=>{const message=await evaluate("document.querySelector('#aside .refusal')?.innerText"); if(message) throw Error(message); return (await evaluate("location.hash")).includes('edit');},ref,120);
@@ -35,6 +53,24 @@ module.exports = async function study(phase, {
     await hash('overview');
   }
 
+  if (phase === 'cuda-author') {
+    // Authoring only. Never connect an interpreter, submit a build or inspect a physical device.
+    await open('overview');
+    await create('environment','cpu','Standard library',{packages:'stdlib'});
+    await create('environment','cuda','Fixture CUDA',{device:['cuda'], packages:'torch==2.5.1'});
+    await create('step','fit','Bounded fit',{environment:['environments/cuda'], disk:'2',
+      command:'python\nfit.py\n{output}', sources:'fit.py', output:'metrics.json'});
+    await create('recipe','train','CUDA training',{environment:['environments/cuda'],
+      command:'python\nfit.py\n{output}', sources:'fit.py', output:'weights.safetensors'});
+    await press(byKey('save:save'));
+    await until(async()=>!(await api('status')).unsaved.length,'Save CUDA definitions');
+    const read = ref => JSON.parse(fs.readFileSync(path.join(folder, ref + '.json'), 'utf8'));
+    assert.deepEqual(read('steps/fit').run.resources, {gpu:true, wall_hours:45/3600, disk_gb:2});
+    assert.deepEqual(read('recipes/train').run.resources, {gpu:true, wall_hours:60/3600});
+    assert.equal((await api('runs')).runs.length,0);
+    done('Saved GPU scheduling and explicit and default limits without starting work');
+    return;
+  }
   if (phase === 'author') {
     await open('overview');
     await shot('overview');
@@ -55,6 +91,74 @@ module.exports = async function study(phase, {
       await until(async()=>!(await api('status')).unsaved.length,'Save project');
     }
     done('Saved all project definitions');
+    return;
+  }
+  if (phase === 'cuda-scratch' || phase === 'cuda-replay') {
+    const scratch = phase === 'cuda-scratch', ref = 'environments/cuda', target = 'steps/fit';
+    assert.equal(process.env.CUDA_VISIBLE_DEVICES, 'fixture-only');
+    assert.equal(path.basename(CPU), 'fixture-interpreter');
+    if (scratch) {
+      await open('train/env:' + enc(ref));
+      await replace(byKey('envconnect:' + ref + ':field:interpreter'), CPU);
+      await press(byKey('envconnect:' + ref + ':connect'));
+      await until(async () => (await api('environment', {reference:ref})).state === 'ready', 'fixture connection');
+    }
+    await open('overview');
+    await choose('study:target', target);
+    await press(byKey('study:plan'));
+    if (scratch) await press(byKey('request:plan:' + target + ':scratch'));
+    else await press(byKey('plan-compare-recovery'));
+    const submit = byKey('request:plan:' + (scratch ? '' : 'recover:') + target + ':request');
+    await settled('plan');
+    const plan = await until(() => evaluate(`document.querySelector(${JSON.stringify(submit)})?.closest('.plan-view')?.innerText`), 'approval form');
+    assert.match(plan, /GPU/);
+    assert.match(plan, /3000 MiB/);
+    assert.match(plan, /6000 MiB/);
+    assert.match(plan, /45 s/);
+    assert.match(plan, /torch==2.5.1/);
+    await shot(phase);
+    const previous = await newestRequest();
+    await press(submit);
+    const request = await until(async () => {
+      const current = await newestRequest();
+      return current && current.id !== previous?.id ? current : null;
+    }, 'new request');
+    await until(async () => ['succeeded','failed','cancelled'].includes(await requestState(request.id)), 'fixture run');
+    const end = await api('build_request', {request:request.id});
+    assert.equal(end.state, 'succeeded', JSON.stringify(end));
+    assert.equal(end.runs.length, 1);
+    const row = await api('run', {run:end.runs[0].id});
+    assert.equal(row.scratch, scratch);
+    assert.equal(row.environment.found.cuda.device, 'Fixture GPU');
+    assert.equal(row.gpu_report.peak_compute_bytes, 512 * 1048576);
+    assert.equal(row.gpu_report.stop, null);
+    await until(async () => (await stripText()).trim().startsWith('Idle'), 'fixture worker idle');
+    await hash('train/' + enc('run:' + row.id));
+    await until(() => evaluate("document.querySelector('#aside').innerText.includes('Peak compute memory 512 MiB')"), 'GPU readings');
+    assert.match(await evaluate("document.querySelector('#aside').innerText"), /Peak device utilization 41%/);
+    assert.equal(row.work_report.window.units, 8);
+    const details = await evaluate("document.querySelector('#aside').innerText");
+    assert.match(details, /No metrics, histograms or samples to display/);
+    assert.match(details, /8 images over 1 step · [\d.]+ images\/s/);
+    assert.match(details, /8 h estimate · \d+ images/);
+    assert.match(details, /validation every 1 step · 1 observed in [\d.]+ s · Retained 0 B/);
+    assert.match(details, /in whole scheduled steps/);
+    assert.match(details, /Training estimate · 27021597764222979 FLOPs · fixture-v1/);
+    assert.match(details, /9007199254740993 FLOPs\/update · Includes 2 warmup updates/);
+    assert.match(details, /cuda:0 · 452.0 MB observed/);
+    assert.match(details, /Peak allocated 480.0 MB/);
+    assert.equal(await evaluate("document.querySelectorAll('#aside .memory-reading meter').length"), 6);
+    await choose('memory-phase', '1');
+    const observed = await evaluate("document.querySelector('#aside .memory-reading').innerText");
+    assert.match(observed, /1 tensor skipped/);
+    assert.match(observed, /cuda:0 · 516.0 MB observed/);
+    assert.match(observed, /allocator readings unavailable/);
+    assert.doesNotMatch(observed, /480.0 MB/);
+    await evaluate("document.querySelector('#aside .memory-reading').scrollIntoView({block:'center'})");
+    assert.ok(await evaluate("Array.from(document.querySelectorAll('#aside .memory-reading .tv-wrap')).every(e => e.scrollWidth <= e.clientWidth)"));
+    await shot(phase + '-storage');
+    assert.equal(fs.readFileSync(path.join(row.product.directory, 'metrics.json'), 'utf8'), '{"loss":0.125}');
+    done('Verified ' + phase + ' approval, runtime evidence and exact fixture result');
     return;
   }
   assert.ok(['cancel', 'debug', 'branch', 'publish', 'peer'].includes(phase));

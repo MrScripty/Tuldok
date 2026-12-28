@@ -24,7 +24,7 @@ import math
 import os
 import threading
 
-from . import inside, inside_weights
+from . import inside, inside_shards, inside_weights
 from .inside_archive import locate
 from .errors import ProjectError
 
@@ -521,8 +521,11 @@ def _readable_weights(product, path=None):
     if path is not None:
         return path
     for address, output in inside_weights.weight_files(product):
-        if inside_weights._weights_file(product, address, output)['readable']:
+        entry = inside_weights._weights_file(product, address, output)
+        if entry['readable']:
             return address
+        if address.lower().endswith(inside_shards.SUFFIX):
+            raise ProjectError(f'{address}: {entry["reason"]}', 'unsupported')
     raise ProjectError(f'Run {product.run_id} has no weights file Tuldok reads.', 'not-found')
 
 

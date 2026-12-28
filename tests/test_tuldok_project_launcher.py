@@ -90,6 +90,19 @@ def _alive(pid):
         return False
 
 
+class OwnerStatus(unittest.TestCase):
+    def test_thread_group_leader_exit_does_not_discard_live_workers(self):
+        # The process name can include spaces, closing parentheses and non-UTF8 bytes.
+        for threads, exited in [(1, True), (2, False)]:
+            record = b'42 (fit) \xff) Z ' + b'0 ' * 16 + str(threads).encode() + b' 0 9876543210 0'
+            with mock.patch.object(launcher, '_proc_file', return_value=record):
+                self.assertEqual(launcher.process_status(42), (9876543210, exited))
+
+    def test_incomplete_process_record_cannot_prove_exit(self):
+        with mock.patch.object(launcher, '_proc_file', return_value=b'42 (fit) Z 0 0'):
+            self.assertIsNone(launcher.process_status(42))
+
+
 class LauncherCase(unittest.TestCase):
     def setUp(self):
         patcher = mock.patch.multiple(launcher, **FAST)

@@ -349,13 +349,14 @@ window.LabCuration = (() => {
   function lists(c) {
     const st = c.st, box = h('div');
     const seg = h('div', 'seg cur-tabs'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Lists');
-    const shown = LISTS.filter(([id]) => id !== 'leakage' || c.m.colours.includes('split'));
-    if (!shown.some(([id]) => id === st.list)) st.list = 'duplicates';
-    for (const [id, label] of shown) { const b = button(null, label, 'cur-list-' + id, () => { if (st.list !== id) { st.list = id; lists(c); } }); b.setAttribute('aria-pressed', String(st.list === id)); seg.appendChild(b); }
+    if (!LISTS.some(([id]) => id === st.list)) st.list = 'duplicates';
+    for (const [id, label] of LISTS) { const b = button(null, label, 'cur-list-' + id, () => { if (st.list !== id) { st.list = id; lists(c); } }); b.setAttribute('aria-pressed', String(st.list === id)); seg.appendChild(b); }
     box.appendChild(seg);
     const body = h('div', 'cur-list'); body.dataset.list = st.list; box.appendChild(body);
+    // Mount the controls before restoring focus, even during a new search.
+    if (st.list === 'leakage') fillLeakage(c, body);
     putInPlace(c.lists, box);
-    fillList(c, body);
+    if (st.list !== 'leakage') fillList(c, body);
   }
   function rowButton(c, key, parts, onClick) {
     const li = h('li'), b = button('row cur-row', null, key, onClick);
@@ -368,6 +369,60 @@ window.LabCuration = (() => {
     const i = h('input'); i.type = 'number'; i.min = String(min); i.max = String(max); i.step = String(step); i.value = c.st[name]; i.dataset.key = 'cur-' + name;
     i.addEventListener('change', () => { const v = Number(i.value); if (Number.isFinite(v) && v >= min && v <= max) { c.st[name] = i.value; lists(c); } });
     l.appendChild(i); return l;
+  }
+  function leakageNote(r) {
+    const v = r.coverage, parts = [];
+    if (!v || !['complete', 'partial', 'unavailable'].includes(r.status)) return 'Leakage coverage unavailable. Refresh the workspace.';
+    if (r.status === 'unavailable') {
+      parts.push('Cannot check leakage.');
+      if (!v.training && !v.held_out) parts.push('There are no embedded records with split labels.');
+      else if (!v.training) parts.push('No embedded records in ' + r.train + '. Choose a populated training split.');
+      else parts.push('No embedded records with a split outside ' + r.train + '.');
+    } else {
+      if (r.status === 'partial') parts.push('Incomplete check.');
+      const result = r.leaked ? count(r.leaked, 'record') + ' outside ' + r.train + ' ' + (r.leaked === 1 ? 'has' : 'have') + ' a near-copy in it'
+        : 'No near-copy found among the records checked';
+      parts.push(result + ' at or above ' + r.threshold + '.');
+      parts.push('Checked ' + r.examined.toLocaleString('en-GB') + ' of ' + count(v.held_out, 'held-out record') + ' against ' + count(v.training, 'training record') + '.');
+      if (r.examined < v.held_out) parts.push('The search reached its computation limit.');
+      if (r.truncated) parts.push('Showing ' + r.pairs.length + ' of ' + count(r.total, 'pair') + '.');
+    }
+    const gaps = [];
+    if (v.unassigned) gaps.push(count(v.unassigned, 'record') + ' without a usable split');
+    if (v.missing) gaps.push(count(v.missing, 'embedding') + ' without a record');
+    if (v.unembedded) gaps.push(count(v.unembedded, 'record') + ' without an embedding');
+    if (v.record_problems) gaps.push(count(v.record_problems, 'record index problem'));
+    if (gaps.length) parts.push('Coverage gaps include ' + gaps.join(', ') + '.');
+    return parts.join(' ');
+  }
+  async function fillLeakage(c, body) {
+    const st = c.st, controls = h('div', 'cur-controls'), note = h('p', 'small muted', 'Reading…');
+    note.setAttribute('role', 'status'); note.setAttribute('aria-label', 'Leakage check');
+    controls.appendChild(numberControl(c, 'Cosine at least', 'leak', 0.5, 1, 0.001));
+    const label = h('label', 'cur-num', 'Trained on '), sel = h('select');
+    sel.dataset.key = 'cur-train';
+    sel.add(new Option(st.train, st.train));
+    sel.addEventListener('change', () => { st.train = sel.value; lists(c); });
+    label.appendChild(sel); controls.appendChild(label);
+    body.append(controls, note);
+    try {
+      const r = await P.read('embedding_leakage', { ...base(c.set), threshold: Number(st.leak), train: st.train, limit: 200 });
+      if (!body.isConnected) return;
+      for (const split of Object.keys(r.splits)) if (split !== st.train) sel.add(new Option(split, split));
+      const rows = h('ul', 'rows cur-rows'), seen = new Set();
+      for (const p of r.pairs) {
+        const key = seen.has(p.record) ? 'cur-pair-' + JSON.stringify([p.record, p.near]) : 'cur-leak-' + p.record;
+        seen.add(p.record);
+        rows.appendChild(rowButton(c, key, [['title mono', p.record + '  ≈  ' + p.near], ['sub', p.split + ' · ' + r.train], ['num', cos(p.cosine)]],
+          () => { st.chosen = new Set([p.record, p.near]); chosenBar(c); open(c, p.record); }));
+      }
+      note.textContent = leakageNote(r);
+      body.appendChild(rows);
+    } catch (error) {
+      if (!body.isConnected) return;
+      note.textContent = 'Cannot check leakage.';
+      body.appendChild(A.refusal(error));
+    }
   }
   async function fillList(c, body) {
     const st = c.st, set = c.set, controls = h('div', 'cur-controls'), ul = h('ul', 'rows cur-rows'), note = h('p', 'small muted');
@@ -390,15 +445,6 @@ window.LabCuration = (() => {
         const r = await P.read('embedding_outliers', { ...base(set), k: Number(st.k), limit: 50 });
         note.textContent = 'Farthest from their ' + ordinal(r.k) + ' nearest record' + (r.median != null ? '; the median distance is ' + r.median.toFixed(4) : '') + '. ' + status(r);
         for (const o of r.outliers) ul.appendChild(rowButton(c, 'cur-out-' + o.id, [['title mono', o.id], ['sub', 'nearest ' + o.nearest + (o.split ? ' · ' + o.split : '')], ['num', o.distance.toFixed(4)]], () => open(c, o.id)));
-      } else if (st.list === 'leakage') {
-        controls.appendChild(numberControl(c, 'Cosine at least', 'leak', 0.5, 1, 0.001));
-        const splits = c.m.colour && c.m.colour.by === 'split' ? c.m.colour.categories.map(x => x.name) : [st.train];
-        const l = h('label', 'cur-num'); l.appendChild(document.createTextNode('Trained on ')); const sel = h('select'); sel.dataset.key = 'cur-train';
-        for (const s of new Set([st.train, ...splits])) { const o = h('option', null, s); o.value = s; o.selected = s === st.train; sel.appendChild(o); }
-        sel.addEventListener('change', () => { st.train = sel.value; lists(c); }); l.appendChild(sel); controls.appendChild(l);
-        const r = await P.read('embedding_leakage', { ...base(set), threshold: Number(st.leak), train: st.train, limit: 200 });
-        note.textContent = !Object.keys(r.splits).length ? 'The records have no splits.' : (r.leaked ? count(r.leaked, 'record') + ' outside ' + r.train + ' ' + (r.leaked === 1 ? 'has' : 'have') + ' a near-copy in it' : 'No record outside ' + r.train + ' has a near-copy in it') + ' at or above ' + r.threshold + '. ' + status(r);
-        for (const p of r.pairs) ul.appendChild(rowButton(c, 'cur-leak-' + p.record, [['title mono', p.record + '  ≈  ' + p.near], ['sub', p.split + ' · ' + r.train], ['num', cos(p.cosine)]], () => { st.chosen = new Set([p.record, p.near]); chosenBar(c); open(c, p.record); }));
       } else {
         const m = c.m;
         note.textContent = m.thin.length ? count(m.thin.length, 'cell') + ' of the map\'s ' + m.grid.cells + ' × ' + m.grid.cells + ' hold few records: at most a quarter of the median of the cells that hold any. A row chooses its records.' : 'No cell of the map is thin.';

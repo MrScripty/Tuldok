@@ -13,6 +13,7 @@ script, serve it and call it through POST /api/serve/fit-a/predict. No GPU,
 no NumPy, nothing downloaded.
 """
 import base64
+import fcntl
 import http.client
 import json
 import os
@@ -31,7 +32,7 @@ from urllib.request import Request, urlopen
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from tuldok_project import check, dependencies, documents, launcher, local, serve_adapter, serve_protocol, serving  # noqa: E402
+from tuldok_project import check, dependencies, documents, gpu_guard, launcher, local, serve_adapter, serve_protocol, serving  # noqa: E402
 from tuldok_project.serve_protocol import ServeError  # noqa: E402
 import test_tuldok_project_http as http_base  # noqa: E402
 
@@ -296,6 +297,73 @@ class SupervisorCase(unittest.TestCase):
 
 
 class Supervisor(SupervisorCase):
+
+    def test_gpu_guard_refuses_launch_and_stops_loading_and_ready_models(self):
+        helper = self.root / 'probe.py'
+        helper.write_bytes(Path(__file__).with_name('project_gpu_probe_stand_in.py').read_bytes())
+        healthy = dict(total=24576 << 20, free=11000 << 20, compute=[], utilization=12)
+        pressure = dict(healthy, free=512 << 20)
+        with mock.patch.object(gpu_guard, 'PROBE', helper), \
+                mock.patch.dict(os.environ, {gpu_guard.RESERVE: '3000', 'CUDA_VISIBLE_DEVICES': ''}):
+            for phase, readings in [('admission', [pressure]), ('loading', [healthy, pressure]),
+                                    ('ready', [healthy] * 5 + [pressure])]:
+                with self.subTest(phase=phase):
+                    (self.root / 'readings.json').write_text(json.dumps(readings))
+                    started = self.launch(gpu=True, weights={'hang': phase == 'loading', 'constant': 2.0})
+                    sid = started['id']
+                    if phase == 'ready':
+                        self.wait(sid, 'ready', seconds=4)
+                        self.assertEqual(self.predict({'x': [1]})['outputs']['y'], [3.0])
+                    failed = self.wait(sid, 'failed', seconds=5)
+                    self.assertIn('desktop reserve', failed['problem'])
+                    self.assertEqual(failed['gpu_report']['stop'], 'reserve')
+                    session = self.supervisor._sessions[sid]
+                    self.assertEqual(session.pid is None, phase == 'admission')
+                    session.runtime['thread'].join(5)
+                    self.assertFalse(session.runtime['thread'].is_alive())
+                    with Path(local.projects_home(), 'gpu.lock').open('a') as slot:
+                        fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_busy_gpu_refuses_serving_before_start_and_allows_cpu(self):
+        slot = Path(local.projects_home(), 'gpu.lock')
+        slot.parent.mkdir(exist_ok=True, parents=True)
+        with slot.open('a') as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            with mock.patch.object(serving.subprocess, 'Popen', wraps=serving.subprocess.Popen) as start:
+                denied = self.launch(gpu=True)
+                ended = self.wait(denied['id'], 'failed', 'ready')
+                start.assert_not_called()
+            self.assertEqual(ended['state'], 'failed')
+            self.assertIn('GPU is busy', ended['problem'])
+            self.assertIsNone(ended['pid'])
+            cpu = self.launch(gpu=False)
+            self.wait(cpu['id'], 'ready')
+
+    def test_gpu_lock_failure_does_not_start_or_hang_the_session(self):
+        slot = Path(local.projects_home(), 'gpu.lock')
+        slot.parent.mkdir(exist_ok=True, parents=True)
+        slot.mkdir()
+        with mock.patch.object(serving.subprocess, 'Popen', wraps=serving.subprocess.Popen) as start:
+            denied = self.launch(gpu=True)
+            ended = self.wait(denied['id'], 'failed', 'ready')
+            self.assertIn('Cannot reserve the GPU', ended['problem'])
+            start.assert_not_called()
+
+    def test_gpu_slot_held_through_serving_and_released_after_stop_and_failure(self):
+        with mock.patch.dict(os.environ, {'CUDA_VISIBLE_DEVICES': ''}):
+            session = self.launch(gpu=True)
+            self.wait(session['id'], 'ready')
+            with Path(local.projects_home(), 'gpu.lock').open('a') as handle:
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self.assertEqual(self.predict({'x': [0]})['outputs'], {'y': [2.0]})
+                self.supervisor.stop(session['id'], OWNER)
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            failed = self.launch(gpu=True, weights={'fail': True})
+            self.assertIn('broken on purpose', self.wait(failed['id'], 'failed')['problem'])
+            self.supervisor.close()
+            with Path(local.projects_home(), 'gpu.lock').open('a') as handle:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
     def test_start_ready_predict_stop(self):
         session = self.launch()

@@ -42,6 +42,14 @@ PUBLISHED = {
 OLD_MODE = ('project_files.', 'project_transfer.')
 DISCOVERY = '9c02284ed750bce31c53100d4657deaf40b519c9d17d5e3165b6b6342930b660'
 PROJECT_NAMES = {'project.' + operation.name for operation in operations.OPERATIONS}
+# Exported separately from the project registry at da1b94b2.
+RESEARCH_V1 = {
+    'embedding_leakage': '1d4ad293e17dad51878e2cc5abef953c16147c8942a2a6fdb1e61c389bab31c9',
+    'plan': 'f0c6fc11e5b62761d9f29b94f517766ece85fa2b54150b45aab899ea8a76302a',
+    'request_build': 'e9a8bf13938f936f873c764d98f533efd89b34c6ad1de95dc93526481c079406',
+    'training': 'a1c03512c36711c94f0b58ffa01090a662e4816dc6a66c0d0584ce9064919150',
+    'weights_compare': '9c0ed713efa508a2035e51378e922c20c5068c674b61964d241b48b4c70200f3',
+}
 AGENT_SCOPES = ['inspect', 'edit', 'execute', 'cancel']
 # The files of the project workspace page and their media types (app.py serves each with '; charset=utf-8').
 DECISION_FILES = {
@@ -78,6 +86,114 @@ def digest(value):
 
 
 class Contracts(unittest.TestCase):
+    def test_training_budget_is_an_inspection_with_exact_flop_strings(self):
+        from tuldok_project import v1
+        key = 'project.training_budget'
+        published = agent_api.contract(key, 1)
+        self.assertEqual(published['input_schema'], v1.capabilities()['operations']['training_budget']['arguments'])
+        self.assertEqual(published['effects'], 'read')
+        self.assertEqual(operations.by_name('training_budget').who, 'inspect')
+        runs = [f'{index:032x}' for index in range(17)]
+        agent_api.validate_arguments(key, dict(runs=runs[:16], flops='9' * 40), version=1)
+        for invalid in ({'runs': []}, {'runs': runs}, {'runs': runs[:1] * 2}, {'runs': ['prefix']},
+                        {'verify': []}, {'hours': 8761}, {'units': 2 ** 53}, {'flops': 2 ** 53 + 1},
+                        {'flops': '1\n'}, {'flops': '0'}, {'flops': '9' * 41}, {'env': {}}):
+            with self.subTest(invalid=invalid), self.assertRaises(agent_api.AgentAPIError):
+                agent_api.validate_arguments(key, {'runs': runs[:1], **invalid}, version=1)
+
+    def test_sampling_and_layer_arguments_need_version_three(self):
+        from tuldok_project import v1
+        key = 'project.weights_compare'
+        self.assertEqual(agent_api.contract(key, 2)['sha256'],
+                         'df8b19a3207c06fb0821e303b2322664050fd2bffe933f9ceea54026caf371de')
+        local = v1.capabilities()['operations']['weights_compare']
+        self.assertEqual(local['arguments'], agent_api.contract(key, 3)['input_schema'])
+        self.assertIn('source', local['result_keys'])
+        args = dict(run='a' * 32, path='a.safetensors.index.json', other_run='b' * 32,
+                    other_path='b.safetensors', sample_per_tensor=64, select_layers=['layer.1'])
+        agent_api.validate_arguments(key, args, version=3)
+        for version in (1, 2):
+            with self.assertRaises(agent_api.AgentAPIError):
+                agent_api.validate_arguments(key, args, version=version)
+        for invalid in (dict(sample_per_tensor=0), dict(sample_per_tensor=True),
+                        dict(select_layers=[]), dict(select_layers=['x', 'x'])):
+            with self.assertRaises(agent_api.AgentAPIError):
+                agent_api.validate_arguments(key, {**args, **invalid}, version=3)
+
+    def test_continuation_schema_checks_the_checkpoint_coordinates(self):
+        from tuldok_project import schema_match, v1
+        choice = dict(run='b' * 32, identity='a' * 64, step=0)
+        local = v1.capabilities()['operations']
+        for name in ('plan', 'request_build'):
+            key = 'project.' + name
+            schema = agent_api.contract(key, 2)['input_schema']
+            self.assertEqual(local[name]['arguments'], agent_api.contract(key, 3)['input_schema'])
+            validator = schema_match.validator(schema)
+            for step in (0, 2**63 - 1):
+                args = dict(targets=['recipes/fit-a'], continuation=dict(choice, step=step))
+                self.assertTrue(validator.is_valid(args))
+                agent_api.validate_arguments(key, args, version=2)
+                with self.assertRaises(agent_api.AgentAPIError):
+                    agent_api.validate_arguments(key, args, version=1)
+            for change in (dict(step=-1), dict(step=True), dict(step=2**63), dict(step=0.5),
+                           dict(run='c' * 31), dict(identity='a' * 64 + '\n'), dict(path='manual')):
+                args = dict(targets=['recipes/fit-a'], continuation={**choice, **change})
+                with self.subTest(key=key, change=change), self.assertRaises(agent_api.AgentAPIError):
+                    agent_api.validate_arguments(key, args, version=2)
+                self.assertFalse(validator.is_valid(args))
+
+    def test_original_trainer_needs_version_three(self):
+        from tuldok_project import schema_match
+        for name, digest in {
+            'plan': 'f3cf5fe2026a94bde2652be49acd664a16ed3fd889d16159081e1d0303fe62ca',
+            'request_build': '3dc7c6c65d4a409471c1c837f150a8e5baff76b789cf6c477ae23b4f946ab29e',
+        }.items():
+            key = 'project.' + name
+            self.assertEqual(agent_api.contract(key, 2)['sha256'], digest)
+            validator = schema_match.validator(agent_api.contract(key, 3)['input_schema'])
+            choice = dict(run='b' * 32, identity='a' * 64, step=0)
+            args = dict(targets=['recipes/fit-a'], continuation=choice)
+            for size in (40, 64):
+                choice['parent_commit'] = 'c' * size
+                self.assertTrue(validator.is_valid(args))
+                agent_api.validate_arguments(key, args, version=3)
+                for version in (1, 2):
+                    with self.assertRaises(agent_api.AgentAPIError):
+                        agent_api.validate_arguments(key, args, version=version)
+            for value in (None, 'HEAD', 'a' * 40 + '\n', 'b' * 63):
+                choice['parent_commit'] = value
+                self.assertFalse(validator.is_valid(args))
+                with self.assertRaises(agent_api.AgentAPIError):
+                    agent_api.validate_arguments(key, args, version=3)
+
+    def test_installed_research_clients_retain_their_contracts(self):
+        catalog = 'b' * 32
+        value = agent_api.capabilities(catalog, profile='project_folder')
+        latest = agent_api.negotiate(value, catalog)
+        for name, digest in RESEARCH_V1.items():
+            key = 'project.' + name
+            self.assertEqual(agent_api.contract(key, 1)['sha256'], digest, name)
+            self.assertEqual(latest[key], 3 if name in ('weights_compare', 'plan', 'request_build') else 2)
+            row = next(row for row in value['operations'] if row['id'] == key)
+            old, new = row['contracts'][:2]
+            updated = operations.by_name(name, contract_version=2)
+            self.assertEqual(new['input_schema'], updated.arguments)
+            self.assertEqual(new['output_schema']['oneOf'][0]['properties']['result']['required'], list(updated.result))
+            for field in ('authority', 'effects', 'retry'):
+                self.assertEqual(old[field], new[field])
+            if name in ('plan', 'request_build'):
+                self.assertEqual(set(new['input_schema']['properties']) - set(old['input_schema']['properties']),
+                                 {'continuation'})
+            else:
+                envelope = dict(status=200, result=dict.fromkeys(operations.by_name(name).result))
+                agent_api.validate_output(key, envelope, version=1)
+                with self.assertRaises(agent_api.AgentAPIError):
+                    agent_api.validate_output(key, envelope, version=2)
+            row['contracts'] = [old]
+        legacy = agent_api.negotiate(value, catalog)
+        for name in RESEARCH_V1:
+            self.assertEqual(legacy['project.' + name], 1)
+
     """What is published: unchanged for catalogs, the table for project folders, nothing of the old project mode."""
 
     def test_the_published_digests_are_unchanged(self):
@@ -109,8 +225,10 @@ class Contracts(unittest.TestCase):
         for operation in operations.OPERATIONS:
             with self.subTest(operation.name):
                 versions = published['project.' + operation.name]
-                self.assertEqual([contract['version'] for contract in versions],
-                                 [1, 2] if operation.name == 'decision_review' else [1])
+                expected = [1, 2] if operation.name in RESEARCH_V1 or operation.name == 'decision_review' else [1]
+                if operation.name in ('weights_compare', 'plan', 'request_build'):
+                    expected.append(3)
+                self.assertEqual([contract['version'] for contract in versions], expected)
                 contract = versions[0]
                 self.assertEqual(contract['input_schema'], operation.arguments)
                 self.assertEqual(contract['authority'], 'owner' if operation.who == 'owner' else 'agent')
@@ -806,6 +924,37 @@ class Clients(Served):
 
 
 class Requests(Served):
+
+    def test_only_negotiated_calls_can_review_and_submit_a_continuation(self):
+        from test_tuldok_project_continuation import FIT, TRAINER
+        from tuldok_log import checkpoints
+
+        self.write_code('train.py', TRAINER)
+        self.commit('Write a checkpoint and stop.')
+        self.assertEqual(self.ran(self.build(FIT))[-1], (FIT, '', 'failed'))
+        run = self.runs(FIT)[0]
+        item = checkpoints.inspect_checkpoint(Path(run['directory']) / 'output', 2)
+        selection = dict(run=run['id'], step=2, identity=item.identity)
+        options = dict(targets=[FIT], continuation=selection)
+        for name in ('plan', 'request_build'):
+            status, refusal = self.call(name, options)
+            self.assertEqual((status, refusal['code']), (400, 'invalid'))
+        self.assertEqual(self.ok('build_requests')['requests'], [])
+        client = agent_api.AgentClient(self.base_url, self.agent['token'], self.catalog_id)
+        reviewed = client.call('project.plan', options)['result']
+        self.assertEqual(reviewed['continuation'], selection)
+        requested = client.call('project.request_build', dict(options, review=reviewed['review']))['result']
+        self.assertEqual(requested['state'], 'awaiting-approval')
+        self.assertEqual(requested['covers']['continuation'], selection)
+        self.assertEqual(len(self.runs(FIT)), 1)
+        self.write_code('train.py', 'raise Exception("changed trainer")')
+        selection['parent_commit'] = run['commit']
+        pinned = client.call('project.plan', options)['result']
+        self.assertNotEqual(reviewed['review'], pinned['review'])
+        requested = client.call('project.request_build', dict(options, review=pinned['review']))['result']
+        self.assertEqual(requested['covers']['continuation'], selection)
+        self.assertEqual(requested['state'], 'awaiting-approval')
+        self.assertEqual(len(self.runs(FIT)), 1)
 
     def test_an_agent_requests_a_build_and_the_owner_approves_it(self):
         requested = self.ok('request_build', {'targets': ['datasets/numbers']})

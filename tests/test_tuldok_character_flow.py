@@ -1,0 +1,222 @@
+"""Independent CPU oracles for the conditional character flow study."""
+from importlib import metadata
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from tuldok_log import checkpoints
+from tuldok_project import store, v1
+
+EXAMPLE = Path(__file__).resolve().parents[1] / 'examples/character-flow'
+
+
+class CharacterFlow(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            if not metadata.version('torch').endswith('+cpu'):
+                raise unittest.SkipTest('Choose CPU-only torch.')
+            metadata.version('safetensors')
+            metadata.version('pillow')
+        except metadata.PackageNotFoundError as exc:
+            raise unittest.SkipTest('Install torch+cpu, Pillow and safetensors.') from exc
+        import numpy as np
+        import torch
+        from safetensors.torch import load_file
+
+        cls.torch, cls.np, cls.weights = torch, np, staticmethod(load_file)
+        previous = torch.get_num_threads(), torch.are_deterministic_algorithms_enabled(), torch.get_rng_state()
+        cls.addClassCleanup(torch.set_num_threads, previous[0])
+        cls.addClassCleanup(torch.use_deterministic_algorithms, previous[1])
+        cls.addClassCleanup(torch.set_rng_state, previous[2])
+        torch.set_num_threads(1)
+        with patch.object(sys, 'path', [str(EXAMPLE), str(EXAMPLE / 'code'), *sys.path]), patch.dict(sys.modules):
+            for name in ['prepare', 'data', 'flow', 'train', 'evaluate']:
+                sys.modules.pop(name, None)
+            import prepare
+            import data
+            import evaluate
+            import flow
+            import train
+            cls.prep, cls.data, cls.flow, cls.train, cls.evaluate = prepare, data, flow, train, evaluate
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.cfg = self.prep.settings('quick')
+
+    def test_data_boundaries_and_corruption(self):
+        np = self.np
+        x = np.random.default_rng(83).integers(0, 256, (80, 28, 28), dtype=np.uint8)
+        y = np.arange(40, dtype=np.uint8) % 10
+        panels = self.data.partition((x[:40], y), (x[40:], y), holdout=1)
+        train, valid, test = [panels[name][2] for name in ('train', 'validation', 'test')]
+        self.assertEqual(train.shape, (10, 3))
+        self.assertEqual(valid.shape, (10, 1))
+        self.assertEqual(sorted(np.concatenate((train, valid), 1).flatten()), list(range(40)))
+        self.assertEqual(sorted(test.flatten()), list(range(40)))
+        x[-1] = x[0]
+        with self.assertRaisesRegex(ValueError, 'Duplicate'):
+            self.data.partition((x[:40], y), (x[40:], y), holdout=1)
+        for name in self.data.FILES:
+            (self.root / name).write_bytes(b'corrupt')
+        with self.assertRaisesRegex(ValueError, 'digest'):
+            self.data.build(self.root, self.root / 'destination')
+
+    def test_bridge_and_exact_constant_field(self):
+        torch = self.torch
+        x, y = torch.randn(2, 784), torch.randn(2, 784)
+        point, v = self.flow.bridge(x, y, torch.tensor([0., 1.]))
+        self.assertTrue(torch.equal(point[0], x[0]) and torch.equal(point[1], y[1]))
+        self.assertTrue(torch.equal(v, y-x))
+        labels = torch.arange(2)
+        times = []
+
+        def field(x, t, k):
+            times.append(t[0].item())
+            return (k+1)[:, None]
+
+        path = self.flow.integrate(field, torch.zeros_like(x), labels)
+        self.assertEqual(times, [i / 32 for i in range(32)])
+        expected = torch.arange(5)[:, None, None] / 4 * (labels + 1)[None, :, None]
+        self.assertTrue(torch.equal(path, expected.expand_as(path)))
+        with self.assertRaisesRegex(ValueError, 'multiple'):
+            self.flow.integrate(field, x, labels, steps=6)
+
+    def test_energy_v_statistic(self):
+        torch = self.torch
+        a = torch.stack([torch.zeros(196), torch.ones(196)])
+        self.assertEqual(self.evaluate.distance(a, a), (0., 0.5))
+        self.assertEqual(self.evaluate.distance(a, a[:1]), (0.5, 0.5))
+        self.assertEqual(self.evaluate.distance(a[:1], a[1:]), (2., 0.))
+
+    def test_dense_flops_including_backward(self):
+        torch = self.torch
+        from torch.utils.flop_counter import FlopCounterMode
+        for profile, size in [('quick', 248464), ('pilot', 1399568)]:
+            cfg = self.prep.settings(profile)
+            n = cfg['batch']
+            for gated in [False, True]:
+                model = self.flow.Flow(cfg['width'], cfg['depth'], gated)
+                self.assertEqual(sum(p.numel() for p in model.parameters()), size)
+                with FlopCounterMode(display=False) as counter:
+                    model(torch.zeros(n, 784), torch.zeros(n), torch.arange(n) % 10).sum().backward()
+                ops = counter.get_flop_counts()['Global']
+                self.assertEqual(ops[torch.ops.aten.mm] + ops[torch.ops.aten.addmm], self.flow.cost(cfg))
+
+    def data_file(self):
+        path = self.root / 'source.npz'
+        np = self.np
+        x = np.random.default_rng(53).integers(0, 256, (100, 28, 28), dtype=np.uint8)
+        np.savez(path, images=x, labels=np.arange(100) % 10)
+        return path
+
+    def test_ema_uses_updated_weights(self):
+        fit = self.train.Fit(self.data_file(), self.cfg)
+        old = [p.clone() for p in fit.ema.parameters()]
+        fit.update(None)
+        for previous, current, ema in zip(old, fit.model.parameters(), fit.ema.parameters(), strict=True):
+            self.assertFalse(ema.requires_grad)
+            self.torch.testing.assert_close(ema, 0.99 * previous + 0.01 * current, atol=1e-7, rtol=1e-6)
+
+    def test_restores_ema_and_replays_draws_after_interruption(self):
+        cfg = self.cfg
+        data = self.data_file()
+        parent, resumed, control = [self.root / d for d in ('parent', 'resumed', 'control')]
+        update = self.train.Fit.update
+
+        def interrupted(fit, measurement):
+            if fit.step == 10:
+                raise RuntimeError('injected interruption')
+            return update(fit, measurement)
+
+        with patch.object(self.train.Fit, 'update', interrupted), self.assertRaisesRegex(RuntimeError, 'injected'):
+            self.train.train(data, cfg, parent)
+        item = checkpoints.inspect_checkpoint(parent, 8)
+        selection = parent, 8, item.identity
+        with self.assertRaisesRegex(checkpoints.CheckpointError, 'Incompatible'):
+            self.train.train(data, dict(cfg, gated=True), self.root / 'changed', resume=selection)
+        self.train.train(data, cfg, resumed, resume=selection)
+        self.train.train(data, cfg, control)
+        self.assertEqual(json.loads((resumed / 'continuation.json').read_bytes())['parent_checkpoint'], item.identity)
+        expected = (control / 'trace.jsonl').read_bytes().splitlines()
+        self.assertEqual(len(expected), 16)
+        self.assertEqual((parent / 'trace.jsonl').read_bytes().splitlines(), expected[:10])
+        self.assertEqual((resumed / 'trace.jsonl').read_bytes().splitlines(), expected[8:])
+
+        for name in ['raw', 'ema']:
+            final = self.weights(control / (name + '.safetensors'))
+            actual = self.weights(resumed / (name + '.safetensors'))
+            self.assertEqual(final.keys(), actual.keys())
+            for key in final:
+                self.assertTrue(self.torch.equal(final[key], actual[key]), key)
+        with self.assertRaisesRegex(ValueError, 'weights'):
+            self.evaluate.load(control / 'raw.safetensors')
+
+    @unittest.skipUnless(os.environ.get('TULDOK_KMNIST_CACHE'), 'Provide a verified KMNIST cache.')
+    @unittest.skipUnless(os.environ.get('TULDOK_DATABASE_URL'), 'Use a disposable PostgreSQL cluster.')
+    def test_managed_quick_matches_direct_and_reuses_all_fits(self):
+        from paired_case_check import check_paired_cases
+        from test_tuldok_project_builds import GIT, _writable
+
+        root, project = self.root / 'study', self.root / 'study/project'
+        home = self.root / 'products'
+        self.addCleanup(_writable, home)
+        environment = dict(TULDOK_PROJECT_HOME=str(home), TULDOK_SETTINGS=str(self.root / 'settings.json'),
+                           CUDA_VISIBLE_DEVICES='', PYTHONDONTWRITEBYTECODE='1', PYTHONPATH=str(EXAMPLE.parents[1]))
+        variables = patch.dict(os.environ, environment)
+        variables.start()
+        self.addCleanup(variables.stop)
+
+        def command(*argv):
+            result = subprocess.run(argv, capture_output=True, text=True, timeout=180)
+            self.assertEqual(result.returncode, 0, result.stdout[-2000:] + result.stderr[-2000:])
+            return result.stdout
+
+        def commit(subject):
+            command(*GIT, '-C', root, 'add', 'project', 'design.json', 'code')
+            command(*GIT, '-C', root, 'commit', '-qm', subject)
+
+        def cli(action, *args):
+            return command(sys.executable, '-m', 'tuldok_project', action, project, *args)
+
+        command(sys.executable, EXAMPLE / 'prepare.py', root, os.environ['TULDOK_KMNIST_CACHE'])
+        self.addCleanup(store.drop_project, json.loads((project / 'tuldok.json').read_bytes())['id'])
+        command(*GIT, '-C', root, 'init', '-q')
+        commit('Pin study.')
+        cli('connect', 'python', sys.executable)
+        design = json.loads((root / 'design.json').read_bytes())
+        preview = v1.matrix(project, design)
+        v1.matrix(project, design, save=preview['review'])
+        commit('Pair the seeds.')
+        direct = self.root / 'direct'
+        command(sys.executable, EXAMPLE / 'direct.py', root, direct)
+        for stage, builds in [('validation', 6), ('final', 1)]:
+            if stage == 'final':
+                cli('save')
+                commit('Record validation.')
+                choice = v1.matrix(project, design, finalist='gate')
+                v1.matrix(project, design, finalist='gate', save=choice['review'])
+                commit('Freeze the test pair.')
+            target = 'benchmarks/chars-' + stage
+            plan = json.loads(cli('plan', target, '--json'))
+            self.assertEqual((plan['counts']['build'], plan['gpu_steps']), (builds, 0))
+            cli('build', target, '--yes')
+            self.assertEqual(json.loads(cli('plan', target, '--json'))['counts']['build'], 0)
+            check_paired_cases(self, cli, design, target)
+        raw = command(sys.executable, EXAMPLE / 'verify.py', root, '--direct', direct / 'fit')
+        report = json.loads(raw)
+
+        self.assertEqual(report['matched_direct'], 'chars-add-s17')
+        for split in ('validation', 'test'):
+            self.assertEqual(len(report[split]), 4)
+            for row in report[split].values():
+                self.assertEqual(len(row['by_class']), 10)
+                self.assertLessEqual(row['max_error'], 1e-6)
+        command(sys.executable, EXAMPLE / 'compare.py', root, self.root / 'paired.png')

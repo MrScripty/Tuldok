@@ -13,9 +13,11 @@ made to fail, stall, pause or leave out an output through BUILDABLE_*
 variables passed as extra environment. No GPU is used: the two "GPU" steps
 only declare gpu: true and sleep.
 """
+import fcntl
 import hashlib
 import json
 import os
+import select
 from pathlib import Path
 import shutil
 import subprocess
@@ -731,6 +733,14 @@ class Failures(BuildCase):
             self.assertEqual(project._execute('SELECT count(*) FROM {schema}.definition_versions').fetchone(), (0,))
 
 
+def reused_pid():
+    """Simulate a different start time for a PID that still answers signal zero."""
+    name, record = Path('/proc/self/stat').read_bytes().rsplit(b') ', 1)
+    fields = record.split()
+    fields[19] = str(int(fields[19]) + 1).encode()
+    return mock.patch.object(launcher, '_proc_file', return_value=name + b') ' + b' '.join(fields))
+
+
 class Ownership(BuildCase):
     """The project lock while a command runs, the GPU lock, orphans, removal."""
 
@@ -782,6 +792,159 @@ class Ownership(BuildCase):
         self.assertGreaterEqual(times['steps/gpu-two']['started'], times['steps/gpu-one']['ended'])
         self.assertEqual(times['steps/gpu-one']['cuda_visible_devices'], '7')  # left as the caller has it
         self.assertTrue((self.home / builds.GPU_LOCK).exists())
+
+    def test_gpu_reservation_survives_builder_exit_until_custodian_finishes(self):
+        hold = self.temporary / 'shutdown'
+        hold.mkdir()
+        self.write_code('hold.py', f"""
+from pathlib import Path
+import signal, time
+hold = Path({str(hold)!r})
+lock = Path({str(self.home / builds.GPU_LOCK)!r})
+if any(fd.resolve() == lock for fd in Path('/proc/self/fd').iterdir()):
+    (hold / 'leaked').touch()
+signal.signal(signal.SIGTERM, lambda *_: (hold / 'stopping').touch())
+(hold / 'ready').touch()
+deadline = time.monotonic() + 40
+while not (hold / 'release').exists() and time.monotonic() < deadline:
+    time.sleep(0.02)
+(hold / 'finished').touch()
+""")
+        self.commit('Stay alive while the custodian stops this CPU stand-in.')
+        child = self.cli('build', self.folder, 'steps/gpu-one', '--yes', env={'CUDA_VISIBLE_DEVICES': ''})
+        try:
+            deadline = time.monotonic() + 30
+            while not (hold / 'ready').exists():
+                self.assertIsNone(child.poll())
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.02)
+            self.assertFalse((hold / 'leaked').exists())
+            child.kill()
+            child.wait(timeout=10)
+            deadline = time.monotonic() + 5
+            while not (hold / 'stopping').exists():
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.02)
+            with self.assertRaisesRegex(ProjectError, 'GPU is busy'), builds.gpu_slot(True):
+                pass
+            self.assertFalse((hold / 'finished').exists())
+        finally:
+            (hold / 'release').touch()
+            child.communicate(timeout=30)
+        deadline = time.monotonic() + 10
+        while True:
+            try:
+                with builds.gpu_slot(True):
+                    self.assertTrue((hold / 'finished').exists())
+                    break
+            except ProjectError as error:
+                self.assertEqual(error.code, 'busy')
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.02)
+
+    def test_cancel_while_waiting_for_the_gpu_starts_no_command(self):
+        self.home.mkdir(exist_ok=True)
+        child = None
+        try:
+            with (self.home / builds.GPU_LOCK).open('a') as slot:
+                fcntl.flock(slot, fcntl.LOCK_EX)
+                child = self.cli('build', self.folder, 'steps/gpu-one', '--yes', env={'CUDA_VISIBLE_DEVICES': ''})
+                deadline, output = time.monotonic() + 30, b''
+                while True:
+                    wait = max(0, deadline - time.monotonic())
+                    self.assertTrue(select.select([child.stdout], [], [], wait)[0], output)
+                    chunk = os.read(child.stdout.fileno(), 4096)
+                    self.assertTrue(chunk, output)
+                    output += chunk
+                    start = next((s for s in output.split(b'\n')[:-1] if s.startswith(b'start ')), None)
+                    if start:
+                        run = start.split()[-1].decode()
+                        break
+                directory = self.runs('steps/gpu-one')[0]['directory']
+                marker = Path(directory, 'waiting-for-gpu')
+                while not marker.exists() and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertTrue(marker.exists())
+                self.assertTrue(next(builds.follow(self.folder, run))['run']['waiting_for_gpu'])
+                read = self.cli('progress', self.folder, run, '--json')
+                progress, errors = read.communicate(timeout=10)
+                self.assertEqual(read.returncode, 0, errors)
+                self.assertTrue(json.loads(progress)['waiting_for_gpu'])
+                self.assertIsNone(json.loads(progress)['event'])
+                with self.opened() as project:
+                    builds.cancel(project, run)
+                child.communicate(timeout=5)
+                self.assertFalse(marker.exists())
+                self.assertNotIn('waiting_for_gpu', next(builds.follow(self.folder, run))['run'])
+                row = self.runs('steps/gpu-one')[0]
+                self.assertEqual(row['state'], 'cancelled')
+                self.assertIn('No command started', row['problem'])
+                self.assertFalse(Path(row['directory'], 'stdout.log').exists())
+                self.assertFalse(self.products('steps/gpu-one'))
+        finally:
+            if child and child.poll() is None:
+                child.communicate(timeout=30)
+
+    def test_estimation_respects_an_occupied_slot_but_cpu_work_continues(self):
+        self.home.mkdir(exist_ok=True)
+        self.edit('recipes/fit-a', lambda d: d['run'].update(resources={'gpu': True}))
+        self.commit('Reserve the GPU for the stand-in.')
+        with (self.home / builds.GPU_LOCK).open('a') as slot:
+            fcntl.flock(slot, fcntl.LOCK_EX)
+            self.assertTrue(self.build('datasets/numbers')['ok'])
+            with mock.patch.object(launcher, 'run', wraps=launcher.run) as run:
+                blocked = builds.estimate(self.folder, ['recipes/fit-a'])['steps'][-1]
+                self.assertEqual(blocked['result'], 'failed')
+                self.assertIn('GPU is busy', blocked['reason'])
+                run.assert_not_called()
+        self.assertEqual(builds.estimate(self.folder, ['recipes/fit-a'])['steps'][-1]['result'], 'measured')
+
+    def test_undeclared_steps_cannot_unmask_cuda_with_an_environment_override(self):
+        target = 'datasets/numbers'
+        override = {'CUDA_VISIBLE_DEVICES': 'fixture-only'}
+        with mock.patch.object(launcher, 'run', wraps=launcher.run) as run:
+            result = self.build(target, extra_env=override)
+            self.assertIn('CUDA_VISIBLE_DEVICES', result['steps'][0]['problem'] or '')
+            self.edit(target, lambda d: d['run'].update(env=override))
+            self.commit('Try to override the CPU mask in a definition.')
+            result = self.build(target)
+            self.assertIn('CUDA_VISIBLE_DEVICES', result['steps'][0]['problem'] or '')
+            run.assert_not_called()
+
+    def test_a_gpu_step_cannot_replace_the_callers_explicit_device_selection(self):
+        for mask in ('', '-1', 'GPU-fixture'):
+            with self.subTest(mask=mask), mock.patch.dict(os.environ, {'CUDA_VISIBLE_DEVICES': mask}), \
+                    mock.patch.object(launcher, 'run', wraps=launcher.run) as run:
+                result = self.build('steps/gpu-one', extra_env={'CUDA_VISIBLE_DEVICES': 'other-fixture'})
+                run.assert_not_called()
+                self.assertIn('CUDA_VISIBLE_DEVICES', result['steps'][0]['problem'])
+
+    def test_pid_reuse_does_not_keep_an_interrupted_run_alive(self):
+        self.assertFalse(self.build('datasets/numbers', extra_env={'BUILDABLE_FAIL': 'make_data'})['ok'])
+        with self.opened() as project:
+            run, = builds.runs(project)
+            project._execute("UPDATE {schema}.runs SET state = 'running', finished_at = NULL")
+            for error in (PermissionError(), OSError('unavailable')):
+                with mock.patch.object(launcher, '_proc_file', side_effect=error):
+                    self.assertTrue(builds.run_details(project, run['id'])['builder_alive'])
+            with reused_pid():
+                details = builds.run_details(project, run['id'])
+            self.assertEqual(details['state'], 'unknown')
+            self.assertFalse(details['builder_alive'])
+            self.assertNotIn('owner_start_ticks', details)
+
+    def test_reopen_upgrades_older_ownership_records_without_guessing_start_times(self):
+        self.assertTrue(self.build('datasets/numbers')['ok'])
+        tables = ('runs', 'build_requests', 'sweep_runs')
+        with self.opened() as project:
+            run, = builds.runs(project)
+            for table in tables:
+                project._execute('ALTER TABLE {schema}.' + table + ' DROP COLUMN owner_start_ticks')
+        with self.opened() as project:
+            for table in tables:
+                project._execute('SELECT owner_start_ticks FROM {schema}.' + table)
+            self.assertIsNone(project._execute('SELECT owner_start_ticks FROM {schema}.runs').fetchone()[0])
+            self.assertEqual(builds.runs(project), [run])
 
     def test_an_orphaned_running_row_becomes_unknown(self):
         gone = subprocess.Popen([sys.executable, '-c', 'pass'])

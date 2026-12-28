@@ -117,6 +117,77 @@ test('a file difference alone cannot decide agreement or a scientific target', (
   assert.equal(studyEvidence({rows_file:4}, false), 'Shared summary');
 });
 
+test('tensor storage shows category coverage separately from allocator peaks', () => {
+  const {memoryReading} = workspaceParts();
+  const seen = memoryReading('cpu', {tensor_bytes:80, weights_bytes:60, gradients_bytes:0, temporary_bytes:20});
+  assert.equal(seen.rows[0].share, 0.75);
+  assert.equal(seen.rows[2].amount, '0 B');
+  assert.equal(seen.rows[5].amount, 'Unreported');
+  assert.equal(seen.rows[5].share, null);
+  assert.equal(seen.allocator, null);
+  const empty = memoryReading('cuda:0', {tensor_bytes:0, inputs_bytes:0});
+  assert.match(empty.allocator, /unavailable/);
+  assert.equal(empty.rows[4].share, null);
+  const stats = {allocated_bytes:60, reserved_bytes:100, peak_allocated_bytes:90, peak_reserved_bytes:110};
+  assert.match(memoryReading('cuda:0', {tensor_bytes:60, allocator:stats}).allocator, /Peak allocated 90 B/);
+});
+
+test('a selected checkpoint alone cannot imply confirmation and missing times stay unknown', () => {
+  const {restorationReading} = workspaceParts();
+  const choice = {run:'abc', step:8, identity:'1234'};
+  assert.match(restorationReading(choice), /No verification result/);
+  const shown = restorationReading(choice, {status:'confirmed', last_logged_step:10,
+    logged_step_gap:2, staging_seconds:0, restore_seconds:0.01234, verification_seconds:null});
+  assert.match(shown, /Parent run abc · Step 8/);
+  assert.match(shown, /Trainer confirmed restoration/);
+  assert.match(shown, /Logged step gap 2/);
+  assert.match(shown, /Staging 0 s · Trainer-reported restore 0.01234 s · Post-run verification unknown/);
+  for (const status of ['unconfirmed', 'not-staged', 'damaged']) {
+    const rejected = restorationReading(choice, {status});
+    assert.match(rejected, /earlier verified attempt/);
+    assert.doesNotMatch(rejected, /Trainer confirmed restoration/);
+    assert.match(rejected, /Logged step gap unknown/);
+  }
+});
+
+test('work readings label measured phases and distinguish the projected work', () => {
+  const {workReading} = workspaceParts();
+  const window = {workload:'tiny', timing:'host', steps:2, units:8, unit:'images',
+    data_wait_ns:2e8, compute_ns:7e8, elapsed_ns:1e9};
+  const shown = workReading({status:'measured', window, device:'cpu', outside_ns:1e9,
+    units_per_second:8, overnight_units:230392});
+  assert.match(shown, /8 images over 2 steps · 8 images\/s/);
+  assert.match(shown, /Input wait 0.2 s · Compute 0.7 s · Between steps 0.1 s/);
+  assert.match(shown, /8 h estimate · 230392 images.*1 s outside/);
+  window.phases = {validation:{every:2, count:1, elapsed_ns:9e7, retained_bytes:0},
+    snapshot:{every:4, count:0, elapsed_ns:0, retained_bytes:null}};
+  const scheduled = workReading({status:'measured', window, device:'cpu', outside_ns:1e9,
+    units_per_second:8, overnight_units:null});
+  assert.match(scheduled, /Other gaps 0.01 s/);
+  assert.match(scheduled, /validation every 2 steps · 1 observed in 0.09 s · Retained 0 B/);
+  assert.match(scheduled, /snapshot every 4 steps · Extend the pilot/);
+  assert.match(scheduled, /8 h estimate · unavailable/);
+  window.training = {variant:'small', convention:'dense-v1', flops_per_step:'9007199254740993',
+    total_flops:'27021597764222979', warmup_steps:1};
+  const cost = workReading({status:'measured', window, device:'cpu', outside_ns:1e9,
+    units_per_second:8, overnight_units:null});
+  assert.match(cost, /Training estimate · 27021597764222979 FLOPs · dense-v1/);
+  assert.match(cost, /small · 9007199254740993 FLOPs\/update · Includes 1 warmup update\n/);
+  assert.match(workReading({status:'unsynchronized'}), /unavailable.*synchronization/);
+  assert.match(workReading({status:'invalid'}), /unavailable/);
+});
+
+test('GPU readings distinguish missing peaks from zero usage', () => {
+  const {gpuReading} = workspaceParts();
+  const report = {policy:{reserve_mib:3000, limit_mib:6000}, samples:0, min_free_bytes:8192 * 1048576};
+  const short = gpuReading(report);
+  assert.match(short, /reserve 3000 MiB.*limit 6000 MiB/);
+  assert.match(short, /Minimum free 8192 MiB/);
+  assert.match(short, /0 samples.*compute memory unavailable.*utilization unavailable/);
+  const measured = gpuReading({...report, samples:1, peak_compute_bytes:512 * 1048576, peak_utilization_pct:0});
+  assert.match(measured, /1 sample during.*512 MiB.*utilization 0%/);
+});
+
 test('only a structured event can supply a progress fraction', () => {
   const {progressReading} = workspaceParts();
   const logs = {stdout:{size:0}, stderr:{size:763, text:'private output'}};
@@ -126,6 +197,7 @@ test('only a structured event can supply a progress fraction', () => {
   const event = {stage:'checking', completed:1, total:2, metrics:{}};
   assert.equal(progressReading({...logs,event}).event,event);
   assert.match(progressReading({}).activity,/Waiting/);
+  assert.equal(progressReading({run:{waiting_for_gpu:true}}).activity, 'Waiting for the GPU');
   assert.match(progressReading(null).activity,/unavailable/);
 });
 
@@ -215,4 +287,24 @@ test('the CPU form distinguishes an explicit standard library from an unfinished
   assert.equal(JSON.stringify(packagePins('numpy==2.3.5')), '{"numpy":"2.3.5"}');
   assert.throws(() => packagePins('stdlib\nnumpy==2.3.5'), /Pin each package/);
   assert.throws(() => packagePins('numpy==1\nnumpy==2'), /once/);
+});
+
+test('runtime selection keeps CPU defaults and bounds CUDA commands', () => {
+  const {commandResources, packagePins} = variant();
+  const cpu = {device: 'cpu', packages: {}};
+  const cuda = {device: 'cuda', packages: {torch: '2.5.1'}};
+  assert.equal(commandResources(cpu, '', ''), null);
+  assert.equal(commandResources(cuda, '', '').gpu, true);
+  assert.equal(commandResources(cuda, '', '').wall_hours * 3600, 60);
+  assert.equal(commandResources(cpu, '30', '').wall_hours * 3600, 30);
+  assert.equal(commandResources(cuda, '120', '2.5').disk_gb, 2.5);
+  assert.throws(() => commandResources(null, '', ''), /runtime/i);
+  assert.throws(() => commandResources({device: 'cuda', packages: {}}, '', ''), /torch/);
+  assert.throws(() => packagePins('stdlib', 'cuda'), /torch/);
+  for (const seconds of ['1.5','0','-1','Infinity','1e309','0x10']) {
+    assert.throws(() => commandResources(cuda, seconds, ''), /seconds/);
+  }
+  for (const disk of ['-1','0','NaN','1e309','1e-14','1e307']) {
+    assert.throws(() => commandResources(cuda, '', disk), /disk/);
+  }
 });

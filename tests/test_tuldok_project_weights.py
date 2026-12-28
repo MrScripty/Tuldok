@@ -133,9 +133,8 @@ class SafeTensors(ReaderCase):
                                       (inside.array_summary, {'bins': 8})):
                     self.assertEqual(call(self.product, path='model.safetensors', array=name, **options),
                                      call(self.product, path='model.npz', array=name, **options))
-        error = self.refused('unsupported', inside.array_slice, self.product, path='model.safetensors',
-                             array='layer.bf16')
-        self.assertIn('BF16', str(error))
+        self.assertEqual(inside.array_slice(self.product, path='model.safetensors',
+                                            array='layer.bf16')['max'], 0.0)
         self.refused('not-found', inside.array_slice, self.product, path='model.safetensors', array='nothing')
         self.refused('invalid', inside.array_slice, self.product, path='model.safetensors')
         root = {entry['name']: (entry['type'], entry['kind']) for entry in inside.inside(self.product)['entries']}
@@ -273,6 +272,168 @@ class Weights(ReaderCase):
 
 # ------------------------------------------------------------------ compare
 
+class Sharded(ReaderCase):
+    index = 'model.safetensors.index.json'
+
+    def setUp(self):
+        super().setUp()
+        self.a, self.b = 'model-00001-of-00002.safetensors', 'model-00002-of-00002.safetensors'
+        self.mapping = {'block.1.weight': self.a, 'block.2.weight': self.b}
+        self.manifest()
+        self.write(self.a, safetensors([('block.1.weight', 'F32', [1], packed('F32', [0]))]))
+        self.write(self.b, safetensors([('block.2.weight', 'F32', [1], packed('F32', [1]))]))
+        self.initial = 'initial-' + self.index
+        self.write(self.initial, json.dumps({'weight_map': dict.fromkeys(reversed(self.mapping),
+                                                                        'initial-both.safetensors')}).encode())
+        self.write('initial-both.safetensors', safetensors([(name, 'F16', [1], packed('F16', [0]))
+                                                            for name in self.mapping]))
+
+    def manifest(self, size=8):
+        self.write(self.index, json.dumps(dict(metadata=dict(total_size=size), weight_map=self.mapping)).encode())
+
+    def compare(self):
+        return inside_weights.weights_compare(self.product, path=self.index, other=self.product, other_path=self.initial)
+
+    def test_change_only_in_last_shard_across_different_partitions(self):
+        result = self.compare()
+        self.assertTrue(result['coverage']['complete'])
+        self.assertEqual(result['total']['parameters'], 2)
+        self.assertEqual(result['total']['difference_norm'], 1)
+        self.assertEqual([(r['array'], r['difference_norm']) for r in result['tensors']],
+                         [('block.1.weight', 0), ('block.2.weight', 1)])
+        single = inside_weights.weights_compare(self.product, path='initial-both.safetensors',
+                                                other=self.product, other_path=self.index)
+        self.assertEqual(single['total']['difference_norm'], 1)
+        listed = inside_weights.weights(self.product)['files']
+        self.assertEqual([entry['path'] for entry in listed], [self.index])
+        item = listed[0]
+        self.assertEqual((item['parameters'], item['shards'], item['starts_from']), (2, 2, self.initial))
+        self.assertEqual(item['bytes'], sum(Path(self.root, f).stat().st_size for f in [self.a, self.b, self.index]))
+        self.assertEqual(inside.array_summary(self.product, path=self.index, array='block.2.weight')['mean'], 1)
+        self.refused('not-found', inside.array_summary, self.product, path=self.index, array='unknown')
+        from tuldok_project import inside_graph
+        self.assertEqual(inside_graph._readable_weights(self.product, None), self.index)
+
+    def test_no_fallback_to_first_piece_of_a_broken_index(self):
+        Path(self.root, self.b).unlink()
+        from tuldok_project import inside_graph
+        error = self.refused('not-found', self.compare)
+        self.assertIn(self.b, str(error))
+        self.assertFalse(inside_weights.weights(self.product)['files'][0]['readable'])
+        self.refused('unsupported', inside_graph._readable_weights, self.product, None)
+        self.refused('not-found', inside.array_summary, self.product, path=self.index, array='block.1.weight')
+
+    def test_replaced_shard_or_index_cannot_publish_a_mixed_comparison(self):
+        compare = inside_weights._compare_tensors
+        for path in (self.a, self.b, self.index):
+            def replace_after_read(*args):
+                result = compare(*args)
+                self.write('replacement', Path(self.root, path).read_bytes()).replace(Path(self.root, path))
+                return result
+            with self.subTest(path=path), mock.patch.object(inside_weights, '_compare_tensors', replace_after_read):
+                self.assertIn(path, str(self.refused('stale', self.compare)))
+
+    def test_inconsistent_inventory(self):
+        self.manifest(4)
+        self.assertIn('total_size', str(self.refused('unsupported', self.compare)))
+        self.mapping['block.2.weight'] = self.a
+        self.manifest()
+        self.assertIn(self.a, str(self.refused('unsupported', self.compare)))
+        self.mapping['block.2.weight'] = self.b
+        self.manifest()
+        self.write(self.b, safetensors([('block.2.weight', 'F32', [1], packed('F32', [1])),
+                                        ('spare', 'F32', [1], packed('F32', [0]))]))
+        self.assertIn('spare', str(self.refused('unsupported', self.compare)))
+
+    def test_index_never_follows_indirect_or_non_tensor_paths(self):
+        for path in ('../else.safetensors', '/else.safetensors', 'missing.pt', 'archive!a.safetensors',
+                     'nested/one.safetensors', r'nested\one.safetensors', 'C:a.safetensors', None):
+            with self.subTest(path=path):
+                self.mapping['block.2.weight'] = path
+                self.manifest()
+                self.assertIn('sibling', str(self.refused('unsupported', self.compare)))
+        self.mapping['block.2.weight'] = 'alias.safetensors'
+        self.manifest()
+        Path(self.root, 'alias.safetensors').symlink_to(self.b)
+        self.assertIn('link', str(self.refused('unsupported', self.compare)))
+
+    def test_duplicate_keys_and_intersecting_extents(self):
+        manifest = Path(self.root, self.index).read_bytes()
+        self.write(self.index, b'{"weight_map":{},' + manifest[1:])
+        self.assertIn('duplicate', str(self.refused('unsupported', self.compare)))
+        self.manifest()
+        entry = b'{"dtype":"F32","shape":[1],"data_offsets":[0,4]}'
+        for key, diagnostic in [(b'block.2.weight', 'duplicate'), (b'collision', 'overlap')]:
+            header = b'{"block.2.weight":' + entry + b',"' + key + b'":' + entry + b'}'
+            self.write(self.b, struct.pack('<Q', len(header)) + header + bytes(4))
+            self.assertIn(diagnostic, str(self.refused('unsupported', self.compare)))
+
+    def test_shard_limits_are_aggregate(self):
+        from tuldok_project import inside_shards
+        for key in ('INDEX_BYTES', 'SHARDS', 'HEADER_BYTES', 'TENSORS'):
+            with self.subTest(limit=key), mock.patch.object(inside_shards, key, 1):
+                self.refused('too-large', self.compare)
+        with mock.patch.object(inside_weights, 'STREAM_VALUES', 3):
+            self.refused('too-large', self.compare)
+
+    def test_only_selected_layers_charge_the_read_budget(self):
+        args = dict(path=self.index, other=self.product, other_path=self.initial, select_layers=['block.2'])
+        with mock.patch.object(inside_weights, 'STREAM_VALUES', 2):
+            result = inside_weights.weights_compare(self.product, **args)
+        self.assertEqual([row['array'] for row in result['tensors']], ['block.2.weight'])
+        self.assertEqual(result['total']['difference_norm'], 1)
+        self.assertEqual(result['coverage']['here_parameters'], 2)
+        self.assertEqual(result['coverage']['selected_here_parameters'], 1)
+        self.assertFalse(result['coverage']['complete'])
+        self.assertTrue(result['coverage']['selection_complete'])
+        self.assertEqual(result['coverage']['select_layers'], ['block.2'])
+        self.assertEqual(result['only_there'], [])
+        self.assertEqual(result['source']['other_path'], self.initial)
+        for choice in (['block'], [], ['block.2'] * 2, 'block.2'):
+            self.refused('invalid', inside_weights.weights_compare, self.product, **dict(args, select_layers=choice))
+
+    def test_sample_exposes_positions_and_can_miss_a_difference(self):
+        path = 'dense.safetensors'
+        before = 'initial-' + path
+        self.write(path, safetensors([('w', 'F32', [10], packed('F32', range(10)))]))
+        values = list(range(10))
+        values[5] = 100
+        self.write(before, safetensors([('w', 'F16', [10], packed('F16', values))]))
+        args = dict(path=path, other=self.product, other_path=before)
+        full = inside_weights.weights_compare(self.product, **args)
+        self.assertEqual(full['total']['difference_norm'], 95)
+        with mock.patch.object(inside_weights, 'STREAM_VALUES', 8):
+            short = inside_weights.weights_compare(self.product, **args, sample_per_tensor=4)
+            self.refused('too-large', inside_weights.weights_compare, self.product, **args, sample_per_tensor=5)
+        self.assertEqual(short['coverage']['sample_per_tensor'], 4)
+        self.assertEqual(short['coverage']['sampled_tensors'], 1)
+        self.assertFalse(short['coverage']['complete'])
+        self.assertFalse(short['coverage']['selection_complete'])
+        self.assertEqual(short['tensors'][0]['ranges'], [[0, 1], [3, 4], [6, 7], [9, 10]])
+        self.assertEqual(short['total']['norm'], math.sqrt(126))
+        self.assertEqual(short['total']['difference_norm'], 0)
+        self.assertEqual(short, inside_weights.weights_compare(self.product, **args, sample_per_tensor=4))
+        for cap in (-1, 0, 1.5, True):
+            self.refused('invalid', inside_weights.weights_compare, self.product, **args, sample_per_tensor=cap)
+        self.write('other.npz', npz({'w': ((10,), lambda i: i[0])}))
+        self.refused('unsupported', inside_weights.weights_compare, self.product,
+                     **dict(args, other_path='other.npz'), sample_per_tensor=4)
+
+    def test_reported_sample_ranges_reproduce_the_statistic(self):
+        values = list(range(143))
+        self.write('values.safetensors', safetensors([('a', 'F32', [11, 13], packed('F32', values))]))
+        self.write('offset.safetensors', safetensors([('a', 'F32', [11, 13], packed('F32', [1] * len(values)))]))
+        for cap in [1, 2, 15, 16, 17, 63, 142, 143, 144]:
+            got = inside_weights.weights_compare(self.product, path='values.safetensors', other=self.product,
+                                                 other_path='offset.safetensors', sample_per_tensor=cap)
+            row = got['tensors'][0]
+            self.assertEqual(got['coverage']['complete'], cap >= len(values))
+            positions = [i for start, end in row.get('ranges', [[0, len(values)]]) for i in range(start, end)]
+            self.assertEqual(positions, sorted(set(positions)))
+            self.assertEqual(len(positions), min(cap, len(values)))
+            self.assertEqual(row['difference_norm'], math.sqrt(sum((values[i] - 1)**2 for i in positions)))
+
+
 class Compare(ReaderCase):
 
     def compare(self, path, other_path, other=None):
@@ -280,6 +441,50 @@ class Compare(ReaderCase):
                                                 other_path=other_path)
         json.dumps(result, allow_nan=False)   # the reader itself gives no NaN or infinity
         return result
+
+    def test_bfloat16_values_and_mixed_precision_deltas(self):
+        words = (0x3f80, 0xc020, 0x0001, 0x8000, 0x3f81, 0x4040)
+        values = [1.0, -2.5, 2 ** -133, -0.0, 1 + 2 ** -7, 3.0]
+        self.write('b.safetensors', safetensors([('w', 'BF16', (2, 3), struct.pack('<6H', *words))]))
+        result = inside.array_slice(self.product, path='b.safetensors', array='w')
+        self.assertEqual(floats(result['values_f32']), values)
+        summary = inside.array_summary(self.product, path='b.safetensors', array='w')
+        self.assertEqual((summary['min'], summary['max']), (-2.5, 3.0))
+        for dtype in ('F16', 'F32'):
+            other = [0.5, -2, 0, 1, 2, 3]
+            self.write('f.safetensors', safetensors([('w', dtype, (2, 3), packed(dtype, other))]))
+            with mock.patch.object(inside_weights, '_PIECE', 2), mock.patch.object(
+                    inside_archive.Place, 'blob', side_effect=AssertionError('mapped whole file')):
+                got = self.compare('b.safetensors', 'f.safetensors')
+            self.assertEqual(got['unread'], [])
+            self.assertTrue(got['coverage']['complete'])
+            self.assertEqual(got['coverage']['compared_parameters'], 6)
+            expected = norm([a - b for a, b in zip(values, other)])
+            self.assertAlmostEqual(got['total']['difference_norm'], expected)
+            self.assertAlmostEqual(got['total']['relative_change'], expected / norm(other))
+
+    def test_bfloat16_nonfinite_and_truncated_data(self):
+        raw = struct.pack('<3H', 0x7f80, 0xff80, 0x7fc1)
+        self.write('bad.safetensors', safetensors([('w', 'BF16', (3,), raw)]))
+        got = self.compare('bad.safetensors', 'bad.safetensors')
+        self.assertEqual(got['total']['nonfinite'], 6)
+        self.assertIsNone(got['total']['difference_norm'])
+        self.write('short.safetensors', safetensors([('w', 'BF16', (4,), raw)]))
+        self.refused('unsupported', inside_weights.weights_compare, self.product, path='short.safetensors',
+                     other=self.product, other_path='bad.safetensors')
+
+    def test_larger_read_budget_only_applies_to_direct_safetensors(self):
+        data = safetensors([('weight', 'BF16', (3,), struct.pack('<3H', 0x3f80, 0x4000, 0x4040))])
+        path = 'model.safetensors'
+        self.write(path, data)
+        self.write('model.zip', zip_bytes({path: data}))
+        with mock.patch.object(inside_weights, 'COMPARE_VALUES', 5):
+            self.assertTrue(self.compare(path, path)['coverage']['complete'])
+            self.refused('too-large', inside_weights.weights_compare, self.product, path=path,
+                         other=self.product, other_path='model.zip!' + path)
+        with mock.patch.object(inside_weights, 'STREAM_VALUES', 5):
+            self.refused('too-large', inside_weights.weights_compare, self.product, path=path,
+                         other=self.product, other_path=path)
 
     def test_identical_files(self):
         data = npz({'a.weight': ((3, 5), lambda index: index[0] - index[1] * 0.25),
@@ -328,6 +533,8 @@ class Compare(ReaderCase):
         self.assertEqual(got['reshaped'], [{'array': 'grown', 'shape': [2, 2], 'other_shape': [2, 3]}])
         total = got['total']
         self.assertEqual(total['parameters'], 27)
+        self.assertFalse(got['coverage']['complete'])
+        self.assertEqual(got['coverage']['compared_parameters'], 27)
         self.assertAlmostEqual(total['difference_norm'], norm(difference + [2.0] * 3), places=12)
         self.assertAlmostEqual(total['relative_change'], norm(difference + [2.0] * 3) / norm(there), places=12)
         self.assertEqual(total['largest_change'], 2.0)
@@ -368,10 +575,15 @@ class Compare(ReaderCase):
         self.assertEqual(pieced['total']['norm'], got['total']['norm'])
 
     def test_an_unread_type_and_a_damaged_file(self):
-        self.write('a.safetensors', safetensors([('w', 'BF16', (2,), b'\x00' * 4)]))
+        self.write('a.safetensors', safetensors([('w', 'F8_E5M2', (2,), b'\x00' * 2)]))
         got = self.compare('a.safetensors', 'a.safetensors')
         self.assertEqual((got['tensors'], got['unread']),
-                         ([], [{'array': 'w', 'dtype': 'BF16', 'other_dtype': 'BF16'}]))
+                         ([], [{'array': 'w', 'dtype': 'F8_E5M2', 'other_dtype': 'F8_E5M2'}]))
+        self.assertFalse(got['coverage']['complete'])
+        self.assertEqual(got['coverage']['here_parameters'], 2)
+        self.assertEqual(got['coverage']['compared_parameters'], 0)
+        self.assertIsNone(got['total']['difference_norm'])
+        self.assertIsNone(got['total']['norm'])
         self.write('broken.npz', b'PK\x05\x06' + b'\xff' * 18)
         self.refused('unsupported', inside_weights.weights_compare, self.product, path='broken.npz',
                      other=self.product, other_path='a.safetensors')
@@ -484,6 +696,25 @@ class WeightsProducts(builds_base.BuildCase):
 @unittest.skipUnless(builds_base.DATABASE, 'TULDOK_DATABASE_URL is not set; database tests need a disposable cluster.')
 class Operations(WeightsProducts):
 
+    def test_indexed_sampling_with_the_negotiated_contract(self):
+        (first, before), (second, after) = self.runs_made
+        path = 'model.safetensors.index.json'
+        for root, factor in ((before, 1), (after, 2)):
+            (root / path).write_text(json.dumps({'weight_map': {'body.weight': 'one.safetensors'}}))
+            (root / 'one.safetensors').write_bytes(safetensors([('body.weight', 'F16', [4],
+                                                                  packed('F16', [factor] * 4))]))
+        args = dict(run=second[:8], other_run=first, path=path, other_path=path, sample_per_tensor=1,
+                    select_layers=['body'])
+        for version in (1, 2):
+            with self.assertRaises(store.ProjectError) as caught:
+                self.service.call('weights_compare', args, OWNER, contract_version=version)
+            self.assertEqual(caught.exception.code, 'invalid')
+        result = self.service.call('weights_compare', args, OWNER, contract_version=3)
+        self.assertEqual(result['source'], dict(run=second, other_run=first, path=path, other_path=path))
+        self.assertEqual(result['total']['difference_norm'], 1)
+        self.assertFalse(result['coverage']['complete'])
+        agent_api.validate_output('project.weights_compare', dict(status=200, result=result), version=3)
+
     def test_the_three_operations(self):
         (first, _), (second, output) = self.runs_made
         shutil.copyfile(self.temporary / 'weights-1.0.npz', output / 'initial-weights.npz')
@@ -496,7 +727,13 @@ class Operations(WeightsProducts):
                             other_path='initial-weights.npz')
         other = self.call('weights_compare', run=second[:8], path='weights.npz', other_run=first,
                           other_path='weights.npz')
+        self.assertEqual(started.pop('source'), dict(run=second, path='weights.npz', other_run=second,
+                                                     other_path='initial-weights.npz'))
+        self.assertEqual(other.pop('source'), dict(run=second, path='weights.npz', other_run=first,
+                                                   other_path='weights.npz'))
         self.assertEqual(started, other)
+        self.assertIn('coverage', operations.by_name('weights_compare', contract_version=2).result)
+        self.assertEqual(other['coverage']['compared_parameters'], 9)
         weight = other['tensors'][0]
         self.assertEqual((weight['array'], weight['relative_change'], weight['cosine']), ('layer.weight', 1.0, 1.0))
         self.assertEqual(other['tensors'][1]['difference_norm'], 0.0)

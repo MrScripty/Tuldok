@@ -1,0 +1,41 @@
+{
+  "format": "tuldok_budget_v1",
+  "hours": 8,
+  "target_units": 1228800,
+  "workload": "toy-decoder",
+  "unit": "tokens",
+  "runs": [
+    {
+      "run": "97f4169a8e564ae4b826818efd9df018",
+      "reference": "steps/reference",
+      "commit": "",
+      "scratch": true,
+      "device": "cpu",
+      "window": {
+        "unit": "tokens",
+        "steps": 160,
+        "units": 122880,
+        "format": "tuldok_work_v1",
+        "timing": "host",
+        "workload": "toy-decoder",
+        "precision": "fp32",
+        "batch_size": 8,
+        "compute_ns": 451739279,
+        "elapsed_ns": 454974893,
+        "data_wait_ns": 2524127,
+        "context_length": 96
+      },
+      "seconds": 1.648,
+      "units_per_second": 270080.83718588843,
+      "outside_seconds": 1.193025107,
+      "budget_units": 7778005897,
+      "budget_linear_output_bytes": 11736952665,
+      "target_seconds": 5.742774037,
+      "target_fits": true,
+      "fixed_output_bytes": 185425,
+      "linear_output_bytes": 1854250,
+      "peak_compute_bytes": null
+    }
+  ],
+  "actual": null
+}

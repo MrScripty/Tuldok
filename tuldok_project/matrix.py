@@ -1,0 +1,146 @@
+"""Review, save or verify a single predeclared multi-seed ablation."""
+from collections import defaultdict
+import math
+import re
+
+from . import builds, dependencies, matrix_design, plan, study_runs, uncertainty, work_budget
+from .errors import ProjectError
+
+
+def _runs(project, matrix, finalist, selection):
+    for ref, expected in matrix.additions(finalist, selection=selection).items():
+        row = project.definition_record(ref)
+        if row['removed'] or row['unsaved'] or row['text'] != expected:
+            raise ProjectError(f'{ref} differs from the matrix. Restore it or start a new design.', 'conflict')
+    target = matrix.target(finalist)
+    steps = plan.build_plan(project, [target])['steps']
+    if any(step['kind'] != 'environment' and step['action'] != 'built' for step in steps):
+        raise ProjectError(f'Review and build {target} before analysing it.', 'not-ready')
+    runs = {p['subject']: p['run_id'] for p in builds.products(project, target)}
+    if runs.keys() != {matrix.subject(a, s) for a in matrix.panel(finalist) for s in matrix.seeds}:
+        raise ProjectError(f'Expected every subject in {target}. Check skipped or outdated products.', 'not-ready')
+    return runs
+
+
+def _regressions(study):
+    """Describe the worst changes on this fixed panel. Repeated groups share one case vote per seed."""
+    better = study.benchmark['metric'].get('better')
+    if better not in ('lower', 'higher'):
+        return None
+    sign = 1 if better == 'lower' else -1
+    by_case = defaultdict(list)
+    try:
+        for left, right in study.pairs:
+            rows = defaultdict(list)
+            for key, (baseline, _) in left.rows.items():
+                rows[key[0]].append(right.rows[key][0] - baseline)
+            for case, deltas in rows.items():
+                by_case[case].append(math.fsum(deltas) / len(deltas))
+        means = {case: math.fsum(d) / len(d) for case, d in by_case.items()}
+    except (ValueError, OverflowError) as error:
+        raise ProjectError('Rescale both sides before comparing the per-case changes.', 'invalid') from error
+    worse = sorted((case for case, d in means.items() if d * sign > 0), key=lambda c: (-sign * means[c], c))
+    examples = [dict(case=case, difference=means[case], paired_differences=by_case[case]) for case in worse[:5]]
+    return dict(cases=len(by_case), worse=len(worse), examples=examples)
+
+
+def _capture(project, matrix, finalist=None, *, validation=None, selection=None):
+    runs = _runs(project, matrix, finalist, selection)
+    fits, comparisons, cases, regressions = {}, {}, set(), {}
+    analysis = matrix.analysis or {'unit': 'fit'}
+    sources = set()
+    for arm in matrix.panel(finalist)[1:]:
+        pairs = [(runs[matrix.subject(matrix.control, s)], runs[matrix.subject(arm, s)]) for s in matrix.seeds]
+        study = study_runs.read(project, matrix.metric, pairs)
+        for seed, pair in zip(matrix.seeds, study.pairs, strict=True):
+            for side, panel in zip((matrix.control, arm), pair, strict=True):
+                name = matrix.subject(side, seed)
+                fit = panel.evidence['fit']
+                if (not fit or fit['reference'] != 'recipes/' + name or fit['seed'] != seed
+                        or panel.evidence['subject'] != name):
+                    raise ProjectError(f'Check the recorded fit and seed for {name}.', 'invalid')
+                if validation and fit['run'] != validation['fits'][name]['run']:
+                    raise ProjectError('Final evaluation must reuse the validation fits.', 'invalid')
+                fits[name] = (fit['run'], matrix.plans[side])
+                cases.update(case for case, labels in panel.rows)
+                if analysis['unit'] == 'fit-source':
+                    outer = analysis['group_by'][0]
+                    sources.update(dict(labels).get(outer) for case, labels in panel.rows)
+        comparisons[arm] = uncertainty.analyse(study, limit=len(matrix.seeds), **analysis)
+        regressions[arm] = _regressions(study) if comparisons[arm]['estimate'] else None
+    evidence = dict(runs=runs, fits=work_budget.verify_matrix(project, fits), comparisons=comparisons,
+                    regressions=regressions,
+                    complete=all(c['status'] == 'estimated' for c in comparisons.values()))
+    return evidence, cases, sources
+
+
+def _selection(project, matrix, finalist, current, report):
+    # A fresh checkout has different run IDs. Preserve the original selection in Git
+    # and make a changed panel visible even if the replay produces identical metrics.
+    if not report:
+        return current
+    doc = project.definition_record(matrix.target(finalist))['document']
+    match = re.search(r' Validation runs ([0-9a-f]{64})\.$', doc.get('description', ''))
+    if not match:
+        raise ProjectError('Restore the saved final benchmark and validation run digest.', 'conflict')
+    return match[1]
+
+
+def _stage(project, additions, review, save):
+    if save is None:
+        with project._connection.transaction(force_rollback=True):
+            project.create_definitions(additions)
+    else:
+        if review != save:
+            raise ProjectError('Matrix review changed. Preview this design again before saving.', 'conflict')
+        project.create_definitions(additions)
+        project.save()
+
+
+def run(project, design, *, save=None, report=False, finalist=None):
+    if type(report) is not bool or (report and save is not None):
+        raise ProjectError('Choose either a report or a save.', 'invalid')
+    matrix = matrix_design.expand(project, design)
+    arms = matrix.panel(finalist)
+    result = dict(format='tuldok_matrix_review_v1', matrix=matrix.identity, name=matrix.name,
+                  stage='final' if finalist else 'validation', target=matrix.target(finalist),
+                  control=matrix.control, finalist=finalist, metric=matrix.metric, seeds=matrix.seeds,
+                  plans=matrix.plans, per_fit_flops=str(matrix.total),
+                  training_flops=str(matrix.total * len(matrix.seeds) * len(matrix.plans)),
+                  subjects=[matrix.subject(a, s) for s in matrix.seeds for a in arms],
+                  warnings=['FLOPs are trainer estimates. Check the convention, seed handling and case provenance.'])
+    if matrix.analysis:
+        result['uncertainty'] = matrix.analysis
+    if matrix.analysis.get('unit') in uncertainty.CROSSED:
+        result['warnings'].append('Comparisons share controls. Marginal intervals assume independent samples '
+                                  'of training seeds and panel units.')
+    else:
+        result['warnings'].append('Comparisons share controls. Intervals are marginal and conditional on the cases.')
+    validation, cases, sources, selection = None, set(), set(), None
+    if finalist:
+        validation, cases, sources = _capture(project, matrix)
+        if not validation['complete']:
+            raise ProjectError('Resolve all incomplete or descriptive validation pairs before selection.', 'not-ready')
+        current = dependencies.fingerprint(validation['runs'])
+        selection = _selection(project, matrix, finalist, current, report)
+        result['selection'] = dict(original=selection, current=current, same_runs=current == selection)
+        if selection != current:
+            result['warnings'].append('The validation runs changed since selection. Treat this as a new evaluation.')
+        result['validation'] = validation
+        result['warnings'].append('Final evaluation reuses the selected fits. Selection can bias fit-level inference.')
+    if report:
+        evidence, observed, observed_sources = _capture(project, matrix, finalist, validation=validation,
+                                                        selection=selection)
+        if cases & observed:
+            raise ProjectError('Validation and test case IDs overlap. Review the panels before interpreting results.',
+                               'invalid')
+        if sources & observed_sources:
+            raise ProjectError('Validation and test source IDs overlap. Reserve independent sources for testing.',
+                               'invalid')
+        return dict(result, action='report', **evidence)
+    if not finalist:
+        result['warnings'].append('Recipes include the full JSON settings inline. Check for private values before saving.')
+    additions = matrix.additions(finalist, selection=selection)
+    review = dependencies.fingerprint([project.project_id, matrix.identity, additions, validation])
+    _stage(project, additions, review, save)
+    return dict(result, action='saved' if save is not None else 'preview', review=review, definitions=list(additions))

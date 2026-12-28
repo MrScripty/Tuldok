@@ -69,7 +69,7 @@ import psycopg
 from . import (activity, annotation_records, annotation_review, annotation_rows, annotations, benchmark_evidence,
                build_requests, builds, charts, check, comparing, dependencies, documents, embeddings, environments, folder, inside, inside_fields,
                inside_graph, inside_weights, launcher, local, operations, output_tables, plan, pumas, result_rows, schema_match, serve_protocol, serving, snapshot, step_outputs, store,
-               sweeps, training, usage, workspace)
+               sweeps, training, usage, work_budget, workspace)
 from .documents import Problem
 from .errors import AdditionalBuildsRequired
 
@@ -94,9 +94,9 @@ INSIDE_READS = {
     'array_summary': lambda found, a: inside.array_summary(found['run'], path=a['path'], array=a.get('array'),
                                                            bins=a.get('bins', 64)),
     'weights': lambda found, a: inside_weights.weights(found['run']),
-    'weights_compare': lambda found, a: inside_weights.weights_compare(found['run'], path=a['path'],
-                                                                       other=found['other_run'],
-                                                                       other_path=a['other_path']),
+    'weights_compare': lambda found, a: inside_weights.weights_compare(
+        found['run'], path=a['path'], other=found['other_run'], other_path=a['other_path'],
+        select_layers=a.get('select_layers'), sample_per_tensor=a.get('sample_per_tensor')),
     'array_tiles': lambda found, a: inside_weights.array_tiles(found['run'], path=a['path'], array=a.get('array'),
                                                                across=a.get('across'), axes=a.get('axes'),
                                                                index=a.get('index'), first=a.get('first', 0),
@@ -642,6 +642,7 @@ class Service:
             return plan.review(project, arguments['targets'], every=arguments.get('every', False),
                                eligible=arguments.get('eligible', False), recover=arguments.get('recover', False),
                                working_files=arguments.get('scratch', False),
+                               continuation=arguments.get('continuation'),
                                targets_only=arguments.get('targets_only', False))
 
     def _evidence(self, arguments, actor):
@@ -911,6 +912,12 @@ class Service:
         env = row.pop('env') or {}
         row['env_names'] = sorted(env)  # the values may be secrets: they are never sent
         return row
+
+    def _training_budget(self, arguments, actor):
+        if 'flops' in arguments:
+            arguments['flops'] = int(arguments['flops'])
+        with self._open() as project:
+            return work_budget.compare(project, **arguments)
 
     def _progress(self, arguments, actor):
         with self._open() as project:
@@ -1527,6 +1534,7 @@ class Service:
                                           scratch=arguments.get('scratch', False), actor=actor,
                                           review=arguments.get('review'), defer=arguments.get('defer', False),
                                           client_key=arguments.get('client_key'),
+                                          continuation=arguments.get('continuation'),
                                           targets_only=arguments.get('targets_only', False))
 
     def _approve_build(self, arguments, actor):
