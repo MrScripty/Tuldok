@@ -1,4 +1,4 @@
-"""Counterbalanced transport checks without physical GPU access."""
+"""Counterbalanced transport and image checks without physical GPU access."""
 import os
 from pathlib import Path
 import tempfile
@@ -49,6 +49,21 @@ class Comparisons(unittest.TestCase):
         self.assertEqual(result['below_target'], [1])
         self.rows[4]['fit']['seconds'] = 61
         self.assertFalse(gpu.summary(self.rows)['passed'])
+
+    def test_image_study_uses_full_post_warmup_work_and_reference_panel(self):
+        reference = gpu.image_reference()
+        for row in self.rows:
+            row['fit'] = dict(parameters=24856336, timed_images=5119488, seconds=200, save_seconds=6)
+            row['identity'] = dict(reference, observations=70)
+        result = gpu.summary(self.rows, gpu.IMAGES)
+        self.assertEqual(result['images_per_second']['direct'], [5119488 / 200] * 3)
+        self.assertNotIn('windows_per_second', result)
+        for key, bad in [('parameters', 18181), ('timed_images', 5120000), ('seconds', 421)]:
+            with self.subTest(key=key), patch.dict(self.rows[1]['fit'], {key: bad}), self.assertRaises(ValueError):
+                gpu.summary(self.rows, gpu.IMAGES)
+        for key in ('raw', 'ema', 'schedule_sha256', 'validation', 'observations', 'trace'):
+            with self.subTest(key=key), patch.dict(self.rows[0]['identity'], {key: None}), self.assertRaises(ValueError):
+                gpu.check(self.rows[0], gpu.IMAGES)
 
     def test_reject_one_changed_result_or_incomplete_series(self):
         self.rows[8]['identity']['trace'] = 'different'
