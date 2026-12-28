@@ -184,32 +184,52 @@ class Halving(unittest.TestCase):
         # step 3 (no loss) reaches rung 2 with 0.8, the loss of step 1.
         first = self.watch('a', recorded, [{'step': 1, 'time': 0.1, 'loss': 0.8}, {'step': 3, 'time': 0.2},
                                             {'step': 4, 'time': 0.3, 'loss': 0.6}])
-        self.assertEqual([(r['rung'], r['value'], r['goes_on']) for r in first.reached], [(0, 0.8, True), (1, 0.6, True)])
+        self.assertEqual([(r['rung'], r['value'], r['goes_on']) for r in first.progress.reached], [(0, 0.8, True), (1, 0.6, True)])
         self.assertIsNone(first.reason)
         # A second trial worse at rung 2: n = 2 = factor, kept 1, one better: pruned, its cancel file written.
         second = self.watch('b', recorded, [{'step': 2, 'time': 0.1, 'loss': 0.9}, {'step': 4, 'time': 0.2, 'loss': 0.1}])
-        self.assertEqual([(r['rung'], r['value'], r['n'], r['kept'], r['goes_on']) for r in second.reached],
+        self.assertEqual([(r['rung'], r['value'], r['n'], r['kept'], r['goes_on']) for r in second.progress.reached],
                          [(0, 0.9, 2, 1, False)])
         self.assertEqual(second.reason, 'pruned')
         self.assertTrue((self.base / 'b' / launcher.CANCEL_FILE).exists())
         self.assertIn('rung 1 (step 2)', second.problem)
         # A third, better at both rungs: n = 3, kept 2.
         third = self.watch('c', recorded, [{'step': 2, 'time': 0.1, 'loss': 0.5}, {'step': 4, 'time': 0.2, 'loss': 0.4}])
-        self.assertEqual([(r['n'], r['kept'], r['goes_on']) for r in third.reached], [(3, 2, True), (2, 1, True)])
+        self.assertEqual([(r['n'], r['kept'], r['goes_on']) for r in third.progress.reached], [(3, 2, True), (2, 1, True)])
         self.assertEqual(recorded, {0: [0.8, 0.9, 0.5], 1: [0.6, 0.4]})
         # A trial with no value of the metric records nothing and goes on.
         fourth = self.watch('d', recorded, [{'step': 2, 'time': 0.1, 'other': 1.0}])
-        self.assertEqual(fourth.reached, [])
+        self.assertEqual(fourth.progress.reached, [])
         self.assertIsNone(fourth.reason)
 
     def test_appended_lines_are_read_on(self):
         recorded = {0: [0.1]}
         watch = self.watch('a', recorded, [{'step': 1, 'time': 0.1, 'loss': 0.9}])
-        self.assertEqual(watch.reached, [])
+        self.assertEqual(watch.progress.reached, [])
         write_log(self.base / 'a', [{'step': 2, 'time': 0.2, 'loss': 0.95}])
         watch.look()
         self.assertEqual(watch.reason, 'pruned')
-        self.assertEqual(watch.latest, {'loss': 0.95})
+        self.assertEqual(watch.progress.latest, {'loss': 0.95})
+
+    def test_final_read_is_evidence_only_even_when_the_rule_would_prune(self):
+        recorded = {0: [0.1]}
+        watch = self.watch('ended', recorded, [{'step': 1, 'time': 0.1, 'loss': 0.3}])
+        write_log(self.base / 'ended', [{'step': 2, 'time': 0.2, 'loss': 0.8},
+                                        {'step': 4, 'time': 0.4, 'loss': 0.05}])
+        watch.end()
+        self.assertIsNone(watch.reason)
+        self.assertFalse((self.base / 'ended' / launcher.CANCEL_FILE).exists())
+        self.assertEqual(recorded, {0: [0.1, 0.8]})
+        self.assertFalse(watch.progress.reached[0]['goes_on'])
+
+    def test_halving_does_not_claim_an_existing_cancellation(self):
+        watch = self.watch('manual', {0: [0.1]}, [{'step': 1, 'time': 0.1, 'loss': 0.3}])
+        directory = self.base / 'manual'
+        (directory / launcher.CANCEL_FILE).write_bytes(b'owner')
+        write_log(directory, [{'step': 2, 'time': 0.2, 'loss': 0.8}])
+        watch.look()
+        self.assertIsNone(watch.reason)
+        self.assertEqual((directory / launcher.CANCEL_FILE).read_bytes(), b'owner')
 
     def test_minutes_stop_a_trial(self):
         document = sweep()
@@ -775,6 +795,39 @@ class Running(SweepCase):
             self.assertIsNone(sweeps.show(project, 'g')['run'])
             self.assertEqual(project._execute('SELECT count(*) FROM {schema}.plans').fetchone(), (0,))
             self.assertEqual(project._execute('SELECT count(*) FROM {schema}.definition_versions').fetchone(), (0,))
+
+    def test_extending_halving_replays_completed_measurements_before_launching_one_more_trial(self):
+        strategy = dict(Halving.STRATEGY, metric='val/loss', min=5)
+        params = [dict(path='width', values=[32, 4])]
+
+        def build(name, trials):
+            reference = 'sweeps/' + name
+            self.keep(reference, sweep(strategy=strategy, parameters=params, budget={'trials': trials}))
+            with builds.opened(self.folder) as project:
+                made = plan.build_plan(project, [reference])
+            result = sweeps.execute(self.folder, made)
+            self.assertTrue(result['ok'], result)
+            with builds.opened(self.folder) as project:
+                return sweeps.show(project, name), result['steps']
+
+        fresh, _ = build('fresh', 2)
+        earlier, _ = build('extend', 1)
+        extended, steps = build('extend', 2)
+        self.assertEqual([r['state'] for r in fresh['trials']], ['completed', 'pruned'])
+        self.assertEqual([s['reference'] for s in steps], ['recipes/extend-002'])
+        first, second = extended['trials']
+        self.assertTrue(first['reused'])
+        self.assertEqual(first['run_id'], earlier['trials'][0]['run_id'])
+        self.assertEqual(second['state'], 'pruned', second)
+        self.assertLess(second['latest']['step'], self.SETTINGS['steps'])
+        for before, after in zip(fresh['trials'], extended['trials'], strict=True):
+            def decisions(trial):
+                return [(r['at'], r['value'], r['n'], r['kept'], r['goes_on']) for r in trial['rungs']]
+            self.assertEqual(decisions(before), decisions(after))
+        self.assertEqual(second['rungs'][0]['n'], 2)
+        self.assertEqual(first['latest']['values']['loss'], first['objectives']['loss'])
+        with builds.opened(self.folder) as project:
+            self.assertEqual(sweeps.show(project, 'extend', earlier['run']['id'])['trials'], earlier['trials'])
 
     def test_a_grid_reuses_its_built_trials(self):
         document = sweep(strategy={'kind': 'grid'}, parameters=[{'path': 'width', 'values': [4, 8, 16]}],

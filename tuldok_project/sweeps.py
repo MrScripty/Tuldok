@@ -134,13 +134,16 @@ def _objective_of(log, objective):
     return finite[-1]
 
 
-def read_objectives(output, objectives, run_id=''):
+def read_objectives(output, objectives, run_id='', *, replay=None):
     """{metric: value} of a trial's output directory as its training log now is (None where it has none)."""
     run = training.Run(run_id, 'succeeded', output)
     with training._Read(run, training.METRICS) as log:
         if log is None:
             return {item['metric']: None for item in objectives}, None
         latest = {'step': int(log.steps[-1]), 'time': float(log.times[-1])} if len(log.steps) else None
+        if replay is not None and latest:
+            replay.consume(log)
+            latest['values'] = dict(replay.latest)
         return {item['metric']: _objective_of(log, item) for item in objectives}, latest
 
 
@@ -379,13 +382,12 @@ def _connect(dsn):
     return psycopg.connect(store.connection_info(dsn), autocommit=True)
 
 
-class _Watch:
-    """Reads a running trial's metrics, records where it is, and stops it when halving prunes it or time is up."""
+class _TrialMetrics:
+    """Consume each log line once, whether read live or from an earlier completed fit."""
 
-    def __init__(self, sweep, connection, schema, run_id, number, recorded, deadline, clock):
-        self.sweep, self.connection, self.schema = sweep, connection, schema
-        self.sweep_run, self.number, self.recorded = run_id, number, recorded
-        self.deadline, self.clock = deadline, clock
+    def __init__(self, sweep, recorded):
+        self.recorded = recorded
+        self.prune = None
         strategy = sweep['strategy']
         self.halving = strategy if strategy['kind'] == 'halving' else None
         self.rungs = Rungs(rung_points(strategy)) if self.halving else None
@@ -394,9 +396,54 @@ class _Watch:
             self.metrics.append(self.halving['metric'])
         self.pointer = {name: 0 for name in self.metrics}
         self.latest = {name: None for name in self.metrics}
-        self.best = {name: None for name in self.metrics}
         self.position = 0
         self.reached = []        # the rungs recorded: {rung, at, value, n, kept, goes_on}
+
+    def consume(self, log, *, compare=True):
+        count = len(log.steps)
+        if count <= self.position:
+            return False
+        for index in range(self.position, count):
+            for name in self.metrics:
+                held = log.series.get(name)
+                if held is None:
+                    continue
+                positions, values = held
+                while self.pointer[name] < len(positions) and positions[self.pointer[name]] <= index:
+                    value = values[self.pointer[name]]
+                    if math.isfinite(value):
+                        self.latest[name] = value
+                    self.pointer[name] += 1
+            if compare and self.halving and self.prune is None:
+                self._compare(log, index)
+        self.position = count
+        return True
+
+    def _compare(self, log, index):
+        rule = self.halving
+        unit = rule.get('unit', 'step')
+        at = log.steps[index] if unit == 'step' else log.times[index]
+        for rung, point, value in self.rungs.feed(at, self.latest[rule['metric']]):
+            if value is None:
+                continue
+            held = self.recorded.setdefault(rung, [])
+            keep, n, kept = goes_on(value, held, rule['better'], rule.get('factor', DEFAULT_FACTOR))
+            held.append(value)
+            self.reached.append(dict(rung=rung, at=point, value=value, n=n, kept=kept, goes_on=keep))
+            if not keep:
+                self.prune = (f"Pruned by successive halving at rung {rung + 1} ({unit} {point}). "
+                              f"{rule['metric']} {value:.6g} was not among the best {kept} of {n}.")
+                break
+
+
+class _Watch:
+    """Reads a running trial's metrics, records where it is, and stops it when halving prunes it or time is up."""
+
+    def __init__(self, sweep, connection, schema, run_id, number, recorded, deadline, clock):
+        self.connection, self.schema = connection, schema
+        self.sweep_run, self.number = run_id, number
+        self.deadline, self.clock = deadline, clock
+        self.progress = _TrialMetrics(sweep, recorded)
         self.reason = None       # pruned, minutes
         self.problem = None
         self.directory = self.output = self.run_id = None
@@ -431,23 +478,27 @@ class _Watch:
             pass
 
     def _stop(self, reason, problem):
-        if self.reason is None:
-            self.reason, self.problem = reason, problem
-            try:
-                os.close(os.open(os.path.join(self.directory, launcher.CANCEL_FILE),
-                                 os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644))
-            except OSError:
-                pass  # the run ended meanwhile
+        if self.reason is not None or self.done.is_set():
+            return
+        try:
+            os.close(os.open(os.path.join(self.directory, launcher.CANCEL_FILE),
+                             os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644))
+        except OSError:
+            return  # Do not take credit for an existing cancellation. Retry transient failures on the next look.
+        self.reason, self.problem = reason, problem
 
     def look(self, final=False):
         with self.lock:
             if self.output is None:
                 return
+            previous = len(self.progress.reached)
             changed = False
             run = training.Run(self.run_id or '', 'running', self.output)
             with training._Read(run, training.METRICS) as log:
                 if log is not None:
-                    changed = self._lines(log)
+                    changed = self.progress.consume(log, compare=self.reason is None)
+                    if not final and self.progress.prune:
+                        self._stop('pruned', self.progress.prune)
                     step = int(log.steps[-1]) if len(log.steps) else None
                     at = float(log.times[-1]) if len(log.times) else None
                 else:
@@ -455,49 +506,12 @@ class _Watch:
             if not final and self.reason is None and self.deadline is not None and self.clock() >= self.deadline:
                 self._stop('minutes', 'The sweep\'s minutes were spent while it ran.')
             now = self.clock()
-            if changed and (final or now - self.written >= LATEST_SECONDS or self.reached and self._fresh_rung):
-                self._fresh_rung = False
+            if changed and (final or now - self.written >= LATEST_SECONDS or len(self.progress.reached) > previous):
                 self.written = now
-                latest = {'step': step, 'time': at, 'values': dict(self.latest)}
+                latest = {'step': step, 'time': at, 'values': dict(self.progress.latest)}
                 self.connection.execute(_q(self.schema, 'UPDATE {schema}.sweep_trials SET latest = %s, rungs = %s '
                                                         'WHERE sweep_run = %s AND number = %s'),
-                                        (Jsonb(latest), Jsonb(self.reached), self.sweep_run, self.number))
-
-    _fresh_rung = False
-
-    def _lines(self, log):
-        count = len(log.steps)
-        if count <= self.position:
-            return False
-        for index in range(self.position, count):
-            for name in self.metrics:
-                held = log.series.get(name)
-                if held is None:
-                    continue
-                positions, values = held
-                while self.pointer[name] < len(positions) and positions[self.pointer[name]] <= index:
-                    value = values[self.pointer[name]]
-                    if math.isfinite(value):
-                        self.latest[name] = value
-                    self.pointer[name] += 1
-            if self.halving and self.reason is None:
-                at = log.steps[index] if self.halving.get('unit', 'step') == 'step' else log.times[index]
-                for rung, point, value in self.rungs.feed(at, self.latest[self.halving['metric']]):
-                    if value is None:
-                        continue
-                    held = self.recorded.setdefault(rung, [])
-                    keep, n, kept = goes_on(value, held, self.halving['better'], self.halving.get('factor', DEFAULT_FACTOR))
-                    held.append(value)
-                    self.reached.append({'rung': rung, 'at': point, 'value': value, 'n': n, 'kept': kept,
-                                         'goes_on': keep})
-                    self._fresh_rung = True
-                    if not keep:
-                        unit = self.halving.get('unit', 'step')
-                        self._stop('pruned', f'Pruned by successive halving at rung {rung + 1} ({unit} {point}): '
-                                             f'{self.halving["metric"]} {value:.6g} was not among the best {kept} of {n}.')
-                        break
-        self.position = count
-        return True
+                                        (Jsonb(latest), Jsonb(self.progress.reached), self.sweep_run, self.number))
 
 
 def _now():
@@ -653,9 +667,10 @@ def _run(build, folder, dsn, connection, schema, run_id, reference, sweep, recip
             _end_trial(connection, schema, run_id, number, 'failed', problem=problem)
             continue
         if built:
-            found, latest = read_objectives(product['directory'], sweep['objectives'], product['run_id'])
+            replay = _TrialMetrics(sweep, recorded) if sweep['strategy']['kind'] == 'halving' else None
+            found, latest = read_objectives(product['directory'], sweep['objectives'], product['run_id'], replay=replay)
             _end_trial(connection, schema, run_id, number, 'completed', run=product['run_id'], objectives=found,
-                       latest=latest)
+                       latest=latest, rungs=replay.reached if replay else None)
             continue
         if build.expect is not None:
             build.expect.setdefault('definitions', {})[trial] = _sha256(text)
@@ -676,7 +691,7 @@ def _run(build, folder, dsn, connection, schema, run_id, reference, sweep, recip
         outer('end', item)
         output = os.path.join(item['directory'], builds.OUTPUT)
         found, latest = read_objectives(output, sweep['objectives'], item['run_id'])
-        latest = latest and {**latest, 'values': {name: value for name, value in watch.latest.items()}}
+        latest = latest and {**latest, 'values': dict(watch.progress.latest)}
         if item['state'] == 'succeeded':
             state, why = 'completed', None
         elif item['state'] == 'cancelled' and watch.reason == 'pruned':
@@ -689,7 +704,7 @@ def _run(build, folder, dsn, connection, schema, run_id, reference, sweep, recip
             connection.execute(_q(schema, 'UPDATE {schema}.runs SET problem = %s WHERE id = %s'),
                                (why, item['run_id']))
         _end_trial(connection, schema, run_id, number, state, run=item['run_id'], objectives=found, latest=latest,
-                   problem=why, seconds=item.get('seconds'), rungs=watch.reached)
+                   problem=why, seconds=item.get('seconds'), rungs=watch.progress.reached)
         if build.gpu_problem:
             return 'failed', build.gpu_problem
         if state == 'stopped':
