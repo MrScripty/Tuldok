@@ -48,6 +48,26 @@ window.LabMatrix = (() => {
     select();
   }
 
+  function seedSensitivity(overview, check) {
+    const means = check.omissions.map(row => row.remaining_mean);
+    const effects = { reversal:'sign reverses', tie:'becomes a tie', break_tie:'breaks the tie' };
+    const reversals = check.omissions.filter(row => row.effect === 'reversal');
+    overview.append(h('p', null, 'Candidate scores by seed · ' + check.lower + ' lower · ' +
+      check.tied + ' tied · ' + check.higher + ' higher'));
+    if (reversals.length) overview.append(h('p', 'reason',
+      'The mean difference changes sign when omitting seed ' + reversals.map(row => row.seed).join(' or ') + '.'));
+    const details = h('details', 'matrix-seeds');
+    details.append(h('summary', null, 'Omit one seed pair · ' + signed(Math.min(...means)) + ' to ' +
+      signed(Math.max(...means))), h('p', 'small', 'Each row drops one pair from the mean. ' +
+        'The range describes these fits only. The estimate and interval above keep every pair.'));
+    for (const row of check.omissions) {
+      const effect = effects[row.effect];
+      details.append(h('p', null, 'Seed ' + row.seed + ' · difference ' + signed(row.difference) +
+        ' · without this pair ' + signed(row.remaining_mean) + (effect ? ' · ' + effect : '')));
+    }
+    overview.append(details);
+  }
+
   function contrast(report, arm, comparison, current) {
     const control = report.control, changes = report.regressions[arm];
     const { estimate, interval, axes, units, benchmark } = comparison;
@@ -72,6 +92,7 @@ window.LabMatrix = (() => {
         overview.append(h('p', 'small', 'The interval includes zero. The data leave the direction uncertain.'));
     } else overview.append(h('p', null, count + ' · ' + comparison.status + ' · no interval'));
     for (const issue of [...comparison.issues, ...comparison.warnings]) overview.append(h('p', 'small', issue));
+    if (comparison.seed_sensitivity) seedSensitivity(overview, comparison.seed_sensitivity);
     if (changes) {
       const list = h('ol');
       cases.append(h('h4', null, 'Worse on ' + changes.worse + ' of ' + changes.cases + ' cases.'));

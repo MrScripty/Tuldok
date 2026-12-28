@@ -6782,6 +6782,12 @@ adding trials. Compare all 24 omitted means with decimal arithmetic
 to absolute tolerance 1e-12. Distinguish a stable sign from evidence
 for generalization. Record the limits of the four-seed examples.
 
+Repeat the W4 CPU study with its original settings, validation-only
+selection rule and tolerances. Compare all omissions with the
+individual raw case scores. Require 12 fits, eight final evaluations
+reusing their original fits, unchanged validation selection identity,
+identical second reports and no new runs when repeating either build.
+
 ## W8 · Review multi-seed results from Benchmarks
 
 Start `feat/workspace-matrix-report` on main at `6f3f6885`. A researcher

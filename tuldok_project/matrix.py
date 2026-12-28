@@ -2,6 +2,7 @@
 from collections import defaultdict
 import math
 import re
+import statistics
 
 from . import builds, dependencies, matrix_design, plan, result_rows, study_runs, uncertainty, work_budget
 from .errors import ProjectError
@@ -38,6 +39,27 @@ def _measurement_groups(examples, panel):
                     item['groups'].append(key)
 
 
+def _seed_sensitivity(comparison):
+    """Drop one whole fit pair from the declared panel estimate, retaining its weighting."""
+    mean = comparison['estimate']['difference']
+    pairs = comparison['examples']  # _capture requests every seed, in design order.
+    deltas = [pair['difference'] for pair in pairs]
+    omissions = []
+    for index, pair in enumerate(pairs):
+        # Subtracting a large observation from a rounded total can erase the remaining signal.
+        remaining = statistics.mean(deltas[:index] + deltas[index + 1:])
+        if mean == 0:
+            effect = 'unchanged' if remaining == 0 else 'break_tie'
+        elif remaining == 0:
+            effect = 'tie'
+        else:
+            effect = 'unchanged' if (mean < 0) == (remaining < 0) else 'reversal'
+        omissions.append(dict(seed=pair['baseline_seed'], difference=deltas[index],
+                              remaining_mean=remaining, effect=effect))
+    return dict(lower=sum(d < 0 for d in deltas), tied=deltas.count(0), higher=sum(d > 0 for d in deltas),
+                omissions=omissions)
+
+
 def _regressions(study, *, include_groups=False):
     """Describe the worst changes on this fixed panel. Repeated groups share one case vote per seed."""
     better = study.benchmark['metric'].get('better')
@@ -62,7 +84,7 @@ def _regressions(study, *, include_groups=False):
     return dict(cases=len(by_case), worse=len(worse), examples=examples)
 
 
-def _capture(project, matrix, finalist=None, *, validation=None, selection=None, retain=None, include_groups=False):
+def _capture(project, matrix, finalist=None, *, validation=None, selection=None, retain=None, report=False):
     runs = _runs(project, matrix, finalist, selection)
     selected = None
     fits, comparisons, cases, regressions = {}, {}, set(), {}
@@ -94,9 +116,11 @@ def _capture(project, matrix, finalist=None, *, validation=None, selection=None,
                     outer = analysis['group_by'][0]
                     sources.update(dict(labels).get(outer) for case, labels in panel.rows)
         comparisons[arm] = uncertainty.analyse(study, limit=len(matrix.seeds), **analysis)
+        if report and comparisons[arm]['status'] == 'estimated':
+            comparisons[arm]['seed_sensitivity'] = _seed_sensitivity(comparisons[arm])
         if arm == retain:
             selected = study
-        regressions[arm] = (_regressions(study, include_groups=include_groups) if comparisons[arm]['estimate'] else None)
+        regressions[arm] = (_regressions(study, include_groups=report) if comparisons[arm]['estimate'] else None)
     evidence = dict(runs=runs, fits=work_budget.verify_matrix(fits),
                     comparisons=comparisons,
                     regressions=regressions,
@@ -183,8 +207,8 @@ def _run(project, matrix, save, report, finalist, *, retain=None):
         result['warnings'].append('Comparisons share controls. Intervals are marginal and conditional on the cases.')
     validation, cases, sources, selection = None, set(), set(), None
     if finalist:
-        # Navigation metadata belongs only in reports. Preserve the reviewed validation fingerprint.
-        validation, cases, sources, _ = _capture(project, matrix, include_groups=report)
+        # Keep navigation and seed sensitivity out of the reviewed validation fingerprint.
+        validation, cases, sources, _ = _capture(project, matrix, report=report)
         if not validation['complete']:
             raise ProjectError('Resolve all incomplete or descriptive validation pairs before selection.', 'not-ready')
         current = dependencies.fingerprint(validation['runs'])
@@ -196,7 +220,7 @@ def _run(project, matrix, save, report, finalist, *, retain=None):
         result['warnings'].append('Final evaluation reuses the selected fits. Selection can bias fit-level inference.')
     if report:
         evidence, observed, observed_sources, study = _capture(
-            project, matrix, finalist, validation=validation, selection=selection, retain=retain, include_groups=True)
+            project, matrix, finalist, validation=validation, selection=selection, retain=retain, report=True)
         if cases & observed:
             raise ProjectError('Validation and test case IDs overlap. Review the panels before interpreting results.',
                                'invalid')

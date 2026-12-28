@@ -47,9 +47,14 @@ def verify(root, candidate):
             worst = max(worst, float(np.max(abs(recorded - errors))))
             means[name] = statistics.mean(recorded)
         for arm, comparison in stage['comparisons'].items():
-            delta = statistics.mean(means[f'curves-{arm}-s{s}'] - means[f'curves-base-s{s}']
-                                    for s in [3, 7, 11, 19])
-            assert abs(delta - comparison['estimate']['difference']) <= 1e-12
+            deltas = {s: means[f'curves-{arm}-s{s}'] - means[f'curves-base-s{s}'] for s in [3, 7, 11, 19]}
+            assert abs(statistics.mean(deltas.values()) - comparison['estimate']['difference']) <= 1e-12
+            omissions = comparison['seed_sensitivity']['omissions']
+            assert [r['seed'] for r in omissions] == list(deltas)
+            for row in omissions:
+                assert abs(deltas[row['seed']] - row['difference']) <= 1e-12
+                others = [v for s, v in deltas.items() if s != row['seed']]
+                assert abs(sum(others) / len(others) - row['remaining_mean']) <= 1e-12
         checks[split] = dict(rows=len(means) * 128, max_absolute_error=worst)
     return checks
 
