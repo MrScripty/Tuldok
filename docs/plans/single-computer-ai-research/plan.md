@@ -4546,6 +4546,12 @@ Own the reusable trace checks in `scripts/benchmark_recovery.py`,
 the measured report in this directory and the issue list. Keep the CPU
 protocol intact. Store aggregate readings and content digests only.
 
+Add `scripts/check_decoder_recovery.py` to the check above. Read both
+projects through the CLI with CUDA hidden, follow the actual validation
+and continuation run links, and refuse stale, failed or mismatched
+evidence. Exercise the checker on the two private projects and test
+swapped inputs, false recovery claims and changed outputs on CPU.
+
 ## R8 Recovery from operating-system resource failures
 
 Base `fix/research-resource-recovery` on #316 at `09fb7d00`. R2 raised
