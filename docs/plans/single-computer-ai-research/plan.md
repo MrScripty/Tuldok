@@ -30,7 +30,8 @@ G2 through G2b cover ordinary CUDA declarations, trials and committed
 worker execution with simulated hardware and real CPU-only torch refusal.
 G3 covers monitored builds, estimates, sweeps and serving with simulated
 memory pressure and driver failures. G14 verifies a short managed CUDA
-calculation alongside a desktop client. Sustained training remains open.
+calculation alongside a desktop client. L3, I4 and S2 cover sustained
+training and replay on the shared 24 GiB GPU.
 G4 covers trainer timing and budget projections with two prospective
 CPU pilots. G5 covers phase storage attribution with CPU PyTorch and
 scripted allocator counters. G6 covers fixed-cadence validation and
@@ -55,13 +56,15 @@ W5 verifies crossed comparisons across seeds and cases or independent
 sources. The [coverage check](#w5-coverage-check) quantifies sensitivity
 to the number of fits and the structure of the variation.
 L1 covers a 50.56M decoder with short CPU runs, paired attention masks
-and an exact direct control. GPU throughput and long runs remain open.
+and an exact direct control. L3 verifies [eight full CUDA fits](l3-results.json)
+of the 50.76M decoder, including continuation and fresh replay.
 L2 measures [eight 50.56M CPU fits](l2-decoder.json). Recomputing
 activations reduced median managed peak RSS by 2.81% and training
 throughput by 27.53% at context 128.
 I1 covers conditional image generation on CPU, including direct and
 managed training, two interruption checks and same-host reproduction.
 I2 compares [three sampling methods](#i2-results) on those architectures.
+I4 verifies [eight CUDA fits and replay](i4-results.json) with EMA weights.
 S1 covers a controlled world model on CPU through recovery, interactive
 forecast inspection, fresh local replay and 192-step extrapolation.
 S2 verifies [eight full CUDA fits](s2-results.json), exact checkpoint
@@ -75,17 +78,18 @@ shared-host trials. B2 verifies CLI case inspection on those products.
 B3 reached 93.2% of direct median throughput with fixed CPU affinity.
 One round still missed 90%. B4 verifies the ranking of paired
 regressions in six quick study panels. B5 brings that ranking to the
-workspace and Python client. The three larger studies still
-require physical GPU evidence, independent users and further comparisons
-with established research tools.
+workspace and Python client. All three studies have same-machine GPU
+evidence. Independent users and matched performance comparisons with
+direct PyTorch and established research tools remain outstanding.
 The repository goal owns
 the remaining outcomes. Expand this plan at the next boundary with concrete
 write sets and gates before starting those changes.
 
 The integration owner works serially in this checkout. Use isolated Git
 projects and disposable PostgreSQL on Linux for tests. CPU work is unblocked.
-Real GPU tests on the shared desktop require the user's approval of a bounded
-test plan after the display failure. Do not change the display or driver.
+The user authorized GPU testing after the display failure. Keep bounded
+attempts, desktop headroom, monitoring and stop conditions in place.
+Do not change the display or driver.
 
 ## Branches and review
 
@@ -2081,6 +2085,115 @@ and managed fits. The source lookup now checks the full new record
 alongside G18 and L2. The original B1 and G10 identities still resolve.
 All 17 tests passed in 1.78 s with
 `python -m unittest -v test_tuldok_decoder_benchmark`.
+
+### L3 GPU results
+
+On December 28, 2026, the [full study](l3-results.json) used
+`98483a68` on one NVIDIA GeForce RTX 5090 Laptop GPU with 24 GiB.
+Follow the [decoder instructions](../../../examples/byte-decoder/README.md#longer-study)
+using CPython 3.12.3, NumPy 1.26.4, SafeTensors 0.7.0 and PyTorch
+2.10.0+cu128. Use a private PostgreSQL 16 database and separate
+product storage. Keep generated products outside tracked paths. A
+clean-tree check initially stopped the continuation because a private
+product directory appeared as untracked work. After inspecting the
+tree we excluded just that directory locally and checked again.
+
+Use the L3 schedule and monitoring limits above. For the first fit
+use `scripts.benchmark_recovery.interrupt` with recipe
+`recipes/span-full-s17` and `Schedule(2048, 2080, 4096)` on the empty
+project. The cancellation took 0.770 s from request to exit. The
+last complete step was 2,091. Review the step 2,048 identity, save
+the continuation plan and build that exact review. The 609,280,539
+byte checkpoint took 0.421 s to stage, 0.165 s to verify and 0.472 s
+to restore. All 43 repeated updates matched. Only 4,096 updates
+contributed to this model. The recovered fit took 219.628 command
+seconds including lost work. We did not time a direct GPU control.
+
+The nine training commands took 1,756.825 s. Across both arms, 32,768
+effective updates included 16 warmups and processed 134,217,728 tokens.
+The retained windows timed 134,152,192 tokens in 1,717.632 s, including
+32.734 s for 55 saves and 6.645 s waiting for data. These windows
+exclude warmup, the interrupted boundary save, its discarded tail and
+launch overhead. The sustained 78,103 tokens/s was 5.0% below the
+short G19 pilot's 82,174. Separate CPU work overlapped some commands.
+Do not attribute the difference to any one cause. Across 3,500
+samples the job peaked at 2,498 MiB, background clients at 53.05 MiB
+and free memory stayed above 20,725 MiB. Sampling can miss short peaks.
+The original products occupied 6.65 GiB.
+
+### L3 comparison
+
+Use the saved design with `matrix --report`. After validation save
+the results, commit the original choice of local attention, build
+the final target and report again with `--finalist local`. Both
+panels used only CPU evaluation. All eight fits were reused on test.
+Here are the changes in nats per byte, local minus full. Positive
+values favor full attention.
+
+| Training seed or statistic | Validation | Test |
+| --- | ---: | ---: |
+| 17 | −0.04321 | −0.05657 |
+| 29 | +0.05506 | +0.07231 |
+| 43 | +0.06233 | +0.06648 |
+| 59 | +0.03858 | +0.04948 |
+| Full mean | 1.06337 | 1.08909 |
+| Local mean | 1.09156 | 1.12201 |
+| Paired difference | +0.02819 | +0.03292 |
+| Primary 95% bootstrap | [−0.01864, +0.05869] | [−0.02581, +0.06939] |
+| Secondary 95% paired t | [−0.04918, +0.10556] | [−0.06326, +0.12911] |
+
+Each model beat uniform next-byte prediction on both panels.
+Three seeds favored full attention but both intervals include zero.
+These four pairs do not settle the architecture choice. Rechecking
+the recovered comparison through `v1.uncertainty` at `6f3f6885`
+required the matrix design. Explicit pairs alone withheld inference.
+The secondary endpoints matched the independent calculation from
+the four per-seed differences with three degrees of freedom within
+1e-9. Both methods assume independent fits on the fixed cases.
+
+For predictions 1–128 the average differences were −0.02718 on
+validation and −0.02308 on test. For 129–512 they were +0.04665
+and +0.05159 respectively. The arms learned different weights and
+the two segments use different targets. This contrast alone cannot
+identify which keys matter. Local attention worsened 21 validation
+and 19 test cases on average. The largest regressions were
+`unittest/__init__.py@2712` (+0.15516) and
+`multiprocessing/context.py@3985` (+0.19705). Seven validation
+windows matched training phrases at five words and 31 at three.
+Neither partition reversed the sign. A single unmatched case at
+three words gives little information. No test case was removed.
+
+### L3 clean replay
+
+Clone the saved project at `7c659ad5` with `git clone --no-local`.
+Verify a clean tree, a separate project home and an empty PostgreSQL
+database with zero runs. Rebuild in the same order. Each project
+produced 26 successes including corpus preparation, validation audit,
+eight fits and 16 evaluations. The original cancellation and one
+unknown replay attempt bring the total to 54 distinct run IDs.
+
+After four successful replay fits, the supervising shell exited with
+status 143 during full attention at seed 43. The cause is unknown.
+Tuldok recorded an unknown outcome and accepted no product. A local
+record suggested cancellation after 89.352 s with exit status −15.
+It lacked a verified hardware report. After checking for surviving
+processes, kernel errors and three idle readings, we explicitly ran
+a separate fit from step zero. We left the step 1,536 checkpoint
+unused. All 1,645 logged updates matched the original and the new fit.
+The unknown attempt counts toward storage only. The eight successful
+uninterrupted training commands took 1,769.648 s and averaged 77,282
+timed tokens/s. Across 3,527 samples, job memory peaked at 2,498 MiB
+and free memory stayed above 20,677 MiB.
+
+Run the [verification steps](../../../examples/byte-decoder/README.md#inspect-failures-resume-and-replay)
+on CPU with `--weights` in both projects. Pass the first report to
+`--replay-of` in the clone. All 32,768 retained updates, batch offsets,
+learning rates, final tensors, 512 case scores and 16 generated
+completions matched exactly. Independent float64 checks of the
+512 predictions per case put the maximum absolute loss discrepancy
+below 4.11e−7. The replay reproduced both paired intervals. This
+establishes repeatability on this workstation. The replay adds no
+independent seeds and does not measure another researcher's experience.
 
 ## L1 · A decoder at reference size
 
@@ -7064,14 +7177,13 @@ python -m unittest -v test_tuldok_decoder_sensitivity test_tuldok_decoder_audit 
 
 Keep this result conditional on one installation and very short fits.
 Repeat on a fresh source panel and more seeds before drawing broader
-conclusions. Physical GPU testing still needs explicit approval.
+conclusions. This CPU check preceded the shared GPU studies.
 
 ## Remaining acceptance
 
-All other goal claims are pending. Next milestones must cover the remaining
-failure recovery cases, larger corpus checks and statistical validity,
-GPU trials and budgeting, model inspection, onboarding, and the three complete
-research studies on reference hardware. Measure comparisons
-against the baselines and success criteria in the goal before claiming an
-advantage. Keep physical GPU verification and independent user evidence open
-until observed.
+The decoder, image generator and world model completed training, recovery,
+held-out evaluation and replay on the same workstation. Measure sustained
+efficiency and researcher time for iteration, recovery and diagnosis
+against matched controls on each project. Run an independent researcher
+walkthrough. Check each remaining issue and supported workflow against
+the goal before claiming an advantage or closing acceptance.
