@@ -7996,6 +7996,25 @@ PYTHONPATH=tests:. TULDOK_LARGE_WEIGHT_TEST=1 python -m unittest \
   test_tuldok_project_{weights,inside,model_graph,fields,service,http,v1,cli}
 ```
 
+## M7 · Compare transferred models without a database
+
+At `7a116f9d`, a recipient can verify archived run products but
+`compare-weights` only resolves original run history. The saved product
+reader owns offline selection. The CLI and v1 API reuse the bounded
+SafeTensors scanner and preserve provenance for both sides. Cover one
+and two relocated copies, indexed BF16, layer selection, partial results,
+missing and ambiguous IDs, unsafe paths, damage and no dependency on a
+project, database or training runtime. Check inventory structure and
+the selected complete product trees. Keep unrelated bytes out of the
+scan. Document trust, limits and migration in the project contract
+and research guide. No restore, upload, model execution or new run.
+
+Run the existing weight and saved product tests and compare the retained
+image and plume studies with independent PyTorch calculations. Require
+exact coverage, matching identities and L2 norms within 1e-10 relative
+or 1e-12 absolute. Check a moved copy with the database disabled and
+verify the original studies remain unchanged.
+
 ## M6 · Does a trained decoder use distant attention keys?
 
 Start `feat/decoder-context-probe` at `8c177015` on main. A paired
