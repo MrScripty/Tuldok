@@ -6190,6 +6190,119 @@ The previous report required finding both subjects and the case outside
 the report. These are automated interaction checks. User effort remains
 open for the candidate walkthrough.
 
+## B21 · Cut repeated decoder startup costs in installed environments
+
+At 8cae42a5 a fresh uv environment with no bytecode took 4.82 s from
+Python entry through the first resumed CPU update. The retained
+environment took 2.67 s. Import and construction accounted for the
+difference. Those installations differed in other ways. Test this
+separately with identical packages and a new environment for each mode.
+
+The environment maintainer owns set-up in environments.py and the CLI,
+its tests, scripts/benchmark_decoder_startup.py, the project contract
+and research quickstart, this entry, issues.md and b21-startup.json.
+Offer explicit package compilation during installation. Leave existing
+environments, project code, source verification and default commands
+alone. Check dry run, actual command, failure cleanup and offline use.
+
+Use the private R12 50.56M CPU decoder checkpoint, one math thread,
+CPUs 4 and 6 and CUDA hidden. Compare ordinary and compiled Tuldok
+environments and direct PyTorch in the same compiled environment.
+Use the same interpreter version, pinned packages and state bytes.
+Rotate through all six launch orders in fresh processes. Include
+interpreter startup, imports, model construction, verified restore and
+one update. Check offsets, learning rate, gradient norm and loss exactly
+on both repeated updates and the first new one. Record memory, CPU and
+I/O pressure, setup cost and cache bytes. Require 3 GiB free before
+each launch and a 600 s process limit.
+
+Target at least 15% less median time to the first resumed update than
+ordinary setup, less than 256 MiB of package bytecode and at most
+10% extra time versus the matched direct control. Require a separate
+10% saving against direct to claim an advantage. Keep setup and
+repeated starts separate. Exclude project review, queueing, staging
+and human time. Report misses and costs.
+
+Before closing B21, check both interpreters through real builds as
+well. Use scripts/check_study_startup.py with the three quick CPU
+projects. Rotate direct PyTorch with compiled packages and the two
+Tuldok settings through the three order positions. Check a first
+build, a note and one evaluator change in fresh Git projects. Require
+exact data, updates, weights, results and ranking matches, zero work
+for notes and evaluation alone for the source edit. Keep the single
+observations in b21-workflows.json as a functional check. They cannot
+estimate the distribution of end-to-end latency.
+
+### B21 results on December 28, 2026
+
+`tu set-up --compile-bytecode` passes the option to uv during installation.
+Ordinary setup keeps its original command. The [18 fresh starts](b21-startup.json)
+used two installations with uv 0.9.17, CPython 3.12.9, PyTorch 2.14.0+cpu
+and identical package lists. The application used CPython 3.12.3.
+Both previews matched the actual commands. On Linux with an Intel Core
+Ultra 9 275HX, the 10-second pressure readings before launches ranged
+from 0 to 1.65% CPU and 0 to 0.44% I/O.
+
+| Median seconds over six starts | Startup and imports | Construct trainer | Restore | Through step 25 | Through step 27 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ordinary Tuldok | 1.326 | 2.018 | 0.444 | 4.676 | 6.334 |
+| Compiled packages, Tuldok | 0.532 | 0.715 | 0.449 | 2.598 | 4.310 |
+| Compiled packages, direct PyTorch | 0.529 | 0.714 | 0.451 | 2.616 | 4.357 |
+
+The last two columns include all preceding phases and the corresponding
+updates. Each column has its own median. Each process loaded the same
+606,915,037-byte state with the B12 checks, after disturbing the CPU RNG.
+All launches reproduced updates 25–27 exactly, including the two repeated
+batches. The managed reader used the original identity. The direct reader
+used the B12 inventory and digest. The staging and manifest preparation
+preceded timing. Peak trainer RSS was at most 1,229 MiB.
+
+The 44.4% reduction versus ordinary setup cleared 15%. The 0.7%
+difference versus compiled PyTorch met the overhead limit and missed
+the separate advantage target. Most savings occurred during imports
+and model and optimizer construction. The restore itself did not get
+faster. Setup took 0.945 s and 6.556 s respectively, once each with
+cached packages. Package bytecode occupied 14,833 and 130,071,758 bytes.
+At these medians the extra cost equalled 2.7 launches. No study sources
+gained bytecode. Existing interpreters may already have caches.
+
+The [nine quick projects](b21-workflows.json) then used these
+interpreters through `connect` and the B1 build commands. Each row
+below has one first build and one evaluator edit per configuration.
+Each cell gives first build / evaluator edit in seconds. Connection,
+edits, commits and independent result checks were outside timing.
+
+| Project | Ordinary | Compiled | Compiled direct Python |
+| --- | ---: | ---: | ---: |
+| Decoder | 7.970 / 3.771 | 3.940 / 1.889 | 5.300 / 1.489 |
+| Character flow | 8.231 / 4.103 | 4.192 / 1.921 | 3.155 / 1.462 |
+| Plume | 8.226 / 5.708 | 6.513 / 3.530 | 3.567 / 1.742 |
+
+All three settings matched on data, training traces, checkpoint bytes,
+weights, validation panels and ranked cases. The panels contained 32,
+70 and 72 measurements respectively. No note edit launched a stage.
+Increasing the ranking from one case to two launched only evaluation.
+Direct Python selected that stage manually and finished sooner each
+time. The single runs include scheduling variation on a shared host.
+
+Use disposable PostgreSQL, the CPU research interpreter, a trusted
+offline uv cache containing the pinned packages and a fresh directory
+outside Git. Supply a trusted `benchmark_recovery` output directory
+with the verified reference checkpoint and direct control. The B21
+run used the retained CPU replay from R12. For a new control use the
+same B19 sources as the checked-out project. The decoder workflow
+uses the installed interpreter for both corpus collection and packing.
+Allow 6 GiB free initially in addition to the saved replay and cache.
+
+```sh
+export CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+export PYTHONPATH="$PWD:$PWD/tests"
+taskset -c 4,6 python -m scripts.benchmark_decoder_startup "$BASE/startup" "$RECOVERY" "$(uv cache dir)"
+taskset -c 4,6 python -m scripts.check_study_startup "$BASE/check" "$BASE/startup" "$KMNIST"
+python -m unittest -q test_tuldok_project_environments test_tuldok_project_cli \
+  test_tuldok_decoder_benchmark test_tuldok_restarts
+```
+
 ## B17 · Reduce fresh CLI overhead on evaluator edits
 
 B7–B9 include a fresh command for each edit. A quick CPU plume

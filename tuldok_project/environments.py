@@ -515,13 +515,14 @@ def _run_logged(command, cwd, handle):
     return True, ''
 
 
-def set_up(project, reference, *, dry_run=False, replace=False):
+def set_up(project, reference, *, dry_run=False, replace=False, compile_bytecode=False):
     """Install the environment its definition describes with uv, record it (origin installed) and check it.
 
     Commands, run in order with the code root as the working directory:
     `uv venv --python <python> <target>`, then `uv pip install --python
     <target>/bin/python -r <code root>/<requirements>` with --extra-index-url
-    for each install.index_urls. <target> is <local home>/environments/<name>;
+    for each install.index_urls and optionally --compile-bytecode to
+    precompile the packages. <target> is <local home>/environments/<name>;
     their output goes to <target>.log. With dry_run, returns the commands, the
     target and the log path and does nothing else.
 
@@ -553,6 +554,8 @@ def set_up(project, reference, *, dry_run=False, replace=False):
          '-r', os.path.join(code_root, requirements),
          *(part for url in install.get('index_urls', []) for part in ('--extra-index-url', url))],
     ]
+    if compile_bytecode:
+        commands[1].append('--compile-bytecode')
     occupied = _is_occupied(target)
     if occupied and not replace:
         raise store.ProjectError(f'{target} already exists and is not empty; set it up again with replace '
