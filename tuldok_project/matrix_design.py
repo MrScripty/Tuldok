@@ -236,7 +236,7 @@ class Matrix:
         return {**({} if finalist else self.recipes), self.target(finalist): documents.render_copy(doc)}
 
 
-def expand(project, design):
+def expand(project, design, *, validation_report=False):
     try:
         _validate(design)
         template = _template(project, design['recipe'])
@@ -251,16 +251,23 @@ def expand(project, design):
                    for k in ('command', 'inputs', 'settings', 'settings_file', 'env')):
                 _invalid('Use distinct evaluator inputs or commands for the two panels.')
         analysis = design.get('uncertainty', {})
-        for panel in (validation, final):
-            if panel is None or not analysis:
+        unit = analysis.get('unit', 'fit')
+        rows_per_case = 2 * len(design['seeds'])
+        for stage, panel in (('validation', validation), ('final', final)):
+            if panel is None:
                 continue
             count = panel['cases']['count']
-            if analysis['unit'] in uncertainty.CROSSED and count < 2:
+            if unit in uncertainty.CROSSED and count < 2:
                 _invalid('Crossed uncertainty needs at least two cases on each panel.')
-            if analysis['unit'] == 'fit-case' and count > uncertainty.MAX_UNITS:
+            if unit == 'fit-case' and count > uncertainty.MAX_UNITS:
                 _invalid(f'Choose at most {uncertainty.MAX_UNITS:,} cases for fit-case.')
-            if count * len(design['seeds']) * 2 > study_runs.MAX_ROWS:
-                _invalid(f'Fewer cases or seeds are needed to fit the {study_runs.MAX_ROWS:,} row analysis limit.')
+            # Older designs could reserve an oversized final panel. Keep validation readable.
+            minimum = count * rows_per_case
+            if minimum > study_runs.MAX_ROWS and not (validation_report and stage == 'final'):
+                _invalid(f'The {stage} panel needs at least {minimum:,} rows per comparison, '
+                         f'above the {study_runs.MAX_ROWS:,} row analysis limit. '
+                         f'Use at most {study_runs.MAX_ROWS // rows_per_case:,} cases with these seeds '
+                         'and one reading per case, or reduce the number of seeds.')
             if not set(analysis.get('group_by', [])) <= set(panel.get('summary', {}).get('group_by', [])):
                 _invalid('Declare all uncertainty groups in summary.group_by on each benchmark.')
         settings, plans, total = _arms(design, template)

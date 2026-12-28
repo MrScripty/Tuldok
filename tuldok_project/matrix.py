@@ -130,7 +130,7 @@ def _stage(project, additions, review, save):
 def run(project, design, *, save=None, report=False, finalist=None, expected_target=None):
     if type(report) is not bool or (report and save is not None):
         raise ProjectError('Choose either a report or a save.', 'invalid')
-    matrix = matrix_design.expand(project, design)
+    matrix = matrix_design.expand(project, design, validation_report=report and finalist is None)
     if expected_target is not None and expected_target != matrix.target(finalist):
         raise ProjectError('Choose the matching matrix benchmark and supply the finalist only for a final panel.', 'invalid')
     result, _ = _run(project, matrix, save, report, finalist)
@@ -139,7 +139,7 @@ def run(project, design, *, save=None, report=False, finalist=None, expected_tar
 
 def sensitivity(project, design, metric, arm, final, *, unit, group_by, limit, interval_method):
     """Change only the interval calculation on an already verified panel."""
-    matrix = matrix_design.expand(project, design)
+    matrix = matrix_design.expand(project, design, validation_report=not final)
     if metric != matrix.metric:
         raise ProjectError('Use the metric declared in the matrix.', 'invalid')
     if not isinstance(arm, str) or arm not in matrix.panel()[1:]:

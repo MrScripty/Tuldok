@@ -6554,6 +6554,47 @@ byte_decoder,decoder_benchmark,probes}. All 26 passed in 33.192 s.
 These runs covered 97 distinct tests. Ruff, JavaScript syntax checks
 and `git diff --check` passed. Physical GPU tests remain outstanding.
 
+## W10 · Check both evaluation panels before spending the fit budget
+
+At `2110f6b4`, check the matrix reader's minimum row budget when
+uncertainty settings are omitted. Matrix design and review own the
+implementation, managed tests, project contract and evidence. Require
+the default and explicit fit paths to refuse impossible validation and
+final panels before writing definitions. Report the panel, lower bound,
+limit and an actionable case count. Count each contrast separately,
+accept equality and preserve inspection of an existing valid validation
+panel. Keep the actual file and row checks at report time. Exercise the
+CLI, Python and study reports with CUDA hidden in a private database.
+
+### W10 verification
+
+On December 28, 2026, a two-seed matrix with 50,001 cases passed
+preview for either panel when `uncertainty` was omitted. Even after
+validation, the final panel could still be approved. A complete report
+would require at least 200,004 rows for one metric. With `d4f29989`
+on `cbe064d2`, the CLI and Python refuse this design before saving
+recipes. The error names the offending panel and the 50,000-case
+ceiling. Valid previous validation, secondary interval and workspace
+reads remained available. A third arm left the per-comparison ceiling
+unchanged. A third seed lowered it to 33,333.
+
+In the managed fixture in `test_tuldok_project_matrix`, set both
+templates to 50,000 cases and `summary.group_by` to `["reading"]`.
+Have SCORE emit those 50,000 cases with reading 1, plus a copy of case
+zero with reading 2 on test only. Build the default matrix with seeds
+2 and 5. The validation report accepted 200,000 actual rows. The means
+were 25,006.5 and 25,010, the expected difference was 3.5 and all
+50,000 cases regressed. Save validation results, then build the wide
+finalist. The four fits were reused. Actual row verification refused
+the 200,004-row final report. The exercise took 39.1 seconds with a
+197.4 MiB peak for the parent process on Linux. The preview cannot
+predict extra readings or file sizes.
+
+All 45 tests passed in 90.3 seconds on Python 3.12 and PostgreSQL 16
+with `PYTHONPATH=tests:.` and
+`python -m unittest test_tuldok_project_matrix test_tuldok_project_comparing`.
+Ruff and whitespace checks passed.
+
 ## W5 · Paired fits across sampled cases or sources
 
 The W3 intervals condition on either a fixed panel or a fixed pair of

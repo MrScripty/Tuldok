@@ -2315,6 +2315,14 @@ literals and decimal strings for large integer FLOP counts.
   `{benchmark.name}`. `argument` contains one `{recipe}` placeholder.
   Generated panels replace template subjects. Empty subjects on the
   templates help avoid accidental evaluation during other builds.
+- Before saving, Tuldok checks each panel against the 200,000-row
+  analysis limit per comparison, including when you omit `uncertainty`.
+  Each comparison needs at least twice the case count times the number
+  of seeds. For example, four seeds allow at most 25,000 cases per
+  panel with one reading per case on each side. Repeated measurements
+  also count. The reader checks actual rows and the combined 64 MiB
+  file limit when generating the report. You can still inspect an
+  earlier validation report if only the reserved final panel is too large.
 - Optional `uncertainty` applies to every arm and both panels. Omit it
   to keep the original fixed-panel fit analysis, or specify
   `{"unit":"fit-case"}` for independent cases. For grouped observations

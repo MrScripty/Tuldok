@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 from test_tuldok_project_builds import BuildCase, REPOSITORY
 from test_tuldok_project_cli import run
@@ -509,6 +510,48 @@ class Managed(BuildCase):
             contrast = stage['comparisons']['wide']
             self.assertEqual(contrast['axes'], dict(fits=2, panel_unit='case', panel_units=6))
             self.assertEqual(contrast['estimate']['difference'], 3.5)
+
+    def test_default_plan_checks_both_panels_before_creating_recipes(self):
+        for template, stage in [('dev', 'validation'), ('test', 'final')]:
+            with self.subTest(stage=stage):
+                self.edit('benchmarks/' + template, lambda doc: doc['cases'].update(count=50_001))
+                with self.assertRaisesRegex(ProjectError, stage + '.*200,004.*200,000.*50,000'):
+                    self.matrix()
+                result = run('matrix', self.folder, self.file, '--json')
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(stage, result.stderr)
+                self.assertIn('200,004', result.stderr)
+                self.assertFalse((self.folder / 'recipes/study-base-s2.json').exists())
+                self.assertFalse(self.runs())
+                self.edit('benchmarks/' + template, lambda doc: doc['cases'].update(count=6))
+
+    def test_analysis_capacity_is_per_contrast_and_panel(self):
+        self.design['arms'].append(dict(name='third', settings=dict(variant='third'), flops_per_step=200))
+        for template in ('dev', 'test'):
+            self.edit('benchmarks/' + template, lambda doc: doc['cases'].update(count=50_000))
+        self.assertEqual(len(self.matrix()['subjects']), 6)
+        self.design['uncertainty'] = dict(unit='fit')
+        self.assertEqual(len(self.matrix()['subjects']), 6)
+        self.design['seeds'].append(11)
+        with self.assertRaisesRegex(ProjectError, '300,000.*33,333'):
+            self.matrix()
+
+    def test_legacy_validation_remains_readable_when_only_the_final_panel_is_too_large(self):
+        self.edit('benchmarks/test', lambda doc: doc['cases'].update(count=50_001))
+        with patch.object(study_runs, 'MAX_ROWS', 200_004):
+            self.build_matrix()
+        with self.opened() as project:
+            project.save()
+        self.commit('Save the earlier validation results')
+        before = self.products()
+        self.assertTrue(self.matrix(report=True)['complete'])
+        self.assertTrue(self.inspect_panel()['complete'])
+        secondary = v1.uncertainty(self.folder, 'error', unit='fit', matrix_design=self.design, arm='wide')
+        self.assertEqual(secondary['estimate']['difference'], 3.5)
+        with self.assertRaisesRegex(ProjectError, 'final.*200,004'):
+            self.matrix(finalist='wide')
+        self.assertEqual(self.products(), before)
+        self.assertFalse((self.folder / 'benchmarks/study-final.json').exists())
 
     def test_crossed_study_refuses_impossible_panel_sizes_before_training(self):
         self.design['uncertainty'] = dict(unit='fit-case')
