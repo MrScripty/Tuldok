@@ -81,7 +81,7 @@ meter.publish()
 INTERRUPTED = f"""import json, sys
 from pathlib import Path
 sys.path.insert(0, {str(REPOSITORY)!r})
-from tuldok_log import Logger, WorkMeter, TrainingCost, checkpoints
+from tuldok_log import Logger, PhaseSchedule, WorkMeter, TrainingCost, checkpoints
 args = sys.argv
 out = Path(args[args.index('--out')+1])
 p = json.loads(Path(args[args.index('--settings')+1]).read_bytes())
@@ -97,14 +97,25 @@ if '--resume-from' in args:
     (out/'continuation.json').write_text(json.dumps(report))
 warmup = p['width'] - 1
 cost = TrainingCost('dense', p['variant'], p['width'] * 100, 0 if start else warmup)
-meter = WorkMeter('matrix', 'examples', training=cost, precision='fp32')
+scheduled = False
+options = {{}}
+if scheduled:
+    policy = PhaseSchedule(2, offset=cost.warmup_steps % 2, skip_last=True, keep_last=1)
+    options = dict(schedule=dict(checkpoint=policy), measured_steps=warmup+p['plan'][0]['steps']-max(start, warmup))
+meter = WorkMeter('matrix', 'examples', training=cost, precision='fp32', **options)
 with Logger(out) as log:
     for n in range(max(start, warmup)+1, warmup+p['plan'][0]['steps']+1):
         with meter.step() as step:
             step.compute(4)
         log.log(n, loss=1/n)
+        if scheduled and meter.due('checkpoint'):
+            prefix = meter.checkpoint_window()
+            with meter.phase('checkpoint') as phase:
+                saved = checkpoints.publish(out, n, lambda f: f.write(str(n).encode()), compatibility='test',
+                                            parent=parent, window=prefix)
+                phase.retain_total(saved.size)
         if p['variant'] == 'base' and p['seed'] == 2 and start < 4:
-            if n == start+2:
+            if not scheduled and n == start+2:
                 checkpoints.publish(out, n, lambda f: f.write(str(n).encode()), compatibility='test',
                                     parent=parent, window=meter.summary())
             if n == start+3:
@@ -200,6 +211,27 @@ class Managed(BuildCase):
         final = self.matrix(report=True, finalist='wide')
         self.assertEqual(final['fits'], validation['fits'])
         self.assertEqual(final['comparisons']['wide']['estimate']['difference'], 3.5)
+
+    def test_scheduled_segments_require_one_global_cadence(self):
+        self.design['recovery'] = 'effective-updates'
+        ref = self.recover_twice(INTERRUPTED.replace('scheduled = False', 'scheduled = True'))
+        fit = self.matrix(report=True)['fits']['study-base-s2']
+        cost = fit['recovery']
+        self.assertEqual([row['steps'] for row in cost['attempts']], [1, 2, 2])
+        self.assertEqual(cost['training']['total_flops'], '1200')
+        self.assertEqual(fit['window']['phases']['checkpoint']['count'], 0)
+        second, last = [a['run'] for a in cost['attempts'][1:]]
+        with self.opened() as project:
+            for run, field, value in [(second, 'keep_last', 2), (second, 'offset', 0),
+                                      (last, 'every', 3), (last, 'skip_last', False)]:
+                with self.subTest(field=field), project._connection.transaction(force_rollback=True):
+                    path = ['checkpoint_work', 'window', 'phases', 'checkpoint', field]
+                    project._execute("UPDATE {schema}.runs SET restoration = "
+                                     "jsonb_set(restoration, %s, %s::jsonb) WHERE id = %s",
+                                     (path, json.dumps(value), run))
+                    with self.assertRaises(ProjectError):
+                        matrix.run(project, self.design, report=True)
+        self.assertEqual(self.build(ref)['steps'], [])
 
     def test_earlier_boundary_cost_and_runtime_are_rechecked_before_selection(self):
         self.design['recovery'] = 'effective-updates'

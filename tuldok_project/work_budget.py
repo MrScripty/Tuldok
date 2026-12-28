@@ -496,8 +496,7 @@ def _effective_work(project, subject, row, window):
         raise ProjectError(f'{subject} cannot establish effective training work. {reason} '
                            'Inspect the interrupted runs or use an uninterrupted fit.', 'invalid')
 
-    if 'training' not in window or 'phases' in window:
-        refuse('Use counted work without scheduled phases.')
+    schedule = work.recovery_schedule(window, prefix=False)
     training = window['training']
     per_step = window['units'] // window['steps']
     fields = ('reference', 'commit', 'environment', 'inputs', 'mask', *THREADS)
@@ -527,14 +526,16 @@ def _effective_work(project, subject, row, window):
         saved = restoration.get('checkpoint_work')
         if (not isinstance(saved, dict) or type(saved.get('step')) is not int
                 or any(saved.get(k) != choice[k] for k in ('step', 'run', 'identity'))):
-            refuse('Save window=meter.summary() with each selected checkpoint and confirm restoration.')
+            method = 'meter.checkpoint_window() before the checkpoint phase' if schedule else 'meter.summary()'
+            refuse(f'Save window={method} with each selected checkpoint and confirm restoration.')
         parent = _observation(project, choice['run'])
         if parent['id'] != choice['run'] or parent['state'] not in (*builds.ENDED_BADLY, 'cancelled'):
             refuse('The selected parent is not an interrupted attempt.')
         segment = saved.get('window')
-        work.validate(segment)
+        if work.recovery_schedule(segment, prefix=True) != schedule:
+            refuse('Checkpoint interval or retention changed between attempts.')
         start = parent['continuation']['step'] if parent['continuation'] else 0
-        if (segment['format'] != work.COUNTED or 'phases' in segment
+        if ((schedule and choice['step'] % schedule[0])
                 or start + segment['steps'] + segment['training']['warmup_steps'] != choice['step']
                 or segment['units'] != segment['steps'] * per_step
                 or any(segment[k] != window[k] for k in ('workload', 'unit', 'precision', 'batch_size',
@@ -567,8 +568,11 @@ def matrix_fit(project, subject, run, expected, recovery):
                            'Declare recovery "effective-updates" before starting a new study.', 'invalid')
     try:
         window = report['window']
-        work.validate(window)
-        counted = _effective_work(project, subject, row, window) if resumed else window
+        if resumed:
+            counted = _effective_work(project, subject, row, window)
+        else:
+            work.validate(window)
+            counted = window
     except (ValueError, KeyError, TypeError) as error:
         raise ProjectError(f'Check the recorded work window for {run}.', 'invalid') from error
     if counted.get('training') != expected['training'] or counted['steps'] != expected['steps']:
@@ -593,7 +597,13 @@ def verify_matrix(fits):
             raise ProjectError('Use equal OMP_NUM_THREADS, MKL_NUM_THREADS and OPENBLAS_NUM_THREADS across all '
                                'fits. Check run.env and any thread overrides passed to build.', 'invalid')
         arm = window['training']['variant']
-        size = (counted['units'], window['batch_size'], window['context_length'], _cadence(window))
+        cadence = _cadence(window)
+        if 'recovery' in fit and cadence:
+            # Compare the original warmup offset across seeds. A restored
+            # attempt starts on a checkpoint boundary and has zero warmup.
+            every, _, skip_last, keep = cadence['checkpoint']
+            cadence['checkpoint'] = (every, counted['training']['warmup_steps'] % every, skip_last, keep)
+        size = (counted['units'], window['batch_size'], window['context_length'], cadence)
         if size != per_arm.setdefault(arm, size):
             raise ProjectError(f'Work per seed changed within {arm}. Check batch, context and cadence.', 'invalid')
         if rows and row['commit'] != rows[0]['commit']:
