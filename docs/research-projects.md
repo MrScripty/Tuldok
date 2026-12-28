@@ -1,6 +1,7 @@
 # Research projects from a clean checkout
 
 For the interactive workflow, start with [From a question to a shared finding](researcher-quickstart.md).
+For a short exercise on a received study, try the [research walkthrough](research-walkthrough.md).
 For CPU measurements against direct PyTorch and DVC, see the
 [matched comparison and reproduction instructions](plans/single-computer-ai-research/plan.md#repeat-the-comparison).
 This guide covers the local Linux research workspace. Use a trusted Git

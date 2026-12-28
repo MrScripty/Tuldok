@@ -4196,6 +4196,56 @@ declaration does not verify that the host can train on CUDA. Check
 a physical script through the complete new path separately and
 include capture in the independent researcher walkthrough.
 
+## A7 · Observe an independent researcher reproducing a missed target
+
+The installation checks in A2 use automated recipients. Before a
+human session, separate the researcher's tasks from the facilitator's
+scoring and record where help, prior exposure or skips change what
+the result can support. The workflow maintainer owns
+`docs/research-walkthrough.md`, the facilitator instructions in
+`walkthrough.md` beside this plan, a link in docs/research-projects.md
+and this record. Keep actual observations separate from rehearsal.
+
+Use the published text routing study at a5f5cb62 or a full descendant
+with identical example files on a fresh private CPU installation.
+Require the participant to find a missing dependency before building,
+reproduce both summaries, distinguish reproduction from success,
+locate the largest paired loss increase and demonstrate reuse after
+a note edit. Record elapsed setup, first result and diagnosis times,
+wrong turns, help, execution counts and limitations. Target unaided
+completion within 45 minutes with no incorrect builds, including
+no new work for a note. One session cannot estimate productivity or
+establish advantages over other tools.
+
+Rehearse on an isolated full clone with a new private profile,
+an empty study environment, CPU-only commands and an offline wheel
+directory. Compare the ranked result with raw observations and
+verify unchanged run IDs after the note. Exclude automation, the
+authors and anyone who knows the answers from the human result.
+
+### A7 rehearsal on December 28, 2026
+
+Use the [facilitator instructions](walkthrough.md) and
+[participant tasks](../../research-walkthrough.md) separately. With a
+full local clone of d4b78e72 on Linux Mint, Python 3.12.3 and
+PostgreSQL 16, the private install from local wheels took 3.700
+seconds. The project check recognized two published rows and exited
+1 for missing NumPy. Installing 2.3.5 in the study environment
+resolved the error. With CUDA hidden, the first build took 1.714
+seconds and produced eight successful runs across seven targets.
+These are individual automated command times.
+
+All 12 statistics matched. Enforcing the objective exited 1 for a
+single case outside the limit. A separate read of both values.json
+files confirmed the order, both losses and the signed differences
+on all nine rows. Both prediction traces and recipe producer IDs
+matched the expected case and products. The note-only commit in the
+disposable clone planned zero builds and kept all eight run IDs and
+all eight product producer IDs. The private profile stopped cleanly.
+The independent session, elapsed researcher times and intervention
+record are still outstanding. Do not count this automated rehearsal
+as a participant.
+
 ## A2 · Fresh research installation and recipient diagnostics
 
 After A1 a new Python 3.12 venv with all of requirements.txt installed
