@@ -1838,6 +1838,32 @@ operators, profiling and matched trials against an established trainer.
 The local standard library is a limited corpus. Larger data, delivery
 licences and hardware budgets must be checked before broadening claims.
 
+## G17 · Compare effective training updates across interruptions
+
+I3 at a0dc308d restored every tensor and reproduced validation, but its
+last command measured 1,024 of 2,048 updates. Repeating all four fits
+to recover a cost comparison wastes GPU time. Start from 947a739e.
+Keep existing designs and budget projections strict. Allow a study to
+declare in advance that it compares useful training updates. Disclose
+attempt time and repeated work separately. Do not infer prior training
+from a step index or turn disjoint timings into a throughput observation.
+
+Bind a trainer's optional counted, phase-free work window to an atomic
+checkpoint. Keep old manifests byte identical. Carry only checked
+measurements into restoration evidence. Validate every interrupted
+segment, selection, runtime, step boundary and cost before comparison.
+Require a common commit, input runs, precision, cost per step and batch.
+Refuse missing, mixed, damaged or incomplete evidence. An invalid
+comparison must leave training products available. Exercise the real
+matrix through validation and final selection with no duplicate fits.
+Use isolated CPU tests and a private database. Check the image trainer's
+weights, logs and timing against its uninterrupted control.
+
+Own `tuldok_log/checkpoints.py`, project continuation, work budget,
+matrix design and report modules, their tests, the character flow
+trainer, guide and tests, the project contract, this log and issues.
+Keep changes on one focused branch directly against main.
+
 ## W4a · Math library settings across arms
 
 L1 showed that the trainer's internal thread count and matching
