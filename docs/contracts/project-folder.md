@@ -3619,6 +3619,21 @@ publishable. Incomplete objectives and pending measurements block publication.
 | `unknown` | how it ended is not known: its build is gone, or a process of the run could not be stopped |
 | `adopted` | nothing was run: `adopt` made files made elsewhere its product (see [Adopting existing files](#adopting-existing-files)) |
 
+If the builder disappeared before recording a command result, open
+the run in Train or use `tu run project RUN`. An `unknown` run can
+include an **unverified local launcher record** in its problem text.
+For example, a cancelled command with signal 15 received a termination
+signal. This does not identify who sent it or establish a memory or
+driver problem. Check for surviving processes and review the last
+published checkpoint before deciding how to continue.
+
+This hint reads only a regular local `outcome.json` up to 64 KiB and
+shows a recognized termination state, elapsed seconds and exit code
+or signal. The file can be changed, removed or written later. The
+hint omits free text and ignores success records. It never replaces
+the stored state, updates run history, accepts a product or changes
+which checkpoints can be selected.
+
 ### Build states
 
 What was built gives datasets, recipes, steps and benchmarks four more states,
