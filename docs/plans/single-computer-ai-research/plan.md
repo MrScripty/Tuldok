@@ -1952,6 +1952,37 @@ series for each arm and seed. Require matrix cost verification before
 the predeclared final evaluation. Keep the control, recovery and these
 four new fits distinct. Verify all eight panels independently in FP32.
 
+### I3 matched results
+
+The [fresh matrix](i3-panel.json) trained four fits in 20.56–22.27 s
+each, with 77,441,481,572,352 estimated dense FLOPs per fit including
+warmup. Each 2,046-step timed window covered 523,776 images. Peak job
+memory was 1,070 MiB, background 53 MiB and minimum free 22,163 MiB.
+No guard stop or matching kernel errors occurred. The source trees
+and design matched the recovery series. All four validation panels
+matched its observations, values and both PNGs exactly.
+
+After saving validation we selected the predeclared gated candidate.
+The final build used the same four training run IDs and launched only
+four CPU evaluations. The example verifier replayed 5,120 endpoints,
+five saved points per label per panel, and 560 measurements. The worst
+absolute measurement discrepancy was 1.55e-8 or less. Each panel took
+7.91–9.90 seconds to sample. Both learning checks passed on all eight.
+
+| Gated minus additive energy distance | Seed 17 | Seed 29 | Mean |
+| --- | ---: | ---: | ---: |
+| Validation | +0.001868 | +0.002378 | +0.002123 |
+| Test | +0.000898 | +0.001969 | +0.001434 |
+
+Lower energy favors additive here. Gated test label agreement was
+53.44% for both seeds against additive 50.31% and 49.38%. Real images
+scored 78.44% and noise 10%. Class 5 gave only 23/64 correct on the
+first additive test fit. The [paired draws](i3-paired.png) still show
+noisy strokes and similar shapes across classes. Neither the nearest
+bank proxy nor two seed pairs establish model quality or superiority.
+The longer study, matched workflow comparison and independent user
+replay remain open.
+
 ## I1 · Conditional image generation
 
 Own examples/character-flow/, tests/test_tuldok_character_flow.py,

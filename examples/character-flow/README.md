@@ -47,6 +47,12 @@ The [samples](../../docs/plans/single-computer-ai-research/i3-control-samples.pn
 still look noisy and repeat shapes across labels. These measurements
 describe one GPU and seed. Allow at least 4 GiB for study products.
 
+The [two-seed comparison](../../docs/plans/single-computer-ai-research/plan.md#i3-matched-results)
+favored additive conditioning on energy distance. Gating improved
+nearest-bank label agreement. Inspect the
+[paired test draws and trajectories](../../docs/plans/single-computer-ai-research/i3-paired.png)
+before interpreting either score. Two seeds cannot establish a winner.
+
 To adapt the CPU instructions below, use a fresh project and a CUDA
 PyTorch interpreter with BF16 support. Install `nvidia-ml-py` in the
 Tuldok environment for monitoring. Replace the empty device mask with
@@ -212,3 +218,12 @@ PyTorch version. It restores raw and EMA weights, AdamW, scheduler,
 step and random streams. The child trace starts after the selected
 step. Keep the parent trace only through that step when reconstructing
 the sequence. Uncheckpointed updates are repeated.
+
+Keep recovery experiments in their own project. In `cuda-pilot`, the
+restored command times 1,024 updates. A full fit times 2,046 after two
+warmup updates. The matrix refuses the partial window even when the
+restored weights and validation outputs exactly match a full fit. Use
+four uninterrupted fits for the cost comparison. The
+[recovery measurements](../../docs/plans/single-computer-ai-research/i3-recovery.json)
+include the repeated work and the time spent verifying and restoring
+the checkpoint.
