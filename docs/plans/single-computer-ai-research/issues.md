@@ -3,6 +3,7 @@
 | ID | Severity and evidence | Owner, disposition and verification |
 | --- | --- | --- |
 | R1 | High. Review at `da1b94b2` saw a successful training command rejected after editing unrelated code. | Build completion. Verified through worker publication and reuse, including refusal cases. See plan for commands. |
+| R11 | High. Unrelated edits still discarded finished dataset commands and benchmark subjects. | [Worker and CPU study checks](plan.md#r11-verification) retained the approved revision across unrelated edits. All 174 values matched direct execution. Changed inputs still block publication. |
 | D1 | High. The same review placed identical text records on opposite sides of a 1:1 split. | Project freeze. Focused tests pass for duplicate boundaries, impossible allocations and older product reuse. Regression checks passed. |
 | W1 | High. The wave benchmark presents 400 copies of one timing as observations for resampling. | Benchmark. Both CPU subjects verified through the results reader. One timing and all raw passes retained. |
 | M1 | High. The review saw 77 unread BF16 tensors and refusal above 16M matching FP32 parameters. | Weight inspection. Verified direct files to 150M parameters. See plan for coverage, memory and remaining scale limits. |

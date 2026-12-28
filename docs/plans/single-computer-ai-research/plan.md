@@ -160,6 +160,55 @@ Git repositories, disposable PostgreSQL 16 and CUDA hidden. Run with
   `python -m tuldok_project check examples/tiny-project/project` was clean.
   These are CPU regression measurements only.
 
+### R11 · Keep completed evaluations and dataset commands across unrelated edits
+
+Extend R1 to an already launched custom dataset or benchmark command
+with declared sources. Build completion owns the decision in
+`tuldok_project/builds.py`, the completion tests, project contract and
+finished-command decision. Start from `7c3bcce8`. Reproduce loss in an
+isolated worker, then check dirty, staged and committed edits. Require
+the original execution revision, intact results and no redundant rebuild.
+Reject changes to direct and upstream inputs and damaged archives.
+Stop the next launch when its approval is stale. Keep built-ins, scratch,
+estimates and partial recovery unchanged. Run project regression tests
+and a real CPU evaluation against a direct control before acceptance.
+
+#### R11 verification
+
+On December 28, 2026 with Python 3.12, isolated PostgreSQL 16 and CUDA
+hidden, six new worker tests failed before the fix. A tracked edit,
+staging it or committing it each lost a successful dataset command and
+benchmark subject. All 26 tests in
+`python -m unittest test_tuldok_project_completion` with `PYTHONPATH=tests:.`
+passed on `731ba895`. Changed scripts and helpers, an upstream trainer edit,
+archive damage after a new commit and edited human results still prevent
+publication. The first score survives an unrelated edit, the second
+subject stops before launch and a fresh plan runs only that subject.
+
+For an end-to-end check, use the quick profiles in
+[`benchmark_research.py`](../../../scripts/benchmark_research.py).
+Prepare each study once. Add a tracked `code/next_experiment.py` draft
+and a file barrier at the start of the generated evaluator before making
+the two Workflow copies. Run `first` and `evaluator` directly and with
+Tuldok. Hold only the second managed evaluation, commit a revision to
+the draft in its checkout and release the process. Keep the workflow's
+expected revision at the approved commit through the run check. Then
+advance it and request `unchanged`.
+
+Only evaluation reran in each study, the accepted run cited its original
+commit and the last request launched nothing. The data, weights, traces,
+checkpoints, scores, worst two cases and comparable artifacts matched
+the direct control using `verify_fit` and `verify_results`.
+
+| Quick study | Values | SHA-256 of canonical score rows |
+| --- | ---: | --- |
+| Plume | 72 | `c36ee5630ff9281f8fb6e49da6c55be40557423554cb9f50198c92477df1ac97` |
+| Character flow | 70 | `76c23206d7452c5a799a5ed02dab78ca7f7b65e9bbb9d79492b77d3431a202a5` |
+| Byte decoder | 32 | `c6bcc527149f77cad2abe3231527f87507b46fee31737c8e985f4cc9c9acd1a2` |
+
+These checks cover command completion on CPU. A command must still
+declare inputs that cannot be detected automatically.
+
 ### M1 measurement
 
 The original reader reported zero difference with 77 unread BF16 tensors

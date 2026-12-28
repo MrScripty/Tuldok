@@ -8,41 +8,114 @@ from tuldok_project import build_requests, builds, store
 
 DATA = 'datasets/numbers'
 FIT = 'recipes/fit-a'
+SCORE = 'benchmarks/score'
 
 
 class Completion(RequestCase):
-    def run_fit_across_edit(self, edit):
-        self.edit(FIT, lambda doc: doc['run'].update(env={'BUILDABLE_HOLD': f'train:{self.hold}'}))
-        self.commit('Pause the trainer')
-        self.build(DATA)
+    def run_across_edit(self, reference, edit):
+        script = {DATA: 'make_data', FIT: 'train', SCORE: 'score'}[reference]
+        unrelated = 'score.py' if reference == FIT else 'next_experiment.py'
+        if reference == SCORE:
+            self.edit(SCORE, lambda doc: doc.update(subjects=doc['subjects'][:1]))
+        if reference != FIT:
+            self.write_code(unrelated, '# initial draft\n')
+        self.edit(reference, lambda doc: doc['run'].update(env={'BUILDABLE_HOLD': f'{script}:{self.hold}'}))
+        self.commit('Pause the selected command')
+        if reference != DATA:
+            self.build(DATA if reference == FIT else FIT)
         served = self.service()
-        asked = self.call(served, 'request_build', {'targets': [FIT]}, actor=AGENT)
+        asked = self.call(served, 'request_build', {'targets': [reference]}, actor=AGENT)
         self.call(served, 'approve_build', {'request': asked['id']})
         self.wait_until(lambda: (self.hold / 'started').exists())
         try:
-            before, = self.runs(FIT)
-            self.write_code('score.py', '# revised evaluator\n')
+            before, = self.runs(reference)
+            self.write_code(unrelated, '# revised draft\n')
             if edit == 'stage':
-                self.git('add', 'code/score.py')
+                self.git('add', 'code/' + unrelated)
             elif edit == 'commit':
-                self.commit('Revise the evaluator during training')
+                self.commit('Revise an unrelated script')
         finally:
             (self.hold / 'release').touch()
         done = self.wait_for(asked['id'])
         self.assertEqual(done['state'], 'succeeded', done['problem'])
-        after, = self.runs(FIT)
+        after, = self.runs(reference)
         self.assertEqual(after['commit'], before['commit'])
-        self.assertEqual(self.products(FIT)[0]['run_id'], before['id'])
-        self.assertEqual(self.plan(FIT)['counts']['build'], 0)
+        self.assertEqual(self.products(reference)[0]['run_id'], before['id'])
+        self.assertEqual(self.plan(reference)['counts']['build'], 0)
+        self.assertEqual((self.code / unrelated).read_text(), '# revised draft\n')
+        if reference == SCORE:
+            with self.opened() as project:
+                result, = project.result_summaries('score', metric='error')
+                self.assertEqual((result.row.subject, result.row.count, result.origin), ('fit-a', 6, 'values'))
 
     def test_fit_survives_unrelated_dirty_file(self):
-        self.run_fit_across_edit('dirty')
+        self.run_across_edit(FIT, 'dirty')
 
     def test_fit_survives_unrelated_staged_file(self):
-        self.run_fit_across_edit('stage')
+        self.run_across_edit(FIT, 'stage')
 
     def test_fit_survives_unrelated_commit(self):
-        self.run_fit_across_edit('commit')
+        self.run_across_edit(FIT, 'commit')
+
+    def test_dataset_survives_unrelated_dirty_file(self):
+        self.run_across_edit(DATA, 'dirty')
+
+    def test_dataset_survives_unrelated_staged_file(self):
+        self.run_across_edit(DATA, 'stage')
+
+    def test_dataset_survives_unrelated_commit(self):
+        self.run_across_edit(DATA, 'commit')
+
+    def test_evaluation_survives_unrelated_dirty_file(self):
+        self.run_across_edit(SCORE, 'dirty')
+
+    def test_evaluation_survives_unrelated_staged_file(self):
+        self.run_across_edit(SCORE, 'stage')
+
+    def test_evaluation_survives_unrelated_commit(self):
+        self.run_across_edit(SCORE, 'commit')
+
+    def test_next_subject_requires_fresh_approval_after_an_unrelated_edit(self):
+        self.write_code('next_experiment.py', '# initial draft\n')
+        self.commit('Prepare next experiment')
+        self.build(FIT)
+        with self.during_command(self.code / 'next_experiment.py') as ran:
+            done = self.build(SCORE)
+            ran.assert_called_once()
+            self.assertFalse(done['ok'])
+            self.assertIn('next_experiment.py', done['steps'][-1]['problem'])
+        self.assertEqual([item['subject'] for item in self.products(SCORE)], ['fit-a'])
+        self.assertEqual(self.ran(self.build(SCORE)), [(SCORE, 'zero', 'succeeded')])
+
+    def test_evaluation_refuses_changed_inputs_and_keeps_previous_scores(self):
+        self.build(SCORE)
+        previous = [item['run_id'] for item in self.products(SCORE)]
+        script = self.code / 'score.py'
+        script.write_text(script.read_text() + '\n# revised evaluator\n')
+        self.commit('Revise the evaluator')
+        for name in ('score.py', 'common.py', 'train.py'):
+            with self.subTest(name=name), self.during_command(self.code / name):
+                done = self.build(SCORE)
+                self.assertFalse(done['ok'])
+                self.assertIn(name, done['steps'][0]['problem'])
+                self.assertEqual([item['run_id'] for item in self.products(SCORE)], previous)
+
+    def test_dataset_refuses_changed_sources(self):
+        for name in ('make_data.py', 'common.py'):
+            with self.subTest(name=name), self.during_command(self.code / name):
+                done = self.build(DATA)
+                self.assertFalse(done['ok'])
+                self.assertIn(name, done['steps'][0]['problem'])
+                self.assertFalse(self.products(DATA))
+
+    def test_dataset_without_declared_sources_still_requires_clean_checkout(self):
+        self.edit(DATA, lambda doc: doc['run'].pop('sources'))
+        self.commit('Omit dataset sources')
+        with self.during_command(self.code / 'score.py'):
+            done = self.build(DATA)
+            self.assertFalse(done['ok'])
+            self.assertIn('score.py', done['steps'][0]['problem'])
+            self.assertFalse(self.products(DATA))
 
     def test_fit_refuses_changed_training_code_or_settings(self):
         self.build(DATA)
@@ -55,19 +128,31 @@ class Completion(RequestCase):
 
     def test_fit_refuses_damaged_execution_archive(self):
         self.build(DATA)
+        self.check_damaged_archive(FIT, 'train.py')
+
+    def test_evaluation_rechecks_executed_archive_after_unrelated_commit(self):
+        self.build(FIT)
+        self.check_damaged_archive(SCORE, 'score.py', advance=True)
+
+    def check_damaged_archive(self, reference, script, *, advance=False):
         launch = builds.launcher.run
 
         def damage(*args, **kwargs):
             outcome = launch(*args, **kwargs)
-            trainer = Path(kwargs['cwd']) / 'train.py'
-            trainer.chmod(0o600)
-            trainer.write_text('# damaged\n')
+            if advance:
+                self.write_code('next_experiment.py', '# unrelated draft\n')
+                self.commit('Begin a different experiment')
+            source = Path(kwargs['cwd']) / script
+            source.chmod(0o600)
+            source.write_text('# damaged\n')
             return outcome
 
-        with mock.patch.object(builds.launcher, 'run', side_effect=damage):
-            done = self.build(FIT)
+        with mock.patch.object(builds.launcher, 'run', side_effect=damage) as ran:
+            done = self.build(reference)
+            ran.assert_called_once()
         self.assertFalse(done['ok'])
-        self.assertFalse(self.products(FIT))
+        self.assertIn('cached code changed', done['steps'][0]['problem'])
+        self.assertFalse(self.products(reference))
 
     def test_fit_cannot_start_on_an_unapproved_commit(self):
         self.build(DATA)

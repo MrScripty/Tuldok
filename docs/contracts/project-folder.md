@@ -2692,13 +2692,18 @@ templates and live notes for brevity.
 Each command starts only on the clean, approved revision. If you
 edit or commit while it runs, the next command may need a new plan.
 
-A custom step or recipe with a command and nonempty `run.sources` can
-finish across unrelated edits. For example, you can edit, stage and
-commit an evaluator while training runs. Tuldok checks the original archive,
+A custom dataset, step, recipe or benchmark with a command and nonempty
+`run.sources` can finish across unrelated edits. For example, you can edit,
+stage and commit an evaluator while training runs, or draft a new model
+while a benchmark scores the current one. Tuldok checks the original archive,
 the current dependency evidence and all inputs before accepting the
 output. The result still cites the commit you approved. A changed
 source or helper blocks acceptance. Declare every dependency the
 command needs. [Scope and checks](../decisions/project-finished-commands.md).
+
+Each benchmark subject runs separately. If you change an unrelated
+tracked script during the first subject, its scores can still be saved.
+Review the remaining subjects in a fresh plan before continuing.
 
 If an unrelated draft is invalid at completion, Tuldok can still
 record the running command and close its request. It checks the
