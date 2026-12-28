@@ -91,6 +91,47 @@ pathlib.Path(sys.argv[1]).write_text('id,score\\nfirst,' + sys.argv[2] + '\\n')
     def trial(self, confirm):
         return v1.trial(self.folder, 'base', self.command, confirm=confirm, **self.options)
 
+    def test_jax_without_torch_checks_and_launches_on_the_reviewed_backend(self):
+        self.options['use'] = ['jax', 'jaxlib']
+        code = self.root / 'fit.py'
+        code.write_text("import os\nassert os.environ['JAX_PLATFORMS'] == 'cuda'\n"
+                        "assert os.environ['XLA_PYTHON_CLIENT_PREALLOCATE'] == 'false'\n" + code.read_text())
+        reviews = []
+        result = self.trial(lambda review: reviews.append(review) or True)
+        self.assertEqual(result['state'], 'succeeded', result)
+        self.assertEqual(reviews[0]['cuda']['backend'], 'jax')
+        self.assertEqual(set(reviews[0]['packages']), {'jax', 'jaxlib'})
+        self.assertEqual((self.root / 'checks').read_text().splitlines()[-1], 'reserved')
+        with store.open_project(self.folder) as project:
+            product = builds.inspection_product(project, result['run'])
+            self.assertEqual(builds.trial_inputs(builds.Inspection(project), product), [])
+
+    def test_cli_identifies_the_checked_jax_runtime(self):
+        result = run('trial', '--cuda', self.python, '--use', 'jax', '--output', 'cases=cases.csv',
+                     '--yes', self.folder, 'linear', '--', *self.command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('JAX (fixture) on Fixture GPU', result.stdout)
+
+    def test_jax_rechecks_the_device_after_approval(self):
+        def event(kind, item):
+            if kind == 'start':
+                (self.root / 'changed').touch()
+        result = v1.trial(self.folder, 'jax', self.command, confirm=lambda review: True, on_event=event,
+                          **{**self.options, 'use': ['jax']})
+        self.assertEqual(result['state'], 'failed')
+        self.assertIn('changed', result['problem'])
+        self.assertFalse((self.root / 'started').exists())
+
+    def test_jax_refuses_cpu_fallback_and_preallocation_overrides(self):
+        for name, value in [('JAX_PLATFORMS', 'cpu'), ('XLA_PYTHON_CLIENT_PREALLOCATE', 'true'),
+                            ('JAX_CUDA_VISIBLE_DEVICES', '1'), ('JAX_PLATFORM_NAME', 'cpu'), ('JAX_DEFAULT_DEVICE', 'cpu')]:
+            with self.subTest(name=name):
+                result = v1.trial(self.folder, name.lower().replace('_', '-'), self.command, extra_env={name: value},
+                                  confirm=lambda review: True, **{**self.options, 'use': ['jax']})
+                self.assertEqual(result['state'], 'failed', result)
+                self.assertIn(name, result['problem'])
+                self.assertFalse((self.root / 'started').exists())
+
     def test_cuda_preview_requires_local_selection_and_reserves_the_slot(self):
         v1.initialize(self.folder, 'first')
         preview = v1.preview_script(self.folder, 'base', self.command, outputs=self.options['outputs'],

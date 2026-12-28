@@ -379,7 +379,7 @@ def _parser(only=None):
     interpreter = trial.add_mutually_exclusive_group()
     interpreter.add_argument('--cpu', help='absolute path of a trusted CPU Python interpreter')
     interpreter.add_argument('--cuda', metavar='PYTHON',
-                             help='select CUDA with an absolute interpreter path. Include --use torch on first use')
+                             help='select CUDA with an absolute interpreter path. Include --use torch or --use jax on first use')
     installed = trial.add_mutually_exclusive_group()
     installed.add_argument('--stdlib', action='store_true', help='declare Python with no third-party package requirements')
     installed.add_argument('--use', action='append', default=[], metavar='PACKAGE',
@@ -3385,6 +3385,12 @@ def _when(value):
     return '-' if value is None else value.astimezone().strftime('%Y-%m-%d %H:%M')
 
 
+def _cuda_label(cuda, prefix):
+    version = cuda.get('version') or '?'
+    label = f'JAX ({version})' if cuda.get('backend') == 'jax' else f'{prefix} {version}'
+    return f'{label} on {cuda.get("device") or "an unnamed device"}'
+
+
 def _found_lines(shown):
     """What the last check saw, one short line each: Python, each package, and CUDA when it was looked at."""
     found = shown['found']
@@ -3397,7 +3403,7 @@ def _found_lines(shown):
     cuda = found.get('cuda')
     if isinstance(cuda, dict):
         if cuda.get('available'):
-            lines.append(f'cuda {cuda.get("version") or "?"} on {cuda.get("device") or "an unnamed device"}')
+            lines.append(_cuda_label(cuda, 'cuda'))
         else:
             lines.append('cuda not available')
         if cuda.get('driver'):
@@ -3767,7 +3773,7 @@ def _trial(arguments, options):
         print(f'Using {review["interpreter"]} with Python {review["python"]}', json.dumps(review['packages']))
         if review['device'] == 'cuda':
             cuda = review['cuda']
-            print(f'CUDA {cuda.get("version") or "?"} on {cuda.get("device") or "an unnamed device"}. '
+            print(f'{_cuda_label(cuda, "CUDA")}. '
                   'The command waits for the shared GPU slot and checks CUDA before launch.')
         print('Sources', json.dumps(review['sources']), 'Local variable names', json.dumps(review['variables']))
         print('Named outputs', json.dumps(review['outputs']))

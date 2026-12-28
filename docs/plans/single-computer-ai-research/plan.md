@@ -1331,6 +1331,113 @@ device memory overhead and sustained performance remain unverified.
 Next address variable-phase feasibility and matched-compute comparisons
 on bounded CPU workloads while retaining the hardware approval gate.
 
+## J1 · Run an ordinary JAX CUDA script without PyTorch
+
+At `4908b956` a CUDA declaration with JAX alone fails in the script
+validator, Python trial, environment check and workspace. The runtime
+maintainer owns tuldok_project/{environments,scripts,v1,__main__,
+builds,serving,service}.py, static/project-workspace/author.js,
+tests for project environments, CUDA trials, serving and the CUDA
+browser journey, the CUDA stand-in, docs/contracts/project-folder.md,
+this ledger and issues.md. Keep optional packages in private
+interpreters. Preserve the torch check when both libraries are pinned.
+
+Reproduce rejection before editing. For JAX alone require an explicit
+CUDA backend, local GPU and device identity under the reviewed mask.
+Disable XLA preallocation for probes and execution. Reject conflicting
+overrides. Keep CPU checks metadata-only and CPU steps masked. Exercise
+unavailable, partial and changed devices, cached checks, launch,
+trial, committed reuse, serving and workspace review. Verify real
+CPU JAX with the GPU hidden. Recheck existing torch, browser and
+shared GPU guard tests using stand-ins and private PostgreSQL.
+No new application dependency. Record physical testing separately
+with bounded, monitored admission after the isolated checks pass.
+
+### J1 trial design
+
+Update the CUDA section of docs/agent-quickstart.md with the JAX
+trial path and check the CLI's backend label on the captured report.
+
+Include examples/jax-trial/{fit.py,verify.py,README.md} and compact
+`j1-runs.json` evidence. Use a two-dimensional controlled system.
+Compare a linear readout of position and action to the same readout
+with the position multiplied by the action. Predict signed quarter
+turns with 128 full-batch gradient updates from zero, 256 training
+points and 64 disjoint validation states. Hold data and update count
+fixed. At step 16 require mean endpoint error below 0.001 with
+interaction and above 0.5 without it. Compare all six weights,
+all training losses and every validation error to a separate
+double-precision calculation within 0.0001 absolute. Require exact
+working and committed output on each device and a no-work replan.
+This tests backend behavior and one inductive bias at one seed.
+
+Run a CPU pair and its replay first. Then on the shared reference GPU
+allow four sequential 60-second training commands with G14 admission,
+the normal GPU lock, 8,192 MiB free reserve, 6,144 MiB job limit
+and 128 MiB same-user background allowance. Check three idle samples
+and the kernel log before and after each. Stop on refusal, missing
+telemetry, instability, driver event, timeout, wrong device, failed
+verification or display trouble. No driver or desktop changes.
+
+### J1 results
+
+At `4908b956` the new trial cases failed before approval because the
+API required torch. The isolated device probe also ignored JAX.
+At `8476c16e` the CLI, Python and workspace accept a JAX CUDA
+declaration. Both the check and the command require CUDA when JAX
+is the selected backend. JAX allocates on demand. Definitions
+including torch retain the torch check. The real CPU-only JAX
+installation failed the CUDA check with no local backend as expected.
+The CPU metadata test caught an extra unused field in the probe
+request. Restored its original format before verification.
+
+Follow the [experiment](../../../examples/jax-trial/) with Linux,
+private PostgreSQL 16, Python 3.12.3 and JAX 0.12.2. See the
+[environment, run IDs, file hashes and observations](j1-runs.json).
+Used two separate project folders and a separate CUDA interpreter
+without torch. The first CPU invocation put `--yes` after both
+positionals and failed argument parsing. Put it before the project
+to run the reviewed command noninteractively. Direct CPU output
+matched both CPU trials. All four working runs matched fresh
+committed builds byte for byte on the same device. Both plans
+showed zero builds. Cross-device file bytes differed.
+
+| Features | CPU error at 16 | GPU error at 16 | Largest absolute difference from scalar reference |
+| --- | ---: | ---: | ---: |
+| Linear | 0.75013825 | 0.75013824 | 1.39e-7 or less |
+| Interaction | 0.00020866 | 0.00020866 | 9.06e-7 or less |
+
+The interaction encodes the exact dynamics as a linear map. The
+result demonstrates the effect of that representation on these
+states only. Checked each full report. Disposable copies with one
+wrong weight, altered loss, NaN, missing rollout value, wrong device
+or swapped feature flag all failed the independent check.
+
+On December 28, 2026 the four training commands on the RTX 5090
+Laptop GPU took 1.919–1.999 seconds each. Held the workstation
+lock across the private project check and launch. Three idle checks
+before and after each passed. No new matching kernel errors.
+Fourteen in-run monitor samples saw at most 536 MiB for the job,
+53.05 MiB background and at least 22,710 MiB free. Sampling can
+miss short peaks. No claim about large-model JAX throughput or
+PyTorch-specific allocator details. GPU serving was checked with
+a stand-in only.
+
+With CUDA hidden run `python -m unittest -q` on the project test
+modules below with tests and the checkout on PYTHONPATH. All 254
+passed in 167 seconds. After improving the CLI label, the CUDA
+trial, environment and CLI suites passed 88 tests together.
+
+```bash
+python -m unittest -q test_tuldok_project_{environments,serving,gpu_guard,cuda_trial,script_capture,script_preview,trial,trial_decline_cli,service}
+python tests/acceptance_cuda_project.py
+```
+
+The Chromium journey verified JAX authoring, torch scheduling and
+scratch and committed execution using the CPU stand-in. Ruff,
+JavaScript syntax, shell syntax, local example links and Git
+whitespace checks passed.
+
 ## G19 · Measure a decoder before committing a study
 
 At 47a33663 G5 has simulated GPU evidence and the real decoder has

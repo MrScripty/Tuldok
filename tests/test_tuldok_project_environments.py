@@ -96,11 +96,23 @@ class Compare(unittest.TestCase):
         self.assertEqual(environments.compare(definition, _report(torch='2.5.1'))[1],
                          ['CUDA is not available to torch.'])
 
-    def test_cuda_without_torch_cannot_see_the_gpu(self):
+    def test_cuda_needs_a_supported_backend(self):
         definition = {**_cpu(numpy='2.3.5'), 'device': 'cuda'}
         self.assertEqual(environments.compare(definition, _report(numpy='2.3.5')),
-                         (False, ['The device is cuda but torch is not among the packages, '
-                                  'so the check cannot see the GPU.']))
+                         (False, ['Pin torch or jax to check the CUDA device.']))
+
+    def test_cuda_reports_cannot_switch_backends_or_omit_the_jax_device(self):
+        cuda = dict(available=True, device='Fixture', backend='jax')
+        for packages in [dict(jax='1'), dict(jax='1', torch='2')]:
+            definition = dict(_cpu(**packages), device='cuda')
+            report = dict(_report(**packages), cuda=cuda)
+            for backend in ['jax', 'torch']:
+                report['cuda'] = cuda if backend == 'jax' else dict(available=True, device='Fixture')
+                expected = 'torch' if 'torch' in packages else 'jax'
+                self.assertEqual(environments.compare(definition, report)[0], backend == expected)
+        definition = dict(_cpu(jax='1'), device='cuda')
+        for bad in [dict(device=None), dict(error='Incomplete'), dict(available=False)]:
+            self.assertFalse(environments.compare(definition, dict(_report(jax='1'), cuda={**cuda, **bad}))[0])
 
     def test_it_is_pure(self):
         definition, report = _cpu(), _report(numpy='1')
@@ -135,11 +147,33 @@ class Probe(unittest.TestCase):
         self.assertEqual(environments.compare(definition, found)[1],
                          ['no-such-package-tuldok is not installed; the definition asks for 1.0.'])
 
-    def test_a_cuda_definition_without_torch_imports_nothing(self):
+    def test_a_cuda_definition_without_a_backend_imports_nothing(self):
         found, problems = environments.probe(PYTHON, {'python': MINOR, 'device': 'cuda',
                                                      'packages': {'jsonschema': JSONSCHEMA}})
         self.assertEqual(problems, [])
         self.assertNotIn('cuda', found)
+
+    def test_isolated_jax_probe_requires_a_local_cuda_device(self):
+        fixture = """
+import os, sys, types
+from importlib import metadata
+metadata.version = lambda name: '1'
+def local_devices(*, backend):
+    assert backend == 'cuda' and os.environ['JAX_PLATFORMS'] == 'cuda'
+    assert os.environ['XLA_PYTHON_CLIENT_PREALLOCATE'] == 'false'
+    assert os.environ['CUDA_VISIBLE_DEVICES'] == '2'
+    return [types.SimpleNamespace(platform=PLATFORM, device_kind='Fixture',
+                                  client=types.SimpleNamespace(platform_version='cuda 13000'))]
+sys.modules['jax'] = types.SimpleNamespace(local_devices=local_devices)
+"""
+        definition = dict(_cpu(jax='1'), device='cuda', python=MINOR)
+        for platform in ('gpu', 'cpu'):
+            with mock.patch.object(environments, 'PROBE', f'PLATFORM={platform!r}\n' + fixture + environments.PROBE):
+                found, problems = environments.probe(PYTHON, definition, device_env={'CUDA_VISIBLE_DEVICES': '2'})
+            self.assertFalse(problems)
+            self.assertEqual(environments.compare(definition, found)[0], platform == 'gpu', found)
+            if platform == 'gpu':
+                self.assertEqual(found['cuda']['device'], 'Fixture')
 
     def test_probe_respects_the_callers_device_visibility(self):
         record = self.temporary / 'visibility'
@@ -176,7 +210,7 @@ class Probe(unittest.TestCase):
                 imported.update(alias.name for alias in node.names)
             elif isinstance(node, ast.ImportFrom):
                 imported.update(f'{node.module}.{alias.name}' for alias in node.names)
-        self.assertEqual(imported, {'json', 'os', 'sys', 'importlib.metadata', 'torch'})
+        self.assertEqual(imported, {'json', 'os', 'sys', 'importlib.metadata', 'torch', 'jax'})
 
     def test_how_the_child_runs(self):
         record = self.temporary / 'seen'

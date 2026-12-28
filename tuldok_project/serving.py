@@ -37,7 +37,7 @@ import threading
 import time
 import uuid
 
-from . import builds, gpu_guard, launcher, local, serve_protocol
+from . import builds, environments, gpu_guard, launcher, local, serve_protocol
 from .errors import ProjectError
 from .serve_protocol import ServeError
 
@@ -72,6 +72,7 @@ class Launch:
     commit: str
     scratch: bool
     dependencies: str | None = None
+    cuda_backend: str | None = None
 
 
 def _now():
@@ -263,6 +264,8 @@ class LocalBackend:
             env['CUDA_VISIBLE_DEVICES'] = ''
         elif 'CUDA_VISIBLE_DEVICES' in os.environ:
             env['CUDA_VISIBLE_DEVICES'] = os.environ['CUDA_VISIBLE_DEVICES']
+        if serve.get('gpu') and launch.cuda_backend == 'jax':
+            env.update(environments.JAX_CUDA_ENV)
         try:
             process = subprocess.Popen(argv, cwd=launch.code_root, env=env, stdin=subprocess.DEVNULL,
                                        stdout=output_write, stderr=output_write,

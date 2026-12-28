@@ -2783,7 +2783,7 @@ environment that has an interpreter on this machine:
 | `recorded_at` | when the interpreter was recorded |
 | `checked_at` | when it was last checked; null before the first check |
 | `ok` | whether the last check passed |
-| `found` | what the last check saw: the Python version, each package's installed version (null when not installed), the interpreter's own path, and for a `cuda` check what torch says about CUDA |
+| `found` | what the last check saw: the Python version, each package's installed version (null when not installed), the interpreter's own path, and for a `cuda` check what the selected backend reports |
 | `problems` | the sentences saying why the last check failed; empty when it passed |
 
 Removing an environment definition, or deleting its file, drops its row. The
@@ -2826,12 +2826,16 @@ has 180 seconds. Its output is captured and never shown as it is. No project
 code is involved. A stored check describes that interpreter at check time.
 Repeat the check after changing the device selection.
 
-The probe reads each package's installed version with `importlib.metadata`
-and imports no package, with one exception: when the device is `cuda` and
-`torch` is among the packages, it imports `torch` and reports whether CUDA is
-available, the CUDA version, the first device's name and the first line of
-`/proc/driver/nvidia/version` when that file exists. It works on Python 3.10
-to 3.14 and prints one JSON object.
+The probe reads versions with `importlib.metadata`. CPU checks stop
+there. For CUDA it also receives a backend name and imports just that
+backend. A `torch` pin keeps the PyTorch check, including when both
+frameworks are declared. Otherwise a `jax` pin selects JAX. Use separate
+environment definitions to verify each backend. The report includes
+availability, the backend's CUDA version string, the first local device
+name and the first line of `/proc/driver/nvidia/version` when present.
+JAX reports add `backend: "jax"` under `found.cuda`. Existing PyTorch
+reports retain their shape. The probe works on Python 3.10 to 3.14
+and prints one JSON object.
 
 The check passes when all of these hold:
 
@@ -2840,8 +2844,8 @@ The check passes when all of these hold:
 | the Python version's major.minor is the definition's `python` | `Python is 3.11.9; the definition asks for 3.12.` |
 | every package is installed | `numpy is not installed; the definition asks for 2.3.5.` |
 | every package's version is exactly the definition's | `jsonschema is 4.26.0; the definition asks for 4.25.0.` |
-| for device `cuda`, `torch` is among the packages | `The device is cuda but torch is not among the packages, so the check cannot see the GPU.` |
-| for device `cuda`, torch reports CUDA as available | `CUDA is not available to torch.` |
+| for device `cuda`, the packages include `torch` or `jax` | `Pin torch or jax to check the CUDA device.` |
+| the selected backend reports CUDA as available | `CUDA is not available to torch.` or `CUDA is not available to jax.` |
 
 A probe that cannot be started, takes longer than 180 seconds, exits with an
 error, or prints anything other than the expected object is a failed check
@@ -6613,6 +6617,19 @@ for a new environment or an offline preview. A named `--environment`
 selects the definition, independently of the device choice. It defaults
 to the device name. Existing CPU definitions and old CPU preview receipts
 keep their meaning. Choose a fresh name if the device or pins differ.
+
+For [a JAX script](../../examples/jax-trial/) use `--use jax --use jaxlib`
+and pin the installed CUDA plugin and PJRT packages as well. For an
+offline preview pass the equivalent `--package NAME=VERSION` flags.
+With JAX selected, CUDA probes, training and GPU serving use
+`JAX_PLATFORMS=cuda` and `XLA_PYTHON_CLIENT_PREALLOCATE=false`.
+The check requests local CUDA devices explicitly. A CPU fallback
+fails the check. These settings avoid [the default up-front memory
+reservation](https://docs.jax.dev/en/latest/gpu_memory_allocation.html).
+Allocation can still grow and fragment. Keep the workstation limits
+enabled. Select visible devices before starting Tuldok. Remove
+conflicting step or trial overrides. Explicitly check the result
+device in your code, since a trusted script can change its own settings.
 
 CUDA commands created this way declare `run.resources.gpu: true`. They
 default to 60 seconds per launch, including CUDA steps, recipes and

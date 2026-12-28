@@ -421,7 +421,7 @@ def script(directory, name, command, *, outputs, sources=(), inputs=None, enviro
     root = Path(directory).absolute()
     if not (root / folder.PROJECT_FILE).exists():
         if device == 'cuda' and packages is None:
-            raise Error('Supply torch and other packages for a first CUDA script or trial.', 'invalid')
+            raise Error('Supply torch or jax and other packages for a first CUDA script or trial.', 'invalid')
         scripts.require_packages(packages)
         initialize(root, root.name)
     with store.open_project(root, dsn=dsn) as project:
@@ -578,7 +578,7 @@ def trial(directory, name, command, *, outputs, confirm: Callable[[TrialReview],
     """Save a new local step, then run it as exploratory work only after confirm(review) returns True.
 
     Supply an absolute trusted interpreter and installed package names or stdlib=True on first use.
-    For a CUDA fit, set device='cuda', include torch in use and select CUDA in your script.
+    For a CUDA fit, set device='cuda', include torch or jax in use and select CUDA in your script.
     Reuse an existing connection by omitting both. Never commits or replaces a step.
     """
     from . import environments, local_inputs, trials
@@ -586,8 +586,8 @@ def trial(directory, name, command, *, outputs, confirm: Callable[[TrialReview],
         raise Error('Provide an approval callback and a positive integer wall limit in seconds.', 'invalid')
     variables = _trial_variables(extra_env, device=device)
     if device == 'cuda':
-        if stdlib or (use and (not isinstance(use, (tuple, list)) or 'torch' not in use)):
-            raise Error('A CUDA trial needs --use torch on first use. Omit --stdlib.', 'invalid')
+        if stdlib or (use and (not isinstance(use, (tuple, list)) or not ('torch' in use or 'jax' in use))):
+            raise Error('A CUDA trial needs --use torch or --use jax on first use. Omit --stdlib.', 'invalid')
     if type(stdlib) is not bool or (stdlib and use):
         raise Error('Choose installed packages or the standard library alone.', 'invalid')
     python, packages = environments.installed_packages(interpreter, use) if use or stdlib else (None, None)
