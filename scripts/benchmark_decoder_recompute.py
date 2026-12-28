@@ -43,6 +43,7 @@ def compare(root, core, reference):
     ranking = original['workflows']['direct']['requests'][0]['ranking']
     report = dict(protocol='L2', baseline=b1.file_digest(decoder.REFERENCE), settings=original['settings'],
                   packages=reference['packages'], core=core, harness=b1.file_digest(Path(__file__)),
+                  runner=decoder.verified_runner(reference),
                   profile=b1.file_digest(Path(decoder.profile_decoder.__file__)), storage={}, trials=[])
     for pair, (engine, reverse) in enumerate(PAIRS, 1):
         for enabled in (reverse, not reverse):
@@ -106,7 +107,7 @@ def main():
     original = b1.read(decoder.REFERENCE)
     packages = {key: metadata.version(key) for key in original['packages']}
     b1.require(packages == original['packages'] and packages['torch'].endswith('+cpu'), 'Use the B1 CPU environment.')
-    b1.require(b1.file_digest(Path(b1.__file__)) == original['script'], 'The B1 runner changed.')
+    decoder.verified_runner(original)
     root.mkdir(mode=0o700)
     (root / 'home').mkdir()
     os.environ.update(HOME=str(root / 'home'), CUDA_VISIBLE_DEVICES='')
