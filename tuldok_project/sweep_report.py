@@ -27,6 +27,12 @@ def _decisions(trial, rule):
         cutoff = (f'cutoff {check["kept"]} of {check["n"]}' if check['n'] >= rule.get('factor', DEFAULT_FACTOR)
                   else f'{check["n"]} scored, too few to prune')
         yield f'    {target}  {check["value"]} ({source})  {decision}  {cutoff}'
+        # Measure from the crossing, which can be later than the score or target.
+        crossed = check.get('crossed_step')
+        last = (trial['latest'] or {}).get('step')
+        if trial['state'] == 'pruned' and not check['goes_on'] and crossed is not None and last is not None:
+            if last > crossed:
+                yield f'    logged through step {last} after crossing at step {crossed} (gap {last - crossed})'
 
 
 def lines(report):
@@ -60,6 +66,8 @@ def lines(report):
                f'first {rule.get("unit", "step")} {rule["min"]}  factor {rule.get("factor", DEFAULT_FACTOR)}')
     else:
         yield f'Strategy {rule["kind"]}'
+    if 'seed' in rule:
+        yield f'Search seed {rule["seed"]}'
     for goal in run['objectives']:
         yield f'Objective {_text(goal["metric"])}  {goal["better"]}  {goal.get("take", "last")}'
     best = run['best']
@@ -84,4 +92,4 @@ def lines(report):
     if others:
         yield 'Other recent runs (select with --run ID)'
         for item in others:
-            yield f'  {item["id"]}  {item["started_at"]}  {item["state"]}  {item["trials"]} trials'
+            yield f'  {item["id"]}  {item["started_at"]}  {item["state"]}  trials {item["trials"]}'

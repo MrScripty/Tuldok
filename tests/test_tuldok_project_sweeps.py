@@ -566,6 +566,24 @@ class Planning(SweepCase):
                 self.assertEqual(refused.exception.code, 'invalid')
 
 
+class DecisionText(unittest.TestCase):
+    def test_report_measures_the_gap_from_crossing_only_for_confirmed_pruning(self):
+        from tuldok_project import sweep_report
+
+        check = dict(at=10, rung=0, value=1.25, n=2, kept=1, goes_on=False, observed_step=8, crossed_step=12)
+        trial = dict(rungs=[check], latest=dict(step=19), state='pruned')
+        shown = list(sweep_report._decisions(trial, Halving.STRATEGY))
+        self.assertIn('observed step 8', shown[0])
+        self.assertIn('crossing at step 12 (gap 7)', shown[1])
+        trial['state'] = 'completed'
+        self.assertEqual(list(sweep_report._decisions(trial, Halving.STRATEGY)), shown[:1])
+        trial['state'] = 'pruned'
+        del check['crossed_step'], check['observed_step']
+        legacy = list(sweep_report._decisions(trial, Halving.STRATEGY))
+        self.assertEqual(len(legacy), 1)
+        self.assertIn('observation unknown', legacy[0])
+
+
 class Inspection(SweepCase):
     def cli(self, *arguments, status=0):
         result = subprocess.run([sys.executable, '-m', 'tuldok_project', arguments[0], str(self.folder),
