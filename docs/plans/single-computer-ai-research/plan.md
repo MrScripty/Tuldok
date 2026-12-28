@@ -4483,6 +4483,29 @@ on [0, 10]. The largest endpoint difference was below 1.6e-18.
 This verifies the calculation. Normality remains uncertain with four
 pairs. The held-out interval still includes zero.
 
+## W8 · Review multi-seed results from Benchmarks
+
+Start `feat/workspace-matrix-report` on main at `6f3f6885`. A researcher
+who opens one of the reference studies can inspect individual subjects
+but cannot recheck the matrix design and its paired results in the
+browser. Let an inspector supply the original design as UTF-8 JSON text.
+Require the active benchmark and an explicit finalist for a final panel.
+Use only the verified report path. Keep validation and test separate,
+preserve the design's number tokens, show the unit of replication,
+uncertainty, direction, warnings and worst changes. A report must not
+save definitions, launch jobs or turn a descriptive result into inference.
+
+Own the operations and service modules, the Benchmarks tab and related
+workspace styling and script registration, service, HTTP and matrix tests,
+workspace browser checks, project contract, research guide and ledger.
+Keep all previous wire contracts. Test permission, bounded input,
+malformed and lossy JSON, changed evidence, mismatched benchmarks and
+missing or incorrect finalist. Compare against Python and CLI results
+on managed CPU validation and test. Use a real authenticated headless
+browser with GPU disabled, check errors and keyboard use, narrow and
+wide screens, stale replies and no extra runs. Check an existing
+eight-fit study on a read-only path before merging.
+
 ## D6 · Preserve held-out records in default freezes
 
 Reproduced on the working tree based on da1b94b2 with ordinary
