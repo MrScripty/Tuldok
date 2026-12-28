@@ -1,0 +1,77 @@
+"""Counterbalanced transport checks without physical GPU access."""
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from scripts import benchmark_gpu_iteration as gpu
+
+
+def trial(engine):
+    times = []
+    for event in gpu.TASKS:
+        stages = ['data', 'fit', 'evaluate'] if event == 'first' else ['evaluate'] if event == 'evaluator' else []
+        seconds = {'direct': 0.8, 'dvc': 1.0, 'tuldok': 0.85}[engine]
+        if engine == 'direct' and not stages:
+            seconds = None
+        times.append(dict(task=event, stages=stages, seconds=seconds))
+    report = dict(policy=gpu.POLICY, samples=100, peak_compute_bytes=780 << 20, peak_background_bytes=50 << 20,
+                  min_free_bytes=21000 << 20, stop=None)
+    fit = dict(parameters=18181, timed_windows=159936, seconds=50.0, save_seconds=0.5)
+    return dict(engine=engine, requests=times, fit=fit, gpu=report, identity={'trace': 'reference'})
+
+
+class Comparisons(unittest.TestCase):
+    def setUp(self):
+        self.rows = [trial(e) for e in gpu.ORDER]
+
+    def test_each_position_once_and_direct_has_no_automatic_checks(self):
+        for position in range(3):
+            self.assertCountEqual(gpu.ORDER[position::3], ['dvc', 'direct', 'tuldok'])
+        result = gpu.summary(self.rows)
+        self.assertTrue(result['timings']['note']['win'])
+        self.assertNotIn('direct', result['timings']['unchanged']['seconds'])
+        self.assertFalse(result['timings']['evaluator']['win'])
+
+    def test_medians_across_trials_and_individual_misses(self):
+        self.rows[2]['fit']['seconds'] = 60
+        result = gpu.summary(self.rows)
+        self.assertTrue(result['passed'])
+        self.assertEqual(result['below_target'], [1])
+        self.rows[4]['fit']['seconds'] = 61
+        self.assertFalse(gpu.summary(self.rows)['passed'])
+
+    def test_reject_one_changed_result_or_incomplete_series(self):
+        self.rows[8]['identity']['trace'] = 'different'
+        for bad in (self.rows, self.rows[:-1], self.rows[::-1]):
+            with self.assertRaises(ValueError):
+                gpu.summary(bad)
+
+    def test_reject_unsafe_or_incomplete_fit(self):
+        for key, value in [('samples', 0), ('peak_compute_bytes', 7000 << 20), ('stop', 'driver'),
+                           ('min_free_bytes', 100), ('peak_background_bytes', 150 << 20)]:
+            item = trial('tuldok')
+            item['gpu'][key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                gpu.check(item)
+        item = trial('direct')
+        item['fit']['timed_windows'] += 1
+        with self.assertRaises(ValueError):
+            gpu.check(item)
+
+    def test_reject_retraining_or_misleading_timings(self):
+        for field, value in [('stages', ['fit']), ('seconds', float('nan')), ('seconds', None)]:
+            item = trial('tuldok')
+            item['requests'][1][field] = value
+            with self.subTest(key=field), self.assertRaises(ValueError):
+                gpu.check(item)
+
+    def test_device_visibility_and_policy_gate_before_setup(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(gpu, 'prepare') as prepare:
+            for device, limit in [('', '6144'), ('0', '6145')]:
+                with patch.dict(os.environ, CUDA_VISIBLE_DEVICES=device, TULDOK_GPU_LIMIT_MIB=limit,
+                                TULDOK_GPU_RESERVE_MIB='8192', TULDOK_GPU_BACKGROUND_MIB='128'):
+                    with self.assertRaises(ValueError):
+                        gpu.run(Path(root), None, None, 1)
+            prepare.assert_not_called()
