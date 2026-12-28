@@ -75,6 +75,22 @@ Existing catalogs need the explicit [schema upgrade](docs/contracts/workspace-st
 
 ## Research from a Git project
 
+To use `tu` from any checkout on Linux or WSL2, install a private
+research profile from this trusted Tuldok checkout. Use an ordinary
+user account with Python 3.10+ and venv, Git and PostgreSQL 16–18.
+This downloads Python wheels and starts a local socket-only database.
+
+```sh
+python3 -I scripts/install_research.py --directory "$HOME/.local/share/tu" --online
+export PATH="$HOME/.local/share/tu/bin:$PATH"
+tu doctor
+```
+
+Keep both directories. Use `tu profile desktop` to open the picker
+with Tk installed. For later starts use `tu profile start` if the
+database is stopped. [Install offline, check a recipient environment
+or keep an existing setup](docs/research-projects.md#install-a-private-research-profile).
+
 See the [offline setup and research workflow](docs/research-projects.md)
 for a fresh local installation, a complete CPU example and beta upgrade notes.
 

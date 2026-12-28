@@ -1,10 +1,111 @@
 # Research projects from a clean checkout
 
 For the interactive workflow, start with [From a question to a shared finding](researcher-quickstart.md).
+For CPU measurements against direct PyTorch and DVC, see the
+[matched comparison and reproduction instructions](plans/single-computer-ai-research/plan.md#repeat-the-comparison).
 This guide covers the local Linux research workspace. Use a trusted Git
 checkout. A build executes project code with your user permissions.
 Read commands, installation instructions and data licences before approving
 work. Check scripts even when their runtime was previously approved.
+
+## Install a private research profile
+
+Use Linux or WSL2 with Git, Python 3.10+ with venv and pip, and
+PostgreSQL 16–18. Python 3.12 matches the text study below. Make
+`pg_ctl`, `initdb` and `psql` available on PATH or through
+`pg_config`. Use your own account. The installer creates a new
+directory outside Git and starts a private PostgreSQL service on a
+local socket. No system service or shell startup files change.
+
+From a **trusted Tuldok checkout**, choose a short, permanent path.
+The command below allows downloads of the application requirements.
+For offline installation replace `--online` with `--wheels "$WHEELS"`
+using a local directory of compatible wheels including dependencies.
+
+```sh
+PROFILE="$HOME/.local/share/tu"
+python3 -I scripts/install_research.py --directory "$PROFILE" --online
+export PATH="$PROFILE/bin:$PATH"
+tu doctor
+```
+
+The installer uses wheel packages and ignores pip configuration.
+On a connected machine with the same Python and platform you can
+prepare offline wheels for the application and the Python 3.12 example
+with `python3 -m pip download --only-binary=:all: --dest "$WHEELS" -r requirements.txt numpy==2.3.5`.
+An incomplete wheel set fails before database initialization. Add the
+missing wheels and retry. Use a new profile path if a directory already
+exists. Never delete a profile to fix a missing package.
+
+`bin/tu` uses this checkout's code, a private application interpreter,
+settings, database and product storage. Keep the profile and checkout
+in place. Updating the checkout changes the running tool on the next
+invocation. Protect the directory, which contains the database and local
+credentials. Keep research interpreters separate. Use `tu profile desktop`
+with Tk and a graphical session for the browser workflow below.
+
+In another shell repeat the PATH export or call `"$PROFILE/bin/tu"`
+directly. Use `tu profile status` to inspect the service, `tu profile start`
+when stopped and `tu profile stop` after closing workspaces and completing
+runs. There is no automatic start on login. If database initialization
+failed after installing the launcher, inspect the status and
+`$PROFILE/pg/postgres.log` before attempting recovery.
+
+**Existing users** can keep using the manual setup below. No migration
+is required. The installed launcher selects its own settings and database
+even when the shell has other Tuldok defaults. A new profile starts with
+empty storage. To keep existing bindings and products use the original
+interpreter and configuration. Avoid mixing a database from one profile
+with storage from another.
+
+### Check a received project before running it
+
+From the full Tuldok Git clone, with compatible local wheels, prepare
+a fresh study interpreter. The first check should flag missing NumPy.
+
+```sh
+python3 -m venv "$PROFILE/example"
+CPU="$PROFILE/example/bin/python"
+PROJECT=examples/text-intents/project
+tu doctor "$PROJECT" --interpreter "$CPU" --benchmark routing
+```
+
+Review the requested version. Install it only in the study interpreter.
+
+```sh
+"$CPU" -m pip install --no-index --find-links "$WHEELS" numpy==2.3.5
+tu doctor "$PROJECT" --interpreter "$CPU" --benchmark routing
+tu connect "$PROJECT" cpu "$CPU"
+tu plan "$PROJECT" --all
+tu build "$PROJECT" --all
+tu assess "$PROJECT" routing
+```
+
+Review the plan before approving the build. Expect seven targets and
+eight runs because the benchmark has two subjects. The assessment should
+match 12 statistics and show the original missed objective. Repeating
+the plan should schedule zero work.
+
+`tu doctor` checks application package metadata, Git availability, a
+local database query and product storage. Supply a folder to check
+project definitions. With `--interpreter`, it starts the **trusted**
+Python in isolation with CUDA hidden and compares Python and package
+versions. Select `--environment NAME` if there are several. This leaves
+the binding unchanged. Packages, hardware, data access, available memory
+and device compatibility still require review before a build.
+
+Use `--benchmark NAME` to check a committed summary against the current
+benchmark definition before spending training time. If the summary
+requires earlier definitions, keep the cited Git history and project
+layout. Copying the folder into a new repository loses this evidence.
+The preflight checks up to 32 distinct legacy citations. It never
+recomputes results or verifies a scientific claim. Use `tu assess` after
+a build for actual comparisons.
+
+The checks continue when the database is unavailable. The command
+exits with 1 if any check fails and 2 on usage errors. With `--json`
+each check reports a name, `ok`, detail and optional corrective action.
+A skipped runtime has `ok: null` and does not fail the other checks.
 
 ## Offline setup
 
@@ -63,6 +164,35 @@ install dependencies, connect to a database or produce an execution plan;
    runs. Record the revision, fresh database, independent inputs and machine
    used for a replication. Inspect the objective separately. The baseline
    misses one case even on a successful replay. Plan again for zero work.
+
+## Run a paired model experiment
+
+The [byte decoder walkthrough](../examples/byte-decoder/) runs a small
+CPU check or a 50.6M parameter model on local Python sources. It pairs
+two attention windows at equal estimated compute, compares against
+direct PyTorch, generates samples and checks which cases got worse.
+Use [the smaller regression study](../examples/ablation-matrix/) to
+learn the same CLI and Python workflow with three variants.
+
+The [character flow walkthrough](../examples/character-flow/) trains
+an image generator on Kuzushiji-MNIST. Compare two conditioning methods
+with identical starting noise, inspect intermediate images, recover
+averaged weights after an interruption and replay the result offline.
+
+The [plume world model](../examples/plume-world/) predicts a moving
+density field under two possible command sequences. Compare a local
+average with mass-conserving transport, track errors over 48 steps
+and [inspect a difficult scene](plans/single-computer-ai-research/s1-scene-33.html)
+offline with synchronized controls.
+
+## Add your own PyTorch model
+
+The [model family walkthrough](../examples/model-families/) shows how
+to plug a Python model and evaluator into a shared training loop. Try
+the state-space synthesizer, depthwise image encoder with text queries,
+rank-two adapters on FP32 or packed 4-bit weights, or an on-policy agent
+with a custom optimizer. The walkthrough includes a small new model
+you can add without changing Tuldok.
 
 ## Create a study
 
