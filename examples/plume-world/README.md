@@ -37,15 +37,13 @@ is needed. The generator is ordinary [NumPy code](code/simulate.py).
 | --- | ---: | ---: | ---: | ---: | --- | --- |
 | quick | 16 | 2 | 4 | 16 | 17, 29 | CPU FP32 |
 | pilot | 48 | 4 | 6 | 1,200 | 17, 29 | CPU FP32 |
-| study | 128 | 12 | 32 | 5,000 | 17, 29, 43, 59 | CUDA BF16, unverified |
+| capacity | 128 | 12 | 32 | 128 | 17 for sizing | CUDA BF16 |
+| study | 128 | 12 | 32 | 5,000 | 17, 29, 43, 59 | CUDA BF16 |
 
 Quick tests the workflow. Change the profile to pilot before preparation
-for the main experiment. Keep the CUDA profile separate until approved
-capacity and reliability tests have passed. The following commands use
-the CPU only. Run them from the Tuldok repository.
-
-For `study`, follow the [CUDA build check](../byte-decoder/README.md#longer-study).
-Preparation accepts CUDA builds with or without a `+cu` package suffix.
+for a longer CPU experiment. The following commands use the CPU only.
+Run them from the Tuldok repository. See [GPU sizing](#gpu-sizing)
+for the two CUDA profiles.
 
 ```bash
 export CUDA_VISIBLE_DEVICES="" PYTHONPATH="$PWD"
@@ -110,6 +108,54 @@ file. The export includes full floating-point fields and run IDs.
 The project also exposes the aligned fields via `fields` and
 `field_compare` on each benchmark run. Axis 2 is time, with slice 0
 representing step 1. The HTML viewer includes the initial field at 0.
+
+## GPU sizing
+
+Use a separate directory for each profile. Follow the
+[CUDA build check](../byte-decoder/README.md#longer-study) and make
+one BF16-capable device visible. Keep the single-thread settings.
+Use the CUDA PyTorch interpreter for preparation and as the connected
+project interpreter. Use a Tuldok installation with the NVIDIA monitoring
+binding for the CLI. On our 24 GB workstation we used these host settings
+with the [shared desktop guard](../../docs/contracts/project-folder.md).
+
+```bash
+export CUDA_VISIBLE_DEVICES=0 TULDOK_GPU_RESERVE_MIB=8192
+export TULDOK_GPU_LIMIT_MIB=6144 TULDOK_GPU_BACKGROUND_MIB=128
+```
+
+Prepare `--profile capacity`, review and save the matrix as above.
+The matrix defines all eight recipes. Build just the two below, one
+at a time. Review the first run before proceeding to the second.
+Skip the direct PyTorch command, which runs outside the launcher.
+
+```bash
+plume_project plan recipes/plume-gather-s17
+plume_project build recipes/plume-gather-s17
+plume_project run RUN_ID --json
+plume_project plan recipes/plume-scatter-s17
+plume_project build recipes/plume-scatter-s17
+plume_project run SECOND_RUN_ID --json
+```
+
+Each command allows 30 seconds for training. It includes two warmups
+and saves at update 64. Estimate full command seconds as
+`seconds + (4998 / 126 - 1) * work_report.window.elapsed_ns / 1e9`.
+Check memory and variability as well. Our gates were under 135 seconds
+forecast and under 4,096 MiB sampled job peak for each rule. Stop on
+monitor refusals, driver errors or desktop trouble. Sampling can miss
+short peaks.
+
+For `--profile study`, before committing or expanding the matrix, set
+`run.resources.wall_hours` in `project/recipes/transport.json` to your
+limit (we used 0.05 hours, replacing the eight-hour default). To count
+retained updates across interruptions, use a runner supporting measured
+checkpoints and add `"recovery": "effective-updates"` to `design.json`
+before review. Keep all attempt directories for verification. Build each
+of the eight recipes separately, then the validation panel. Check that
+both validation and final plans reuse the fits and require zero GPU
+steps. Follow the same selection and verification steps, omitting
+`--direct` unless you made a separate direct control.
 
 ## Understand the forecast
 

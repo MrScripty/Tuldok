@@ -2127,6 +2127,35 @@ Require mean and last utilization at most 10% with no sample above 20%.
 Maintain memory and identity checks on all readings. Keep this first
 series separate from the forecasts and study times.
 
+### S2 recovery comparison
+
+The repeated CPU integration subset passed 16 tests. An attempted
+project clone retained the first project's identity and the local
+database refused the new path. Prepare a fresh project instead. Check
+the recipe settings and the 30-second cap against the first project.
+The fresh capacity fits at seed 17 took 4.435 and 4.439 command seconds.
+Both forecasts and memory readings passed the gates.
+
+Freeze the same study code, data and gather configuration in two
+separately prepared projects. The uninterrupted control has one subject
+in `benchmarks/validation`. In the matrix project, request cancellation
+after update 2,520 and review the step 2,500 receipt. The cancelled
+attempt left 2,587 complete trace rows and no accepted product. The
+231,890-byte state passed integrity checks. Read it on CPU and check
+the scheduler, six AdamW step counters, model weights and three RNG
+states. Verify equal training arrays. The checkpoint retained two
+warmups and 2,498 measured updates. The reviewed child restored the
+state in 2.90 ms and ran 2,500 measured updates.
+
+The uninterrupted control took 47.357 command seconds. The two attempts
+took 28.999 and 31.163 seconds including the 87 repeated updates. The
+cancel request through builder exit took 0.945 seconds. The continuation
+build took 32.751 seconds including launch. Every trace row matched the
+control, including the overlap, with identical batch hashes, losses,
+learning rates and gradient norms. Joining at the checkpoint reproduced
+the complete control trace byte for byte. All six final tensors were
+finite and equal elementwise.
+
 ## S1 · Controlled transport world model
 
 Own examples/plume-world/, tests/test_tuldok_plume_world.py, the
