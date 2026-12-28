@@ -5282,6 +5282,28 @@ Next measure how the result changes across the declared phrase widths
 without replacing the original scores. Larger evaluation indexes,
 other installations and physical GPU runs remain open.
 
+## D12 Quantify sensitivity to validation overlap
+
+Branch `feat/research-decoder-sensitivity` from #323 (`da8c1552`).
+Preserve every validation score in the decoder's primary full versus
+local comparison. Report a descriptive sensitivity check on the same
+paired observations. Predeclare both D11 widths (five and three words)
+and show the matched and remaining cases at each width. Use the
+candidate minus control mean NLL per seed, then average seeds equally.
+Show reversals or an unavailable subset explicitly. Keep the original
+fit pairs and distinguish shared case observations from independent
+training runs. No change to selection, scoring, test access or training.
+
+Use a fresh reference CPU project on the D11 installation. Train four
+50,563,072-parameter fits, 48 updates each, seeds 17 and 29, using the
+existing dense budget and one training thread. Do not run final scoring.
+Keep the audit separate. Refuse mixed lineage, incomplete mapping and
+unverified inputs. Directly recompute all means from raw scored rows
+and D11 case IDs using decimal arithmetic (absolute tolerance 1e-12).
+Require zero builds from readback and exact repeat JSON. Check known
+reversals, empty and missing subsets and mismatched runs in tests.
+Own the example reader, tests, README, plan, issues and measured results.
+
 ## Remaining acceptance
 
 All other goal claims are pending. Next milestones must cover the remaining
