@@ -37,7 +37,9 @@ import time
 from . import usage
 from .run_states import LAUNCH_OUTCOMES as STATES
 
-WATCH_INTERVAL = 0.5     # seconds between checks of exit, wall time and cancel
+WATCH_INTERVAL = 0.5     # seconds between parent ticks and adopted child scans
+CANCEL_INTERVAL = WATCH_INTERVAL
+FAST_CANCEL_INTERVAL = 0.05  # trials with a possible early stop
 DISK_INTERVAL = 5.0      # seconds between measurements of the run directory
 STOP_GRACE = 10.0        # seconds between SIGTERM and SIGKILL when a run is stopped
 SWEEP_LIMIT = 10.0       # seconds the final sweep may take before the run is unknown
@@ -55,7 +57,7 @@ LOGS = ('stdout', 'stderr')
 PR_SET_PDEATHSIG = 1
 PR_SET_CHILD_SUBREAPER = 36
 
-_TIMING = ('WATCH_INTERVAL', 'DISK_INTERVAL', 'STOP_GRACE', 'SWEEP_LIMIT', 'SWEEP_PAUSE')
+_TIMING = ('WATCH_INTERVAL', 'CANCEL_INTERVAL', 'DISK_INTERVAL', 'STOP_GRACE', 'SWEEP_LIMIT', 'SWEEP_PAUSE')
 _STOP_SIGNALS = {signal.SIGINT, signal.SIGTERM}
 _DESCRIPTION_LIMIT = 16 * 1024 * 1024
 _OUTCOME_LIMIT = 64 * 1024
@@ -359,7 +361,7 @@ def _check_arguments(argv, env, run_id, directory, limits):
 
 # --- the caller's side ----------------------------------------------------------
 
-def run(argv, *, cwd, env, run_id, directory, limits, on_tick=None, reservation_fd=None):
+def run(argv, *, cwd, env, run_id, directory, limits, on_tick=None, reservation_fd=None, fast_cancel=False):
     """Run argv under a custodian until it and every process it started are gone.
 
     env is the command's whole environment; TULDOK_RUN_ID is added. Standard
@@ -378,6 +380,7 @@ def run(argv, *, cwd, env, run_id, directory, limits, on_tick=None, reservation_
 
     If supplied, the custodian holds a copy of the caller's GPU reservation
     until cleanup ends, even if the caller dies. The command cannot inherit it.
+    fast_cancel shortens the custodian's cancel and wall time checks only.
     """
     _check_arguments(argv, env, run_id, directory, limits)
     directory = os.path.abspath(directory)
@@ -385,7 +388,7 @@ def run(argv, *, cwd, env, run_id, directory, limits, on_tick=None, reservation_
     outcome_path = os.path.join(directory, OUTCOME_FILE)
     _unlink(description_path)
     _unlink(outcome_path)
-    _write_description(description_path, argv, cwd, env, run_id, directory, limits)
+    _write_description(description_path, argv, cwd, env, run_id, directory, limits, fast_cancel=fast_cancel)
     started = time.monotonic()
     target = {'pid': None, 'pending': []}
     try:
@@ -408,11 +411,13 @@ def run(argv, *, cwd, env, run_id, directory, limits, on_tick=None, reservation_
     return _read_outcome(outcome_path, custodian.returncode, run_id, directory, started)
 
 
-def _write_description(path, argv, cwd, env, run_id, directory, limits):
+def _write_description(path, argv, cwd, env, run_id, directory, limits, *, fast_cancel=False):
     description = {
         'argv': list(argv), 'cwd': os.path.abspath(cwd), 'env': dict(env), 'run_id': run_id,
         'directory': os.path.abspath(directory), 'limits': dict(limits), 'parent': os.getpid(),
         'timing': {name: globals()[name] for name in _TIMING}}
+    if fast_cancel:
+        description['timing']['CANCEL_INTERVAL'] = FAST_CANCEL_INTERVAL
     _write_new(path, json.dumps(description).encode(), 0o600)
 
 
@@ -664,6 +669,7 @@ def _watch(exited, sweeper, started, directory, limits, requests):
     """Wait for the leader to exit or for a reason to stop it; return that reason or None."""
     cancel_path = os.path.join(directory, CANCEL_FILE)
     next_disk = started + DISK_INTERVAL
+    next_scan = started + WATCH_INTERVAL
     while not _leader_exited(exited):
         now = time.monotonic()
         if requests or os.path.lexists(cancel_path):
@@ -674,9 +680,13 @@ def _watch(exited, sweeper, started, directory, limits, requests):
             next_disk = now + DISK_INTERVAL
             if _directory_size(directory) > limits['disk_bytes']:
                 return 'over-disk'
-        if _leader_exited(exited, WATCH_INTERVAL):
+        if _leader_exited(exited, min(WATCH_INTERVAL, CANCEL_INTERVAL)):
             break
-        sweeper.scan(children_only=True)  # reap adopted orphans as they exit
+        # Do not scan the process table at the faster cancel-file cadence.
+        now = time.monotonic()
+        if now >= next_scan:
+            sweeper.scan(children_only=True)  # reap adopted orphans as they exit
+            next_scan = now + WATCH_INTERVAL
     return None
 
 

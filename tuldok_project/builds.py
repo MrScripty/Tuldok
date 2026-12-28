@@ -1633,11 +1633,13 @@ class _Build:
             raise store.ProjectError('The local GPU memory policy changed. Review a fresh plan.', 'stale')
         return selected
 
-    def _launch(self, prepared, project_id=None, *, estimate=False):
+    def _launch(self, prepared, project_id=None, *, estimate=False, fast_cancel=False):
         """Check the device under the slot and recheck the exact inputs before starting."""
         cancel = None if estimate else os.path.join(prepared['directory'], launcher.CANCEL_FILE)
         arguments = dict(argv=prepared['argv'], cwd=self.code.code_root, env=prepared['env'],
                          run_id=prepared['id'], directory=prepared['directory'], limits=prepared['limits'])
+        if fast_cancel:
+            arguments['fast_cancel'] = True
         if not estimate:
             directory = prepared['directory']
             arguments['env'] = {**prepared['env'], work_budget.VARIABLE: os.path.join(directory, work_budget.FILENAME),
@@ -2127,7 +2129,7 @@ class _Build:
 
     # ------------------------------------------------------------------- run
 
-    def run_one(self, reference, subject=None):
+    def run_one(self, reference, subject=None, *, fast_cancel=False):
         """Run one step (one subject of a benchmark); return the item reported for it."""
         with opened(self.folder, self.dsn) as project:
             project_id = project.project_id
@@ -2153,7 +2155,7 @@ class _Build:
             self.on_event('start', item)
             if 'checkpoint' in prepared:
                 continuation.stage(prepared)
-            outcome = self._launch(prepared, project_id)
+            outcome = self._launch(prepared, project_id, fast_cancel=fast_cancel)
         except _CancelledBeforeLaunch:
             outcome = launcher.Outcome('cancelled', None, 0.0, 0, _size(prepared['directory']),
                                        problem='No command started while waiting for the GPU.')
