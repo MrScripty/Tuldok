@@ -1,0 +1,107 @@
+{
+  "byte-decoder": {
+    "arm": "local",
+    "control": "full",
+    "metric": "nll",
+    "matched_values": 128,
+    "inspected": 20,
+    "cases": 32,
+    "worse_mean": 14,
+    "worse_every_seed": 2,
+    "mixed": 24,
+    "hidden": 12,
+    "hidden_examples": [
+      {
+        "case": "asyncio/subprocess.py@679",
+        "difference": -0.000710747204720974,
+        "paired_differences": [
+          0.0012209471315145493,
+          -0.002642441540956497
+        ],
+        "worst_index": 0,
+        "groups": [
+          ""
+        ],
+        "group_count": 1
+      },
+      {
+        "case": "email/base64mime.py@2164",
+        "difference": -9.843707084655762e-05,
+        "paired_differences": [
+          0.0008798092603683472,
+          -0.0010766834020614624
+        ],
+        "worst_index": 0,
+        "groups": [
+          ""
+        ],
+        "group_count": 1
+      },
+      {
+        "case": "email/message.py@35772",
+        "difference": -0.0013093221932649612,
+        "paired_differences": [
+          0.0007151830941438675,
+          -0.00333382748067379
+        ],
+        "worst_index": 0,
+        "groups": [
+          ""
+        ],
+        "group_count": 1
+      },
+      {
+        "case": "asyncio/proactor_events.py@29234",
+        "difference": -0.0003113066777586937,
+        "paired_differences": [
+          0.0006907358765602112,
+          -0.0013133492320775986
+        ],
+        "worst_index": 0,
+        "groups": [
+          ""
+        ],
+        "group_count": 1
+      },
+      {
+        "case": "email/iterators.py@1054",
+        "difference": -0.0003741607069969177,
+        "paired_differences": [
+          0.0005673747509717941,
+          -0.0013156961649656296
+        ],
+        "worst_index": 0,
+        "groups": [
+          ""
+        ],
+        "group_count": 1
+      }
+    ]
+  },
+  "character-flow": {
+    "arm": "gate",
+    "control": "add",
+    "metric": "energy",
+    "matched_values": 280,
+    "inspected": 10,
+    "cases": 10,
+    "worse_mean": 10,
+    "worse_every_seed": 6,
+    "mixed": 4,
+    "hidden": 0,
+    "hidden_examples": []
+  },
+  "plume-world": {
+    "arm": "scatter",
+    "control": "gather",
+    "metric": "endpoint",
+    "matched_values": 288,
+    "inspected": 0,
+    "cases": 12,
+    "worse_mean": 0,
+    "worse_every_seed": 0,
+    "mixed": 0,
+    "hidden": 0,
+    "hidden_examples": []
+  }
+}
