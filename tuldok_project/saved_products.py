@@ -117,12 +117,40 @@ def save(destination, project, project_id, code_root, rows):
     return inventory
 
 
-def verify(directory):
-    """Check a trusted, possibly relocated copy without opening a project or database."""
-    root = Path(directory)
+def _inventory(root):
     inventory = documents.decode(folder.read_relative(root, MANIFEST, LIMIT))
     if set(os.listdir(root)) != _check(inventory) | {MANIFEST}:
         raise ValueError('Saved run directories do not match the inventory.')
+    return inventory
+
+
+def selected(root, *selectors):
+    """Check the inventory and all output bytes of each selected run once."""
+    inventory = _inventory(root)
+    rows, checked = [], set()
+    for selector in selectors:
+        if documents.parse_reference(selector):
+            matches = [row for row in inventory['products'] if row['reference'] == selector]
+        elif isinstance(selector, str) and re.fullmatch('[a-f0-9]{6,32}', selector):
+            matches = [row for row in inventory['products'] if row['run_id'].startswith(selector)]
+        else:
+            raise ValueError('Choose a full reference or at least six leading characters of a saved run ID.')
+        if not matches:
+            raise ValueError(f'No saved run matches {selector}. Check products.json.')
+        if len(matches) > 1:
+            raise ValueError(f'Ambiguous saved run {selector}. Use the full run ID from products.json.')
+        row, = matches
+        if row['run_id'] not in checked:
+            _verify_run(root, row)
+            checked.add(row['run_id'])
+        rows.append(dict(row, project_id=inventory['project_id']))
+    return rows
+
+
+def verify(directory):
+    """Check a trusted, possibly relocated copy without opening a project or database."""
+    root = Path(directory)
+    inventory = _inventory(root)
     for item in inventory['products']:
         _verify_run(root, item)
     return inventory

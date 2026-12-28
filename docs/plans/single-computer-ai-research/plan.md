@@ -8289,6 +8289,78 @@ PYTHONPATH=tests:. TULDOK_LARGE_WEIGHT_TEST=1 python -m unittest \
   test_tuldok_project_{weights,inside,model_graph,fields,service,http,v1,cli}
 ```
 
+## M7 · Compare transferred models without a database
+
+At `7a116f9d`, a recipient can verify archived run products but
+`compare-weights` only resolves original run history. The saved product
+reader owns offline selection. The CLI and v1 API reuse the bounded
+SafeTensors scanner and preserve provenance for both sides. Cover one
+and two relocated copies, indexed BF16, layer selection, partial results,
+missing and ambiguous IDs, unsafe paths, damage and no dependency on a
+project, database or training runtime. Check inventory structure and
+the selected complete product trees. Keep unrelated bytes out of the
+scan. Document trust, limits and migration in the project contract
+and research guide. No restore, upload, model execution or new run.
+
+Run the existing weight and saved product tests and compare the retained
+image and plume studies with independent PyTorch calculations. Require
+exact coverage, matching identities and L2 norms within 1e-10 relative
+or 1e-12 absolute. Check a moved copy with the database disabled and
+verify the original studies remain unchanged.
+
+### M7 verification
+
+On December 28, 2026, Linux and Python 3.12, the new
+[offline command](../../contracts/project-folder.md#compare-saved-weights-offline)
+in `21b69d09` read relocated copies of the retained CPU replays.
+Each copy had 13 products. Check the saved SHA-256 list before and
+after, move a separate copy of each output directory, unset
+`TULDOK_DATABASE_URL`, run `tu verify-products` and compare matched
+seeds with both engines. All 461 plume and 82 image output files
+including inventories matched their original checksums both times.
+
+For each comparison, open the two files independently with
+`safetensors.torch.load_file`. Check identical names and shapes, compute
+`torch.linalg.vector_norm(a.double() - b.double())` on every tensor and
+combine the squares with `math.fsum`. Both readers covered every
+parameter, agreed on every tensor and total within the declared
+tolerance and returned both full inventory identities. L2 differences
+below are descriptive. Weights alone do not establish accuracy.
+
+| Candidate versus baseline | Tensors | Parameters | Seed 17 | Seed 29 |
+| --- | ---: | ---: | ---: | ---: |
+| Plume scatter versus gather | 6 | 2,981 | 4.054375 | 4.016768 |
+| Character gate versus add, raw | 24 | 1,399,568 | 17.041420 | 17.212690 |
+| Character gate versus add, EMA | 24 | 1,399,568 | 16.950373 | 17.125311 |
+| Gate EMA versus raw | 24 | 1,399,568 | 0.675342 | 0.673849 |
+| Add EMA versus raw | 24 | 1,399,568 | 0.666935 | 0.666853 |
+
+The two documented CLI examples also passed with full recipe names
+in a separate app interpreter without NumPy or PyTorch. The saved
+product tests compared separate exports before and after replacement
+with a live database scan. A missing shard, changed inventory, damaged
+selected checkpoint and ambiguous references blocked comparison.
+An unmatched tensor produced exit 3. Selecting the matching layer
+produced exit 0. An unrelated damaged run still failed full verification.
+
+For a large check, use `scripts.check_weight_comparison.model` with
+75 BF16 tensors of 2,000,000 ones each in eight and nine shards.
+Change value 512 of block 74 in the ninth shard to 2. Save both
+trees as adopted outputs, remove the originals and move the copy.
+Scan both indexes in fresh CLI processes. Each found the one changed
+tensor, matched 150,000,000 values per side and measured L2 difference
+1. GNU time recorded 37.43 s and 53.5 MiB peak RSS for Python, 2.18 s
+and 62.5 MiB for NumPy. These were single checks on a shared host with
+warm files. Neither measurement predicts cold storage performance.
+
+All 94 tests passed in 110.354 seconds on disposable PostgreSQL 16
+with CPU PyTorch, CUDA hidden and one math thread. Ruff and Git
+whitespace checks passed.
+
+```bash
+PYTHONPATH=tests:. python -m unittest -v test_tuldok_project_{saved_products,weights,cli,v1,integrity}
+```
+
 ## M6 · Does a trained decoder use distant attention keys?
 
 Start `feat/decoder-context-probe` at `8c177015` on main. A paired

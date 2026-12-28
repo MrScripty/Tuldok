@@ -669,14 +669,20 @@ def _parser(only=None):
     paired.add_argument('--require-interval', action='store_true', help='exit with status 3 if no interval is available')
     paired.add_argument('--interval-method', choices=('bootstrap', 'paired-t'), default='bootstrap',
                         help='paired-t assumes independent normal fit differences on a fixed panel (--unit fit)')
-    scan = add('compare-weights', [reading], 'scan SafeTensors weights in two runs, up to 1B matched parameters')
-    scan.add_argument('run', help='candidate run ID or unique prefix')
-    scan.add_argument('path', help='candidate product path to a SafeTensors file or index')
-    scan.add_argument('other_run', help='baseline run ID or unique prefix')
-    scan.add_argument('other_path', help='baseline product path to a SafeTensors file or index')
-    scan.add_argument('--layer', action='append', help='exact layer name, repeat to select more')
-    scan.add_argument('--engine', choices=('python', 'numpy'), default='python',
-                      help='use numpy for faster scans if installed in this interpreter')
+    live_scan = add('compare-weights', [reading], 'scan SafeTensors weights in two runs, up to 1B matched parameters')
+    saved_scan = commands.add_parser('compare-saved-weights', help='compare saved SafeTensors products offline')
+    saved_scan.add_argument('directory', help='directory from products --save-to')
+    saved_scan.add_argument('--other-directory', help='separate saved directory for the baseline')
+    saved_scan.add_argument('--json', action='store_true', help='print the full report and saved run identities')
+    for scan, selector in ((live_scan, 'run ID or unique prefix'),
+                           (saved_scan, 'full reference, run ID or unique prefix')):
+        scan.add_argument('run', help='candidate ' + selector)
+        scan.add_argument('path', help='candidate product path to a SafeTensors file or index')
+        scan.add_argument('other_run', help='baseline ' + selector)
+        scan.add_argument('other_path', help='baseline product path to a SafeTensors file or index')
+        scan.add_argument('--layer', action='append', help='exact layer name, repeat to select more')
+        scan.add_argument('--engine', choices=('python', 'numpy'), default='python',
+                          help='use numpy for faster scans if installed in this interpreter')
     audit = add('contamination', [reading], 'check two data runs for training and benchmark overlap')
     audit.add_argument('training', help='training data run ID or prefix, all records by default')
     audit.add_argument('benchmark', help='benchmark data run ID or prefix, all records by default')
@@ -2263,6 +2269,24 @@ def _compare_weights(arguments, dsn):
                                 arguments.other_run, arguments.other_path, select_layers=arguments.layer,
                                 engine=arguments.engine, dsn=dsn, rebind=arguments.rebind,
                                 on_conflict=arguments.on_conflict)
+    return _weight_report(arguments, result)
+
+
+def _compare_saved_weights(arguments):
+    from . import v1
+
+    try:
+        result = v1.compare_saved_weights(arguments.directory, arguments.run, arguments.path,
+                                          arguments.other_run, arguments.other_path,
+                                          other_directory=arguments.other_directory,
+                                          select_layers=arguments.layer, engine=arguments.engine)
+    except v1.Error as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    return _weight_report(arguments, result)
+
+
+def _weight_report(arguments, result):
     coverage, total = result['coverage'], result['total']
     complete = coverage['selection_complete']
     valid = complete and not total['nonfinite'] and total['difference_norm'] is not None
@@ -2271,6 +2295,12 @@ def _compare_weights(arguments, dsn):
     else:
         source = result['source']
         print(f"Candidate {source['run']} against baseline {source['other_run']} ({result['engine']})")
+        if 'saved_products' in result:
+            for role, key in (('candidate', 'path'), ('baseline', 'other_path')):
+                item = result['saved_products'][role]
+                origin = 'scratch' if item['scratch'] else 'adopted' if item['adopted'] else item['commit']
+                reference = ' '.join(filter(None, (item['reference'], item['subject'])))
+                print(f"Saved {role} · {reference} · {source[key]!r} · {origin} · project {item['project_id']}")
         print(f"Compared {total['parameters']} of {coverage['here_parameters']} candidate parameters "
               f"and {total['parameters']} of {coverage['other_parameters']} baseline parameters")
         if arguments.layer:
@@ -4350,6 +4380,8 @@ def main(argv=None):
     usage.note(name=arguments.command)
     if arguments.command == 'verify-products':
         return _saved_products(arguments)
+    if arguments.command == 'compare-saved-weights':
+        return _compare_saved_weights(arguments)
     if arguments.command == 'gpu-status':
         return _gpu_status(arguments)
     if arguments.command == 'doctor':

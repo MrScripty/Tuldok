@@ -308,6 +308,22 @@ Keep the copy private. Keep the original profile and Git project for
 history and continuation. [What gets saved](contracts/project-folder.md#saving-current-products)
 includes selection limits and recovery after a failed copy.
 
+### Compare two saved models offline
+
+For a character-flow copy, see how far the moving average has drifted
+from the raw weights in the same fit. Use the recipe names from your
+own `products.json`.
+
+```bash
+tu compare-saved-weights "$copy" recipes/chars-gate-s17 ema.safetensors \
+  recipes/chars-gate-s17 raw.safetensors
+```
+
+You can also compare two fits. For a baseline from a second copy, add
+`--other-directory "$older_copy"`. The reader checks the two selected
+outputs without loading the model or connecting to a database. Use
+`--json` for the complete [report and provenance](contracts/project-folder.md#compare-saved-weights-offline).
+
 ## Hand off a revision
 
 Commit saved research files in the picker. Manage source, conflicts, large
