@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import agent_api  # noqa: E402
 from tuldok_project import (builds, check, environments, gpu_guard, launcher, local, operations, plan,  # noqa: E402
-                            service as service_module, store, sweeps, training)
+                            service as service_module, store, sweeps, training, v1)
 from tuldok_project.service import Service  # noqa: E402
 from tuldok_project.store import ProjectError  # noqa: E402
 
@@ -566,6 +566,83 @@ class Planning(SweepCase):
                 self.assertEqual(refused.exception.code, 'invalid')
 
 
+class Inspection(SweepCase):
+    def cli(self, *arguments, status=0):
+        result = subprocess.run([sys.executable, '-m', 'tuldok_project', arguments[0], str(self.folder),
+                                 *arguments[1:]], capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, status, result.stderr + result.stdout)
+        return result.stdout if not status else result.stderr
+
+    def test_exact_history_selection_is_scoped_to_the_sweep_beyond_recent_runs(self):
+        self.keep('sweeps/a', sweep(budget={'trials': 1}))
+        self.keep('sweeps/b', sweep())
+        with builds.opened(self.folder) as project:
+            made = plan.build_plan(project, ['sweeps/a'])
+        sweeps.execute(self.folder, made)
+        with builds.opened(self.folder) as project:
+            original = sweeps.show(project, 'a')
+            run = original['run']['id']
+            project._execute('''INSERT INTO {schema}.sweep_runs
+                (id, sweep, state, sweep_sha256, recipe, recipe_sha256, strategy, objectives, budget, started_at)
+                SELECT 'newer-' || n, sweep, 'failed', sweep_sha256, recipe, recipe_sha256,
+                       strategy, objectives, budget, now()
+                FROM {schema}.sweep_runs CROSS JOIN generate_series(1, 20) AS n WHERE id = %s''', (run,))
+            history = sweeps.show(project, 'a', run)
+            self.assertEqual(len(history['runs']), 20)
+            self.assertNotIn(run, [row['id'] for row in history['runs']])
+            self.assertEqual(history['trials'], original['trials'])
+        self.assertEqual(v1.sweep(self.folder, 'a', run=run)['run']['id'], run)
+        for name, selector in [('b', run), ('a', run[:8])]:
+            with self.assertRaises(ProjectError) as err:
+                v1.sweep(self.folder, name, run=selector)
+            self.assertEqual(err.exception.code, 'not-found')
+            self.assertIn('no run', self.cli('sweep', name, '--run', selector, status=1))
+
+    def test_listing_and_unbuilt_search_never_launch_work(self):
+        self.assertEqual(v1.capabilities()['sweep']['operation'], 'sweep')
+        self.assertEqual(json.loads(self.cli('sweep', '--json')), {'sweeps': []})
+        self.assertIn('No sweeps', self.cli('sweep'))
+        self.keep('sweeps/s', sweep())
+        self.assertEqual(json.loads(self.cli('sweep', '--json')), v1.sweeps(self.folder))
+        self.assertIn('sweeps/s', self.cli('sweep'))
+        self.assertIn('No recorded run', self.cli('sweep', 's'))
+        self.assertIsNone(v1.sweep(self.folder, 's')['run'])
+        self.assertIn('name', self.cli('sweep', '--run', 'absent', status=2))
+        with self.assertRaises(ProjectError):
+            v1.sweep(self.folder, 's', run='')
+
+    def test_missing_scores_and_failed_process_are_not_a_winner(self):
+        self.keep('sweeps/s', sweep(parameters=[dict(path='width', values=[0])], budget={'trials': 1}))
+        output = self.cli('build', 'sweeps/s', '--yes')
+        self.assertNotIn('1 run succeeded', output)
+        self.assertIn('--run', output)
+        shown = self.cli('sweep', 's')
+        self.assertIn('1 failed', shown)
+        self.assertIn('No completed trial', shown)
+
+    def test_build_points_to_its_exact_mixed_outcome_and_edits_leave_the_report_intact(self):
+        strategy = dict(Halving.STRATEGY, metric='val/loss', min=1, factor=5, observation='exact')
+        self.keep('sweeps/s', sweep(strategy=strategy, parameters=[dict(path='width', values=[32, 4, 8, 16, 2])],
+                                     objectives=[dict(metric='val/loss', better='lower')], budget={'trials': 5}))
+        output = self.cli('build', 'sweeps/s', '--yes')
+        before = v1.sweep(self.folder, 's')
+        run = before['run']['id']
+        self.assertGreater(before['run']['counts']['pruned'], 0)
+        self.assertIn('tu sweep', output)
+        self.assertIn('--run ' + run, output)
+        self.assertNotIn('5 runs succeeded', output)
+        self.keep('sweeps/s', sweep())
+        with v1.Project(self.folder) as project:
+            expected = project.call('sweep', sweep='s', run=run)
+        self.assertTrue(expected['changed'])
+        self.assertEqual(expected['trials'], before['trials'])
+        self.assertEqual(json.loads(self.cli('sweep', 'sweeps/s', '--run', run, '--json')), expected)
+        shown = self.cli('sweep', 's', '--run', run)
+        for phrase in (run, 'definition changed', 'val/loss', 'exact', 'skipped step 1', 'observed step 5',
+                       'pruned', 'Best completed', 'outside cutoff', 'width', before['trials'][0]['run_id']):
+            self.assertIn(phrase, shown)
+
+
 class Running(SweepCase):
 
     def test_gpu_sweep_pins_review_and_stops_after_one_failed_device_check(self):
@@ -908,6 +985,12 @@ class Running(SweepCase):
         self.assertEqual(new['run']['strategy'], rule)
         before, after = old['trials'], new['trials']
         self.assertTrue(all(t['reused'] and t['state'] == 'completed' for t in after))
+        from tuldok_project import sweep_report
+        shown = '\n'.join(sweep_report.lines(v1.sweep(self.folder, 'review')))
+        self.assertIn('outside cutoff', shown)
+        self.assertIn('#2  completed  reused', shown)
+        self.assertNotIn('pruned', shown)
+        self.assertIn(old['run']['id'], shown)
         self.assertEqual([t['run_id'] for t in before], [t['run_id'] for t in after])
         self.assertEqual([t['objectives'] for t in before], [t['objectives'] for t in after])
         self.assertEqual([r['at'] for r in after[0]['rungs']], [5, 10, 20, 40])

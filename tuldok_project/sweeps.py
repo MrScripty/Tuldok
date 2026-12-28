@@ -634,6 +634,7 @@ def execute(project_folder, made, *, request_id=None, extra_env=None, scratch=Fa
             _ACTIVE.discard(run_id)
         connection.close()
     result['ok'] = final == 'finished'
+    result['sweep_run'] = run_id
     return result
 
 
@@ -884,7 +885,13 @@ def show(project, text, run=None):
     if run is not None:
         chosen = next((item for item in runs if item['id'] == run), None)
         if chosen is None:
-            raise ProjectError(f'{reference} has no run {run}.', 'not-found', references=[reference])
+            # The recent-runs menu is bounded. A citation to an older run still works.
+            row = project._execute('SELECT ' + ', '.join(_RUN_COLUMNS)
+                                   + ' FROM {schema}.sweep_runs WHERE sweep = %s AND id = %s',
+                                   (reference, run)).fetchone()
+            if row is None:
+                raise ProjectError(f'{reference} has no run {run!r}.', 'not-found', references=[reference])
+            chosen = dict(zip(_RUN_COLUMNS, row))
     elif runs:
         chosen = runs[0]
     if chosen:

@@ -5763,6 +5763,42 @@ why. The request succeeds when the sweep finished (its schedule or a budget
 spent). What each run of a sweep did is kept in the database (the tables
 `sweep_runs` and `sweep_trials`), never in the folder.
 
+### Inspect a budgeted search
+
+`tu build PROJECT sweeps/NAME` prints an inspection command for the
+specific search it launched. A finished schedule can contain failed or
+pruned trials. Check their states before using the result. Inspecting a
+sweep uses the project's local database and starts no training.
+
+```sh
+tu sweep PROJECT
+tu sweep PROJECT NAME
+tu sweep PROJECT NAME --run SWEEP_RUN_ID --json
+```
+
+In a trusted local Python script the same reads are available through
+`v1.sweeps` and `v1.sweep`. Their JSON results match the corresponding
+operations below. A missing search name or unknown ID raises `v1.Error`
+when selecting a sweep. A sweep without history has a null `run`.
+
+```python
+from tuldok_project import v1
+
+for row in v1.sweeps("project")["sweeps"]:
+    if row["run"]:
+        report = v1.sweep("project", row["reference"], run=row["run"]["id"])
+        for trial in report["trials"]:
+            print(trial["number"], trial["state"], trial["reused"], trial["run_id"])
+```
+
+Use a full **sweep run ID** with `--run`. A trial's `run_id` is the
+individual fit for `tu run`. The recent history lists up to 20 runs.
+An exact ID can retrieve an older run of that same sweep while its
+definition and history remain available. The elapsed time belongs to
+the selected search. A reused trial's final logged step describes earlier
+work. A running score is provisional. Only completed trials compete for
+best and frontier. A skipped step means no exact score was available.
+
 **`sweeps`** takes nothing and answers `sweeps`, each with `reference`,
 `title`, `recipe`, `strategy` (its kind), `objectives`, `budget`, `state`
 (`not-built`, `running`, `built` when its last run finished with the sweep and
