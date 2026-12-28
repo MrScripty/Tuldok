@@ -1,0 +1,183 @@
+# Does a gate help a small conditional image generator?
+
+Compare two velocity fields trained to move Gaussian noise toward
+handwritten Japanese characters from [Kuzushiji-MNIST](https://github.com/rois-codh/kmnist).
+Both take a class label, a time and an image. Each residual block computes
+a shift from the time and class. The additive arm applies it to normalized
+features. The gated arm first scales those features by `1 + tanh(shift)`.
+They share parameter counts and dense matrix work. The gate costs extra
+elementwise operations.
+
+![Fixed test draws with matched noise, followed by integration paths](../../docs/plans/single-computer-ai-research/i1-comparison.png)
+
+The CPU pilot learned a class signal. It still produced blurry strokes,
+often with the same structure across several requested classes. The gate
+lost on validation. The test difference changed sign across training
+seeds. See the [measurements](../../docs/plans/single-computer-ai-research/i1-pilot.json)
+before drawing conclusions about the architecture.
+
+## Pick a profile
+
+| Profile | Blocks × width | Batch | Updates per fit | Seeds | Training |
+| --- | --- | ---: | ---: | --- | --- |
+| quick | 2 × 96 | 32 | 16 | 17, 29 | CPU FP32 |
+| pilot | 3 × 256 | 64 | 1,600 | 17, 29 | CPU FP32 |
+| study | 8 × 768 | 256 | 20,000 | 17, 29, 43, 59 | CUDA BF16, unverified |
+
+Use quick to test the workflow. Use pilot to measure learning. All profiles
+evaluate in CPU FP32 with one thread. The CUDA profile requires separate
+capacity testing and approval on a shared desktop. This walkthrough uses
+only CPU profiles.
+
+Start in the Tuldok checkout on Linux with Bash, Git configured for
+local commits and a [local project database](../../docs/research-projects.md).
+Use a trusted interpreter with Tuldok's requirements and CPU-only PyTorch.
+The pilot used CPython 3.12.3, torch 2.14.0+cpu, NumPy 2.3.5, Pillow 12.3.0
+and safetensors 0.8.0. Allow 3 GiB of free scratch space for the pilot in
+addition to the environment and database.
+
+## Prepare local inputs
+
+Read the [attribution and redistribution terms](ATTRIBUTION.md). The first
+command that accesses the network is `fetch.py`. Skip it if you already
+have the four original NumPy archives. Preparation checks their SHA-256
+digests, copies the archives and attribution into the new Git project,
+and pins the interpreter and package versions. Everything after fetching
+can run offline.
+
+```bash
+export PYTHONPATH="$PWD" CUDA_VISIBLE_DEVICES=""
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+base="$(mktemp -d)"
+root="$base/study"
+example="$PWD/examples/character-flow"
+python "$example/fetch.py" "$base/data"
+python "$example/prepare.py" "$root" "$base/data" --profile pilot
+git -C "$root" init
+git -C "$root" add code project design.json
+git -C "$root" commit -m 'Pin character images, attribution and flow design'
+function character_project() { python -m tuldok_project "$1" "$root/project" "${@:2}"; }
+function character_matrix() { character_project matrix "$root/design.json" "$@"; }
+character_project check
+character_project connect python "$(python -c 'import sys; print(sys.executable)')"
+character_matrix
+```
+
+The split shuffles each label deterministically with NumPy seed 4815.
+It sets aside 500 validation images per class and keeps the original
+10,000 test records separate. Training draws with replacement from
+55,000 images. Duplicate pixels anywhere stop preparation of the
+dataset. Exact equality cannot exclude near copies or common authors
+or books. Record IDs are local to the original train or test archive.
+
+## Compare the fits
+
+Review the design and substitute the printed review ID. The direct
+PyTorch comparison trains the additive model at seed 17 outside the
+runner with the same code, one thread and an ordinary torch checkpoint.
+Review the managed plan before confirming the build. Expect one dataset,
+four fits, four evaluations and zero GPU steps.
+
+```bash
+character_matrix --save REVIEW_ID
+git -C "$root" add project
+git -C "$root" diff --cached --stat
+git -C "$root" commit -m 'Pair additive and gated conditioning'
+python "$example/direct.py" "$root" "$base/direct"
+character_project plan benchmarks/chars-validation
+character_project build benchmarks/chars-validation
+character_matrix --report
+character_project status
+```
+
+The model predicts velocity along a straight line from noise to a
+training image scaled to [-1, 1]. Training uses AdamW, a cosine learning
+rate, gradient clipping and an exponential moving average (EMA) after
+every update. Both warmup updates count toward the budget. Read
+`fit.json` for checkpoint sizes, timed images, measured duration and
+training work. The dense count covers forward and backward matrix
+multiplications. Its scope excludes the optimizer, EMA, nonlinearities,
+I/O and evaluation.
+
+Both arms advance identical Gaussian draws with 32 Euler steps using
+their EMA weights. Validation uses draw seed 419 and test uses 821.
+Within a panel, each of 64 draws is reused for each class and fit.
+Each class uses the first 64 real images from its shuffled split.
+
+- Lower energy distance is better. Clip samples to [0, 1] after rescaling
+  and average 2×2 blocks. For each class compute twice the mean cross-set
+  RMS pixel distance minus the two within-set mean distances, including
+  self pairs. Average across the ten classes. This is a finite-panel
+  comparison sensitive to stroke location.
+- Inspect within-class spread, velocity prediction MSE and agreement
+  with the requested label under nearest-neighbor lookup against 200
+  training images per class. Compare against real held-out images and
+  Gaussian noise. This classifier is imperfect and shares the pooled
+  pixel representation. It cannot establish perceptual quality.
+- The pilot learning check requires lower mean energy than noise and
+  agreement above 10%. Workflow verification also runs on untrained or
+  poor models. Read `learning_check` in the verification JSON separately.
+  Two independent training seeds give very limited uncertainty evidence.
+  Image draws and label cases share the same fitted model.
+
+## Freeze the comparison and inspect failures
+
+Keep the single predeclared candidate even if it lost on validation.
+Save the validation rows and use the new review ID for the test panel.
+Only four evaluations should run. Repeating either build should do no work.
+
+```bash
+character_project save
+git -C "$root" add project/results
+git -C "$root" commit -m 'Record validation'
+character_matrix --finalist gate
+character_matrix --finalist gate --save NEW_REVIEW_ID
+git -C "$root" add project
+git -C "$root" commit -m 'Test the predeclared pair'
+character_project plan benchmarks/chars-final
+character_project build benchmarks/chars-final
+character_matrix --finalist gate --report
+python "$example/verify.py" "$root" --direct "$base/direct/fit" > "$base/check.json"
+python "$example/compare.py" "$root" "$base/paired.png"
+character_project products --json
+```
+
+The verifier checks split membership against the source, replays every
+integration step, checks the saved trajectory points, and recomputes
+all seven per-class measurements with a tolerance of 1e-6. Its direct
+check requires identical training traces, raw and EMA tensor bytes,
+observations, per-class values and PNGs. To test fresh storage, clone
+the project into a separate configured installation, connect Python
+and build validation then final. Pass `--replay-of /path/to/check.json`
+to the verifier to require new runs and compare every fit and panel.
+Bitwise checks assume matching hardware, libraries and thread settings.
+
+Find the recipe output directory in the products listing. Each evaluation
+saves all 640 endpoints and five states of the first draw per label in
+`observations.npz`, a grid of the first eight draws per class in
+`samples.png` and the first draw at quarter intervals in `trajectory.png`.
+The paired figure uses the first four draws and every third label for
+the trajectories. Generate a new row of samples with a chosen label
+or omit the label for all ten.
+
+```bash
+python "$example/sample.py" /path/to/ema.safetensors "$base/new" --seed 757 --label 8
+```
+
+## Recover an interrupted fit
+
+Inspect the failed run with `character_project run RUN_ID --json`.
+Use its checkpoint step and identity in a reviewed continuation.
+For example, the pilot saves at step 800. Use the original recipe
+name and replace both placeholders before running the commands.
+
+```bash
+character_project plan recipes/chars-add-s17 --continue-from RUN_ID 800 IDENTITY --save-review "$base/review.json"
+character_project build --review "$base/review.json"
+```
+
+A restore checks the data, trainer and model source, settings and
+PyTorch version. It restores raw and EMA weights, AdamW, scheduler,
+step and random streams. The child trace starts after the selected
+step. Keep the parent trace only through that step when reconstructing
+the sequence. Uncheckpointed updates are repeated.
