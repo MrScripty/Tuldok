@@ -5015,6 +5015,135 @@ for the changed Python files and Git whitespace checks passed.
   test_tuldok_project_assessment.Criteria
 ```
 
+## B10 · Recover the worst regressions from local experiment records
+
+The research benchmarking maintainer owns
+`scripts/benchmark_local_tracking.py`, its tests, these notes,
+the issue ledger and `b10-tracking.json`. Expand beyond execution
+benchmarks to the cost and correctness of diagnosis. Keep MLflow
+optional and out of application dependencies.
+
+Use fresh quick CPU validation projects for the decoder, character
+flow and plume. Each trains two architectures at seeds 17 and 29.
+For each seed, ask which cases got worse, in what order, by how
+much and from which two fits and evaluation runs. Use every case
+of the primary metric. Compare Tuldok's Python client, MLflow
+Tracking with local SQLite and artifacts, and a direct Python
+reader with an explicit index. Populate all three from the same
+measurements. Give the latter two producer IDs at registration.
+Require exact agreement with an independent read of the original
+products on every row, identity and rank, including ties. Require
+zero additional Tuldok runs. Test invalid or incomplete pairs,
+unavailable measurements, damaged results and wrong producers.
+
+Freeze sources and results before timing. For each project run all
+three readers in three cyclic orders, one new process per reader per
+round. Use the same interpreter with CUDA hidden and one math thread.
+Time process start through the first answer at seed 17, then six
+additional queries alternating seeds, starting at 29. Read through
+the API on every request. Record registration separately. Compare
+medians across processes after taking each process's median warm
+time. Require at least 10% less time than the fastest alternative
+on that task for a timing win. Include misses. These observations
+measure local program latency, excluding the person's interpretation,
+training and project setup. They cannot establish a general ranking.
+Bound each reader to 90 seconds and use private storage outside Git.
+
+### Reproduce B10
+
+Use the trusted checkout at `85e0c644`, Python 3.12.3 on Linux,
+PostgreSQL 16, private settings and a new product home. Use B1's
+CPU environment with PyTorch 2.14.0+cpu, SafeTensors 0.8.0,
+Pillow 12.3.0 and NumPy 2.3.5 for preparation and training.
+Use the same Python installation in a second venv with the Tuldok
+requirements and mlflow-skinny 3.19.0, SQLAlchemy 2.1.10 and
+Alembic 1.20.1 for all three readers. Set CPU and READER to the
+respective interpreter paths. Use a private empty BASE outside Git.
+The download uses the [original publisher archives](../../../examples/character-flow/ATTRIBUTION.md).
+Only the benchmark's private SQLite files and local artifacts are
+used. No external tracking service is needed.
+
+```bash
+export CUDA_VISIBLE_DEVICES="" OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
+export PYTHONPATH="$PWD:$PWD/tests" PYTHONDONTWRITEBYTECODE=1
+"$CPU" examples/character-flow/fetch.py "$BASE/kmnist"
+mkdir "$BASE/projects"
+for example in byte-decoder character-flow plume-world; do
+  root="$BASE/projects/$example"
+  extra=()
+  if [ "$example" = character-flow ]; then extra=("$BASE/kmnist"); fi
+  "$CPU" "examples/$example/prepare.py" "$root" "${extra[@]}" --profile quick
+  git -C "$root" init -q
+  git -C "$root" add project design.json code
+  git -C "$root" commit -qm "Pin quick study"
+  "$CPU" -m tuldok_project connect "$root/project" python "$CPU"
+  "$CPU" -m tuldok_project matrix "$root/project" "$root/design.json"
+done
+```
+
+Review the plans. For each root repeat the matrix command with
+`--save REVIEW_ID` using that study's review. Commit the new project
+definitions and build only its validation target with
+`"$CPU" -m tuldok_project build "$root/project" "benchmarks/$target"`.
+Use span-validation, chars-validation and plume-validation respectively.
+The plain validation template has no subjects. The first decoder
+attempt stopped there before execution. Recreated the project using
+the generated target. Each clean study produced nine successful runs.
+For the automated setup the equivalent `v1.matrix` preview and save
+calls used the preview's review ID.
+
+```bash
+"$READER" -m scripts.benchmark_local_tracking "$BASE/observed" --projects "$BASE/projects"
+"$CPU" -m unittest test_tuldok_local_tracking test_tuldok_project_case_inspection test_tuldok_research_benchmark
+```
+
+### B10 results on December 28, 2026
+
+The [recorded queries](b10-tracking.json) cover 27 processes and
+189 answers on the same workstation. The client received the study,
+seed, metric and two subject names. The direct reader loaded a local
+index and the raw files. MLflow used a fresh local experiment per
+project, a tagged run per subject, `search_runs` by seed and
+`download_artifacts` for each results.json. Both used the same Python
+ranking code and checked file digests. Registration supplied the fit
+and evaluation IDs to both. Tuldok used `Project.compare`, which
+checks upstream products and supplies lineage. The benchmark does
+not measure creating such lineage from a new MLflow training program.
+
+| Study | First Python / MLflow / Tuldok (ms) | Warm Python / MLflow / Tuldok (ms) | Worse cases at seed 17 / 29 |
+| --- | ---: | ---: | ---: |
+| Decoder | 25.29 / 1,921.20 / 324.87 | 0.087 / 11.86 / 12.42 | 23 / 5 of 32 |
+| Character flow | 24.76 / 1,928.94 / 342.36 | 0.100 / 12.12 / 12.43 | 10 / 6 of 10 |
+| Plume | 25.10 / 1,934.63 / 346.58 | 0.107 / 11.91 / 13.35 | 0 / 0 of 12 |
+
+All 108 distinct pairs of case measurements matched the raw panels
+in value and order. Both run IDs on each side matched. No additional
+runs appeared. Neither plume seed had a regression. The highest
+ranked change there was still an improvement. These quick CPU fits
+test diagnosis and cannot settle the architecture questions.
+
+The first request includes interpreter startup, imports and opening
+the client. It excludes shutdown. Later requests reuse that client
+and the filesystem cache. MLflow registration took 5.42, 3.66 and
+3.69 seconds including database creation and first import on the
+decoder. Index writes took less than 0.1 ms each, excluding extraction
+of the original records. Tuldok already owned these products.
+
+Tuldok returned the first answer sooner than MLflow on all three
+studies. MLflow was 0.31–1.44 ms faster on repeated queries. Neither
+beat the pre-indexed file reader. Tuldok missed the timing gate
+against the fastest method on every task. The readers do different
+amounts of verification. These results cannot predict human effort,
+large-panel performance or the cost of a remote tracking server.
+
+After timing, changed one numeric digit without changing file size
+in each seed-17 candidate's disposable output and tracked artifact.
+The two explicit digest checks rejected the altered files. Tuldok
+withheld the complete comparison. Restored the saved bytes and
+verified answers and run IDs again. The checks in the MLflow adapter
+were added for this experiment.
+All 32 tests above passed in 16.890 seconds. Ruff passed.
+
 ## B6 · Sustained decoder throughput on the shared GPU
 
 Start `test/decoder-gpu-efficiency` at `d14554ea` from main. Own
@@ -8469,6 +8598,8 @@ conclusions. This CPU check preceded the shared GPU studies.
 The decoder, image generator and world model completed training, recovery,
 held-out evaluation and replay on the same workstation. Measure sustained
 efficiency and researcher time for iteration, recovery and diagnosis
-against matched controls on each project. Run an independent researcher
-walkthrough. Check each remaining issue and supported workflow against
+against matched controls on each project. The independent researcher
+walkthrough is deferred until a complete Tuldok release candidate is
+ready. Until then, continue automated checks and record their limits.
+Check each remaining issue and supported workflow against
 the goal before claiming an advantage or closing acceptance.
