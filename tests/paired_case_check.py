@@ -1,6 +1,8 @@
 """Cross-check the selected seed's full primary panel using the raw values interface."""
 import json
 
+from tuldok_project import v1
+
 
 def check_paired_cases(test, cli, design, benchmark):
     control, candidate = [f"{design['name']}-{arm['name']}-s17" for arm in design['arms']]
@@ -22,6 +24,11 @@ def check_paired_cases(test, cli, design, benchmark):
     expected = sorted(left, key=lambda k: (left[k] - right[k], k))
     page = json.loads(cli('cases', benchmark, '--subject', candidate, '--metric', metric,
                           '--baseline', control, '--rank', 'regression', '--limit', '50', '--json'))
+    # All three reference studies prepare an isolated study/project under the test root.
+    with v1.Project(test.root / 'study' / 'project') as project:
+        ranked = project.compare(benchmark, candidate, control, metric, rank='regression')
+    for field in ('selected', 'selected_group', 'total', 'rows', 'lineage', 'comparison'):
+        test.assertEqual(ranked[field], page[field])
     test.assertEqual(page['better'], 'lower')
     test.assertEqual(page['total'], len(expected))
     test.assertEqual([(r['case'], r['group']) for r in page['rows']], expected)
