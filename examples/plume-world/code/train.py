@@ -148,7 +148,10 @@ def train(data, cfg, out, *, bare=False, resume=None):
             if fit.step % cfg['save_every'] == 0 and fit.step < fit.total:
                 when = time.perf_counter()
                 if writer:
-                    item = writer.save(fit.step, fit.write)
+                    options = {}
+                    if fit.step > first and hasattr(checkpoints.Checkpoint, 'window'):
+                        options['window'] = meter.summary()
+                    item = writer.save(fit.step, fit.write, **options)
                     logger.checkpoint(fit.step, item.path, loss=row['loss'])
                     size = item.size
                 else:

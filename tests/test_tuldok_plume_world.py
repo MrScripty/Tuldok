@@ -1,4 +1,5 @@
 """Independent CPU oracles for the controlled transport study."""
+import hashlib
 from importlib import metadata
 import json
 import os
@@ -66,6 +67,33 @@ class PlumeWorld(unittest.TestCase):
         with patch.object(metadata, 'version', return_value='2.10.0+cu128'), self.assertRaisesRegex(ValueError, 'CUDA'):
             self.prep.prepare(self.root / 'invalid-build', 'study')
         self.assertFalse((self.root / 'invalid-build').exists())
+
+    def test_capacity_uses_full_shape_and_bounds_only_the_training_command(self):
+        destination = self.root / 'capacity'
+        with patch.object(self.torch.version, 'cuda', '12.8'), \
+                patch.object(self.torch.cuda, 'is_available', side_effect=AssertionError):
+            self.prep.prepare(destination, 'capacity')
+        run = json.loads((destination / 'project/recipes/transport.json').read_bytes())['run']
+        self.assertEqual(run['settings'], dict(self.prep.settings('study'), steps=126, save_every=64))
+        self.assertEqual(run['resources']['wall_hours'] * 3600, 30)
+        self.assertTrue(run['resources']['gpu'])
+        self.assertEqual(run['env']['CUBLAS_WORKSPACE_CONFIG'], ':4096:8')
+        self.assertEqual(json.loads((destination / 'design.json').read_bytes())['ceiling_flops'],
+                         str(128 * self.transport.cost(run['settings'])))
+        self.assertEqual(self.prep.settings('study')['steps'], 4998)
+
+    def test_interrupted_trace_uses_only_each_retained_prefix(self):
+        first, last = self.root / 'first', self.root / 'last'
+        for path, steps in [(first, [1, 2, 3]), (last, [3, 4])]:
+            path.mkdir()
+            (path / 'trace.jsonl').write_bytes(b''.join(json.dumps(dict(step=s)).encode()+b'\n' for s in steps))
+        with (first / 'trace.jsonl').open('ab') as stream:
+            stream.write(b'{"step":')
+        expected = b''.join(json.dumps(dict(step=s)).encode()+b'\n' for s in range(1, 5))
+        self.assertEqual(self.verify.training_trace([(first, 2), (last, 2)]), (4, hashlib.sha256(expected).hexdigest()))
+        for counts in [(3, 2), (2, 1), (2, 3)]:
+            with self.assertRaises(ValueError):
+                self.verify.training_trace([(first, counts[0]), (last, counts[1])])
 
     def test_family_boundaries_and_fork(self):
         np = self.np
@@ -184,7 +212,7 @@ class PlumeWorld(unittest.TestCase):
         child = (resumed / 'trace.jsonl').read_bytes().splitlines()
         self.assertEqual(child, expected[8:])
         self.assertEqual((parent / 'trace.jsonl').read_bytes().splitlines()[:8] + child, expected)
-        self.assertEqual(self.verify.fit_identity(control)['weights'], self.verify.fit_identity(resumed)['weights'])
+        self.assertEqual(self.verify.fit_identity(control), self.verify.fit_identity(resumed, [(parent, 8), (resumed, 8)]))
         initial = frames[0, 0, 0]
         commands = actions[0, 0, ::-1].copy()
         weights = resumed / 'model.safetensors'

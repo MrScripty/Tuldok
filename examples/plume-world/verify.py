@@ -69,10 +69,28 @@ def verify_data(directory):
     return dict(families=len(seen), maximum_error=maximum)
 
 
-def fit_identity(path):
-    trace = (path / 'trace.jsonl').read_bytes()
-    return dict(weights=digest(load_file(path / 'model.safetensors')), updates=len(trace.splitlines()),
-                trace=hashlib.sha256(trace).hexdigest())
+def training_trace(segments):
+    """Hash consecutive retained updates, ignoring any discarded suffix of an interrupted attempt."""
+    trace = hashlib.sha256()
+    updates = 0
+    for index, (directory, count) in enumerate(segments):
+        end = updates + count if count is not None else None
+        with (directory / 'trace.jsonl').open('rb') as stream:
+            while end is None or updates < end:
+                line = stream.readline(16384)
+                if not line and end is None:
+                    break
+                updates += 1
+                require(line.endswith(b'\n') and json.loads(line)['step'] == updates, 'Incomplete training trace.')
+                trace.update(line)
+            if index == len(segments) - 1:
+                require(not stream.read(1), 'Unexpected extra training updates.')
+    return updates, trace.hexdigest()
+
+
+def fit_identity(path, segments=None):
+    updates, trace = training_trace(segments or [(path, None)])
+    return dict(weights=digest(load_file(path / 'model.safetensors')), updates=updates, trace=trace)
 
 
 def fields(path, role, count):
@@ -181,7 +199,13 @@ def verify(root, direct=None):
                 require(report['fits'][name]['run'] == fit['run'], 'The test uses a different model.')
                 output, run = paths[fit['run']], stage['runs'][name]
                 if split == 'validation':
-                    result['training'][name] = dict(run=fit['run'], identity=fit_identity(output),
+                    segments = []
+                    for attempt in fit.get('recovery', {}).get('attempts', []):
+                        directory = output
+                        if attempt['run'] != fit['run']:
+                            directory = Path(client.call('run', run=attempt['run'])['directory']) / 'output'
+                        segments.append((directory, attempt['warmup_steps'] + attempt['steps']))
+                    result['training'][name] = dict(run=fit['run'], identity=fit_identity(output, segments),
                                                     **read(output / 'fit.json'))
                 model = load(output / 'model.safetensors')
                 result[split][name] = panel(client, run, model, dataset, paths[run], split)

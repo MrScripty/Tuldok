@@ -30,11 +30,13 @@ def settings(profile):
                seed=17, steps=1198, save_every=600)
     if profile == 'quick':
         cfg.update(width=16, batch=4, horizon=2, steps=14, save_every=8)
-    elif profile == 'study':
+    elif profile in ('study', 'capacity'):
         cfg.update(width=128, horizon=12, batch=32, device='cuda', precision='bf16', steps=4998,
                    save_every=500, lr=0.002)
+        if profile == 'capacity':
+            cfg.update(steps=126, save_every=64)
     elif profile != 'pilot':
-        raise ValueError('Choose quick, pilot or study.')
+        raise ValueError('Choose quick, pilot, capacity or study.')
     return cfg
 
 
@@ -76,6 +78,8 @@ def prepare(root, profile):
             if cuda:
                 job['resources']['gpu'] = True
                 job['env']['CUBLAS_WORKSPACE_CONFIG'] = ':4096:8'
+                if profile == 'capacity':
+                    job['resources']['wall_hours'] = 30 / 3600
         return job
 
     define('environment', 'python', 'Plume world', device=cfg['device'], packages=packages,
@@ -113,6 +117,6 @@ def prepare(root, profile):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('destination', type=Path)
-    parser.add_argument('--profile', choices=['quick', 'pilot', 'study'], default='quick')
+    parser.add_argument('--profile', choices=['quick', 'pilot', 'capacity', 'study'], default='quick')
     args = parser.parse_args()
     prepare(args.destination, args.profile)
