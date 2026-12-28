@@ -4516,6 +4516,37 @@ PYTHONPATH=tests:. TULDOK_LARGE_WEIGHT_TEST=1 python -m unittest \
   test_tuldok_project_{weights,inside,model_graph,fields,service,http,v1,cli}
 ```
 
+## R8 Recovery from operating-system resource failures
+
+Base `fix/research-resource-recovery` on #316 at `09fb7d00`. R2 raised
+an OOM exception and R3 injected ENOSPC during staging. Test the actual
+Linux CPU allocator and filesystem paths through a committed managed
+trainer, a new CLI process and reviewed continuation. Use an isolated
+PostgreSQL database outside the test volume. No GPU, driver, desktop,
+host memory limits or host filesystem capacity changes.
+
+Own `tests/test_tuldok_project_continuation.py`, related diagnostic tests,
+`tuldok_project/{builds,launcher,continuation}.py` where a failure is
+observed, `docs/contracts/project-folder.md`, this ledger and issue list.
+Use the existing regression trainer with seed 7, one CPU thread, 24
+microbatches, three per update and a save every eight. Apply RLIMIT_AS
+only in the trainer for one 64 MiB CPU allocation after step 10. For
+disk, use a private 8 MiB tmpfs inside a disposable mount and user
+namespace. Trigger ENOSPC in a real second PyTorch save and during
+copying a valid checkpoint. The storage test must be explicitly selected
+and verify its small volume before filling any space.
+
+Require a failed run, no published product, an intact step 8 with
+two accumulated gradients and no partially visible step 16. Require
+the staging failure to launch no trainer and allow a fresh explicit
+retry. Compare both interrupted prefixes and complete continuations to
+direct PyTorch at zero tolerance, including all steps, samples, losses,
+updates, scaler, optimizer, scheduler, RNG, sampler, gradients and
+parameters. Check parent identity, replayed work and recovery times.
+Diagnose confirmed failure modes without copying private log lines or
+inferring a GPU failure. Verify missing evidence, spurious matches,
+malformed logs and existing cancellation, timeout and GPU diagnostics.
+
 ## Remaining acceptance
 
 All other goal claims are pending. Next milestones must cover the remaining
