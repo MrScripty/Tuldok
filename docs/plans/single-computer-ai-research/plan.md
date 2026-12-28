@@ -6359,6 +6359,45 @@ scores and final reuse against the existing R7a checks. Record
 r10-review.json here. One pair measures agreement only, with no
 claim about researcher effort or timing.
 
+### R10 results on December 28, 2026
+
+The first CLI checks failed before parsing the option, then again
+at the check for an empty target list. Both now pass. On Linux with
+CPython 3.12.3, a disposable PostgreSQL 16 database and CUDA hidden,
+129 tests passed with two private-volume tests skipped. Use
+`PYTHONPATH=tests:.` and `python -m unittest -q` with
+test_tuldok_project_continuation, test_tuldok_project_cli,
+test_tuldok_project_build_requests and test_tuldok_project_builds_commands.
+
+The [50.56M decoder](r10-review.json) used the CLI and harness from
+`af222de4` against the pinned L3 training sources. The current
+budget module changes the prepared source identity, so the original
+source check refused it. In a separate export, restore that one
+historical file and require the entire source digest to match L3.
+Use the B1 CPU environment and a disposable local database. Set
+TREE and OUTPUT to new paths outside Git. From the Tuldok repository
+run the following with a trusted checkout.
+
+```sh
+mkdir "$TREE"
+git archive af222de4 | tar -x -C "$TREE"
+git archive d279b61e tuldok_log/work.py | tar -x -C "$TREE"
+cd "$TREE"
+export CUDA_VISIBLE_DEVICES='' PYTHONPATH="$PWD:$PWD/tests"
+python -m unittest -q test_tuldok_decoder_benchmark
+python scripts/benchmark_recovery.py "$OUTPUT" --parallel-edits --by-step
+cmp "$OUTPUT/explicit.json" "$OUTPUT/review.json"
+```
+
+The two saved reviews matched byte for byte. With an explicit
+original commit, a 12-character prefix and step 24 selected the same
+parent and checkpoint. The run stopped at 26. The child repeated
+two updates and matched the control through 48 including all 32
+validation scores. The three later trainer versions were unchanged
+and the later draft still needed a build. Evaluation with the original
+trainer left zero pending builds. This is one agreement check on
+historical trainer inputs. No time or ease-of-use advantage follows.
+
 ## R7 Continue training after moving to another experiment
 
 Offer the interrupted run's exact commit as an explicit choice in
