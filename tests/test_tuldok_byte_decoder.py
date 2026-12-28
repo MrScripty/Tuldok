@@ -36,7 +36,7 @@ class ByteDecoder(unittest.TestCase):
         cls.addClassCleanup(torch.set_rng_state, previous[2])
         torch.set_num_threads(1)
         with patch.object(sys, 'path', [str(EXAMPLE), str(EXAMPLE / 'code'), *sys.path]), patch.dict(sys.modules):
-            for name in ['prepare', 'corpus', 'model', 'train', 'evaluate', 'diagnose', 'verify']:
+            for name in ['prepare', 'corpus', 'model', 'train', 'evaluate', 'diagnose', 'verify', 'context_probe']:
                 sys.modules.pop(name, None)
             import prepare
             import corpus
@@ -45,6 +45,8 @@ class ByteDecoder(unittest.TestCase):
             import train
             import diagnose
             import verify
+            import context_probe
+            cls.context_probe = context_probe
             cls.verify = verify
             cls.diagnose = diagnose
             cls.prep, cls.corpus, cls.model, cls.train, cls.evaluate = prepare, corpus, model, train, evaluate
@@ -80,6 +82,46 @@ class ByteDecoder(unittest.TestCase):
         for labels, scores in [(['a'] * 3, candidate), (ids, candidate[:2]), (ids, candidate * t.nan)]:
             with self.assertRaises(ValueError):
                 self.diagnose.worst_case(labels, baseline, scores)
+
+    def test_mask_intervention_reproduces_each_case_and_restores_the_model(self):
+        torch = self.torch
+        model = self.model.Decoder(self.cfg).eval()
+        rows = torch.randint(256, (4, 129))
+        base = self.diagnose.losses(model, rows)
+        expected = base.mean(dim=1).tolist()
+        result = self.context_probe.switch(model, rows, 32, expected)
+        self.assertEqual(model.window, 0)
+        self.assertEqual(result['prefix_max_error'], 0)
+        model.window = 32
+        altered = self.diagnose.losses(model, rows)
+        actual = (altered - base)[:, 32:].mean(dim=1).tolist()
+        self.assertEqual(actual, result['changes'])
+        self.assertTrue(any(actual))
+        reverse = self.context_probe.switch(model, rows, 32, altered.mean(dim=1).tolist())
+        self.assertEqual(reverse['changes'], [-v for v in actual])
+        expected[0] += 1
+        with self.assertRaisesRegex(ValueError, 'reproduce'):
+            self.context_probe.switch(model, rows, 32, expected)
+        self.assertEqual(model.window, 32)
+        with self.assertRaisesRegex(ValueError, 'beyond'):
+            self.context_probe.switch(model, rows[:, :33], 32, expected)
+        with patch.object(self.context_probe, 'losses', side_effect=[altered, altered + 1]):
+            with self.assertRaisesRegex(ValueError, 'prefix'):
+                self.context_probe.switch(model, rows, 32, altered.mean(dim=1).tolist())
+        self.assertEqual(model.window, 32)
+
+    def test_mask_probe_rejects_changed_validation_product(self):
+        path = self.root / 'validation.npz'
+        ids = [str(i) for i in range(32)]
+        self.np.savez(path, ids=ids, data=self.np.zeros((32, 129), dtype='u1'))
+        product = dict(current=True, scratch=False, adopted=False, commit='a' * 40, directory=self.root,
+                       content_sha256=self.diagnose.integrity.tree_digest(self.root))
+        cases, rows = self.context_probe.panel(product)
+        self.assertEqual(cases, ids)
+        self.assertEqual(tuple(rows.shape), (32, 129))
+        self.np.savez(path, ids=ids, data=self.np.ones((32, 129), dtype='u1'))
+        with self.assertRaises(OSError):
+            self.context_probe.panel(product)
 
     def test_checkpoint_attention_obeys_both_document_and_local_boundaries(self):
         t = self.torch
@@ -435,6 +477,17 @@ class ByteDecoder(unittest.TestCase):
             if stage == 'validation':
                 check_managed_audit(self, root, cli, commit, command)
                 original = cli('runs', '--json')
+                if not options:
+                    probe = command(sys.executable, EXAMPLE / 'context_probe.py', root)
+                    self.assertEqual(probe, command(sys.executable, EXAMPLE / 'context_probe.py', root))
+                    checks = json.loads(probe)
+                    self.assertEqual(checks['window'], 32)
+                    self.assertEqual(len(checks['cases']), 32)
+                    self.assertEqual(set(checks['arms']), {'full', 'local'})
+                    for arm in checks['arms'].values():
+                        self.assertEqual(len(arm['fits']), 2)
+                        self.assertTrue(all(len(f['changes']) == 32 for f in arm['fits']))
+                    self.assertEqual(cli('runs', '--json'), original)
                 report = json.loads(command(sys.executable, EXAMPLE / 'diagnose.py', root))
                 self.assertEqual(cli('runs', '--json'), original)
                 self.assertEqual(json.loads(cli('plan', target, '--json'))['counts']['build'], 0)

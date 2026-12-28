@@ -187,6 +187,36 @@ negative log likelihood in nats per byte. Negative candidate-minus-control
 differences favor the restricted model. Treat intervals from two seeds
 as exploratory. The only unsaved result should be `span-validation`.
 
+### Does this trained model use distant keys?
+
+The two arms train different weights. To isolate the effect of the mask
+at inference, rerun validation on the same weights and bytes with
+each layer's mask switched. From the checkout, run
+
+```bash
+CUDA_VISIBLE_DEVICES="" python examples/byte-decoder/context_probe.py "$root" > "$base/masks.json"
+```
+
+This CPU diagnostic checks the current validation matrix and replays
+each original case before switching masks. It reads SafeTensors and
+the validation windows. No fit, build or test split is required beyond
+the completed validation study. Each window must contain predictions
+beyond the local attention span.
+
+In `arms.full`, a positive `difference` means restricting access hurt
+the full model. In `arms.local`, a positive value means opening access
+hurt the locally trained model. Each change measures switched minus
+original loss in nats per byte **after** the first local window.
+Both masks allow the same keys inside that first window. A change
+above 1e-5 there or an original case loss off by more than 1e-5
+stops the check.
+
+Use `largest` to locate regressions. Each fit's `changes` follows
+the order of `cases`. Look at differences across seeds. This is a
+diagnostic on fixed weights and examples. Changing a trained model's
+mask can disrupt behavior it learned during training. A local model
+can also carry older information through multiple layers.
+
 ### Check validation cases against training text
 
 The packer excludes exact 64-byte excerpts. Shorter phrases can recur.
