@@ -1880,6 +1880,40 @@ eight in an isolated copy of the quick trainer. Require exact recovery
 against direct PyTorch, all held-out panels and zero additional fits
 at final evaluation.
 
+### G17 verification
+
+At 3ffac99e on Linux with CPython 3.12.3, PyTorch 2.14.0+cpu,
+NumPy 2.3.5 and private PostgreSQL, run the following with the test
+directory and checkout on PYTHONPATH and CUDA hidden.
+
+```bash
+python -m unittest -v test_tuldok_{checkpoints,checkpoint_training,project_training,project_matrix,project_work_budget,project_continuation,project_uncertainty}
+python -m unittest -v test_tuldok_character_flow
+```
+
+The first suite passed 143 tests in 186.29 s. Both disk pressure tests
+skipped there passed separately in 14.44 s using the private R8 Linux
+volume with `-k test_private_volume_full`. With `TULDOK_KMNIST_CACHE`
+pointing to the four verified archives, eight image tests passed in
+75.93 s. Ruff and Git whitespace checks passed.
+
+The two-interruption matrix retained 1, 2 and 2 timed updates plus one
+initial warmup. It matched the expected 1,200 estimated FLOPs despite
+the child reporting 400. The report separately recorded two logged
+updates beyond checkpoints. Tests rejected missing or damaged evidence,
+commit, precision, cost or batch drift and unreviewed recovery. A shared
+ancestor prevented fit inference. The default design still refuses
+continuations.
+
+The CPU image study restored step 8 after failing at 10. It retained
+two warmups, six measured updates and eight more in the child. The
+assembled trace, raw and EMA weights, validation arrays, values and PNGs
+matched direct training exactly. Validation then planned only the
+three remaining fits and evaluation. The final panel reused all four
+fits. GPU verification of this new policy remains open. The effective
+update policy does not cover scheduled phases, physical compute parity
+or a trainer that misreports its work.
+
 ## W4a · Math library settings across arms
 
 L1 showed that the trainer's internal thread count and matching
