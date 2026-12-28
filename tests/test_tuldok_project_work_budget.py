@@ -381,6 +381,34 @@ class Observations(unittest.TestCase):
                     self.assertEqual(work_budget._capacity(window, 0, hours), 3 * expected)
             self.assertEqual(work_budget._capacity(window, 2 * ns, 1 / 3600), 0)
 
+    def test_launcher_limits_are_separate_from_the_selected_budget(self):
+        row = dict(state='succeeded', id='p', scratch=True, commit='', reference='steps/p', seconds=5,
+                   work_report=self.periodic(), memory_report=None, resources=dict(wall_hours=5/3600, disk_gb=123e-9))
+        def project(units):
+            return work_budget._project(row, 8, units)
+
+        limits = project(60)['pilot_limits']
+        self.assertEqual(limits, dict(wall_seconds=5, disk_bytes=123, wall_units=60,
+                                      target_fits_wall=True, scheduled_output_exceeds_disk=False))
+        next_step = project(61)
+        self.assertTrue(next_step['target_fits'])
+        self.assertFalse(next_step['pilot_limits']['target_fits_wall'])
+        self.assertFalse(next_step['pilot_limits']['scheduled_output_exceeds_disk'])
+        self.assertTrue(project(76)['pilot_limits']['scheduled_output_exceeds_disk'])
+        self.assertTrue(project(None)['pilot_limits']['scheduled_output_exceeds_disk'])
+        self.assertIsNone(project(None)['pilot_limits']['target_fits_wall'])
+        row['resources'] = dict(wall_hours=1e300, disk_gb=1e20)
+        huge = project(60)['pilot_limits']
+        self.assertIsNone(huge['wall_units'])
+        self.assertIsNone(huge['disk_bytes'])
+        self.assertFalse(huge['scheduled_output_exceeds_disk'])
+        del row['resources']
+        row['work_report'] = self.periodic(every=100, count=0, elapsed_ns=0, retained_bytes=None)
+        unknown = project(60)['pilot_limits']
+        self.assertEqual(unknown['wall_seconds'], 86400)
+        for field in ('wall_units', 'target_fits_wall', 'scheduled_output_exceeds_disk'):
+            self.assertIsNone(unknown[field])
+
     def test_partial_target_counts_complete_steps_and_scales_only_retained_bytes(self):
         row = dict(state='succeeded', id='p', scratch=True, commit='', reference='steps/p', seconds=5,
                    work_report=self.periodic(), memory_report=None)
@@ -444,6 +472,8 @@ class Observations(unittest.TestCase):
                     self.assertIsNone(item['budget_linear_output_bytes'])
                     self.assertEqual(item['target_seconds'], 5)
                     self.assertIs(item['target_fits'], True)
+                    self.assertIsNone(item['pilot_limits']['wall_units'])
+                    self.assertIs(item['pilot_limits']['target_fits_wall'], True)
                     if kind == 'scheduled':
                         self.assertIsNone(item['schedule']['budget_steps'])
                     predictions.append(item)
@@ -530,6 +560,11 @@ out.joinpath('weights.bin').write_bytes(b'M' * 1024)
 
         pilot = trial('reference')
         forecast = v1.budget(self.folder, [pilot], units=1228800)
+        estimate = forecast['runs'][0]
+        limits = estimate['pilot_limits']
+        self.assertEqual(limits['wall_seconds'], 60)
+        self.assertLess(limits['wall_units'], estimate['budget_units'])
+        self.assertEqual(limits['target_fits_wall'], estimate['target_seconds'] <= 60)
         actual = trial('longer')
         check = v1.budget(self.folder, [pilot], units=1228800, actual=actual)
         self.assertEqual(forecast['runs'], check['runs'])
@@ -585,6 +620,32 @@ out.joinpath('weights.bin').write_bytes(b'M' * 1024)
                         extra_env={'PYTHONPATH': str(REPOSITORY), **env}, confirm=lambda _: True)
         self.assertEqual(done['state'], 'succeeded', done)
         return done['run']
+
+    def test_overnight_estimate_warns_about_the_saved_trial_cutoff(self):
+        pilot = self.trial('minute')
+        path = self.folder / 'steps/minute.json'
+        document = json.loads(path.read_text())
+        document['run']['resources']['wall_hours'] = 12
+        path.write_text(json.dumps(document))
+        forecast = v1.budget(self.folder, [pilot], units=1_000_000)
+        item = forecast['runs'][0]
+        self.assertTrue(item['target_fits'])
+        limits = item['pilot_limits']
+        self.assertEqual(limits['wall_seconds'], 60)
+        self.assertEqual(limits['disk_bytes'], 50_000_000_000)
+        self.assertLess(limits['wall_units'], 1_000_000)
+        self.assertFalse(limits['target_fits_wall'])
+        self.assertIsNone(limits['scheduled_output_exceeds_disk'])
+        args = ('budget', self.folder, pilot, '--units', '1000000')
+        self.assertEqual(json.loads(run(*args, '--json').stdout), forecast)
+        shown = run(*args)
+        self.assertIn('Target exceeds the pilot wall limit', shown.stdout)
+        self.assertIn(f"{limits['wall_units']} tokens", shown.stdout)
+        service = Service(self.folder)
+        self.addCleanup(service.close)
+        reply = service.call('training_budget', dict(runs=[pilot], units=1_000_000), agent('inspect'))
+        self.assertEqual(reply['forecast'], forecast)
+        self.assertEqual(reply['candidates'], [])
 
     def test_cli_and_service_flag_thread_changes_and_refuse_them_as_actuals(self):
         pilot = self.trial('pilot', OMP_NUM_THREADS='1')

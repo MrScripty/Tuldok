@@ -7773,6 +7773,17 @@ limits, fixed overhead and unchanged run inventory. Exercise the
 observed, repeated and matched compute paths. Keep private settings
 out of the forecast. Do not launch a job or change a limit on read.
 
+For a prospective check run the CPU work-budget decoder for 160
+measured steps with a 10 s pilot limit. Use the example's FP32
+batch of eight, context 96, scheduled validation and snapshots and
+declared compute. Request three times the estimated step capacity
+at the cutoff, capped at 10,000 steps. Save the eight-hour forecast
+before a separate command with a 120 s limit. Require a warning
+if only the original cutoff would prevent completion, the same
+projection after observation and exact retained output prediction.
+Record whether the longer fit actually exceeded the original limit.
+Only this check changes the command duration and allowed wall time.
+
 ## G23 · Forecast growing logs and rotating checkpoints together
 
 At `70433074`, scheduled output holds everything outside measured

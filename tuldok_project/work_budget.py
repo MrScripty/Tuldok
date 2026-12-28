@@ -7,7 +7,7 @@ from statistics import fmean, median, median_high, median_low
 
 from tuldok_log import memory, work
 
-from . import documents, launcher
+from . import documents, launcher, run_limits
 from .errors import ProjectError
 
 FILENAME = 'work.json'
@@ -172,6 +172,23 @@ def _schedule_projection(w, output_bytes, target, capacity):
                 counts=counts)
 
 
+def _pilot_limits(row, target, schedule):
+    """Apply the launcher's thresholds independently of the researcher's time budget."""
+    resources = row.get('resources') or {}
+    limits = run_limits.for_run(resources)
+    report = row['work_report']
+    wall = limits['wall_seconds']
+    # The launcher accepts finite limits beyond the range of a nanosecond
+    # conversion. Leave such projections unavailable.
+    capacity = (_capacity(report['window'], report['outside_ns'], wall / 3600)
+                if wall <= work.MAX_INT else None)
+    output = schedule.get('target_output_bytes' if target is not None else 'budget_output_bytes')
+    return dict(wall_seconds=wall, disk_bytes=_reported_count(limits['disk_bytes']),
+                wall_units=_reported_count(capacity),
+                target_fits_wall=None if target is None or capacity is None else target <= capacity,
+                scheduled_output_exceeds_disk=None if output is None else output > limits['disk_bytes'])
+
+
 def _project(row, hours, target):
     report = _measured(row)
     w = report['window']
@@ -208,6 +225,7 @@ def _project(row, hours, target):
                 units_per_second=report['units_per_second'], outside_seconds=outside / NS,
                 budget_units=capacity, budget_linear_output_bytes=scaled(capacity), target_seconds=seconds,
                 target_fits=None if target is None or exact_capacity is None else target <= exact_capacity,
+                pilot_limits=_pilot_limits(row, target, extra.get('schedule', {})),
                 fixed_output_bytes=report['output_bytes'], linear_output_bytes=scaled(target),
                 peak_compute_bytes=(row.get('gpu_report') or {}).get('peak_compute_bytes'),
                 **extra,
@@ -284,9 +302,10 @@ def _observation(project, run):
     run_id = builds.find_run(project, run)
     fields = ('id', 'reference', 'state', 'commit', 'scratch', 'seconds', 'work_report', 'gpu_report',
               'memory_report', 'environment', 'inputs', 'continuation', 'restoration')
-    selection = ', '.join(fields) + (", env ->> 'CUDA_VISIBLE_DEVICES', env ->> 'OMP_NUM_THREADS',"
+    selection = ', '.join(fields) + (", definition::jsonb -> 'run' -> 'resources',"
+                                     " env ->> 'CUDA_VISIBLE_DEVICES', env ->> 'OMP_NUM_THREADS',"
                                      " env ->> 'MKL_NUM_THREADS', env ->> 'OPENBLAS_NUM_THREADS'")
-    names = (*fields, 'mask', *THREADS)
+    names = (*fields, 'resources', 'mask', *THREADS)
     row = project._execute('SELECT ' + selection + ' FROM {schema}.runs WHERE id = %s', (run_id,)).fetchone()
     return dict(zip(names, row, strict=True))
 
