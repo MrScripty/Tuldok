@@ -2305,12 +2305,35 @@ Use the default when total compute spent must match. Recovery can
 consume more compute, and different failure rates can bias the result.
 
 Use the global update count for checkpoint steps, including warmup.
-At each checkpoint after warmup pass `window=meter.summary()` to
-`CheckpointWriter.save`. Measure from the start of this attempt's timed
+For unscheduled work pass `window=meter.summary()` to
+`CheckpointWriter.save` after warmup. Measure from the start of this attempt's timed
 updates through the saved step. Restore with the usual reviewed
 continuation, start a new meter with zero warmup and publish only this
 command's window. Each segment needs a fixed training cost and at least
-one measured update. Scheduled phases are unsupported for recovered fits.
+one measured update.
+
+To time checkpoint writes, use one `PhaseSchedule` called `checkpoint`
+with `skip_last=True` and a fixed interval and retention policy.
+Set `offset` to the number of updates completed before the timed window
+modulo the interval. In the first attempt this counts warmup. Continuation
+from a scheduled save starts on a boundary and uses zero offset. Supply
+the number of remaining timed updates as `measured_steps`. After each
+measured step, before starting any due write, take a detached prefix.
+
+```python
+if meter.due('checkpoint'):
+    prefix = meter.checkpoint_window()
+    with meter.phase('checkpoint') as phase:
+        item = writer.save(step, write_state, window=prefix)
+        phase.retain_total(item.size)  # keep_last=1
+```
+
+The prefix covers all timed updates and earlier writes in this attempt.
+The pending write has no measured duration or size yet. It contributes
+to command time and, on success, the next prefix or final work report.
+Continue using `meter.publish()` at command completion. Other scheduled
+phases cannot be combined across interrupted attempts. An ordinary
+budget forecast still describes a single command.
 
 The runner checks the staged payload, identity and restoration receipt.
 It retains the selected measurement under `restoration.checkpoint_work`.
@@ -5336,7 +5359,11 @@ Pass `window=meter.summary()` to `publish` or `CheckpointWriter.save`
 after a measured update to bind the work so far in **this attempt** to
 the payload. This opts into `tuldok_checkpoint_work_v1` in the same slot.
 It adds exactly one field, `window`, a counted `tuldok_work_v3` training
-measurement without scheduled phases. The checkpoint identity covers it.
+measurement without scheduled phases or a `tuldok_work_v4` prefix
+from `meter.checkpoint_window()` under the
+[checkpoint schedule rules](#interrupted-training-in-a-matrix).
+The checkpoint identity covers it. Older readers that only support
+unscheduled prefixes reject the scheduled measurement.
 Use a fresh meter after restoring. Declare zero warmup on that meter.
 The first attempt includes all warmup. Read `checkpoint.window` for a
 copy of the measurement. Omit the argument for the original manifest

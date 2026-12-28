@@ -309,8 +309,20 @@ python examples/byte-decoder/sample.py "$weights" 'def average(values):' --token
   `decoder_project build --review "$base/resume.json"`. Use the actual
   interrupted recipe name. Restore requires the same settings, sources,
   data, torch build and runtime. Check `continuation.json` and the
-  resumed trace. The matrix requires fresh fits for its matched-cost
-  estimates. Use a separate project for the interruption exercise.
+  resumed trace. By default the matrix requires uninterrupted fits.
+  To compare equal **retained updates**, add
+  `"recovery": "effective-updates"` to `design.json` before the first
+  matrix preview and commit the design with the project. New trainers
+  attach measured work to scheduled checkpoints after warmup. Keep
+  every attempt directory and use the same training revision. After a
+  reviewed continuation, build validation as usual. The report shows
+  the combined attempt time and the gap between saved and logged
+  updates. With a save at eight and a stop after ten, the first eight
+  updates contribute to the model and two updates repeat. The direct
+  verifier joins the retained trace across attempts. The intermediate
+  checkpoint inspector still needs an uninterrupted fit. Use fresh
+  fits when total spent compute must match. See the
+  [measurement rules](../../docs/contracts/project-folder.md#interrupted-training-in-a-matrix).
 - In a clean clone of a completed experiment, connect the interpreter,
   build validation and final in order and run the verifier. Skip matrix
   creation. Use a fresh database and product directory. A different set

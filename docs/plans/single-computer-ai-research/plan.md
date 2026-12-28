@@ -2136,6 +2136,14 @@ both panels and leave zero repeat builds. Test invalid windows,
 cadence, retention, offsets, partial steps, skipped updates and damaged
 evidence. Keep hardware tests separate from the CPU change.
 
+The pinned CPU environment also rejects the trainer source on a clean
+8fb0ea32 checkout. Extend the decoder benchmark and its tests to bind
+the updated source to fresh evidence in `g18-decoder.json`. Run the
+unchanged L2 protocol on core 4. Require all eight direct and managed
+fits to reproduce B1 scientific results in both modes and agree on
+each mode's checkpoint. Preserve earlier evidence and reject unknown
+source trees.
+
 ## W4a · Math library settings across arms
 
 L1 showed that the trainer's internal thread count and matching
