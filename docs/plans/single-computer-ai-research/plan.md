@@ -4552,6 +4552,77 @@ and continuation run links, and refuse stale, failed or mismatched
 evidence. Exercise the checker on the two private projects and test
 swapped inputs, false recovery claims and changed outputs on CPU.
 
+### G16 reproduction
+
+Use the [recorded revisions and settings](g16-recovery.json). The run
+used Linux Mint 22.2, Python 3.12.3, private PostgreSQL 16 and Git
+projects. The CLI used `nvidia-ml-py` 13.620.70. The trainer used
+packaging 26.4, torch 2.10.0+cu128, NumPy 1.26.4 and SafeTensors 0.7.0.
+
+1. Follow [decoder preparation](../../../examples/byte-decoder/README.md#prepare-and-review)
+   twice with `--profile study` and the same CPython sources. Before
+   committing remove the unused matrix design. Set `run.settings.steps`
+   to 126, `run.settings.save_every` to 64 and `run.resources.wall_hours`
+   to 0.033333 in `project/recipes/decoder.json`. Set the validation
+   benchmark's `subjects` to
+   `[{"name":"baseline","recipe":"recipes/decoder","argument":"{recipe}/model.safetensors"}]`.
+   Ignore `/products/` and commit the code and project.
+2. Use a common projects home or keep the workstation slot reserved when
+   using separate homes. Here the parent held `builds.gpu_slot(True)`
+   under the regular home during each operation. Each CLI subprocess
+   had `TULDOK_PROJECT_HOME` set to its project's absolute `products`
+   directory. Set `TULDOK_GPU_RESERVE_MIB=8192`, `TULDOK_GPU_LIMIT_MIB=6144`,
+   `TULDOK_GPU_BACKGROUND_MIB=128` and `CUDA_VISIBLE_DEVICES=0`.
+   Check the log and admission as above. Connect the CUDA interpreter.
+3. Build `recipes/decoder` then `benchmarks/validation` for the control.
+   For the second project start the recipe and request `tu cancel`
+   after observing 68 complete trace rows. Use the step 64 receipt
+   in [a reviewed continuation](../../../examples/continuation/README.md#continue-a-project-recipe).
+   Build validation after the continuation succeeds. The measurement
+   used `benchmark_recovery.interrupt` and `resume` with
+   `Schedule(64, 68, 128)` and no parallel edits.
+4. Run the [offline check](../../../examples/byte-decoder/README.md#compare-two-completed-recovery-projects).
+   Recheck both validation plans for reuse. The independent CPU check
+   also ran `verify_panel` from the example's `verify.py` with four
+   threads and deterministic algorithms. It evaluates each case with
+   float64 log-sum-exp, absolute tolerance 0.00001, and repeats generation.
+
+### G16 results
+
+The control and continued fits succeeded. The cancelled command
+published no product. The 50 samples across three attempts showed
+at least 20,781 MiB free and at most 2498 MiB attributed to training.
+The kernel log showed no matching NVIDIA Xid, modeset error, timeout or
+bus loss. The cause of the earlier rejected control remains unresolved.
+
+| Measurement | Result |
+| --- | ---: |
+| Uninterrupted training command | 10.734 s |
+| Synchronized window including one save | 516,096 tokens in 6.975 s |
+| Cancellation request to build exit | 0.604 s |
+| Last logged update / restored update | 77 / 64 |
+| Repeated updates / tokens | 13 / 53,248 |
+| State verification / staging / trainer restoration | 0.195 / 0.426 / 0.462 s |
+| Reviewed build launch through completion | 9.812 s |
+| Continued training command including restoration | 7.434 s |
+
+The 609,280,539-byte checkpoint payloads matched exactly. CPU inspection
+checked all 132 optimizer counters, scheduler position and presence of
+CPU and CUDA RNG states. Every logged update agreed, including offsets,
+loss, gradient norm and learning rate on both passes over updates 65–77.
+All 132 named final tensors matched, covering 50,759,680 finite values.
+All 32 validation scores and the seed-23 completion agreed exactly.
+Maximum independent scoring error was below 0.000000067 nats. Both
+final plans reused all three products. The full four-seed study and
+independent replay remain open.
+
+The first isolated test command loaded the checkout's older guard.
+Using test dependencies from the same archive as the guard and
+checking its import location fixed the setup. All ten trainer-exit
+and desktop tests passed before training. With CUDA hidden, all 17
+tests in `test_tuldok_decoder_benchmark` passed. The offline checker at
+a8a4729c reproduced the independently collected digests and timings.
+
 ## R8 Recovery from operating-system resource failures
 
 Base `fix/research-resource-recovery` on #316 at `09fb7d00`. R2 raised

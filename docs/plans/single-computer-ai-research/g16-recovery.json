@@ -1,0 +1,191 @@
+{
+  "protocol": "G16",
+  "revisions": {"monitor": "f0cff20a", "study": "9ec78212", "recovery": "1f33fe46", "offline_check": "a8a4729c"},
+  "device": "NVIDIA GeForce RTX 5090 Laptop GPU",
+  "driver": "595.84",
+  "torch": "2.10.0+cu128",
+  "cuda": "12.8",
+  "python": "3.12.3",
+  "parameters": 50759680,
+  "settings": {
+    "batch": 8,
+    "context": 512,
+    "device": "cuda",
+    "dropout": 0.1,
+    "heads": 8,
+    "layers": 16,
+    "lr": 0.0004,
+    "precision": "bf16",
+    "save_every": 64,
+    "seed": 17,
+    "steps": 126,
+    "threads": 4,
+    "width": 512,
+    "window": 0
+  },
+  "inputs": {
+    "train.bin": "2ffff77c45b6d0de954128b4869d6251052895e0a3638a1e0983b1165eb161e6",
+    "validation.npz": "41f0ddb116c27b61ebb8644040412c3e79d395f181eb53b2ccee5420b1e328f7",
+    "test.npz": "ca64042263acaf7d87b8a80f2b7b3a8eb51fecf4b4bd6d599eb7d96cfa8ee39c"
+  },
+  "requested_cancel_after": 68,
+  "updates": {
+    "interrupted": 77,
+    "repeated": 13,
+    "continued": 64,
+    "prefix": "5590a5280a102a6aa02d47534dd5dddc25e12e16d81df28471660c9de37e8d1c",
+    "overlap": "f911a3daa53076fdd565051cd50db973173ee706dc2fa8a415b8b37adfa7cd3f",
+    "suffix": "a425b9d7b97a25e8d1e5ed4c460476011158a1c1dd8e395cf2582ba37c1c0882",
+    "combined": "d34adc44e4fe6eceb0e61dbdae0195bb0ed5834e20eed70876d889bfbf8089ee"
+  },
+  "checkpoint_sha256": "bdd6d06cded908c2382d6466b7fd9aae7301a68246ed2abad4e2e5a38a442662",
+  "weights": {"tensors": 132, "named_digest": "62f713d5c312e64f56526274e8df6292c57f4510ae165b8957ea38913e0c7bed"},
+  "restoration": {
+    "status": "confirmed",
+    "logged_step_gap": 13,
+    "restore_seconds": 0.46159584000088216,
+    "staging_seconds": 0.42584648199954245,
+    "checkpoint_bytes": 609280539,
+    "last_logged_step": 77,
+    "verification_seconds": 0.19519478700021864
+  },
+  "validation": {
+    "metrics": "381267c61b387de6b579bfcbfb3c88acdec3dfcb875a1b113aa98ed6034b6984",
+    "sample": "748a0979419c77c5cbcf89ac05727e684db7d0651d0c99a29a313531802e88f7",
+    "independent": {
+      "mean": 3.024751623546763,
+      "rows": 32,
+      "generated": 32,
+      "completion_sha256": "d8efa7619fbdf01721ec79aa6a68dc0a3fbbdc6cac91f9ad453e5a459ff041b2",
+      "max_error": 6.683851117017525e-08
+    }
+  },
+  "seconds": {
+    "before_cancel": 10.768977756999448,
+    "cancel_to_exit": 0.6040089840007568,
+    "review": 0.3572925469998154,
+    "continuation": 9.811767680999765,
+    "evaluation": 5.951091412998721
+  },
+  "attempts": {
+    "control": {
+      "state": "succeeded",
+      "command_seconds": 10.734,
+      "gpu": {
+        "stop": null,
+        "format": "tuldok_gpu_v1",
+        "policy": {"limit_mib": 6144, "reserve_mib": 8192, "background_mib": 128},
+        "samples": 21,
+        "total_bytes": 25651314688,
+        "min_free_bytes": 21790851072,
+        "initial_free_bytes": 24418713600,
+        "peak_compute_bytes": 2619342848,
+        "peak_utilization_pct": 100,
+        "peak_background_bytes": 55623680
+      },
+      "work": {
+        "unit": "tokens",
+        "steps": 126,
+        "units": 516096,
+        "format": "tuldok_work_v4",
+        "phases": {
+          "checkpoint": {
+            "count": 1,
+            "every": 64,
+            "offset": 2,
+            "keep_last": 1,
+            "skip_last": true,
+            "elapsed_ns": 540952184,
+            "retained_bytes": 609280539
+          }
+        },
+        "timing": "synchronized",
+        "training": {
+          "variant": "full",
+          "convention": "dense-decoder-v1",
+          "total_flops": "185133491552256",
+          "warmup_steps": 2,
+          "flops_per_step": "1446355402752"
+        },
+        "workload": "python-bytes",
+        "precision": "bf16",
+        "batch_size": 8,
+        "compute_ns": 6397617278,
+        "elapsed_ns": 6974629997,
+        "data_wait_ns": 29068197,
+        "context_length": 512
+      },
+      "tokens_per_second": 73996.18334191041
+    },
+    "parent": {
+      "state": "cancelled",
+      "command_seconds": 7.773,
+      "gpu": {
+        "stop": null,
+        "format": "tuldok_gpu_v1",
+        "policy": {"limit_mib": 6144, "reserve_mib": 8192, "background_mib": 128},
+        "samples": 15,
+        "total_bytes": 25651314688,
+        "min_free_bytes": 21790851072,
+        "initial_free_bytes": 24418713600,
+        "peak_compute_bytes": 2619342848,
+        "peak_utilization_pct": 99,
+        "peak_background_bytes": 55623680
+      }
+    },
+    "child": {
+      "state": "succeeded",
+      "command_seconds": 7.434,
+      "gpu": {
+        "stop": null,
+        "format": "tuldok_gpu_v1",
+        "policy": {"limit_mib": 6144, "reserve_mib": 8192, "background_mib": 128},
+        "samples": 14,
+        "total_bytes": 25651314688,
+        "min_free_bytes": 21805531136,
+        "initial_free_bytes": 24418713600,
+        "peak_compute_bytes": 2604662784,
+        "peak_utilization_pct": 99,
+        "peak_background_bytes": 55623680
+      },
+      "work": {
+        "unit": "tokens",
+        "steps": 64,
+        "units": 262144,
+        "format": "tuldok_work_v4",
+        "phases": {
+          "checkpoint": {
+            "count": 0,
+            "every": 64,
+            "offset": 0,
+            "keep_last": 1,
+            "skip_last": true,
+            "elapsed_ns": 0,
+            "retained_bytes": null
+          }
+        },
+        "timing": "synchronized",
+        "training": {
+          "variant": "full",
+          "convention": "dense-decoder-v1",
+          "total_flops": "92566745776128",
+          "warmup_steps": 0,
+          "flops_per_step": "1446355402752"
+        },
+        "workload": "python-bytes",
+        "precision": "bf16",
+        "batch_size": 8,
+        "compute_ns": 3516363903,
+        "elapsed_ns": 3534499705,
+        "data_wait_ns": 14503383,
+        "context_length": 512
+      },
+      "tokens_per_second": 74167.21513066303
+    }
+  },
+  "packages": {"numpy": "1.26.4", "torch": "2.10.0", "safetensors": "0.7.0"},
+  "final_plans": {
+    "control": {"build": 0, "set-up": 0, "blocked": 0, "ready": 1, "built": 3},
+    "resumed": {"build": 0, "set-up": 0, "blocked": 0, "ready": 1, "built": 3}
+  }
+}
