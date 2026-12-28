@@ -4029,6 +4029,33 @@ code or existing project was modified. This check covers the
 reference adapter at preparation time. User scripts can still
 depend on other modules loaded later.
 
+## A7 · Observe an independent researcher reproducing a missed target
+
+The installation checks in A2 use automated recipients. Before a
+human session, separate the researcher's tasks from the facilitator's
+scoring and record where help, prior exposure or skips change what
+the result can support. The workflow maintainer owns
+`docs/research-walkthrough.md`, the facilitator instructions in
+`walkthrough.md` beside this plan, a link in docs/research-projects.md
+and this record. Keep actual observations separate from rehearsal.
+
+Use the published text routing study at a5f5cb62 or a full descendant
+with identical example files on a fresh private CPU installation.
+Require the participant to find a missing dependency before building,
+reproduce both summaries, distinguish reproduction from success,
+locate the largest paired loss increase and demonstrate reuse after
+a note edit. Record elapsed setup, first result and diagnosis times,
+wrong turns, help, execution counts and limitations. Target unaided
+completion within 45 minutes with no incorrect builds, including
+no new work for a note. One session cannot estimate productivity or
+establish advantages over other tools.
+
+Rehearse on an isolated full clone with a new private profile,
+an empty study environment, CPU-only commands and an offline wheel
+directory. Compare the ranked result with raw observations and
+verify unchanged run IDs after the note. Exclude automation, the
+authors and anyone who knows the answers from the human result.
+
 ## A2 · Fresh research installation and recipient diagnostics
 
 After A1 a new Python 3.12 venv with all of requirements.txt installed
