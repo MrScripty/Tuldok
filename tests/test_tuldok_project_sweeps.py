@@ -979,9 +979,21 @@ class Running(SweepCase):
             with builds.opened(self.folder) as project:
                 return sweeps.show(project, name), result['steps']
 
-        fresh, _ = build('fresh', 2)
-        earlier, _ = build('extend', 1)
-        extended, steps = build('extend', 2)
+        # Read just the timings handed to the real supervisor. A new sweep starts
+        # at normal cadence even if the preceding one just cancelled a trial.
+        intervals = []
+        write = launcher._write_description
+
+        def capture(path, *args, **kwargs):
+            write(path, *args, **kwargs)
+            timing = json.loads(Path(path).read_bytes())['timing']
+            intervals.append((timing['CANCEL_INTERVAL'], timing['WATCH_INTERVAL']))
+
+        with mock.patch.object(launcher, '_write_description', capture):
+            fresh, _ = build('fresh', 2)
+            earlier, _ = build('extend', 1)
+            extended, steps = build('extend', 2)
+        self.assertEqual(intervals, [(0.5, 0.5), (0.05, 0.5), (0.5, 0.5), (0.05, 0.5)])
         self.assertEqual([r['state'] for r in fresh['trials']], ['completed', 'pruned'])
         self.assertEqual([s['reference'] for s in steps], ['recipes/extend-002'])
         first, second = extended['trials']
