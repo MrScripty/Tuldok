@@ -3878,6 +3878,14 @@ queueing, environment checks and any time beyond the managed command.
   Errors are predicted minus observed, in seconds and bytes. Negative
   values mean underestimation. Save the original JSON before the test
   to distinguish a prospective forecast from a retrospective calculation.
+  `time_error_fraction` divides the signed error by observed command
+  seconds, with null for zero duration. `window_error_seconds` covers
+  the measured work, including data waits and scheduled tasks.
+  `outside_error_seconds` covers the rest of the command, including
+  warmup, final output and up to half a millisecond of clock rounding.
+  The two terms add to `time_error_seconds`. A positive error in one
+  can cancel a negative error in the other. Older reports can lack
+  these three fields.
 - With `--repeats`, Python `repeats=True` or JSON `"repeats": true`,
   supply 3 to 16 distinct fresh pilots and a work target or an observation.
   This mode excludes FLOP ceilings. Repeat the same command and run definition,
@@ -3889,6 +3897,10 @@ queueing, environment checks and any time beyond the managed command.
   confirmed to fit within the time limit. It describes the selected pilots
   and gives no statistical coverage guarantee. The observed errors use
   median predictions for elapsed time and each available output scenario.
+  The timing breakdown takes the outside cost at the middle total time,
+  averaging across pilots tied there. For an even number of pilots,
+  it averages those costs at the two middle times. This preserves the
+  median total even when the fastest trainer has the slowest startup.
 
 Rates can change with thermal state, sequence length, data availability,
 validation frequency or checkpoint saves. Repeat short pilots and review

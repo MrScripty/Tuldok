@@ -4203,6 +4203,38 @@ All 44 tests passed. After adding the nanosecond boundary case,
 all seven `test_tuldok_project_work_budget.Observations` tests passed.
 Ruff and Git whitespace checks passed. G8b calibration remains open.
 
+## G9 Check training forecasts against fresh commands
+
+Work on `feat/research-forecast-calibration` from PR #313 at `f1216dcd`.
+G8b left a 40% miss with no breakdown. In `tuldok_project/work_budget.py`,
+`tuldok_project/__main__.py` and `static/project-workspace/training.js`,
+report signed error relative to elapsed time and separate measured work
+from the rest of the command. Preserve the median of totals, including
+ties and even sample sizes. Require the components to add to the error.
+Cover zero duration, schedules, comparison controls and older responses
+in `tests/test_tuldok_project_{compute,work_budget}.py` and
+`tests/browser_project_workspace_training.cjs`. Update the project contract.
+
+Add a reproducible CPU check in `examples/work-budget/calibrate.py`,
+its README and `tests/test_tuldok_budget_calibration.py`. Record results in
+`g9-calibration.json` here. Run four rounds on the same shared host using
+the unmodified G8 trainer with FP32, batch 8, context 96, seed 1729,
+five warmup steps, one math thread and a 60 s cap per trial. Interleave
+three short (160 steps) and three longer (640 steps) pilots. Reverse
+the starting order on alternate rounds. Save each median forecast
+before observing a fresh 1600-step command. Compare both medians and
+the first short pilot against that same observation. Record pilot cost,
+host CPU pressure when available, and signed errors for every round.
+No retries for poor estimates. Use fresh storage, CPU-only PyTorch,
+disposable PostgreSQL and no changes to host scheduling.
+
+For each strategy require under 30% absolute time error and under 10%
+fixed output error in every round. Recommend the extra pilot work
+only if the longer strategy also lowers median absolute percentage
+error against both shorter alternatives. Report its cost even then.
+These are descriptive checks on one short CPU task. A separate GPU
+study and sustained workloads remain required.
+
 ## Remaining acceptance
 
 All other goal claims are pending. Next milestones must cover the remaining

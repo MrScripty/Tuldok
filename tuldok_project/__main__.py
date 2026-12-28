@@ -2218,6 +2218,10 @@ def _budget(arguments, dsn):
         print('The range describes these pilots only. Forecast errors use the median estimate.')
     if actual := result.get('actual'):
         print(f"Observed {actual['run'][:12]} · {actual['seconds']:.5g} s · {_size(actual['output_bytes'])}")
+        fraction = actual['time_error_fraction']
+        relative = f'{fraction:+.1%} of observed time' if fraction is not None else 'relative error unavailable'
+        print(f"Estimate minus observed · {relative} · Measured window {actual['window_error_seconds']:+.5g} s"
+              f" · Outside window {actual['outside_error_seconds']:+.5g} s")
         _columns([('estimate minus observed', 'time (s)', 'fixed output (B)', 'linear growth (B)'),
                   ('error', f"{actual['time_error_seconds']:+.5g}", actual['fixed_output_error_bytes'],
                    actual['linear_output_error_bytes'] if actual['linear_output_error_bytes'] is not None else 'unavailable')])

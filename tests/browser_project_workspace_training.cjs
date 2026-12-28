@@ -414,7 +414,28 @@ with open("gpu.lock", "a") as slot:
     await slide(byKey('budget-id'), observed);
     await update(1);
     assert.ok((await readAside()).includes('Observed ') && (await readAside()).includes(observed));
+    assert.match(await readAside(), /Measured window .*Outside window /);
+    assert.match(await readAside(), /% of observed time/);
     await fits();
+    // An earlier service can return only the total error.
+    await evaluate(`(() => {
+      const p = window.TuldokProject, call = p.call;
+      p.call = async (name, args) => {
+        if (name !== 'training_budget') return call(name, args);
+        p.call = call;
+        const result = await call(name, args);
+        const actual = result.forecast.actual;
+        delete actual.time_error_fraction;
+        delete actual.window_error_seconds;
+        delete actual.outside_error_seconds;
+        return result;
+      };
+      return true;
+    })()`);
+    await slide(byKey('budget-hours'), 3);
+    await update(1);
+    assert.ok((await readAside()).includes(observed));
+    assert.doesNotMatch(await readAside(), /Outside window|% of observed time|NaN/);
     await evaluate(`(() => {
       const p = window.TuldokProject, call = p.call;
       p.call = (name, args) => {
@@ -453,6 +474,7 @@ with open("gpu.lock", "a") as slot:
   await choose(byKey('budget-candidate'), observed);
   await update(3);
   assert.match(await readAside(), /Predicted minus observed output/);
+  assert.match(await readAside(), /Measured window .*Outside window /);
   await load('light', incomplete);
   await click(byKey('budget-open')); await showForecast(1);
   await choose(byKey('budget-mode'), 'units');

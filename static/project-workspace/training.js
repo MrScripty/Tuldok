@@ -553,6 +553,15 @@ window.LabTraining = (() => {
         (error < 0 ? ' too short' : ' too long');
       box.append(h('strong', null, 'Observed ' + duration(actual.seconds) + ' · ' + storage(actual.output_bytes)),
         h('span', 'small mono', actual.run), h('span', null, difference + '.'));
+      if (actual.window_error_seconds != null && actual.outside_error_seconds != null) {
+        const signed = n => (n > 0 ? '+' : '') + n.toPrecision(3);
+        const fraction = actual.time_error_fraction;
+        const relative = fraction == null ? 'Relative error unavailable' :
+          (fraction > 0 ? '+' : '') + (100 * fraction).toFixed(1) + '% of observed time';
+        box.appendChild(h('span', 'small', 'Estimate minus observed · ' + relative +
+          ' · Measured window ' + signed(actual.window_error_seconds) + ' s · Outside window ' +
+          signed(actual.outside_error_seconds) + ' s'));
+      }
       const delta = n => n == null ? 'unknown' : (n > 0 ? '+' : '') + n + ' B';
       box.appendChild(h('span', 'small', 'Predicted minus observed output · Fixed ' + delta(actual.fixed_output_error_bytes) +
         ' · Linear ' + delta(actual.linear_output_error_bytes) + ('scheduled_output_error_bytes' in actual ?
