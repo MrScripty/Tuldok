@@ -12,6 +12,7 @@ annotations/ may also hold the
 line files of its tasks, <name>.jsonl (spec-d4.md section 2), which it reads
 as text; whether each has its task is check.py's rule too.
 """
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 import errno
 import hashlib
@@ -90,8 +91,9 @@ class Missing(Unsafe):
     """An absent file can be distinguished from an unsafe entry for optional reads."""
 
 
-def read(directory_fd, name, limit):
-    """Return the bytes of a regular file, refusing links, other file types and oversize files."""
+@contextmanager
+def regular_file(directory_fd, name, limit):
+    """Open one leaf. The reader must still guard against growth while reading."""
     try:
         fd = os.open(name, _FILE_FLAGS, dir_fd=directory_fd)
     except OSError as exc:
@@ -106,6 +108,14 @@ def read(directory_fd, name, limit):
             raise Unsafe('This is not a regular file; replace it with one.')
         if info.st_size > limit:
             raise Unsafe(f'The file is {info.st_size} bytes; the limit for this file is {limit} bytes.')
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def read(directory_fd, name, limit):
+    """Return the bytes of a regular file, refusing links, other file types and oversize files."""
+    with regular_file(directory_fd, name, limit) as fd:
         chunks, size = [], 0
         while size <= limit:
             chunk = os.read(fd, min(1024 * 1024, limit + 1 - size))
@@ -116,6 +126,20 @@ def read(directory_fd, name, limit):
         if size > limit:
             raise Unsafe(f'The file grew past the limit of {limit} bytes while it was read.')
         return b''.join(chunks)
+
+
+def read_relative(root, path, limit):
+    """Read a bounded leaf below root without following links in any component."""
+    if documents.relative_path_problem(path):
+        raise Unsafe('Choose a relative file path under the product directory.')
+    *parts, name = path.split('/')
+    fd = os.open(root, DIRECTORY_FLAGS)
+    try:
+        for part in parts:
+            child = os.open(part, DIRECTORY_FLAGS, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        return read(fd, name, limit)
     finally:
         os.close(fd)
 

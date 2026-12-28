@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tuldok_project import contamination, integrity
+from tuldok_project import contamination, folder, integrity
 from tuldok_project.errors import ProjectError
 
 
@@ -156,6 +156,56 @@ class Contamination(unittest.TestCase):
             with patch.object(contamination, 'TOTAL_TEXT_BYTES', 8):
                 self.assertEqual(contamination.compare(data, files)['status'], 'no_match')
 
+    def test_corpus_limits_count_references_and_unselected_bytes_but_only_selected_phrases(self):
+        body = b'blue water sky ' + b' ' * ((1 << 19) - 15)
+        records = [dict(id=split, path='a/b', kind='text', split=split, text='small blue sky')
+                   for split in ('train', 'dev')]
+        training = self.product(records, {'a/b': body})
+        exam = self.product([text('q', 'blue water sky')])
+        report = contamination.compare(training, exam, train_split='train', corpus_mib=1, phrase_words=2)
+        side = report['training']
+        self.assertEqual((side['manifest_bytes'], side['file_text_bytes'], side['phrase_windows']),
+                         ((Path(training['directory']) / 'records.jsonl').stat().st_size, 1 << 20, 4))
+        self.assertEqual(report['benchmark']['phrase_windows'], 2)
+        self.assertEqual(report['examples'][0]['training_by_reason'], dict(phrase='train', normalized_text='train'))
+        self.assertEqual(report['corpus_mib'], 1)
+        oversized = self.product(records, {'a/b': body + b'!'})
+        with self.assertRaisesRegex(ProjectError, 'training.*text'):
+            contamination.compare(oversized, exam, train_split='train', corpus_mib=1)
+        for invalid in (True, 0, -1, 1.25, 4097, '1'):
+            with self.subTest(invalid=invalid), self.assertRaises(ProjectError):
+                contamination.compare(training, exam, corpus_mib=invalid)
+
+    def test_manifest_at_limit_includes_blank_lines_and_no_final_newline(self):
+        product = self.product([])
+        path = Path(product['directory']) / 'records.jsonl'
+        last = json.dumps(text('last', 'end of file')).encode()
+        path.write_bytes((b' ' * 1023 + b'\n') * 1023 + last.ljust(1024))
+        product['content_sha256'] = integrity.tree_digest(path.parent)
+        report = contamination.compare(product, product, corpus_mib=1)
+        self.assertEqual(report['training']['manifest_bytes'], 1 << 20)
+        self.assertEqual(report['matched'], 1)
+        path.write_bytes(path.read_bytes() + b' ')
+        product['content_sha256'] = integrity.tree_digest(path.parent)
+        with self.assertRaisesRegex(ProjectError, 'benchmark.*records.jsonl'):
+            contamination.compare(product, product, corpus_mib=1)
+
+    def test_long_passage_windows_are_not_lost_or_repeated_at_buffer_boundaries(self):
+        words = [str(i) for i in range(6000)]
+        training = self.product([text('row', ' '.join(words))])
+        for width in (2, 3, 64):
+            cases = [text(str(i), ' '.join(words[i:i + width])) for i in (0, 2047, 2048, 4095, 6000 - width)]
+            result = contamination.compare(training, self.product(cases), phrase_words=width)
+            self.assertEqual(result['training']['phrase_windows'], 6001 - width)
+            self.assertEqual(result['by_reason'], dict(phrase=5))
+
+    def test_oversized_unselected_file_and_damaged_unselected_utf8_still_refuse(self):
+        records = [text('selected', 'clean', split='train'), dict(id='held', path='body', kind='text', split='dev')]
+        exam = self.product([text('q', 'disjoint')])
+        for raw in (b'x' * ((1 << 20) + 1), b'\xff'):
+            with self.assertRaises(ProjectError):
+                contamination.compare(self.product(records, {'body': raw}), exam, train_split='train', corpus_mib=128)
+
     def test_replacement_between_verified_walks_and_nonregular_files(self):
         data = self.product([dict(id='x', kind='text', path='a')], {'a': b'1234'})
         path = Path(data['directory']) / 'a'
@@ -176,6 +226,57 @@ class Contamination(unittest.TestCase):
         os.mkfifo(path)
         with self.assertRaises(ProjectError):
             contamination.compare(data, data)
+
+    def test_same_size_manifest_substitution_on_second_pass_cannot_publish_a_match(self):
+        training = self.product([text('a', 'original')])
+        exam = self.product([text('b', 'modified')])
+        index = contamination._payloads
+
+        def change(root, *args):
+            files = index(root, *args)
+            if root == str(training['directory']):
+                path = Path(root) / 'records.jsonl'
+                path.write_bytes(path.read_bytes().replace(b'original', b'modified'))
+            return files
+
+        with patch.object(contamination, '_payloads', change), self.assertRaisesRegex(ProjectError, 'changed'):
+            contamination.compare(training, exam)
+
+    def test_text_read_rechecks_digest_and_refuses_links_after_the_tree_walk(self):
+        exam = self.product([text('q', 'other')])
+        read = folder.read_relative
+        for mode in ('bytes', 'link', 'parent', 'fifo'):
+            data = self.product([dict(id='x', kind='text', path='sub/a')], {'sub/a': b'first'})
+            path = Path(data['directory']) / 'sub/a'
+
+            def change(root, relative, limit):
+                if mode == 'bytes':
+                    path.write_bytes(b'other')
+                elif mode == 'parent':
+                    target = path.parent.rename(path.parent.with_name('saved'))
+                    path.parent.symlink_to(target)
+                else:
+                    target = path.rename(path.with_name('saved'))
+                    if mode == 'link':
+                        path.symlink_to(target)
+                    else:
+                        os.mkfifo(path)
+                return read(root, relative, limit)
+
+            with self.subTest(mode=mode), patch.object(folder, 'read_relative', change), self.assertRaises(ProjectError):
+                contamination.compare(data, exam)
+
+    def test_distinct_payload_path_budget_and_long_source_labels(self):
+        label = 'long' * 12000
+        left = self.product([dict(id=k, kind='file', path='abc', meta=dict(source=label)) for k in 'ab'],
+                            {'abc': b'train'})
+        right = self.product([text('q', 'test', source=label)])
+        with patch.object(contamination, 'MAX_PATH_BYTES', 3):
+            result = contamination.compare(left, right, group_by=['meta.source'])
+        self.assertEqual(result['examples'], [dict(benchmark='q', training_by_reason={'meta.source': 'a'})])
+        self.assertNotIn(label, json.dumps(result))
+        with patch.object(contamination, 'MAX_PATH_BYTES', 2), self.assertRaisesRegex(ProjectError, 'paths'):
+            contamination.compare(left, right)
 
     def test_fifty_thousand_training_records_with_planted_excerpts(self):
         training = self.product(text(f'row{i}', f'prefix key{i} sample{i} value{i} suffix') for i in range(50_000))
