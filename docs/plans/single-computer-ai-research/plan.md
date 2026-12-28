@@ -16,6 +16,8 @@ Dataset safeguards have evidence through D9a, including
 compatibility. Indexed inspection has CPU evidence through M3. M4 links
 two decoder checkpoints to validation changes, attention and exact
 update replays. [Open the offline comparison](m4-reference.html).
+M5 verifies [full local scans](m5-scans.json) through one billion
+BF16 values per model and finds a single change missed by sampling.
 G1 through
 G1b cover GPU admission, wait visibility and device masking with CPU stand-ins.
 G2 through G2b cover ordinary CUDA declarations, trials and committed
@@ -4400,6 +4402,119 @@ preserved the staged edit through approval and linked the restored run
 to its parent. No failed requests or script errors. Ruff, Node syntax and
 Git whitespace checks passed. Next compare multiple durations and seeds
 under recorded load before interpreting accuracy for long runs.
+
+## M5 Full billion-parameter comparisons
+
+Base `feat/research-full-weight-scan` on #315 at `6c6798ae`. The M3
+fixture refused a full read at one billion parameters. The 315,392-value
+sample misses most positions. Provide an explicit local read of up to
+one billion matched parameters per side across direct SafeTensors files
+or indexes. Preserve all existing service, archive, sample and graph
+limits. The scan reads finished products after closing the database,
+with existing product confinement and change detection. Return no partial
+report after a failed read. Existing same-user trust and retained product
+assumptions apply.
+
+Own `tuldok_project/{inside_weights,v1,__main__}.py`,
+`tests/test_tuldok_project_weights.py`, `scripts/check_weight_comparison.py`,
+`docs/contracts/project-folder.md`, this ledger and `m5-scans.json`.
+Reuse the current reader and Python reductions by default. Offer explicit
+NumPy acceleration for local scans to avoid Python work per scalar.
+Test NumPy 2.3.5 as in the CPU research examples, using bounded raw
+buffers, float64 arithmetic and single-threaded sums. NumPy has array
+conversion and reductions without needing a training runtime. A mandatory
+dependency would affect every reader installation. Keep the optional
+import local to the scan and reject an unavailable requested engine.
+Validate CLI and Python against the same managed products, including
+different partitions, late differences, layers, malformed and unreadable
+files, nonfinite inputs, piece boundaries and partial coverage.
+
+Keep the M3 four-value oracle, 77 tensors, fresh Linux processes and
+under 128 MiB VmHWM per reader. Check the unsampled norm within 1e-12
+relative error, all parameter counts and full coverage. Measure one full
+Python BF16 scan at 1B and three NumPy scans there, with eight and nine
+shards. Target under 30 seconds per accelerated scan on this CPU.
+Also compare three accelerated scans each of 100M FP16 and FP32 and the
+original 20,029,440 BF16 case. Retain misses. Use the same host, warm
+files, CPU only and no GPU or throughput claims about training.
+
+### M5 Discovery and independent validation
+
+Link from `docs/research-projects.md` so that a user of the installed
+profile can find the full scan. Include CLI coverage and exit status in
+the contract. Repeat the M3 seed-173 PyTorch check in the weight tests
+for both engines, comparing both norms, difference, relative change,
+largest change and cosine within 1e-10 relative or 1e-14 absolute error.
+Check the raw M5 results against the analytical norm and run matrix.
+
+The timing fixture calls the reader directly. Separately, adopt two
+BF16 products into a disposable PostgreSQL project with 77 tensors and
+different partitions. Change only element 512 (zero-based) of the last
+tensor from 1 to 2. Require a 4,096-value-per-tensor service sample to
+miss it with incomplete coverage and the CLI to find exactly one changed
+tensor, norm and maximum both 1, with complete coverage. Run the same
+fixture at 630,784 and one billion parameters per side.
+
+### M5 measurements
+
+Reader and fixture at `5aad349c`, CLI and Python entry points at
+`45c99081`. Linux Mint 22.2, Intel Core Ultra 9 275HX, CPython 3.12.3,
+NumPy 2.3.5. The [13 measurements](m5-scans.json) time each reader in
+a fresh process, including the optional NumPy import. Peak memory is
+Linux VmHWM for the reader. Fixture generation, CLI display, database
+access and filesystem cache memory are outside these measurements.
+The paired models have different shard partitions. Zero shards means
+one direct file per side.
+
+| Engine | Precision | Parameters per side | Shards left/right | Seconds in order | Peak MiB |
+| --- | --- | ---: | --- | --- | --- |
+| Python | BF16 | 1,000,000,000 | 8/9 | 126.4059 | 37.09 |
+| NumPy | BF16 | 1,000,000,000 | 8/9 | 4.2405, 4.2564, 4.2102 | 50.02–50.20 |
+| NumPy | FP16 | 100,000,000 | 4/5 | 0.7340, 0.7258, 0.7364 | 49.16–49.29 |
+| NumPy | FP32 | 100,000,000 | 4/5 | 0.7228, 0.7156, 0.7225 | 50.20–50.34 |
+| NumPy | BF16 | 20,029,440 | 0/0 | 0.2272, 0.2312, 0.2277 | 50.71–50.94 |
+
+Every run read all 77 tensors and matched the analytical L2 difference
+exactly. At one billion values the expected norm was 19364.916731037083.
+The NumPy path met the 30 s target. These synthetic, recently written
+files fit in the host's filesystem cache. One Python run and three
+NumPy runs cannot establish a portable speedup. Check cold reads and
+representative trained checkpoints separately before budgeting them.
+
+Use an isolated CPU interpreter with the application requirements and
+NumPy. The largest temporary fixture needs about 4 GB. Allow headroom.
+
+```bash
+export CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+reader=scripts/check_weight_comparison.py
+nice -n 10 python "$reader" --scan python --dtype BF16 --parameters 1000000000 --shards 8
+nice -n 10 python "$reader" --scan numpy --dtype BF16 --parameters 1000000000 --shards 8 --runs 3
+nice -n 10 python "$reader" --scan numpy --dtype F16 --parameters 100000000 --shards 4 --runs 3
+nice -n 10 python "$reader" --scan numpy --dtype F32 --parameters 100000000 --shards 4 --runs 3
+nice -n 10 python "$reader" --scan numpy --dtype BF16 --runs 3
+```
+
+Both engines passed the independent CPU PyTorch 2.14.0+cpu check on
+3,447,873 BF16/FP32 values written with safetensors 0.8.0. The separate
+adoption experiment used one billion ones per model and changed just
+one to a two. The service refused the unsampled request at its original
+ceiling. The sample reported L2 zero and incomplete coverage. The CLI
+returned complete coverage with L2 and largest difference 1 and only
+`block.76.weight` changed. The same test passes at its default smaller
+size with the Python engine. CLI and Python also passed without NumPy
+installed. No model was trained or loaded onto the GPU.
+
+Final verification passed 217 tests in 138.227 s with the CPU reference
+packages and isolated PostgreSQL. Run from the repository root after
+setting `TULDOK_DATABASE_URL` to a disposable database. The opt-in
+large fixture checks for at least 9 GiB free on the temporary volume.
+Ruff and Git whitespace checks passed.
+
+```bash
+export CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+PYTHONPATH=tests:. TULDOK_LARGE_WEIGHT_TEST=1 python -m unittest \
+  test_tuldok_project_{weights,inside,model_graph,fields,service,http,v1,cli}
+```
 
 ## Remaining acceptance
 

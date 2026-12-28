@@ -1,5 +1,6 @@
 """Measure direct or sharded SafeTensors comparisons in a fresh Linux process, using synthetic known values."""
 import argparse
+from importlib import metadata
 import json
 import math
 from pathlib import Path
@@ -56,7 +57,9 @@ def main():
                         default=20_029_440)
     parser.add_argument('--shards', type=int, choices=range(0, 77), default=0, metavar='N',
                         help='Split left into N files and right into N+1. Zero selects direct files.')
-    parser.add_argument('--sample-per-tensor', type=int)
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument('--sample-per-tensor', type=int)
+    scope.add_argument('--scan', choices=('python', 'numpy'), help='Use the explicit local full scan.')
     parser.add_argument('--runs', type=int, default=1)
     parser.add_argument('--fixture', type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -69,8 +72,8 @@ def main():
     each = args.parameters // 77 // 4 * 4
     sizes = [each] * 76 + [args.parameters - 76 * each]
     compared = sum(min(size, cap) if cap else size for size in sizes)
-    if compared > 150_000_000:
-        parser.error('The billion-parameter fixture requires an explicit sample within the direct read limit.')
+    if not args.scan and compared > inside_weights.STREAM_VALUES // 2:
+        parser.error('Use --scan or request a sample within the interactive read limit.')
     expected = math.sqrt(sum((x - y) ** 2 for x, y in zip(left, right)) * (compared // 4))
     if args.fixture is None:
         with tempfile.TemporaryDirectory() as root:
@@ -82,18 +85,24 @@ def main():
     product = inside.Product('cpu-check', args.fixture)
     suffix = '.safetensors.index.json' if args.shards else '.safetensors'
     start = time.perf_counter()
-    result = inside_weights.weights_compare(product, path='a' + suffix, other=product,
-                                            other_path='b' + suffix, sample_per_tensor=cap)
+    pair = dict(path='a' + suffix, other=product, other_path='b' + suffix)
+    if args.scan:
+        result = inside_weights.scan_weights(product, **pair, engine=args.scan)
+    else:
+        result = inside_weights.weights_compare(product, **pair, sample_per_tensor=cap)
     elapsed = time.perf_counter() - start
     status = Path('/proc/self/status').read_text().splitlines()
     peak = next(int(line.split()[1]) for line in status if line.startswith('VmHWM:')) / 1024
     measured = result['total']['difference_norm']
     cover = result['coverage']
     print(json.dumps(dict(dtype=args.dtype, tensors=len(result['tensors']), unread=len(result['unread']),
+                          engine=result.get('engine', 'interactive'), python=sys.version.split()[0],
+                          numpy=metadata.version('numpy') if args.scan == 'numpy' else None,
                           parameters=args.parameters, compared=result['total']['parameters'], expected=expected,
                           measured=measured, shards=args.shards, sample_per_tensor=cap, complete=cover['complete'],
                           seconds=elapsed, peak_mib=peak)))
     if (cover['complete'] != (compared == args.parameters) or len(result['tensors']) != len(sizes)
+            or result['unread'] or result['total']['nonfinite'] or cover['compared_parameters'] != compared
             or cover['here_parameters'] != args.parameters or cover['other_parameters'] != args.parameters
             or result['total']['parameters'] != compared or measured is None
             or not math.isclose(measured, expected, rel_tol=1e-12) or peak >= 128):

@@ -174,6 +174,13 @@ direct PyTorch, generates samples and checks which cases got worse.
 Use [the smaller regression study](../examples/ablation-matrix/) to
 learn the same CLI and Python workflow with three variants.
 
+To see which weights changed, run
+`tu compare-weights PROJECT CANDIDATE model.safetensors BASELINE model.safetensors`
+with the two finished run IDs. The [full weight scan](contracts/project-folder.md#scan-large-checkpoints-locally)
+also accepts sharded indexes and compares up to one billion matched
+parameters. Use `--engine numpy` for faster CPU scans when NumPy is
+installed in the application interpreter.
+
 The [character flow walkthrough](../examples/character-flow/) trains
 an image generator on Kuzushiji-MNIST. Compare two conditioning methods
 with identical starting noise, inspect intermediate images, recover

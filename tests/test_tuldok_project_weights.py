@@ -10,6 +10,8 @@ directory. No GPU is used.
 """
 import builtins
 import hashlib
+from importlib import metadata
+import importlib.util
 import json
 import math
 import os
@@ -294,6 +296,50 @@ class Sharded(ReaderCase):
     def compare(self):
         return inside_weights.weights_compare(self.product, path=self.index, other=self.product, other_path=self.initial)
 
+    def scan(self, **kwargs):
+        return inside_weights.scan_weights(self.product, path=self.index, other=self.product,
+                                           other_path=self.initial, **kwargs)
+
+    def test_explicit_local_scan_has_a_separate_bounded_read_budget(self):
+        with mock.patch.object(inside_weights, 'STREAM_VALUES', 2):
+            self.refused('too-large', self.compare)
+            scan = self.scan()
+        self.assertEqual(scan['engine'], 'python')
+        self.assertEqual(scan['format'], 'tuldok_weight_scan_v1')
+        self.assertTrue(scan['coverage']['complete'])
+        self.assertEqual(scan['total']['difference_norm'], 1)
+        with mock.patch.object(inside_weights, 'SCAN_VALUES', 2):
+            with mock.patch.object(inside_weights, '_reader', side_effect=AssertionError):
+                self.refused('too-large', self.scan)
+            result = self.scan(select_layers=['block.2'])
+            self.assertEqual(result['total']['parameters'], 1)
+            self.assertTrue(result['coverage']['selection_complete'])
+            self.assertFalse(result['coverage']['complete'])
+        self.refused('invalid', self.scan, engine='auto')
+        with mock.patch.dict(sys.modules, {'numpy': None}):
+            self.refused('not-ready', self.scan, engine='numpy')
+            self.assertEqual(self.scan()['total'], scan['total'])
+        for path in ['x.npz', 'model.pt', 'data.zip!a.safetensors']:
+            self.write(path.split('!')[0], b'not a model')
+            self.refused('unsupported', inside_weights.scan_weights, self.product, path=path,
+                         other=self.product, other_path=self.index)
+
+    @unittest.skipUnless(importlib.util.find_spec('numpy'), 'Optional NumPy engine')
+    def test_numpy_scan_checks_mixed_shards_and_replacement(self):
+        result = self.scan(engine='numpy')
+        self.assertEqual(result['total'], self.compare()['total'])
+        self.assertEqual(result['engine'], 'numpy')
+        original = inside_weights._compare_tensors
+
+        def replace(*args, **kwargs):
+            value = original(*args, **kwargs)
+            p = Path(self.root, self.b)
+            self.write('new', p.read_bytes()).replace(p)
+            return value
+
+        with mock.patch.object(inside_weights, '_compare_tensors', replace):
+            self.refused('stale', self.scan, engine='numpy')
+
     def test_change_only_in_last_shard_across_different_partitions(self):
         result = self.compare()
         self.assertTrue(result['coverage']['complete'])
@@ -435,6 +481,85 @@ class Sharded(ReaderCase):
 
 
 class Compare(ReaderCase):
+    def test_scans_match_independent_mixed_precision_pytorch_reduction(self):
+        try:
+            if not metadata.version('torch').endswith('+cpu'):
+                self.skipTest('Use the CPU-only PyTorch reference environment.')
+            metadata.version('numpy')
+            metadata.version('safetensors')
+        except metadata.PackageNotFoundError:
+            self.skipTest('Optional CPU reference packages')
+        import torch
+        from safetensors.torch import save_file
+
+        generator = torch.Generator(device='cpu').manual_seed(173)
+
+        def side(label, dtype, shards):
+            tensors = {f'layer.{i}.weight': torch.randn(513, 517, generator=generator, device='cpu').to(dtype)
+                       for i in range(13)}
+            mapping = {key: f'{label}-{i % shards}.safetensors' for i, key in enumerate(tensors)}
+            for shard in set(mapping.values()):
+                save_file({key: t for key, t in tensors.items() if mapping[key] == shard},
+                          Path(self.root, shard))
+            index = label + '.safetensors.index.json'
+            self.write(index, json.dumps(dict(weight_map=mapping)).encode())
+            return index, torch.cat([t.flatten().double() for t in tensors.values()])
+
+        a, x = side('a', torch.bfloat16, 3)
+        b, y = side('b', torch.float32, 5)
+        left, right, diff = (torch.linalg.vector_norm(t).item() for t in (x, y, x - y))
+        expected = dict(norm=left, other_norm=right, difference_norm=diff,
+                        largest_change=(x - y).abs().max().item(), relative_change=diff / right,
+                        cosine=torch.dot(x, y).item() / (left * right))
+        for engine in ('python', 'numpy'):
+            result = inside_weights.scan_weights(self.product, path=a, other=self.product, other_path=b,
+                                                  engine=engine)
+            self.assertTrue(result['coverage']['complete'])
+            self.assertEqual(result['total']['parameters'], x.numel())
+            for key, value in expected.items():
+                with self.subTest(engine=engine, key=key):
+                    self.assertTrue(math.isclose(result['total'][key], value, rel_tol=1e-10, abs_tol=1e-14))
+
+    @unittest.skipUnless(importlib.util.find_spec('numpy'), 'Optional NumPy engine')
+    def test_scan_compares_every_piece_in_float64_and_reports_unreadable_data(self):
+        import numpy as np
+
+        def scan(engine):
+            return inside_weights.scan_weights(self.product, path='a.safetensors', other=self.product,
+                                               other_path='b.safetensors', engine=engine)
+
+        # One difference after the first piece and a BF16 subnormal.
+        n = inside_weights._PIECE + 1
+        self.write('a.safetensors', safetensors([
+            ('w', 'BF16', (n,), b'\x00\x40' * (n - 1) + b'\x80\xbf'),
+            ('tiny', 'BF16', (1,), b'\x01\x00'),
+            ('max', 'F32', (1,), packed('F32', [3e38])),
+            ('bad', 'BF16', (2,), struct.pack('<2H', 0x7f80, 0x7fc0)),
+            ('unknown', 'F8_E4M3', (1,), b'\x01'),
+            ('left', 'I32', (1,), packed('I32', [1])),
+        ]))
+        self.write('b.safetensors', safetensors([
+            ('w', 'F16', (n,), struct.pack('<e', 2) * n),
+            ('tiny', 'F16', (1,), b'\x00\x00'),
+            ('max', 'F32', (1,), packed('F32', [-3e38])),
+            ('bad', 'F32', (2,), packed('F32', [float('-inf'), 0])),
+            ('unknown', 'F32', (1,), packed('F32', [0])),
+        ]))
+        with np.errstate(all='raise'):
+            result = scan('numpy')
+            self.assertEqual(np.geterr()['invalid'], 'raise')
+        self.assertEqual(result, dict(scan('python'), engine='numpy'))
+        self.assertFalse(result['coverage']['selection_complete'])
+        self.assertEqual(result['only_here'], ['left'])
+        self.assertEqual(result['unread'][0]['array'], 'unknown')
+        self.assertEqual(result['total']['nonfinite'], 3)
+        self.assertIsNone(result['total']['difference_norm'])
+        w, tiny, large, bad = result['tensors']
+        self.assertEqual(w['difference_norm'], 3)
+        self.assertEqual(tiny['difference_norm'], 2 ** -133)
+        self.assertGreater(large['difference_norm'], 5.9e38)
+        self.assertIsNone(bad['largest_change'])
+        json.dumps(result, allow_nan=False)
 
     def compare(self, path, other_path, other=None):
         result = inside_weights.weights_compare(self.product, path=path, other=other or self.product,
@@ -696,6 +821,118 @@ class WeightsProducts(builds_base.BuildCase):
 @unittest.skipUnless(builds_base.DATABASE, 'TULDOK_DATABASE_URL is not set; database tests need a disposable cluster.')
 class Operations(WeightsProducts):
 
+    def test_full_scan_finds_one_change_outside_the_interactive_sample(self):
+        from scripts.check_weight_comparison import model
+        from test_tuldok_project_cli import run
+
+        def declare(document):
+            document['run']['outputs'] = {'model': {'path': 'weights', 'role': 'weights'}}
+
+        self.edit('recipes/fit-a', declare)
+        large = os.environ.get('TULDOK_LARGE_WEIGHT_TEST') == '1'
+        n = 1_000_000_000 if large else 77 * 8192
+        if large:
+            self.assertGreater(shutil.disk_usage(self.temporary).free, 9 << 30)
+        each = n // 77 // 4 * 4
+        sizes = [each] * 76 + [n - 76 * each]
+        runs = []
+        for shards in (8, 9):
+            root = self.temporary / f'model-{shards}'
+            root.mkdir()
+            model(root, 'model', shards, 'BF16', sizes, (1, 1, 1, 1))
+            if shards == 9:
+                with (root / 'model-00009-of-00009.safetensors').open('r+b') as handle:
+                    handle.seek(-2 * (sizes[-1] - 512), os.SEEK_END)
+                    handle.write(struct.pack('<H', 0x4000))
+            files = {'weights/' + p.name: str(p) for p in root.iterdir()}
+            manifest = dict(format='tuldok_adoption_v1', products=[dict(reference='recipes/fit-a', files=files)])
+            with self.opened() as project:
+                done = adoption.adopt(project, adoption.make_plan(project, manifest, replace=True))
+            runs.append(done['entries'][0]['run_id'])
+        path = 'weights/model.safetensors.index.json'
+        args = dict(run=runs[1], path=path, other_run=runs[0], other_path=path, sample_per_tensor=4096)
+        sample = self.service.call('weights_compare', args, OWNER, contract_version=3)
+        self.assertEqual(sample['total']['parameters'], 77 * 4096)
+        self.assertFalse(sample['coverage']['complete'])
+        self.assertEqual(sample['total']['difference_norm'], 0)
+        if large:
+            with self.assertRaises(store.ProjectError) as refused:
+                self.call('weights_compare', **{k: v for k, v in args.items() if k != 'sample_per_tensor'})
+            self.assertEqual(refused.exception.code, 'too-large')
+        engine = 'numpy' if large else 'python'
+        result = run('compare-weights', self.folder, runs[1], path, runs[0], path, '--json', '--engine', engine)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        scan = json.loads(result.stdout)
+        self.assertTrue(scan['coverage']['complete'])
+        self.assertEqual(scan['total']['parameters'], n)
+        self.assertEqual(scan['total']['difference_norm'], 1)
+        self.assertEqual(scan['total']['largest_change'], 1)
+        self.assertEqual([r['array'] for r in scan['tensors'] if r['difference_norm']], ['block.76.weight'])
+
+    def test_cli_does_not_report_a_clean_scan_for_nonfinite_values(self):
+        from test_tuldok_project_cli import run
+
+        (first, before), (second, after) = self.runs_made
+        path = 'model.safetensors'
+        for folder in (before, after):
+            weights = [(f'layer.{i}.weight', 'F32', [1], packed('F32', [i if folder == after else 0]))
+                       for i in range(25)]
+            value = float('nan') if folder == after else 0
+            weights.append(('last', 'F32', [1], packed('F32', [value])))
+            (folder / path).write_bytes(safetensors(weights))
+        args = ['compare-weights', self.folder, second, path, first, path]
+        shown = run(*args)
+        self.assertEqual(shown.returncode, 3, shown.stderr)
+        self.assertIn('nonfinite values 1', shown.stdout)
+        self.assertIn('Showing 20 tensors', shown.stdout)
+        self.assertLess(shown.stdout.index("'last'"), shown.stdout.index("'layer.24.weight'"))
+        self.assertNotIn("'layer.0.weight'", shown.stdout)
+        export = run(*args, '--json')
+        self.assertEqual(export.returncode, 3)
+        report = json.loads(export.stdout)
+        self.assertTrue(report['coverage']['complete'])
+        self.assertIsNone(report['total']['difference_norm'])
+        self.assertEqual(len(report['tensors']), 26)
+
+    def test_local_weight_scan_resolves_historical_runs_and_keeps_partial_coverage_visible(self):
+        from test_tuldok_project_cli import run
+        from tuldok_project import v1
+
+        (first, before), (second, after) = self.runs_made
+        path = 'model.safetensors.index.json'
+        for root, tensor in [(before, 'old'), (after, 'new')]:
+            (root / path).write_text(json.dumps({'weight_map': {tensor: 'part.safetensors',
+                                                               'body.weight': 'part.safetensors'}}))
+            (root / 'part.safetensors').write_bytes(safetensors([
+                ('body.weight', 'F32', [1], packed('F32', [1 if root == before else 3])),
+                (tensor, 'I8', [1], packed('I8', [1]))]))
+        args = [self.folder, second[:10], path, first, path]
+        result = v1.compare_weights(*args)
+        self.assertEqual(result['source'], dict(run=second, path=path, other_run=first, other_path=path))
+        self.assertEqual(result['only_here'], ['new'])
+        self.assertEqual(result['only_there'], ['old'])
+        self.assertEqual(result['total']['difference_norm'], 2)
+        self.assertFalse(result['coverage']['complete'])
+        shown = run('compare-weights', *args, '--json')
+        self.assertEqual(shown.returncode, 3, shown.stderr)
+        self.assertEqual(json.loads(shown.stdout), result)
+        shown = run('compare-weights', *args)
+        self.assertEqual(shown.returncode, 3)
+        self.assertIn('Incomplete selection', shown.stdout)
+        self.assertIn('body.weight', shown.stdout)
+        shown = run('compare-weights', *args, '--layer', 'body')
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertIn('Selected layers only', shown.stdout)
+        self.assertIn('1 of 2', shown.stdout)
+        self.assertEqual(v1.capabilities()['weight_scan']['format'], result['format'])
+        with self.assertRaises(store.ProjectError):
+            v1.compare_weights(self.folder, second, '../outside.safetensors', first, path)
+        if importlib.util.find_spec('numpy'):
+            shown = run('compare-weights', *args, '--engine', 'numpy', '--layer', 'body', '--json')
+            self.assertEqual(shown.returncode, 0, shown.stderr)
+            self.assertEqual(json.loads(shown.stdout), dict(v1.compare_weights(*args, select_layers=['body']),
+                                                            engine='numpy'))
+
     def test_indexed_sampling_with_the_negotiated_contract(self):
         (first, before), (second, after) = self.runs_made
         path = 'model.safetensors.index.json'
@@ -765,6 +1002,32 @@ class Operations(WeightsProducts):
         self.assertEqual(before, after)
         with self.opened() as project:
             self.assertEqual(project._execute('SELECT count(*) FROM {schema}.activity').fetchone()[0], 0)
+
+
+class ScanEvidence(unittest.TestCase):
+    def test_recorded_scans_match_the_full_analytical_pattern(self):
+        path = Path(__file__).resolve().parents[1] / 'docs/plans/single-computer-ai-research/m5-scans.json'
+        record = json.loads(path.read_text())
+        self.assertEqual(record['protocol'], 'M5')
+        expected = [('python', 'BF16', 1_000_000_000, 8)]
+        expected += [('numpy', 'BF16', 1_000_000_000, 8)] * 3
+        expected += [('numpy', 'F16', 100_000_000, 4)] * 3
+        expected += [('numpy', 'F32', 100_000_000, 4)] * 3
+        expected += [('numpy', 'BF16', 20_029_440, 0)] * 3
+        for trial, settings in zip(record['trials'], expected, strict=True):
+            self.assertEqual(tuple(trial[k] for k in ('engine', 'dtype', 'parameters', 'shards')), settings)
+            self.assertTrue(trial['complete'])
+            self.assertIsNone(trial['sample_per_tensor'])
+            self.assertEqual((trial['tensors'], trial['unread']), (77, 0))
+            self.assertEqual(trial['compared'], trial['parameters'])
+            # Each four-value cycle contributes 0.5² + 0² + 0.5² + 1².
+            norm = math.sqrt(0.375 * trial['parameters'])
+            self.assertEqual(trial['expected'], norm)
+            self.assertTrue(math.isclose(trial['measured'], norm, rel_tol=1e-12))
+            self.assertTrue(0 < trial['peak_mib'] < 128)
+            self.assertGreater(trial['seconds'], 0)
+            if trial['engine'] == 'numpy':
+                self.assertLess(trial['seconds'], 30)
 
 
 class Published(unittest.TestCase):
