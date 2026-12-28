@@ -215,7 +215,11 @@ python "$example/compare.py" "$root" "$base/paired.png"
 character_project products --json
 ```
 
-The verifier checks split membership against the source, replays every
+The verifier checks the number of updates and compares the batch index
+digests and learning rates across both arms at every retained step.
+The per-fit `schedule_sha256` covers those two fields in update order.
+It cannot establish that unlogged noise draws matched. The verifier
+also checks split membership against the source, replays every
 integration step, checks the saved trajectory points, and recomputes
 all seven per-class measurements with a tolerance of 1e-6. Its direct
 check requires identical training traces, raw and EMA tensor bytes,

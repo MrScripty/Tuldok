@@ -2359,6 +2359,16 @@ the ten class values per fit, and t endpoints against the independent
 three-degree-of-freedom critical value within 1e-9. Keep fixed draws
 and classes out of the seed count. Use the same analysis for replay.
 
+### I4 pairing check
+
+At 05b81f69 an uninterrupted trace could end early after any complete
+row. A paired recipe could change the training batches or learning
+rates without changing its declared seed or dense cost. After checking
+the first two seed pairs manually, extend the example verifier and
+its CPU tests to require all declared steps and compare the recorded
+batch index digests and rates across arms. Preserve older replay
+identities. Require all four pairs to pass on both GPU series.
+
 ## I1 · Conditional image generation
 
 Own examples/character-flow/, tests/test_tuldok_character_flow.py,
