@@ -1872,6 +1872,14 @@ attempt chain in the ancestor set before fit-level analysis and keep
 the shared-training exclusion. Ordinary comparisons with no such proof
 must remain descriptive. Check final selection and fit reuse.
 
+Extend the image example check to `examples/character-flow/verify.py`.
+Its direct comparison currently hashes only the last command's trace.
+Hash the exact prefix contributed by each attempt, discarding updates
+after the selected step. Inject failure at update ten after saving
+eight in an isolated copy of the quick trainer. Require exact recovery
+against direct PyTorch, all held-out panels and zero additional fits
+at final evaluation.
+
 ## W4a · Math library settings across arms
 
 L1 showed that the trainer's internal thread count and matching
