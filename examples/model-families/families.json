@@ -1,0 +1,27 @@
+{
+  "sound": {
+    "module": "sound", "title": "Conditional state-space notes",
+    "unit": "notes", "batch": 12, "steps": 240, "lr": 0.018, "cases": 8,
+    "artifact": "notes.wav", "metrics": {"relative": "lower", "pitch": "higher"}
+  },
+  "vision": {
+    "module": "vision", "title": "Which object is on the requested side?",
+    "unit": "scenes", "batch": 24, "steps": 400, "lr": 0.009, "cases": 128,
+    "artifact": "queries.npz", "metrics": {"accuracy": "higher", "no_image": "none", "no_text": "none"}
+  },
+  "lora": {
+    "module": "vision", "title": "Mirrored lens with rank-two LoRA", "base": "vision",
+    "unit": "scenes", "batch": 24, "steps": 96, "lr": 0.07, "cases": 128,
+    "artifact": "queries.npz", "metrics": {"accuracy": "higher", "frozen": "none"}
+  },
+  "int4": {
+    "module": "vision", "title": "Mirrored lens with packed kernels and rank-two LoRA", "base": "vision",
+    "unit": "scenes", "batch": 24, "steps": 96, "lr": 0.07, "cases": 128,
+    "artifact": "queries.npz", "metrics": {"accuracy": "higher", "frozen": "none"}
+  },
+  "control": {
+    "module": "control", "title": "On-policy steering with signed momentum",
+    "unit": "episodes", "batch": 64, "steps": 360, "lr": 0.008, "cases": 128,
+    "artifact": "episodes.npz", "metrics": {"cost": "lower", "untrained": "none", "coast": "none"}
+  }
+}
