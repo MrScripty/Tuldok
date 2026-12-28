@@ -35,7 +35,8 @@ Train. Both [single](g8-pilots.json) and [repeated](g8-repeat.json)
 CPU forecasts missed the timing threshold. G9 separates measured work
 from overhead and compares [four rounds of forecasts](g9-calibration.json)
 under low CPU pressure. G10 verifies [rotating checkpoint costs](g10-decoder.json)
-for a prospective 96-update CPU decoder fit. W2 protects comparisons with a single shared
+for a prospective 96-update CPU decoder fit. G11 verifies early stopping
+with sparse validation logs and reused trials. W2 protects comparisons with a single shared
 measurement. W3 covers paired fit, case, source and session estimates
 and replay of eight small CPU fits. W4 covers matched multi-seed
 studies with validation, final evaluation, case regressions and a
@@ -4812,6 +4813,47 @@ the existing table using the actual service in isolated PostgreSQL.
 Use the existing headless software-rendered browser fixture without a
 desktop session. Run project sweep and related regression suites on
 CPU. No GPU loads.
+
+### G11 verification
+
+At `5cb71de4`, a fresh two-trial sweep stopped the weaker trial at
+the first decision. Extending the same search from one trial let it
+run all 40 steps. The earlier scores were absent at steps 5, 10, 20
+and 40. With `ecc12196` the extension launched one fit, counted both
+scores at step 5 and stopped the weaker fit. The fresh and extended
+decisions matched on target, score, population, cutoff count and
+outcome. Earlier products and run history stayed intact. Changing the
+approved rule and reusing two completed trials required zero launches
+and left both completed. A final log read can record a failed cutoff
+without claiming that a finished fit was cancelled.
+
+The default latest-value rule could use a single score at step 8 for
+targets 2, 4, 8 and 16. With `60ce8667`, opt-in exact observations
+compared only step 8. At `b40905a1`, the browser showed the missing
+step 1 in all six rows. Four trials completed after comparisons at 5
+and 25. Two were pruned at 5. After editing the definition to use
+`loss` and latest values, the saved run still showed `val/loss` and
+exact observations. The live count reached six. Light and dark views
+at widths 1440 and 390 passed without script or request errors.
+
+On Linux Mint 22.2 with isolated PostgreSQL 16, Python 3.12.3,
+CUDA hidden and one math thread, run from the repository root with
+`PYTHONPATH=tests:.` and the test database configured.
+
+```sh
+python -m unittest -v test_tuldok_project_sweeps test_tuldok_project_check \
+  test_tuldok_project_offline_check test_tuldok_project_training \
+  test_tuldok_project_build_requests
+node tests/browser_project_workspace_sweeps.cjs --shots "$shots"
+```
+
+The first shell exited on signal 15 after logging success. A direct
+rerun exited zero with 186 tests passing in 82.184 seconds, including
+42 sweep tests. Node 24.12 and headless Chromium ran with GPU rendering
+disabled and no desktop connection. Ruff, Node syntax checks and Git
+whitespace checks passed. These trainers log controlled scores. Polling
+can allow extra steps. Verify real optimization and report the historical
+decisions from the CLI and Python before assessing compute savings.
 
 ## Remaining acceptance
 
