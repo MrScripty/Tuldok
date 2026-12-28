@@ -1,0 +1,158 @@
+{
+  "baseline": "16c83a26218a2125060c3dcb6824e302dba674d9",
+  "implementation": "407ff276ff34fa235c29161174817c6bf2dbdeef",
+  "example": "8f4568745f9e9be9e43e4cd001f4aa73da272152",
+  "environment": {
+    "os": "Linux Mint 22.2",
+    "cpu": "Intel Core Ultra 9 275HX",
+    "python": "3.12.3",
+    "torch": "2.14.0+cpu",
+    "postgres": "16.15"
+  },
+  "simulation": {
+    "seed": 20261228,
+    "studies_per_condition": 10000,
+    "numpy": "2.3.5",
+    "scipy": "1.17.0",
+    "max_endpoint_error_2_to_64": 8.881784197001252e-15,
+    "coverage": [
+      {
+        "fit_pairs": 2,
+        "normal": {
+          "bootstrap": 4932,
+          "paired-t": 9505
+        },
+        "shifted_exponential": {
+          "bootstrap": 4630,
+          "paired-t": 9083
+        }
+      },
+      {
+        "fit_pairs": 4,
+        "normal": {
+          "bootstrap": 8023,
+          "paired-t": 9502
+        },
+        "shifted_exponential": {
+          "bootstrap": 7519,
+          "paired-t": 8819
+        }
+      },
+      {
+        "fit_pairs": 8,
+        "normal": {
+          "bootstrap": 8865,
+          "paired-t": 9482
+        },
+        "shifted_exponential": {
+          "bootstrap": 8498,
+          "paired-t": 9018
+        }
+      },
+      {
+        "fit_pairs": 32,
+        "normal": {
+          "bootstrap": 9342,
+          "paired-t": 9499
+        },
+        "shifted_exponential": {
+          "bootstrap": 9168,
+          "paired-t": 9222
+        }
+      }
+    ]
+  },
+  "waves": {
+    "fits": 4,
+    "pairs": [
+      [
+        "01c7965bc8454e439e43e6dde15b8647",
+        "17a0c84f71b443e1b9dad9092ffbe2b8"
+      ],
+      [
+        "e290751dd9ba4887a3229f6ec9f7ce6a",
+        "1bfd18f6f3d444a383b85e926b0c9c93"
+      ],
+      [
+        "496e81230f7b4ccaaa949ccb92216788",
+        "72ae73cf686746e89c4fcddf3cea8fbf"
+      ],
+      [
+        "54823583c1fa42d099c05a25d7e15bf1",
+        "1bf02077d825457aa6da11040962b5fc"
+      ]
+    ],
+    "estimate": {
+      "baseline": 0.061724508311985664,
+      "candidate": 0.05650062426489301,
+      "difference": -0.005223884047092648
+    },
+    "bootstrap": {
+      "low": -0.0060906632633188264,
+      "high": -0.0044011818078907305,
+      "level": 0.95,
+      "resamples": 2000,
+      "seed": 20261119,
+      "method": "paired_unit_percentile"
+    },
+    "paired_t": {
+      "low": -0.006919254836435078,
+      "high": -0.0035285132577502184,
+      "level": 0.95,
+      "method": "paired_t",
+      "degrees_of_freedom": 3,
+      "standard_error": 0.0005327256540126576
+    },
+    "observed_means": [
+      [
+        0.0617602347598198,
+        0.06331950071447537,
+        0.061748887509516355,
+        0.06006941026413112
+      ],
+      [
+        0.05730143838942868,
+        0.05897593346908502,
+        0.05511426861522163,
+        0.05461085658583672
+      ]
+    ],
+    "scipy": [
+      -0.006919254836435072,
+      -0.003528513257750226
+    ],
+    "max_absolute_error": 7.806255641895632e-18,
+    "seeds": [
+      3,
+      7,
+      11,
+      19
+    ],
+    "learning_rates": [
+      0.001,
+      0.002
+    ],
+    "updates": 200,
+    "cases": 400,
+    "metric": "mean per-wave RMSE",
+    "benchmark_commit": "6d97f71c689bb47596264b11f7561bb26315bf3c",
+    "content_sha256": [
+      [
+        "1de782458fdf778a746539f081fd8c9fb31dbc9c5c2e41fb54282bc5968bc2ff",
+        "d0043d7b929e8a331a103311a16bb6ef7134d2c154170d2d10e403fcfacc25ab"
+      ],
+      [
+        "b0d3eaef0c243d828b25ecf629e4155cb8f83045f56a3c0dd486e6f45dbce778",
+        "2b6021688bfb469831d087c2dfc8f8c4dd6788ded560f8ca7fbcf7645b0d3170"
+      ],
+      [
+        "bafcea756ff41c46d238473dc344e9be9040f5111faf79d6eb2bba08f54652f3",
+        "a202a4746e5cc4180fc865ae10fe52dde37a06710fd5fbc709b3a9968ce1340c"
+      ],
+      [
+        "3a78b70ce1355e272349bb31b52b495bfcb14a02b1bff907cb6cbf4ed79663fa",
+        "d2dfcc6911ed12c4c6245a19f31a663e03568a8e27d94fdf9a79ec48f003ca49"
+      ]
+    ]
+  }
+}
