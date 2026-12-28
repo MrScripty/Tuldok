@@ -4671,6 +4671,19 @@ Exclude the compatibility-dependent checkpoint digest only across
 settings or trainer changes. Require its exact match within each
 setting across engines and repetitions.
 
+### L2a Recovery under recomputation
+
+Exercise the highest-risk combination in `scripts/benchmark_recovery.py`.
+Add an explicit mode to the existing 50.56M CPU cancellation and
+parallel-edit check. Require L2's verified recomputed checkpoint
+and the B1 trajectories, weights, evaluation, sample and ranking.
+After a committed trainer change, staged replacement and dirty draft,
+continue with the original source. Require exact equality through
+update 48, intact later versions and zero work on the final plan.
+Record timings and lost updates. Cover both modes and rejection of
+mismatched evidence in the decoder benchmark tests. Document in the
+decoder README and this ledger.
+
 ## Remaining acceptance
 
 All other goal claims are pending. Next milestones must cover the remaining
