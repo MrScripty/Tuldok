@@ -1074,12 +1074,30 @@ def status(project, *, reproduction_targets=(), recover=False, focus=(), inspect
     current product would run even when the recipe's label holds it. In
     assessed and recovery target chains a scratch or adopted input cannot prove a rebuild.
     """
+    return _status(project, reproduction_targets, recover, focus, inspection)
+
+
+def case_status(inspection, reference, subject, baseline):
+    """Verify a case selection. The result is local to this inspection, never a whole benchmark verdict."""
+    names = {subject} if baseline is None else {subject, baseline}
+    return _status(inspection.project, [reference], baseline is not None, (), inspection,
+                   selection=(reference, names))
+
+
+def _status(project, reproduction_targets, recover, focus, inspection, *, selection=None):
     connection, schema = project._connection, project.schema
     if connection.execute(_q(schema, 'SELECT NOT EXISTS (SELECT 1 FROM {schema}.runs)')).fetchone()[0]:
         return {}
     reap_orphans(connection, schema)
     inspection = inspection or Inspection(project)
     definitions = inspection.definitions
+    # Restrict graph traversal only. Keep the complete definitions on the
+    # inspection for code, settings and measured input identity checks.
+    if selection:
+        benchmark, names = selection
+        document = definitions[benchmark]
+        selected = [item for item in _subjects(document) if item['name'] in names]
+        definitions = {**definitions, benchmark: dict(document, subjects=selected)}
     targets = [*focus, *reproduction_targets]
     scope = _input_chain(definitions, targets) if targets else definitions
     reproduce = _reproduction_inputs(definitions, reproduction_targets, recover)
@@ -1088,6 +1106,8 @@ def status(project, *, reproduction_targets=(), recover=False, focus=(), inspect
     for (run_id, reference, subject, outputs, scratch, commit, definition, settings, inputs, state,
          read, directory, environment, size, digest, source_digest, evidence, measurements, identity,
          env, finished_at, is_current) in _product_rows(inspection, scope, targets):
+        if selection and reference == benchmark and subject not in names:
+            continue
         if inspection.from_plans:
             if (reference, subject) in current:
                 raise store.ProjectError(f'Multiple runs for {reference}. Select unambiguous local plans.', 'invalid')

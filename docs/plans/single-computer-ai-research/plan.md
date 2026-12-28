@@ -5207,6 +5207,7 @@ Profiling ten repeated Python comparisons of one plume pair found
 and two evaluations, but verifies four of each model and evaluation.
 The case inspection maintainer owns tuldok_project/builds.py and
 case_inspection.py, tests/test_tuldok_project_case_inspection.py,
+scripts/benchmark_case_scope.py for independent paired replay,
 this ledger, the issues table and `b11-inspection.json`. Start at
 `9d46e2e7`. Keep general project status, plans and evidence checks
 complete. Only case inspection may narrow the subject set. Preserve

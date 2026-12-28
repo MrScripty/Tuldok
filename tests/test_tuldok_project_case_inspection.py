@@ -68,6 +68,45 @@ for i in range(65):
 
 
 class ProducingRuns(fixture.BuildCase):
+    def test_selected_subjects_verify_only_their_product_chains(self):
+        self.edit('benchmarks/score', lambda doc: doc['subjects'].append(
+            dict(name='fit-b', title='Fit B', recipe='recipes/fit-b', argument='{recipe}/weights.json')))
+        self.commit('Include a third subject.')
+        self.build_all()
+        original = cases.builds._shape_problem
+        with patch.object(cases.builds, '_shape_problem', wraps=original) as check:
+            with self.opened() as project:
+                report = cases.inspect(project, 'score', 'fit-a', 'error', baseline='zero', rank='regression')
+            checked = {(c.args[0]['reference'], c.args[0]['subject']) for c in check.call_args_list}
+        self.assertEqual(checked, {('datasets/numbers', ''), ('recipes/fit-a', ''),
+                                   ('benchmarks/score', 'fit-a'), ('benchmarks/score', 'zero')})
+        self.assertEqual(len(report['rows']), 6)
+        weights = Path(self.products('recipes/fit-b')[0]['directory']) / 'weights.json'
+        weights.write_bytes(b'?' + weights.read_bytes()[1:])
+        with self.opened() as project:
+            self.assertEqual(cases.inspect(project, 'score', 'fit-a', 'error', baseline='zero',
+                                           rank='regression'), report)
+            self.assertFalse(cases.inspect(project, 'score', 'fit-b', 'error')['rows'])
+            self.assertFalse(cases.inspect(project, 'score', 'fit-a', 'error', baseline='fit-b',
+                                           rank='regression')['rows'])
+            state = cases.builds.status(project)['benchmarks/score']
+            self.assertNotEqual(state['state'], 'built')
+            self.assertNotEqual(state['subjects']['fit-b']['state'], 'built')
+
+    def test_reading_one_subject_still_checks_shared_inputs(self):
+        self.build_all()
+        with patch.object(cases.builds, '_shape_problem', wraps=cases.builds._shape_problem) as check:
+            with self.opened() as project:
+                self.assertTrue(cases.inspect(project, 'score', 'zero', 'error')['rows'])
+            checked = {(c.args[0]['reference'], c.args[0]['subject']) for c in check.call_args_list}
+        self.assertEqual(checked, {('benchmarks/score', 'zero'), ('datasets/numbers', '')})
+        shared = Path(self.products('datasets/numbers')[0]['directory']) / 'numbers.json'
+        shared.write_bytes(b'?' + shared.read_bytes()[1:])
+        with self.opened() as project:
+            self.assertFalse(cases.inspect(project, 'score', 'zero', 'error')['rows'])
+            self.assertFalse(cases.inspect(project, 'score', 'fit-a', 'error', baseline='zero',
+                                           rank='regression')['rows'])
+
     def ranked(self, *options, status=0, subject='fit-a'):
         result = run('cases', self.folder, 'benchmarks/score', '--subject', subject, '--metric', 'error', *options)
         self.assertEqual(result.returncode, status, result.stderr or result.stdout)
