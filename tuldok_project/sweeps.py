@@ -33,7 +33,7 @@ import uuid
 
 from psycopg.types.json import Jsonb
 
-from . import builds, comparing, documents, launcher, local, run_limits, snapshot, store, training
+from . import _file_events, builds, comparing, documents, launcher, local, run_limits, snapshot, store, training
 from .definition_versions import digest as _sha256
 from .errors import ProjectError
 
@@ -495,11 +495,29 @@ class _Watch:
 
     def _loop(self):
         interval = launcher.FAST_CANCEL_INTERVAL if self.fast_cancel else WATCH_SECONDS
+        if self.fast_cancel and self.progress.halving and self.output:
+            directory = os.path.join(self.output, training.DIRECTORY)
+            while not os.path.isdir(directory):
+                if self.done.wait(interval):
+                    return
+                self._observe()
+            with _file_events.listen(directory, writes=True) as wake:
+                if wake is not None:
+                    # Read once after registration to cover writes during setup.
+                    while not self.done.is_set() and self.reason is None:
+                        self._observe()
+                        if self.reason is None and wake(interval):
+                            # Bound reads even when a trainer logs in a tight loop.
+                            self.done.wait(0.002)
+                    return
         while not self.done.wait(interval):
-            try:
-                self.look()
-            except Exception:  # a read that failed is tried again on the next look
-                pass
+            self._observe()
+
+    def _observe(self):
+        try:
+            self.look()
+        except Exception:  # a read that failed is tried again on the next look
+            pass
 
     def end(self):
         self.done.set()

@@ -34,7 +34,7 @@ import sys
 import threading
 import time
 
-from . import usage
+from . import _file_events, usage
 from .run_states import LAUNCH_OUTCOMES as STATES
 
 WATCH_INTERVAL = 0.5     # seconds between parent ticks and adopted child scans
@@ -418,6 +418,7 @@ def _write_description(path, argv, cwd, env, run_id, directory, limits, *, fast_
         'timing': {name: globals()[name] for name in _TIMING}}
     if fast_cancel:
         description['timing']['CANCEL_INTERVAL'] = FAST_CANCEL_INTERVAL
+        description['fast_cancel'] = True
     _write_new(path, json.dumps(description).encode(), 0o600)
 
 
@@ -599,7 +600,8 @@ def _custodian_main(arguments):
         env = dict(description['env'])
         env[RUN_ID_VARIABLE] = description['run_id']
         record = asdict(_supervise(description['argv'], description['cwd'], env, description['run_id'],
-                                   directory, description['limits'], requests))
+                                   directory, description['limits'], requests,
+                                   fast_cancel=description.get('fast_cancel') is True))
     except Exception as error:
         record = {'error': {'type': type(error).__name__, 'message': str(error),
                             'errno': error.errno if isinstance(error, OSError) else None}}
@@ -628,7 +630,7 @@ def _open_log(directory, name):
                    os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
 
 
-def _supervise(argv, cwd, env, run_id, directory, limits, requests):
+def _supervise(argv, cwd, env, run_id, directory, limits, requests, *, fast_cancel=False):
     """Start the command, watch it, stop it if asked, sweep, and return its Outcome."""
     started = time.monotonic()
     stdout = _open_log(directory, 'stdout')
@@ -649,7 +651,11 @@ def _supervise(argv, cwd, env, run_id, directory, limits, requests):
     exited.register(pidfd, select.POLLIN)
     try:
         try:
-            reason = _watch(exited, sweeper, started, directory, limits, requests)
+            if fast_cancel:
+                with _file_events.listen(directory, pidfd=pidfd) as wake:
+                    reason = _watch(exited, sweeper, started, directory, limits, requests, wake=wake)
+            else:
+                reason = _watch(exited, sweeper, started, directory, limits, requests)
         except BaseException:
             _stop(exited, sweeper)
             _finish(child, sweeper)
@@ -686,7 +692,7 @@ def _leader_exited(exited, timeout=0.0):
     return bool(exited.poll(int(timeout * 1000)))
 
 
-def _watch(exited, sweeper, started, directory, limits, requests):
+def _watch(exited, sweeper, started, directory, limits, requests, *, wake=None):
     """Wait for the leader to exit or for a reason to stop it; return that reason or None."""
     cancel_path = os.path.join(directory, CANCEL_FILE)
     next_disk = started + DISK_INTERVAL
@@ -701,7 +707,10 @@ def _watch(exited, sweeper, started, directory, limits, requests):
             next_disk = now + DISK_INTERVAL
             if _directory_size(directory) > limits['disk_bytes']:
                 return 'over-disk'
-        if _leader_exited(exited, min(WATCH_INTERVAL, CANCEL_INTERVAL)):
+        interval = min(WATCH_INTERVAL, CANCEL_INTERVAL)
+        if wake is not None:
+            wake(interval)
+        elif _leader_exited(exited, interval):
             break
         # Do not scan the process table at the faster cancel-file cadence.
         now = time.monotonic()

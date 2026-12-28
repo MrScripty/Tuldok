@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -193,6 +194,42 @@ class Halving(unittest.TestCase):
         self.assertEqual(interval({'kind': 'grid'}, {}, deadline=0), (0.05, True))
         self.assertEqual(sweeps.goes_on(1.5, [1.0, 2.0, 3.0], 'lower', 3), (True, 4, 2))
         self.assertEqual(sweeps.goes_on(1.5, [1.0, 2.0, 3.0], 'higher', 3), (False, 4, 2))
+
+    def test_score_append_wakes_a_prunable_trial_before_its_poll(self):
+        watch = self.watch('notify', {0: [0.1]}, [dict(step=1, time=0, loss=2)])
+        ready = threading.Event()
+        stopped = threading.Event()
+        original = watch.look
+
+        def observed():
+            original()
+            ready.set()
+            if watch.reason:
+                stopped.set()
+                watch.done.set()
+
+        with mock.patch.object(sweeps.launcher, 'FAST_CANCEL_INTERVAL', 3.0), mock.patch.object(watch, 'look', observed):
+            thread = threading.Thread(target=watch._loop)
+            thread.start()
+            try:
+                self.assertTrue(ready.wait(1))
+                write_log(watch.directory, [dict(step=2, time=0.1, loss=1)])
+                self.assertTrue(stopped.wait(1))
+                self.assertEqual(watch.reason, 'pruned')
+            finally:
+                watch.done.set()
+                write_log(watch.directory, [])
+                thread.join(4)
+            self.assertFalse(thread.is_alive())
+
+    def test_unavailable_watch_still_prunes_from_the_log(self):
+        watch = self.watch('poll', {0: [0.1]}, [dict(step=1, time=0, loss=2)])
+        write_log(watch.directory, [dict(step=2, time=0.1, loss=1)])
+        with mock.patch.object(sweeps._file_events, '_open', side_effect=OSError('unavailable')), \
+                mock.patch.object(watch.done, 'wait', side_effect=[False, True]) as wait:
+            watch._loop()
+        self.assertEqual(wait.call_args_list, [mock.call(0.05)] * 2)
+        self.assertEqual(watch.reason, 'pruned')
 
     def test_decisions_on_logs(self):
         recorded = {}

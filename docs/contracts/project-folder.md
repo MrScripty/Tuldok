@@ -6060,7 +6060,11 @@ spent). What each run of a sweep did is kept in the database (the tables
 The scheduler normally checks a trial's log every 250 ms. If a time
 budget applies or enough prior scores at any one rung could lead to
 pruning, the scheduler checks the log and the supervisor checks the
-cancel file and wall time at intervals of about 50 ms each. GPU
+cancel file and wall time at intervals of about 50 ms each. Linux
+file notifications can wake the supervisor sooner and prompt a
+halving trial to read its log earlier. The watcher still checks
+the actual scores and the supervisor checks the cancel file. If a
+notification is lost or unavailable, polling continues. GPU
 monitoring and process scans keep their usual cadence. These intervals
 do not bound cancellation time. Logging, scheduling, I/O and process
 shutdown can all delay a stop. A fit that finishes first can still
