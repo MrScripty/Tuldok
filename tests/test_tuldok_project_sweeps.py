@@ -175,6 +175,21 @@ class Halving(unittest.TestCase):
         self.assertEqual(sweeps.goes_on(5.0, [1.0, 2.0], 'lower', 3), (False, 3, 1))
         self.assertEqual(sweeps.goes_on(0.5, [1.0, 2.0], 'lower', 3), (True, 3, 1))
         self.assertEqual(sweeps.goes_on(1.0, [1.0, 2.0], 'lower', 3), (True, 3, 1))  # a tie is not better
+
+    def test_faster_reads_only_when_this_trial_can_be_stopped(self):
+        def interval(strategy, recorded, deadline=None):
+            watch = sweeps._Watch(sweep(strategy=strategy), FakeConnection(), 's', 'r', 1, recorded,
+                                  deadline, time.monotonic)
+            wait = mock.Mock(return_value=True)
+            with mock.patch.object(watch.done, 'wait', wait):
+                watch._loop()
+            return wait.call_args.args[0], watch.fast_cancel
+
+        rule = dict(self.STRATEGY, factor=3)
+        self.assertEqual(interval(rule, {0: [1], 1: [2]}), (0.25, False))
+        self.assertEqual(interval(rule, {0: [1], 1: [2, 3]}), (0.05, True))
+        self.assertEqual(interval({'kind': 'grid'}, {}), (0.25, False))
+        self.assertEqual(interval({'kind': 'grid'}, {}, deadline=0), (0.05, True))
         self.assertEqual(sweeps.goes_on(1.5, [1.0, 2.0, 3.0], 'lower', 3), (True, 4, 2))
         self.assertEqual(sweeps.goes_on(1.5, [1.0, 2.0, 3.0], 'higher', 3), (False, 4, 2))
 
@@ -964,9 +979,21 @@ class Running(SweepCase):
             with builds.opened(self.folder) as project:
                 return sweeps.show(project, name), result['steps']
 
-        fresh, _ = build('fresh', 2)
-        earlier, _ = build('extend', 1)
-        extended, steps = build('extend', 2)
+        # Read just the timings handed to the real supervisor. A new sweep starts
+        # at normal cadence even if the preceding one just cancelled a trial.
+        intervals = []
+        write = launcher._write_description
+
+        def capture(path, *args, **kwargs):
+            write(path, *args, **kwargs)
+            timing = json.loads(Path(path).read_bytes())['timing']
+            intervals.append((timing['CANCEL_INTERVAL'], timing['WATCH_INTERVAL']))
+
+        with mock.patch.object(launcher, '_write_description', capture):
+            fresh, _ = build('fresh', 2)
+            earlier, _ = build('extend', 1)
+            extended, steps = build('extend', 2)
+        self.assertEqual(intervals, [(0.5, 0.5), (0.05, 0.5), (0.5, 0.5), (0.05, 0.5)])
         self.assertEqual([r['state'] for r in fresh['trials']], ['completed', 'pruned'])
         self.assertEqual([s['reference'] for s in steps], ['recipes/extend-002'])
         first, second = extended['trials']

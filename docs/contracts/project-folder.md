@@ -3124,8 +3124,11 @@ earlier step was not built.
 | wall time | `resources.wall_hours` | 24 hours |
 | disk | `resources.disk_gb`, in units of 10^9 bytes, for the whole run directory | 50 GB |
 
-The wall time is looked at every half second and the size of the run
-directory every five seconds, and once more when the command has ended. A
+The supervisor normally checks wall time and the cancel file every
+half second. Trials that can stop early use the shorter interval
+described under [sweep inspection](#inspect-a-budgeted-search).
+The supervisor measures the run directory every five seconds and
+once more when the command has ended. A
 run past either limit, a run whose `cancel` file appears, and a run whose
 `build` receives `SIGINT` (Ctrl-C) or `SIGTERM` is stopped: `SIGTERM` to every
 process of the run, up to ten seconds of grace, then `SIGKILL`. After the
@@ -5756,14 +5759,23 @@ blocked when the recipe cannot be built for a reason other than its own
 `earlier_work` label; what a request covers holds the recipe's text too. The
 worker runs it trial after trial with one snapshot of the code and one plan
 id, so Cancel on the request stops the trial running. While a trial runs
-Tuldok reads its `training/metrics.jsonl` (as `training` does) every quarter
-second, and stops it through its cancel file when halving prunes it or the
+Tuldok reads its `training/metrics.jsonl` (as `training` does)
+and stops it through its cancel file when halving prunes it or the
 budget's minutes are spent; the run then ends `cancelled`, its problem saying
 why. The request succeeds when the sweep finished (its schedule or a budget
 spent). What each run of a sweep did is kept in the database (the tables
 `sweep_runs` and `sweep_trials`), never in the folder.
 
 ### Inspect a budgeted search
+
+The scheduler normally checks a trial's log every 250 ms. If a time
+budget applies or enough prior scores at any one rung could lead to
+pruning, the scheduler checks the log and the supervisor checks the
+cancel file and wall time at intervals of about 50 ms each. GPU
+monitoring and process scans keep their usual cadence. These intervals
+do not bound cancellation time. Logging, scheduling, I/O and process
+shutdown can all delay a stop. A fit that finishes first can still
+have a recorded decision outside the cutoff.
 
 `tu build PROJECT sweeps/NAME` prints an inspection command for the
 specific search it launched. A finished schedule can contain failed or

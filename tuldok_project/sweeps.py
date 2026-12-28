@@ -472,6 +472,10 @@ class _Watch:
         self.sweep_run, self.number = run_id, number
         self.deadline, self.clock = deadline, clock
         self.progress = _TrialMetrics(sweep, recorded)
+        # Trials run serially. Only earlier trials can contribute peers to a cutoff.
+        rule = self.progress.halving
+        self.fast_cancel = deadline is not None or (rule is not None and any(
+            len(scores) + 1 >= rule.get('factor', DEFAULT_FACTOR) for scores in recorded.values()))
         self.reason = None       # pruned, minutes
         self.problem = None
         self.directory = self.output = self.run_id = None
@@ -490,7 +494,8 @@ class _Watch:
         self.thread.start()
 
     def _loop(self):
-        while not self.done.wait(WATCH_SECONDS):
+        interval = launcher.FAST_CANCEL_INTERVAL if self.fast_cancel else WATCH_SECONDS
+        while not self.done.wait(interval):
             try:
                 self.look()
             except Exception:  # a read that failed is tried again on the next look
@@ -713,7 +718,7 @@ def _run(build, folder, dsn, connection, schema, run_id, reference, sweep, recip
 
         build.on_event = on_event
         try:
-            item = build.run_one(trial)
+            item = build.run_one(trial, fast_cancel=watch.fast_cancel)
         finally:
             watch.end()
             build.on_event = outer

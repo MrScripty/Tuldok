@@ -38,7 +38,9 @@ under low CPU pressure. G10 verifies [rotating checkpoint costs](g10-decoder.jso
 for a prospective 96-update CPU decoder fit. G11 verifies early stopping
 with sparse validation logs and reused trials. G12 reproduces those
 decisions in [two small CPU decoder searches](g12-halving.json).
-Cancellation lagged the cutoff by 27 to 135 logged updates.
+Cancellation lagged the cutoff by 27 to 135 logged updates. G13
+reduced the [median gap](g13-cancellation.json) from 68 to 14 updates
+in paired CPU runs. The median monitored full fit took 3.24% longer.
 W2 protects comparisons with a single shared
 measurement. W3 covers paired fit, case, source and session estimates
 and replay of eight small CPU fits. W4 covers matched multi-seed
@@ -4940,6 +4942,121 @@ python -m unittest -v test_tuldok_project_sweeps test_tuldok_project_check \
   test_tuldok_project_offline_check test_tuldok_project_training \
   test_tuldok_project_build_requests test_tuldok_project_v1 test_tuldok_project_cli
 ```
+
+## G13 Reduce work after a stopping decision
+
+Start `perf/research-sweep-cancellation` from #320 at `10190223`.
+G12 saw 27–135 extra logged updates. A trial can wait twice, first
+for the scheduler's log read (250 ms), then for the supervisor's
+cancel check (500 ms). Use 50 ms for both when a trial has a time
+budget or enough prior scores for pruning. Preserve ordinary polling
+elsewhere, GPU monitoring, process scans, disk sampling, cleanup,
+reservation ownership and the distinction between a decision and
+confirmed cancellation. Keep final reads observational. Own sweep,
+build and launcher internals, focused tests, contract and ledger.
+
+Compare parent A with candidate B in three serial pairs AB, BA, AB.
+Use fresh projects and isolated storage for each with G12's fixed
+seeds, CPU decoder and settings. Run the two-trial fresh search plus
+a second search with the rates reversed so the second trial is
+monitored through all 240 steps. Use the same two full fits as
+controls for every shared training and validation point in each
+project. Require identical decisions across versions, no missed stop,
+no false prune, and identical control losses. Target at least 50%
+lower median logged step gap from the step-20 cutoff and at most 10%
+regression in the median duration of the monitored full second fit.
+Record the raw measurements and report inconclusive or negative
+results. Run the existing extension check and verify actual shutdown
+and child cleanup separately. No GPU loads.
+
+### G13 verification
+
+The scheduler knows the prior scores before a serial trial begins.
+At `7d8435b2` it chooses the shorter interval for a deadline or when
+one rung already has at least `factor - 1` scores. The supervisor reads
+that choice in its private launch description. No other process gets
+that setting. The supervisor still owns the process group and reaps
+children. The scheduler still joins its log reader before its final
+observation. The parent's GPU monitoring callback runs independently.
+
+Used `git archive` for parent A (`10190223`) and candidate B
+(`7d8435b2`). Reproduce from each archive root in order 1A, 1B,
+2B, 2A, 3A, 3B. Follow the [G12 setup](../../../examples/work-budget/README.md#inspect-a-learning-rate-sweep)
+with a new project directory and local product home each time. Before
+the project commit, duplicate the search with rates reversed.
+
+```bash
+"$CPU" - "$PROJECT" <<'PY'
+from pathlib import Path
+import json, sys
+path = Path(sys.argv[1]) / "sweeps"
+doc = json.loads((path / "fresh.json").read_bytes())
+doc["title"] = "steady"
+doc["parameters"][0]["values"].reverse()
+(path / "steady.json").write_text(json.dumps(doc, indent=2) + "\n")
+PY
+```
+
+Commit, check and connect as in G12. Build `sweeps/fresh` and then
+`sweeps/steady`. Read both with `tu sweep PROJECT NAME --json` and
+`v1.Project.call("sweep", sweep=name)`. The JSON matched. Use the
+second trial's last logged step minus 20 in fresh, and its `seconds`
+in steady. The latter includes process startup and shutdown. Read
+the unaggregated logs with `halving.curves`. [Raw records](g13-cancellation.json)
+include the exact decisions and SHA-256 of each fit's training and
+validation points serialized as compact JSON in that order.
+
+| Pair | A gap | B gap | A full fit (s) | B full fit (s) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 68 | 14 | 4.252 | 4.395 |
+| 2 | 65 | 14 | 4.264 | 4.256 |
+| 3 | 108 | 4 | 4.257 | 4.572 |
+| Median | 68 | 14 | 4.257 | 4.395 |
+
+The median gap fell 79.4%. The median full fit took 3.24% longer.
+Both met the stated bounds. Median elapsed time for the complete
+fresh search was 8.080 s in A and 7.787 s in B. All 24 fits matched
+the full control prefix at the same rate on every logged training
+and validation point. Every first fit completed. Every weaker second
+fit was pruned and every stronger second fit completed. All six
+projects skipped the missing score at 10 and made identical decisions
+within each order. Reversing the order changes how much work runs,
+even with the same final winner.
+
+A separate six-fit G12 replay on B during regression testing stopped
+the weaker trial at logged steps 26 and 25 in the fresh and extended
+searches. The extension reused the first fit and launched only one.
+Both selected the full control's 0.002 rate. The three paired timings
+are local observations on a Core Ultra 9 275HX with CPU PyTorch
+2.14.0, Python 3.12.3 and one thread. There is no latency guarantee
+or evidence here for different hardware, seeds or log rates.
+
+### G13 supervision checks
+
+At `07add3d4`, an additional regression captured the timings sent to
+four real supervisors. Cancel checks went from 500 to 50 ms, then back
+to 500 in a new search and 50 after reuse. All four kept 500 ms parent
+ticks. A controlled clock test observed ten process scans and one disk
+scan in 5.25 s of faster checks. Another test had a forked child request
+cancellation before the first slow parent tick and checked for survivors,
+zombies and leaked handlers.
+
+Use G12's isolated database and Python paths with CPU PyTorch.
+
+```sh
+python -m unittest -v test_tuldok_project_launcher test_tuldok_project_sweeps \
+  test_tuldok_project_gpu_guard test_tuldok_project_builds \
+  test_tuldok_project_builds_commands test_tuldok_project_build_requests \
+  test_tuldok_project_continuation
+```
+
+The suite ran 279 cases in 282.696 s with 277 passing. The two
+private-volume cases were skipped there and passed separately in
+29.684 s under the [R8 private mount procedure](#r8-linux-verification).
+The additional supervisor timing assertion passed on a focused rerun.
+The CPU wheel warned that optional NumPy was absent during recovery
+testing. The tensor comparisons ran in PyTorch. GPU tests used stand-ins.
+Ruff and Git whitespace checks passed.
 
 ## Remaining acceptance
 

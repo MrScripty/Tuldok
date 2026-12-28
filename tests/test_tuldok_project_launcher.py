@@ -103,6 +103,29 @@ class OwnerStatus(unittest.TestCase):
             self.assertIsNone(launcher.process_status(42))
 
 
+class CancellationCadence(unittest.TestCase):
+    def test_extra_cancel_checks_do_not_multiply_process_or_disk_scans(self):
+        tick = 0
+        sweeper = mock.Mock()
+
+        def poll(_exited, timeout=0):
+            nonlocal tick
+            if timeout:
+                self.assertAlmostEqual(timeout, 0.05)
+                tick += 1
+            return False
+
+        with mock.patch.object(launcher, '_leader_exited', side_effect=poll), \
+                mock.patch.object(launcher.time, 'monotonic', side_effect=lambda: tick / 20), \
+                mock.patch.object(launcher.os.path, 'lexists', side_effect=lambda _: tick >= 105), \
+                mock.patch.object(launcher, '_directory_size', return_value=0) as disk, \
+                mock.patch.object(launcher, 'CANCEL_INTERVAL', 0.05):
+            reason = launcher._watch(None, sweeper, 0, 'trial', GENEROUS, [])
+        self.assertEqual(reason, 'cancelled')
+        self.assertEqual(sweeper.scan.call_args_list, [mock.call(children_only=True)] * 10)
+        disk.assert_called_once_with('trial')
+
+
 class LauncherCase(unittest.TestCase):
     def setUp(self):
         patcher = mock.patch.multiple(launcher, **FAST)
@@ -126,10 +149,10 @@ class LauncherCase(unittest.TestCase):
         return {'PATH': os.environ.get('PATH', '/usr/bin:/bin'), 'LANG': 'C.UTF-8',
                 'PYTHONDONTWRITEBYTECODE': '1'}
 
-    def run_script(self, body, *, limits=GENEROUS, on_tick=None, args=()):
+    def run_script(self, body, *, limits=GENEROUS, on_tick=None, args=(), fast_cancel=False):
         outcome = launcher.run([sys.executable, str(self.script(body)), *args],
                                cwd=str(self.scratch), env=self.env(), run_id=self.run_id,
-                               directory=str(self.directory), limits=limits, on_tick=on_tick)
+                               directory=str(self.directory), limits=limits, on_tick=on_tick, fast_cancel=fast_cancel)
         self.assertEqual(_carriers(self.run_id), [], 'a process of the run outlived run()')
         self.assertEqual(_zombie_children(), [], 'run() left a zombie child')
         self.assertEqual((signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM)),
@@ -233,6 +256,19 @@ class RunTests(LauncherCase):
                 (self.directory / 'cancel').touch()
         outcome = self.run_script('import time; time.sleep(30)', on_tick=tick)
         self.assertEqual(outcome.state, 'cancelled')
+
+    def test_trial_cancel_precedes_slow_parent_tick_and_reaps_the_child(self):
+        ticks = []
+        with mock.patch.object(launcher, 'WATCH_INTERVAL', 4.0):
+            outcome = self.run_script(f'''
+                from pathlib import Path
+                import os, time
+                if os.fork() == 0:
+                    Path({str(self.directory / 'cancel')!r}).touch()
+                time.sleep(30)
+            ''', on_tick=ticks.append, fast_cancel=True)
+        self.assertEqual(outcome.state, 'cancelled')
+        self.assertEqual(ticks, [])
 
     def test_on_tick_is_given_elapsed_seconds(self):
         seen = []
