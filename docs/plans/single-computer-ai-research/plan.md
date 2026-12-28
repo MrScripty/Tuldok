@@ -6308,6 +6308,52 @@ fresh interrupted 48-update comparison in b19-recovery.json. Verify
 the recovery trace, repeated updates, evaluation and reuse exactly as
 for B16. Use these runs for correctness, separate from publication timing.
 
+### B19 results on December 28, 2026
+
+The [24 publications](b19-publication.json) used Python 3.12.3, CPU
+PyTorch 2.14.0, Linux ext4 and an Intel Core Ultra 9 275HX. The writer
+used all 24 logical CPUs as its allowed set. It adds at most one helper
+for a state of at least 64 MiB with two or more available CPUs. Times
+include PyTorch serialization through return from CheckpointWriter.save.
+The table gives medians over six fresh processes per cell.
+
+| State | Bytes | Wall before → after | Process CPU before → after |
+| --- | ---: | ---: | ---: |
+| Decoder at update 24 | 606,915,037 | 573.68 → 463.21 ms | 472.32 → 492.62 ms |
+| Image at update 800 | 22,439,947 | 44.36 → 42.62 ms | 17.24 → 16.80 ms |
+
+Decoder median wall time fell 19.26% with 4.30% more process CPU.
+All six pairs improved, by 2.5–30.9%. The median of the paired
+reductions was 17.6%. Host CPU pressure averaged over the preceding
+ten seconds fell from 2.74% to 0.09% during the decoder series.
+Timing varied substantially even with alternating order. The smaller
+save remained serial. Its 1.74 ms change does not establish a speedup.
+These measurements concern a pause on one local drive. They cannot
+establish faster recovery, GPU throughput or an advantage over another
+framework.
+
+Independent reads confirmed that torch.save produced identical bytes
+across writers in every trial. Reloaded tensors (including strides),
+container types, optimizer state and scalar values matched the input.
+The decoder also reproduced the source file digest. Reserializing the
+image state changed the source digest on both writers. The original
+files remained read-only inputs.
+
+To repeat, use the B12 CPU environment. BEFORE is a trusted checkout
+of `df2b1a70`. DECODER and IMAGE are trusted CPU output directories
+containing checkpoints-v1 with the indicated steps. Choose a private
+BASE outside Git on the target filesystem. Only the decoder qualification
+and recovery commands require the disposable PostgreSQL service.
+
+```sh
+export CUDA_VISIBLE_DEVICES='' PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$PWD:$PWD/tests" OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
+mkdir "$BASE/scratch"
+python -IB scripts/benchmark_publication.py "$BEFORE" "$DECODER" "$IMAGE" "$BASE/scratch" > "$BASE/saves.json"
+taskset -c 4,6 python -m scripts.benchmark_decoder_recompute "$BASE/recompute" --core 4
+taskset -c 4,6 python -m scripts.benchmark_recovery "$BASE/recovery"
+```
+
 ## B16 · Reduce the cost of preparing a checkpoint for continuation
 
 B12 measures trainer startup. A managed continuation additionally pins,

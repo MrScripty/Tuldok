@@ -6,12 +6,13 @@ import os
 from pathlib import Path
 from statistics import median
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from scripts import benchmark_decoder as study, benchmark_recovery, profile_decoder
 from scripts import benchmark_decoder_recompute as recomputation
-from scripts import benchmark_staging
+from scripts import benchmark_publication, benchmark_staging
 from scripts import check_decoder_recovery as checker
 
 
@@ -319,6 +320,40 @@ class Evidence(unittest.TestCase):
 
     def test_cancelled_decoder_matches_uninterrupted_reference(self):
         self.check_recovery('r4-recovery.json')
+
+    def test_publication_rejects_incomplete_or_different_nested_training_state(self):
+        original = {'optimizer': {'history': (1, [2, 3])}}
+        scalars = SimpleNamespace(is_tensor=lambda value: False)
+        benchmark_publication.compare(original, copy.deepcopy(original), scalars)
+        for changed in ({}, {'history': [1, [2, 3]]}, {'history': (1, [2])}, {'history': (1, [2, 4])}):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                benchmark_publication.compare(original, {'optimizer': changed}, scalars)
+
+    def test_checkpoint_publication_preserves_payloads_and_meets_recorded_targets(self):
+        data = study.b1.read(study.REFERENCE.with_name('b19-publication.json'))
+        self.assertEqual(data['script'], study.b1.file_digest(Path(benchmark_publication.__file__)))
+        baseline = study.b1.read(study.REFERENCE.with_name('b16-staging.json'))
+        self.assertEqual(data['decoder']['source'], baseline['decoder']['sha256'])
+        self.assertEqual(data['decoder']['output'], data['decoder']['source'])
+        self.assertEqual(data['decoder']['writers']['before'], baseline['decoder']['readers']['after'])
+        self.assertEqual(data['decoder']['writers'], data['image']['writers'])
+        self.assertEqual(len(set(data['decoder']['writers'].values())), 2)
+        pairs = [(i, e) for i in range(1, 7) for e in (('before', 'after') if i % 2 else ('after', 'before'))]
+        for name, step in [('decoder', 24), ('image', 800)]:
+            workload = data[name]
+            self.assertEqual(workload['step'], step)
+            self.assertEqual(workload['size'], baseline[name]['size'])
+            self.assertGreater(len(workload['affinity']), 1)
+            trials = workload['trials']
+            self.assertEqual([(row['pair'], row['engine']) for row in trials], pairs)
+            for field in ('wall', 'cpu', 'rss_kib'):
+                self.assertTrue(all(row[field] > 0 for row in trials))
+                values = {e: median(row[field] for row in trials if row['engine'] == e) for e in ('before', 'after')}
+                self.assertEqual(workload['medians'][field], dict(values, ratio=values['after'] / values['before']))
+        self.assertLessEqual(data['decoder']['medians']['wall']['ratio'], 0.90)
+        self.assertLessEqual(data['decoder']['medians']['cpu']['ratio'], 1.15)
+        small = data['image']['medians']['wall']
+        self.assertFalse(small['ratio'] > 1.10 and small['after'] - small['before'] > 0.005)
 
     def test_verified_staging_preserves_reference_recovery_and_meets_cpu_targets(self):
         current = study.b1.read(study.REFERENCE.with_name('b16-decoder.json'))

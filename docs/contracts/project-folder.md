@@ -5562,6 +5562,13 @@ and identity, whose `window` property returns `None`. Older readers
 reject the measured format as unsupported. Upgrade the trainer and
 runner together before opting in.
 
+After the trainer returns, the writer flushes the stream. For states of
+64 MiB or more it can run the state file sync on one helper thread while
+reading the same file to calculate the digest. A single available CPU or
+an unavailable worker keeps these operations serial. Both must succeed
+before the manifest is written. A save still pauses the trainer until
+publication completes. Finish all writes in the callback.
+
 The writer syncs both files and the private staging directory before
 renaming the directory into place. Writers serialize publication and
 never replace an occupied step. Successful return requires a final sync

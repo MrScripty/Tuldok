@@ -1,0 +1,61 @@
+{
+  "protocol": "B19",
+  "python": "3.12.3",
+  "script": "c7cc7610fc9cd35ffbe3962c408f35958845cdd8741035beeae8d87a95721b7e",
+  "decoder": {
+    "source": "29f249920167e5a41066e808f2d5a35941e24e3753cd1f38b56e5ef9bf4d1d36",
+    "output": "29f249920167e5a41066e808f2d5a35941e24e3753cd1f38b56e5ef9bf4d1d36",
+    "size": 606915037,
+    "step": 24,
+    "torch": "2.14.0+cpu",
+    "affinity": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23],
+    "writers": {"before": "f5a29f541e1f6f2affae4787010e3210cd261d0b3b0ba7046fdc4855fe83bb24", "after": "aa90dc2a9124ae43588d63f4317c91dabcf0a4eab77bbb479a8e975008615f64"},
+    "trials": [
+      {"pair": 1, "engine": "before", "wall": 0.7604865370012703, "cpu": 0.6457570630000002, "rss_kib": 822728, "cpu_pressure": "some avg10=2.74 avg60=20.72 avg300=22.29 total=776135412"},
+      {"pair": 1, "engine": "after", "wall": 0.6407037329990999, "cpu": 0.6797526970000001, "rss_kib": 822696, "cpu_pressure": "some avg10=1.83 avg60=19.38 avg300=21.99 total=776136820"},
+      {"pair": 2, "engine": "after", "wall": 0.5946561219971045, "cpu": 0.6313918399999998, "rss_kib": 822628, "cpu_pressure": "some avg10=1.23 avg60=18.14 avg300=21.69 total=776139063"},
+      {"pair": 2, "engine": "before", "wall": 0.7209337710010004, "cpu": 0.6075029390000002, "rss_kib": 822476, "cpu_pressure": "some avg10=0.82 avg60=16.97 avg300=21.39 total=776141260"},
+      {"pair": 3, "engine": "before", "wall": 0.6610358129983069, "cpu": 0.5452391050000001, "rss_kib": 822604, "cpu_pressure": "some avg10=0.55 avg60=15.87 avg300=21.10 total=776143053"},
+      {"pair": 3, "engine": "after", "wall": 0.45658819699747255, "cpu": 0.48513844299999986, "rss_kib": 822416, "cpu_pressure": "some avg10=0.45 avg60=15.35 avg300=20.95 total=776145592"},
+      {"pair": 4, "engine": "after", "wall": 0.46983734399691457, "cpu": 0.5001077010000001, "rss_kib": 822388, "cpu_pressure": "some avg10=0.30 avg60=14.37 avg300=20.67 total=776150402"},
+      {"pair": 4, "engine": "before", "wall": 0.48196483199717477, "cpu": 0.3986778759999998, "rss_kib": 822444, "cpu_pressure": "some avg10=0.24 avg60=13.90 avg300=20.53 total=776154028"},
+      {"pair": 5, "engine": "before", "wall": 0.4863301559962565, "cpu": 0.39940182199999996, "rss_kib": 822400, "cpu_pressure": "some avg10=0.16 avg60=13.00 avg300=20.25 total=776157752"},
+      {"pair": 5, "engine": "after", "wall": 0.3985108719934942, "cpu": 0.4326734360000001, "rss_kib": 822868, "cpu_pressure": "some avg10=0.13 avg60=12.57 avg300=20.11 total=776162831"},
+      {"pair": 6, "engine": "after", "wall": 0.3971394009931828, "cpu": 0.42479109300000006, "rss_kib": 822744, "cpu_pressure": "some avg10=0.11 avg60=12.16 avg300=19.97 total=776168425"},
+      {"pair": 6, "engine": "before", "wall": 0.48281192000285955, "cpu": 0.39861167500000005, "rss_kib": 822640, "cpu_pressure": "some avg10=0.09 avg60=11.76 avg300=19.83 total=776171878"}
+    ],
+    "medians": {
+      "wall": {"before": 0.5736829844972817, "after": 0.46321277049719356, "ratio": 0.8074368301216164},
+      "cpu": {"before": 0.4723204635, "after": 0.492623072, "ratio": 1.042984816600054},
+      "rss_kib": {"before": 822540.0, "after": 822662.0, "ratio": 1.0001483210542952}
+    }
+  },
+  "image": {
+    "source": "de3c7a536705f24cfe606afe6f22d581c5d4f3765384730138f0c7ca282125c8",
+    "output": "cc9af4ae1bf3681c9e36baed22d865863b63fa1ac9e3aa6553dfbfe4c8590590",
+    "size": 22439947,
+    "step": 800,
+    "torch": "2.14.0+cpu",
+    "affinity": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23],
+    "writers": {"before": "f5a29f541e1f6f2affae4787010e3210cd261d0b3b0ba7046fdc4855fe83bb24", "after": "aa90dc2a9124ae43588d63f4317c91dabcf0a4eab77bbb479a8e975008615f64"},
+    "trials": [
+      {"pair": 1, "engine": "before", "wall": 0.04380482399574248, "cpu": 0.016804394999999972, "rss_kib": 251108, "cpu_pressure": "some avg10=0.07 avg60=11.38 avg300=19.70 total=776178701"},
+      {"pair": 1, "engine": "after", "wall": 0.04352760600158945, "cpu": 0.016728638000000018, "rss_kib": 251412, "cpu_pressure": "some avg10=0.06 avg60=11.01 avg300=19.56 total=776179790"},
+      {"pair": 2, "engine": "after", "wall": 0.041622561002441216, "cpu": 0.016280675000000078, "rss_kib": 251020, "cpu_pressure": "some avg10=0.06 avg60=11.01 avg300=19.56 total=776181934"},
+      {"pair": 2, "engine": "before", "wall": 0.04031653000129154, "cpu": 0.017401703999999962, "rss_kib": 250924, "cpu_pressure": "some avg10=0.04 avg60=10.65 avg300=19.43 total=776184788"},
+      {"pair": 3, "engine": "before", "wall": 0.04601102799642831, "cpu": 0.019771796000000008, "rss_kib": 250816, "cpu_pressure": "some avg10=0.04 avg60=10.65 avg300=19.43 total=776186717"},
+      {"pair": 3, "engine": "after", "wall": 0.04250744199816836, "cpu": 0.016873389999999988, "rss_kib": 251172, "cpu_pressure": "some avg10=0.03 avg60=10.30 avg300=19.29 total=776188868"},
+      {"pair": 4, "engine": "after", "wall": 0.04298499599826755, "cpu": 0.01754170399999999, "rss_kib": 250884, "cpu_pressure": "some avg10=0.03 avg60=10.30 avg300=19.29 total=776190038"},
+      {"pair": 4, "engine": "before", "wall": 0.04521462399861775, "cpu": 0.01889845499999998, "rss_kib": 250864, "cpu_pressure": "some avg10=0.03 avg60=9.96 avg300=19.16 total=776192650"},
+      {"pair": 5, "engine": "before", "wall": 0.041548080000211485, "cpu": 0.016787124000000042, "rss_kib": 250972, "cpu_pressure": "some avg10=0.03 avg60=9.96 avg300=19.16 total=776193588"},
+      {"pair": 5, "engine": "after", "wall": 0.041558554003131576, "cpu": 0.01656295200000002, "rss_kib": 250832, "cpu_pressure": "some avg10=0.02 avg60=9.63 avg300=19.03 total=776195093"},
+      {"pair": 6, "engine": "after", "wall": 0.0427360640023835, "cpu": 0.017022835000000014, "rss_kib": 251164, "cpu_pressure": "some avg10=0.02 avg60=9.63 avg300=19.03 total=776196382"},
+      {"pair": 6, "engine": "before", "wall": 0.04490727499796776, "cpu": 0.017068368, "rss_kib": 250744, "cpu_pressure": "some avg10=0.02 avg60=9.32 avg300=18.90 total=776198457"}
+    ],
+    "medians": {
+      "wall": {"before": 0.04435604949685512, "after": 0.04262175300027593, "ratio": 0.960900564494542},
+      "cpu": {"before": 0.01723503599999998, "after": 0.016801014000000003, "ratio": 0.9748174590409919},
+      "rss_kib": {"before": 250894.0, "after": 251092.0, "ratio": 1.0007891778998301}
+    }
+  }
+}

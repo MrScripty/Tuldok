@@ -45,7 +45,7 @@ class Checkpoints(unittest.TestCase):
     def stage(self, name='copy'):
         destination = self.output / name
         destination.mkdir()
-        with patch.object(cp, '_PARALLEL_COPY', 1):
+        with patch.object(cp, '_PARALLEL_BYTES', 1):
             cp.stage_checkpoint(self.output, destination, self.previous)
         return destination / self.previous.path
 
@@ -219,6 +219,103 @@ class Checkpoints(unittest.TestCase):
             self.publish(3, b'staged')
         self.reopened()
 
+    @patch.object(cp, '_can_overlap', return_value=True)
+    def test_large_save_waits_for_both_sync_and_hash_before_the_manifest(self, overlap):
+        sync, digest = os.fsync, hashlib.file_digest
+        for step, first in enumerate(('sync', 'digest'), 3):
+            started = threading.Barrier(2)
+            done = threading.Event()
+            finished = []
+            payload = []
+
+            def write(stream):
+                payload.append(os.fstat(stream.fileno()))
+                stream.write(b'payload')
+
+            def complete(phase, operation, *args):
+                started.wait(timeout=5)
+                if phase != first:
+                    self.assertTrue(done.wait(5))
+                value = operation(*args)
+                finished.append(phase)
+                done.set()
+                return value
+
+            def flush(fd):
+                if payload and os.path.samestat(os.fstat(fd), payload[0]):
+                    return complete('sync', sync, fd)
+                return sync(fd)
+
+            def receipt(item):
+                self.assertCountEqual(finished, ['sync', 'digest'])
+                return manifest(item)
+
+            manifest = cp.Checkpoint._manifest
+            with patch.object(cp.Checkpoint, '_manifest', receipt), \
+                    patch.object(os, 'fsync', flush), patch.object(
+                        hashlib, 'file_digest', lambda *args: complete('digest', digest, *args)):
+                item = cp.publish(self.output, step, write, compatibility=KEY)
+            self.assertEqual(finished[0], first)
+            self.assertEqual(self.load(item), b'payload')
+
+    @patch.object(cp, '_can_overlap', return_value=True)
+    def test_failed_parallel_save_preserves_prior_checkpoint_and_releases_slot(self, overlap):
+        writer = cp.CheckpointWriter(self.output, compatibility=KEY, keep_last=1)
+        prior = writer.save(3, lambda stream: stream.write(b'first'))
+        sync = os.fsync
+        payload = []
+
+        def write(stream):
+            payload.append(os.fstat(stream.fileno()))
+            stream.write(b'next')
+
+        def fail(fd):
+            if payload and os.path.samestat(os.fstat(fd), payload[-1]):
+                raise OSError(errno.ENOSPC, 'state sync')
+            sync(fd)
+
+        for failure, message in [(patch.object(os, 'fsync', fail), 'state sync'),
+                                 (patch.object(hashlib, 'file_digest', side_effect=OSError('read state')), 'read state')]:
+            with failure, self.assertRaisesRegex(OSError, message):
+                writer.save(4, write)
+            self.assertEqual(cp.discover(self.output), (self.previous, prior))
+            self.assertEqual(self.load(prior), b'first')
+            self.assertFalse(list(self.output.rglob('.writing-*')))
+        final = writer.save(4, lambda stream: stream.write(b'next'))
+        self.assertEqual(final.parent, prior.identity)
+        self.assertEqual(self.load(final), b'next')
+
+    @patch.object(cp, '_can_overlap', return_value=True)
+    def test_same_length_edit_during_sync_prevents_publication(self, overlap):
+        sync = os.fsync
+        state = []
+
+        def write(stream):
+            state.append(os.fstat(stream.fileno()))
+            stream.write(b'payload')
+
+        def change(fd):
+            if state and os.path.samestat(os.fstat(fd), state[0]):
+                os.pwrite(fd, b'changed', 0)
+                os.utime(fd, ns=(1, 1))
+            sync(fd)
+
+        with patch.object(os, 'fsync', change), self.assertRaisesRegex(cp.CheckpointError, 'changed'):
+            cp.publish(self.output, 3, write, compatibility=KEY)
+        self.reopened()
+
+    def test_thread_limit_preserves_serial_save_and_rewound_stream(self):
+        def write(stream):
+            stream.write(b'first')
+            stream.seek(0)
+            stream.write(b'F')
+
+        with patch.object(cp, '_can_overlap', return_value=True), patch(
+                'concurrent.futures.ThreadPoolExecutor.submit', side_effect=RuntimeError) as submit:
+            item = cp.publish(self.output, 3, write, compatibility=KEY)
+            submit.assert_called_once()
+        self.assertEqual(self.load(item), b'First')
+
     def test_damage_of_newest_does_not_prevent_explicit_recovery_of_older(self):
         latest = self.publish(3, b'new')
         path = self.output / latest.path
@@ -341,6 +438,31 @@ cp.publish(sys.argv[1], 3, crash, compatibility=sys.argv[2])
         self.assertEqual(dead.returncode, 70)
         self.reopened()
         self.assertEqual(self.load(self.publish(3, b'complete')), b'complete')
+
+    def test_process_loss_after_sync_and_digest_before_join_leaves_no_receipt(self):
+        code = """
+import hashlib, os, sys, threading
+from tuldok_log import checkpoints as cp
+done = threading.Event()
+sync, digest = os.fsync, hashlib.file_digest
+def crash(fd):
+    sync(fd)
+    if threading.current_thread() is not threading.main_thread():
+        os._exit(71 if done.wait(5) else 72)
+def read(*args):
+    result = digest(*args)
+    done.set()
+    return result
+os.sched_getaffinity = lambda pid: {0, 1}
+os.fsync, hashlib.file_digest = crash, read
+cp.publish(sys.argv[1], 3, lambda f: f.truncate(64 << 20), compatibility=sys.argv[2])
+"""
+        dead = subprocess.run([sys.executable, '-S', '-c', code, self.output, KEY], timeout=15)
+        self.assertEqual(dead.returncode, 71)
+        self.reopened()
+        staged, = (self.output / 'checkpoints-v1').glob('.writing-*')
+        self.assertEqual([p.name for p in staged.iterdir()], ['state'])
+        self.assertEqual(self.load(self.publish(3, b'retry')), b'retry')
 
     def test_concurrent_writers_never_replace_a_published_step(self):
         code = """
