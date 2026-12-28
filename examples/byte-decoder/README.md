@@ -126,6 +126,65 @@ negative log likelihood in nats per byte. Negative candidate-minus-control
 differences favor the restricted model. Treat intervals from two seeds
 as exploratory. The only unsaved result should be `span-validation`.
 
+### Check validation cases against training text
+
+The packer excludes exact 64-byte excerpts. Shorter phrases can recur.
+To review them, add this optional dataset to a trusted study prepared
+as above. Run from the Tuldok checkout with the same Python installation.
+The audit uses the recorded training pairs and validation windows.
+It has no input for the final panel. It adds a local copy of the
+deduplicated training text, so keep this product private.
+
+```bash
+(
+  set -eC
+  cat examples/byte-decoder/audit/validation_audit.py > "$root/code/validation_audit.py"
+  cat examples/byte-decoder/audit/validation-audit.json > "$root/project/datasets/validation-audit.json"
+  decoder_project check
+  git -C "$root" add code/validation_audit.py project/datasets/validation-audit.json
+  git -C "$root" diff --cached --stat
+)
+```
+
+Review both files. If already installed, skip the copy and commit.
+After training, the plan should need just one CPU step. If it would
+rebuild the corpus, check the study revision and environment first.
+
+```bash
+git -C "$root" commit -m 'Audit packed validation inputs' -- code/validation_audit.py project/datasets/validation-audit.json
+decoder_project plan datasets/validation-audit
+decoder_project build datasets/validation-audit
+decoder_project products --json
+```
+
+Use the **validation-audit** run ID for both sides. Check the run's
+two inputs refer to the same `datasets/python` run as the fits and
+validation runs under review. Keep both split flags. Omitting them
+compares every record with itself.
+
+```bash
+audit=VALIDATION_AUDIT_RUN_ID
+decoder_project run "$audit" --json
+decoder_project contamination "$audit" "$audit" --train-split train \
+  --benchmark-split validation --group-by meta.source --phrase-words 5 --limit 32
+```
+
+Training IDs are file names. The validation ID `asyncio.queues.py.521`
+corresponds to `asyncio/queues.py@521` in the scored cases. Read
+`meta.case` in the audit's `records.jsonl` for the original ID and
+`meta.source` for the file. The audit checks both columns of each
+packed document and reads the pinned validation sources to check
+the offsets and raw bytes. If a window cuts through a UTF-8 character
+the text audit fails. Keep the byte-level checks in that situation.
+
+On [one CPython installation](../../docs/plans/single-computer-ai-research/plan.md#d11-verification),
+five consecutive normalized words matched training text in 2 of 32
+validation cases. With three words, 16 matched. These are whitespace
+words, including punctuation. The five-word matches were prose.
+The audit covers the full training corpus, including documents a short
+fit may never sample. Review the findings alongside the original
+scores. Keep the panel fixed and report any exclusions separately.
+
 ### Inspect an intermediate checkpoint
 
 After validation, inspect one matched seed from a trusted local quick

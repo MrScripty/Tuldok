@@ -1,0 +1,263 @@
+{
+  "protocol": "D11",
+  "baseline": "b6012ae865e10639488b6a064d182b580392f3d2",
+  "baseline_run": "04df09d4baa94eee87dd687250681e2b",
+  "dataset_run": "0e478d28b33f41edbfd6fdab397064d4",
+  "audit_run": "842c2ebbebdf455eb6cda8419d3a28a9",
+  "manifest_sha256": "0d5d9a0bdbe59f255ab48e25f22063e379a1ab3aa299fb3d56d121a346844a60",
+  "inputs": {
+    "train": {
+      "output": "train",
+      "run_id": "0e478d28b33f41edbfd6fdab397064d4",
+      "reference": "datasets/python"
+    },
+    "validation": {
+      "output": "validation",
+      "run_id": "0e478d28b33f41edbfd6fdab397064d4",
+      "reference": "datasets/python"
+    }
+  },
+  "packed_sha256": {
+    "train.bin": "2ffff77c45b6d0de954128b4869d6251052895e0a3638a1e0983b1165eb161e6",
+    "validation.npz": "41f0ddb116c27b61ebb8644040412c3e79d395f181eb53b2ccee5420b1e328f7"
+  },
+  "checks": [
+    {
+      "report": {
+        "format": "tuldok_contamination_v1",
+        "training": {
+          "run": "842c2ebbebdf455eb6cda8419d3a28a9",
+          "reference": "datasets/validation-audit",
+          "content_sha256": "07f9e9466f76159c801c0ce58b3463400b79a8f32a000875a4e19f356314265c",
+          "split": "train",
+          "records": 185,
+          "selected": 153,
+          "with_text": 153,
+          "with_phrase": 153,
+          "manifest_bytes": 44642,
+          "file_text_bytes": 4560761,
+          "phrase_windows": 479604
+        },
+        "benchmark": {
+          "run": "842c2ebbebdf455eb6cda8419d3a28a9",
+          "reference": "datasets/validation-audit",
+          "content_sha256": "07f9e9466f76159c801c0ce58b3463400b79a8f32a000875a4e19f356314265c",
+          "split": "validation",
+          "records": 185,
+          "selected": 32,
+          "with_text": 32,
+          "with_phrase": 32,
+          "manifest_bytes": 44642,
+          "file_text_bytes": 4560761,
+          "phrase_windows": 318
+        },
+        "group_by": [
+          "meta.source"
+        ],
+        "phrase_words": 5,
+        "corpus_mib": 32,
+        "unicode_version": "15.0.0",
+        "independence": "unknown",
+        "status": "overlap",
+        "matched": 2,
+        "by_reason": {
+          "phrase": 2
+        },
+        "examples": [
+          {
+            "benchmark": "asyncio.queues.py.521",
+            "training_by_reason": {
+              "phrase": "queue.py"
+            }
+          },
+          {
+            "benchmark": "email._encoded_words.py.1372",
+            "training_by_reason": {
+              "phrase": "profile.py"
+            }
+          }
+        ],
+        "truncated": false
+      },
+      "case_to_training_document": {
+        "asyncio/queues.py@521": "queue.py",
+        "email/_encoded_words.py@1372": "profile.py"
+      },
+      "cli_peak_kib": 70856,
+      "cli_seconds": 0.62
+    },
+    {
+      "report": {
+        "format": "tuldok_contamination_v1",
+        "training": {
+          "run": "842c2ebbebdf455eb6cda8419d3a28a9",
+          "reference": "datasets/validation-audit",
+          "content_sha256": "07f9e9466f76159c801c0ce58b3463400b79a8f32a000875a4e19f356314265c",
+          "split": "train",
+          "records": 185,
+          "selected": 153,
+          "with_text": 153,
+          "with_phrase": 153,
+          "manifest_bytes": 44642,
+          "file_text_bytes": 4560761,
+          "phrase_windows": 479910
+        },
+        "benchmark": {
+          "run": "842c2ebbebdf455eb6cda8419d3a28a9",
+          "reference": "datasets/validation-audit",
+          "content_sha256": "07f9e9466f76159c801c0ce58b3463400b79a8f32a000875a4e19f356314265c",
+          "split": "validation",
+          "records": 185,
+          "selected": 32,
+          "with_text": 32,
+          "with_phrase": 32,
+          "manifest_bytes": 44642,
+          "file_text_bytes": 4560761,
+          "phrase_windows": 382
+        },
+        "group_by": [
+          "meta.source"
+        ],
+        "phrase_words": 3,
+        "corpus_mib": 32,
+        "unicode_version": "15.0.0",
+        "independence": "unknown",
+        "status": "overlap",
+        "matched": 16,
+        "by_reason": {
+          "phrase": 16
+        },
+        "examples": [
+          {
+            "benchmark": "asyncio.proactor_events.py.29234",
+            "training_by_reason": {
+              "phrase": "argparse.py"
+            }
+          },
+          {
+            "benchmark": "asyncio.protocols.py.4561",
+            "training_by_reason": {
+              "phrase": "pickle.py"
+            }
+          },
+          {
+            "benchmark": "asyncio.queues.py.521",
+            "training_by_reason": {
+              "phrase": "_collections_abc.py"
+            }
+          },
+          {
+            "benchmark": "asyncio.subprocess.py.679",
+            "training_by_reason": {
+              "phrase": "weakref.py"
+            }
+          },
+          {
+            "benchmark": "asyncio.taskgroups.py.7690",
+            "training_by_reason": {
+              "phrase": "_collections_abc.py"
+            }
+          },
+          {
+            "benchmark": "asyncio.transports.py.8268",
+            "training_by_reason": {
+              "phrase": "_collections_abc.py"
+            }
+          },
+          {
+            "benchmark": "email._encoded_words.py.1372",
+            "training_by_reason": {
+              "phrase": "_pydatetime.py"
+            }
+          },
+          {
+            "benchmark": "email.base64mime.py.2164",
+            "training_by_reason": {
+              "phrase": "base64.py"
+            }
+          },
+          {
+            "benchmark": "email.feedparser.py.1559",
+            "training_by_reason": {
+              "phrase": "_py_abc.py"
+            }
+          },
+          {
+            "benchmark": "email.generator.py.5839",
+            "training_by_reason": {
+              "phrase": "_pydatetime.py"
+            }
+          },
+          {
+            "benchmark": "email.headerregistry.py.8533",
+            "training_by_reason": {
+              "phrase": "_pydecimal.py"
+            }
+          },
+          {
+            "benchmark": "email.policy.py.1431",
+            "training_by_reason": {
+              "phrase": "plistlib.py"
+            }
+          },
+          {
+            "benchmark": "email.quoprimime.py.4560",
+            "training_by_reason": {
+              "phrase": "enum.py"
+            }
+          },
+          {
+            "benchmark": "unittest.__init__.py.196",
+            "training_by_reason": {
+              "phrase": "doctest.py"
+            }
+          },
+          {
+            "benchmark": "unittest.signals.py.474",
+            "training_by_reason": {
+              "phrase": "smtplib.py"
+            }
+          },
+          {
+            "benchmark": "unittest.suite.py.309",
+            "training_by_reason": {
+              "phrase": "_compression.py"
+            }
+          }
+        ],
+        "truncated": false
+      },
+      "case_to_training_document": {
+        "asyncio/proactor_events.py@29234": "argparse.py",
+        "asyncio/protocols.py@4561": "pickle.py",
+        "asyncio/queues.py@521": "_collections_abc.py",
+        "asyncio/subprocess.py@679": "weakref.py",
+        "asyncio/taskgroups.py@7690": "_collections_abc.py",
+        "asyncio/transports.py@8268": "_collections_abc.py",
+        "email/_encoded_words.py@1372": "_pydatetime.py",
+        "email/base64mime.py@2164": "base64.py",
+        "email/feedparser.py@1559": "_py_abc.py",
+        "email/generator.py@5839": "_pydatetime.py",
+        "email/headerregistry.py@8533": "_pydecimal.py",
+        "email/policy.py@1431": "plistlib.py",
+        "email/quoprimime.py@4560": "enum.py",
+        "unittest/__init__.py@196": "doctest.py",
+        "unittest/signals.py@474": "smtplib.py",
+        "unittest/suite.py@309": "_compression.py"
+      },
+      "cli_peak_kib": 70820,
+      "cli_seconds": 0.66
+    }
+  ],
+  "additional_audit_on_baseline": "6cbd271c5d5a444290f242eb494f1745",
+  "example_commit": "f2eb09fd4efa77ab5db062ccd6299deb74135020",
+  "environment": {
+    "cpu": "Intel Core Ultra 9 275HX",
+    "os": "Linux Mint 22.2",
+    "python": "3.12.3",
+    "numpy": "2.3.5",
+    "torch": "2.14.0+cpu",
+    "safetensors": "0.8.0",
+    "gpu_used": false
+  }
+}
