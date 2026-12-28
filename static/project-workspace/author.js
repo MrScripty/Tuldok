@@ -516,6 +516,94 @@ window.LabAuthor = (() => {
       run: () => values.text.trim(), done: text => update(d => { if (text) d.description = text; else delete d.description; }) }]));
     return box;
   }
+  // Keep the original text. In particular, never round-trip declaration numbers through the browser.
+  function capturedScript(aside, act, data, swapInto) {
+    const project = data.summary.project_id, key = 'capture:' + project;
+    if (aside._for === key && aside._again !== 'control') return true;
+    aside._for = key;
+    const slot = A.slot(key);
+    function show() {
+      const box = h('div', 'inspector capture-script');
+      const title = h('h2', null, slot.text.preview ? 'Review captured script' : 'Import captured script');
+      title.tabIndex = -1;
+      box.appendChild(title);
+      if (slot.text.preview) {
+        const preview = slot.text.preview, draft = JSON.parse(preview);
+        const run = draft.definition.run, env = draft.environment_request;
+        const details = h('dl', 'capture-details');
+        function row(label, value) { details.append(h('dt', null, label), h('dd', null, value)); }
+        row('Target', draft.target);
+        row('Runtime', (env.device === 'cuda' ? 'CUDA' : 'CPU') + ' · Python ' + env.python + ' · ' + draft.environment);
+        row('Wall limit', run.resources.wall_hours ? Math.round(run.resources.wall_hours * 3600) + ' s' : 'Project default (24 hours)');
+        row('Command arguments', JSON.stringify(run.command));
+        row('Sources', run.sources.join('\n'));
+        row('Packages', Object.entries(env.packages).map(([k, v]) => k + '==' + v).join('\n') || 'Standard library only');
+        row('Outputs', Object.entries(run.outputs).map(([name, spec]) => name + ' → ' + spec.path + ' (' + spec.role + ')').join('\n'));
+        if (run.inputs) row('Inputs', Object.entries(run.inputs).map(([name, spec]) => name + ' ← ' + spec.from + ' / ' + spec.output).join('\n'));
+        const raw = h('details'), summary = h('summary', null, 'Capture notes and original JSON');
+        raw.append(summary, h('pre', null, draft.notes.join('\n\n')), h('pre', null, preview));
+        box.append(details, raw, h('p', null, 'Check the source files and pins. Keep sends this declaration for validation. It stages unsaved edits without connecting Python or running code.'));
+        box.appendChild(A.group(key, [
+          {id: 'keep', label: 'Keep script', cls: 'btn primary', who: 'edit', op: 'draft_script',
+            args: () => ({preview}), done: result => act.select('edit:' + result.target)},
+          {id: 'change', label: 'Change capture', onClick: () => {
+            slot.refusal = null; slot.text = {raw: preview}; show();
+          }}
+        ]));
+        box.appendChild(h('p', 'note', 'Resolve other pending edits first. After keeping, save and commit the definitions and code, connect the runtime in Train and review a plan.'));
+      } else {
+        const form = h('div', 'form author-fields'), label = h('label', null, 'Choose a capture file');
+        const file = h('input'); file.type = 'file'; file.accept = '.json,application/json'; file.dataset.key = 'capture:file';
+        label.appendChild(file); form.appendChild(label);
+        const input = fieldBuilder(form, 'capture', slot.text)('raw', 'Or paste the JSON', '', '', null, 8);
+        input.className = 'code'; input.spellcheck = false; input.autocomplete = 'off';
+        const error = h('p', 'failure'); error.setAttribute('role', 'alert');
+        const review = h('button', 'btn primary', 'Review capture');
+        review.type = 'button'; review.dataset.key = 'capture:review';
+        const limit = 1024 * 1024;
+        function load(text) {
+          if (new TextEncoder().encode(text).length > limit) throw Error('Choose a capture up to 1 MiB.');
+          let draft;
+          try { draft = JSON.parse(text); } catch { throw Error('Use the JSON produced by tu capture.'); }
+          const run = draft?.definition?.run, env = draft?.environment_request;
+          const strings = list => Array.isArray(list) && list.every(item => typeof item === 'string');
+          if (draft?.save_identity?.format !== 'tuldok_script_save_identity_v1' || !run?.resources ||
+              !strings(run.command) || !strings(run.sources) || !strings(draft.notes) || !env?.packages ||
+              !run.outputs || Object.values(run.outputs).some(spec => typeof spec?.path !== 'string') ||
+              Object.values(run.inputs || {}).some(spec => typeof spec?.from !== 'string'))
+            throw Error('Choose a complete saveable script preview from tu capture.');
+          if (draft.save_identity.project !== project) throw Error('This capture belongs to another project. Capture again in this project.');
+          if (run.local_inputs) throw Error('Reselect private files locally with tu script --from-preview and --pin-local-file.');
+          const previous = slot.text;
+          slot.text = {preview: text};
+          try { show(); } catch {
+            slot.text = previous;
+            throw Error('Could not read the capture fields. Use the original JSON from tu capture.');
+          }
+        }
+        review.addEventListener('click', () => {
+          try { load(input.value); } catch (e) { error.textContent = e.message; }
+        });
+        file.addEventListener('change', async () => {
+          const selected = file.files[0];
+          if (!selected) return;
+          if (selected.size > limit) { error.textContent = 'Choose a capture up to 1 MiB.'; return; }
+          try {
+            const bytes = await selected.arrayBuffer();
+            if (file.isConnected && file.files[0] === selected) load(new TextDecoder('utf-8', {fatal: true}).decode(bytes));
+          } catch (e) { error.textContent = e.message; }
+        });
+        box.append(h('p', null, 'Use tu capture in this project to collect a Python command, its sources and installed versions. Review happens in this tab before anything is sent.'),
+          h('pre', null, 'tu capture --interpreter "$CPU" --seconds 60 --output cases=cases.csv project baseline -- python fit.py \'{output}\' > ../capture.json'),
+          form, error, review);
+      }
+      swapInto(aside, box);
+      title.focus({preventScroll: true});
+    }
+    show();
+    return true;
+  }
+
   function guide(definitions, act, state) {
     const active = definitions.filter(d => !d.removed);
     const has = kind => active.some(d => d.kind === kind);
@@ -533,7 +621,10 @@ window.LabAuthor = (() => {
     const add = h('button', 'btn primary', 'New definition');
     add.type = 'button'; add.dataset.key = 'new-definition';
     add.addEventListener('click', () => act.select('new'));
-    panel.append(intro, add);
+    const capture = h('button', 'btn', 'Import captured script');
+    capture.type = 'button'; capture.dataset.key = 'import-capture';
+    capture.addEventListener('click', () => act.select('capture'));
+    panel.append(intro, add, capture);
     const targets = active.filter(d => ['step', 'dataset', 'recipe', 'benchmark'].includes(d.kind));
     if (targets.length && A.may('request')) {
       const row = h('div', 'study-plan form');
@@ -562,5 +653,5 @@ window.LabAuthor = (() => {
     return panel;
   }
 
-  return { create, derive, packagePins, commandResources, parseDefinition, numberText, numeric, branchValues, branchDocument, addSubject, finding, guide };
+  return { create, capturedScript, derive, packagePins, commandResources, parseDefinition, numberText, numeric, branchValues, branchDocument, addSubject, finding, guide };
 })();

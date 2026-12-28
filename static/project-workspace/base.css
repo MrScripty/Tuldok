@@ -684,6 +684,13 @@ textarea { font: inherit; resize: vertical; }
 .code-field { display: grid; gap: 4px; min-width: 0; }
 .author-start { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; justify-content: space-between; padding: 14px 16px; border-radius: var(--radius); background: var(--accent-wash); }
 .author-start > div:first-child { flex: 1 1 24rem; }
+.capture-script pre, .capture-details dd { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--mono); }
+.capture-script pre { padding: 10px; background: var(--accent-wash); border-radius: var(--radius); max-height: 18rem; overflow: auto; }
+.capture-script input[type=file] { width: 100%; min-width: 0; }
+.capture-script .failure:empty { display: none; }
+.capture-details { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 0; }
+.capture-details dt { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.capture-details dd { margin: 0 0 8px; }
 .author-start .study-plan, .study-links { display: flex; flex-wrap: wrap; flex-basis: 100%; gap: 8px 16px; align-items: end; }
 .study-plan label { min-width: 0; flex: 1 1 18rem; }
 .study-plan select { min-width: 0; max-width: 100%; }
