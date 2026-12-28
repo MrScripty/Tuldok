@@ -9421,6 +9421,32 @@ browser. Check the actual image, plume and nonlinear regression
 studies against independent counts and sizes and repeat the restore
 from the user's local backup. Preserve all original archives.
 
+### A9 verification
+
+On Linux with CPU Python 3.12 and isolated PostgreSQL 16, the product
+index, saved product, integrity, CLI and saved comparison export suites
+passed 49 tests. After adjusting recipe order and folder link labels,
+the first three passed all 19 tests again. The checks cover files with
+unusual names, a same-size edit, links, limits, disk failure, permissions
+and preserving both existing pages and the inventory.
+
+Restored six checked archives into fresh storage. Ran
+`tu verify-products DIRECTORY --index` at the restored and original
+locations. The pages matched byte for byte. An independent filesystem
+walk confirmed the totals below.
+
+| Study | Runs | Files | Bytes |
+| --- | ---: | ---: | ---: |
+| Nonlinear regression | 33 | 35 | 260,906 |
+| Character flow | 13 | 81 | 212,215,767 |
+| Plume transport | 13 | 460 | 146,045,777 |
+
+In headless Chromium at 390 and 1440 pixels, the three pages fit the
+viewport, Enter expanded the file lists and a folder link on each live
+page reached its local directory. No network requests were observed.
+The archives and derived pages stay local. This checks navigation and
+integrity. Independent handoff and study interpretation remain open.
+
 ## A8 · Keep trained outputs with a local study
 
 The model-family guide starts in temporary storage. A Git export by

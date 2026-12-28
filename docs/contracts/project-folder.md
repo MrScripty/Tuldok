@@ -3861,6 +3861,16 @@ Each row records `run_id`, `reference`, `subject` (empty outside a benchmark),
 `commit` (empty when unavailable), `scratch`, `adopted` and the output tree's
 `content_sha256`. A scratch commit cannot identify uncommitted edits.
 
+`tu verify-products DIRECTORY --index` creates a private offline page
+at `DIRECTORY.html` beside a fully verified copy. Choose a trusted parent
+that supports hard links and keep the copy stable throughout verification.
+The command leaves any existing page in place and fails if the name is
+taken. The page lists even hidden files and links to run directories.
+It records the check at creation time. Recheck after moving or editing.
+The page accepts up to 50,000 regular files and 8 MiB of combined relative
+path bytes. Omit `--index` to verify larger copies. The option preserves
+the inventory and the output of `--json`.
+
 `tu verify-products DIRECTORY` checks the inventory, directory membership
 and every run's content after relocation. Protect the inventory separately
 if you need to detect changes to both it and the files. Both commands
