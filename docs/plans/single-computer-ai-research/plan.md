@@ -4447,6 +4447,32 @@ code or existing project was modified. This check covers the
 reference adapter at preparation time. User scripts can still
 depend on other modules loaded later.
 
+## A10 · Prepare a paired study from Benchmarks
+
+At `389345df` a researcher can check and inspect existing paired results
+in the browser. Creating the study or selecting a finalist still requires
+switching to Python or the CLI. The research workspace maintainer owns
+matrix staging, the project operation registry and service, Benchmarks
+controls, the affected service and browser tests, project documentation
+and this ledger. Independent change from main.
+
+Accept the original design as text. Show the primary metric, seeds,
+control, estimated equal work, steps, output names and warnings before
+changing anything. Use existing matrix expansion and review checks.
+Stage only unsaved edits on explicit confirmation. Preserve separate
+file save, Git, plan and execution boundaries and the existing CLI.
+For a final comparison, reuse the checked validation report and design.
+Require an explicit non-control choice. Refuse changed validation runs,
+stale previews, collisions, invalid inputs and insufficient permissions.
+Do not send private training settings back in the review.
+
+Verify transactional preview and staging, parity with the CLI files,
+the public operation contract and stale or unauthorized requests.
+Exercise both stages through a real browser, including a narrow layout,
+keyboard use and a read-only credential. Confirm that no work starts
+during preparation, build the reviewed panels in an isolated CPU project
+and check the same fit IDs and results on final evaluation.
+
 ## A5 · Review a captured script in the workspace
 
 At `6b25742b` the Overview authoring form has no import for the
