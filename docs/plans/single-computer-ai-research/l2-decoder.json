@@ -1,0 +1,709 @@
+{
+  "protocol": "L2",
+  "baseline": "a80cc43cae6e6c3bc498fcc161d72ff93e4b0c9fa09a434f10729a0e2f63302f",
+  "settings": {
+    "width": 512,
+    "layers": 16,
+    "heads": 8,
+    "context": 128,
+    "window": 0,
+    "batch": 2,
+    "precision": "fp32",
+    "threads": 1,
+    "seed": 17,
+    "device": "cpu",
+    "steps": 46,
+    "lr": 0.0004,
+    "dropout": 0.1,
+    "save_every": 24
+  },
+  "packages": {
+    "torch": "2.14.0+cpu",
+    "numpy": "2.3.5",
+    "safetensors": "0.8.0",
+    "pillow": "12.3.0"
+  },
+  "core": 4,
+  "harness": "5919cfae35cd4ce7bef347eef7aea5e6a69b0fa7ea1ec70c24ba1ca5ca45becb",
+  "profile": "1030b96a0abf98a02cf51b9303b1c9174a515e82a06ec4ae6d0dbc6f93e54dad",
+  "storage": {
+    "standard": {
+      "bytes": 154609668,
+      "allocations": 264,
+      "loss": 5.447310924530029
+    },
+    "recompute": {
+      "bytes": 9742340,
+      "allocations": 25,
+      "loss": 5.447310924530029
+    }
+  },
+  "trials": [
+    {
+      "pair": 1,
+      "mode": "standard",
+      "engine": "direct",
+      "setup_seconds": 0.0,
+      "initial": {
+        "cpu": {
+          "avg10": 0.0,
+          "total": 5331021
+        },
+        "io": {
+          "avg10": 0.0,
+          "total": 91970364
+        }
+      },
+      "build": {
+        "task": "first",
+        "seconds": 48.82629685699976,
+        "stages": [
+          "data",
+          "fit",
+          "evaluate"
+        ],
+        "revision": "d9effda9dbdc52068ced1a8a7c42e6a708778dd3",
+        "count": 1
+      },
+      "host": {
+        "phases": {
+          "update": {
+            "count": 46,
+            "seconds": 36.812068692000004,
+            "cpu": 36.752030006
+          },
+          "serialize": {
+            "count": 1,
+            "seconds": 0.194263977,
+            "cpu": 0.194256135
+          },
+          "sync": {
+            "count": 1,
+            "seconds": 0.111051624,
+            "cpu": 0.02239661
+          },
+          "hash": {
+            "count": 0,
+            "seconds": 0.0,
+            "cpu": 0.0
+          }
+        },
+        "window": {
+          "wall": 37.120472179,
+          "process": 36.971598925,
+          "runtime": 36.971815316,
+          "waiting": 0.058632816,
+          "cpu": 0.074033,
+          "io": 0.059154
+        },
+        "affinity": [
+          4
+        ]
+      },
+      "save": {
+        "step": 24,
+        "seconds": 0.3054523169994354,
+        "size": 606915037
+      },
+      "training": {
+        "parameters": 50563072,
+        "updates": 48,
+        "unit": "tokens",
+        "work": 11776,
+        "seconds": 37.120726013999956,
+        "rate": 317.2351746449873,
+        "peak_rss_kib": 1244212
+      },
+      "fingerprint": "4cb858c0d2c711385db5e224d463c1ec1d21a4f3afaf149936411fadcacb87ce",
+      "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed",
+      "flags": []
+    },
+    {
+      "pair": 1,
+      "mode": "recompute",
+      "engine": "direct",
+      "setup_seconds": 0.0,
+      "initial": {
+        "cpu": {
+          "avg10": 0.0,
+          "total": 5426611
+        },
+        "io": {
+          "avg10": 0.02,
+          "total": 92031427
+        }
+      },
+      "build": {
+        "task": "first",
+        "seconds": 64.48073157100043,
+        "stages": [
+          "data",
+          "fit",
+          "evaluate"
+        ],
+        "revision": "5a965ce957b95a44dd7948ef0a2639d7e31e0287",
+        "count": 1
+      },
+      "host": {
+        "phases": {
+          "update": {
+            "count": 46,
+            "seconds": 51.74713590600001,
+            "cpu": 51.66720708900001
+          },
+          "serialize": {
+            "count": 1,
+            "seconds": 0.217867331,
+            "cpu": 0.217803818
+          },
+          "sync": {
+            "count": 1,
+            "seconds": 0.110133135,
+            "cpu": 0.023069975
+          },
+          "hash": {
+            "count": 0,
+            "seconds": 0.0,
+            "cpu": 0.0
+          }
+        },
+        "window": {
+          "wall": 52.078082501,
+          "process": 51.910856488,
+          "runtime": 51.911098178,
+          "waiting": 0.07817411,
+          "cpu": 0.105961,
+          "io": 0.051235
+        },
+        "affinity": [
+          4
+        ]
+      },
+      "save": {
+        "step": 24,
+        "seconds": 0.32817407399943477,
+        "size": 606915037
+      },
+      "training": {
+        "parameters": 50563072,
+        "updates": 48,
+        "unit": "tokens",
+        "work": 11776,
+        "seconds": 52.07831338699998,
+        "rate": 226.12099421291123,
+        "peak_rss_kib": 1196808
+      },
+      "fingerprint": "f0dec79eb25fe8f5c8fdb384601fa57e92e5c1e953ad064f91deb38b2a911b39",
+      "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed",
+      "flags": []
+    },
+    {
+      "pair": 2,
+      "mode": "standard",
+      "engine": "tuldok",
+      "setup_seconds": 0.59994311400078,
+      "initial": {
+        "cpu": {
+          "avg10": 0.0,
+          "total": 5552891
+        },
+        "io": {
+          "avg10": 0.01,
+          "total": 92126451
+        }
+      },
+      "build": {
+        "task": "first",
+        "seconds": 51.45095425799991,
+        "stages": [
+          "data",
+          "fit",
+          "evaluate"
+        ],
+        "revision": "c39c83cddb86c8c1d623694268cb109f7b6f8965",
+        "count": 1
+      },
+      "host": {
+        "phases": {
+          "update": {
+            "count": 46,
+            "seconds": 37.64155217300001,
+            "cpu": 37.588785554
+          },
+          "serialize": {
+            "count": 1,
+            "seconds": 0.196397963,
+            "cpu": 0.196098815
+          },
+          "sync": {
+            "count": 5,
+            "seconds": 0.15347096899999998,
+            "cpu": 0.025352521000000003
+          },
+          "hash": {
+            "count": 1,
+            "seconds": 0.158764682,
+            "cpu": 0.15875041
+          }
+        },
+        "window": {
+          "wall": 38.167782034,
+          "process": 37.974564825,
+          "runtime": 37.974874294,
+          "waiting": 0.051943307,
+          "cpu": 0.069698,
+          "io": 0.063519
+        },
+        "affinity": [
+          4
+        ]
+      },
+      "save": {
+        "step": 24,
+        "seconds": 0.5095560919999116,
+        "size": 606915037
+      },
+      "training": {
+        "parameters": 50563072,
+        "updates": 48,
+        "unit": "tokens",
+        "work": 11776,
+        "seconds": 38.168074930999865,
+        "rate": 308.530100647953,
+        "peak_rss_kib": 1238308
+      },
+      "fingerprint": "4cb858c0d2c711385db5e224d463c1ec1d21a4f3afaf149936411fadcacb87ce",
+      "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed",
+      "flags": []
+    },
+    {
+      "pair": 2,
+      "mode": "recompute",
+      "engine": "tuldok",
+      "setup_seconds": 0.6499258310004734,
+      "initial": {
+        "cpu": {
+          "avg10": 0.0,
+          "total": 5641809
+        },
+        "io": {
+          "avg10": 0.02,
+          "total": 92212582
+        }
+      },
+      "build": {
+        "task": "first",
+        "seconds": 67.00284622599975,
+        "stages": [
+          "data",
+          "fit",
+          "evaluate"
+        ],
+        "revision": "c6846066a59163cf3b86e159270c5e23a15adeb0",
+        "count": 1
+      },
+      "host": {
+        "phases": {
+          "update": {
+            "count": 46,
+            "seconds": 53.074880885,
+            "cpu": 52.991095370000004
+          },
+          "serialize": {
+            "count": 1,
+            "seconds": 0.212016947,
+            "cpu": 0.211986491
+          },
+          "sync": {
+            "count": 5,
+            "seconds": 0.11430541,
+            "cpu": 0.025325819000000003
+          },
+          "hash": {
+            "count": 1,
+            "seconds": 0.153887286,
+            "cpu": 0.153869326
+          }
+        },
+        "window": {
+          "wall": 53.560498147,
+          "process": 53.38750713,
+          "runtime": 53.38765368,
+          "waiting": 0.082354609,
+          "cpu": 0.104251,
+          "io": 0.048144
+        },
+        "affinity": [
+          4
+        ]
+      },
+      "save": {
+        "step": 24,
+        "seconds": 0.48111212799994973,
+        "size": 606915037
+      },
+      "training": {
+        "parameters": 50563072,
+        "updates": 48,
+        "unit": "tokens",
+        "work": 11776,
+        "seconds": 53.56077388199992,
+        "rate": 219.8623945565794,
+        "peak_rss_kib": 1199732
+      },
+      "fingerprint": "f0dec79eb25fe8f5c8fdb384601fa57e92e5c1e953ad064f91deb38b2a911b39",
+      "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed",
+      "flags": []
+    },
+    {
+      "pair": 3,
+      "mode": "recompute",
+      "engine": "direct",
+      "setup_seconds": 0.0,
+      "initial": {
+        "cpu": {
+          "avg10": 0.0,
+          "total": 5769290
+        },
+        "io": {
+          "avg10": 0.01,
+          "total": 92265584
+        }
+      },
+      "build": {
+        "task": "first",
+        "seconds": 67.2765605679997,
+        "stages": [
+          "data",
+          "fit",
+          "evaluate"
+        ],
+        "revision": "48583ff666071f0a9e060fc4c51ea7393b07317f",
+        "count": 1
+      },
+      "host": {
+        "phases": {
+          "update": {
+            "count": 46,
+            "seconds": 54.349615331,
+            "cpu": 54.284369563
+          },
+          "serialize": {
+            "count": 1,
+            "seconds": 0.205412591,
+            "cpu": 0.205388413
+          },
+          "sync": {
+            "count": 1,
+            "seconds": 0.103543143,
+            "cpu": 0.025835025
+          },
+          "hash": {
+            "count": 0,
+            "seconds": 0.0,
+            "cpu": 0.0
+          }
+        },
+        "window": {
+          "wall": 54.661569878,
+          "process": 54.518426578,
+          "runtime": 54.519194311,
+          "waiting": 0.063939151,
+          "cpu": 0.085047,
+          "io": 0.050648
+        },
+        "affinity": [
+          4
+        ]
+      },
+      "save": {
+        "step": 24,
+        "seconds": 0.30910817200037854,
+        "size": 606915037
+      },
+      "training": {
+        "parameters": 50563072,
+        "updates": 48,
+        "unit": "tokens",
+        "work": 11776,
+        "seconds": 54.66181388299992,
+        "rate": 215.43375829433262,
+        "peak_rss_kib": 1191828
+      },
+      "fingerprint": "f0dec79eb25fe8f5c8fdb384601fa57e92e5c1e953ad064f91deb38b2a911b39",
+      "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed",
+      "flags": []
+    },
+    {
+      "pair": 3,
+      "mode": "standard",
+      "engine": "direct",
+      "setup_seconds": 0.0,
+      "initial": {
+        "cpu": {
+          "avg10": 0.0,
+          "total": 5877059
+        },
+        "io": {
+          "avg10": 0.0,
+          "total": 92318754
+        }
+      },
+      "build": {
+        "task": "first",
+        "seconds": 51.45908580699961,
+        "stages": [
+          "data",
+          "fit",
+          "evaluate"
+        ],
+        "revision": "84055ace9a2fe9baf14e375132d9622e37ca87b9",
+        "count": 1
+      },
+      "host": {
+        "phases": {
+          "update": {
+            "count": 46,
+            "seconds": 39.121324286,
+            "cpu": 39.069584868999996
+          },
+          "serialize": {
+            "count": 1,
+            "seconds": 0.197096696,
+            "cpu": 0.196832955
+          },
+          "sync": {
+            "count": 1,
+            "seconds": 0.095832774,
+            "cpu": 0.028781785
+          },
+          "hash": {
+            "count": 0,
+            "seconds": 0.0,
+            "cpu": 0.0
+          }
+        },
+        "window": {
+          "wall": 39.417296636,
+          "process": 39.298075674,
+          "runtime": 39.298179189,
+          "waiting": 0.051196914,
+          "cpu": 0.063613,
+          "io": 0.056547
+        },
+        "affinity": [
+          4
+        ]
+      },
+      "save": {
+        "step": 24,
+        "seconds": 0.29305631599982007,
+        "size": 606915037
+      },
+      "training": {
+        "parameters": 50563072,
+        "updates": 48,
+        "unit": "tokens",
+        "work": 11776,
+        "seconds": 39.41753409499961,
+        "rate": 298.75029654617254,
+        "peak_rss_kib": 1242364
+      },
+      "fingerprint": "4cb858c0d2c711385db5e224d463c1ec1d21a4f3afaf149936411fadcacb87ce",
+      "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed",
+      "flags": []
+    },
+    {
+      "pair": 4,
+      "mode": "recompute",
+      "engine": "tuldok",
+      "setup_seconds": 0.6067169819998526,
+      "initial": {
+        "cpu": {
+          "avg10": 0.0,
+          "total": 5958012
+        },
+        "io": {
+          "avg10": 0.0,
+          "total": 92417376
+        }
+      },
+      "build": {
+        "task": "first",
+        "seconds": 66.07773723599985,
+        "stages": [
+          "data",
+          "fit",
+          "evaluate"
+        ],
+        "revision": "a423671689aba059bc4befc3feac1c93506c5f8e",
+        "count": 1
+      },
+      "host": {
+        "phases": {
+          "update": {
+            "count": 46,
+            "seconds": 52.41862670300002,
+            "cpu": 52.33943959
+          },
+          "serialize": {
+            "count": 1,
+            "seconds": 0.213174904,
+            "cpu": 0.213165978
+          },
+          "sync": {
+            "count": 5,
+            "seconds": 0.140941607,
+            "cpu": 0.021848341
+          },
+          "hash": {
+            "count": 1,
+            "seconds": 0.152200492,
+            "cpu": 0.152185462
+          }
+        },
+        "window": {
+          "wall": 52.930601084,
+          "process": 52.732110755,
+          "runtime": 52.731949352,
+          "waiting": 0.080649241,
+          "cpu": 0.10621,
+          "io": 0.068121
+        },
+        "affinity": [
+          4
+        ]
+      },
+      "save": {
+        "step": 24,
+        "seconds": 0.5073771600000327,
+        "size": 606915037
+      },
+      "training": {
+        "parameters": 50563072,
+        "updates": 48,
+        "unit": "tokens",
+        "work": 11776,
+        "seconds": 52.93088293499932,
+        "rate": 222.47881287869833,
+        "peak_rss_kib": 1207792
+      },
+      "fingerprint": "f0dec79eb25fe8f5c8fdb384601fa57e92e5c1e953ad064f91deb38b2a911b39",
+      "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed",
+      "flags": []
+    },
+    {
+      "pair": 4,
+      "mode": "standard",
+      "engine": "tuldok",
+      "setup_seconds": 0.6013524370000596,
+      "initial": {
+        "cpu": {
+          "avg10": 0.0,
+          "total": 6083300
+        },
+        "io": {
+          "avg10": 0.01,
+          "total": 92540667
+        }
+      },
+      "build": {
+        "task": "first",
+        "seconds": 51.69595243100048,
+        "stages": [
+          "data",
+          "fit",
+          "evaluate"
+        ],
+        "revision": "e9e3cd05c08fc24781842694000a596de832c4be",
+        "count": 1
+      },
+      "host": {
+        "phases": {
+          "update": {
+            "count": 46,
+            "seconds": 38.483840558999994,
+            "cpu": 38.43204211399999
+          },
+          "serialize": {
+            "count": 1,
+            "seconds": 0.2312806,
+            "cpu": 0.229569264
+          },
+          "sync": {
+            "count": 5,
+            "seconds": 0.118987023,
+            "cpu": 0.026453140000000003
+          },
+          "hash": {
+            "count": 1,
+            "seconds": 0.168088877,
+            "cpu": 0.168074752
+          }
+        },
+        "window": {
+          "wall": 39.007869421,
+          "process": 38.861630751,
+          "runtime": 38.862362507,
+          "waiting": 0.052901855,
+          "cpu": 0.067768,
+          "io": 0.041663
+        },
+        "affinity": [
+          4
+        ]
+      },
+      "save": {
+        "step": 24,
+        "seconds": 0.5193054660003327,
+        "size": 606915037
+      },
+      "training": {
+        "parameters": 50563072,
+        "updates": 48,
+        "unit": "tokens",
+        "work": 11776,
+        "seconds": 39.008155988,
+        "rate": 301.8855852510082,
+        "peak_rss_kib": 1238776
+      },
+      "fingerprint": "4cb858c0d2c711385db5e224d463c1ec1d21a4f3afaf149936411fadcacb87ce",
+      "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed",
+      "flags": []
+    }
+  ],
+  "sources": "3b3aafadd1d30cdab99a5a26dc3d670e9d5a9ca1dd471619116951717170fe4a",
+  "standard": {
+    "dataset": "a6ef05ea78e0d784fc89045d32b7266e0a28359abd9deda48761dfa190b05b07",
+    "weights": {
+      "model.safetensors": "2ded5282a5d95ca7e6457a50b6d3a7b1b71601c4700de911f6202be80c2b366c"
+    },
+    "trace": "761b8328565b8d87f90230803af32d9b98875d7696559bf2a1583a2642da2c0b",
+    "checkpoint": "125081384071ddcdb34f00af9ace476d45e6c4de877d9a0e9aa62abc925e79a2",
+    "observations": 32,
+    "scores": "f31a63c345dd56bed00379d6667a5527a7ad148362944c21b1804289f4f0d438",
+    "artifacts": "948e673bda9d4909ce09d04527d23c8a2d4c7d4ab5594a3172cb1636836669ca"
+  },
+  "recompute": {
+    "dataset": "a6ef05ea78e0d784fc89045d32b7266e0a28359abd9deda48761dfa190b05b07",
+    "weights": {
+      "model.safetensors": "2ded5282a5d95ca7e6457a50b6d3a7b1b71601c4700de911f6202be80c2b366c"
+    },
+    "trace": "761b8328565b8d87f90230803af32d9b98875d7696559bf2a1583a2642da2c0b",
+    "checkpoint": "d669a97ddb1e6f1c5701a67b13c6148c68cba0c198e2e159d7076675bd99fa5e",
+    "observations": 32,
+    "scores": "f31a63c345dd56bed00379d6667a5527a7ad148362944c21b1804289f4f0d438",
+    "artifacts": "948e673bda9d4909ce09d04527d23c8a2d4c7d4ab5594a3172cb1636836669ca"
+  },
+  "summary": {
+    "saved_fraction": 0.9369875110268007,
+    "direct": {
+      "peak_fraction_saved": 0.03938749509365491,
+      "relative_rate": 0.7168265700380706
+    },
+    "tuldok": {
+      "peak_fraction_saved": 0.02808140539440729,
+      "relative_rate": 0.7246557020955979
+    }
+  }
+}

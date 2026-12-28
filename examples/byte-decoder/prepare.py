@@ -11,7 +11,7 @@ from tuldok_project import v1
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'code'))
 from corpus import CASES, collect  # noqa: E402
-from model import cost  # noqa: E402
+from model import convention, cost  # noqa: E402
 
 
 def settings(profile):
@@ -36,8 +36,12 @@ def write(path, data):
         stream.write('\n')
 
 
-def prepare(root, profile):
+def prepare(root, profile, *, recompute_blocks=False):
     cfg = settings(profile)
+    if type(recompute_blocks) is not bool:
+        raise ValueError('Choose true or false for recompute_blocks.')
+    if recompute_blocks:
+        cfg['recompute_blocks'] = True
     gpu = cfg['device'] == 'cuda'
     packages = {name: metadata.version(name) for name in ('numpy', 'safetensors', 'torch')}
     if not gpu and not packages['torch'].endswith('+cpu'):
@@ -96,7 +100,7 @@ def prepare(root, profile):
     per_step = cost(cfg)
     design = dict(format='tuldok_matrix_v1', name='span', recipe='recipes/decoder', validation='benchmarks/validation',
                   final='benchmarks/test', metric='nll', argument='{recipe}/model.safetensors',
-                  seeds=[17, 29, 43, 59] if gpu else [17, 29], convention='dense-decoder-v1', step_path='steps',
+                  seeds=[17, 29, 43, 59] if gpu else [17, 29], convention=convention(cfg), step_path='steps',
                   ceiling_flops=str((cfg['steps'] + 2) * per_step),
                   arms=[dict(name=tag, settings=edits, flops_per_step=str(per_step), warmup_steps=2)
                         for tag, edits in [('full', {}), ('local', dict(window=cfg['context'] // 4))]])
@@ -107,5 +111,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('destination', type=Path)
     parser.add_argument('--profile', choices=['quick', 'reference', 'study'], default='quick')
+    parser.add_argument('--recompute-blocks', action='store_true',
+                        help='Save activation memory by repeating each block forward during backward. '
+                             'Increases the compute budget at the same update count.')
     args = parser.parse_args()
-    prepare(args.destination, args.profile)
+    prepare(args.destination, args.profile, recompute_blocks=args.recompute_blocks)

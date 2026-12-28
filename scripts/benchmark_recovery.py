@@ -121,11 +121,18 @@ def resume(flow, parent, times, *, parallel_edits):
     return child, {ref: Path(item['directory']) for ref, item in products.items()}, counts, edits
 
 
-def compare(root, *, parallel_edits=False):
+def compare(root, *, parallel_edits=False, recompute=False):
     template, jobs, design, bench = b1.prepare(root, 'byte-decoder', 'reference', None)
     sources = budget.sources(template)
-    baseline = benchmark_decoder.verified_reference(sources, b1.read(REFERENCE)['studies']['byte-decoder'])
-    b1.require(jobs['fit']['settings'] == baseline['settings'], 'Recovery settings differ from B1.')
+    original = b1.read(REFERENCE)['studies']['byte-decoder']
+    baseline = benchmark_decoder.verified_reference(sources, original, recompute=recompute)
+    if recompute:
+        recipe = template / 'project/recipes/decoder.json'
+        definition = b1.read(recipe)
+        jobs['fit']['settings']['recompute_blocks'] = True
+        definition['run'] = jobs['fit']
+        b1.write(recipe, definition)
+    b1.require(jobs['fit']['settings'] == baseline['settings'], 'Recovery settings differ from the verified fit.')
     direct = b1.Workflow(template, 'direct', jobs, design, None)
     managed = b1.Workflow(template, 'tuldok', jobs, design, None)
     print('Running uninterrupted direct control', flush=True)
@@ -165,6 +172,8 @@ def compare(root, *, parallel_edits=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('destination', type=Path)
+    parser.add_argument('--recompute-blocks', action='store_true',
+                        help='interrupt the verified activation recomputation fit')
     parser.add_argument('--parallel-edits', action='store_true',
                         help='commit a different trainer and stage further edits around review in the disposable project')
     args = parser.parse_args()
@@ -177,7 +186,7 @@ def main():
     root.mkdir(mode=0o700)
     (root / 'home').mkdir()
     os.environ.update(HOME=str(root / 'home'), CUDA_VISIBLE_DEVICES='')
-    report = compare(root, parallel_edits=args.parallel_edits)
+    report = compare(root, parallel_edits=args.parallel_edits, recompute=args.recompute_blocks)
     b1.write(root / 'report.json', report)
     print(report['updates'], flush=True)
 

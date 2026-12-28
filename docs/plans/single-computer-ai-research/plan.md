@@ -45,6 +45,9 @@ sources. The [coverage check](#w5-coverage-check) quantifies sensitivity
 to the number of fits and the structure of the variation.
 L1 covers a 50.56M decoder with short CPU runs, paired attention masks
 and an exact direct control. GPU throughput and long runs remain open.
+L2 measures [eight 50.56M CPU fits](l2-decoder.json). Recomputing
+activations reduced median managed peak RSS by 2.81% and training
+throughput by 27.53% at context 128.
 I1 covers conditional image generation on CPU, including direct and
 managed training, two interruption checks and same-host reproduction.
 S1 covers a controlled world model on CPU through recovery, interactive
@@ -4628,6 +4631,159 @@ suite passed all 36 tests in 120.227 s. All 225 related tests passed in
 178.442 s. The tests used a process-local address limit, private tmpfs
 and simulated GPU readings. System-wide memory exhaustion, power loss
 and physical GPU recovery remain unverified.
+
+## L2 Decoder activation recomputation
+
+Start `feat/research-decoder-recompute` from #317 at `9ba9f8d0`.
+The decoder stores block intermediates for backward. Offer a choice
+at project preparation that trades extra work for lower activation
+storage. Own the byte decoder model, trainer, preparation, README,
+decoder tests, a CPU comparison script in `scripts/`, this plan,
+its measurements and the issue list. Keep the default settings and
+cost unchanged. Keep existing generated studies on their own code.
+
+Test full and local masks with dropout. Require exact CPU agreement for
+samples, traces and final weights with the ordinary trainer. Verify a
+BF16 interruption and restore, rejection across modes, offline probes,
+inference, the managed matrix, direct control and selective reuse.
+Count the extra forward block matrix products in both the work report
+and design. Check the estimate with independent PyTorch operation counts.
+
+Compare the existing reference trainer before editing. Then run four
+alternating pairs of fresh processes with and without recomputation
+on the same pinned Python corpus, seed 17, full attention, 50,563,072
+parameters, 48 CPU FP32 updates, one core, one save at 24. Keep all
+rounds. Require identical trace and named tensor digests across all
+fits. Report per-fit process peak RSS and throughput over the 46
+measured updates including checkpoint time. Use the B3 ceiling of
+4 GiB trainer RSS and report scheduling pressure. Separately measure
+unique non-parameter storage saved by autograd in the first forward
+pass, including shared inputs once. Require a reduction in this
+storage and report whether median process peak falls. No throughput
+improvement is assumed. Never translate CPU results to VRAM or
+GPU speed. Physical verification requires separate authorization.
+
+The B3 and recovery checks pin the instrumented source and embedded
+checkpoint key. Extend `scripts/benchmark_decoder.py` and its tests
+to accept the new default only with independent direct and managed
+evidence matching B1, retaining the old source checks. Use B3's
+existing profiler. Compare on/off in the same engine within a pair,
+in order direct, managed, direct, managed. Reverse the order for
+the second pair per engine. Compare evaluation and case ranks too.
+Exclude the compatibility-dependent checkpoint digest only across
+settings or trainer changes. Require its exact match within each
+setting across engines and repetitions.
+
+### L2a Recovery under recomputation
+
+Exercise the highest-risk combination in `scripts/benchmark_recovery.py`.
+Add an explicit mode to the existing 50.56M CPU cancellation and
+parallel-edit check. Require L2's verified recomputed checkpoint
+and the B1 trajectories, weights, evaluation, sample and ranking.
+After a committed trainer change, staged replacement and dirty draft,
+continue with the original source. Require exact equality through
+update 48, intact later versions and zero work on the final plan.
+Record timings and lost updates. Cover both modes and rejection of
+mismatched evidence in the decoder benchmark tests. Document in the
+decoder README and this ledger.
+
+### L2 verification
+
+On Linux Mint 22.2, Intel Core Ultra 9 275HX, CPython 3.12.3, PyTorch
+2.14.0+cpu, NumPy 2.3.5, SafeTensors 0.8.0 and PostgreSQL 16, the
+[pre-change fit](l2-before.json) reproduced G10's code, data, updates,
+checkpoint, weights, scores, worst case and sample. Run
+`scripts.benchmark_decoder.run_trial` with a temporary directory,
+engine `direct`, core 4, DVC absent and the B1 byte decoder study
+record. This used the original decoder from `9ba9f8d0` and the
+extracted profiler in `a2bfb863`. Its 291.84 tokens/s and 1,237,592
+KiB peak RSS are one baseline observation outside the paired sample.
+
+Before `70975ed0`, the preparation flag was missing and setting
+`recompute_blocks` in a recipe silently left the forward calls and
+budget unchanged. Four targeted tests reproduced the omissions. The
+new setting wraps each block's math in non-reentrant PyTorch activation
+checkpointing. The repeat restores the RNG for dropout. Block output
+probes remain outside the replayed function. The ordinary forward
+path also handles inference. A repeated forward charges the reference
+fit 107,577,081,856 FLOPs per update instead of 80,733,536,256. Both
+include the output projection once per forward and its two gradients.
+Math attention operation counts check the formula on both small masks.
+Checkpoint compatibility includes trainer sources and settings.
+
+Use the B1 packages above with Pillow 12.3.0, the project requirements
+and a disposable database configured in `TULDOK_DATABASE_URL`. From
+the repository root on Linux, choose a private directory with at least
+6 GiB available and a permitted core. Keep the CPU-only interpreter
+active for all commands.
+
+```bash
+export CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export PYTHONPATH="$PWD/tests:$PWD" PYTHONDONTWRITEBYTECODE=1
+base=$(mktemp -d /tmp/tuldok-recompute.XXXXXXXX)
+python scripts/benchmark_decoder_recompute.py "$base/paired" --core 4
+python scripts/benchmark_recovery.py "$base/recovery" --parallel-edits --recompute-blocks
+python -m unittest -v test_tuldok_{byte_decoder,decoder_diagnostics,probes,project_matrix,project_work_budget}
+python -m unittest -v test_tuldok_decoder_benchmark
+```
+
+### L2 results
+
+The [eight fits](l2-decoder.json) used `70975ed0` for the model and
+trainer and `a2bfb863` for the comparison. The four pairs ran in
+order on core 4. Each cell below gives the median of two observations
+per engine and mode. The raw rows retain order and timings. No process
+exceeded 4 GiB RSS or triggered a B3 scheduling flag.
+
+| Engine | Standard peak MiB | Recompute peak MiB | Standard tokens/s | Recompute tokens/s |
+| --- | ---: | ---: | ---: | ---: |
+| Direct PyTorch | 1214.15 | 1166.33 | 307.99 | 220.78 |
+| Tuldok | 1209.51 | 1175.55 | 305.21 | 221.17 |
+
+All fits matched the B1 dataset, 48 update records, final named
+tensors, 32 validation scores, worst case and sample artifact. The
+606,915,037-byte step 24 payload was byte-identical within each mode
+across engines and repetitions. Different source and settings keys
+produce different checkpoint bytes. The reference reader requires
+separate verified records for both modes and still checks B1 and G10.
+
+Separate first-forward observations using saved tensor hooks counted
+154,609,668 bytes across 264 distinct non-parameter allocations and
+9,742,340 bytes across 25 with recomputation. The loss was
+5.447310924530029 in both. This 93.70% reduction covers storage
+retained for backward, including inputs and masks. It excludes
+parameters and does not represent all peak live memory. The managed
+RSS saving was only 33.96 MiB against 84.04 fewer tokens/s. Leave
+recomputation off by default. These short observations cannot settle
+the tradeoff for longer contexts, other CPUs or an overnight GPU fit.
+
+### L2a results
+
+The [recovery trial](l2-recovery.json) at `d69ae5a8` cancelled the
+50.56M recomputed run at update 26. The saved review selected the
+original trainer and update 24. After review, the staged and unstaged
+versions both changed again. The child repeated updates 25 and 26,
+completed through 48 and reproduced the direct trace, weights,
+validation, sample, worst case and L2 checkpoint. The later commit,
+index and working copy survived intact. An ordinary plan correctly
+reported stale training. Evaluating with the original trainer restored
+in the disposable study reused the fit. The last plan requested
+zero builds.
+
+Cancellation took 0.501 s. The 606,915,037-byte payload took 0.499 s
+to stage, 0.495 s to restore and 0.175 s to verify. Continuation took
+37.837 s including recovery and the 24 updates. Evaluation took
+6.741 s. These single observations overlapped regression tests and
+are separate from the sequential comparison above.
+
+All 67 decoder, matrix, budgeting, diagnostics and probe tests passed
+in 258.192 s. All 15 decoder benchmark tests passed in 1.724 s. The
+managed quick checks covered both modes with full and local attention,
+two seeds, separate validation and final panels, offline replay with
+probes and reuse. In the CPU equivalence checks, FP32 and BF16 matched
+in gradients, parameters, update records and RNG state. The BF16
+interruption checks rejected changed modes and matched all tensors
+after resuming. Ruff and the Git whitespace check passed.
 
 ## Remaining acceptance
 

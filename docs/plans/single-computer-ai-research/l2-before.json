@@ -1,0 +1,78 @@
+{
+  "engine": "direct",
+  "setup_seconds": 0.0,
+  "initial": {
+    "cpu": {
+      "avg10": 0.0,
+      "total": 5219909
+    },
+    "io": {
+      "avg10": 0.19,
+      "total": 91890416
+    }
+  },
+  "build": {
+    "task": "first",
+    "seconds": 53.09056807499928,
+    "stages": [
+      "data",
+      "fit",
+      "evaluate"
+    ],
+    "revision": "7c396b70d5ead70eb9c1124fc5340d4c4354342c",
+    "count": 1
+  },
+  "host": {
+    "phases": {
+      "update": {
+        "count": 46,
+        "seconds": 40.035960225000004,
+        "cpu": 39.988056316999995
+      },
+      "serialize": {
+        "count": 1,
+        "seconds": 0.19979863,
+        "cpu": 0.199759833
+      },
+      "sync": {
+        "count": 1,
+        "seconds": 0.111918954,
+        "cpu": 0.022877185
+      },
+      "hash": {
+        "count": 0,
+        "seconds": 0.0,
+        "cpu": 0.0
+      }
+    },
+    "window": {
+      "wall": 40.350760201,
+      "process": 40.213620989,
+      "runtime": 40.213682108,
+      "waiting": 0.046111177,
+      "cpu": 0.05188,
+      "io": 0.070754
+    },
+    "affinity": [
+      4
+    ]
+  },
+  "save": {
+    "step": 24,
+    "seconds": 0.3118635400005587,
+    "size": 606915037
+  },
+  "training": {
+    "parameters": 50563072,
+    "updates": 48,
+    "unit": "tokens",
+    "work": 11776,
+    "seconds": 40.35105451900017,
+    "rate": 291.8387174851902,
+    "peak_rss_kib": 1237592
+  },
+  "fingerprint": "66fe222a16d24fee190153c17ce17970d9397774890e4b0fcda40cb8b54dafea",
+  "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed",
+  "flags": [],
+  "sources": "dea1885f5444ee317f03b0c6d27070093ac7df3be1c4f8dfee8cdeada14fd2ce"
+}

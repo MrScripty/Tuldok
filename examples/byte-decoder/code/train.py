@@ -14,7 +14,7 @@ from safetensors.torch import save_file
 import torch
 from torch.nn import functional as F
 
-from model import Decoder, cost
+from model import Decoder, convention, cost
 
 WARMUP = 2
 
@@ -153,7 +153,7 @@ def train(cfg, data, out, *, bare=False, resume=None):
         meter = WorkMeter('python-bytes', 'tokens', batch_size=cfg['batch'], context_length=cfg['context'],
                           measured_steps=fit.total - first, schedule={'checkpoint': save},
                           precision=cfg['precision'], synchronize=torch.cuda.synchronize if fit.device == 'cuda' else None,
-                          training=TrainingCost('dense-decoder-v1', variant, cost(cfg), 0 if resume else WARMUP))
+                          training=TrainingCost(convention(cfg), variant, cost(cfg), 0 if resume else WARMUP))
     elif resume:
         raise ValueError('Use the managed checkpoint reader to resume.')
     saved = []
