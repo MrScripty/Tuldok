@@ -4670,6 +4670,19 @@ PYTHONPATH=tests:. TULDOK_LARGE_WEIGHT_TEST=1 python -m unittest \
   test_tuldok_project_{weights,inside,model_graph,fields,service,http,v1,cli}
 ```
 
+## V1 Combined workbench browser cleanup
+
+In [CI job 161481445897](https://github.com/MrScripty/Tuldok/actions/runs/52219382205/job/161481445897)
+the combined browser completed every assertion, then failed with
+`ENOTEMPTY` deleting its private profile. At 947a739e the test waits
+200 ms after asking its children to exit. Use the existing
+`stopOwnedChildren` helper and bounded directory removal retries in
+`tests/browser_combined_workbench.cjs`. Only that test and this record
+change. Run the delayed-write and escalation regression plus the complete
+headless combined browser with its pinned consumer. Require success,
+both downloaded archives and no leftover test profile. Keep application
+startup and all browser assertions unchanged.
+
 ## R8 Recovery from operating-system resource failures
 
 Base `fix/research-resource-recovery` on #316 at `09fb7d00`. R2 raised
