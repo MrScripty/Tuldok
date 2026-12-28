@@ -2668,8 +2668,29 @@ The totals count `build` steps only:
 - the sum of the declared `disk_gb`, and how many build steps declare none;
 - the sum of the declared `wall_hours`, and how many build steps declare none;
 - when any build step has an estimate, the sum of the estimated bytes and
-  seconds, and how many build steps each sum covers. Declared and estimated
-  figures are never added together.
+  seconds, and how many build steps each sum covers. These totals keep
+  declared and estimated figures separate.
+
+### Product disk check
+
+Before requesting work, read the first plan note. It compares current
+free space with a storage budget for pending work. This check can be
+higher than either step total. For example, a dataset estimated at
+3 GB, one fit with a 2 GB disk limit and four pending evaluations
+with a 0.1 GB limit each give a budget of 5.4 GB.
+
+Each step contributes the larger of its combined declared run limits
+and its output estimate, when available. A benchmark counts its limit
+once per pending subject. Its estimate covers the whole benchmark
+once, even on a partial rebuild. A sweep counts the recipe limit for
+each trial up to the cap. Reuse or early stopping can reduce the work.
+Steps missing both figures are counted separately. The default launcher
+limit does not predict output size.
+
+The check compares bytes before rounding the display. It reserves no
+space and grants no approval. Leave room for other writes, including
+temporary copies, and check unknowns before starting. A reviewed build
+can still run when the budget exceeds free space.
 
 ### Text output
 
