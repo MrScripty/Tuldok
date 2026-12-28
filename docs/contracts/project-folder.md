@@ -3802,6 +3802,7 @@ run's build is alive; use `cancel` for that.
 | `stop RUN` | For a run whose build is gone: kills the processes it left and marks it `unknown`. |
 | `products [REFERENCE] [--save-to DIRECTORY]` | Lists current products with their reference, subject, run ID, declared size, scratch flag and directory. Optionally [save a local copy](#saving-current-products). |
 | `verify-products DIRECTORY [--json]` | Checks a saved copy offline. Pass only the directory, with no project argument. |
+| `compare-saved-weights DIRECTORY RUN PATH OTHER_RUN OTHER_PATH` | [Compare SafeTensors in saved copies](#compare-saved-weights-offline) without a database. |
 | `estimate TARGET... [--all] [--scratch] [--env NAME=VALUE]...` | Runs the estimate commands of the steps the plan would build and stores what they print (see [Estimates](#estimates)). |
 | `budget RUN... [--hours H] [--units N] [--actual RUN] [--repeats]` | Project training time, work and output size from [saved measurements](#measured-training-budgets). |
 
@@ -3869,6 +3870,7 @@ missing digests, damaged files and copy failures exit 1. No files are
 published. Git history, the database, earlier runs, runtime environments
 and files outside the selected output trees require separate backups.
 This copy cannot register a run or resume a checkpoint on its own.
+You can [compare saved weights offline](#compare-saved-weights-offline).
 
 #### Command examples
 
@@ -5332,6 +5334,45 @@ with CLI exit status 3. Status 0 applies to the selected scope.
 Require `coverage.complete` as well for a whole-model conclusion.
 Damage, file replacement detected during a read or an exceeded limit
 refuses the comparison. Discard output from an interrupted scan.
+
+#### Compare saved weights offline
+
+Pass a [saved product directory](#saving-current-products) instead of a
+live project. Both paths are relative to their own run output. Each run
+selector accepts a full reference matching one product, a run ID or
+a unique prefix of at least six lowercase hexadecimal characters.
+Use the run ID for benchmarks with multiple subjects.
+
+```bash
+tu compare-saved-weights "$copy" recipes/plume-scatter-s17 model.safetensors \
+  recipes/plume-gather-s17 model.safetensors --json
+```
+
+The baseline defaults to the same inventory. Supply `--other-directory`
+for a separate baseline. In Python use the same arguments in the same order.
+
+```python
+from tuldok_project import v1
+
+scan = v1.compare_saved_weights(new_copy, "recipes/fit", "model.safetensors",
+                                "recipes/fit", "model.safetensors",
+                                other_directory=old_copy)
+print(scan["saved_products"], scan["coverage"], scan["total"])
+```
+
+The [local scan](#scan-large-checkpoints-locally) limits, layer selection,
+engines and exit statuses apply. The JSON report adds `saved_products`.
+Its `candidate` and `baseline` each contain the selected inventory row
+and `project_id`. Inspect `scratch` and `adopted` before citing a commit.
+Neither the original profile nor a training runtime is needed.
+
+Keep trusted copies free of other writers. Tuldok checks each inventory
+and its directory membership, then verifies the complete selected output
+trees before and after the scan. A damaged checkpoint in a selected
+tree blocks the scan even when you choose just one layer. Missing or
+ambiguous selections and failed verification exit 1. Use `verify-products`
+to check the contents of every run. The inventory supplies the expected
+digests and does not authenticate the author or the training process.
 
 ### The fields a run kept
 

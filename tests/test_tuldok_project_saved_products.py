@@ -9,10 +9,34 @@ from unittest.mock import patch
 
 from test_tuldok_project_adoption import AdoptionCase
 from test_tuldok_project_cli import run
-from tuldok_project import folder, integrity, saved_products
+from test_tuldok_project_weights import packed, safetensors
+from tuldok_project import folder, integrity, saved_products, v1
 
 
 class SaveFromProject(AdoptionCase):
+    def test_live_comparison_matches_two_moved_saves_after_replacement(self):
+        path = 'model.safetensors'
+        self.edit('recipes/fit-a', lambda doc: doc['run'].update(outputs=dict(model=dict(path=path, role='weights'))))
+        sides = []
+        for version in (1, 2):
+            source = self.old / f'v{version}.safetensors'
+            source.write_bytes(safetensors([('body.weight', 'F32', [2], packed('F32', [version, 0]))]))
+            entry = dict(reference='recipes/fit-a', files={path: str(source)})
+            made = self.adopt(entry, replace=True, copy=True)
+            target = self.temporary / f'save-{version}'
+            saved = run('products', self.folder, 'recipes/fit-a', '--save-to', target)
+            self.assertEqual(saved.returncode, 0, saved.stderr)
+            sides.append((made['entries'][0]['run_id'], target.rename(self.temporary / f'moved-{version}')))
+        (baseline, first), (candidate, second) = sides
+        args = candidate, path, baseline, path
+        live = v1.compare_weights(self.folder, *args)
+        offline = run('compare-saved-weights', second, *args, '--other-directory', first, '--json', database=False)
+        self.assertEqual(offline.returncode, 0, offline.stderr)
+        report = json.loads(offline.stdout)
+        self.assertTrue(report.pop('saved_products')['candidate']['adopted'])
+        self.assertEqual(report, live)
+        self.assertEqual(report['total']['difference_norm'], 1)
+
     def test_scratch_run_and_adopted_input_remain_labelled(self):
         self.adopt(self.numbers_entry())
         self.assertTrue(self.build('recipes/fit-a', scratch=True)['ok'])
@@ -97,6 +121,115 @@ class OfflineCopy(unittest.TestCase):
 
     def save(self):
         return saved_products.save(self.target, self.project, '2' * 32, self.project, [self.row])
+
+    def models(self, separate=False):
+        index = 'model.safetensors.index.json'
+        name = 'body.weight'
+        (self.source / index).write_text(json.dumps({'weight_map': {name: 'one.safetensors'}}))
+        (self.source / 'one.safetensors').write_bytes(safetensors([(name, 'BF16', [2], b'\x80?\x00@')]))
+        self.row['content_sha256'] = integrity.tree_digest(self.source)
+        second = self.source.with_name('second')
+        second.mkdir()
+        (second / 'model.safetensors').write_bytes(safetensors([
+            (name, 'F32', [2], packed('F32', [4, 6])),
+            ('head.bias', 'F32', [1], packed('F32', [3]))]))
+        other = dict(self.row, run_id='111111' + '2' * 26, reference='recipes/base', adopted=True,
+                     scratch=False, directory=str(second), content_sha256=integrity.tree_digest(second))
+        if separate:
+            self.save()
+            saved_products.save(self.target.with_name('baseline'), self.project, '3' * 32, self.project, [other])
+        else:
+            saved_products.save(self.target, self.project, '2' * 32, self.project, [self.row, other])
+        return self.target, '1111111', index, '1111112', 'model.safetensors'
+
+    def test_compare_moved_copies_offline_and_label_both_origins(self):
+        _, *selection = self.models(separate=True)
+        moved = self.target.rename(self.target.with_name('moved copy'))
+        other = self.target.with_name('baseline')
+        self.state.unlink()
+        args = ['compare-saved-weights', moved, *selection, '--other-directory', other]
+        result = run(*args, '--json', database=False)
+        self.assertEqual(result.returncode, 3, result.stderr)
+        scan = json.loads(result.stdout)
+        self.assertFalse(scan['coverage']['selection_complete'])
+        self.assertEqual(scan['total']['difference_norm'], 5)
+        self.assertNotIn(str(moved.parent), result.stdout)
+        for side, root in [('candidate', moved), ('baseline', other)]:
+            inventory = saved_products.verify(root)
+            expected = dict(inventory['products'][0], project_id=inventory['project_id'])
+            self.assertEqual(scan['saved_products'][side], expected)
+        scoped = run(*args, '--layer', 'body', '--json', database=False)
+        self.assertEqual(scoped.returncode, 0, scoped.stderr)
+        self.assertEqual(json.loads(scoped.stdout), v1.compare_saved_weights(
+            moved, *selection, other_directory=other, select_layers=['body']))
+        named = run('compare-saved-weights', moved, 'recipes/train', selection[1],
+                    'recipes/base', selection[3], '--other-directory', other, '--layer', 'body', '--json',
+                    database=False)
+        self.assertEqual(named.returncode, 0, named.stderr)
+        self.assertEqual(json.loads(named.stdout), json.loads(scoped.stdout))
+        text = run(*args, '--layer', 'body', database=False)
+        self.assertEqual(text.returncode, 0, text.stderr)
+        for label in ('scratch', 'adopted', 'recipes/base', 'Selected layers only',
+                      repr(selection[1]), repr(selection[3])):
+            self.assertIn(label, text.stdout)
+        self.assertFalse(v1.capabilities()['saved_weight_scan']['requires_database'])
+
+    def test_saved_scan_checks_selection_and_complete_output_digest(self):
+        args = self.models()
+        for selector in ('111111', '11111', 'a' * 32, '../outside', ''):
+            with self.subTest(selector=selector), self.assertRaises(v1.Error):
+                v1.compare_saved_weights(self.target, selector, *args[2:])
+        for address in ('../model.safetensors', 'model.pt', '/outside.safetensors'):
+            with self.subTest(address=address), self.assertRaises(v1.Error):
+                v1.compare_saved_weights(*args[:2], address, *args[3:])
+        (self.output / '.checkpoints' / 'state').write_bytes(b'corrupt')
+        rejected = run('compare-saved-weights', *args, '--json', database=False)
+        self.assertEqual((rejected.returncode, rejected.stdout), (1, ''))
+        self.assertIn('differs from run', rejected.stderr)
+        # Comparing two files of the same selected product ignores unrelated output bytes.
+        report = v1.compare_saved_weights(self.target, *args[3:], *args[3:])
+        self.assertEqual(report['total']['difference_norm'], 0)
+        with self.assertRaises(ValueError):
+            saved_products.verify(self.target)
+
+    def test_saved_scan_detects_a_change_during_analysis(self):
+        args = self.models()
+        from tuldok_project import inside_weights
+        scan = inside_weights.scan_weights
+
+        def change(*arguments, **options):
+            result = scan(*arguments, **options)
+            (self.output / 'one.safetensors').unlink()
+            return result
+
+        with patch.object(inside_weights, 'scan_weights', change), self.assertRaises(v1.Error):
+            v1.compare_saved_weights(*args)
+
+    def test_saved_reference_must_identify_one_subject(self):
+        directory, _, path, other, other_path = self.models()
+        inventory = json.loads(self.manifest.read_bytes())
+        for side, row in zip(('a', 'b'), inventory['products'], strict=True):
+            row.update(reference='benchmarks/score', subject=side)
+        self.manifest.write_text(json.dumps(inventory))
+        with self.assertRaisesRegex(v1.Error, 'Ambiguous'):
+            v1.compare_saved_weights(directory, 'benchmarks/score', path, other, other_path)
+        result = v1.compare_saved_weights(directory, '1111111', path, other, other_path)
+        self.assertEqual(result['saved_products']['candidate']['subject'], 'a')
+
+    def test_saved_scan_refuses_an_inventory_switch(self):
+        args = self.models()
+        from tuldok_project import inside_weights
+        scan = inside_weights.scan_weights
+
+        def change(*arguments, **options):
+            result = scan(*arguments, **options)
+            data = json.loads(self.manifest.read_bytes())
+            data['project_id'] = 'a' * 32
+            self.manifest.write_text(json.dumps(data))
+            return result
+
+        with patch.object(inside_weights, 'scan_weights', change), self.assertRaisesRegex(v1.Error, 'metadata changed'):
+            v1.compare_saved_weights(*args)
 
     def test_checkpoint_independence_and_no_overwrite(self):
         saved = self.save()
