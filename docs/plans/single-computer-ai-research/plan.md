@@ -2115,6 +2115,27 @@ fits. GPU verification of this new policy remains open. The effective
 update policy does not cover scheduled phases, physical compute parity
 or a trainer that misreports its work.
 
+## G18 · Keep scheduled decoder checkpoints in paired studies
+
+At 8fb0ea32 the decoder measures rotating saves. A matrix rejects its
+continued fits even when the design permits effective updates. Bind
+the measured prefix at a checkpoint due before the final update, with
+the same single global checkpoint interval and retention policy across
+attempts. Count earlier completed saves only. Do not fabricate a time
+for the save in progress, publish an incomplete meter or combine
+throughput across attempts. Preserve existing unscheduled and strict
+designs. Refuse shifted schedules, off-boundary saves and mixed evidence.
+
+Own `tuldok_log/{work,checkpoints}.py`, `tuldok_project/work_budget.py`,
+the byte decoder trainer, verifier and guide, tests for those paths,
+the project contract, this log and issues. Use isolated CPU PyTorch,
+Git and PostgreSQL. Compare an interrupted managed fit with a direct
+control, including retained rows, tensors, sample and all validation
+values. Require the four-fit study to reuse its recovered model for
+both panels and leave zero repeat builds. Test invalid windows,
+cadence, retention, offsets, partial steps, skipped updates and damaged
+evidence. Keep hardware tests separate from the CPU change.
+
 ## W4a · Math library settings across arms
 
 L1 showed that the trainer's internal thread count and matching
