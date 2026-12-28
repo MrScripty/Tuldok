@@ -1,0 +1,103 @@
+{
+  "protocol": "R7a",
+  "edits": {
+    "before": {
+      "head": "f8e68abf6b79ca97565bcf3fe98c116cc5fb4c57",
+      "committed": "de4ecad6b4fba098e1d24d0e14b1dd32abe7c568",
+      "staged": "f77b9bdc992b2998c5e5bc888a55cdbe37f8d092",
+      "draft": "4db3cdc885cf7e953e33df710809b29e06abf353"
+    },
+    "after": {
+      "head": "f8e68abf6b79ca97565bcf3fe98c116cc5fb4c57",
+      "committed": "de4ecad6b4fba098e1d24d0e14b1dd32abe7c568",
+      "staged": "f77b9bdc992b2998c5e5bc888a55cdbe37f8d092",
+      "draft": "4db3cdc885cf7e953e33df710809b29e06abf353"
+    },
+    "ordinary_state": "out-of-date",
+    "evaluation_commit": "01a7f3e8b1f55a736225df7ca33b7bc0a9658272"
+  },
+  "reference": "a80cc43cae6e6c3bc498fcc161d72ff93e4b0c9fa09a434f10729a0e2f63302f",
+  "sources": "dea1885f5444ee317f03b0c6d27070093ac7df3be1c4f8dfee8cdeada14fd2ce",
+  "script": "dedc956f04315fe259d146a7beb7f7d7737d46e73db379692ddf50b72c19eb34",
+  "torch": "2.14.0+cpu",
+  "parameters": 50563072,
+  "settings": {
+    "width": 512,
+    "layers": 16,
+    "heads": 8,
+    "context": 128,
+    "window": 0,
+    "batch": 2,
+    "precision": "fp32",
+    "threads": 1,
+    "seed": 17,
+    "device": "cpu",
+    "steps": 46,
+    "lr": 0.0004,
+    "dropout": 0.1,
+    "save_every": 24
+  },
+  "control": {
+    "task": "first",
+    "seconds": 50.11058163400003,
+    "stages": [
+      "data",
+      "fit",
+      "evaluate"
+    ],
+    "revision": "bb6fa1e2aefe58720e925c37d4625361bcd8f78f",
+    "count": 1
+  },
+  "revision": "88797c661f2ad8f52bfb86e34d07dfefc5e868c5",
+  "selection": {
+    "run": "e6f47d8fc145464c9a4cd82b48f6d69a",
+    "step": 24,
+    "identity": "8cc25c01082a47fb9890e7dbfa5666bf5adc3a8b04b813fef65f3fed47b4d108",
+    "parent_commit": "88797c661f2ad8f52bfb86e34d07dfefc5e868c5"
+  },
+  "run": "214d0960b6f1411abababd31bf5f4866",
+  "seconds": {
+    "before_cancel": 29.881401708999874,
+    "cancel_to_exit": 0.8480514630000471,
+    "review": 0.3335154469996269,
+    "continuation": 28.32378745999995,
+    "evaluation": 6.2424444389998825
+  },
+  "restoration": {
+    "status": "confirmed",
+    "logged_step_gap": 2,
+    "restore_seconds": 0.4832551459999195,
+    "staging_seconds": 0.4834980840000753,
+    "checkpoint_bytes": 606915037,
+    "last_logged_step": 26,
+    "verification_seconds": 0.17665257399994516
+  },
+  "updates": {
+    "interrupted": 26,
+    "repeated": 2,
+    "continued": 24,
+    "prefix": "644bc08843665888bc8c11ce8f22293c182ec75362d8ca8791c3da51b47147c2",
+    "overlap": "4fd7c7cf74f810a503e178669f2120ecce25ed65e96c058c8524b647fd427d53",
+    "suffix": "33cef819e419bb12038a30e74f890ccdaf7d95082e19e7803a2716867a64bb08",
+    "combined": "761b8328565b8d87f90230803af32d9b98875d7696559bf2a1583a2642da2c0b"
+  },
+  "fingerprint": {
+    "dataset": "a6ef05ea78e0d784fc89045d32b7266e0a28359abd9deda48761dfa190b05b07",
+    "checkpoint": "05eb8ca6ac33ca7f48fd8a5f107bc6f9c627243a49ff9343e5c838970483647e",
+    "trace": "761b8328565b8d87f90230803af32d9b98875d7696559bf2a1583a2642da2c0b",
+    "weights": {
+      "model.safetensors": "2ded5282a5d95ca7e6457a50b6d3a7b1b71601c4700de911f6202be80c2b366c"
+    },
+    "observations": 32,
+    "scores": "f31a63c345dd56bed00379d6667a5527a7ad148362944c21b1804289f4f0d438",
+    "cases": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed",
+    "artifacts": "948e673bda9d4909ce09d04527d23c8a2d4c7d4ab5594a3172cb1636836669ca"
+  },
+  "final_plan": {
+    "build": 0,
+    "set-up": 0,
+    "blocked": 0,
+    "ready": 1,
+    "built": 3
+  }
+}

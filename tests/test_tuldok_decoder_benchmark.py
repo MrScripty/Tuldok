@@ -156,7 +156,16 @@ class Evidence(unittest.TestCase):
         self.check_recovery('r4-recovery.json')
 
     def test_parallel_edits_preserve_checkout_and_uninterrupted_reference(self):
-        report = self.check_recovery('r7-recovery.json')
+        self.check_edits(self.check_recovery('r7-recovery.json'))
+
+    def test_rotating_checkpoint_preserves_parallel_edits_and_exact_recovery(self):
+        current = study.b1.read(study.REFERENCE.with_name('g10-decoder.json'))
+        report = self.check_recovery('g10-recovery.json', sources=current['sources'])
+        self.check_edits(report)
+        self.assertEqual(report['fingerprint'], current['managed'])
+        self.assertEqual(report['restoration']['checkpoint_bytes'], current['first']['payload_bytes'])
+
+    def check_edits(self, report):
         self.assertEqual(report['protocol'], 'R7a')
         self.assertEqual(report['selection']['parent_commit'], report['revision'])
         edits = report['edits']
@@ -166,9 +175,12 @@ class Evidence(unittest.TestCase):
         self.assertEqual(len({report['revision'], edits['before']['head'], edits['evaluation_commit']}), 3)
         self.assertEqual(edits['ordinary_state'], 'out-of-date')
 
-    def check_recovery(self, filename):
+    def check_recovery(self, filename, *, sources=None):
         reference = study.b1.read(study.REFERENCE)['studies']['byte-decoder']
         report = study.b1.read(study.REFERENCE.with_name(filename))
+        if sources is not None:
+            self.assertEqual(report['sources'], sources)
+            reference = study.verified_reference(sources, reference)
         self.assertEqual(report['reference'], study.b1.file_digest(study.REFERENCE))
         self.assertEqual(report['settings'], reference['settings'])
         self.assertEqual(report['parameters'], 50563072)
