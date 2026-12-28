@@ -2602,6 +2602,29 @@ pressure, new work, display trouble, missing telemetry, verification
 failure or less than 8 GiB free product storage. Review failures
 before proceeding. Keep all private paths and local data out of Git.
 
+### B8 follow-up on the evaluator
+
+After round one, before running the follow-up, register a separate
+paired check of the CPU environment change. Keep all nine original
+training trials and scores in the baseline. After that series finishes,
+use the same three Tuldok projects and new committed requests for
+two, four and eight worst labels. Time both controllers per request.
+Alternate which goes first across the nine pairs, starting with the
+baseline. Use a distinct comment per edit to ensure neither request
+can reuse an old report. Verify the evaluator source matches within
+each pair apart from that comment.
+
+Use `de7ed06e` and `3402b6ca`. The only application differences are
+the environment and build changes. Keep the same controller visibility,
+private settings, host reservation and G14 safeguards for both. Plan
+only the CPU validation step. Time the CLI build through exit. Require
+exactly one new CPU run with a hidden GPU, no new dataset or model,
+the original scores, observations and grids, a correct ranking and
+no remaining work. Record command and wall seconds and compare the
+median of the three project medians. Report timing differences even
+below the 10% task threshold and the gap to direct Python. No claims
+about other evaluators or statistically independent fits.
+
 ## I4 · Recover a full image study and replay it from scratch
 
 At 47a33663 I3 needed to repeat a fit to establish cost. Exercise G17
