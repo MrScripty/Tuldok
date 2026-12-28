@@ -2378,6 +2378,64 @@ its CPU tests to require all declared steps and compare the recorded
 batch index digests and rates across arms. Preserve older replay
 identities. Require all four pairs to pass on both GPU series.
 
+### I4 measurements
+
+The final verifier at `122c1da2` passed all 51 CPU and GPU guard tests
+in 440.52 s with CUDA hidden, including both CPU integrations. On the
+GPU study, both arms trained 24,856,336 parameters using batch 256,
+BF16 and identical schedules within each seed. The nine commands
+took 1,617.777 s. The retained windows timed 40,955,904 images in
+1,595.02 s including saves between measured steps. They exclude two
+warmups per fit, the boundary save at step 10,000 of the cancelled fit
+and its discarded tail. That is 25,677 images/s. There were 3,223 GPU
+samples. Peak job memory was 1,070 MiB, peak background memory was
+53.05 MiB and minimum free memory was 22,163.875 MiB. Sampling can
+miss short peaks. The product tree occupied 8.32 GiB.
+
+The two CPU evaluation plans each required eight evaluations and zero
+GPU steps. The test panel reused all eight validation fits. Each of
+the 16 evaluations generated 640 conditional samples with 32 Euler steps
+using EMA weights. The solver took 131.74 s in total. All 16 improved
+over noise on energy with label agreement above chance. Regenerating
+10,240 samples and checking 1,120 score values independently gave a
+maximum absolute error below 1.18e-8.
+
+Gated minus additive energy on the fixed panels is shown below.
+Negative values favor the gate.
+
+| Training seed | Validation | Test |
+| ---: | ---: | ---: |
+| 17 | −0.00039137 | −0.00046779 |
+| 29 | −0.00023312 | +0.00001685 |
+| 43 | −0.00033984 | −0.00014003 |
+| 59 | −0.00038084 | +0.00005201 |
+| Mean | −0.00033629 | −0.00013474 |
+| 95% paired bootstrap | [−0.00038611, −0.00027005] | [−0.00034663, +0.00003443] |
+| 95% paired t | [−0.00045131, −0.00022128] | [−0.00051219, +0.00024272] |
+
+For the secondary check only, the separate matrix reader at `64b444e7`
+reverified the saved attempts. Both intervals agreed within 1.6e-18
+with a calculation from the ten class values per fit using the t
+distribution with three degrees of freedom. The explicit run pairs
+alone still withheld intervals. Four seeds and a fixed panel give
+little evidence about new runs or different images.
+
+Nearest-neighbor agreement rose from 78.09% to 78.59% on validation
+and from 81.29% to 81.91% on test. Validation agreement was lowest
+for label 4 with additive conditioning and label 2 with the gate.
+Both reached their lowest test agreement on label 4 at 66.41% and
+67.97% respectively. Only label 5 worsened in mean test energy
+(+0.001505). In the [fixed draws](i4-paired.png) for seed 17, label
+5 still has disconnected strokes, while the first two examples of
+label 3 show a much clearer arc. This classifier and visual comparison
+cannot establish legibility. The test results leave the better
+conditioning method unsettled.
+
+The grid shows generated samples and trajectories, using models trained
+on the [KMNIST Dataset](../../../examples/character-flow/ATTRIBUTION.md)
+created by CODH and adapted from Kuzushiji Dataset by NIJL and others.
+The grid is shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
 ## I1 · Conditional image generation
 
 Own examples/character-flow/, tests/test_tuldok_character_flow.py,

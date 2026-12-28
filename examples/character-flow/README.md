@@ -23,7 +23,7 @@ before drawing conclusions about the architecture.
 | quick | 2 × 96 | 32 | 16 | 17, 29 | CPU FP32 |
 | pilot | 3 × 256 | 64 | 1,600 | 17, 29 | CPU FP32 |
 | [cuda-pilot](#short-cuda-study) | 8 × 768 | 256 | 2,048 | 17, 29 | CUDA BF16 |
-| study | 8 × 768 | 256 | 20,000 | 17, 29, 43, 59 | CUDA BF16, unverified |
+| [study](#full-cuda-study) | 8 × 768 | 256 | 20,000 | 17, 29, 43, 59 | CUDA BF16 |
 
 Use quick to test the workflow. Use pilot to measure learning. All profiles
 evaluate in CPU FP32 with one thread. CUDA profiles require separate
@@ -77,6 +77,19 @@ cannot prevent spikes between readings. Stop on monitor errors and
 investigate the run before launching further work.
 
 ## Full CUDA study
+
+On the 24 GB reference GPU, the gate reduced energy distance for all
+four training seeds on validation. On test, two seeds improved and two
+got worse. Both interval methods included zero on test. Inspect the
+[four paired results](../../docs/plans/single-computer-ai-research/plan.md#i4-measurements)
+and [fixed test draws](../../docs/plans/single-computer-ai-research/i4-paired.png)
+before choosing an architecture. The samples come from models trained on
+[KMNIST](ATTRIBUTION.md).
+
+Allow about 9 GiB for one set of products on this configuration, plus
+space for staging, data, the environment and any replay. Eight fits
+took about 27 minutes of training commands on one RTX 5090 Laptop GPU.
+Evaluation, review and verification take additional time.
 
 Use a fresh folder and the same verified archives. Start with the
 short CUDA study to check memory and time on your machine. The full
