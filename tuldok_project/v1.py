@@ -600,14 +600,18 @@ def compare_weights(directory, run, path, other_run, other_path, *, select_layer
 
 def contamination(directory, training, benchmark, *, train_split=None, benchmark_split=None,
                   group_by=None, phrase_words=None, image_pixels=True, image_rmse=None, image_review=None,
-                  image_offset=0, limit=20, dsn=None):
-    """Compare all records unless filtered. Set image_rmse to review similar thumbnails separately."""
+                  image_offset=0, limit=20, corpus_mib=None, dsn=None):
+    """Check overlap. corpus_mib bounds each manifest and each product's referenced text separately.
+
+    Use 1 to 4096 MiB (default 32). Set image_rmse to review similar thumbnails separately.
+    """
     from . import builds, contamination as checks
     with builds.opened(directory, dsn) as project:
         products = checks.products(project, training, benchmark)
     return checks.compare(*products, train_split=train_split, benchmark_split=benchmark_split,
                           group_by=group_by, phrase_words=phrase_words, image_pixels=image_pixels,
-                          image_rmse=image_rmse, image_review=image_review, image_offset=image_offset, limit=limit)
+                          image_rmse=image_rmse, image_review=image_review, image_offset=image_offset, limit=limit,
+                          corpus_mib=corpus_mib)
 
 
 def budget(directory, runs, *, hours=8, units=None, actual=None, flops=None, verify=None, repeats=False, dsn=None):

@@ -50,7 +50,7 @@ def _records(root, expected, limit, coverage=None):
                     _invalid(f'Invalid record on line {number} of records.jsonl. {record}')
                 yield record
     except folder.Unsafe as exc:
-        _invalid(f'Cannot read records.jsonl. {exc} Check the corpus budget.')
+        _invalid(f'Cannot read records.jsonl. {exc} For larger manifests set --corpus-mib or corpus_mib.')
     finally:
         os.close(directory)
     if digest.hexdigest() != expected:
@@ -112,8 +112,8 @@ def _verified(product, corpus_mib=None, coverage=None):
                 passages.append(raw.decode('utf-8'))
                 del raw
             except folder.Unsafe:
-                _invalid(f'Cannot read text for {record["id"]!r}. Check access, the 1 MiB file limit '
-                         'and the corpus budget including repeated references.')
+                _invalid(f'Cannot read text for {record["id"]!r}. Check access and the 1 MiB file limit. '
+                         'Set --corpus-mib or corpus_mib for the total including repeated references.')
             except UnicodeDecodeError:
                 _invalid(f'Text file for {record["id"]!r} must be UTF-8.')
         yield record, passages

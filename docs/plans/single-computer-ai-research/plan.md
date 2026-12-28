@@ -5089,6 +5089,14 @@ coverage, no partial success, and under 160 MiB peak process RSS on
 the larger check. Record timing, peak RSS and remaining constraints.
 Exercise an actual managed project through both interfaces on CPU.
 
+After the 256 MiB scan, extend the same protocol to 512 MiB each of
+inline and file text, 1 GiB combined. Use a 1024 MiB budget. Sample
+the final trigram of every second file and every 256th inline record
+to stay within the example cap. Require 513 exact expected witnesses,
+no boundary false positive, all 66,048 training records and less than
+256 MiB peak process RSS. Record any failure without relaxing the
+initial control or its 160 MiB bound.
+
 ## Remaining acceptance
 
 All other goal claims are pending. Next milestones must cover the remaining

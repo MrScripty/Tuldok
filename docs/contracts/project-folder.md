@@ -681,10 +681,44 @@ each distinct encoded image once. It decodes one file at a time.
 Use `--skip-image-pixels` or `image_pixels=False` in Python only when
 you accept that the check can miss re-encoded images.
 
-Each product must have a root `records.jsonl` up to 32 MiB, with
-at most 200,000 unique records and 64 KiB per line. Extract archive
-members first. Text files can use up to 1 MiB each and 32 MiB per
-product counting repeated references. Across the two products the
+#### Larger text corpora
+
+The default allows 32 MiB for each product's root `records.jsonl`
+and separately 32 MiB for that product's referenced text files.
+For a larger search, choose `--corpus-mib` or `corpus_mib` in Python
+(an integer from 1 to 4096). For example, with a 256 MiB budget a
+140 MiB manifest and 180 MiB of text files in the same product fit.
+Repeated references count each time. The limits apply to all records
+even if the selected split is smaller.
+
+```sh
+tu contamination project TRAIN_DATA_RUN EXAM_DATA_RUN --phrase-words 13 \
+  --corpus-mib 256 --fail-on-overlap --json
+```
+
+```python
+from tuldok_project import v1
+
+report = v1.contamination("project", train_data_run, exam_data_run,
+                          phrase_words=13, corpus_mib=256)
+print(report["training"]["phrase_windows"], report["matched"])
+```
+
+The report records `corpus_mib`. Each side gives `manifest_bytes`
+(including blank lines), `file_text_bytes` (excluding inline text,
+already in the manifest), and `phrase_windows` (all selected windows
+searched, including repeats, zero when disabled). Earlier reports may
+lack these fields. A failed verification or exceeded limit produces
+an error without an overlap result. Never count a failed audit as a
+clean evaluation panel.
+
+The checker reads manifests line by line and text files individually.
+It verifies those bytes against the recorded product. The budget limits
+the inputs. Memory use also depends on record count, source links, the
+benchmark index and any requested image comparison. Each manifest allows
+up to 200,000 unique records, 64 KiB per line and 32 MiB of distinct
+UTF-8 payload paths. Extract archive members first. Individual text
+files remain limited to 1 MiB. Across the two products the
 checker allows one million content, image, normalized text and source links
 combined, plus one million phrase occurrences in selected benchmark
 passages. It scans training phrases against this index.

@@ -925,6 +925,51 @@ class Built(unittest.TestCase):
         self.assertIn('Cannot verify training', damaged.stderr)
         self.assertFalse(damaged.stdout)
 
+    def test_larger_corpus_needs_an_explicit_budget_and_reports_the_last_training_witness(self):
+        from test_tuldok_project_cli import run
+        from tuldok_project import environments, v1
+
+        (self.folder / 'environments').mkdir()
+        (self.folder / 'environments/local.json').write_text(json.dumps(dict(
+            format='tuldok_definition_v1', kind='environment', title='CPU', device='cpu',
+            python=f'{sys.version_info.major}.{sys.version_info.minor}', packages={})))
+        (self.root / 'code/corpus.py').write_text("""import json, pathlib, sys
+with (pathlib.Path(sys.argv[1]) / 'records.jsonl').open('w') as out:
+    for i in range(1024):
+        print(json.dumps(dict(id=str(i), kind='text', split='train', text='x'*32768 + f' key p{i} tail')), file=out)
+    print(json.dumps(dict(id='q', kind='text', split='test', text='key p1023 tail')), file=out)
+""")
+        data = dict(format='tuldok_definition_v1', kind='dataset', title='Corpus',
+                    run=dict(command=['python', 'corpus.py', '{output}'], environment='environments/local',
+                             outputs={'data': dict(path='records.jsonl', role='data')}, sources=['corpus.py']))
+        (self.folder / 'datasets/corpus.json').write_text(json.dumps(data))
+        self.commit('Build larger manifest.')
+        with self.opened() as project:
+            self.assertTrue(environments.connect(project, 'environments/local', sys.executable)['ok'])
+        self.build('datasets/corpus')
+        product = self.product('datasets/corpus')
+        key = product['run_id']
+        args = ['contamination', self.folder, key, key, '--train-split', 'train', '--benchmark-split', 'test',
+                '--phrase-words', '3', '--fail-on-overlap']
+        for options in ([], ['--corpus-mib', '0'], ['--corpus-mib', '4097']):
+            refused = run(*args, *options, '--json')
+            self.assertEqual((refused.returncode, refused.stdout), (1, ''))
+            self.assertIn('corpus', refused.stderr)
+        expected = v1.contamination(self.folder, key, key, train_split='train', benchmark_split='test',
+                                    phrase_words=3, corpus_mib=64)
+        self.assertEqual(expected['examples'], [dict(benchmark='q', training_by_reason=dict(phrase='1023'))])
+        self.assertEqual(expected['training']['phrase_windows'], 2048)
+        self.assertEqual(expected['benchmark']['phrase_windows'], 1)
+        actual = run(*args, '--corpus-mib', '64', '--json')
+        self.assertEqual(actual.returncode, 3, actual.stderr)
+        self.assertEqual(json.loads(actual.stdout), expected)
+        shown = run(*args, '--corpus-mib', '64')
+        self.assertEqual(shown.returncode, 3, shown.stderr)
+        self.assertIn('2048 phrase windows', shown.stdout)
+        self.assertIn('64 MiB', shown.stdout)
+        self.assertIn('q  phrase → 1023', shown.stdout)
+        self.assertEqual(self.product('datasets/corpus')['run_id'], key)
+
     def check_legacy_split(self, scratch):
         self.write_lines('quality', [_row(f'item-{i}.txt', 'accepted', 'good') for i in range(8)])
         self.commit('Accept all records')

@@ -665,6 +665,8 @@ def _parser(only=None):
     audit.add_argument('--group-by', action='append', metavar='FIELD',
                        help='also check source labels such as meta.speaker (repeat for more fields)')
     audit.add_argument('--phrase-words', type=int, metavar='N', help='also check contiguous phrases of 2 to 64 words')
+    audit.add_argument('--corpus-mib', type=int, metavar='N',
+                       help='MiB per manifest and separately per product for text files (1 to 4096, default 32)')
     audit.add_argument('--skip-image-pixels', action='store_true',
                        help='skip decoded image checks and rely on bytes and other source evidence')
     audit.add_argument('--image-rmse', type=int, metavar='N',
@@ -2191,19 +2193,23 @@ def _contamination(arguments, dsn):
         products = contamination.products(project, arguments.training, arguments.benchmark)
     result = contamination.compare(*products, train_split=arguments.train_split, benchmark_split=arguments.benchmark_split,
                                    group_by=arguments.group_by, phrase_words=arguments.phrase_words,
+                                   corpus_mib=arguments.corpus_mib,
                                    image_pixels=not arguments.skip_image_pixels, image_rmse=arguments.image_rmse,
                                    image_review=arguments.image_review, image_offset=arguments.image_offset,
                                    limit=arguments.limit)
     if arguments.json:
         _json(result)
     else:
+        print(f'Corpus budget  {result["corpus_mib"]} MiB per manifest and separately for text files per product')
         for side in ('training', 'benchmark'):
             data = result[side]
             scope = 'all splits' if data['split'] is None else data['split']
             print(f"{side.title()} {data['run']} ({scope}) · {data['selected']} of {data['records']} records, "
                   f"{data['with_text']} with text")
+            print(f"  {data['manifest_bytes']} manifest bytes, {data['file_text_bytes']} referenced text bytes")
             if arguments.phrase_words:
-                print(f"  {data['with_phrase']} with at least {arguments.phrase_words} consecutive words")
+                print(f"  {data['phrase_windows']} phrase windows in {data['with_phrase']} records "
+                      f"with at least {arguments.phrase_words} consecutive words")
             if pixels := data.get('image_pixels'):
                 if pixels['method'] == 'bytes_only':
                     print('  Image pixel checks disabled. Re-encoded copies can go undetected.')
