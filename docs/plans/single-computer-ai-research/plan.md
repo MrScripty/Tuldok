@@ -5058,6 +5058,37 @@ The CPU wheel warned that optional NumPy was absent during recovery
 testing. The tensor comparisons ran in PyTorch. GPU tests used stand-ins.
 Ruff and Git whitespace checks passed.
 
+## D10 Stream larger training corpora through overlap checks
+
+Start `feat/research-corpus-audit` at #321 (`46ed7eb6`). The D5
+checker holds the whole manifest and referenced text bodies, refusing
+either above 32 MiB. Test an explicit larger per-product budget in
+the CLI and Python. Preserve the current default and the separate
+line, individual file, record, link, image and benchmark phrase limits.
+Show how many manifest bytes, referenced text bytes and selected word
+windows were actually checked, including repeated references. Reject
+an exhausted budget or failed verification without a partial report.
+
+Use one verified product identity for all bytes, including rereads.
+Refuse unsafe paths, substitutions during verification, malformed UTF-8,
+and missing or oversized records even outside the selected splits.
+Keep exact overlap, normalized text, direct phrases, image review,
+source bridges, deterministic witnesses and truncated examples intact.
+Bound line and text reads and the retained size of long source labels.
+Own the contamination reader, local file helpers as needed, image
+review, v1 and CLI bindings, focused tests, a reproducible CPU benchmark,
+project-folder contract, this ledger and issue list.
+
+Compare fresh processes on identical synthetic corpora and CPU with
+the parent. Try a sub-limit control and a mixed training product with
+at least 128 MiB each of inline and file text and over ten million
+training windows. Plant excerpt matches including the final records,
+source-only matches and negative controls including a phrase split at
+a record boundary. Require all and only expected witnesses, exact
+coverage, no partial success, and under 160 MiB peak process RSS on
+the larger check. Record timing, peak RSS and remaining constraints.
+Exercise an actual managed project through both interfaces on CPU.
+
 ## Remaining acceptance
 
 All other goal claims are pending. Next milestones must cover the remaining
