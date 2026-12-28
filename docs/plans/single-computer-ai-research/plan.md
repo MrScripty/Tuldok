@@ -6190,6 +6190,46 @@ The previous report required finding both subjects and the case outside
 the report. These are automated interaction checks. User effort remains
 open for the candidate walkthrough.
 
+## B23 · Recover an earlier evaluator after a research detour
+
+At 5a6bff42 the iteration comparisons cover edits in one direction.
+What happens when the researcher wants the earlier result back?
+The comparison owns scripts/benchmark_evaluator_reverts.py, focused
+tests, the evidence here and the study guide. Keep the tools optional.
+
+Use B1's three CPU projects, including the 50.56M reference decoder
+and the image and plume pilots, seed 17, one trainer thread, the same
+input bytes and fresh Git projects. Compare Tuldok, DVC 3.68.0,
+Snakemake 9.27.2 and a direct Python control. Use each tool's normal
+local storage. The direct control can keep its first result and manually
+select it again. Show its cost separately from automatic selection.
+Hide CUDA and use the same eight logical CPUs. Allow 600 seconds per
+command. Require 16 GiB free at startup, stop scheduling below 3 GiB
+and flag trainer RSS over 4 GiB or sustained rate below 90% of direct.
+Run quick profiles separately to verify the harness.
+
+First build data, train, save a checkpoint and report the single
+worst validation case. In four rounds commit a change to report
+two, four, eight and six cases respectively. After each change
+commit the original evaluator bytes and request the one-case result
+again. Rotate the four tools to occupy every position once per task
+and study. Require exactly one data build and fit, a new evaluation
+on each novel edit and zero additional upstream work after restoration.
+Count evaluation reruns on restoration as avoidable work. Require
+the exact cases in order, all measurements, sample artifacts, model
+tensors, training traces, checkpoint bytes and data to agree. Check
+the original upstream identities after edits. Retain the projects.
+
+Report setup separately, then measure from a fresh command through
+locating the output and checking its scores, generated artifacts and
+ranking. Record command time separately. Exclude shared preparation,
+Git edits, lock commits and the audit of producers and fit bytes.
+Use the four round medians. A competitive automatic win requires
+at least 10% less time than the faster of both other automatic tools
+with no extra executions relative to it. Compare against the manual
+control separately at the same threshold. Keep all failures visible.
+These are automated workflow measurements on one machine.
+
 ## B17 · Reduce fresh CLI overhead on evaluator edits
 
 B7–B9 include a fresh command for each edit. A quick CPU plume
