@@ -1005,6 +1005,24 @@ a busy last sample, sustained usage, any reading above 20%, missing
 telemetry, pressure, growth and a returning client. Ruff and whitespace
 checks passed.
 
+## G20 · Check desktop sharing before launching work
+
+Start `feat/gpu-status` from `main` at `67101245`. G14 allows small
+desktop clients but the CLI has no standalone way to see whether
+they fit. Own GPU guard, CLI, Python API, guard tests, agent quickstart,
+project contract and ledger. Reuse the monitored launch policy and
+project-home lock. Show aggregate client memory, available memory,
+device utilization, thresholds and the decision without exposing
+process details. Never authorize a later launch, change a setting,
+open a project or start a CUDA process.
+
+Test disabled and malformed policies, lock contention, one and three
+readings, tiny and over-budget clients, strict mode, pressure and
+lost telemetry on CPU first. Check CLI and Python agreement. After
+training releases the slot, use the same host limits for one read-only
+NVML admission check. Stop on any monitoring or device error. Keep
+launch approvals and installed client settings unchanged.
+
 ## G4 measured work and overnight forecasts
 
 Verified on CPU. Preserve byte comparisons by recording bounded optional trainer
