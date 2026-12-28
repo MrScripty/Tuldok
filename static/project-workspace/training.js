@@ -535,7 +535,11 @@ window.LabTraining = (() => {
           const kept = value[key + '_kept'];
           return name + ' × ' + (value[key] ?? '?') + (kept == null ? '' : ' (' + kept + ' kept)');
         });
-        card.appendChild(h('span', null, counts.join(' · ')));
+        if (counts.length) card.appendChild(h('span', null, counts.join(' · ')));
+        if (w.step_output_bytes != null) {
+          card.appendChild(h('span', 'small', 'Growing output · ' + storage(w.step_output_bytes) +
+            ' across ' + w.steps.toLocaleString('en-US') + (w.steps === 1 ? ' measured step' : ' measured steps')));
+        }
         const size = target ? schedule.target_output_bytes : schedule.budget_output_bytes;
         const scheduled = h('span', null, 'Scheduled output ' + storage(size));
         if (size != null) scheduled.title = size + ' bytes';

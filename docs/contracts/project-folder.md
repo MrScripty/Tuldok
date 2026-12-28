@@ -4307,6 +4307,39 @@ three controls. Existing integer-only declarations keep their original
 formats. Upgrade the project reader before emitting v4. Earlier readers
 treat this measurement as invalid.
 
+#### Logs that grow with the number of steps
+
+When a run keeps the last two checkpoints but appends a metrics row
+on every update, fixed and linear storage estimates can both miss.
+Use `meter.publish(step_output_bytes=...)` to report the **total bytes
+added across all measured steps**. For example, flush an append-only
+trace after warmup and again after the last measured update.
+
+```python
+trace.flush()
+before = trace_path.stat().st_size
+# Run the measured steps and write the trace.
+trace.flush()
+meter.publish(step_output_bytes=trace_path.stat().st_size - before)
+```
+
+Sum growth across files when appropriate. Exclude warmup, pre-existing
+bytes and anything already counted in phase retention. Use this only
+with constant work per step. The scheduled estimate keeps all other
+bytes fixed, scales these bytes in proportion to complete steps and
+adds the projected retained phase bytes. It rounds up once at the end.
+The estimate assumes representative log row sizes. Include additional
+space for temporary files and overlapping checkpoint writes.
+
+This opts into `tuldok_work_v5` for the final report only. It has
+v4 fields plus a required nonnegative integer `step_output_bytes`.
+The phase map can be empty. Whole-step projections still apply.
+Declared step growth plus known phase retention cannot exceed the
+output tree size. The CLI and Train show the measured growth. Use
+the same accounting mode for pilots and actuals. Checkpoint prefixes
+keep their original format. Older readers treat v5 as an invalid
+measurement. Omit this option to keep the previous report format.
+
 For adaptive validation or changing update sizes use a representative
 unscheduled window. Keep fixed completion tasks outside either window.
 
