@@ -112,10 +112,10 @@ def _validate(design):
         _invalid(f'Use {FORMAT} with {", ".join(sorted(_REQUIRED))} and optionally final and uncertainty.')
     if 'uncertainty' in design:
         analysis = design['uncertainty']
-        if (not isinstance(analysis, dict) or analysis.keys() - {'group_by'} != {'unit'}
+        if (not isinstance(analysis, dict) or analysis.keys() - {'group_by', 'interval_method'} != {'unit'}
                 or analysis['unit'] not in uncertainty.FIT_UNITS or not isinstance(analysis.get('group_by', []), list)):
-            _invalid('Declare fit, fit-case or fit-source as uncertainty.unit and optionally a group_by list.')
-        uncertainty.options(analysis['unit'], analysis.get('group_by'), 1)
+            _invalid('Declare fit, fit-case or fit-source as uncertainty.unit with optional group_by and interval_method.')
+        uncertainty.options(analysis['unit'], analysis.get('group_by'), 1, analysis.get('interval_method', 'bootstrap'))
     # Check that both CLI and Python can represent all proposed settings without token loss.
     try:
         encoded = json.dumps(design, allow_nan=False).encode()
@@ -224,6 +224,8 @@ class Matrix:
         if self.analysis:
             groups = ', '.join(self.analysis.get('group_by', []))
             doc['description'] += f" Uncertainty {self.analysis['unit']}" + (f" by {groups}." if groups else ".")
+            if 'interval_method' in self.analysis:
+                doc['description'] += f" Interval {self.analysis['interval_method']}."
         if finalist:
             doc['description'] += f' Validation runs {selection}.'
         return {**({} if finalist else self.recipes), self.target(finalist): documents.render_copy(doc)}

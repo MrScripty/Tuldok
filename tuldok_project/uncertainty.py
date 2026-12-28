@@ -4,6 +4,7 @@ import math
 from operator import itemgetter
 import random
 import re
+import statistics
 
 from . import comparing
 from .errors import ProjectError
@@ -20,9 +21,13 @@ def _invalid(message):
     raise ProjectError(message, 'invalid')
 
 
-def options(unit, group_by, limit):
+def options(unit, group_by, limit, interval_method='bootstrap'):
     if unit not in UNITS:
         _invalid('Choose an independent unit from ' + ', '.join(UNITS) + '.')
+    if interval_method not in ('bootstrap', 'paired-t'):
+        _invalid('Choose bootstrap or paired-t for the interval method.')
+    if interval_method == 'paired-t' and unit != 'fit':
+        _invalid('Use paired-t only with fit units on a fixed evaluation panel.')
     if type(limit) is not int or not 1 <= limit <= 1000:
         _invalid('Show 1 to 1000 units and missing examples.')
     fields = [] if group_by is None else group_by
@@ -64,6 +69,38 @@ def _interval(deltas):
     low, high = comparing._ends(draws)
     return dict(low=low, high=high, level=comparing.LEVEL, resamples=comparing.RESAMPLES, seed=comparing.SEED,
                 method='paired_unit_percentile')
+
+
+# Student t 0.975 quantiles, df 1 through 63 (the study limit is 64 pairs).
+# Rounded to binary64 from the beta integral. See w6_coverage.py for independent
+# checks across the full table. Keep the local reader free of SciPy dependencies.
+_T975 = (
+    12.706204736174705, 4.302652729749464, 3.1824463052837095, 2.7764451051977943, 2.5705818356363155,
+    2.44691185114497, 2.3646242515927853, 2.3060041352041667, 2.2621571627982053, 2.228138851986275,
+    2.2009851600916397, 2.178812829667229, 2.1603686564627926, 2.144786687917804, 2.1314495455597755,
+    2.1199052992212546, 2.109815577833317, 2.1009220402410387, 2.0930240544083096, 2.085963447265865,
+    2.0796138447276804, 2.0738730679040263, 2.0686576104190486, 2.063898561628026, 2.0595385527532977,
+    2.055529438642873, 2.0518305164802855, 2.048407141795245, 2.0452296421327043, 2.042272456301238,
+    2.0395134463964086, 2.036933343460102, 2.034515297449339, 2.032244509317719, 2.0301079282503434,
+    2.028094000980451, 2.0261924630291097, 2.02439416391197, 2.0226909200367613, 2.0210753903062733,
+    2.0195409704413763, 2.018081702818445, 2.0166921992278244, 2.015367574443764, 2.0141033888808466,
+    2.012895598919429, 2.011740513729766, 2.0106347576242323, 2.0095752371292397, 2.008559112100761,
+    2.007583770315836, 2.0066468050616884, 2.005745995317869, 2.004879288188057, 2.004044783289146,
+    2.0032407188478722, 2.0024654592910074, 2.001717484145236, 2.000995378088268, 2.0002978220142604,
+    1.9996235849949398, 1.998971517033379, 1.9983405425207417,
+)
+
+
+def _paired_t(deltas, mean):
+    df = len(deltas) - 1
+    if not 1 <= df <= len(_T975):
+        _invalid('Use 2 to 64 paired fits for the t interval.')
+    error = statistics.stdev(deltas) / math.sqrt(len(deltas))
+    margin = _T975[df - 1] * error
+    low, high = mean - margin, mean + margin
+    if not (math.isfinite(low) and math.isfinite(high) and low < mean < high):
+        _invalid('Cannot represent the paired t interval. Center or rescale the measurements.')
+    return dict(low=low, high=high, level=0.95, method='paired_t', degrees_of_freedom=df, standard_error=error)
 
 
 def _crossed_interval(pairs, rows):
@@ -176,7 +213,7 @@ def _panels(study, unit, fields, limit):
     return coverage, values, rows, issues
 
 
-def _analyse(study, unit, fields, limit):
+def _analyse(study, unit, fields, limit, interval_method):
     pairs = study.pairs
     by_fit = unit in FIT_UNITS
     crossed = unit in CROSSED
@@ -196,7 +233,11 @@ def _analyse(study, unit, fields, limit):
         _invalid(f'Choose at most {MAX_UNITS:,} independent units on each axis.')
     if not incomplete and len(values) < 2:
         issues.add('At least two independent units are required to estimate variation.')
-    if rows:
+    paired_t = interval_method == 'paired-t'
+    if paired_t:
+        warnings.append('The paired t interval assumes independent, identically and normally distributed '
+                        'paired fit differences on this fixed panel. Few seeds make this hard to assess.')
+    elif rows:
         if len(rows[0]) < 2:
             issues.add('At least two independent panel units are required for crossed inference.')
         if not issues:
@@ -209,7 +250,10 @@ def _analyse(study, unit, fields, limit):
         warnings.append('Few units. Percentile interval coverage can be poor. Collect additional independent units.')
     differences = [delta for row in rows for delta in row] if rows else [row[2] for row in values.values()]
     if len(differences) >= 2 and min(differences) == max(differences):
-        warnings.append('Every observed unit has the same difference. A zero-width interval cannot establish certainty.')
+        if paired_t:
+            issues.add('All paired fit differences are equal. Cannot estimate a t interval with zero spread.')
+        else:
+            warnings.append('Every observed unit has the same difference. A zero-width interval cannot establish certainty.')
 
     def describe(row):
         return dict(baseline=row[0], candidate=row[1], difference=row[2])
@@ -221,7 +265,9 @@ def _analyse(study, unit, fields, limit):
             example['baseline_seed'] = fit['seed'] if fit else None
     estimate = describe(_means(values.values())) if values else None
     interval = None
-    if not issues:
+    if not issues and paired_t:
+        interval = _paired_t(differences, estimate['difference'])
+    elif not issues:
         interval = _crossed_interval(pairs, rows) if crossed else _interval(differences)
     numbers = [v for row in values.values() for v in row]
     if estimate:
@@ -235,15 +281,17 @@ def _analyse(study, unit, fields, limit):
                   contrast='candidate_minus_baseline', weighting='equal_at_each_level', independence='assumed',
                   pairs=coverage, shared_training_runs=shared, units=len(values), estimate=estimate, interval=interval,
                   examples=examples, truncated=len(values) > limit, issues=sorted(issues), warnings=warnings)
+    if paired_t:
+        result['interval_method'] = interval_method
     if crossed:
         result['axes'] = dict(fits=len(rows), panel_unit='source' if fields else 'case',
                               panel_units=len(rows[0]) if rows else 0)
     return result
 
 
-def analyse(study, *, unit, group_by=None, limit=20):
-    fields = options(unit, group_by, limit)
+def analyse(study, *, unit, group_by=None, limit=20, interval_method='bootstrap'):
+    fields = options(unit, group_by, limit, interval_method)
     try:
-        return _analyse(study, unit, fields, limit)
+        return _analyse(study, unit, fields, limit, interval_method)
     except (OverflowError, ValueError) as error:
         raise ProjectError('Paired statistics exceed the supported numeric range. Rescale both sides.', 'invalid') from error

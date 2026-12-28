@@ -24,7 +24,8 @@ class Designs(unittest.TestCase):
     def test_uncertainty_declaration_requires_a_fit_axis_and_valid_group_keys(self):
         for value in [None, {}, 'fit', dict(unit='case'), dict(unit='fit-source'),
                       dict(unit='fit-source', group_by=['a', 'a']), dict(unit='fit-case', group_by=['a']),
-                      dict(unit='fit', group_by=None), dict(unit='fit', extra=1)]:
+                      dict(unit='fit', group_by=None), dict(unit='fit', extra=1),
+                      dict(unit='fit', interval_method='auto'), dict(unit='fit-case', interval_method='paired-t')]:
             with self.subTest(value=value), self.assertRaises(ProjectError):
                 matrix_design._validate(dict(design(), uncertainty=value))
 
@@ -180,6 +181,32 @@ class Managed(BuildCase):
         with self.assertRaisesRegex(ProjectError, 'overlap'):
             self.matrix(report=True, finalist='wide')
         self.edit('recipes/study-wide-s5', lambda doc: doc.update(title='Different'))
+        with self.assertRaisesRegex(ProjectError, 'differs from the matrix'):
+            self.matrix(report=True)
+
+    def test_paired_t_choice_is_reviewed_and_preserved_through_final_evaluation(self):
+        default = self.matrix()
+        self.design['uncertainty'] = dict(unit='fit', interval_method='paired-t')
+        self.file.write_text(json.dumps(self.design))
+        with self.assertRaisesRegex(ProjectError, 'review changed'):
+            self.matrix(save=default['review'])
+        self.assertIn('paired-t', run('matrix', self.folder, self.file).stdout)
+        self.build_matrix()
+        cli = run('matrix', self.folder, self.file, '--report')
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertIn('paired t interval', cli.stdout)
+        self.assertNotIn('bootstrap interval', cli.stdout)
+        with self.opened() as project:
+            project.save()
+        self.commit('Save validation evidence.')
+        self.build_matrix(finalist='wide')
+        result = self.matrix(report=True, finalist='wide')
+        for stage in [result, result['validation']]:
+            comparison = stage['comparisons']['wide']
+            self.assertEqual(comparison['estimate']['difference'], 3.5)
+            self.assertEqual(comparison['interval']['degrees_of_freedom'], 1)
+            self.assertAlmostEqual(comparison['interval']['standard_error'], 1.5)
+        self.design['uncertainty'].pop('interval_method')
         with self.assertRaisesRegex(ProjectError, 'differs from the matrix'):
             self.matrix(report=True)
 

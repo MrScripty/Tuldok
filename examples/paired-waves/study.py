@@ -68,7 +68,7 @@ def prepare(directory):
     return manifest
 
 
-def report(directory, *, unit='fit'):
+def report(directory, *, unit='fit', interval_method='bootstrap'):
     """Find the benchmark products, then pin their exact IDs for the analysis."""
     project = directory / 'project'
     with v1.Project(project) as client:
@@ -80,7 +80,7 @@ def report(directory, *, unit='fit'):
     if runs.keys() != {f'wave-{side}-{seed}' for seed in SEEDS for side in (0, 1)}:
         raise SystemExit('Expected both wave subjects for each planned seed. Check the project and build.')
     pairs = [[runs[f'wave-{side}-{seed}'] for side in (0, 1)] for seed in SEEDS]
-    result = v1.uncertainty(project, 'error', pairs, unit=unit)
+    result = v1.uncertainty(project, 'error', pairs, unit=unit, interval_method=interval_method)
     for seed, pair in zip(SEEDS, result['pairs'], strict=True):
         for side in ('baseline', 'candidate'):
             if not pair[side]['fit'] or pair[side]['fit']['seed'] != seed:
@@ -93,15 +93,17 @@ def main():
     parser.add_argument('action', choices=['prepare', 'report'])
     parser.add_argument('directory', type=Path)
     parser.add_argument('--unit', choices=['fit', 'fit-case'], help='report across seeds or across seeds and waves')
+    parser.add_argument('--interval-method', choices=['bootstrap', 'paired-t'],
+                        help='paired-t assumes independent normal differences across seeds on fixed waves')
     args = parser.parse_args()
     try:
         if args.action == 'prepare':
-            if args.unit:
-                parser.error('Use --unit with report.')
+            if args.unit or args.interval_method:
+                parser.error('Use --unit and --interval-method with report.')
             prepare(args.directory)
             print('Prepared', args.directory / 'project')
             return 0
-        result = report(args.directory, unit=args.unit or 'fit')
+        result = report(args.directory, unit=args.unit or 'fit', interval_method=args.interval_method or 'bootstrap')
     except (OSError, metadata.PackageNotFoundError, v1.Error) as error:
         parser.error(str(error))
     print(json.dumps(result, indent=2, allow_nan=False))

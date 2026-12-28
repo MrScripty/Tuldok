@@ -3487,6 +3487,72 @@ The report warns about both limitations. The ten-unit warning threshold
 is a prompt for review. It makes no guarantee about coverage. These
 simulations cannot establish coverage for the real wave process.
 
+## W6 Paired fit intervals for a fixed panel
+
+Start `feat/paired-fit-intervals` directly from `main` at `16c83a26`.
+W5 exposed the risk of narrow percentile intervals with few fits.
+Study the separate, common fixed-panel question. Add an explicit
+paired Student t option for the mean candidate minus control effect
+across seeds, under independent identically distributed normal paired
+differences. Preserve the bootstrap default and existing designs.
+Keep crossed, source, case and session analyses out of this option.
+Apply the existing lineage, pairing, missing-data and weighting rules.
+Withhold an interval on zero observed spread. Own uncertainty, matrix
+design, CLI and Python bindings, their tests, the contract and ledger.
+
+Compare the original bootstrap against this method on 10,000 studies
+per setting with 2, 4, 8 and 32 independent paired differences from
+a standard normal or a unit exponential minus one. Use NumPy seed
+20261228. Require 93.5–96.5% coverage of zero for the normal model
+and improvement over the baseline at 2 and 4 fits. Report skewed
+coverage regardless of outcome. Keep the panel fixed throughout.
+Require agreement with independent SciPy endpoints within 1e-9 on
+standard-scale data for all 2–64 fit counts and real paired CPU wave
+runs. Check the declared choice from matrix preview through final
+scoring and refusal of stale reviews. Exercise the CLI and Python on
+private Git and PostgreSQL projects with CUDA hidden.
+
+### W6 verification
+
+[Reproduce the calibration](w6_coverage.py) from the repository root with
+`PYTHONPATH=. OPENBLAS_NUM_THREADS=1 python docs/plans/single-computer-ai-research/w6_coverage.py`.
+The [counts and wave results](w6-coverage.json) include revisions and versions.
+Each cell counts intervals containing zero out of 10,000 studies. The same
+samples feed both methods. Skewed differences follow Exp(1) minus one.
+
+| Fit pairs | Normal bootstrap | Normal t | Skewed bootstrap | Skewed t |
+| ---: | ---: | ---: | ---: | ---: |
+| 2 | 4932 | 9505 | 4630 | 9083 |
+| 4 | 8023 | 9502 | 7519 | 8819 |
+| 8 | 8865 | 9482 | 8498 | 9018 |
+| 32 | 9342 | 9499 | 9168 | 9222 |
+
+All four normal settings passed the declared range. All four skewed
+settings fell below it. With four pairs even the t interval missed zero
+in 1,181 skewed studies. Keep this method optional. This experiment
+leaves coverage with real seed distributions or a changing panel open.
+
+The calibration ran the project t calculation for all 80,000 studies
+and checked each endpoint against SciPy. It batched the 2,000 bootstrap
+draws per study using the original seed and sorted sample order, checking
+320 studies against the original algorithm within 1e-12. The separate
+2–64 pair sweep agreed with SciPy's paired test within 8.89e-15.
+To regenerate the runtime quantiles for each degree of freedom v, solve
+`I_x(v/2, 1/2) = 0.05` for `x = v/(v+t²)` with the regularized
+incomplete beta integral. We used mpmath 1.3.0 with 45 decimal digits,
+72 bisections on [0, 13] for t and conversion to binary64. SciPy and
+mpmath are unnecessary for running the project analysis.
+
+The [CPU wave example](../../../examples/paired-waves/) built 17 runs
+on `16c83a26`. Reporting on those same products preserved the default
+JSON byte for byte. Adam at 0.002 versus 0.001 changed mean RMSE by
+−0.005224 across four seeds on 400 fixed waves. The percentile interval
+was [−0.006091, −0.004401]. The paired t interval was
+[−0.006919, −0.003529] with three degrees of freedom. Recomputing from
+the eight raw sets of 400 errors with SciPy's `ttest_rel` agreed within
+7.81e-18. The CLI and Python reports matched. Requesting paired t for
+`fit-case` exited 2. Both reports reused the existing runs.
+
 ## D6 · Preserve held-out records in default freezes
 
 Reproduced on the working tree based on da1b94b2 with ordinary

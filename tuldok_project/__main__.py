@@ -649,6 +649,8 @@ def _parser(only=None):
                         help='benchmark group field, repeat from outermost source or session to innermost subgroup')
     paired.add_argument('--limit', type=int, default=20, help='show 1 to 1000 unit and missing examples (default 20)')
     paired.add_argument('--require-interval', action='store_true', help='exit with status 3 if no interval is available')
+    paired.add_argument('--interval-method', choices=('bootstrap', 'paired-t'), default='bootstrap',
+                        help='paired-t assumes independent normal fit differences on a fixed panel (--unit fit)')
     scan = add('compare-weights', [reading], 'scan SafeTensors weights in two runs, up to 1B matched parameters')
     scan.add_argument('run', help='candidate run ID or unique prefix')
     scan.add_argument('path', help='candidate product path to a SafeTensors file or index')
@@ -2043,6 +2045,14 @@ def _show_compute_budget(result):
     print('These are trainer estimates. Check data, seeds, code and hardware before interpreting quality.')
 
 
+def _paired_interval(interval):
+    if interval['method'] == 'paired_t':
+        print(f"95% paired t interval [{interval['low']:+.6g}, {interval['high']:+.6g}] "
+              f"· df {interval['degrees_of_freedom']} · standard error {interval['standard_error']:.6g}")
+    else:
+        print(f"95% paired bootstrap interval [{interval['low']:+.6g}, {interval['high']:+.6g}]")
+
+
 def _crossed_units(result):
     axes = result['axes']
     print(f"Paired fits crossed with panel units · {_plural(axes['fits'], 'fit pair')} × "
@@ -2081,7 +2091,10 @@ def _matrix(arguments, dsn):
         print(f"Total planned training FLOPs {result['training_flops']}. Final evaluation reuses fits.")
         if 'uncertainty' in result:
             analysis = result['uncertainty']
-            print('Uncertainty', ' · '.join([analysis['unit'], *analysis.get('group_by', [])]))
+            labels = [analysis['unit'], *analysis.get('group_by', [])]
+            if 'interval_method' in analysis:
+                labels.append(analysis['interval_method'])
+            print('Uncertainty', ' · '.join(labels))
         _columns([('arm', 'warmup', 'timed steps', 'FLOPs/update'),
                   *((name, p['training']['warmup_steps'], p['steps'], p['training']['flops_per_step'])
                     for name, p in result['plans'].items())])
@@ -2100,8 +2113,7 @@ def _matrix(arguments, dsn):
                 print(f"Difference {estimate['difference']:+.6g} "
                       f"({estimate['candidate']:.6g} minus {estimate['baseline']:.6g})")
             if item['interval']:
-                interval = item['interval']
-                print(f"95% paired bootstrap interval [{interval['low']:+.6g}, {interval['high']:+.6g}]")
+                _paired_interval(item['interval'])
             changes = result['regressions'][name]
             if changes:
                 print(f"Mean score worsened on {changes['worse']} of {changes['cases']} cases.")
@@ -2117,10 +2129,11 @@ def _matrix(arguments, dsn):
 def _uncertainty(arguments, dsn):
     from . import builds, study_runs, uncertainty
 
-    fields = uncertainty.options(arguments.unit, arguments.group_by, arguments.limit)
+    fields = uncertainty.options(arguments.unit, arguments.group_by, arguments.limit, arguments.interval_method)
     with builds.opened(arguments.folder, dsn, rebind=arguments.rebind, on_conflict=arguments.on_conflict) as project:
         study = study_runs.read(project, arguments.metric, arguments.pair)
-    result = uncertainty.analyse(study, unit=arguments.unit, group_by=fields, limit=arguments.limit)
+    result = uncertainty.analyse(study, unit=arguments.unit, group_by=fields, limit=arguments.limit,
+                                 interval_method=arguments.interval_method)
     interval = result['interval']
     if arguments.json:
         _json(result)
@@ -2138,7 +2151,7 @@ def _uncertainty(arguments, dsn):
             print(f"Candidate minus baseline: {estimate['difference']:+.6g} "
                   f"({estimate['candidate']:.6g} minus {estimate['baseline']:.6g})")
         if interval:
-            print(f"95% paired bootstrap interval [{interval['low']:+.6g}, {interval['high']:+.6g}]")
+            _paired_interval(interval)
         else:
             print('Interval unavailable.')
         for message in result['issues'] + result['warnings']:
