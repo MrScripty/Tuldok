@@ -1,0 +1,102 @@
+{
+  "protocol": "B24",
+  "script": "96bb8cb1664c42722718d122db0715a1d51504fcd39af8c636a95884e71aa603",
+  "studies": {
+    "byte-decoder": {
+      "rankings": {
+        "one": {
+          "observations": 32,
+          "scores": "c6bcc527149f77cad2abe3231527f87507b46fee31737c8e985f4cc9c9acd1a2",
+          "cases": "fecdd53268c6b1a9e9118333c598c2ecdfeedb2a1b808f4d3c9263b5cd821ce9",
+          "artifacts": "cd17955bc71f4a5deceac483993974688f24092fa610b345e2d525d30b7e9bdd"
+        },
+        "two": {
+          "observations": 32,
+          "scores": "c6bcc527149f77cad2abe3231527f87507b46fee31737c8e985f4cc9c9acd1a2",
+          "cases": "7d87cb99c0289739c0b5ff2956a2ea74f4bd67193d2c359a96685f1f553d8db0",
+          "artifacts": "cd17955bc71f4a5deceac483993974688f24092fa610b345e2d525d30b7e9bdd"
+        }
+      },
+      "original": "a56fcf594f9746cb98dcd0d3c2490347",
+      "current": "9351b403b7ec44668e327c4e0135436c",
+      "seconds": [
+        [1, "direct", 0.00020867600687779486],
+        [1, "dvc", 0.9178256129962392],
+        [1, "tuldok", 0.3648194789857371],
+        [2, "dvc", 0.9156596949906088],
+        [2, "tuldok", 0.3573415440041572],
+        [2, "direct", 0.00011915399227291346],
+        [3, "tuldok", 0.36310449900338426],
+        [3, "direct", 0.00011769200500566512],
+        [3, "dvc", 0.923012197992648],
+        [4, "direct", 0.00017188600031659007],
+        [4, "dvc", 0.9156015549961012],
+        [4, "tuldok", 0.3598887930129422]
+      ]
+    },
+    "character-flow": {
+      "rankings": {
+        "one": {
+          "observations": 70,
+          "scores": "76c23206d7452c5a799a5ed02dab78ca7f7b65e9bbb9d79492b77d3431a202a5",
+          "cases": "19239a057723e0a2fa0bd0204b5fae0a3a84824b33d9f035cc533b1b022c230c",
+          "artifacts": "f1e5ab400d93086707de674e4f3bb7a694a816c9a7518e949a9defd4f4d4845a"
+        },
+        "two": {
+          "observations": 70,
+          "scores": "76c23206d7452c5a799a5ed02dab78ca7f7b65e9bbb9d79492b77d3431a202a5",
+          "cases": "1c000404fdc410a9e4641c380a9eef09d2e81a780a89ef0dced68da8127aaa76",
+          "artifacts": "f1e5ab400d93086707de674e4f3bb7a694a816c9a7518e949a9defd4f4d4845a"
+        }
+      },
+      "original": "d3f0f4eac3484a248665fe95d2d41108",
+      "current": "a402e087b777455fa6636232ae86a638",
+      "seconds": [
+        [1, "dvc", 0.9227726450044429],
+        [1, "tuldok", 0.4293868449894944],
+        [1, "direct", 0.0008497950038872659],
+        [2, "tuldok", 0.37591852400510106],
+        [2, "direct", 0.0008064619905781001],
+        [2, "dvc", 0.9444224879989633],
+        [3, "direct", 0.0009698409994598478],
+        [3, "dvc", 0.9158755339885829],
+        [3, "tuldok", 0.3793098520109197],
+        [4, "dvc", 0.9693663220095914],
+        [4, "tuldok", 0.3777852010098286],
+        [4, "direct", 0.0008003930124687031]
+      ]
+    },
+    "plume-world": {
+      "rankings": {
+        "one": {
+          "observations": 72,
+          "scores": "c36ee5630ff9281f8fb6e49da6c55be40557423554cb9f50198c92477df1ac97",
+          "cases": "52bfda924fa330e73bfec33153993e1811a618774cbf0279a9cc64358c1bbd16",
+          "artifacts": "183b900f39934cec522521ff98d422047cc8f282f58e8f3a376022f132ce4354"
+        },
+        "two": {
+          "observations": 72,
+          "scores": "c36ee5630ff9281f8fb6e49da6c55be40557423554cb9f50198c92477df1ac97",
+          "cases": "635278ec4b35f2339321d04e803e5a77a62c9e7f3fb92ae7612230a392309295",
+          "artifacts": "183b900f39934cec522521ff98d422047cc8f282f58e8f3a376022f132ce4354"
+        }
+      },
+      "original": "354898f11ec546dcb6d619f8b59203a2",
+      "current": "abe4c4978d2745369aa37846201799a0",
+      "seconds": [
+        [1, "tuldok", 0.3909303950058529],
+        [1, "direct", 0.003144431990222074],
+        [1, "dvc", 0.9336855360015761],
+        [2, "direct", 0.0031318080000346527],
+        [2, "dvc", 0.918348489998607],
+        [2, "tuldok", 0.3903958050068468],
+        [3, "dvc", 0.9182573239959311],
+        [3, "tuldok", 0.38834212999790907],
+        [3, "direct", 0.0030575889977626503],
+        [4, "tuldok", 0.3863123960036319],
+        [4, "direct", 0.00307377299759537],
+        [4, "dvc", 0.9165812269930029]
+      ]
+    }
+  }
+}
