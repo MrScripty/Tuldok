@@ -3070,7 +3070,18 @@ async function sweepHistoricalBudget() {
   let answer;
   const d={...document,location:{hash:'#sweeps'},getElementById:()=>({}),
     createTextNode:data=>Object.assign(new Node('#text'),{data})};
-  const S={parts:{sect:(title,text)=>new Node('h2',[title,text].filter(Boolean).join(' ')),
+  function sect(title, summary) {
+    const heading = window.LabScreens.parts.sect(title, summary);
+    // The simulated DOM stores textContent directly. Expose its text node for live count updates.
+    const sum = heading.children.find(child => child.className === 'sum');
+    if (sum) {
+      sum.appendChild(d.createTextNode(sum.textContent));
+      sum.textContent = '';
+    }
+    heading.querySelector = selector => selector === '.sum' ? sum : null;
+    return heading;
+  }
+  const S={parts:{sect,
     time:String,putInPlace:(host,fragment)=>host.replaceChildren(...fragment.children)},
     paint:(host,load,build)=>{host.pending=load().then(value=>build(host,value,540));}};
   const h=(tag,cls,text)=>Object.assign(new Node(tag,text),{className:cls,isConnected:false});
@@ -3097,6 +3108,7 @@ async function sweepHistoricalBudget() {
     assert.ok(tracks(host).every(track=>track.hidden));
   };
   const archived=await open(base);
+  assert.match(text(archived), /Trials 0 trials of this run/);
   assert.deepEqual(calls,[['sweeps'],['sweep',base.reference]]);
   assert.match(text(archived.children[0]),/Grid · previously run/);
   assert.match(text(archived.children[0]),/Current definition budget: 4 trials, 10 min/);
