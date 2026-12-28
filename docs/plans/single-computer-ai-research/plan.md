@@ -2436,6 +2436,42 @@ on the [KMNIST Dataset](../../../examples/character-flow/ATTRIBUTION.md)
 created by CODH and adapted from Kuzushiji Dataset by NIJL and others.
 The grid is shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
+### I4 clean replay
+
+The [results](i4-results.json) record local project revisions,
+per-command times, aggregate memory readings, per-seed changes and
+shared content digests. After validation, commit the evidence, save
+the declared finalist and clone that commit with `git clone --no-local`.
+Use a fresh product root and an empty PostgreSQL database. Reconnect
+the interpreter, check for zero runs and build the saved definitions
+in the same order. Avoid changing the saved selection. Compare
+`verify.py` reports with `--replay-of` and use `compare.py` to render
+the seed 17 test panel again. For the per-class digest, hash the UTF-8
+bytes of Python's `json.dumps(by_class, sort_keys=True, separators=(',', ':'))`
+with SHA-256.
+
+On December 28, 2026 the new clone ran eight fresh fits without
+interruptions. The original 24 completed training and evaluation runs,
+cancelled attempt and 24 replay runs had 49 distinct IDs. The matrix
+correctly flagged changed validation runs. The replay matched all
+160,000 retained trace rows, paired schedules, raw and EMA weights,
+observations, 1,120 class scores, 32 panel grids and the paired figure
+exactly. The test plan reused all eight new fits. With no interrupted
+fit, `v1.uncertainty` on the plain benchmark pairs reproduced both
+secondary intervals exactly. The changed validation runs and independent
+storage do not add new training seeds.
+
+Replay commands spent 1,670.293 s on training. The timed windows
+averaged 24,809 images/s. Across 3,329 GPU readings, the job peaked
+at 1,070 MiB, existing clients at 53.05 MiB and free memory stayed
+at or above 22,149.68 MiB. The product tree occupied 7.56 GiB.
+Validation and test builds including the check for no further work
+took 83.58 and 81.71 s versus 83.93 and 82.27 s originally. The
+replay solver accounted for 131.48 s of those builds. Neither series
+had a monitor stop. Different machine load and the single replay
+preclude attributing the timing difference to recovery. Independent
+recipient testing and comparison with alternative tooling remain open.
+
 ## I1 · Conditional image generation
 
 Own examples/character-flow/, tests/test_tuldok_character_flow.py,
