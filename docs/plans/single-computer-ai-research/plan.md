@@ -2058,6 +2058,28 @@ With CUDA hidden and private PostgreSQL 16, run `python -m unittest -v test_tuld
 in Bash with `PYTHONPATH=tests:.`. All 178 tests passed in 119.658 s.
 Ruff passed for the changed Python files.
 
+## G24 · Wake a live sweep on logged scores and cancellation
+
+At `90f5daf1` the two 50 ms polling loops can add work after a
+rejection. The runtime maintainer owns tuldok_project/{sweeps,
+launcher,_file_events}.py, launcher and sweep tests, the project
+contract, this log, issues.md and g24-wake.json. Use Linux file
+events only as hints. Recheck the actual metrics, cancellation file
+and child status. Preserve polling on unsupported filesystems and
+unavailable watches, ordinary launch timing, final reads, shutdown,
+reaping and GPU supervision. Bound log wakeups and descriptor use.
+
+Compare the G12 CPU decoder at 240 updates per rate on the parent
+and candidate, in AB then BA order. Use step 20 then doubling with
+exact observations. Extend a one-fit search in a new process, with
+the better rate first for pruning, then second for a full trial.
+Verify full and partial traces against unpruned direct controls,
+reuse, all decisions and the winner. Target at most two logged
+updates beyond rejection per candidate run, at least 50% reduction
+in median extra steps and at most 10% increase in median time for
+an extension that keeps the trial. No GPU work. Check unavailable
+notifications, unrelated events, late metrics and child exit.
+
 ## G15 Preparing and recovering a CUDA study
 
 At 7a2eec50 all three study preparations rejected a CUDA 12.8 build.
