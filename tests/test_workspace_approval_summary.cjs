@@ -166,6 +166,8 @@ identity = inspector;
 console.log('Needs you routes matching visible summaries to their distinct exact request drawers without a quick decision.');
 
 // Exercise the real assessment renderer and the existing ordinary Save control for each role.
+const matrixScript = path.join(__dirname,'../static/project-workspace/matrix.js');
+vm.runInContext(fs.readFileSync(matrixScript,'utf8'),context,{filename:matrixScript});
 const tabs = path.join(__dirname,'../static/project-workspace/tabs.js');
 const tabsSource = fs.readFileSync(tabs,'utf8'), exposeFixture = '  S.paint = paint;';
 assert.ok(tabsSource.includes(exposeFixture));

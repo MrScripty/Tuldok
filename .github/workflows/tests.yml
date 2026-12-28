@@ -383,6 +383,7 @@ jobs:
           node tests/test_decision_proposal_report_view.cjs
           node tests/browser_decision_review_component.cjs
           node tests/browser_project_workspace.cjs --decision-proposal-only
+          python tests/browser_project_matrix.py
         env:
           BROWSER: /usr/bin/google-chrome
           LD_PRELOAD: ${{ github.workspace }}/build/qa/workspace-offline.so
