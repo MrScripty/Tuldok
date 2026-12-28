@@ -10,6 +10,8 @@ directory. No GPU is used.
 """
 import builtins
 import hashlib
+from importlib import metadata
+import importlib.util
 import json
 import math
 import os
@@ -294,6 +296,50 @@ class Sharded(ReaderCase):
     def compare(self):
         return inside_weights.weights_compare(self.product, path=self.index, other=self.product, other_path=self.initial)
 
+    def scan(self, **kwargs):
+        return inside_weights.scan_weights(self.product, path=self.index, other=self.product,
+                                           other_path=self.initial, **kwargs)
+
+    def test_explicit_local_scan_has_a_separate_bounded_read_budget(self):
+        with mock.patch.object(inside_weights, 'STREAM_VALUES', 2):
+            self.refused('too-large', self.compare)
+            scan = self.scan()
+        self.assertEqual(scan['engine'], 'python')
+        self.assertEqual(scan['format'], 'tuldok_weight_scan_v1')
+        self.assertTrue(scan['coverage']['complete'])
+        self.assertEqual(scan['total']['difference_norm'], 1)
+        with mock.patch.object(inside_weights, 'SCAN_VALUES', 2):
+            with mock.patch.object(inside_weights, '_reader', side_effect=AssertionError):
+                self.refused('too-large', self.scan)
+            result = self.scan(select_layers=['block.2'])
+            self.assertEqual(result['total']['parameters'], 1)
+            self.assertTrue(result['coverage']['selection_complete'])
+            self.assertFalse(result['coverage']['complete'])
+        self.refused('invalid', self.scan, engine='auto')
+        with mock.patch.dict(sys.modules, {'numpy': None}):
+            self.refused('not-ready', self.scan, engine='numpy')
+            self.assertEqual(self.scan()['total'], scan['total'])
+        for path in ['x.npz', 'model.pt', 'data.zip!a.safetensors']:
+            self.write(path.split('!')[0], b'not a model')
+            self.refused('unsupported', inside_weights.scan_weights, self.product, path=path,
+                         other=self.product, other_path=self.index)
+
+    @unittest.skipUnless(importlib.util.find_spec('numpy'), 'Optional NumPy engine')
+    def test_numpy_scan_checks_mixed_shards_and_replacement(self):
+        result = self.scan(engine='numpy')
+        self.assertEqual(result['total'], self.compare()['total'])
+        self.assertEqual(result['engine'], 'numpy')
+        original = inside_weights._compare_tensors
+
+        def replace(*args, **kwargs):
+            value = original(*args, **kwargs)
+            p = Path(self.root, self.b)
+            self.write('new', p.read_bytes()).replace(p)
+            return value
+
+        with mock.patch.object(inside_weights, '_compare_tensors', replace):
+            self.refused('stale', self.scan, engine='numpy')
+
     def test_change_only_in_last_shard_across_different_partitions(self):
         result = self.compare()
         self.assertTrue(result['coverage']['complete'])
@@ -435,6 +481,85 @@ class Sharded(ReaderCase):
 
 
 class Compare(ReaderCase):
+    def test_scans_match_independent_mixed_precision_pytorch_reduction(self):
+        try:
+            if not metadata.version('torch').endswith('+cpu'):
+                self.skipTest('Use the CPU-only PyTorch reference environment.')
+            metadata.version('numpy')
+            metadata.version('safetensors')
+        except metadata.PackageNotFoundError:
+            self.skipTest('Optional CPU reference packages')
+        import torch
+        from safetensors.torch import save_file
+
+        generator = torch.Generator(device='cpu').manual_seed(173)
+
+        def side(label, dtype, shards):
+            tensors = {f'layer.{i}.weight': torch.randn(513, 517, generator=generator, device='cpu').to(dtype)
+                       for i in range(13)}
+            mapping = {key: f'{label}-{i % shards}.safetensors' for i, key in enumerate(tensors)}
+            for shard in set(mapping.values()):
+                save_file({key: t for key, t in tensors.items() if mapping[key] == shard},
+                          Path(self.root, shard))
+            index = label + '.safetensors.index.json'
+            self.write(index, json.dumps(dict(weight_map=mapping)).encode())
+            return index, torch.cat([t.flatten().double() for t in tensors.values()])
+
+        a, x = side('a', torch.bfloat16, 3)
+        b, y = side('b', torch.float32, 5)
+        left, right, diff = (torch.linalg.vector_norm(t).item() for t in (x, y, x - y))
+        expected = dict(norm=left, other_norm=right, difference_norm=diff,
+                        largest_change=(x - y).abs().max().item(), relative_change=diff / right,
+                        cosine=torch.dot(x, y).item() / (left * right))
+        for engine in ('python', 'numpy'):
+            result = inside_weights.scan_weights(self.product, path=a, other=self.product, other_path=b,
+                                                  engine=engine)
+            self.assertTrue(result['coverage']['complete'])
+            self.assertEqual(result['total']['parameters'], x.numel())
+            for key, value in expected.items():
+                with self.subTest(engine=engine, key=key):
+                    self.assertTrue(math.isclose(result['total'][key], value, rel_tol=1e-10, abs_tol=1e-14))
+
+    @unittest.skipUnless(importlib.util.find_spec('numpy'), 'Optional NumPy engine')
+    def test_scan_compares_every_piece_in_float64_and_reports_unreadable_data(self):
+        import numpy as np
+
+        def scan(engine):
+            return inside_weights.scan_weights(self.product, path='a.safetensors', other=self.product,
+                                               other_path='b.safetensors', engine=engine)
+
+        # One difference after the first piece and a BF16 subnormal.
+        n = inside_weights._PIECE + 1
+        self.write('a.safetensors', safetensors([
+            ('w', 'BF16', (n,), b'\x00\x40' * (n - 1) + b'\x80\xbf'),
+            ('tiny', 'BF16', (1,), b'\x01\x00'),
+            ('max', 'F32', (1,), packed('F32', [3e38])),
+            ('bad', 'BF16', (2,), struct.pack('<2H', 0x7f80, 0x7fc0)),
+            ('unknown', 'F8_E4M3', (1,), b'\x01'),
+            ('left', 'I32', (1,), packed('I32', [1])),
+        ]))
+        self.write('b.safetensors', safetensors([
+            ('w', 'F16', (n,), struct.pack('<e', 2) * n),
+            ('tiny', 'F16', (1,), b'\x00\x00'),
+            ('max', 'F32', (1,), packed('F32', [-3e38])),
+            ('bad', 'F32', (2,), packed('F32', [float('-inf'), 0])),
+            ('unknown', 'F32', (1,), packed('F32', [0])),
+        ]))
+        with np.errstate(all='raise'):
+            result = scan('numpy')
+            self.assertEqual(np.geterr()['invalid'], 'raise')
+        self.assertEqual(result, dict(scan('python'), engine='numpy'))
+        self.assertFalse(result['coverage']['selection_complete'])
+        self.assertEqual(result['only_here'], ['left'])
+        self.assertEqual(result['unread'][0]['array'], 'unknown')
+        self.assertEqual(result['total']['nonfinite'], 3)
+        self.assertIsNone(result['total']['difference_norm'])
+        w, tiny, large, bad = result['tensors']
+        self.assertEqual(w['difference_norm'], 3)
+        self.assertEqual(tiny['difference_norm'], 2 ** -133)
+        self.assertGreater(large['difference_norm'], 5.9e38)
+        self.assertIsNone(bad['largest_change'])
+        json.dumps(result, allow_nan=False)
 
     def compare(self, path, other_path, other=None):
         result = inside_weights.weights_compare(self.product, path=path, other=other or self.product,

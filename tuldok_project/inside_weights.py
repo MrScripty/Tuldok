@@ -9,7 +9,7 @@ whose extension is a weights extension and whose name holds "weight" or
 PyTorch file is a pickle and is listed by name and size with the reason, never
 opened, not even to look at its first bytes. weights, weights_compare and
 array_tiles answer the operations of those names. Norms are Euclidean over
-64-bit floats (math.sumprod per piece, math.fsum over the pieces); a quantity
+64-bit floats (math.sumprod or explicit NumPy per piece, math.fsum over the pieces); a quantity
 that includes a non-finite value is None. Bounds: TENSORS tensors listed or
 compared per file, separate direct SafeTensors and archive read limits, tiles of at
 most TILE_SIDE by TILE_SIDE and at most TILES_MOST of them. Nothing here opens
@@ -36,6 +36,7 @@ INITIAL = 'initial-'
 TENSORS = 10_000                 # tensors listed (weights) or compared (weights_compare) per file
 COMPARE_VALUES = 32_000_000      # both files together if either needs an archive reader
 STREAM_VALUES = 300_000_000      # direct SafeTensors files, both sides together
+SCAN_VALUES = 2_000_000_000      # explicit local scan only, both sides together
 TILE_SIDE = 64                   # rows and columns of one tile
 TILES_MOST = 64                  # tiles in one answer
 _PIECE = 1 << 18                 # values compared at a time
@@ -241,8 +242,8 @@ def _all_tensors(product, place, path, inputs):
     return listed
 
 
-def _reader(tensor, label, logical, stream):
-    """A function (first, count) -> array('d') of the tensor's values from first, in storage order, or in C order
+def _reader(tensor, label, logical, stream, np=None):
+    """A function (first, count) -> doubles of the tensor's values from first, in storage order, or in C order
     when logical (a Fortran-ordered array is then read whole once)."""
     header = tensor.header
     if stream is None:
@@ -259,6 +260,14 @@ def _reader(tensor, label, logical, stream):
             raw = stream.read(count * size)
             if len(raw) != count * size:
                 raise ProjectError(f'{label} is shorter than its shape says.', 'unsupported')
+        if np is not None:
+            # Direct files only. The header reader has mapped each supported
+            # SafeTensors type to a fixed scalar descriptor.
+            if header.descr == 'BF16':
+                words = np.frombuffer(raw, dtype='<u2').astype(np.uint32)
+                words <<= 16
+                return words.view(np.float32).astype(np.float64)
+            return np.frombuffer(raw, dtype=header.descr).astype(np.float64)
         return array('d', inside_arrays.decode(raw, header))
     if not logical or not header.fortran or len(header.shape) < 2:
         return piece
@@ -293,17 +302,31 @@ class _Sums:
     def add(self, here, there):
         difference = array('d', map(operator.sub, here, there))
         squares = math.sumprod(here, here), math.sumprod(there, there), math.sumprod(difference, difference)
+        bad = _nonfinite(here, squares[0]) + _nonfinite(there, squares[1])
+        peak = max(max(difference), -min(difference)) if difference and not bad else 0.0
+        self._record(len(here), squares, math.sumprod(here, there), bad, peak)
+
+    def add_numpy(self, here, there, np):
+        # No BLAS thread pool. Keep all accumulation and the subtraction
+        # in float64, including when both files use half precision.
+        difference = here - there
+        squares = tuple(float(np.sum(x * x)) for x in (here, there, difference))
+        bad = sum(int(np.count_nonzero(~np.isfinite(x))) for x, square in zip((here, there), squares)
+                  if not math.isfinite(square))
+        peak = float(np.max(np.abs(difference))) if not bad else 0.0
+        self._record(len(here), squares, float(np.sum(here * there)), bad, peak)
+
+    def _record(self, count, squares, dot, bad, peak):
         self.here.append(squares[0])
         self.there.append(squares[1])
         self.difference.append(squares[2])
-        self.dot.append(math.sumprod(here, there))
-        self.parameters += len(here)
-        bad = _nonfinite(here, squares[0]) + _nonfinite(there, squares[1])
+        self.dot.append(dot)
+        self.parameters += count
         self.nonfinite += bad
         if bad or not math.isfinite(squares[2]):
             self.largest_known = False
-        elif difference:
-            self.largest = max(self.largest, max(difference), -min(difference))
+        else:
+            self.largest = max(self.largest, peak)
 
     def merge(self, other):
         for name in ('here', 'there', 'difference', 'dot'):
@@ -369,6 +392,30 @@ def _ranges(size, cap):
 @inside.reading
 def weights_compare(product, *, path, other, other_path, select_layers=None, sample_per_tensor=None):
     """Compare a pair of files or indexed models with explicit, reproducible coverage."""
+    return _compare(product, path, other, other_path, select_layers, sample_per_tensor, STREAM_VALUES)
+
+
+@inside.reading
+def scan_weights(product, *, path, other, other_path, select_layers=None, engine='python'):
+    """Explicit local scan of all matched values. Never available through the served operation."""
+    if engine not in ('python', 'numpy'):
+        _refuse('Choose python or numpy for the weight scan.')
+    for address in (path, other_path):
+        inside_archive.address_parts(address)
+        if '!' in address or not address.lower().endswith(('.safetensors', inside_shards.SUFFIX)):
+            raise ProjectError('A weight scan requires direct SafeTensors files or indexes.', 'unsupported')
+    np = None
+    if engine == 'numpy':
+        try:
+            import numpy as np
+        except ImportError as error:
+            raise ProjectError('The numpy engine needs NumPy in the Tuldok interpreter.', 'not-ready') from error
+    with np.errstate(all='ignore') if np is not None else nullcontext():
+        result = _compare(product, path, other, other_path, select_layers, None, SCAN_VALUES, np)
+    return dict(format='tuldok_weight_scan_v1', engine=engine, **result)
+
+
+def _compare(product, path, other, other_path, select_layers, sample_per_tensor, stream_limit, np=None):
     left, right = _weights_place(product, path), _weights_place(other, other_path)
     direct = all(place.path and place.name.lower().endswith(('.safetensors', inside_shards.SUFFIX))
                  for place in (left, right))
@@ -396,12 +443,12 @@ def weights_compare(product, *, path, other, other_path, select_layers=None, sam
             compared.append((tensor, match))
     counts = [tensor.header.count for tensor, _ in compared]
     values = 2 * sum(min(n, sample_per_tensor) if sample_per_tensor else n for n in counts)
-    limit = STREAM_VALUES if direct else COMPARE_VALUES
+    limit = stream_limit if direct else COMPARE_VALUES
     if values > limit:
         remedy = ' Select layers or request a sample.' if direct else ' Select fewer layers.'
         raise ProjectError(f'Comparing {path} with {other_path} reads {values} values; at most {limit} '
                            f'are read.{remedy}', 'too-large')
-    rows, total = _compare_tensors(compared, path, other_path, inputs if direct else None, sample_per_tensor)
+    rows, total = _compare_tensors(compared, path, other_path, inputs if direct else None, sample_per_tensor, np)
     inputs.verify()
     sampled = sum(n > sample_per_tensor for n in counts) if sample_per_tensor else 0
     covered = bool(total['parameters']) and not sampled and len(rows) == len(here) == len(there)
@@ -421,7 +468,7 @@ def weights_compare(product, *, path, other, other_path, select_layers=None, sam
             'reshaped': reshaped, 'unread': unread}
 
 
-def _compare_tensors(compared, path, other_path, inputs, cap):
+def _compare_tensors(compared, path, other_path, inputs, cap, np):
     rows, everything = [], _Sums()
     for tensor, match in compared:
         logical = tensor.header.fortran != match.header.fortran
@@ -429,13 +476,17 @@ def _compare_tensors(compared, path, other_path, inputs, cap):
         count = tensor.header.count
         with (inputs.stream(tensor.place) if inputs else nullcontext()) as a, (
                 inputs.stream(match.place) if inputs else nullcontext()) as b:
-            read_here = _reader(tensor, f'{path} {tensor.name}', logical, a)
-            read_there = _reader(match, f'{other_path} {match.name}', logical, b)
+            read_here = _reader(tensor, f'{path} {tensor.name}', logical, a, np)
+            read_there = _reader(match, f'{other_path} {match.name}', logical, b, np)
             ranges = _ranges(count, cap)
             for begin, end in ranges:
                 for first in range(begin, end, _PIECE):
                     taken = min(_PIECE, end - first)
-                    sums.add(read_here(first, taken), read_there(first, taken))
+                    left, right = read_here(first, taken), read_there(first, taken)
+                    if np is None:
+                        sums.add(left, right)
+                    else:
+                        sums.add_numpy(left, right, np)
         row = {'array': tensor.name, **sums.result()}
         if sums.parameters < count:
             row.update(ranges=ranges, full_parameters=count)
