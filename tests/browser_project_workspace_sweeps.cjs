@@ -166,7 +166,7 @@ const buttonText = text => `[...document.querySelectorAll('#main .sw-controls bu
   await shot('light-1440-1-new');
   const text = JSON.stringify({ format: 'tuldok_definition_v1', kind: 'sweep', title: 'Learning rate and width', recipe: 'recipes/base',
     parameters: [{ path: 'learning_rate', low: 0.001, high: 0.1, scale: 'log' }, { path: 'width', values: [4, 8, 16, 32] }],
-    strategy: { kind: 'halving', seed: 3, metric: 'loss', better: 'lower', min: 2, factor: 2 },
+    strategy: { kind: 'halving', seed: 3, metric: 'val/loss', better: 'lower', min: 1, factor: 5, observation: 'exact' },
     objectives: [{ metric: 'loss', better: 'lower' }, { metric: 'time', better: 'lower', title: 'Seconds' }], budget: { trials: TRIALS } }, null, 2) + '\n';
   await type(byKey('sweep-new-name'), 'lr-width'); await type(byKey('sweep-new-text'), text);
   await click('[data-group="sweep:new"] button'); await settled('kept');
@@ -215,8 +215,23 @@ const buttonText = text => `[...document.querySelectorAll('#main .sw-controls bu
   const states = answer.trials.map(t => t.state), completed = states.filter(s => s === 'completed').length;
   assert.equal(states.length, TRIALS); assert.ok(states.includes('pruned'), 'halving pruned some trials: ' + states);
   const table = await rows();
+  assert.equal(await evaluate(`document.querySelector('#main .sw-trials .sect .sum').textContent`), TRIALS + ' trials of this run');
+  assert.equal(await evaluate(`document.querySelectorAll('#main .sw-table th')[4].textContent`), 'Rung (val/loss)');
   assert.deepEqual(table.map(r => r.n), answer.trials.map(t => t.number));
   assert.deepEqual(table.map(r => r.state.split(' ')[0]), states);
+  const comparison = await evaluate(`[...document.querySelectorAll('#main .sw-table tbody tr')].map(tr => tr.children[4].textContent)`);
+  for (const [i, trial] of answer.trials.entries()) {
+    assert.deepEqual(trial.latest.skipped_rungs, [{ rung: 0, at: 1 }]);
+    const last = trial.rungs.at(-1);
+    assert.equal(last.observed_step, trial.state === 'pruned' ? 5 : 25);
+    assert.ok(comparison[i].includes('step ' + last.observed_step), comparison[i]);
+    assert.match(comparison[i], /No score at step 1/);
+    assert.equal(comparison[i].includes('pruned'), trial.state === 'pruned');
+  }
+  check('Exact validation used steps 5 and 25 and disclosed the missing step 1 in every row.');
+  await evaluate(`document.querySelector('#main .sw-trials').scrollIntoView({ block: 'center' }); true`);
+  await frames();
+  await shot('light-1440-trials');
   const points = await evaluate(`document.querySelectorAll('#main .sw-chart circle.pt').length`);
   assert.equal(points, completed, 'the frontier chart draws each completed trial');
   const frontierLine = await evaluate(`!!document.querySelector('#main .sw-chart path.frontier') || ${answer.frontier.length} < 2`);
@@ -255,6 +270,7 @@ const buttonText = text => `[...document.querySelectorAll('#main .sw-controls bu
 
   // ---- 6. Light and dark, 1440 and 390 wide ---------------------------------------------------------------------------------------
   const revised = {...JSON.parse(text), parameters:[{path:'steps',values:[5,10]}],
+    strategy: {...JSON.parse(text).strategy, metric:'loss', observation:'latest'},
     objectives:[{metric:'loss',better:'higher'}]};
   await api('set_definition', {reference:'sweeps/lr-width',text:JSON.stringify(revised)});
   const history = await api('sweep', {sweep:'lr-width',run:answer.run.id}, agent);
@@ -272,6 +288,10 @@ const buttonText = text => `[...document.querySelectorAll('#main .sw-controls bu
     assert.match(await evaluate(`document.querySelector('#main .sw-head option:checked').textContent`), /previously run/);
     assert.match(current, /steps in 5, 10.*higher is better/);
     assert.match(recorded, /learning_rate.*width in 4, 8, 16, 32.*lower is better/);
+    assert.match(current, /latest finite score/);
+    assert.match(recorded, /exact step/);
+    assert.doesNotMatch(recorded, /latest finite score/);
+    assert.equal(await evaluate(`document.querySelectorAll('#main .sw-table th')[4].textContent`), 'Rung (val/loss)');
     assert.doesNotMatch(recorded, /steps in 5, 10|higher is better/);
     const r = await evaluate(`(() => { const m = document.getElementById('main'); const wide = [...m.querySelectorAll('*')].filter(e => { const b = e.getBoundingClientRect(); return b.width > 0 && b.right > m.getBoundingClientRect().right + 1 && !e.closest('.tv-wrap'); }).map(e => e.tagName + '.' + (typeof e.className === 'string' ? e.className : '')).slice(0, 4); return { page: document.documentElement.scrollWidth - innerWidth, main: m.scrollWidth - m.clientWidth, wide }; })()`);
     assert.ok(r.page <= 0 && r.main <= 1 && !r.wide.length, tag + ': nothing overflows sideways ' + JSON.stringify(r));
