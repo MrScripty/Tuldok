@@ -553,6 +553,15 @@ class SetUp(EnvironmentCase):
         self.assertEqual(len(self.calls_made()), 2)
         self.assertEqual(self.rows(), [])
 
+    def test_failed_install_with_compilation_keeps_only_the_log(self):
+        with mock.patch.dict(os.environ, {'STANDIN_FAIL_PIP': '1'}):
+            with self.assertRaises(ProjectError) as raised:
+                environments.set_up(self.project, 'lab-cpu', compile_bytecode=True)
+        self.assertEqual(raised.exception.code, 'install-failed')
+        self.assertIn('--compile-bytecode', Path(self.target + '.log').read_text())
+        self.assertEqual(self.rows(), [])
+        self.assertFalse(os.path.lexists(self.target))
+
     def test_a_missing_installer(self):
         empty = self.temporary / 'empty-path'
         empty.mkdir()
@@ -702,6 +711,18 @@ class Commands(EnvironmentCase):
         done = self.command('disconnect', self.folder, 'lab-cpu').stdout.splitlines()
         self.assertEqual(done[1], f'The installed environment in {self.target} was kept; '
                                   'delete it yourself when it is not needed.')
+
+    def test_package_compilation_is_explicit_and_preview_matches_install(self):
+        args = ('set-up', self.folder, 'lab-cpu', '--compile-bytecode', '--json')
+        preview = json.loads(self.command(*args, '--dry-run').stdout)
+        self.assertEqual(self.calls_made(), [])
+        self.assertFalse(self.home.exists())
+        expected = [str(self.uv), *self.expected_pip(), '--compile-bytecode']
+        self.assertEqual(preview['commands'][1], expected)
+        done = json.loads(self.command(*args).stdout)
+        self.assertEqual(done['commands'], preview['commands'])
+        self.assertEqual(self.calls_made()[1], [str(self.code), *expected[1:]])
+        self.assertTrue(done['ok'])
 
     def expected_pip(self):
         return ['pip', 'install', '--python', os.path.join(self.target, 'bin', 'python'),
