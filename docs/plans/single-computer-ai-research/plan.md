@@ -2604,8 +2604,9 @@ before proceeding. Keep all private paths and local data out of Git.
 
 ### B8 follow-up on the evaluator
 
-After round one, before running the follow-up, register a separate
-paired check of the CPU environment change. Keep all nine original
+After round one, use `scripts/benchmark_image_edits.py` and the GPU
+iteration tests for a paired check of the CPU environment change.
+Keep all nine original
 training trials and scores in the baseline. After that series finishes,
 use the same three Tuldok projects and new committed requests for
 two, four and eight worst labels. Time both controllers per request.
