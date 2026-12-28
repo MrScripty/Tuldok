@@ -4288,6 +4288,55 @@ errors. The four protocol tests also recomputed the signed components
 from raw times and checked the trial order, costs and threshold decisions.
 Ruff, Node syntax and Git whitespace checks passed.
 
+## G10 Budget rotating checkpoints on the reference decoder
+
+Base `feat/research-checkpoint-budget` on PR #314 at `93bd9b40`.
+The decoder saves at multiples of 24 updates including two warmups,
+skips the final save and retains one checkpoint. Plain proportional
+estimates blend saves into training time and scale all retained bytes.
+An interval counted only in measured updates cannot describe this run.
+
+Extend `tuldok_log/{__init__,work}.py` and
+`tuldok_project/{work_budget,__main__}.py` with an opt-in versioned
+schedule. Include phase offset, terminal policy and retention in
+comparison controls. Show how many files remain in CLI and
+`static/project-workspace/{screens,training}.js`. Preserve v1 through v3.
+Test counts and bytes against direct enumeration, truncated windows,
+malformed reports, mismatched policies and unknown sizes in
+`tests/test_tuldok_project_{work_budget,compute}.py` and
+`tests/browser_project_workspace_training.cjs`. Update the project contract.
+
+Measure the decoder's existing schedule in
+`examples/byte-decoder/code/train.py`. Keep original save positions,
+retention, random stream and optimizer updates. Verify direct equality
+and restoration in `tests/test_tuldok_byte_decoder.py`. Add a reproducible
+CPU comparison in `scripts/benchmark_checkpoint_budget.py`, document it
+in the decoder README and record `g10-decoder.json` here. Use one thread,
+CPU FP32, seed 17 and identical packed data. Save the 48-update reference
+prediction before running 96 updates. Require one then three saves,
+one live payload each, no final save, dataset reuse, no extra fit for
+budget queries and no stale reuse of the shorter fit. Compare signed
+time and retained bytes with the same G4 criteria (under 30% and 10%)
+and the previous unscheduled estimate. Include staging costs and limits
+when interpreting storage. Keep misses. No desktop GPU work.
+
+### G10a Reference continuity
+
+Inspection found that the B3 source check and R7a checkpoint hash
+bind the trainer source. The decoder includes its source in the
+serialized compatibility key. Changing its measurement code therefore
+requires a new verified source and checkpoint pair. Preserve the B1
+runner and evidence unchanged. Run a fresh direct CPU control at
+48 updates, require its dataset, all model tensors, trace, evaluation
+scores, ranking and sample artifacts to match B1. Require direct and
+managed payload digests to agree. In `scripts/benchmark_decoder.py`,
+`scripts/benchmark_recovery.py` and `tests/test_tuldok_decoder_benchmark.py`,
+admit only the original pair and this exact independently verified
+pair. Test an unknown source and a changed baseline. Record the source
+digest used in subsequent comparisons. Repeat the parallel-edit recovery
+experiment against the current trainer and record `g10-recovery.json`
+alongside the unmodified R7 evidence.
+
 ## Remaining acceptance
 
 All other goal claims are pending. Next milestones must cover the remaining
