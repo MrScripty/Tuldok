@@ -4202,6 +4202,29 @@ queueing, environment checks and any time beyond the managed command.
   exact projected count. A target can fit even when the capacity exceeds
   53 bits and `budget_units` is null. An unmeasured scheduled phase
   still leaves the deadline result unknown. No deadline or device setting changes.
+- Compare those hours with each pilot's **launch limits**. For example,
+  a four-minute target fits in an eight-hour budget, but a trial with
+  a 60-second wall limit can stop early. Check the next command's
+  `run.resources.wall_hours` and `disk_gb` before approval.
+  The `pilot_limits` object uses the saved pilot definition with current
+  launcher defaults (24 hours and 50 decimal GB for omitted limits).
+  Editing the working file leaves the saved definition unchanged.
+  Older forecasts can omit this object.
+  - `wall_seconds` and `disk_bytes` give the stopping thresholds.
+    `wall_units` estimates work at the wall cutoff with the same
+    overhead and schedule rules as `budget_units`. Use the smaller
+    capacity when both constraints apply. `target_fits_wall` checks
+    just the wall limit. The original `target_fits` and repeat count
+    still check the requested hours. Unavailable estimates and absent
+    targets give null for the corresponding checks. Counts beyond
+    53 bits are omitted as null. Wall limits beyond that many seconds
+    have no capacity projection.
+  - `scheduled_output_exceeds_disk` compares scheduled retained output
+    at the target (or at the requested hours when no target was given)
+    with the disk threshold. Without a scheduled size it is null.
+    Even a false result leaves temporary files, settings, logs outside
+    the product and free space to check. The launcher monitors the
+    entire run directory.
 - `fixed_output_bytes` repeats the observed total. `linear_output_bytes`
   scales it by target divided by measured units, rounding up.
   `budget_linear_output_bytes` uses the time budget's projected count.
