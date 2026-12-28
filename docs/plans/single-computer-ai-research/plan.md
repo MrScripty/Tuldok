@@ -2563,6 +2563,45 @@ bank proxy nor two seed pairs establish model quality or superiority.
 The longer study, matched workflow comparison and independent user
 replay remain open.
 
+## B8 · Full image training and iteration
+
+Use the B7 runner at `224af781` with the I4 additive seed 17
+study. Extend `scripts/benchmark_gpu_iteration.py` and its tests
+for both studies. Own the image verification helper, these notes,
+issues and `b8-images.json`. Keep the transport report reproducible.
+Use the same controller revision across all trials. Compare direct
+PyTorch, DVC 3.68.0 and Tuldok. Rotate the first engine by one per
+round over three rounds. Use new disposable repositories, private
+storage and the same four verified publisher archives in each.
+
+Measure one first build and three cycles of an unchanged request,
+a note and an evaluator-only change per trial. Count automatic
+reuse only when the tool chooses what to run. Time setup separately.
+Require zero warm fits and one evaluation per evaluator change.
+Track scores and increasing error rankings. Verify I4 partitions,
+20,000 trace rows, batch schedule, raw and EMA parameters, 19 saves,
+step 19,000 checkpoint equality across workflows, 640 validation
+draws, samples, trajectories and all 70 scores. Independently
+recompute scores within 1e-6. Do not use test cases for timing.
+
+Target at least 90% of direct median post-warmup throughput across
+the nine runs. Report each round and each miss. Use 19,998 updates
+of 256 images, including checkpoint time. For a task advantage require
+at least 10% less median time than the fastest applicable alternative.
+Aggregate warm requests within trial before comparing across trials.
+Record absolute seconds, save costs, GPU peaks and limitations.
+These are timing repetitions on one machine and one training seed.
+
+Start with CPU tests including malformed evidence, published transport
+results and a quick three-engine run. Follow I4 hardware monitoring
+and stop conditions. One job per invocation with a 420 second fit
+ceiling, 2 GB run limit, 8 GiB free GPU reserve, 6 GiB sampled job
+limit, 128 MiB background allowance and shared device lock. Check
+driver logs and idle status before and after each trial. Stop on
+pressure, new work, display trouble, missing telemetry, verification
+failure or less than 8 GiB free product storage. Review failures
+before proceeding. Keep all private paths and local data out of Git.
+
 ## I4 · Recover a full image study and replay it from scratch
 
 At 47a33663 I3 needed to repeat a fit to establish cost. Exercise G17
