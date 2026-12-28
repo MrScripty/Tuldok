@@ -185,6 +185,29 @@ The audit covers the full training corpus, including documents a short
 fit may never sample. Review the findings alongside the original
 scores. Keep the panel fixed and report any exclusions separately.
 
+### Does overlap change the attention result?
+
+After building the validation benchmark and the optional audit, run
+
+```bash
+python examples/byte-decoder/sensitivity.py "$root" > "$base/sensitivity.json"
+```
+
+Read `primary` first. It preserves all 32 cases and checks the result
+against the matrix estimate. Each `difference` is local minus full NLL
+in nats per byte. Negative values favor local attention. The two
+`sensitivity` entries split the same scores into `matched` and
+`remaining` at five and three words. A null subset has no cases.
+`reversal` indicates opposite signs for the primary and remaining
+means. `by_seed` shows each fit pair before averaging seeds equally.
+
+In the [50.56M CPU check](../../docs/plans/single-computer-ai-research/plan.md#d12-verification)
+local attention reduced mean NLL by 0.01973 on the full panel. The
+reduction was 0.02134 on the 30 cases without a five-word match and
+0.02570 on the 16 without a three-word match. Both checks reuse the
+same two seed pairs. Treat them as descriptive. The script reads
+existing results and leaves selection and final evaluation untouched.
+
 ### Inspect an intermediate checkpoint
 
 After validation, inspect one matched seed from a trusted local quick

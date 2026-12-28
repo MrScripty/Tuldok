@@ -1,0 +1,156 @@
+{
+  "audit_run": "8ee4d59b51e74ebcb7fcb12e63bcf6d2",
+  "audit_sha256": "07f9e9466f76159c801c0ce58b3463400b79a8f32a000875a4e19f356314265c",
+  "contrast": "local_minus_full_nll",
+  "data_run": "28f2d683a0224f0a96f011623d6a5e47",
+  "data_sha256": "c944331980e12962642061c3777a0f60fcd3f57cebdb9634909fba67033138c2",
+  "evaluations": {
+    "span-full-s17": "63f2115dca6b45258deed489ea36b2fa",
+    "span-full-s29": "44ad62ab301841d49b0784cc06f66576",
+    "span-local-s17": "ac2e7e5c31fa463eb06e14caccc4607e",
+    "span-local-s29": "ad4a76413c7f44dbb8fb42e650d65d34"
+  },
+  "fits": {
+    "span-full-s17": "f9bab25200d04123ad11367c4a258ad5",
+    "span-full-s29": "00568f308e4c42cc99bf6c0d2c54e25e",
+    "span-local-s17": "11272fd020d04724bbe0e02f3b07dccb",
+    "span-local-s29": "e67fa845ac3e4f46bb0cd462fc252917"
+  },
+  "format": "decoder_validation_sensitivity_v1",
+  "independence": "unknown",
+  "interpretation": "Descriptive subsets of the same validation cases and fits. Keep the primary panel.",
+  "matrix": "7832f0ac5587f9ec6c2f516ef8b831ac938aeea1b8a817e74fcdf5c39c069dec",
+  "primary": {
+    "by_seed": [
+      {
+        "difference": -0.024298125215864275,
+        "full": 3.1514641520407167,
+        "local": 3.1271660268248525,
+        "seed": 17
+      },
+      {
+        "difference": -0.015168417812674306,
+        "full": 3.1274265855026897,
+        "local": 3.1122581676900154,
+        "seed": 29
+      }
+    ],
+    "cases": 32,
+    "difference": -0.01973327151426929,
+    "full": 3.139445368771703,
+    "local": 3.119712097257434
+  },
+  "sensitivity": [
+    {
+      "matched": {
+        "by_seed": [
+          {
+            "difference": 0.004776740097440779,
+            "full": 3.25497519178316,
+            "local": 3.2597519318806008,
+            "seed": 17
+          },
+          {
+            "difference": 0.0040418002754449844,
+            "full": 3.198650938924402,
+            "local": 3.202692739199847,
+            "seed": 29
+          }
+        ],
+        "cases": 2,
+        "difference": 0.004409270186442882,
+        "full": 3.226813065353781,
+        "local": 3.231222335540224
+      },
+      "matched_cases": [
+        "asyncio/queues.py@521",
+        "email/_encoded_words.py@1372"
+      ],
+      "phrase_words": 5,
+      "remaining": {
+        "by_seed": [
+          {
+            "difference": -0.02623644957008461,
+            "full": 3.144563416057887,
+            "local": 3.1183269664878024,
+            "seed": 17
+          },
+          {
+            "difference": -0.016449099018548925,
+            "full": 3.1226782952745755,
+            "local": 3.1062291962560264,
+            "seed": 29
+          }
+        ],
+        "cases": 30,
+        "difference": -0.021342774294316767,
+        "full": 3.1336208556662313,
+        "local": 3.1122780813719144
+      },
+      "reversal": false
+    },
+    {
+      "matched": {
+        "by_seed": [
+          {
+            "difference": -0.016422523549408652,
+            "full": 3.1134481973131187,
+            "local": 3.09702567376371,
+            "seed": 17
+          },
+          {
+            "difference": -0.011112679814686999,
+            "full": 3.0837429233652074,
+            "local": 3.0726302435505204,
+            "seed": 29
+          }
+        ],
+        "cases": 16,
+        "difference": -0.013767601682047825,
+        "full": 3.098595560339163,
+        "local": 3.0848279586571152
+      },
+      "matched_cases": [
+        "asyncio/proactor_events.py@29234",
+        "asyncio/protocols.py@4561",
+        "asyncio/queues.py@521",
+        "asyncio/subprocess.py@679",
+        "asyncio/taskgroups.py@7690",
+        "asyncio/transports.py@8268",
+        "email/_encoded_words.py@1372",
+        "email/base64mime.py@2164",
+        "email/feedparser.py@1559",
+        "email/generator.py@5839",
+        "email/headerregistry.py@8533",
+        "email/policy.py@1431",
+        "email/quoprimime.py@4560",
+        "unittest/__init__.py@196",
+        "unittest/signals.py@474",
+        "unittest/suite.py@309"
+      ],
+      "phrase_words": 3,
+      "remaining": {
+        "by_seed": [
+          {
+            "difference": -0.0321737268823199,
+            "full": 3.1894801067683147,
+            "local": 3.157306379885995,
+            "seed": 17
+          },
+          {
+            "difference": -0.019224155810661614,
+            "full": 3.171110247640172,
+            "local": 3.1518860918295104,
+            "seed": 29
+          }
+        ],
+        "cases": 16,
+        "difference": -0.025698941346490756,
+        "full": 3.1802951772042434,
+        "local": 3.1545962358577526
+      },
+      "reversal": false
+    }
+  ],
+  "units": "nats per byte"
+}
