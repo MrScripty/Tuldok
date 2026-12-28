@@ -1326,6 +1326,28 @@ device memory overhead and sustained performance remain unverified.
 Next address variable-phase feasibility and matched-compute comparisons
 on bounded CPU workloads while retaining the hardware approval gate.
 
+## J1 · Run an ordinary JAX CUDA script without PyTorch
+
+At `4908b956` a CUDA declaration with JAX alone fails in the script
+validator, Python trial, environment check and workspace. The runtime
+maintainer owns tuldok_project/{environments,scripts,v1,__main__,
+builds,serving,service}.py, static/project-workspace/author.js,
+tests for project environments, CUDA trials, serving and the CUDA
+browser journey, the CUDA stand-in, docs/contracts/project-folder.md,
+this ledger and issues.md. Keep optional packages in private
+interpreters. Preserve the torch check when both libraries are pinned.
+
+Reproduce rejection before editing. For JAX alone require an explicit
+CUDA backend, local GPU and device identity under the reviewed mask.
+Disable XLA preallocation for probes and execution. Reject conflicting
+overrides. Keep CPU checks metadata-only and CPU steps masked. Exercise
+unavailable, partial and changed devices, cached checks, launch,
+trial, committed reuse, serving and workspace review. Verify real
+CPU JAX with the GPU hidden. Recheck existing torch, browser and
+shared GPU guard tests using stand-ins and private PostgreSQL.
+No new application dependency. Record physical testing separately
+with bounded, monitored admission after the isolated checks pass.
+
 ## G19 · Measure a decoder before committing a study
 
 At 47a33663 G5 has simulated GPU evidence and the real decoder has
