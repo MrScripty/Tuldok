@@ -109,6 +109,21 @@ pathlib.Path(sys.argv[1]).write_text(json.dumps(sys.argv[2:]))
         self.assertEqual(Path(done['outputs']['cases']).read_bytes(), b'one')
         self.assertNotIn(data.name, (self.folder / 'steps/base.json').read_text())
 
+    def test_trial_from_preview_explains_inherited_limit_only_after_validation(self):
+        v1.initialize(self.folder, 'first')
+        args = ['trial', '--cpu', sys.executable, '--env', 'DATA=local-only', '--from-preview', '-', self.folder]
+        refused = run(*args, stdin='{}')
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertNotIn('Traceback', refused.stderr)
+        self.assertNotIn('Wall limit', refused.stdout)
+        draft = v1.capture_script(self.folder, 'base', self.command, interpreter=sys.executable,
+                                  outputs={'cases': 'cases.csv'})
+        done = run(*args, '--yes', stdin=json.dumps(draft))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('Wall limit 86400 s', done.stdout)
+        self.assertIn('--seconds 60', done.stdout)
+        self.assertNotIn('tu vary --help', done.stdout)
+
     def test_trial_from_preview_checks_receipt_then_current_sources(self):
         v1.initialize(self.folder, 'first')
         preview = v1.preview_script(self.folder, 'base', self.command, packages={},

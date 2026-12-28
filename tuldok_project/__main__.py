@@ -3743,11 +3743,19 @@ def _trial(arguments, options):
     import shlex
     from . import scripts, v1
 
+    preview = getattr(arguments, 'saved_preview', None)
+
+    def uses_default():
+        return preview is not None and 'wall_hours' not in preview['definition']['run']['resources']
+
     def confirm(review):
         print(f'Exploratory working files. Saved {review["target"]}.')
-        if arguments.command == 'trial' and arguments.from_preview is not None:
-            print('Command', json.dumps(arguments.saved_preview['definition']['run']['command']))
+        if preview is not None:
+            print('Command', json.dumps(preview['definition']['run']['command']))
             print(f'Wall limit {review["seconds"]:g} s')
+            if uses_default():
+                print('This step uses the project default. For a shorter limit or tu vary, '
+                      'capture a new name with --seconds 60 before running.')
         if 'variant' in review:
             proposal = review['variant']
             print('Changes from', proposal['parent'], json.dumps(proposal['changes']))
@@ -3767,8 +3775,8 @@ def _trial(arguments, options):
     if arguments.command == 'vary':
         answer = v1.vary(arguments.folder, arguments.parent, arguments.name, review=arguments.review,
                          **execution, **options)
-    elif arguments.from_preview is not None:
-        answer = v1.trial_from_preview(arguments.folder, arguments.saved_preview,
+    elif preview is not None:
+        answer = v1.trial_from_preview(arguments.folder, preview,
                                        interpreter=arguments.cpu if arguments.cuda is None else arguments.cuda,
                                        local_files=_script_local_files(arguments.pin_local_file),
                                        **execution, **options)
@@ -3788,7 +3796,8 @@ def _trial(arguments, options):
         print(name, path)
     if answer['state'] == 'succeeded':
         print('Exploratory only. Commit the project manifest, definitions and reviewed code. Keep local data private.')
-        print('To change this command in a new trial, see tu vary --help.')
+        if not uses_default():
+            print('To change this command in a new trial, see tu vary --help.')
         print('For validation, preview the committed comparison. Add --control RUN_ID for a separate control.')
         print(shlex.join(['tu', 'check-trials', _positional_path(arguments.folder), answer['run']]))
         return 0
