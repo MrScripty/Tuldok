@@ -2073,6 +2073,156 @@ PYTHONPATH="$PWD/tests:$PWD" python -m unittest -v test_tuldok_character_flow te
 ruff check --no-cache examples/character-flow tests/test_tuldok_character_flow.py
 ```
 
+## S1 · Controlled transport world model
+
+Own examples/plume-world/, tests/test_tuldok_plume_world.py, the
+walkthrough link in docs/research-projects.md, this plan and issues.md,
+and s1-*.json, s1-*.png and standalone s1-*.html evidence here. Work on isolated CPU projects.
+Before fitting, fix the simulator, split, arms, horizons and scoring.
+Use synthetic 24×24 periodic positive scalar densities with externally
+controlled compressible flow. Simulate two futures per initial scene,
+shared through step eight. Assign 96/12/12 entire scene families to
+train/validation/test before extracting windows. Reject shared initial
+states and duplicate families. Give the model only its current field
+and the commanded velocities. Forecast all 48 steps without real
+intermediate states. Compare to holding the initial density fixed
+and to one-step predictions with the true input. Record every horizon.
+
+Compare a learned local convex mixture of incoming neighbors (gather)
+to a conservative outgoing redistribution (scatter). Use the same
+two-hidden-layer network, unroll horizon, dense forward/backward work
+and paired seeds 17 and 29. Verify declared dense work with PyTorch.
+Quick uses 16 updates, width 16, batch 4, two-step training. Pilot uses
+1,200 updates, width 48, batch 6, four-step training. Include two
+warmup updates. Evaluate scatter even if it loses on validation.
+One CPU thread per fit. Allow 600 s per training command and 3 GiB
+scratch per pilot excluding dependencies and database. No desktop GPU.
+
+Use relative L2 error at step 48 averaged over the two branches per
+family as the primary endpoint. Record mean error over time, one-step
+error, paired response error, maximum relative mass drift and minimum
+density. Verify against separate calculations within 1e-6. Check all
+reference sequences against an independent update formula. Pilot success
+requires both scatter fits to beat persistence at step 48 and zero
+response on the paired change, with no negative values, non-finite
+trajectories or relative mass drift above 1e-5. Record architectural
+losses and uncertainty separately. Make aligned fields inspectable via
+Tuldok and an interactive synchronized viewer. Exercise the controls in
+a CPU-only browser. Require exact direct PyTorch agreement for the
+first gather fit, interruption and reviewed recovery, rollout inference
+with new commands, zero-work repeats and exact same-host replay in
+a fresh clone and storage. Keep physical GPU and user studies open.
+
+After observing the test result, add a separate extrapolation check.
+Use unseen scenes 120–131 and 192 commands, cycling four 48-step
+blocks (continue, reversed turn, negated continue, reversed negated
+turn). Use only the initial field for prediction. Compare both seeds,
+both rules and an untrained version of each with the simulator, with
+errors at 48, 96, 144 and 192, worst final case and maximum mass drift.
+This post hoc analysis cannot change the primary acceptance gate.
+For a numerical point of reference, also score a first-order upwind
+solver with constant diffusion 0.030 (the midpoint of the simulated
+range) and the same commanded velocities on both panels. This comparator
+uses prior knowledge of the simulator's functional form. No tuning.
+
+### S1 evidence · 2026-12-27
+
+Followed the [quick and pilot walkthrough](../../../examples/plume-world/)
+on Linux Mint 22.2, Core Ultra 9 275HX, CPython 3.12.3 and
+torch 2.14.0+cpu. Masked CUDA and set OMP, MKL and OpenBLAS to one
+thread. The study used the working tree based on da1b94b2. Temporary
+project commits 1a0c5c6 and 8041c17 hold the paired design and test
+selection. The [evidence file](s1-pilot.json) records source hashes,
+run and fit identities, class of update, costs, per-family scores,
+full mean error curves, held-out comparisons, recovery, browser checks
+and separately labeled post hoc analysis.
+
+Generated 120 distinct scenes with two 48-step futures per scene.
+Checked all 11,520 simulated transitions in float64 using an independent
+outgoing-fraction calculation. Maximum absolute difference from stored
+FP32 values was 1.20e-7 or less. The shared prefixes remained identical
+through step 8. All 96 training families were disjoint from the two
+12-family evaluation panels. Branches and overlapping training windows
+remain dependent within a scene. The experiment uses one synthetic
+data generator with known controls and complete state observation.
+
+The quick models had 485 parameters. The pilot used 2,981 parameters,
+AdamW at 0.004 with cosine decay, six windows of length four per
+update, two warmup updates and 1,198 measured updates. PyTorch dense
+operator counts including backward matched 11,870,208 FLOPs per quick
+update and 236,556,288 per pilot update for both rules. Pilot estimates
+were 283,867,545,600 per fit. Shifts, activations, optimizer operations,
+data and evaluation are outside this count.
+
+| Test relative L2 | Step 1 | Step 8 | Step 16 | Step 32 | Step 48 | Mean one-step error with real input |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Gather | 0.0433 | 0.2980 | 0.4929 | 0.6645 | 0.6738 | 0.0324 |
+| Scatter | 0.0094 | 0.0429 | 0.0509 | 0.0672 | 0.0808 | 0.0074 |
+
+At step 48, validation means were 0.7236 and 0.0724. The conservative
+rule lowered average error on all 12 validation and all 12 test families.
+Test persistence scored 1.0349. Mean error on the change between two
+possible final states was 0.8406 for gather and 0.1011 for scatter.
+Zero predicted response scores 1. Both rules kept densities positive.
+Peak test mass drift reached 78.27% for gather and stayed below 1.39e-7
+as a fraction for scatter. Both scatter fits passed the pilot gate.
+Quick scatter also passed that gate despite 0.7650 endpoint error.
+Use error magnitudes alongside the threshold. Two fit pairs provide
+weak interval evidence. Keep conclusions conditional on this panel.
+
+Scene 33 had the highest family endpoint error for every pilot fit.
+At seed 17 on the turn branch, gather spread the peak and reached
+81.26% error. Scatter retained the concentration with 11.54% error.
+See the [interactive scene](s1-scene-33.html) and [screenshot](s1-scene-33.png).
+At steps 1, 8, 9 and 48 on both branches of each fit's worst validation
+and test scenes, Tuldok's field API returned the expected reference,
+prediction and signed differences. Replaying forecasts and checking
+one-step results, curves and 576 family measurements gave a maximum
+score discrepancy below 5e-16. A headless Chromium check with GPU
+disabled compared all five canvases through time and across commands
+and scenes. Play and pause worked. The checks covered widths 375,
+640, 960 and 1440 with no horizontal overflow or external requests.
+
+The first managed gather fit matched direct PyTorch on all 1,200
+updates, final weights, the 54,037-byte midpoint checkpoint, validation
+rollouts and scores. Direct training took 17.67 s wall. Managed commands
+took 10.7–29.6 s, with 275–783 training windows/s after warmup. Peak
+trainer RSS was 394,536 KiB across controls and managed fits. Test
+rollouts of 1,152 fields per model took 0.196–0.228 s for inference.
+The shared workstation had concurrent CPU work. These timings cannot
+establish a throughput advantage. Scratch including replay was 753 MiB.
+
+In the separate pilot project 0500fd14, raise before update 611 on
+the first attempt. Select the checkpoint from step 600, review and
+build the continuation. Restore took 0.0028 s and the child command
+6.423 s including 10 repeated updates. The child trace matched updates
+601–1,200 and all six tensors, curves, spatial arrays and validation
+measurements matched the control. Both matrix stages repeated with
+zero builds. A fresh Git clone with a separate PostgreSQL service,
+settings and storage reran 13 commands. New run IDs reproduced the
+training traces, tensors, field and curve hashes, scores, estimates
+and intervals. This is same-host replay.
+
+On the extra 192-step panel, mean final error was 0.9877 for gather
+and 0.1118 for scatter. Scene 127 was hardest for both trained scatter
+fits. Untrained scatter averaged 0.8098 despite conserving mass.
+Standalone inference also ran with only the initial state and commands
+of scene 120. The constant-diffusion upwind solver scored 0.0276 on the
+primary test and 0.0321 on the extended panel, outperforming the
+learned models when this physical law is available.
+
+The first recovery test incorrectly expected a child trace to include
+the parent. It now checks the child suffix, reconstructed trace and
+final weights separately. All 36 tests passed in 70.335 s with a
+disposable cluster. Use the walkthrough's exported viewer and a local
+Chromium headless executable for the browser check.
+
+```bash
+PYTHONPATH="$PWD/tests:$PWD" python -m unittest -v test_tuldok_plume_world test_tuldok_project_matrix test_tuldok_project_fields
+ruff check --no-cache examples/plume-world tests/test_tuldok_plume_world.py
+BROWSER=/path/to/chrome-headless-shell node examples/plume-world/check_viewer.cjs "$base/forecasts.html"
+```
+
 ## S2 · Full CUDA transport study
 
 From 28866785 own the plume example, tests/test_tuldok_plume_world.py,
@@ -2253,156 +2403,6 @@ was false, the recorded selection was unchanged and each test fit was
 the exact validation fit from the fresh project. This establishes
 same-machine replay with independent storage. Independent user and
 workflow comparisons remain open.
-
-## S1 · Controlled transport world model
-
-Own examples/plume-world/, tests/test_tuldok_plume_world.py, the
-walkthrough link in docs/research-projects.md, this plan and issues.md,
-and s1-*.json, s1-*.png and standalone s1-*.html evidence here. Work on isolated CPU projects.
-Before fitting, fix the simulator, split, arms, horizons and scoring.
-Use synthetic 24×24 periodic positive scalar densities with externally
-controlled compressible flow. Simulate two futures per initial scene,
-shared through step eight. Assign 96/12/12 entire scene families to
-train/validation/test before extracting windows. Reject shared initial
-states and duplicate families. Give the model only its current field
-and the commanded velocities. Forecast all 48 steps without real
-intermediate states. Compare to holding the initial density fixed
-and to one-step predictions with the true input. Record every horizon.
-
-Compare a learned local convex mixture of incoming neighbors (gather)
-to a conservative outgoing redistribution (scatter). Use the same
-two-hidden-layer network, unroll horizon, dense forward/backward work
-and paired seeds 17 and 29. Verify declared dense work with PyTorch.
-Quick uses 16 updates, width 16, batch 4, two-step training. Pilot uses
-1,200 updates, width 48, batch 6, four-step training. Include two
-warmup updates. Evaluate scatter even if it loses on validation.
-One CPU thread per fit. Allow 600 s per training command and 3 GiB
-scratch per pilot excluding dependencies and database. No desktop GPU.
-
-Use relative L2 error at step 48 averaged over the two branches per
-family as the primary endpoint. Record mean error over time, one-step
-error, paired response error, maximum relative mass drift and minimum
-density. Verify against separate calculations within 1e-6. Check all
-reference sequences against an independent update formula. Pilot success
-requires both scatter fits to beat persistence at step 48 and zero
-response on the paired change, with no negative values, non-finite
-trajectories or relative mass drift above 1e-5. Record architectural
-losses and uncertainty separately. Make aligned fields inspectable via
-Tuldok and an interactive synchronized viewer. Exercise the controls in
-a CPU-only browser. Require exact direct PyTorch agreement for the
-first gather fit, interruption and reviewed recovery, rollout inference
-with new commands, zero-work repeats and exact same-host replay in
-a fresh clone and storage. Keep physical GPU and user studies open.
-
-After observing the test result, add a separate extrapolation check.
-Use unseen scenes 120–131 and 192 commands, cycling four 48-step
-blocks (continue, reversed turn, negated continue, reversed negated
-turn). Use only the initial field for prediction. Compare both seeds,
-both rules and an untrained version of each with the simulator, with
-errors at 48, 96, 144 and 192, worst final case and maximum mass drift.
-This post hoc analysis cannot change the primary acceptance gate.
-For a numerical point of reference, also score a first-order upwind
-solver with constant diffusion 0.030 (the midpoint of the simulated
-range) and the same commanded velocities on both panels. This comparator
-uses prior knowledge of the simulator's functional form. No tuning.
-
-### S1 evidence · 2026-12-27
-
-Followed the [quick and pilot walkthrough](../../../examples/plume-world/)
-on Linux Mint 22.2, Core Ultra 9 275HX, CPython 3.12.3 and
-torch 2.14.0+cpu. Masked CUDA and set OMP, MKL and OpenBLAS to one
-thread. The study used the working tree based on da1b94b2. Temporary
-project commits 1a0c5c6 and 8041c17 hold the paired design and test
-selection. The [evidence file](s1-pilot.json) records source hashes,
-run and fit identities, class of update, costs, per-family scores,
-full mean error curves, held-out comparisons, recovery, browser checks
-and separately labeled post hoc analysis.
-
-Generated 120 distinct scenes with two 48-step futures per scene.
-Checked all 11,520 simulated transitions in float64 using an independent
-outgoing-fraction calculation. Maximum absolute difference from stored
-FP32 values was 1.20e-7 or less. The shared prefixes remained identical
-through step 8. All 96 training families were disjoint from the two
-12-family evaluation panels. Branches and overlapping training windows
-remain dependent within a scene. The experiment uses one synthetic
-data generator with known controls and complete state observation.
-
-The quick models had 485 parameters. The pilot used 2,981 parameters,
-AdamW at 0.004 with cosine decay, six windows of length four per
-update, two warmup updates and 1,198 measured updates. PyTorch dense
-operator counts including backward matched 11,870,208 FLOPs per quick
-update and 236,556,288 per pilot update for both rules. Pilot estimates
-were 283,867,545,600 per fit. Shifts, activations, optimizer operations,
-data and evaluation are outside this count.
-
-| Test relative L2 | Step 1 | Step 8 | Step 16 | Step 32 | Step 48 | Mean one-step error with real input |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Gather | 0.0433 | 0.2980 | 0.4929 | 0.6645 | 0.6738 | 0.0324 |
-| Scatter | 0.0094 | 0.0429 | 0.0509 | 0.0672 | 0.0808 | 0.0074 |
-
-At step 48, validation means were 0.7236 and 0.0724. The conservative
-rule lowered average error on all 12 validation and all 12 test families.
-Test persistence scored 1.0349. Mean error on the change between two
-possible final states was 0.8406 for gather and 0.1011 for scatter.
-Zero predicted response scores 1. Both rules kept densities positive.
-Peak test mass drift reached 78.27% for gather and stayed below 1.39e-7
-as a fraction for scatter. Both scatter fits passed the pilot gate.
-Quick scatter also passed that gate despite 0.7650 endpoint error.
-Use error magnitudes alongside the threshold. Two fit pairs provide
-weak interval evidence. Keep conclusions conditional on this panel.
-
-Scene 33 had the highest family endpoint error for every pilot fit.
-At seed 17 on the turn branch, gather spread the peak and reached
-81.26% error. Scatter retained the concentration with 11.54% error.
-See the [interactive scene](s1-scene-33.html) and [screenshot](s1-scene-33.png).
-At steps 1, 8, 9 and 48 on both branches of each fit's worst validation
-and test scenes, Tuldok's field API returned the expected reference,
-prediction and signed differences. Replaying forecasts and checking
-one-step results, curves and 576 family measurements gave a maximum
-score discrepancy below 5e-16. A headless Chromium check with GPU
-disabled compared all five canvases through time and across commands
-and scenes. Play and pause worked. The checks covered widths 375,
-640, 960 and 1440 with no horizontal overflow or external requests.
-
-The first managed gather fit matched direct PyTorch on all 1,200
-updates, final weights, the 54,037-byte midpoint checkpoint, validation
-rollouts and scores. Direct training took 17.67 s wall. Managed commands
-took 10.7–29.6 s, with 275–783 training windows/s after warmup. Peak
-trainer RSS was 394,536 KiB across controls and managed fits. Test
-rollouts of 1,152 fields per model took 0.196–0.228 s for inference.
-The shared workstation had concurrent CPU work. These timings cannot
-establish a throughput advantage. Scratch including replay was 753 MiB.
-
-In the separate pilot project 0500fd14, raise before update 611 on
-the first attempt. Select the checkpoint from step 600, review and
-build the continuation. Restore took 0.0028 s and the child command
-6.423 s including 10 repeated updates. The child trace matched updates
-601–1,200 and all six tensors, curves, spatial arrays and validation
-measurements matched the control. Both matrix stages repeated with
-zero builds. A fresh Git clone with a separate PostgreSQL service,
-settings and storage reran 13 commands. New run IDs reproduced the
-training traces, tensors, field and curve hashes, scores, estimates
-and intervals. This is same-host replay.
-
-On the extra 192-step panel, mean final error was 0.9877 for gather
-and 0.1118 for scatter. Scene 127 was hardest for both trained scatter
-fits. Untrained scatter averaged 0.8098 despite conserving mass.
-Standalone inference also ran with only the initial state and commands
-of scene 120. The constant-diffusion upwind solver scored 0.0276 on the
-primary test and 0.0321 on the extended panel, outperforming the
-learned models when this physical law is available.
-
-The first recovery test incorrectly expected a child trace to include
-the parent. It now checks the child suffix, reconstructed trace and
-final weights separately. All 36 tests passed in 70.335 s with a
-disposable cluster. Use the walkthrough's exported viewer and a local
-Chromium headless executable for the browser check.
-
-```bash
-PYTHONPATH="$PWD/tests:$PWD" python -m unittest -v test_tuldok_plume_world test_tuldok_project_matrix test_tuldok_project_fields
-ruff check --no-cache examples/plume-world tests/test_tuldok_plume_world.py
-BROWSER=/path/to/chrome-headless-shell node examples/plume-world/check_viewer.cjs "$base/forecasts.html"
-```
 
 ## F1 · Extending a study to other model families
 
