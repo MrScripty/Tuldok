@@ -6,6 +6,8 @@ from pathlib import Path
 import shutil
 import sys
 
+import torch
+
 from tuldok_project import v1
 
 HERE = Path(__file__).resolve().parent
@@ -48,8 +50,10 @@ def prepare(root, cache, profile):
     cfg = settings(profile)
     cuda = cfg['device'] == 'cuda'
     packages = {name: metadata.version(name) for name in ('torch', 'numpy', 'safetensors', 'pillow')}
-    if ('+cu' if cuda else '+cpu') not in packages['torch']:
-        raise ValueError('Choose a PyTorch build matching the profile device.')
+    if not cuda and '+cpu' not in packages['torch']:
+        raise ValueError('Prepare CPU profiles with CPU-only PyTorch.')
+    if cuda and not torch.version.cuda:
+        raise ValueError('Prepare the GPU study with a CUDA build of PyTorch.')
     archives = {}
     for name in FILES:
         with (cache / name).open('rb') as stream:

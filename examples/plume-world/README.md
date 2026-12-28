@@ -44,6 +44,9 @@ for the main experiment. Keep the CUDA profile separate until approved
 capacity and reliability tests have passed. The following commands use
 the CPU only. Run them from the Tuldok repository.
 
+For `study`, follow the [CUDA build check](../byte-decoder/README.md#longer-study).
+Preparation accepts CUDA builds with or without a `+cu` package suffix.
+
 ```bash
 export CUDA_VISIBLE_DEVICES="" PYTHONPATH="$PWD"
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1

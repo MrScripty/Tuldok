@@ -69,6 +69,21 @@ class CharacterFlow(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'digest'):
             self.data.build(self.root, self.root / 'destination')
 
+    def test_cuda_study_uses_the_build_and_pins_the_distribution_version(self):
+        destination = self.root / 'gpu'
+        version = metadata.version
+        with patch.object(metadata, 'version', lambda name: '2.10.0' if name == 'torch' else version(name)), \
+                patch.object(self.torch.version, 'cuda', '12.8'), \
+                patch.object(self.torch.cuda, 'is_available', side_effect=AssertionError), \
+                patch.object(self.prep, 'FILES', ()):
+            self.prep.prepare(destination, self.root, 'study')
+        environment = json.loads((destination / 'project/environments/python.json').read_bytes())
+        self.assertEqual(environment['packages']['torch'], '2.10.0')
+        self.assertEqual(environment['device'], 'cuda')
+        with patch.object(metadata, 'version', return_value='2.10.0+cu128'), self.assertRaisesRegex(ValueError, 'CUDA'):
+            self.prep.prepare(self.root / 'invalid-build', self.root, 'study')
+        self.assertFalse((self.root / 'invalid-build').exists())
+
     def test_bridge_and_exact_constant_field(self):
         torch = self.torch
         x, y = torch.randn(2, 784), torch.randn(2, 784)
