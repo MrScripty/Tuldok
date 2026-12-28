@@ -1,0 +1,145 @@
+{
+  "training_input_sha256": "a4f2f257c8d07da8140b5096632160b45c3a31f419caedf5459e068426b66fc4",
+  "checkpoint_sha256": "cb716dc61daf77a0372e7b0e987f5a85dcdb58c7040160bba5678b22f9477a60",
+  "updates": {
+    "interrupted": 1134,
+    "repeated": 110,
+    "continued": 1024,
+    "prefix": "fb812b50f8bcd95fc48a2ff2b3c9888afb4715cecbfe28f12a3ef2c5577f23ba",
+    "overlap": "62573857b4f4dd390a3c62fbd7451acd6b8a4ebe67ea0e8d6135c28a0af06ec9",
+    "suffix": "d51d55b93349582903ae09ee6847b935ed5802be30011c35a359e39db9465da0",
+    "combined": "a95bb20745410df19cb621576086680fa3c515a9639b2c66c7a752a5f8da6bf9"
+  },
+  "weight_digests": {
+    "ema": "baeaabda694a9e1a7edcec01bb25fade27a6458d83e22da83ead5f32b3bf913e",
+    "raw": "b14ef2592ca6198dc76a634b2803e21a740b72dea9214ab98ee31ab5eefcc230"
+  },
+  "restoration": {
+    "status": "confirmed",
+    "logged_step_gap": 110,
+    "restore_seconds": 0.286320073000752,
+    "staging_seconds": 0.2805601050004043,
+    "checkpoint_bytes": 397791645,
+    "last_logged_step": 1134,
+    "verification_seconds": 0.10331078399940452
+  },
+  "tensors_per_model": 54,
+  "protocol": "I3 confirmation",
+  "guard": "9374d964",
+  "reference": "i3-control.json",
+  "elapsed_seconds": {
+    "before_cancel": 15.474449794000975,
+    "cancel_to_exit": 0.9887525359990832,
+    "review": 0.3937706699998671,
+    "continuation": 15.989752704999773
+  },
+  "validation_equal": [
+    "observations",
+    "scores",
+    "samples",
+    "trajectory"
+  ],
+  "comparison_refused": "incomplete training window for chars-add-s17",
+  "attempts": {
+    "parent": {
+      "state": "cancelled",
+      "seconds": 13.322,
+      "gpu": {
+        "stop": null,
+        "format": "tuldok_gpu_v1",
+        "policy": {
+          "limit_mib": 6144,
+          "reserve_mib": 8192,
+          "background_mib": 128
+        },
+        "samples": 26,
+        "total_bytes": 25651314688,
+        "min_free_bytes": 23251058688,
+        "initial_free_bytes": 24371068928,
+        "peak_compute_bytes": 1111490560,
+        "peak_utilization_pct": 64,
+        "peak_background_bytes": 55623680
+      }
+    },
+    "child": {
+      "state": "succeeded",
+      "seconds": 13.89,
+      "gpu": {
+        "stop": null,
+        "format": "tuldok_gpu_v1",
+        "policy": {
+          "limit_mib": 6144,
+          "reserve_mib": 8192,
+          "background_mib": 128
+        },
+        "samples": 27,
+        "total_bytes": 25651314688,
+        "min_free_bytes": 23251058688,
+        "initial_free_bytes": 24371068928,
+        "peak_compute_bytes": 1111490560,
+        "peak_utilization_pct": 65,
+        "peak_background_bytes": 55623680
+      }
+    },
+    "chars-add-s29": {
+      "state": "succeeded",
+      "seconds": 20.15,
+      "gpu": {
+        "stop": null,
+        "format": "tuldok_gpu_v1",
+        "policy": {
+          "limit_mib": 6144,
+          "reserve_mib": 8192,
+          "background_mib": 128
+        },
+        "samples": 40,
+        "total_bytes": 25651314688,
+        "min_free_bytes": 23251058688,
+        "initial_free_bytes": 24371068928,
+        "peak_compute_bytes": 1111490560,
+        "peak_utilization_pct": 74,
+        "peak_background_bytes": 55623680
+      }
+    },
+    "chars-gate-s17": {
+      "state": "succeeded",
+      "seconds": 22.883,
+      "gpu": {
+        "stop": null,
+        "format": "tuldok_gpu_v1",
+        "policy": {
+          "limit_mib": 6144,
+          "reserve_mib": 8192,
+          "background_mib": 128
+        },
+        "samples": 45,
+        "total_bytes": 25651314688,
+        "min_free_bytes": 23240572928,
+        "initial_free_bytes": 24371068928,
+        "peak_compute_bytes": 1121976320,
+        "peak_utilization_pct": 65,
+        "peak_background_bytes": 55623680
+      }
+    },
+    "chars-gate-s29": {
+      "state": "succeeded",
+      "seconds": 22.208,
+      "gpu": {
+        "stop": null,
+        "format": "tuldok_gpu_v1",
+        "policy": {
+          "limit_mib": 6144,
+          "reserve_mib": 8192,
+          "background_mib": 128
+        },
+        "samples": 44,
+        "total_bytes": 25651314688,
+        "min_free_bytes": 23240572928,
+        "initial_free_bytes": 24371068928,
+        "peak_compute_bytes": 1121976320,
+        "peak_utilization_pct": 68,
+        "peak_background_bytes": 55623680
+      }
+    }
+  }
+}

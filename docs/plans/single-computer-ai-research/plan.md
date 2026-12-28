@@ -1929,6 +1929,29 @@ before and after each command. Advance only after a clean prior check.
 Use the existing CPU verifier and recompute the validation comparison
 against the successful control before accepting recovery.
 
+The [new series](i3-recovery.json) passed 21 CPU tests before launch.
+The parent stopped at update 1,134. Cancellation took 0.99 s. The child
+restored the exact checkpoint in 0.29 s after 0.28 s staging and 0.10 s
+verification. It repeated 110 steps. The continuation command took
+15.99 s and published a product. All training rows and tensor bytes
+matched. The eight observation arrays, 70 scores and both validation
+PNGs matched the control. Background usage peaked at 53 MiB and trainer
+usage at 1,070 MiB. No guard stop or matching kernel errors occurred.
+
+The matrix correctly refused the recovered fit. Its work window includes
+only the last 1,024 updates. A successful continuation cannot establish
+the cost of the complete run. Keep all four fits out of the comparison.
+
+### I3 independent cost comparison
+
+Use a new isolated project with the same 9374d964 runner and unchanged
+design, data and source. Keep the original I3 scope, admission, stop
+rules and thresholds. Run four uninterrupted fits exactly once each.
+Require the same validation observations and 70 values as the recovery
+series for each arm and seed. Require matrix cost verification before
+the predeclared final evaluation. Keep the control, recovery and these
+four new fits distinct. Verify all eight panels independently in FP32.
+
 ## I1 · Conditional image generation
 
 Own examples/character-flow/, tests/test_tuldok_character_flow.py,
