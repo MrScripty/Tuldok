@@ -127,8 +127,13 @@ def _fit_issues(pairs):
         if not a or not b:
             issues.add('Each side needs a recorded recipe fit for fit-level inference.')
             continue
-        if a['continued'] or b['continued']:
-            issues.add('Continued training may share earlier fits. Inspect the checkpoint lineage.')
+        for panel, fit in ((left, a), (right, b)):
+            if fit['continued']:
+                # Only a verified matrix can supply the full attempt chain.
+                attempts = fit.get('attempts', [])
+                if (len(attempts) < 2 or attempts[-1] != fit['run'] or len(set(attempts)) != len(attempts)
+                        or not set(attempts).issubset(panel.evidence['training_runs'])):
+                    issues.add('Continued training may share earlier fits. Inspect the checkpoint lineage.')
         designs.add((a['design_sha256'], b['design_sha256']))
         if a['seed'] is None or a['seed'] != b['seed']:
             issues.add('Each pair needs the same integer seed in both recorded recipe settings.')

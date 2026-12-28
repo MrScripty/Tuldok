@@ -2176,8 +2176,10 @@ For `fit`, `fit-case` and `fit-source`, use a top-level integer `seed` in each r
 Pair seeds exactly and use each seed once. The design check compares
 recipe revision, model, run block excluding settings and settings-file
 path, settings apart from seed, input run bindings, recorded environment
-and evaluator subject argument within each side. Continued fits, repeated
-training ancestors or inconsistent designs disable fit intervals. This
+and evaluator subject argument within each side. Ordinary uncertainty
+reports withhold fit intervals for continued fits. A matrix may verify
+checkpoint ancestry under the recovery policy below. Repeated training
+ancestors or inconsistent designs always disable fit intervals. This
 check cannot establish how a script used a seed, what untracked files it
 read or whether two sessions on a shared machine were independent.
 
@@ -2292,6 +2294,42 @@ literals and decimal strings for large integer FLOP counts.
   interval for validation and final scoring. The analysis choice enters the review ID and
   saved benchmark. Changing it requires another design. Use
   `tu uncertainty` on the original run IDs for exploratory analyses.
+
+### Interrupted training in a matrix
+
+By default every fit must be uninterrupted. To compare the **updates
+retained in each model**, set `"recovery": "effective-updates"` in the
+design before preview. This choice enters the saved benchmark and review.
+It cannot be added to an existing comparison after seeing the results.
+Use the default when total compute spent must match. Recovery can
+consume more compute, and different failure rates can bias the result.
+
+Use the global update count for checkpoint steps, including warmup.
+At each checkpoint after warmup pass `window=meter.summary()` to
+`CheckpointWriter.save`. Measure from the start of this attempt's timed
+updates through the saved step. Restore with the usual reviewed
+continuation, start a new meter with zero warmup and publish only this
+command's window. Each segment needs a fixed training cost and at least
+one measured update. Scheduled phases are unsupported for recovered fits.
+
+The runner checks the staged payload, identity and restoration receipt.
+It retains the selected measurement under `restoration.checkpoint_work`.
+The matrix checks up to 64 attempts per fit, exact update boundaries,
+the same recipe, commit, inputs, runtime, thread settings, timing,
+precision, batch, units per step and cost convention. Missing evidence
+prevents comparison. A failed comparison leaves the model available.
+Every attempt enters the shared-training check. These checks rely on
+the trainer for the meaning of an update and the restored state.
+
+In the report, `fits[subject].seconds` and `window` always describe the
+successful command. On a recovered fit, `recovery.steps` and `units`
+sum retained timed work and `recovery.training` includes warmup once.
+`recovery.attempts` lists each run, retained steps, command seconds and
+any checkpoint restored at its start. `attempt_seconds` sums command time,
+including repeated work. `logged_step_gap` sums logged updates beyond the
+selected checkpoints, or is null when a log is missing. This can miss
+unlogged work. Neither elapsed time nor the log proves actual FLOPs.
+Single-run projections continue to use the original measured window.
 
 ### Review and interpretation
 
@@ -5293,6 +5331,18 @@ The identity is the SHA-256 of the manifest bytes. The manifest records
 launcher or null, `parent` identity or null, state length `size` and payload
 `sha256`. Its JSON uses sorted keys, ASCII escapes, compact separators and
 one trailing newline. The limit is 8 KiB. Extra keys and files are rejected.
+
+Pass `window=meter.summary()` to `publish` or `CheckpointWriter.save`
+after a measured update to bind the work so far in **this attempt** to
+the payload. This opts into `tuldok_checkpoint_work_v1` in the same slot.
+It adds exactly one field, `window`, a counted `tuldok_work_v3` training
+measurement without scheduled phases. The checkpoint identity covers it.
+Use a fresh meter after restoring. Declare zero warmup on that meter.
+The first attempt includes all warmup. Read `checkpoint.window` for a
+copy of the measurement. Omit the argument for the original manifest
+and identity, whose `window` property returns `None`. Older readers
+reject the measured format as unsupported. Upgrade the trainer and
+runner together before opting in.
 
 The writer syncs both files and the private staging directory before
 renaming the directory into place. Writers serialize publication and

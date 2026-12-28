@@ -107,9 +107,11 @@ def _benchmark(project, ref, split, metric):
 
 
 def _validate(design):
-    if (not isinstance(design, dict) or design.keys() - {'final', 'uncertainty'} != _REQUIRED
+    if (not isinstance(design, dict) or design.keys() - {'final', 'uncertainty', 'recovery'} != _REQUIRED
             or design.get('format') != FORMAT):
-        _invalid(f'Use {FORMAT} with {", ".join(sorted(_REQUIRED))} and optionally final and uncertainty.')
+        _invalid(f'Use {FORMAT} with {", ".join(sorted(_REQUIRED))} and optionally final, uncertainty and recovery.')
+    if 'recovery' in design and design['recovery'] != 'effective-updates':
+        _invalid('Use recovery "effective-updates" or omit it to require uninterrupted fits.')
     if 'uncertainty' in design:
         analysis = design['uncertainty']
         if (not isinstance(analysis, dict) or analysis.keys() - {'group_by', 'interval_method'} != {'unit'}
@@ -194,6 +196,7 @@ class Matrix:
     identity: str
     total: int
     analysis: dict
+    recovery: str | None
 
     @property
     def control(self):
@@ -221,6 +224,8 @@ class Matrix:
         stage = 'final' if finalist else 'validation'
         doc = dict(self.final if finalist else self.validation, subjects=subjects,
                    title=f'{self.name} · {stage}', description=f'Paired {stage} panel. Matrix {self.identity}.')
+        if self.recovery:
+            doc['description'] += ' Compare effective updates across verified checkpoints.'
         if self.analysis:
             groups = ', '.join(self.analysis.get('group_by', []))
             doc['description'] += f" Uncertainty {self.analysis['unit']}" + (f" by {groups}." if groups else ".")
@@ -262,7 +267,7 @@ def expand(project, design):
         identity = dependencies.fingerprint([design, documents.render_copy(template),
                                              documents.render_copy(validation), documents.render_copy(final)])
         matrix = Matrix(design['name'], metric, design['seeds'], plans, {}, validation, final, design['argument'],
-                        identity, total, analysis)
+                        identity, total, analysis, design.get('recovery'))
         size = 0
         for arm, params in settings.items():
             for seed in matrix.seeds:

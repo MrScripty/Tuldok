@@ -61,14 +61,23 @@ def _capture(project, matrix, finalist=None, *, validation=None, selection=None)
                     raise ProjectError(f'Check the recorded fit and seed for {name}.', 'invalid')
                 if validation and fit['run'] != validation['fits'][name]['run']:
                     raise ProjectError('Final evaluation must reuse the validation fits.', 'invalid')
-                fits[name] = (fit['run'], matrix.plans[side])
+                if name not in fits:
+                    fits[name] = work_budget.matrix_fit(project, name, fit['run'], matrix.plans[side], matrix.recovery)
+                _, checked = fits[name]
+                if checked['run'] != fit['run']:
+                    raise ProjectError('The matrix control changed between comparisons.', 'invalid')
+                if 'recovery' in checked:
+                    attempts = [a['run'] for a in checked['recovery']['attempts']]
+                    fit['attempts'] = attempts
+                    panel.evidence['training_runs'] = sorted(set(panel.evidence['training_runs']).union(attempts))
                 cases.update(case for case, labels in panel.rows)
                 if analysis['unit'] == 'fit-source':
                     outer = analysis['group_by'][0]
                     sources.update(dict(labels).get(outer) for case, labels in panel.rows)
         comparisons[arm] = uncertainty.analyse(study, limit=len(matrix.seeds), **analysis)
         regressions[arm] = _regressions(study) if comparisons[arm]['estimate'] else None
-    evidence = dict(runs=runs, fits=work_budget.verify_matrix(project, fits), comparisons=comparisons,
+    evidence = dict(runs=runs, fits=work_budget.verify_matrix(fits),
+                    comparisons=comparisons,
                     regressions=regressions,
                     complete=all(c['status'] == 'estimated' for c in comparisons.values()))
     return evidence, cases, sources
@@ -111,6 +120,10 @@ def run(project, design, *, save=None, report=False, finalist=None):
                   warnings=['FLOPs are trainer estimates. Check the convention, seed handling and case provenance.'])
     if matrix.analysis:
         result['uncertainty'] = matrix.analysis
+    if matrix.recovery:
+        result['recovery'] = matrix.recovery
+        result['warnings'].append('Match effective updates only. Actual compute can differ because interrupted '
+                                  'work may be repeated. Each work window times a single attempt.')
     if matrix.analysis.get('unit') in uncertainty.CROSSED:
         result['warnings'].append('Comparisons share controls. Marginal intervals assume independent samples '
                                   'of training seeds and panel units.')
@@ -137,6 +150,13 @@ def run(project, design, *, save=None, report=False, finalist=None):
         if sources & observed_sources:
             raise ProjectError('Validation and test source IDs overlap. Reserve independent sources for testing.',
                                'invalid')
+        for name, fit in evidence['fits'].items():
+            if 'recovery' in fit:
+                cost = fit['recovery']
+                gap = cost['logged_step_gap']
+                result['warnings'].append(
+                    f"{name} used {len(cost['attempts'])} attempts in {cost['attempt_seconds']:.3f} command seconds. "
+                    f"Logs show {gap if gap is not None else 'an unknown number of'} updates beyond checkpoints.")
         return dict(result, action='report', **evidence)
     if not finalist:
         result['warnings'].append('Recipes include the full JSON settings inline. Check for private values before saving.')

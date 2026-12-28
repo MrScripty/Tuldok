@@ -2039,6 +2039,82 @@ operators, profiling and matched trials against an established trainer.
 The local standard library is a limited corpus. Larger data, delivery
 licences and hardware budgets must be checked before broadening claims.
 
+## G17 · Compare effective training updates across interruptions
+
+I3 at a0dc308d restored every tensor and reproduced validation, but its
+last command measured 1,024 of 2,048 updates. Repeating all four fits
+to recover a cost comparison wastes GPU time. Start from 947a739e.
+Keep existing designs and budget projections strict. Allow a study to
+declare in advance that it compares useful training updates. Disclose
+attempt time and repeated work separately. Do not infer prior training
+from a step index or turn disjoint timings into a throughput observation.
+
+Bind a trainer's optional counted, phase-free work window to an atomic
+checkpoint. Keep old manifests byte identical. Carry only checked
+measurements into restoration evidence. Validate every interrupted
+segment, selection, runtime, step boundary and cost before comparison.
+Require a common commit, input runs, precision, cost per step and batch.
+Refuse missing, mixed, damaged or incomplete evidence. An invalid
+comparison must leave training products available. Exercise the real
+matrix through validation and final selection with no duplicate fits.
+Use isolated CPU tests and a private database. Check the image trainer's
+weights, logs and timing against its uninterrupted control.
+
+Own `tuldok_log/checkpoints.py`, project continuation, work budget,
+matrix design and report modules, their tests, the character flow
+trainer, guide and tests, the project contract, this log and issues.
+Keep changes on one focused branch directly against main.
+
+The first two-interruption integration test reproduced a second
+refusal. Paired statistics classified continued fits as descriptive
+even after the work check. Extend the write set to
+`tuldok_project/uncertainty.py` and its tests. Require the full checked
+attempt chain in the ancestor set before fit-level analysis and keep
+the shared-training exclusion. Ordinary comparisons with no such proof
+must remain descriptive. Check final selection and fit reuse.
+
+Extend the image example check to `examples/character-flow/verify.py`.
+Its direct comparison currently hashes only the last command's trace.
+Hash the exact prefix contributed by each attempt, discarding updates
+after the selected step. Inject failure at update ten after saving
+eight in an isolated copy of the quick trainer. Require exact recovery
+against direct PyTorch, all held-out panels and zero additional fits
+at final evaluation.
+
+### G17 verification
+
+At 3ffac99e on Linux with CPython 3.12.3, PyTorch 2.14.0+cpu,
+NumPy 2.3.5 and private PostgreSQL, run the following with the test
+directory and checkout on PYTHONPATH and CUDA hidden.
+
+```bash
+python -m unittest -v test_tuldok_{checkpoints,checkpoint_training,project_training,project_matrix,project_work_budget,project_continuation,project_uncertainty}
+python -m unittest -v test_tuldok_character_flow
+```
+
+The first suite passed 143 tests in 186.29 s. Both disk pressure tests
+skipped there passed separately in 14.44 s using the private R8 Linux
+volume with `-k test_private_volume_full`. With `TULDOK_KMNIST_CACHE`
+pointing to the four verified archives, eight image tests passed in
+75.93 s. Ruff and Git whitespace checks passed.
+
+The two-interruption matrix retained 1, 2 and 2 timed updates plus one
+initial warmup. It matched the expected 1,200 estimated FLOPs despite
+the child reporting 400. The report separately recorded two logged
+updates beyond checkpoints. Tests rejected missing or damaged evidence,
+commit, precision, cost or batch drift and unreviewed recovery. A shared
+ancestor prevented fit inference. The default design still refuses
+continuations.
+
+The CPU image study restored step 8 after failing at 10. It retained
+two warmups, six measured updates and eight more in the child. The
+assembled trace, raw and EMA weights, validation arrays, values and PNGs
+matched direct training exactly. Validation then planned only the
+three remaining fits and evaluation. The final panel reused all four
+fits. GPU verification of this new policy remains open. The effective
+update policy does not cover scheduled phases, physical compute parity
+or a trainer that misreports its work.
+
 ## W4a · Math library settings across arms
 
 L1 showed that the trainer's internal thread count and matching

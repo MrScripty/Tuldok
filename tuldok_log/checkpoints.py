@@ -8,7 +8,7 @@ checkpoints published by one writer during its current attempt.
 """
 from collections import deque
 from contextlib import ExitStack, contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 import fcntl
 import hashlib
 from itertools import islice
@@ -20,6 +20,7 @@ import stat
 import threading
 import uuid
 
+from . import work
 
 __all__ = ['Checkpoint', 'CheckpointWriter', 'CheckpointError', 'PublicationUncertain',
            'RetentionError', 'UnsupportedCheckpoint', 'publish', 'discover', 'inspect_checkpoint',
@@ -28,6 +29,7 @@ __all__ = ['Checkpoint', 'CheckpointWriter', 'CheckpointError', 'PublicationUnce
 
 _ROOT = 'checkpoints-v1'
 _FORMAT = 'tuldok_checkpoint_v1'
+_MEASURED = 'tuldok_checkpoint_work_v1'
 _STATE = 'state'
 _MAX_MANIFEST = 8192
 _MAX_ENTRIES = 10_000
@@ -66,6 +68,17 @@ def _validate_key(key):
         raise CheckpointError('Supply a printable compatibility key of 1 to 512 characters.')
 
 
+def _encode_window(window):
+    """Freeze the measured prefix before the trainer's serialization callback."""
+    try:
+        work.validate(window)
+    except ValueError as exc:
+        raise CheckpointError(f'Invalid checkpoint measurement. {exc}') from exc
+    if window['format'] != work.COUNTED or 'phases' in window:
+        raise CheckpointError('Use a counted training window without scheduled phases.')
+    return json.dumps(window, sort_keys=True, separators=(',', ':'))
+
+
 @dataclass(frozen=True)
 class Checkpoint:
     """A manifest. Discovery validates metadata. open_checkpoint also verifies every byte."""
@@ -75,6 +88,7 @@ class Checkpoint:
     compatibility: str
     run_id: str | None
     parent: str | None
+    _window_json: str | None = field(default=None, kw_only=True, repr=False)
 
     def __post_init__(self):
         _slot(self.step)
@@ -92,8 +106,17 @@ class Checkpoint:
     def path(self):
         return f'{_ROOT}/{_slot(self.step)}/{_STATE}'
 
+    @property
+    def window(self):
+        """Return a fresh copy of the saved measurement for this attempt, if supplied."""
+        return None if self._window_json is None else json.loads(self._window_json)
+
     def _manifest(self):
-        return (json.dumps(dict(format=_FORMAT, **asdict(self)), sort_keys=True, separators=(',', ':'))
+        fields = asdict(self)
+        fields['format'] = _FORMAT
+        if fields.pop('_window_json') is not None:
+            fields.update(format=_MEASURED, window=self.window)
+        return (json.dumps(fields, sort_keys=True, separators=(',', ':'))
                 + '\n').encode('ascii')
 
     @property
@@ -134,9 +157,14 @@ def _receipt(directory, step):
         fields = json.loads(data)
         if not isinstance(fields, dict) or not isinstance(fields.get('format'), str):
             raise CheckpointError('Missing checkpoint format.')
-        if fields.pop('format') != _FORMAT:
+        version = fields.pop('format')
+        if version == _MEASURED:
+            window = _encode_window(fields.pop('window', None))
+        elif version == _FORMAT:
+            window = None
+        else:
             raise UnsupportedCheckpoint('Unsupported checkpoint format.')
-        item = Checkpoint(**fields)
+        item = Checkpoint(**fields, _window_json=window)
     except UnsupportedCheckpoint:
         raise
     except (TypeError, ValueError, RecursionError) as exc:
@@ -238,7 +266,7 @@ def stage_checkpoint(output, destination, item):
         pass
 
 
-def _stage(directory, step, write, key, run_id, parent):
+def _stage(directory, step, write, key, run_id, parent, window):
     with _file(directory, _STATE, create=True) as stream:
         write(stream)
         stream.flush()
@@ -246,7 +274,7 @@ def _stage(directory, step, write, key, run_id, parent):
         stamp = _stamp(stream)
         stream.seek(0)
         digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-    item = Checkpoint(step, stamp[-1], digest, key, run_id, parent)
+    item = Checkpoint(step, stamp[-1], digest, key, run_id, parent, _window_json=window)
     with _file(directory, item.identity + '.json', create=True) as stream:
         stream.write(item._manifest())
         stream.flush()
@@ -258,14 +286,15 @@ def _stage(directory, step, write, key, run_id, parent):
     return item, stamp
 
 
-def publish(output, step, write, *, compatibility, parent=None):
+def publish(output, step, write, *, compatibility, parent=None, window=None):
     """Call write(binary_stream) once and publish an immutable step. The caller owns serialization."""
-    return _publish(output, step, write, compatibility, parent)[0]
+    return _publish(output, step, write, compatibility, parent, window)[0]
 
 
-def _publish(output, step, write, compatibility, parent):
+def _publish(output, step, write, compatibility, parent, window):
     name = _slot(step)
     _validate_key(compatibility)
+    window = None if window is None else _encode_window(window)
     if parent is not None and (not isinstance(parent, Checkpoint) or parent.compatibility != compatibility
                                or parent.step >= step):
         raise CheckpointError('Use an earlier checkpoint with the same compatibility key as parent.')
@@ -282,7 +311,7 @@ def _publish(output, step, write, compatibility, parent):
             try:
                 with _directory(temporary, root) as directory:
                     item, stamp = _stage(directory, step, write, compatibility, run_id,
-                                         parent.identity if parent else None)
+                                         parent.identity if parent else None, window)
                 fcntl.flock(root, fcntl.LOCK_EX)
                 try:
                     os.stat(name, dir_fd=root, follow_symlinks=False)
@@ -337,10 +366,10 @@ class CheckpointWriter:
         self._owned = deque()
         self._lock = threading.Lock()
 
-    def save(self, step, write):
+    def save(self, step, write, *, window=None):
         """Publish first. A RetentionError carries the already published checkpoint."""
         with self._lock:
-            item, stamp = _publish(self._output, step, write, self._compatibility, self._parent)
+            item, stamp = _publish(self._output, step, write, self._compatibility, self._parent, window)
             self._parent = item
             if self._keep is not None:
                 self._owned.append((item, stamp))

@@ -280,7 +280,7 @@ def _observation(project, run):
     from . import builds
     run_id = builds.find_run(project, run)
     fields = ('id', 'reference', 'state', 'commit', 'scratch', 'seconds', 'work_report', 'gpu_report',
-              'memory_report', 'environment', 'inputs', 'continuation')
+              'memory_report', 'environment', 'inputs', 'continuation', 'restoration')
     selection = ', '.join(fields) + (", env ->> 'CUDA_VISIBLE_DEVICES', env ->> 'OMP_NUM_THREADS',"
                                      " env ->> 'MKL_NUM_THREADS', env ->> 'OPENBLAS_NUM_THREADS'")
     names = (*fields, 'mask', *THREADS)
@@ -301,7 +301,7 @@ def _common_cost(costs, ceiling):
     return ceiling // multiple * multiple
 
 
-def _check_cost_controls(rows):
+def _check_cost_controls(rows, *, verified_recovery=()):
     first = rows[0]
     reference = first['work_report']
     for row in rows:
@@ -309,7 +309,7 @@ def _check_cost_controls(rows):
         w = report['window']
         if 'training' not in w:
             raise ProjectError(f"Run {row['id']} needs a TrainingCost estimate including warmup.", 'not-ready')
-        if row['continuation'] is not None:
+        if row['continuation'] is not None and row['id'] not in verified_recovery:
             raise ProjectError('Use fresh training runs. Continuations can omit earlier work.', 'invalid')
         if (not w['precision'] or w['precision'] != reference['window']['precision']
                 or w['timing'] != reference['window']['timing'] or report['device'] != reference['device']
@@ -488,20 +488,104 @@ def compare(project, runs, **options):
     return dict(forecast=forecast, candidates=choices, truncated=len(rows) > CANDIDATES)
 
 
-def verify_matrix(project, fits):
-    """Validate the complete panel before comparing any arms. Return only non-private observations."""
+def _effective_work(project, subject, row, window):
+    """Follow the confirmed selections back to warmup. Never combine clock intervals."""
+    from . import builds
+
+    def refuse(reason):
+        raise ProjectError(f'{subject} cannot establish effective training work. {reason} '
+                           'Inspect the interrupted runs or use an uninterrupted fit.', 'invalid')
+
+    if 'training' not in window or 'phases' in window:
+        refuse('Use counted work without scheduled phases.')
+    training = window['training']
+    per_step = window['units'] // window['steps']
+    fields = ('reference', 'commit', 'environment', 'inputs', 'mask', *THREADS)
+    attempts = []
+    seen = set()
+    segment = window
+    current = row
+    while True:
+        if current['id'] in seen or len(attempts) >= 64:
+            refuse('Check the attempt chain for a cycle or more than 64 attempts.')
+        seen.add(current['id'])
+        seconds = current['seconds']
+        if (seconds is None or not math.isfinite(seconds) or segment['elapsed_ns'] > round(seconds * NS) + 500_000
+                or current['scratch'] or not current['commit'] or any(current[k] != row[k] for k in fields)):
+            refuse('Check attempt durations, inputs, runtime and committed revision.')
+        choice = current['continuation']
+        warmup = segment['training']['warmup_steps']
+        if choice is not None and warmup:
+            refuse('Count warmup only on the first attempt.')
+        attempt = dict(run=current['id'], seconds=seconds, steps=segment['steps'], warmup_steps=warmup)
+        attempts.append(attempt)
+        if choice is None:
+            break
+        restoration = current['restoration']
+        if not isinstance(restoration, dict) or restoration.get('status') != 'confirmed':
+            refuse('A checkpoint restoration lacks confirmation.')
+        saved = restoration.get('checkpoint_work')
+        if (not isinstance(saved, dict) or type(saved.get('step')) is not int
+                or any(saved.get(k) != choice[k] for k in ('step', 'run', 'identity'))):
+            refuse('Save window=meter.summary() with each selected checkpoint and confirm restoration.')
+        parent = _observation(project, choice['run'])
+        if parent['id'] != choice['run'] or parent['state'] not in (*builds.ENDED_BADLY, 'cancelled'):
+            refuse('The selected parent is not an interrupted attempt.')
+        segment = saved.get('window')
+        work.validate(segment)
+        start = parent['continuation']['step'] if parent['continuation'] else 0
+        if (segment['format'] != work.COUNTED or 'phases' in segment
+                or start + segment['steps'] + segment['training']['warmup_steps'] != choice['step']
+                or segment['units'] != segment['steps'] * per_step
+                or any(segment[k] != window[k] for k in ('workload', 'unit', 'precision', 'batch_size',
+                                                         'context_length', 'timing'))
+                or any(segment['training'][k] != training[k] for k in ('convention', 'variant', 'flops_per_step'))):
+            refuse('Checkpoint work differs from its update range or training configuration.')
+        gap = restoration['logged_step_gap']
+        if gap is not None and (type(gap) is not int or gap < 0
+                                or choice['step'] + gap != restoration['last_logged_step']):
+            refuse('Check the recorded gap between the checkpoint and last logged update.')
+        attempt.update(restored_step=choice['step'], checkpoint=choice['identity'], logged_step_gap=gap)
+        current = parent
+    steps = sum(a['steps'] for a in attempts)
+    cost = work.TrainingCost(training['convention'], training['variant'], int(training['flops_per_step']), warmup)
+    gaps = [a['logged_step_gap'] for a in attempts[:-1]]
+    if steps * per_step > work.MAX_INT or (None not in gaps and sum(gaps) > work.MAX_INT):
+        refuse('Total work exceeds the supported count range.')
+    return dict(attempts=attempts[::-1], attempt_seconds=math.fsum(a['seconds'] for a in attempts),
+                logged_step_gap=None if None in gaps else sum(gaps), training=cost.report(steps),
+                steps=steps, units=steps * per_step)
+
+
+def matrix_fit(project, subject, run, expected, recovery):
+    """Check an individual fit before using its checkpoint ancestry for inference."""
+    row = _observation(project, run)
+    report = _measured(row)
+    resumed = row['continuation'] is not None
+    if resumed and recovery != 'effective-updates':
+        raise ProjectError(f'{subject} resumed training. This design requires uninterrupted fits. '
+                           'Declare recovery "effective-updates" before starting a new study.', 'invalid')
+    try:
+        window = report['window']
+        work.validate(window)
+        counted = _effective_work(project, subject, row, window) if resumed else window
+    except (ValueError, KeyError, TypeError) as error:
+        raise ProjectError(f'Check the recorded work window for {run}.', 'invalid') from error
+    if counted.get('training') != expected['training'] or counted['steps'] != expected['steps']:
+        raise ProjectError(f'{subject} differs from the planned TrainingCost or timed step count. '
+                           f'Inspect run {run}.', 'invalid')
+    observed = dict(run=run, seconds=row['seconds'], device=report['device'], window=window)
+    if resumed:
+        observed['recovery'] = counted
+    return row, observed
+
+
+def verify_matrix(fits):
+    """Check shared controls across all arms. Return only non-private observations."""
     rows, observed, per_arm = [], {}, {}
-    for subject, (run, expected) in fits.items():
-        row = _observation(project, run)
-        report = _measured(row)
-        try:
-            window = report['window']
-            work.validate(window)
-        except (ValueError, KeyError, TypeError) as error:
-            raise ProjectError(f'Check the recorded work window for {run}.', 'invalid') from error
-        if window.get('training') != expected['training'] or window['steps'] != expected['steps']:
-            raise ProjectError(f'{subject} differs from the planned TrainingCost or timed step count. '
-                               f'Inspect run {run}.', 'invalid')
+    for subject, (row, fit) in fits.items():
+        window = fit['window']
+        counted = fit.get('recovery', window)
         if rows and (row['inputs'] != rows[0]['inputs'] or any(
                 window[k] != rows[0]['work_report']['window'][k] for k in ('workload', 'unit'))):
             raise ProjectError('Use the same training inputs, workload and unit for every fit.', 'invalid')
@@ -509,12 +593,12 @@ def verify_matrix(project, fits):
             raise ProjectError('Use equal OMP_NUM_THREADS, MKL_NUM_THREADS and OPENBLAS_NUM_THREADS across all '
                                'fits. Check run.env and any thread overrides passed to build.', 'invalid')
         arm = window['training']['variant']
-        size = (window['units'], window['batch_size'], window['context_length'], _cadence(window))
+        size = (counted['units'], window['batch_size'], window['context_length'], _cadence(window))
         if size != per_arm.setdefault(arm, size):
             raise ProjectError(f'Work per seed changed within {arm}. Check batch, context and cadence.', 'invalid')
         if rows and row['commit'] != rows[0]['commit']:
             raise ProjectError('Use the same training revision across all matrix fits.', 'invalid')
         rows.append(row)
-        observed[subject] = dict(run=run, seconds=row['seconds'], device=report['device'], window=window)
-    _check_cost_controls(rows)
+        observed[subject] = fit
+    _check_cost_controls(rows, verified_recovery={f['run'] for f in observed.values() if 'recovery' in f})
     return observed
