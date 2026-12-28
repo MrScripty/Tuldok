@@ -5942,6 +5942,33 @@ decoder benchmark suite exposed a separate source identity failure on
 the unchanged base checkout after the work budget update. B12 checks
 the B1 traces directly and does not replace those pinned checkpoints.
 
+## B16 · Reduce the cost of preparing a checkpoint for continuation
+
+B12 measures trainer startup. A managed continuation additionally pins,
+verifies, copies and independently verifies the selected payload before
+launch. Measure this step separately. The trainer must still receive a
+private verified copy. Keep full integrity checks at restore and after
+the command. Keep the same checkpoint and public API formats.
+
+* Retain a new CPU reference decoder interruption and its uninterrupted
+  direct control. Require all 48 updates, final tensors, checkpoint,
+  validation cases and rankings to agree with the established reference.
+  Use the G23a source checks at `a8fb7433` for the baseline. Use the
+  retained image pilot's midpoint as the smaller case.
+* Benchmark the previous and proposed stage operations on the exact
+  same payloads. Use six alternating pairs per size with warm sources,
+  identical CPU affinity, isolated fresh destinations, no GPU and 3 GiB
+  minimum free space. Record wall time, process CPU, peak memory and
+  file identities. Verify both copies independently outside timing.
+  Target a 10% median wall reduction on the decoder, at most 5% slower
+  on images, at most 15% extra median CPU and 64 MiB worker peak RSS.
+  Preserve negative results. Exclude claims about end-to-end speed.
+* The checkpoint library owns pinning, byte checks and staging. Test
+  corruption of either file, replacement, partial writes, disk failure,
+  retention, lock release and unchanged managed continuation. Keep the
+  decoder source checks current with actual benchmark evidence. The
+  runner, targeted tests, contract and evidence live with this slice.
+
 ## R5 · Choose a checkpoint in the workspace
 
 Interrupted recipe runs should offer explicit review of a run-bound
