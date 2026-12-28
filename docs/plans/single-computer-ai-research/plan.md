@@ -4521,6 +4521,31 @@ PYTHONPATH=tests:. TULDOK_LARGE_WEIGHT_TEST=1 python -m unittest \
   test_tuldok_project_{weights,inside,model_graph,fields,service,http,v1,cli}
 ```
 
+## G16 CUDA decoder continuation at study shape
+
+Use the original G15 recovery gate with the shutdown fix at f0cff20a
+and study setup at 9ec78212. The previous control failed at shutdown.
+Use two fresh private projects and a disposable database. Start with
+isolated CPU tests, then check the kernel log and three idle readings
+before each physical operation. Keep the workstation lock and monitor,
+8192 MiB free reserve, 6144 MiB job threshold, 128 MiB background
+allowance and 120 second training command limit. Stop the series on
+driver trouble, monitor refusal or instability. Never retry automatically.
+
+Compare an uninterrupted managed fit against cancellation requested
+after update 68 and reviewed continuation from 64. Full attention,
+seed 17, 16 layers, width 512, BF16, batch 8, context 512, two warmup
+and 126 measured updates. Require matching inputs, all offsets, losses,
+gradient norms, learning rates, named final tensor bytes, validation
+scores on all 32 cases and fixed-seed generation. Check the selected
+checkpoint, restoration, lost updates and final reuse. No throughput
+or scientific superiority claim from one comparison.
+
+Own the reusable trace checks in `scripts/benchmark_recovery.py`,
+`tests/test_tuldok_decoder_benchmark.py`, reproduction instructions and
+the measured report in this directory and the issue list. Keep the CPU
+protocol intact. Store aggregate readings and content digests only.
+
 ## R8 Recovery from operating-system resource failures
 
 Base `fix/research-resource-recovery` on #316 at `09fb7d00`. R2 raised
