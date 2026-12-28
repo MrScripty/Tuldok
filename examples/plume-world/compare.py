@@ -7,12 +7,34 @@ from pathlib import Path
 import numpy as np
 
 from tuldok_project import v1
-from verify import fields, products, read, require
+from verify import fields, products, read, require, setup
 
 
 def pack(array):
     require(np.isfinite(array).all(), 'Refusing non-finite fields.')
     return base64.b64encode(array.astype('<f4').tobytes()).decode('ascii')
+
+
+def peak_cells(reference, forecast, actions):
+    """Export only the local command at each step's largest absolute error."""
+    delta = np.subtract(forecast[:, 1:], reference[:, 1:], dtype=np.float64)
+    require(delta.shape == (2, 48, 24, 24) and actions.shape == delta.shape + (2,),
+            'Expected two 48-step forecasts with x and y controls.')
+    indices = np.abs(delta).reshape(2, 48, -1).argmax(axis=-1)
+    y, x = np.divmod(indices, 24)
+    u, v = actions[np.arange(2)[:, None], np.arange(48), y, x].transpose(2, 0, 1)
+    return np.stack((x, y, u, v), axis=-1).tolist()
+
+
+def scene_data(scene, reference, forecasts, actions):
+    # Commands enter at step 1. A swapped branch or shifted time axis would
+    # associate the correct error with the wrong control.
+    _, expected = setup(scene)
+    require(actions.shape == expected.shape and np.array_equal(actions, expected.astype('f4')),
+            'Test commands do not match this scene.')
+    require(reference[0, 0].sum(dtype=np.float64) > 0, 'Expected positive initial mass.')
+    return dict(id=scene, arrays=[pack(a) for a in (reference, *forecasts)],
+                peaks=[peak_cells(reference, forecast, actions) for forecast in forecasts])
 
 
 def compare(root, destination, seed, scene=None):
@@ -22,7 +44,7 @@ def compare(root, destination, seed, scene=None):
     with v1.Project(project) as client:
         paths, dataset = products(client)
     with np.load(dataset / 'test.npz') as data:
-        ids, real = data['ids'], data['frames']
+        ids, real, actions = data['ids'], data['frames'], data['actions']
     runs, outputs = {}, []
     for rule in ('gather', 'scatter'):
         name = f'plume-{rule}-s{seed}'
@@ -35,7 +57,8 @@ def compare(root, destination, seed, scene=None):
         predicted = fields(path, 'predicted', len(ids))
         np.testing.assert_array_equal(predicted[:, 0, :8], predicted[:, 1, :8])
         outputs.append(np.concatenate([real[:, :, :1], predicted], axis=2))
-    scenes = [dict(id=int(i), arrays=[pack(a[k]) for a in [real, *outputs]])
+    require(len(actions) == len(ids), 'Missing test commands.')
+    scenes = [scene_data(int(i), real[k], [a[k] for a in outputs], actions[k])
               for k, i in enumerate(ids) if scene is None or int(i) == scene]
     require(scenes, 'Choose a scene ID from the test split.')
     payload = dict(seed=seed, scenes=scenes, runs=runs, matrix=report['matrix'])

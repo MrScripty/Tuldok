@@ -16,6 +16,12 @@ nav{margin:18px 0;background:white;padding:12px 16px;border-radius:10px;box-shad
 button,select,input{font:inherit;cursor:pointer;accent-color:#15675d}
 button,select{color:inherit;border:1px solid #b5c7cb;border-radius:6px;padding:6px 10px;background:white}
 button{width:84px;border-color:#115348;background:#115348;color:white;font-weight:600}
+.jump{width:auto;max-width:100%;margin-top:9px;font-size:14px}
+.jump:disabled{background:#edf5f2;color:#215749;border-color:#c1dad2;cursor:default}
+.map{position:relative;margin:10px auto}
+.map canvas{margin:0}
+.cell{position:absolute;width:calc(100% / 24);height:calc(100% / 24);outline:2px solid #152537;box-shadow:inset 0 0 0 2px white}
+.local{white-space:pre-line}
 input{min-width:100px;flex:1}
 output{min-width:106px;font-weight:600}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
@@ -34,9 +40,9 @@ svg{width:100%;display:block;margin:14px 0}
 footer{display:grid;gap:8px;padding-top:14px;color:#475f69}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
 summary{cursor:pointer}
-@media(min-width:800px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}canvas{max-width:280px;margin:10px auto}}
+@media(min-width:800px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}canvas,.map{max-width:280px;margin:10px auto}}
 @media(max-width:760px){main{padding:12px}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}article{padding:9px}nav{position:sticky;top:0;z-index:1}input{order:5;flex-basis:100%}h2{font-size:16px}label,article p,.scale,.line span{font-size:12px}}
-@media(max-width:440px){.grid{grid-template-columns:1fr}nav{gap:6px}article{padding:14px}canvas{max-width:240px;margin:10px auto}}
+@media(max-width:440px){.grid{grid-template-columns:1fr}nav{gap:6px}article{padding:14px}canvas,.map{max-width:240px;margin:10px auto}}
 </style>
 <main>
 <header>
@@ -63,11 +69,13 @@ summary{cursor:pointer}
 <div class="line"><h2 class="gather">Gather</h2><span>Incoming mixture</span></div>
 <canvas id="gather" aria-label="Gather density"></canvas>
 <p id="gScore"></p><p id="gMass"></p>
+<button class="jump" id="gJump" aria-describedby="gMass"></button>
 </article>
 <article>
 <div class="line"><h2 class="scatter">Scatter</h2><span>Outgoing fractions</span></div>
 <canvas id="scatter" aria-label="Scatter density"></canvas>
 <p id="sScore"></p><p id="sMass"></p>
+<button class="jump" id="sJump" aria-describedby="sMass"></button>
 </article>
 <article>
 <h2>Error over time</h2>
@@ -84,10 +92,16 @@ summary{cursor:pointer}
 <p>Signed error = forecast − simulator</p>
 <div class="scale"><span id="low"></span><i class="signed"></i><span id="limit"></span></div>
 </article>
-<article><h3>Gather · signed error</h3><canvas id="gDiff" aria-label="Gather signed error"></canvas></article>
-<article><h3>Scatter · signed error</h3><canvas id="sDiff" aria-label="Scatter signed error"></canvas></article>
+<article><h3>Gather · signed error</h3>
+<div class="map"><canvas id="gDiff" aria-label="Gather signed error"></canvas><span class="cell" id="gCell" hidden></span></div>
+<p class="local" id="gLocal"></p></article>
+<article><h3>Scatter · signed error</h3>
+<div class="map"><canvas id="sDiff" aria-label="Scatter signed error"></canvas><span class="cell" id="sCell" hidden></span></div>
+<p class="local" id="sLocal"></p></article>
 </div>
 <footer>Blue indicates too little density. Red indicates too much. Mass change is relative to the initial field.
+<p>Each square marks the largest absolute error. Coordinates start at (0, 0) in the top left.
+The local command is the velocity applied at that cell for this step. Mass drift is measured over the whole grid.</p>
 <details><summary>Study and run identifiers</summary><pre id="runs"></pre></details></footer>
 </main>
 <script>
@@ -125,6 +139,24 @@ function frame(k,branch=el('branch').selectedIndex) {
   const start=(branch*(last+1)+k)*cells;
   return states.map(a=>a.subarray(start,start+cells));
 }
+function firstDrift(masses, start) {
+  return masses.findIndex(mass=>100*Math.abs(mass-start)>start);
+}
+function showPeak(key, index, k, prediction, reference) {
+  const mark=el(key+'Cell'), label=el(key+'Local');
+  mark.hidden=k===0;
+  if(k===0) {
+    label.textContent='Shared initial state · No command yet';
+    return;
+  }
+  const scene=data.scenes[el('scene').selectedIndex];
+  const [x,y,u,v]=scene.peaks[index][el('branch').selectedIndex][k-1];
+  const offset=y*24+x, error=prediction[offset]-reference[offset];
+  mark.style.left=x*100/24+'%';
+  mark.style.top=y*100/24+'%';
+  label.textContent='Peak at ('+x+', '+y+') · '+(error>0?'+':'')+error.toFixed(5)+
+    '\nVelocity ('+u.toFixed(5)+', '+v.toFixed(5)+')';
+}
 function render() {
   const k=Number(el('step').value), [r,g,s]=frame(k);
   el('position').value='Step '+k+' / '+last;
@@ -137,6 +169,7 @@ function render() {
   for(const [i,key,p] of [[0,'g',g],[1,'s',s]]) {
     el(key+'Score').textContent='Relative error  '+percent(errors[i][k]);
     el(key+'Mass').textContent='Mass change  '+changes(sum(p)/initial-1);
+    showPeak(key,i,k,p,r);
   }
 }
 function pause() {
@@ -166,6 +199,18 @@ function select() {
     return values;
   });
   errors=series[el('branch').selectedIndex];
+  for(const [index,key,rule] of [[1,'g','Gather'],[2,'s','Scatter']]) {
+    const masses=Array.from({length:last+1},(_,k)=>sum(frame(k)[index]));
+    const step=firstDrift(masses,initial), button=el(key+'Jump');
+    button.disabled=step<0;
+    button.textContent=step<0 ? 'Within 1% at all steps' : 'First drift over 1% · Step '+step;
+    button.setAttribute('aria-label',rule+' mass. '+button.textContent);
+    button.onclick=step<0 ? null : ()=>{
+      pause();
+      el('step').value=step;
+      render();
+    };
+  }
   const max=Math.ceil(Math.max(...series.flat(2))*10)/10 || 0.1;
   el('top').textContent=Math.round(max*100)+'%';
   el('mid').textContent=Math.round(max*50)+'%';

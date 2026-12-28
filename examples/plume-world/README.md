@@ -124,6 +124,35 @@ The project also exposes the aligned fields via `fields` and
 `field_compare` on each benchmark run. Axis 2 is time, with slice 0
 representing step 1. The HTML viewer includes the initial field at 0.
 
+### Find the first conservation failure
+
+In a newly exported pilot comparison, choose **Scene 33** and **Turn**.
+Press **First drift over 1%** under Gather. Playback pauses at step 9
+for both pilot seeds. This is the first step where the absolute change
+in total mass strictly exceeds 1% of the initial mass. The threshold is
+a diagnostic choice. It does not determine which model wins the study.
+
+![Pilot at step 9 with both local error peaks marked](../../docs/plans/single-computer-ai-research/s3-turn.png)
+
+At seed 17 the Gather rollout has gained 1.60% mass, yet its largest
+local error is a deficit of 0.54456 at (7, 11). The square marks the
+largest absolute error at the selected step. Ties use the first cell
+in row order, left to right. The velocity is the x and y command at
+that cell for the transition into this step. Neither the cell nor its
+command alone explains the global imbalance. Scatter stays within the
+threshold but still has local errors. A small mass change alone cannot
+establish forecast accuracy.
+
+Older exports keep their original controls. Run `compare.py` again
+on the saved project to add the new controls without training. To check
+a full export against the original prediction arrays with NumPy, set
+`BROWSER` to a local Chromium executable and use Node 24.
+
+```bash
+python "$example/check_drift.py" "$root" --seed 17 > "$base/expected.json"
+node "$example/check_viewer.cjs" "$base/forecasts.html" "$base/checked.png" "$base/expected.json"
+```
+
 ## GPU sizing
 
 Use a separate directory for each profile. Follow the

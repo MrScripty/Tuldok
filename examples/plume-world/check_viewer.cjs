@@ -8,8 +8,70 @@ const { pathToFileURL } = require('node:url');
 const { waitForDebugger } = require('../../tests/browser_startup.cjs');
 const { cdpSession } = require('../../tests/browser_cdp_session.cjs');
 
+async function checkDrift(run,send,expected) {
+  const panels=await run(`(()=>{
+    const rows=[];
+    for(const scene of el('scene').options) {
+      el('scene').value=scene.value;
+      for(const branch of [0,1]) {
+        el('branch').selectedIndex=branch;
+        el('branch').dispatchEvent(new Event('change'));
+        for(const rule of ['gather','scatter']) {
+          const key=rule[0], button=el(key+'Jump'), mark=el(key+'Cell'), label=el(key+'Local');
+          el('step').value=0;
+          el('step').dispatchEvent(new Event('input'));
+          if(!mark.hidden || !label.textContent.includes('No command')) throw Error('Stale initial command');
+          let first=null;
+          if(!button.disabled) {
+            el('play').click();
+            button.click();
+            first=Number(el('step').value);
+            if(el('play').textContent!=='Play' || !button.textContent.endsWith('Step '+first))
+              throw Error('Jump did not pause at the advertised step');
+          }
+          const samples=[];
+          for(let k=1;k<=48;k++) {
+            el('step').value=k;
+            el('step').dispatchEvent(new Event('input'));
+            const numbers=label.textContent.match(/[+-]?[0-9.]+/g).map(Number);
+            if(mark.hidden || Math.round(parseFloat(mark.style.left)*0.24)!==numbers[0] ||
+               Math.round(parseFloat(mark.style.top)*0.24)!==numbers[1]) throw Error('Wrong marker');
+            samples.push(numbers);
+          }
+          rows.push({scene:Number(scene.value),branch,rule,first,samples});
+        }
+      }
+    }
+    return rows;
+  })()`);
+  assert.equal(panels.length,expected.length);
+  for(const [i,{samples,...record}] of panels.entries()) {
+    const {samples:target,...reference}=expected[i];
+    assert.deepEqual(record,reference);
+    assert.equal(samples.length,target.length);
+    for(const [k,values] of samples.entries()) {
+      assert.equal(values.length,5);
+      assert.deepEqual(values.slice(0,2),target[k].slice(0,2));
+      for(let n=2;n<5;n++) assert(Math.abs(values[n]-target[k][n])<=0.000005000001);
+    }
+  }
+  assert.deepEqual(await run('[firstDrift([100,99,101],100),firstDrift([100,102],100),firstDrift([100,98],100)]'),
+    [-1,1,1]);
+  const jump=expected.find(r=>r.first>8 && r.branch===1) || expected.find(r=>r.first!==null);
+  if(jump) {
+    await run(`el('scene').value=${Number(jump.scene)};el('branch').selectedIndex=${Number(jump.branch)};
+      el('branch').dispatchEvent(new Event('change'));el(${JSON.stringify(jump.rule[0]+'Jump')}).focus();true`);
+    const enter={key:'Enter',code:'Enter',windowsVirtualKeyCode:13};
+    await send('Input.dispatchKeyEvent',{...enter,type:'keyDown',text:'\r'});
+    await send('Input.dispatchKeyEvent',{...enter,type:'keyUp'});
+    assert.equal(await run("Number(el('step').value)"),jump.first);
+  }
+  return {rollouts:panels.length,crossings:panels.filter(r=>r.first!==null).length,
+    keyboard:jump && {scene:jump.scene,branch:jump.branch,step:jump.first}};
+}
+
 async function main() {
-  const [file, screenshot] = process.argv.slice(2);
+  const [file, screenshot, reference] = process.argv.slice(2);
   assert(file && process.env.BROWSER, 'Set BROWSER to a Chromium executable and supply an exported viewer.');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'plume-browser-'));
   const child = spawn(process.env.BROWSER, ['--headless','--disable-gpu','--disable-background-networking',
@@ -81,6 +143,7 @@ async function main() {
     if(summary.count>1) assert.equal(summary.changed,5);
     assert(summary.advanced>0 && summary.advanced<48);
     assert.equal(summary.position,'Step 48 / 48');
+    if(reference) summary.drift=await checkDrift(run,send,JSON.parse(fs.readFileSync(reference,'utf8')));
     if(screenshot) {
       const capture=await send('Page.captureScreenshot',{format:'png'});
       fs.writeFileSync(screenshot,Buffer.from(capture.data,'base64'),{flag:'wx'});
@@ -88,6 +151,13 @@ async function main() {
     for(const width of [375,640,960,1440]){
       await size(width,900);
       assert(await run('document.documentElement.scrollWidth<=innerWidth'), 'Horizontal overflow at '+width);
+      if(reference) assert(await run(`['g','s'].every(k=>{
+        const area=el(k+'Diff').getBoundingClientRect(), square=el(k+'Cell').getBoundingClientRect();
+        const [x,y]=el(k+'Local').textContent.match(/\\d+/g).map(Number);
+        return Math.abs(square.x-area.x-x*area.width/24)<1 &&
+               Math.abs(square.y-area.y-y*area.height/24)<1 &&
+               Math.abs(area.width-el('truth').getBoundingClientRect().width)<1;
+      })`),'Marker alignment at '+width);
     }
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify(summary));
