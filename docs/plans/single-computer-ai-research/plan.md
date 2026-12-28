@@ -7921,6 +7921,26 @@ node --test tests/test_workspace_approval_summary.cjs tests/test_project_author.
 node tests/browser_project_workspace_training.cjs
 ```
 
+## G25 · Review storage across a whole build
+
+At `389345df` a plan compares the larger of two independent totals to
+free product space. This can miss a fit with a declared limit and a
+different step with an estimate. It also counts a benchmark limit
+once even when several subjects need work and omits per-trial sweep
+budgets. The plan maintainer owns capacity advice in tuldok_project/plan.py,
+workspace display in actions.js, plan, command, sweep and browser tests,
+the project contract and these records.
+
+Reproduce a mixed shortage on CPU. Check the larger available figure
+per pending step, counting the actual number of scheduled subjects
+for a per-run limit and the trial cap for a sweep. Count a whole-step
+estimate once. Show incomplete coverage and uncertain capacity. Keep
+the existing step totals, approval, defaults and execution unchanged.
+Verify reuse, blocked work, estimates, equal free space and partial
+plans. Exercise live CLI and service plans with private PostgreSQL
+and a real browser including the eligible path. Simulate low capacity
+without filling the disk. Check the arithmetic on a multi-fit study.
+
 ## G8c Deadline checks at high throughput
 
 On `fix/research-budget-capacity` based on `c2afa47e` from PR #312,
