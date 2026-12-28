@@ -100,6 +100,19 @@ class Comparisons(unittest.TestCase):
         self.assertEqual({key: first[key] for key in expected}, expected)
         self.assertEqual(first['observations'], 72)
 
+    def test_recompute_full_decoder_comparison_and_check_the_published_panel(self):
+        result = gpu.b1.read(gpu.REFERENCE.with_name('b9-decoder.json'))
+        self.assertEqual(gpu.summary(result['trials'], gpu.DECODER), result['summary'])
+        for trial in result['trials']:
+            identity = trial['identity']
+            for key in ('recipe', 'data', 'scores', 'artifacts', 'rankings', 'sources'):
+                self.assertRegex(identity[key], r'^[0-9a-f]{64}$')
+            for key in ('values_sha256', 'completion_sha256'):
+                self.assertRegex(identity['validation'][key], r'^[0-9a-f]{64}$')
+            self.assertGreater(trial['requests'][0]['seconds'], trial['fit']['seconds'])
+            self.assertLessEqual(trial['fit']['save_seconds'], trial['fit']['seconds'])
+            self.assertEqual(trial['setup_seconds'] == 0, trial['engine'] == 'direct')
+
     def test_published_image_results_recompute_and_retain_paired_order(self):
         result = gpu.b1.read(gpu.REFERENCE.with_name('b8-images.json'))
         self.assertEqual(gpu.summary(result['trials'], gpu.IMAGES), result['summary'])

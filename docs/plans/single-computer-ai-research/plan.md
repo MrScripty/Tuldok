@@ -78,9 +78,14 @@ shared-host trials. B2 verifies CLI case inspection on those products.
 B3 reached 93.2% of direct median throughput with fixed CPU affinity.
 One round still missed 90%. B4 verifies the ranking of paired
 regressions in six quick study panels. B5 brings that ranking to the
-workspace and Python client. All three studies have same-machine GPU
-evidence. Independent users and matched performance comparisons with
-direct PyTorch and established research tools remain outstanding.
+workspace and Python client. B6 measured decoder throughput on the GPU.
+B7 through B9 compare nine full trials per study with direct PyTorch
+and DVC. Median sustained rates relative to direct training were
+[97.2% on transport](b7-transport.json), [100.6% on images](b8-images.json)
+and [99.6% on the decoder](b9-decoder.json). Automatic checks for note
+edits took less time than DVC in each study. First results and
+evaluator changes took longer than direct Python. Independent users
+and measured researcher time remain outstanding.
 The repository goal owns
 the remaining outcomes. Expand this plan at the next boundary with concrete
 write sets and gates before starting those changes.
@@ -5039,6 +5044,88 @@ tests on PYTHONPATH and CUDA hidden, all 72 tests passed under
 Ruff passed. The first hardware preflight correctly refused a missing
 NVML binding before creating a trial. Installed nvidia-ml-py 13.620.70
 in the controller only and verified its packages.
+
+### Reproduce the B9 decoder comparison
+
+Use the B7 controller and private PostgreSQL setup with the same
+application revision for all trials. Set `CPU` to the controller
+interpreter above, `CUDA` to an absolute path to a study interpreter
+with application requirements, torch 2.10.0+cu128, NumPy 1.26.4,
+SafeTensors 0.7.0 and packaging, and `DVC` to the B1 DVC executable.
+Use a private empty directory outside the checkout for `BASE`.
+Keep the shared project home for the outer GPU reservation.
+
+On the RTX 5090 Laptop GPU with driver 595.84, the controller used
+the following settings. Check the desktop and kernel log first.
+Run one number per invocation from 1 through 9 in order. After each
+trial review result.json and the kernel log and repeat the idle
+check with the GPU hidden before continuing.
+
+```bash
+export TULDOK_GPU_RESERVE_MIB=8192 TULDOK_GPU_LIMIT_MIB=6144
+export TULDOK_GPU_BACKGROUND_MIB=128 CUDA_VISIBLE_DEVICES=""
+"$CPU" -m tuldok_project gpu-status
+CUDA_VISIBLE_DEVICES=0 "$CPU" scripts/benchmark_gpu_iteration.py "$BASE" "$CUDA" "$DVC" 1 --decoder
+```
+
+Each invocation keeps data packing and evaluation on CPU. The GPU
+monitor covers the trainer for direct and Tuldok commands and the
+initial pipeline command for DVC. The first result clock includes
+packing, training and validation. Workflow setup covers connecting
+the interpreter or initializing DVC. Installation, Git edits, extra
+inspection and external checks are outside the request clocks.
+
+### B9 results on December 28, 2026
+
+All [nine decoder trials](b9-decoder.json) matched B6, including
+the step 3,584 checkpoint. Independently scoring each validation
+window at context 512 gave a maximum absolute error of 1.38e-7
+or less. Mean validation loss was 1.106658 nats per byte. All
+generated 32-byte completions agreed. Across 3,835 samples peak
+compute use was 2,498 MiB, peak background use 53.05 MiB and minimum
+free memory 20,735.625 MiB. No guard stopped a run. Sampling may
+miss short peaks.
+
+| Execution order | Direct tokens/s | DVC tokens/s | Tuldok tokens/s | Tuldok / direct |
+| --- | ---: | ---: | ---: | ---: |
+| Direct, DVC, Tuldok | 80,800 | 80,544 | 79,806 | 98.8% |
+| DVC, Tuldok, direct | 81,038 | 81,260 | 80,494 | 99.3% |
+| Tuldok, direct, DVC | 80,218 | 81,483 | 80,864 | 100.8% |
+| Median by engine | 80,800 | 81,260 | 80,494 | 99.6% |
+
+All three rounds passed 90%. Each rate covers 16,769,024 tokens
+after warmup, including seven checkpoint saves. These timings do
+not establish an ordering between the three training rates.
+
+| Median seconds | Direct | DVC | Tuldok |
+| --- | ---: | ---: | ---: |
+| Setup | None | 0.747 | 1.834 |
+| First result | 218.769 | 219.655 | 221.689 |
+| Saves within training | 2.528 | 2.538 | 3.867 |
+| Unchanged | Manual | 0.862 | 0.542 |
+| Note only | Manual | 0.864 | 0.562 |
+| Evaluator only | 8.105 | 9.065 | 8.824 |
+
+Both automated workflows reused all products on unchanged and
+note requests. All 27 evaluator edits launched only evaluation.
+Tuldok saved 0.320 seconds (37.2%) on unchanged requests and
+0.302 seconds (35.0%) on note edits against DVC. Both cleared
+the 10% task threshold. First results took 1.3% longer and evaluator
+edits took 8.9% longer than direct Python. The latter remains the
+fastest option here when the researcher knows what to rerun.
+
+After the series, a separate reader checked all 36,864 training
+rows for order and recomputed the trace digests. It compared every
+retained validation panel against the first direct run and sorted
+each by decreasing loss and then case name. All 18 panels matched
+the sample, 32 scores and expected ranked subset. Tuldok retained
+four panels per trial, direct and DVC one each at the output paths.
+The heaviest loss was 1.646589 on `unittest/__init__.py@2712`.
+Nine timings of the same seed do not increase the scientific sample
+size. Human diagnosis and recovery time remain separate measurements.
+Rerunning the four B9 preparation test modules with the published
+result added passed all 73 tests in 22.353 seconds, including summary
+recalculation. Ruff passed on the four Python files.
 
 ## B5 Inspect paired regressions in the workspace
 
