@@ -74,23 +74,14 @@ test plan after the display failure. Do not change the display or driver.
 
 ## Branches and review
 
-Use `integration/single-computer-research` as the shared parent for this
-goal. It starts from `main` at `1b3d8952`, including usage timings and
-Compose installation. The initial CPU implementation on
-`feat/research-cpu-foundation` started at the reviewed `da1b94b2`.
-Bring the parent changes into that branch and check both workflows
-together. The first PR covers the CPU implementation and evidence.
-The GPU studies, forecast calibration and independent walkthrough remain
-open after that PR.
-
-For each subsequent change, start from the latest applicable parent.
-Commit each coherent tested change as work proceeds. Use a child branch
-when the change needs a separate review, including work that depends
-on a proposal still under review. Open a PR to its immediate parent
-when ready. Check the combined result before integration. Keep this
-parent synchronized with `main` as needed and propose it back to `main`
-when the overall work meets the goal. Retire branches after their
-changes merge. Preserve the evidence in the repository.
+Start each independent change from current `main`. Commit coherent
+changes as work proceeds and open a focused PR directly to `main`.
+When a change depends on another PR, land its prerequisite first.
+For the original dependent branches, retarget each PR to `main` after
+its parent merges and verify the scope stays the same. Check the
+combined result and merge each PR separately after CI passes.
+Keep the evidence with each change. The initial CPU foundation
+and subsequent PRs through #318 have landed individually.
 
 ## Milestones and acceptance
 
@@ -3028,6 +3019,24 @@ for the changed Python files and Git whitespace checks passed.
   test_tuldok_project_build_requests.Requesting.test_recovery_of_an_unassessed_scratch_benchmark_needs_approval \
   test_tuldok_project_assessment.Criteria
 ```
+
+## B5 Inspect paired regressions in the workspace
+
+Branch `feat/workspace-case-regressions` starts from `7a2eec50`.
+The CLI ranks a complete panel by paired change. The workspace and
+Python comparison only offer candidate ordering. Reuse B4's checked
+query via a versioned operation in tuldok_project/operations.py,
+the Python project client and the workspace adapter and case panel.
+Own their tests, case browser acceptance, contract and ledger.
+
+Require identical CLI, Python and browser results for the largest
+decline even when hidden on page two by raw value. Preserve missing
+pairs, metric direction, group selection and both producers. Reset
+selection and paging when switching order or control. Keep the v1
+digest and explicit checked-run semantics unchanged. Verify legacy
+refusal, HTTP contracts, keyboard access and a fresh CPU project with
+private Git and PostgreSQL in headless Chromium at 390 and 1440 px.
+Require no new builds or horizontal page overflow from the controls.
 
 ## R4 · Verify interrupted continuations and record recovery cost
 
