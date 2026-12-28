@@ -3829,6 +3829,7 @@ run's build is alive; use `cancel` for that.
 | `stop RUN` | For a run whose build is gone: kills the processes it left and marks it `unknown`. |
 | `products [REFERENCE] [--save-to DIRECTORY]` | Lists current products with their reference, subject, run ID, declared size, scratch flag and directory. Optionally [save a local copy](#saving-current-products). |
 | `verify-products DIRECTORY [--json]` | Checks a saved copy offline. Pass only the directory, with no project argument. |
+| `compare-saved-cases PROJECT DIRECTORY BENCHMARK CANDIDATE BASELINE METRIC` | [Rank paired cases in saved evaluations](#compare-saved-cases-offline) with the Git checkout and no database. |
 | `compare-saved-weights DIRECTORY RUN PATH OTHER_RUN OTHER_PATH` | [Compare SafeTensors in saved copies](#compare-saved-weights-offline) without a database. |
 | `estimate TARGET... [--all] [--scratch] [--env NAME=VALUE]...` | Runs the estimate commands of the steps the plan would build and stores what they print (see [Estimates](#estimates)). |
 | `budget RUN... [--hours H] [--units N] [--actual RUN] [--repeats]` | Project training time, work and output size from [saved measurements](#measured-training-budgets). |
@@ -5384,6 +5385,49 @@ with CLI exit status 3. Status 0 applies to the selected scope.
 Require `coverage.complete` as well for a whole-model conclusion.
 Damage, file replacement detected during a read or an exceeded limit
 refuses the comparison. Discard output from an interrupted scan.
+
+#### Compare saved cases offline
+
+Use a trusted Git project and its [saved outputs](#saving-current-products).
+Choose one benchmark and two distinct subject names from `products.json`.
+
+```bash
+tu compare-saved-cases "$PROJECT" "$copy" plume-final \
+  plume-scatter-s17 plume-gather-s17 endpoint --limit 12 --json
+```
+
+Python accepts the same selection through
+`v1.compare_saved_cases(project, directory, benchmark, subject, baseline, metric, limit=20)`.
+The benchmark can be a bare name or a reference. Keep the project at
+its original location **within** the repository. Each evaluation
+commit must contain the project manifest with the saved ID and the
+same benchmark definition, byte for byte. Later checkout edits do
+not change the metric direction or the results path. Scratch and
+adopted evaluations lack the required provenance.
+
+The reader captures each declared results file (up to 64 MiB) while
+checking that evaluation's full output tree against the inventory.
+Protect the inventory separately. The report identifies both saved
+evaluations and the committed definition. It cannot establish the
+identity of upstream fits, datasets or the training environment.
+Check the live lineage before attributing a change to a model.
+
+The `tuldok_saved_cases_v1` report counts every distinct case and
+full group key for the chosen metric. It ranks finite matched pairs
+from largest decline to largest improvement. Differences always
+subtract baseline from candidate. Equal changes sort by case ID,
+then group. `--limit` selects 1 to 200 rows (default 20).
+`omitted` counts further measured pairs. The counts separate worse,
+better and tied pairs from one-sided keys and unavailable scores.
+`missing_examples` keeps up to ten gaps in candidate file order,
+then baseline-only gaps, including reported reasons.
+
+Exit 0 means all observed keys paired with numeric scores and the
+distinct case count agreed with any declared `cases.count`. Exit 3
+returns a report with `complete` false for incomplete coverage.
+Keys absent from both files can escape detection. Missing history,
+changed outputs, an invalid selection or invalid values fail with
+exit 1 and no report. No training or evaluation code runs.
 
 #### Compare saved weights offline
 

@@ -5513,6 +5513,52 @@ both metric directions, duplicate and incomplete rows. Also examine
 the retained image, plume and regression pilots without editing them.
 No speed or human usability claim.
 
+### B20 verification
+
+On December 28, 2026 the offline reader at `614986c3` recovered all
+108 measured pairs, including both evaluation IDs, from three moved
+copies. A fresh Git clone supplied the committed benchmark definitions.
+All 114 checks across the case, integrity, saved product,
+comparison, CLI, Python and tracking suites passed. Seven focused
+tests passed after adding missing examples and a live export, move
+and clone check. Ruff passed.
+
+Use the [B10 setup](#b10--recover-the-worst-regressions-from-local-experiment-records)
+with the quick profiles, one CPU thread, Python 3.12.3, torch 2.14.0+cpu
+and private PostgreSQL 16. For each study use
+`scripts.benchmark_local_tracking.snapshot(root)` to read raw scores
+and producer IDs. Check them against the live `query('tuldok', ...)`
+for both seeds. Run `tu products "$root/project" --save-to "$copy"`,
+move the copy and run `git clone --no-local "$root" "$received"`.
+Unset `TULDOK_DATABASE_URL`. In Python, make `psycopg.connect` raise
+on any use. For each seed's task, pass the second arm as candidate.
+
+```bash
+tu compare-saved-cases "$received/project" "$moved" "$benchmark" \
+  "$candidate" "$control" "$metric" --json --limit 200
+```
+
+Run `PYTHONPATH=.:tests python -m unittest test_tuldok_project_saved_cases`
+with the disposable database configured for the initial export.
+
+The CLI and Python reports agreed. Compare each ordered tuple of
+case, baseline, candidate and difference with the raw answer and
+the two evaluation run IDs with the second element of each producer
+pair. The 27 runs covered one dataset, four fits and four evaluations
+per study. No database connection was needed for the transferred read.
+
+| Quick validation | Metric | Pairs per seed | Worse at seed 17 | Worse at seed 29 |
+| --- | --- | ---: | ---: | ---: |
+| Decoder | nll | 32 | 23 | 5 |
+| Character flow | energy | 10 | 10 | 6 |
+| Plume | endpoint | 12 | 0 | 0 |
+
+An independent check on retained CPU test outputs matched all 556
+scores and rankings. Character flow had 9 declines across 20 pairs,
+regression 187 across 512 and plume none across 24. These are paired
+observations across seeds. They do not represent 556 independent fits.
+The saved inventory alone cannot verify upstream training lineage.
+
 ## B10 · Recover the worst regressions from local experiment records
 
 The research benchmarking maintainer owns
