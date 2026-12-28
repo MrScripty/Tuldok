@@ -6,8 +6,8 @@
 // page and puts it in place in one step, so a re-render (a sort, a filter, a
 // reading that found something changed) keeps the scroll, inside tables too,
 // and the focus; a drawer read again for its subject stays on screen until
-// its new content replaces it whole (spec-w4.md). Data, Benchmarks and Analysis
-// only read; Analysis shows, below the per-case values, the fields the subject's
+// its new content replaces it whole (spec-w4.md). Benchmarks can stage paired
+// studies. Analysis shows, below the per-case values, the fields the subject's
 // run kept (fields.js, spec-d6.md). Train draws the controls of spec-w3.md section 3.1 (actions.js):
 // Plan build, a build request's Approve, Decline and Cancel, a run's Cancel
 // run and Stop, an environment's Check again, Connect and Disconnect, and it
@@ -246,7 +246,10 @@
       if (A.may('edit') && view.runnable) heading.appendChild(button('btn sm', 'Branch study', () => act.go('overview', 'derive:benchmarks/' + view.name)));
       if (A.may('edit')) heading.appendChild(button('btn sm', 'Edit study', () => act.go('overview', 'edit:benchmarks/' + view.name)));
       frag.appendChild(heading);
-      if (A.may('inspect')) window.LabMatrix.append(frag, view, current);
+      if (A.may('inspect')) {
+        window.LabMatrix.append(frag, view, current, act, list);
+        if (A.may('edit')) window.LabMatrix.prepare(frag, act, current);
+      }
       // Coverage: how many subjects have a result here, so the smaller plotted counts are explained.
       const every = view.subjects.filter(s => view.metrics.length && view.metrics.every(m => valueOf(s, m.id, stat) != null)).length;
       const some = view.subjects.filter(s => view.metrics.some(m => valueOf(s, m.id, stat) != null)).length - every;
@@ -326,7 +329,14 @@
       if (iv === undefined && perCase) Promise.all(panels).then(async () => {
         if (!current()) return;
         await P.read('intervals', { benchmark });
-        if (current()) act.setUI('ivFor', benchmark);
+        // Repainting would discard a selected design file or an active review.
+        function showIntervals() {
+          if (!current()) return;
+          const review = main.querySelector('.matrix-review[open]:not(.matrix-review *)');
+          if (review) review.addEventListener('toggle', showIntervals, { once: true });
+          else act.setUI('ivFor', benchmark);
+        }
+        showIntervals();
       }).catch(() => { /* the table remains usable without intervals */ });
     }, () => {
       const saved = P.peek('definitions')?.definitions.find(d => d.reference === 'benchmarks/' + state.benchmark && !d.removed);

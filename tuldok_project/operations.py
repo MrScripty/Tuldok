@@ -77,6 +77,7 @@ _NAME = {'type': 'string', 'minLength': 1, 'maxLength': 200}   # a bare name or 
 _RUN = {'type': 'string', 'minLength': 6, 'maxLength': 128}
 _PRODUCER = {'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32}
 _BUDGET_RUNS = {'type': 'array', 'items': _PRODUCER, 'minItems': 1, 'maxItems': 16, 'uniqueItems': True}
+_MATRIX = dict(design_text={'type': 'string', 'minLength': 1, 'maxLength': 1 << 20}, finalist=_NAME)
 HISTORY_PLANS = {'type': 'array', 'minItems': 1, 'maxItems': TARGET_LIMIT, 'uniqueItems': True,
                  'items': _PRODUCER}
 _REQUEST = {'type': 'string', 'minLength': 6, 'maxLength': 128}
@@ -455,10 +456,18 @@ OPERATIONS = (
               _arguments(reference=_REFERENCE, limit=_limit(500)), ('runs',)),
     Operation('run', "Read one run's record, its product and whether its build is alive, without variable values.",
               'inspect', False, _arguments(['run'], run=_RUN), RUN),
+    Operation('preview_matrix', 'Review a paired study or finalist from matrix JSON text without keeping edits.',
+              'inspect', False, _arguments(['design_text'], **_MATRIX),
+              ('format', 'review', 'name', 'stage', 'target', 'metric', 'control', 'finalist', 'seeds',
+               'recipe', 'evaluator', 'setting_paths', 'plans', 'training_flops', 'per_fit_flops',
+               'definitions', 'warnings')),
+    Operation('keep_matrix', 'Stage new definitions from a reviewed matrix as unsaved edits without launching work.',
+              'edit', True, _arguments(['design_text', 'review'], **_MATRIX,
+                                       review={'type': 'string', 'pattern': '^[0-9a-f]{64}$'}),
+              ('target', 'definitions', 'unsaved')),
     Operation('matrix_report', 'Recheck a built benchmark against the original matrix JSON text without saving or running work.',
               'inspect', False,
-              _arguments(['benchmark', 'design_text'], benchmark=_NAME, finalist=_NAME,
-                         design_text={'type': 'string', 'minLength': 1, 'maxLength': 1 << 20}),
+              _arguments(['benchmark', 'design_text'], benchmark=_NAME, **_MATRIX),
               ('format', 'matrix', 'name', 'stage', 'target', 'metric', 'control', 'finalist', 'seeds',
                'training_flops', 'per_fit_flops', 'warnings', 'complete', 'comparisons', 'regressions', 'runs')),
     Operation('training_budget', 'Compare training forecasts and observed work from measured runs without launching jobs.',

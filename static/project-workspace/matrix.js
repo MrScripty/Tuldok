@@ -1,4 +1,4 @@
-// Recheck one existing multi-seed benchmark. Never parse numeric settings in JavaScript.
+// Review paired studies and stage new definitions. Keep numeric settings in the original text.
 window.LabMatrix = (() => {
   const { h } = window.LabCharts;
   const number = x => String(Number(x.toPrecision(6)));
@@ -126,7 +126,118 @@ window.LabMatrix = (() => {
     return result;
   }
 
-  function append(parent, view, current) {
+  async function readDesign(file) {
+    if (!file || !file.size || file.size > 1048576)
+      throw Error('Choose a nonempty matrix design up to 1 MiB.');
+    return new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+  }
+
+  function reviewDraft(output, draft, request, active, act) {
+    const A = window.LabActions, final = draft.stage === 'final';
+    const title = h('h4', null, draft.target);
+    title.tabIndex = -1;
+    const arms = final ? [draft.control, draft.finalist] : Object.keys(draft.plans);
+    const count = arms.length * draft.seeds.length;
+    output.append(title, h('p', 'matrix-difference', final
+      ? count + ' final evaluations · reuse the selected fits'
+      : count + ' fits · ' + draft.training_flops + ' estimated training FLOPs'),
+      h('p', null, 'Metric ' + draft.metric + ' · Control ' + draft.control +
+        (final ? ' · Candidate ' + draft.finalist : '') + ' · Seeds ' + draft.seeds.join(', ')),
+      h('p', 'small', 'From ' + draft.recipe + ' and ' + draft.evaluator));
+    if (!final) {
+      const list = h('ul');
+      for (const name of arms) {
+        const { steps, training } = draft.plans[name];
+        const row = h('li'), paths = draft.setting_paths[name];
+        row.append(h('strong', null, name), ' · ' + steps + ' measured updates + ' + training.warmup_steps +
+          ' warmup · ' + training.flops_per_step + ' FLOPs per update',
+          h('div', 'small', paths.length ? 'Override ' + paths.join(', ') : 'Use template settings'));
+        list.append(row);
+      }
+      output.append(list, h('p', null, draft.per_fit_flops + ' estimated FLOPs per fit, including warmup.'));
+    }
+    const files = h('details');
+    files.append(h('summary', null, draft.definitions.length === 1 ? '1 new definition' :
+      draft.definitions.length + ' new definitions'));
+    for (const ref of draft.definitions) files.append(h('div', 'mono', ref));
+    output.append(files);
+    for (const warning of draft.warnings) output.append(h('p', 'small', warning));
+    output.append(h('p', null, 'Keep adds unsaved edits. Review them on Overview, save and commit, then check the ' +
+      'study plan before starting work. No jobs will run now.'));
+    output.append(A.group('keep-matrix:' + draft.review, [{
+      id: 'keep', who: 'edit', label: 'Keep as unsaved edits', cls: 'btn primary', busy: 'Rechecking…',
+      run: () => {
+        if (!active()) throw Error('Review the study again.');
+        return window.TuldokProject.call('keep_matrix', { ...request, review: draft.review });
+      },
+      done: result => { if (active()) act.go('overview', 'edit:' + result.target); }
+    }]));
+    title.focus();
+  }
+
+  function prepare(parent, act, current, report, design) {
+    const panel = h('details', 'matrix-review matrix-create');
+    const summary = h('summary', null, report ? 'Choose a finalist' : 'Prepare a paired study');
+    summary.dataset.key = report ? 'matrix:finalist' : 'matrix:prepare';
+    const form = h('form'), label = h('label', null, report ? 'Candidate' : 'Matrix design');
+    const input = h(report ? 'select' : 'input');
+    if (report) {
+      input.add(new Option('Select an arm', ''));
+      for (const arm of Object.keys(report.comparisons)) input.add(new Option(arm, arm));
+    } else {
+      input.type = 'file';
+      input.accept = '.json,application/json';
+    }
+    input.required = true;
+    label.append(input);
+    const button = h('button', 'btn primary', report ? 'Review final evaluation' : 'Review study');
+    button.type = 'submit';
+    form.append(label, button);
+    const status = h('p', 'small'), output = h('section');
+    status.setAttribute('role', 'status');
+    panel.append(summary, h('p', 'small', report
+      ? 'Save the validation results first. Use the checked runs and this design to test one candidate against the control.'
+      : 'Compare variants at equal estimated compute. Send a matrix design JSON file up to 1 MiB to this project server. ' +
+        'Review changes before keeping them. No jobs will run.'), form, status, output);
+    parent.append(panel);
+    let revision = 0;
+    function clear() {
+      revision++;
+      button.disabled = false;
+      status.textContent = '';
+      output.replaceChildren();
+    }
+    const selection = () => report ? input.value : input.files[0];
+    form.addEventListener('change', clear);
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      clear();
+      const actor = window.TuldokAuth.identity(), version = revision, picked = selection();
+      const active = () => version === revision && panel.isConnected && current() &&
+        actor === window.TuldokAuth.identity() && picked === selection();
+      button.disabled = true;
+      status.textContent = 'Checking definitions…';
+      try {
+        const args = report ? { design_text: design, finalist: picked } : { design_text: await readDesign(picked) };
+        if (!active()) return;
+        const draft = await window.TuldokProject.call('preview_matrix', args);
+        if (!active()) return;
+        if (draft.format !== 'tuldok_matrix_draft_v1' || draft.finalist !== (args.finalist || null))
+          throw Error('Review the design again.');
+        if (report && (Object.keys(report.runs).length !== Object.keys(draft.validation_runs).length ||
+            Object.entries(report.runs).some(([name, run]) => draft.validation_runs[name] !== run)))
+          throw Error('Validation runs changed. Check results again before choosing a finalist.');
+        status.textContent = 'Ready for review.';
+        reviewDraft(output, draft, args, active, act);
+      } catch (error) {
+        if (active()) status.textContent = 'Could not prepare this study. ' + error.message;
+      } finally {
+        if (active()) button.disabled = false;
+      }
+    });
+  }
+
+  function append(parent, view, current, act, list) {
     const match = /^([a-z][a-z0-9_-]{0,31})-(validation|final)$/.exec(view.name);
     if (!match || view.subjects.length < 4) return;
     const prefix = match[1] + '-';
@@ -183,16 +294,12 @@ window.LabMatrix = (() => {
         clear();
         return false;
       }
-      if (!selected || selected.size > 1048576 || !selected.size) {
-        status.textContent = 'Choose a nonempty matrix design up to 1 MiB.';
-        return;
-      }
       button.disabled = true;
       status.textContent = 'Checking paired runs…';
       try {
-        const bytes = await selected.arrayBuffer();
+        const text = await readDesign(selected);
         if (!active()) return;
-        const args = { benchmark: view.name, design_text: new TextDecoder('utf-8', { fatal: true }).decode(bytes) };
+        const args = { benchmark: view.name, design_text: text };
         if (finalist) args.finalist = finalist;
         const report = await window.TuldokProject.call('matrix_report', args);
         if (!active()) return;
@@ -200,6 +307,9 @@ window.LabMatrix = (() => {
             report.finalist !== (finalist || null))
           throw Error('The report belongs to another panel. Check the design and try again.');
         output.append(render(report, active));
+        if (report.complete && report.has_final && window.LabActions.may('edit') &&
+            !list.some(item => item.benchmark === report.name + '-final'))
+          prepare(output, act, active, report, text);
         status.textContent = report.complete ? 'Paired results checked.' : 'Some comparisons lack intervals.';
       } catch (error) {
         if (active()) status.textContent = 'Could not verify this design. ' + error.message;
@@ -208,5 +318,5 @@ window.LabMatrix = (() => {
       }
     });
   }
-  return { append };
+  return { append, prepare };
 })();

@@ -4447,6 +4447,66 @@ code or existing project was modified. This check covers the
 reference adapter at preparation time. User scripts can still
 depend on other modules loaded later.
 
+## A10 · Prepare a paired study from Benchmarks
+
+At `389345df` a researcher can check and inspect existing paired results
+in the browser. Creating the study or selecting a finalist still requires
+switching to Python or the CLI. The research workspace maintainer owns
+matrix staging, the project operation registry and service, Benchmarks
+controls, the affected service and browser tests, project documentation
+and this ledger. Independent change from main.
+
+Accept the original design as text. Show the primary metric, seeds,
+control, estimated equal work, steps, output names and warnings before
+changing anything. Use existing matrix expansion and review checks.
+Stage only unsaved edits on explicit confirmation. Preserve separate
+file save, Git, plan and execution boundaries and the existing CLI.
+For a final comparison, reuse the checked validation report and design.
+Require an explicit non-control choice. Refuse changed validation runs,
+stale previews, collisions, invalid inputs and insufficient permissions.
+Do not send private training settings back in the review.
+
+Verify transactional preview and staging, parity with the CLI files,
+the public operation contract and stale or unauthorized requests.
+Exercise both stages through a real browser, including a narrow layout,
+keyboard use and a read-only credential. Confirm that no work starts
+during preparation, build the reviewed panels in an isolated CPU project
+and check the same fit IDs and results on final evaluation.
+
+### A10 verification
+
+On 2026-12-28 with PostgreSQL 16, Python 3.12 and CUDA hidden, run
+`PYTHONPATH=.:tests python -m unittest test_tuldok_project_matrix test_tuldok_project_service test_tuldok_project_http test_tuldok_project_v1`.
+All 127 tests passed. These include byte-for-byte expansion parity,
+rejection of an old review after identical scores from a new evaluator
+run, and the distinction between permission to inspect and to edit.
+
+Run `python tests/browser_project_matrix.py` with Chromium. The editor
+prepares validation at 390 pixels and a finalist at 1440 pixels using
+the keyboard. The harness checks unsaved edits, unchanged files and
+run history before explicit save, commit and build. A separate reader
+checks the results. A delayed interval calculation initially closed
+the review and discarded the design file. The test holds that response
+until file selection and checks that the review stays open.
+
+For the larger check, use [the regression example](../../../examples/ablation-matrix/).
+Use the browser in place of both CLI matrix saves, then explicitly
+save changes before each Git commit. The local Chromium driver used
+the example's design, names, seeds and work counts. The first preview
+staged 12 recipes and a validation benchmark. The 12 CPU fits used
+14,942,208 estimated training FLOPs in total. Validation mean absolute
+error changed by +0.016512 for wide and −0.202749 for ReLU relative
+to the control. Select ReLU by the declared rule. The final draft
+added one benchmark. Its plan reused the selected fits and ran eight
+evaluations. Test error changed by −0.176718.
+
+`python examples/ablation-matrix/verify.py "$root" relu` checked 1,536
+validation and 1,024 test scores against NumPy. Maximum absolute
+disagreement was below 4.1e-7. Both plans reported zero remaining
+steps. This is automated evidence. Designing the original JSON,
+committing the definitions and approving execution remain separate
+researcher actions.
+
 ## A5 · Review a captured script in the workspace
 
 At `6b25742b` the Overview authoring form has no import for the

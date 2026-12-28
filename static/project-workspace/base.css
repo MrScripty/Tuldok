@@ -343,6 +343,8 @@ table.tv td.nowrap, table.tv td.ck { white-space: nowrap; }
 .matrix-review .small { color: var(--ink-2); }
 .matrix-review .matrix-difference { font-size: 21px; font-weight: 600; }
 .matrix-review ol { padding-inline-start: 1.5em; margin-block: 8px 0; }
+.matrix-create ul { padding-inline-start: 1.25em; margin-block: 12px; }
+.matrix-create > section > details { margin-block: 12px; }
 .matrix-review li + li { margin-top: 6px; }
 .matrix-review li:has(.matrix-pair) { padding-block: 6px; }
 .matrix-pair { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }

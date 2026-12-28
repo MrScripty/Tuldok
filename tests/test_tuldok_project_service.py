@@ -48,7 +48,7 @@ class Table(unittest.TestCase):
 
     def test_every_operation_is_declared_once(self):
         names = [operation.name for operation in operations.OPERATIONS]
-        self.assertEqual(len(names), 121)
+        self.assertEqual(len(names), 123)
         proposal_plan = operations.by_name('decision_proposal_plan')
         self.assertEqual(proposal_plan.who, 'inspect')
         self.assertIs(proposal_plan.mutation, False)
@@ -89,7 +89,8 @@ class Table(unittest.TestCase):
 
     def test_mutations_and_owner_rows(self):
         mutations = {operation.name for operation in operations.OPERATIONS if operation.mutation}
-        self.assertEqual(mutations, {'keep_case_variant', 'keep_benchmark_variant', 'draft_script', 'set_definition', 'remove_definition', 'revert_definition', 'save', 'resolve_conflict',
+        self.assertEqual(mutations, {'keep_matrix', 'keep_case_variant', 'keep_benchmark_variant', 'draft_script',
+                                     'set_definition', 'remove_definition', 'revert_definition', 'save', 'resolve_conflict',
                                      'import_values', 'check_environment', 'connect_environment',
                                      'disconnect_environment', 'request_build', 'approve_build', 'decline_build',
                                      'cancel_build', 'cancel_run', 'stop_run', 'set_annotation', 'revert_annotations',
@@ -244,6 +245,7 @@ class Reads(ServiceCase):
             'check_trials': dict(run=run_id),
             'training_budget': dict(runs=[run_id]),
             'matrix_report': dict(benchmark='study-validation', design_text='{}'),
+            'preview_matrix': dict(design_text='{}'),
             'case_link': dict(receipt='missing', followup=1, path='report.json'),
             'saved_case': {}, 'open_case_note': {'receipt': 'missing'},
             'draft_benchmark_variant': dict(parent='benchmarks/score', name='paired', append=['--paired']),
@@ -305,7 +307,7 @@ class Reads(ServiceCase):
         self.assertEqual({operation.name for operation in reads}, set(arguments))
         for operation in reads:
             with self.subTest(operation.name):
-                if operation.name == 'matrix_report':
+                if operation.name in ('matrix_report', 'preview_matrix'):
                     self.assertEqual(self.refused(operation.name, arguments[operation.name]).code, 'invalid')
                     continue
                 if operation.name == 'training_budget':

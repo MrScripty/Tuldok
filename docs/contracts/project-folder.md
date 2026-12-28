@@ -2397,6 +2397,26 @@ Single-run projections continue to use the original measured window.
 
 ### Review and interpretation
 
+Editors with inspection access can use **Prepare a paired study** on
+**Benchmarks**. The read-only `project.preview_matrix` v1 operation
+takes the original UTF-8 `design_text` (up to 1 MiB). It returns a
+`tuldok_matrix_draft_v1` review with the source recipe and evaluator,
+overridden setting paths, fit plans, estimates, proposed references
+and warnings. Setting values stay out of the preview. To stage the
+definitions, call `project.keep_matrix` v1 with the same arguments
+and the returned `review` digest. This requires edit access. The
+server expands the design again and rejects a changed review. A
+successful call creates unsaved definitions. Saving files, committing
+and approving a build remain separate actions.
+
+For designs with a final evaluator, a validation report includes
+`has_final: true`. After saving validation results, editors can
+**Choose a finalist** in a complete report if the final benchmark
+does not yet exist. Pass the non-control arm name as `finalist` to
+both operations. The browser compares the preview's `validation_runs`
+with the checked report before offering to keep the final benchmark.
+The review binds those results even if the scores repeat on new runs.
+
 On **Benchmarks**, **Compare paired seeds** appears for generated
 validation and final benchmarks with seed-labelled subjects. Use the
 original design file, such as `design.json`. **Check results** sends

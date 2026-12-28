@@ -198,6 +198,14 @@ direct PyTorch, generates samples and checks which cases got worse.
 Use [the smaller regression study](../examples/ablation-matrix/) to
 learn the same CLI and Python workflow with three variants.
 
+With inspection and edit access, open **Benchmarks** and expand
+**Prepare a paired study**. Select the study's design JSON and choose
+**Review study**. Check the source recipe, validation benchmark, seeds,
+settings to override and cost of each fit. **Keep as unsaved edits**
+opens the generated benchmark on Overview. Review the generated recipes
+for private settings before saving. Save and commit the definitions,
+then review the build plan and run the validation benchmark.
+
 Once the paired models have been scored, open **Benchmarks**, choose
 the validation benchmark and expand **Compare paired seeds**. Select
 the original design JSON and choose **Check results**. The server
@@ -214,9 +222,13 @@ and open the producing runs to check settings and inputs. Prediction
 traces appear when the evaluator recorded them. Check the matrix again
 after a rebuild.
 
-For a completed test panel, choose the final benchmark and the
-saved finalist. This reads the existing evaluation. To select and
-build one, follow the [matrix workflow](contracts/project-folder.md#review-and-interpretation).
+If the design includes a final benchmark, save and commit validation
+results first. Check them again and expand **Choose a finalist**.
+Use your selection rule to pick one candidate. **Review final evaluation**
+shows the candidate and control fits to reuse. Keep the new benchmark,
+save, commit and review the plan. Expect evaluations only. After the
+build, choose the final benchmark and the same finalist to inspect
+the [paired results](contracts/project-folder.md#review-and-interpretation).
 
 To see which weights changed, run
 `tu compare-weights PROJECT CANDIDATE model.safetensors BASELINE model.safetensors`
