@@ -2298,6 +2298,55 @@ observations, case values and generated grids. Report total time and
 lost work separately. Same-host replay cannot establish independent
 adoption or superiority over another workflow.
 
+### I4 preparation and verification
+
+On Linux Mint 22.2, CPython 3.12.3, PostgreSQL 16 and PyTorch
+2.14.0+cpu, the preparation tests first rejected the missing keyword
+arguments. The two-interruption fixture then accepted a changed fifth
+batch on an earlier attempt. `7cf2ffd0` adds the configuration options.
+`ae5d84b4` compares overlapping rows without counting them twice.
+The test also checks a torn last line and a parent with more updates
+than the complete run. The counted prefix still requires whole lines.
+
+Use a private home, Git identity and database, one OMP, MKL and OpenBLAS
+thread, CUDA hidden and `TULDOK_KMNIST_CACHE` set to the directory from
+`examples/character-flow/fetch.py`. With the repository and tests on
+PYTHONPATH run
+`python -m unittest -v test_tuldok_character_flow test_tuldok_project_gpu_guard`.
+All 49 tests in the original invocation passed in 368.90 s. The new
+two-interruption test passed separately in 3.63 s. Both CPU matrices
+used all four publisher archives. Ruff and Git whitespace checks passed.
+
+For hardware use the [study commands](../../../examples/character-flow/README.md#full-cuda-study)
+with runner and trainer from `ae5d84b4`, torch 2.10.0+cu128, NumPy 1.26.4,
+SafeTensors 0.7.0, Pillow 12.3.0 and nvidia-ml-py 13.620.70. The project
+check found no errors or warnings. The matrix preview declared
+6,050,115,747,840,000 estimated dense FLOPs across eight fits.
+Reserve the workstation slot even when using separate project homes.
+For the first fit request cancellation after 10,100 complete trace
+rows using `scripts.benchmark_recovery.interrupt` with
+`Schedule(10000, 10100, 20000)`. Inspect the receipt and use
+`plan --continue-from` with its identity and `--save-review` before
+building the reviewed selection.
+
+### I4 recovery
+
+On the RTX 5090 Laptop GPU, additive seed 17 cancelled at step
+10,159. The cancellation call through exit took 0.76 s. Checkpoints
+9,000 and 10,000 survived. The latter held 397,791,645 bytes.
+Staging took 0.277 s, verification 0.101 s and restoration 0.294 s.
+The reviewed child repeated all 159 complete rows byte for byte and
+published raw and EMA weights at 20,000. The two commands took 107.842 s
+and 98.105 s. The 410 GPU samples recorded at most 1,060 MiB of job
+memory, 53.05 MiB of background use and at least 22,186 MiB free.
+
+The matrix fit check joined two warmups, 9,998 measured updates from
+the selected prefix and 10,000 from the continuation. It accepted
+756,264,468,480,000 estimated dense FLOPs and reported 159 repeated
+updates separately. This establishes the individual fit's accounting.
+Panel reuse and exact equivalence to uninterrupted training need
+the complete comparison and replay.
+
 ## I1 · Conditional image generation
 
 Own examples/character-flow/, tests/test_tuldok_character_flow.py,
