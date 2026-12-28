@@ -5006,6 +5006,40 @@ existing clients. Check kernel messages and idle readings before and
 after work. Stop on pressure, new clients, display issues, monitoring
 failure, new GPU errors or failed comparisons. Inspect before proceeding.
 
+### B9 preparation
+
+Use the code at `a982a9e7` with Python 3.12.3 and PostgreSQL 16.
+The B1 harness prepends a stage announcement to each Python main.
+Doing that here would change the compatibility key stored in the
+checkpoint because the decoder hashes train.py and corpus.py.
+For all three engines, use a separate Python process image for the
+announcement and replace it with the original command via `os.execv`.
+The timed requests include this work. The evaluator still gets the
+same source edits as B7. Before training, check the entire source tree
+and recipe against B6, then instrument the disposable study.
+
+With CUDA hidden, Python 3.12.3, PyTorch 2.14.0+cpu, NumPy 2.3.5,
+SafeTensors 0.8.0 and the [B1 pins](b1-dvc.txt), prepare the quick
+decoder. Use `instrument(..., preserve_training=True)` and
+`Workflow.request` in scripts/benchmark_research.py for first,
+unchanged, note and evaluator requests with each engine. Run
+`verify_iteration.verify` with updates 16 and context 128 before
+and after the warm requests. All three trials preserved the original
+training sources, matched all updates, checkpoint bytes, generated
+sample, validation scores and rankings. Each evaluator edit ran
+only validation. Both automated engines skipped all work on the other
+two warm requests. Manual Python used a preselected list of stages.
+
+An initial dry run on the image branch alone lacked the B6 evidence
+and tests. Use the merged main tree at `a5f5cb62` and the B9 changes.
+The isolated checkout for the trials has byte-identical benchmark,
+verification and test files to `a982a9e7`. With the repository and
+tests on PYTHONPATH and CUDA hidden, all 72 tests passed under
+`python -m unittest test_tuldok_gpu_iteration test_tuldok_research_benchmark test_tuldok_decoder_gpu_benchmark test_tuldok_project_gpu_guard`.
+Ruff passed. The first hardware preflight correctly refused a missing
+NVML binding before creating a trial. Installed nvidia-ml-py 13.620.70
+in the controller only and verified its packages.
+
 ## B5 Inspect paired regressions in the workspace
 
 Branch `feat/workspace-case-regressions` starts from `7a2eec50`.
