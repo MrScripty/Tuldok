@@ -6125,6 +6125,62 @@ subject sets and at least 15% lower median time with two jobs
 versus serial on each project. Require 10% less than direct for a
 competitive timing win. Disclose resource and scheduling tradeoffs.
 
+### B22 results on December 28, 2026
+
+[All 27 observations](b22-jobs.json) cover 108 evaluations.
+Each cell gives the median elapsed seconds over three requests.
+
+| Quick validation study | Serial | Two jobs | Time saved vs serial | Direct Python, two jobs |
+| --- | ---: | ---: | ---: | ---: |
+| Byte decoder | 5.700 | 3.556 | 37.6% | 3.041 |
+| Character flow | 6.699 | 4.148 | 38.1% | 3.540 |
+| Plume world | 7.433 | 4.320 | 41.9% | 3.490 |
+
+All three passed the 15% reduction target. Two-job Tuldok still
+took 16.9%, 17.2% and 23.8% longer than the concurrent direct
+control. All missed the competitive target. Direct Python started
+with the right inputs already identified. Tuldok launched a fresh
+CLI, checked the plan, supervised each process and published the
+outputs. Timing excludes editing, committing, initial training,
+checking results and operator time. These short trials do not
+establish a researcher time advantage. Concurrency multiplies
+resident model copies and can oversubscribe math threads. We did
+not measure aggregate peak memory. Keep one job as the default.
+
+We asked each evaluator to report its worst one, two and three
+cases in successive rounds, rotating the three commands each
+round. A distinct source comment forced fresh work. For every
+Tuldok request all four evaluations ran with new IDs and the
+same five upstream IDs. Ordered values (696 per three studies),
+sample bytes, images, trajectories and spatial arrays matched.
+We checked the requested ranks separately and excluded timing
+and generation timestamps. After the timing run we adjusted
+failure handling and foreground validation. A separate four-job
+run on 1b4481c9 returned the correct four worst cases and matched
+the same values and artifacts for all twelve subjects. The local
+collection retains the Git bundles, outputs and timing records.
+All 269 focused CPU evaluation, build, launcher, plan and CLI
+tests passed.
+
+To repeat, start from 01eba146 with the B22 implementation
+(committed as 1b4481c9) and the
+[timing script](../../../scripts/benchmark_evaluation_jobs.py).
+Use trusted B10 quick validation clones with the committed
+project, code and design. Save each with
+`git -C "$root" bundle create "$root/study.bundle" --all` under
+the corresponding study name in a common directory. Use fresh
+private PostgreSQL 16 storage, Tuldok home and settings. On
+Linux Mint with a Core Ultra 9 275HX we used CPython 3.12.3,
+PyTorch 2.14.0+cpu, NumPy 2.3.5, Pillow 12.3.0 and safetensors
+0.8.0. From the repository root, choose a new destination
+outside any Git checkout.
+
+```sh
+export PYTHONPATH="$PWD" CUDA_VISIBLE_DEVICES=''
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+taskset --cpu-list 0-7 "$CPU" scripts/benchmark_evaluation_jobs.py "$BUNDLES" "$NEW_DIRECTORY"
+```
+
 ## B17 · Reduce fresh CLI overhead on evaluator edits
 
 B7–B9 include a fresh command for each edit. A quick CPU plume
