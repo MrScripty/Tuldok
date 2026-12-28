@@ -94,10 +94,11 @@ window.LabEditor = (() => {
   /** The reference a selection is about: 'edit:<ref>' and 'branch:<ref>' are about <ref>. */
   function subject(sel) { for (const p of prefixes) if (sel && sel.startsWith(p)) return sel.slice(p.length); return sel; }
   /** Whether a selection is this module's drawer: the editor, the branch form or a draft, for a session that may edit. */
-  function owns(sel, data) { return !!sel && A.may('edit') && (sel === 'new' || prefixes.some(p => sel.startsWith(p)) || !!draftOf(sel)); }
+  function owns(sel, data) { return !!sel && A.may('edit') && (sel === 'new' || sel === 'capture' || prefixes.some(p => sel.startsWith(p)) || !!draftOf(sel)); }
   function drawer(aside, sel, act, data, screen) {
     if (sel.startsWith('derive:')) return window.LabAuthor.derive(aside, subject(sel), act, data, swapInto);
     if (sel === 'new') return window.LabAuthor.create(aside, act, data, swapInto);
+    if (sel === 'capture') return window.LabAuthor.capturedScript(aside, act, data, swapInto);
     if (sel.startsWith('branch:')) return branchForm(aside, sel, sel.slice(7), act, data);
     return editor(aside, sel, subject(sel), act, data, screen);
   }

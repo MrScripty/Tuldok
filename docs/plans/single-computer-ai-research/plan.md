@@ -3887,6 +3887,84 @@ PYTHONPATH="$PWD/tests:$PWD" python -m unittest -v test_tuldok_model_families te
 ruff check --no-cache examples/model-families tests/test_tuldok_model_families.py
 ```
 
+## A4 · Try a reviewed capture without retyping it
+
+At `81c4c94b` a real `tu capture --seconds 13` produced a bound
+step. Passing it to `tu trial --cpu PYTHON project --from-preview FILE`
+failed at argument parsing for missing output and command. The existing
+save, connect and scratch build sequence works. Repeating a declaration
+manually introduces a second opportunity to change its sources, package
+pins, argument boundaries and device.
+
+Add `trial_from_preview` to the local Python API and `trial --from-preview`
+to the CLI. Own tuldok_project/v1.py and __main__.py, existing trial
+tests, docs/agent-quickstart.md, docs/contracts/script-v1.md and these
+two tracking files. Reuse the save-only reader and project binding,
+then ordinary trial review and execution. Keep the portable receipt
+and service operations unchanged. The caller chooses a trusted
+interpreter or existing binding and explicitly selects CUDA. Show the
+exact argument array and wall limit before approval.
+
+Check a real capture, first run, decline, subsequent reuse, changed
+receipt, source edits, local data pins and mixed options. Reject
+benchmarks and mismatched device selection before saving. Check
+the same CUDA admission and scratch semantics with the stand-in.
+Exercise a PyTorch command from capture through trial to committed
+rebuild on CPU. Require identical output, exact definitions, no
+second execution for a clean repeat and separate trial provenance.
+Run the source, preview, capture, trial and API regressions against
+a private PostgreSQL cluster. No physical GPU needed.
+
+### A4 verification
+
+At `f8d8ab7c` an isolated CPython 3.12.3 profile on Linux with
+PostgreSQL 16 ran a two-source regression fit under torch 2.14.0+cpu.
+The command trains a 1–32–1 tanh network with seed 19, one thread
+and 100 AdamW steps at 0.03 on 128 evenly spaced samples of sine
+on [−2, 2]. It writes 17 squared errors at evenly spaced positions
+on [−1.96, 1.96]. Capture selected fit.py, network.py and only the
+torch pin. The draft and direct output stayed outside the Git project.
+
+```bash
+"$CPU" fit.py "$direct" 19
+tu capture --seconds 60 --interpreter "$CPU" --output cases=cases.csv \
+  project sine -- python fit.py '{output}' 19 > "$draft"
+cat "$draft"
+tu trial --cpu "$CPU" project --from-preview "$draft"
+git add project fit.py network.py
+git commit -m 'Record the reviewed fit'
+tu check-trials project steps/sine --build --receipt ../matched.json --cite-trials
+tu check-trials project steps/sine --json
+tu plan project steps/sine --json
+```
+
+The saved step matched the draft definition. The working-file run
+`761dca84fcc24be39ce679ee2d17e166` and committed run
+`aa1c00cacb8d4a4ead51d24a237e4768` at
+`8d8ad0f4f727fd2fdd8739ff890361043cbb91ce` matched direct output
+with SHA-256 `57efee3cce58f13207144eb8fa3dbc6de4189485dab7fc54e0963bee5670ef09`.
+Mean squared error was 0.0010590225552107313. Repeat inspection
+reported a match and zero steps to build. History showed exactly
+one scratch and one committed run.
+
+The [quickstart](../../agent-quickstart.md#capture-an-existing-python-environment)
+now takes one invocation after capture to the first trial, replacing
+save, connect and scratch build. The local prompt shows the command
+and checks the current sources. The first-trial example and its
+committed replay agreed on all output bytes. No human timing inferred.
+Existing CPU previews without explicit limits still inherit 24 hours.
+The CLI discloses the default and explains how to create a shorter
+baseline before launching.
+
+At `2fa217c8`, `python -m unittest` on the test_tuldok_project modules
+for trial, cuda_trial, trial_decline_cli, local_review_hints, source_review,
+offline_sources, script_capture, script_preview, check_trials and v1
+passed 130 checks. Both optional skips also passed in the isolated
+PyTorch environment among 24 checks of cuda_trial and script_capture.
+Ruff and whitespace checks passed. The CUDA path used a stand-in
+with slot verification. No new physical GPU claim. The workspace
+still needs an equivalent way to try a captured command.
+
 ## A1 · Adopt an existing script with its local Python environment
 
 On the da1b94b2 worktree after F1, a two-file CPU fit with a literal
@@ -4028,6 +4106,90 @@ recovery settings. Ruff and whitespace checks passed. No training
 code or existing project was modified. This check covers the
 reference adapter at preparation time. User scripts can still
 depend on other modules loaded later.
+
+## A5 · Review a captured script in the workspace
+
+At `6b25742b` the Overview authoring form has no import for the
+project-bound JSON produced by `tu capture`. The edit operation
+`draft_script` expects manually entered CPU fields. Preserve its
+published v1 contract and add an opt-in v2 that also accepts a CPU
+or CUDA declaration or the original preview text. Reuse the checked
+reader and create-only staging for the step and its environment.
+Check the current project binding and code root. A receipt carries
+no permission to run, save or connect, or to select local pin paths
+on the host. Keep those selections local to the CLI.
+
+Own operations and service in tuldok_project, the project HTTP tests,
+static/project-workspace adapter, author, editor and layout CSS,
+workspace actions browser checks, agent quickstart, project and
+script contracts and these tracking files. Add direct adapter or
+author tests in the existing Node tests where needed. Keep web
+review local until the researcher explicitly keeps the draft. Show
+the exact command, files, outputs, package pins and device. Offer
+a clear path to save, commit and review a build separately.
+
+Check legacy digest and arguments, edit permission, missing runtime,
+mixed options, changed receipts, project mismatch, collisions and
+unchanged source and command selection. No worker, automatic save,
+probe or execution during import. Verify in a disposable database
+and headless Chromium at desktop and phone widths. Exercise a real
+capture, review, refusal, successful draft and explicit save, then
+commit, connect, run and verify the resulting product. Use CPU and
+CUDA declarations with hardware hidden. Check regression suites
+for service, HTTP, Python and web behavior. Keep the branch
+independent of the separate CLI trial change.
+
+### A5 browser baseline
+
+The first full browser run stopped before import. Its blocked
+plan check expected a Request build button. At `6b25742b` the
+workspace deliberately omits that button on unbuildable plans.
+Update the same browser test to verify the missing action, a
+direct rejection of the blocked request and a working route to
+eligible targets. Preserve inline refusal and retry coverage on
+the stale plan and add it for the changed script receipt. Keep
+the application build policy unchanged.
+
+### A5 verification
+
+At `b1938651` the published v1 digest for project.draft_script
+remained `a1d687210d848b989b9d8c47831e4100842187c9473e395a1cba95875efbd475`.
+Version 2 has digest
+`2fd9d10daf0d2581941366a4a3820bfd80229c1c770e0960ef58641c966012ed`.
+The client negotiated both a legacy manifest and the new one. HTTP
+checks covered changed bindings, tampering, bad JSON, mixed fields,
+edit access, pending changes, runtime pins and no automatic work.
+
+With CUDA hidden and private PostgreSQL 16 on Linux, the following
+checks passed under CPython 3.12.3 and Node 24.12.0.
+
+- `python -m unittest` on the test_tuldok_project modules for http,
+  service, v1, script_capture and script_preview passed 134 checks.
+  The optional PyTorch test skipped here passed in a second
+  environment among nine checks of script_capture.
+- The local Python [edit example](../../contracts/script-v1.md#stage-a-capture-with-edit-access)
+  refused read-only access, staged an exact step and environment
+  and left disk untouched until save. With torch 2.14.0+cpu, a
+  committed command wrote the expected sum 21 of torch.arange(7).
+  Run `3fe32a4c73cb4e3fb1cba27aacfc7eeb` at
+  `5dbb2bc2737e1bddeddb1569493b6a9db0202dc8` was reused on repeat.
+- At `05b20eca`, `node --test tests/test_project_author.cjs` passed
+  19 tests. `node tests/browser_project_workspace_actions.cjs`
+  completed 30 checks in headless Chromium. The capture journey
+  reviewed a CUDA declaration without submitting it. An altered
+  argument received a stale refusal. A file selection recovered the
+  original, preserving seed text `9007199254740993` through one
+  explicitly requested CPU build. At 390 and 1440 pixels the review
+  showed the same arguments, limits and outputs without horizontal
+  overflow. Inspection alone offered no import control.
+- An isolated export with #351, #352 and #353 passed 26 focused
+  Python checks and the same 19 Node tests. Ruff and whitespace
+  checks passed.
+
+Capture still starts from a trusted local interpreter. Importing a
+declaration does not verify that the host can train on CUDA. Check
+a physical script through the complete new path separately and
+include capture in the independent researcher walkthrough.
 
 ## A7 · Observe an independent researcher reproducing a missed target
 
@@ -6527,6 +6689,143 @@ disabled. All 12 CLI checks reproduced the saved Python forecasts and
 errors. The four protocol tests also recomputed the signed components
 from raw times and checked the trial order, costs and threshold decisions.
 Ruff, Node syntax and Git whitespace checks passed.
+
+## G23 · Forecast growing logs and rotating checkpoints together
+
+At `70433074`, scheduled output holds everything outside measured
+phases fixed. A pilot with two live saves and a per-update trace
+can therefore predict no growth for thousands more updates. The
+image and transport studies publish no save schedule. Their short
+sizing profiles also use a different save interval from full fits.
+
+Extend the private WorkMeter report with opt-in measured step output.
+Keep v1–v4 behavior, recovery prefixes and the public budget operation.
+Own tuldok_log/work.py, the project budget calculation and CLI,
+workspace Train, the work budget unit and browser tests, the project
+contract, these notes and issues. Exercise a real growing file with a
+rotating save. Require exact bytes at whole and rounded step targets,
+zero capacity, overflow handling, invalid measurement rejection and
+a correct comparison against a separate command. Preserve time,
+deadline and checkpoint behavior. Verify in a private database and
+headless browser at desktop and narrow widths.
+
+Apply this accounting to the image and transport trainers, guides
+and their tests. Measure only trace and metric bytes added after
+warmup, separate checkpoint costs and track the two newest states.
+Keep the direct trainer and scheduled checkpoint format compatible
+with the existing comparison and continuation checks. Never resume
+an old checkpoint under changed training code. Require identical
+direct and resumed update rows and tensors on CPU.
+
+Before physical trials, freeze the forecast, commands, GPU limits
+and accuracy gates. Use the same study shape, data product, save
+interval and seed for pilot and observation. Report actual errors,
+including misses. Distinguish end-of-command storage from transient
+peaks and measured durations from an overnight extrapolation.
+
+### G23 prospective check
+
+Freeze this protocol before measuring. Use private disposable Git
+projects, PostgreSQL and a temporary driver of the public CLI. Rehearse
+on quick CPU transport at 22 then 78 measured updates. Publish portable
+observations in g23-forecasts.json next to this plan. Use the unexpanded
+study recipes at seed 17 with two warmup updates, unchanged data,
+training code, batch size, precision, save interval and limits.
+
+| Recipe | Pilot steps | Full steps | Save every | Full measured units | Wall cap per fit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| transport | 1,498 | 4,998 | 500 | 159,936 windows | 180 s |
+| flow | 2,998 | 19,998 | 1,000 | 5,119,488 images | 420 s |
+
+After CPU regression checks, run one at a time under the host slot
+with G14 admission and monitoring. Reserve 8 GiB, cap compute at 6 GiB
+and allow up to 128 MiB background compute. Keep the recipe disk
+limit. Check idle samples before and after, stop on kernel errors,
+lost monitoring, resource violations or fit failure. Review before
+any retry. Before each full build require two verified pilot saves,
+sampled peak below 4 GiB and a command estimate below 75% of the cap.
+
+Save the eight-hour budget JSON with the full unit target before
+changing only the measured step count. Check the same forecast with
+`--actual` after a fresh fit. Require two live checkpoints and exact
+write counts, log byte accounting, full trace and tensor agreement
+with S2 and I4. Target absolute signed error under 10% for retained
+bytes and under 30% for elapsed command time relative to observation.
+Compare holding output fixed and scaling it all proportionally.
+These are single-run predictions for the stated unit targets. No
+claim about peak disk usage, overnight accuracy or other workloads.
+
+### G23 results
+
+A real file test at `2be767b0` kept 800 bytes of weights and two
+400-byte saves. It appended 120 bytes per update. Scaling from eight
+updates to 40 predicted 2,560 bytes for a 6,400-byte output. Reporting
+the trace length to WorkMeter corrected the forecast to 6,400. A
+separate CLI regression exercises replacement and growth through the
+database. Reports through v4 keep their prior behavior.
+
+With CUDA hidden, run `python -m unittest` on the following modules
+from `tests` with the checkout on PYTHONPATH, private PostgreSQL and
+TULDOK_KMNIST_CACHE set to the verified image archives.
+
+- 69 passed across `test_tuldok_project_work_budget`,
+  `test_tuldok_project_compute`, `test_tuldok_checkpoints`,
+  `test_tuldok_checkpoint_training` and `test_tuldok_budget_calibration`.
+  An earlier shell exited 143 after 68 green tests. Its cause is
+  unknown. The final suite exited cleanly in an isolated session.
+- 70 passed across `test_tuldok_character_flow`,
+  `test_tuldok_plume_world` and `test_tuldok_project_gpu_guard`.
+  `node tests/browser_project_workspace_training.cjs` passed at
+  390 and 1440 pixels, including CLI agreement and recovery.
+
+For [the measurements](g23-forecasts.json) at `44623d67`, follow
+the single-fit instructions for [transport](../../../examples/plume-world/README.md#forecast-one-full-fit)
+and [images](../../../examples/character-flow/README.md#forecast-one-full-fit).
+Use Python 3.12.3, PyTorch 2.10.0+cu128, NumPy 1.26.4,
+SafeTensors 0.7.0, packaging 26.0 and Pillow 12.3.0 on the RTX 5090
+Laptop GPU. The CPU rehearsal used PyTorch 2.14.0+cpu, NumPy 2.3.5
+and SafeTensors 0.8.0. Use 312 measured windows and eight-step
+saves for that check. Run `tu budget PROJECT PILOT --hours 8
+--units TARGET --json` before committing the full step count.
+The forecast portion matched exactly after adding `--actual FULL`.
+Each full plan reused the dataset and rebuilt only training.
+
+| Check | Predicted / actual seconds | Time error | Predicted / actual bytes | Fixed error | Linear error | Scheduled error |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| CPU rehearsal | 1.667 / 1.692 | −1.46% | 77,244 / 78,799 | −22.75% | +173.90% | −1.97% |
+| Transport | 47.913 / 54.141 | −11.50% | 2,016,178 / 2,026,804 | −51.49% | +61.84% | −0.52% |
+| Image flow | 177.667 / 203.849 | −12.84% | 1,000,191,219 / 1,000,258,509 | −0.49% | +563.74% | −0.0067% |
+
+Errors use (forecast − observation) divided by observation. Fixed
+holds the pilot tree size constant. Linear scales that whole tree
+by measured steps. Scheduled scales the logs and handles checkpoint
+rotation separately. Recounting bytes after the first two rows of
+each trace and metrics file matched all six reports. All 12 retained
+states passed digest checks. The full fits wrote nine and 19 saves
+respectively. The two retained payloads in each fit had the same
+combined size as in its pilot. Additional snapshot metadata and
+changes in average row length still introduce error.
+
+The initial idle check immediately after the successful transport
+pilot refused admission on utilization. The driver log showed no
+matching error. No fit was repeated. A fresh status read showed 2%
+utilization. Fresh idle checks under the slot passed before continuing.
+Allow three seconds after command exit before post-run idle sampling.
+This changed the temporary measurement procedure only. All monitored
+commands completed with the same G14 policy. The shared desktop and
+overlapping CPU tests during the image run limit timing conclusions.
+A separate export of the code with #349, #350 and #351 passed 115 CPU
+checks. The one skipped packaging check passed in a second environment
+alongside 11 others with CUDA hidden.
+
+Both GPU checks cleared both error gates. Transport matched S2 for
+the entire 5,000-update trace and final weights. Image flow matched
+I4 for all 20,000 updates, the batch and learning rate schedule,
+raw and EMA tensors. Across 601 monitored samples, minimum free
+memory was 22,182.75 MiB. Background compute peaked at 53.05 MiB.
+Sampling can miss spikes. Both commands took longer than predicted.
+Check repeated pilots over longer periods before relying on an
+overnight forecast.
 
 ## G10 Budget rotating checkpoints on the reference decoder
 

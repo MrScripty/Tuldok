@@ -65,6 +65,10 @@ window.TuldokProject = (() => {
   async function call(name, body = {}) {
     try {
       const selected = await selection('project.' + name);
+      if (name === 'draft_script' && (Object.hasOwn(body, 'preview') || Object.hasOwn(body, 'device')) &&
+          !selected.startsWith('project.draft_script/2/')) {
+        throw Error('Importing a capture requires draft_script version 2. Update the project server.');
+      }
       if ((name === 'plan' || name === 'request_build') && Object.hasOwn(body, 'continuation')) {
         const original = Object.hasOwn(body.continuation || {}, 'parent_commit');
         if (original && !selected.startsWith('project.' + name + '/3/')) {

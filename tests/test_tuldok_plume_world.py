@@ -192,6 +192,26 @@ class PlumeWorld(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'changed cases'):
             self.verify.replay(a, b)
 
+    def test_budget_separates_measured_logs_and_two_live_states(self):
+        frames, actions = self.sim.simulate([1, 2])
+        data = self.root / 'data.npz'
+        self.np.savez(data, frames=frames, actions=actions)
+        out = self.root / 'training'
+        self.train.train(data, dict(self.cfg, steps=14, save_every=4), out)
+        report = json.loads((out / 'fit.json').read_bytes())
+        window = report['window']
+        self.assertEqual(window['format'], 'tuldok_work_v5')
+        phase = window['phases']['checkpoint']
+        self.assertEqual((phase['offset'], phase['count'], phase['keep_last']), (2, 3, 2))
+        self.assertEqual([s['update'] for s in report['snapshots']], [4, 8, 12])
+        states = list((out / 'checkpoints-v1').glob('step-*/state'))
+        self.assertEqual({p.parent.name for p in states}, {'step-8', 'step-12'})
+        self.assertEqual(phase['retained_bytes'], sum(p.stat().st_size for p in states))
+        logs = [out / 'trace.jsonl', out / 'training/metrics.jsonl']
+        self.assertEqual(window['step_output_bytes'],
+                         sum(len(line) for path in logs for line in path.read_bytes().splitlines(True)[2:]))
+        self.assertGreater(phase['elapsed_ns'], 0)
+
     def test_recovery_and_novel_command_inference(self):
         cfg = dict(self.cfg, scatter=True)
         frames, actions = self.sim.simulate([1, 2])
@@ -213,6 +233,12 @@ class PlumeWorld(unittest.TestCase):
             self.train.train(data, dict(cfg, scatter=False), self.root / 'changed', resume=selection)
         self.train.train(data, cfg, resumed, resume=selection)
         self.train.train(data, cfg, control)
+        child_window = json.loads((resumed / 'fit.json').read_bytes())['window']
+        self.assertEqual(child_window['phases']['checkpoint']['count'], 0)
+        self.assertEqual(child_window['phases']['checkpoint']['offset'], 0)
+        self.assertEqual(child_window['step_output_bytes'], sum((resumed / path).stat().st_size
+                         for path in ('trace.jsonl', 'training/metrics.jsonl')))
+        self.assertEqual(item.window['format'], 'tuldok_work_v4')
         self.assertEqual(json.loads((resumed / 'continuation.json').read_bytes())['parent_checkpoint'], item.identity)
         expected = (control / 'trace.jsonl').read_bytes().splitlines()
         self.assertEqual(len(expected), 16)

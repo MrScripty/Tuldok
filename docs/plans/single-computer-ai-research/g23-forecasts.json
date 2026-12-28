@@ -1,0 +1,179 @@
+{
+  "revision": "44623d67",
+  "date": "2026-12-28",
+  "seed": 17,
+  "unit_of_storage": "bytes",
+  "signed_error": "(forecast - actual) / actual",
+  "quick": {
+    "measured_steps": [
+      22,
+      78
+    ],
+    "batch": 4,
+    "pilot": {
+      "run": "4359a2ceaa5942c9b842a083e854dc07",
+      "seconds": 1.397,
+      "output": 60876,
+      "checkpoints": [
+        8,
+        16
+      ],
+      "writes": 2,
+      "payload": 48170,
+      "trace": 3964,
+      "metrics": 2466
+    },
+    "forecast": {
+      "seconds": 1.6673719009090908,
+      "output": 77244,
+      "writes": 9,
+      "kept": 2,
+      "linear_output": 215834,
+      "pilot_elapsed_ns": 86209592,
+      "pilot_save_ns": 53354508
+    },
+    "actual": {
+      "run": "c3c3f86a336145c29b4c96fc8d9ac40c",
+      "seconds": 1.692,
+      "output": 78799,
+      "checkpoints": [
+        64,
+        72
+      ],
+      "writes": 9,
+      "payload": 48170,
+      "trace": 14132,
+      "metrics": 8819
+    },
+    "error_fractions": {
+      "fixed": -0.2274521,
+      "linear": 1.7390449,
+      "scheduled": -0.0197338,
+      "time": -0.0145556
+    }
+  },
+  "transport": {
+    "measured_steps": [
+      1498,
+      4998
+    ],
+    "batch": 32,
+    "pilot": {
+      "run": "4a5e4a31b7034e2f9a60da23895288a8",
+      "seconds": 15.818,
+      "output": 983126,
+      "checkpoints": [
+        500,
+        1000
+      ],
+      "writes": 2,
+      "payload": 463780,
+      "trace": 271894,
+      "metrics": 170252,
+      "samples": 31,
+      "peak_compute_bytes": 817889280,
+      "peak_background_bytes": 55623680,
+      "min_free_bytes": 23553900544
+    },
+    "forecast": {
+      "seconds": 47.91256474921495,
+      "output": 2016178,
+      "writes": 9,
+      "kept": 2,
+      "linear_output": 3280150,
+      "pilot_elapsed_ns": 13710500190,
+      "pilot_save_ns": 52155668
+    },
+    "actual": {
+      "run": "eafce76679564a68b216c35506eaa1c0",
+      "seconds": 54.141,
+      "output": 2026804,
+      "checkpoints": [
+        4000,
+        4500
+      ],
+      "writes": 9,
+      "payload": 463780,
+      "trace": 910393,
+      "metrics": 573972,
+      "samples": 108,
+      "peak_compute_bytes": 817889280,
+      "peak_background_bytes": 55623680,
+      "min_free_bytes": 23553900544
+    },
+    "error_fractions": {
+      "fixed": -0.5149378,
+      "linear": 0.6183854,
+      "scheduled": -0.0052427,
+      "time": -0.115041
+    },
+    "reference_match": {
+      "weights": "33376063b87984504feb35a893082c5eda25a22d69c7d28292204cc24a2cbe1d",
+      "updates": 5000,
+      "trace": "1465856b301289e72ff0e87bbf067b46404734255d261a437f0178203b24c6d3"
+    }
+  },
+  "flow": {
+    "measured_steps": [
+      2998,
+      19998
+    ],
+    "batch": 256,
+    "pilot": {
+      "run": "974acf495e7b48e2918334ae28652f9e",
+      "seconds": 28.298,
+      "output": 995309151,
+      "checkpoints": [
+        1000,
+        2000
+      ],
+      "writes": 2,
+      "payload": 795583290,
+      "trace": 531627,
+      "metrics": 329340,
+      "samples": 56,
+      "peak_compute_bytes": 1111490560,
+      "peak_background_bytes": 55623680,
+      "min_free_bytes": 23260299264
+    },
+    "forecast": {
+      "seconds": 177.66749086124216,
+      "output": 1000191219,
+      "writes": 19,
+      "kept": 2,
+      "linear_output": 6639156906,
+      "pilot_elapsed_ns": 25974528654,
+      "pilot_save_ns": 735912588
+    },
+    "actual": {
+      "run": "a776690b7312472aa2877bad03a03d3a",
+      "seconds": 203.849,
+      "output": 1000258509,
+      "checkpoints": [
+        18000,
+        19000
+      ],
+      "writes": 19,
+      "payload": 795583290,
+      "trace": 3569828,
+      "metrics": 2237042,
+      "samples": 406,
+      "peak_compute_bytes": 1111490560,
+      "peak_background_bytes": 55623680,
+      "min_free_bytes": 23260299264
+    },
+    "error_fractions": {
+      "fixed": -0.0049481,
+      "linear": 5.6374411,
+      "scheduled": -6.73e-05,
+      "time": -0.1284358
+    },
+    "reference_match": {
+      "raw": "4dbd088d133f9f361761e8c8235a8efd0cbb10cf26d2495173922f9e82de9a85",
+      "ema": "448139ffb98bbd2ee4817224b593a7213b77184269012ae0e4ab625a36c224e1",
+      "trace": "f96347adeacbf666c1b2727b9b8c52eed033595f9f76ef04d0e4f0bb77c29a4f",
+      "updates": 20000,
+      "schedule_sha256": "b323fd2645570d9895e5493450a07106f4c1a430b5477d5bcc4b73e2dcf9ee64"
+    }
+  }
+}

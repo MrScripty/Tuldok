@@ -64,6 +64,16 @@ tu capture --interpreter "$CPU" --seconds 60 --output cases=cases.csv \
 cat "$draft"
 ```
 
+To use the browser, open **Overview → Import captured script**.
+Choose the JSON file or paste its contents. Check the argument list,
+source files, runtime and package pins against the working project.
+**Keep script** stages the definition and any new environment together.
+**Save** writes the edits. Commit the code and definitions in Git,
+connect the interpreter in Train and review the plan for
+`steps/captured`. [How capture review works](contracts/project-folder.md#review-a-captured-script).
+Use one path per new name. If you keep the script here, skip the
+command-line creation steps below.
+
 Capture runs the selected interpreter to read package metadata with
 CUDA hidden. It does not run your script. Check the command, sources,
 package versions and notes. Keep secrets out of arguments. Pass
@@ -72,7 +82,23 @@ package versions and notes. Keep secrets out of arguments. Pass
 anything looks wrong. [Import matching and corrections](contracts/script-v1.md#capture-a-script-in-a-trusted-environment).
 
 With a [configured local profile](#connect-before-requesting-work),
-save the reviewed declaration and check the same interpreter.
+choose one path. To try the working files, save the reviewed step and
+check the same interpreter in one command. Inspect the command, limits
+and sources at the prompt. Declining keeps the definition.
+
+```bash
+tu trial --cpu "$CPU" project --from-preview "$draft"
+```
+
+After a successful trial, commit the reviewed code, manifest, step
+and environment. Then compare the committed rebuild with the trial.
+
+```bash
+tu check-trials project steps/captured --build
+```
+
+To save and inspect the plan without trying the script, use this
+sequence instead of the trial. Both paths create a new step once.
 
 ```bash
 tu script project --from-preview "$draft"
@@ -80,10 +106,11 @@ tu connect project cpu "$CPU"
 tu plan project steps/captured --scratch
 ```
 
-To try the working files after review, use
-`tu build project steps/captured --scratch`. For a recorded result,
-commit the reviewed code, manifest, step and environment, then use
+For an already saved step, use `tu build project steps/captured --scratch`
+to try the working files. For a recorded result, commit first and use
 `tu build project steps/captured`. Keep the temporary preview outside Git.
+See [trying a preview](contracts/script-v1.md#try-a-reviewed-preview)
+for CUDA, file pins and Python.
 
 ## Estimate a night's training from a pilot
 

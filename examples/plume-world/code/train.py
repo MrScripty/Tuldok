@@ -126,19 +126,27 @@ def train(data, cfg, out, *, bare=False, resume=None):
     fit = Fit(data, cfg)
     logger = writer = meter = None
     if not bare:
-        from tuldok_log import Logger, TrainingCost, WorkMeter, checkpoints
+        from tuldok_log import Logger, PhaseSchedule, TrainingCost, WorkMeter, checkpoints
 
         parent = fit.restore(*resume, out) if resume else None
-        writer = checkpoints.CheckpointWriter(out, compatibility=fit.key, parent=parent, keep_last=2)
+        first = max(fit.step, WARMUP)
+        save = PhaseSchedule(cfg['save_every'], offset=first % cfg['save_every'], skip_last=True, keep_last=2)
+        writer = checkpoints.CheckpointWriter(out, compatibility=fit.key, parent=parent, keep_last=save.keep_last)
         logger = Logger(out)
         estimate = TrainingCost('plume-dense-v1', 'scatter' if cfg['scatter'] else 'gather', cost(cfg), 0 if resume else WARMUP)
         meter = WorkMeter('plume-world', 'windows', batch_size=cfg['batch'], precision=cfg['precision'],
+                          measured_steps=fit.total - first, schedule={'checkpoint': save},
                           synchronize=torch.cuda.synchronize if fit.device == 'cuda' else None, training=estimate)
-    first = max(fit.step, WARMUP)
+    else:
+        first = WARMUP
+    metrics = out / 'training/metrics.jsonl'
+    warmup_bytes = 0
     snapshots = []
     with logger or nullcontext(), (out / 'trace.jsonl').open('x') as trace:
         while fit.step < fit.total:
             if fit.step == first:
+                if logger and not resume:
+                    warmup_bytes = trace.tell() + metrics.stat().st_size
                 start = time.perf_counter()
             with meter.step() if meter and fit.step >= first else nullcontext() as measurement:
                 row = fit.update(measurement)
@@ -148,12 +156,15 @@ def train(data, cfg, out, *, bare=False, resume=None):
             if fit.step % cfg['save_every'] == 0 and fit.step < fit.total:
                 when = time.perf_counter()
                 if writer:
-                    options = {}
-                    if fit.step > first and hasattr(checkpoints.Checkpoint, 'window'):
-                        options['window'] = meter.summary()
-                    item = writer.save(fit.step, fit.write, **options)
-                    logger.checkpoint(fit.step, item.path, loss=row['loss'])
-                    size = item.size
+                    prefix = meter.checkpoint_window() if fit.step > first else None
+                    with meter.phase('checkpoint') if prefix else nullcontext() as phase:
+                        item = writer.save(fit.step, fit.write, window=prefix)
+                        logger.checkpoint(fit.step, item.path, loss=row['loss'])
+                        size = item.size
+                        # A warmup save still on disk is outside this measurement.
+                        previous = snapshots[-1] if snapshots else None
+                        if phase and (not previous or previous['update'] > first):
+                            phase.retain_total(size + (previous['bytes'] if previous else 0))
                 else:
                     with (out / 'state.pt').open('wb') as f:
                         fit.write(f)
@@ -165,9 +176,13 @@ def train(data, cfg, out, *, bare=False, resume=None):
     seconds = time.perf_counter() - start
     meta = dict(config=json.dumps(cfg, sort_keys=True), step=str(fit.step), compatibility=fit.key)
     save_file(fit.model.state_dict(), str(out / 'model.safetensors'), metadata=meta)
+    window = None
+    if meter:
+        growth = (out / 'trace.jsonl').stat().st_size + metrics.stat().st_size - warmup_bytes
+        window = meter.publish(step_output_bytes=growth)
     report = dict(parameters=sum(p.numel() for p in fit.model.parameters()), seconds=seconds, snapshots=snapshots,
                   peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, flops_per_step=cost(cfg),
-                  timed_windows=(fit.total - first) * cfg['batch'], window=meter.publish() if meter else None)
+                  timed_windows=(fit.total - first) * cfg['batch'], window=window)
     (out / 'fit.json').write_text(json.dumps(report, allow_nan=False, indent=2))
     print(json.dumps(report))
 

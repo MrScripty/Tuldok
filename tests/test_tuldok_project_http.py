@@ -44,6 +44,8 @@ DISCOVERY = '9c02284ed750bce31c53100d4657deaf40b519c9d17d5e3165b6b6342930b660'
 PROJECT_NAMES = {'project.' + operation.name for operation in operations.OPERATIONS}
 # Exported separately from the project registry at da1b94b2.
 RESEARCH_V1 = {
+    # Exported at 6b25742b before workspace capture.
+    'draft_script': 'a1d687210d848b989b9d8c47831e4100842187c9473e395a1cba95875efbd475',
     # Unchanged through 7a2eec50, before full-panel ordering in the workspace.
     'inspect_cases': 'bade130be09b30f348da0fee5d4ae9eaa1c23856e9f42ab3120ba7e405ed9cd2',
     'embedding_leakage': '1d4ad293e17dad51878e2cc5abef953c16147c8942a2a6fdb1e61c389bab31c9',
@@ -215,7 +217,11 @@ class Contracts(unittest.TestCase):
             self.assertEqual(new['output_schema']['oneOf'][0]['properties']['result']['required'], list(updated.result))
             for field in ('authority', 'effects', 'retry'):
                 self.assertEqual(old[field], new[field])
-            if name == 'inspect_cases':
+            if name == 'draft_script':
+                self.assertEqual(set(new['input_schema']['properties']) - set(old['input_schema']['properties']),
+                                 {'preview', 'device'})
+                self.assertEqual(new['output_schema'], old['output_schema'])
+            elif name == 'inspect_cases':
                 self.assertEqual(set(new['input_schema']['properties']) - set(old['input_schema']['properties']),
                                  {'rank'})
                 self.assertEqual(new['output_schema'], old['output_schema'])
@@ -581,6 +587,61 @@ class Clients(Served):
         self.assertEqual(self.ok('definition', {'reference': 'benchmarks/paired'})['text'], proposal['text'])
         self.assertFalse((self.folder / 'benchmarks/paired.json').exists())
         self.assertEqual(self.ok('runs', {})['runs'], [])
+
+    def draft(self, args, token=None):
+        return self.http('/api/project/draft_script', args, token,
+                         contract=agent_api.selected_header('project.draft_script', 2))
+
+    def test_capture_stages_exact_step_and_runtime_with_edit_permission(self):
+        from tuldok_project import v1
+        self.write_code('capture.py', 'raise AssertionError("do not execute")\n')
+        command = ['python', 'capture.py', '{output}', '--', 'two words', '9007199254740993']
+        draft = v1.capture_script(self.folder, 'captured', command, outputs={'cases': 'cases.csv'},
+                                  interpreter=sys.executable, seconds=17, environment='captured')
+        args = {'preview': json.dumps(draft)}
+        header = agent_api.selected_header('project.draft_script', 1)
+        self.assertEqual(self.http('/api/project/draft_script', args, contract=header)[0], 400)
+        self.assertEqual(self.draft(args, self.reader['token'])[0], 403)
+        for invalid in (dict(args, device='cpu'), dict(args, name='replace'), dict(args, local_files={}),
+                        dict(args, command=['python', 'other.py']), {'preview': '[]'},
+                        {'preview': '{"a":0,"a":1}'}, {'preview': 'not JSON'}):
+            self.assertEqual(self.draft(invalid)[0], 400)
+        for changed in (dict(draft, target='steps/wrong'),
+                        dict(draft, save_identity=dict(draft['save_identity'], project='a' * 32))):
+            status, problem = self.draft({'preview': json.dumps(changed)})
+            self.assertEqual((status, problem.get('code')), (409, 'stale'), problem)
+        self.assertEqual(self.ok('status')['unsaved'], [])
+        with mock.patch('tuldok_project.environments.probe', side_effect=AssertionError):
+            status, result = self.draft(args)
+        self.assertEqual(status, 200, result)
+        self.assertEqual(result['definition'], draft['definition'])
+        self.assertEqual(result['environment'], draft['environment'])
+        self.assertEqual(self.draft(args)[0], 409)
+        self.assertEqual(set(self.ok('status')['unsaved']), {'steps/captured', 'environments/captured'})
+        for name in ('steps/captured', 'environments/captured'):
+            self.assertFalse((self.folder / (name + '.json')).exists())
+        self.assertEqual(self.ok('runs')['runs'], [])
+        self.assertEqual(self.ok('build_requests')['requests'], [])
+
+    def test_cuda_capture_and_manual_draft_do_not_contact_the_device(self):
+        from tuldok_project import v1
+        self.write_code('cuda.py', 'raise AssertionError("do not execute")\n')
+        options = dict(command=['python', 'cuda.py', '{output}'], outputs={'scores': 'scores.json'},
+                       device='cuda', environment='trial-gpu', packages={'torch': '2.5.1'})
+        draft = v1.preview_script(self.folder, 'pilot', **options, for_save=True)
+        with mock.patch('tuldok_project.environments.probe', side_effect=AssertionError):
+            self.assertEqual(self.draft(dict(options, name='wrong', packages={}))[0], 400)
+            status, result = self.draft({'preview': json.dumps(draft)})
+            self.assertEqual(status, 200, result)
+            self.assertEqual(result['definition'], draft['definition'])
+            self.assertEqual(self.draft(dict(options, name='manual'))[0], 409)
+            self.ok('save')
+            status, same = self.draft(dict(options, name='manual'))
+            self.assertEqual(status, 200, same)
+            self.assertEqual(same['definition']['run'], draft['definition']['run'])
+        self.assertTrue(same['definition']['run']['resources']['gpu'])
+        self.assertEqual(self.ok('runs')['runs'], [])
+        self.assertEqual(self.ok('build_requests')['requests'], [])
 
     def test_study_draft_is_an_edit_and_cannot_execute_or_publish(self):
         reader = agent_api.AgentClient(self.base_url, self.reader['token'], self.catalog_id)

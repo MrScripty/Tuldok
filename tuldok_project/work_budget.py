@@ -70,7 +70,8 @@ def _scheduled_cost(window, steps, field, initial):
     if any(not p['count'] or p[field] is None for p in phases):
         return None
     remaining = initial - sum(p[field] for p in phases)
-    base = Fraction(remaining * steps, window['steps']) if field == 'elapsed_ns' else remaining
+    growing = remaining if field == 'elapsed_ns' else window.get('step_output_bytes', 0)
+    base = remaining - growing + Fraction(growing * steps, window['steps'])
     for p in phases:
         observed, projected = p['count'], work.phase_count(p, steps)
         if field == 'retained_bytes':
@@ -124,7 +125,8 @@ def capture(directory, seconds, gpu, output_size):
         if gpu and window['timing'] != 'synchronized':
             return {'status': 'unsynchronized'}
         size = output_size()
-        if sum(p['retained_bytes'] or 0 for p in window.get('phases', {}).values()) > size:
+        phased = sum(p['retained_bytes'] or 0 for p in window.get('phases', {}).values())
+        if phased + window.get('step_output_bytes', 0) > size:
             raise ValueError
         return dict(status='measured', window=window, device='gpu' if gpu else 'cpu',
                     output_bytes=size, outside_ns=outside,
@@ -227,6 +229,7 @@ def _differences(rows):
         ('device selection', lambda row: (row['work_report']['device'], row['mask'])),
         ('timing', lambda row: row['work_report']['window']['timing']),
         ('phase schedule', lambda row: _cadence(row['work_report']['window'])),
+        ('step output accounting', lambda row: 'step_output_bytes' in row['work_report']['window']),
         ('checkpoint selection', lambda row: row['continuation']),
     )
     return [label for label, read in checks if any(read(row) != read(rows[0]) for row in rows[1:])]

@@ -88,8 +88,10 @@ before using the local CUDA path. Pass `device="cuda"` to `preview_script`,
 plus any other required packages. A new script or a preview takes exact
 versions in `packages`, including `torch`. The default environment name
 is the selected device. CUDA previews bind both `environment_request.device`
-and `definition.run.resources.gpu`. The delegated `draft_script` operation
-retains its CPU contract. Review the [local checks and limits](project-folder.md#device-selection-for-ordinary-scripts).
+and `definition.run.resources.gpu`. Version 1 of the delegated
+`draft_script` operation retains its CPU contract. Version 2 adds
+[CUDA declarations and captured previews](#stage-a-capture-with-edit-access).
+Review the [local checks and limits](project-folder.md#device-selection-for-ordinary-scripts).
 
 | Field | Shape and meaning |
 | --- | --- |
@@ -637,6 +639,56 @@ Saving rechecks the same declaration and conflict rules as a bound
 manual preview. Existing steps need no migration. The ordinary
 `sources` and `script --preview` paths never query an interpreter.
 
+## Try a reviewed preview
+
+Choose this path **before** saving the new step. Use a trusted
+`tu capture` or `tu script --preview --for-save` result. The receipt
+binds a declaration to a project. Anyone who can edit the receipt can
+recompute its digest. Review both the declaration and current source
+files before authorizing execution.
+
+```bash
+tu trial --cpu "$CPU" project --from-preview "$draft"
+```
+
+In Python, use the draft from the preceding example.
+
+```python
+def approve(review):
+    print(review["interpreter"], review["packages"], review["sources"])
+    print(review["plan"], review["seconds"], review["disk_gb"])
+    return input("Run these working files? [y/N] ").strip().lower() == "y"
+
+answer = v1.trial_from_preview("project", draft, interpreter=sys.executable, confirm=approve)
+print(answer["state"], answer["run"])
+```
+
+- Select a trusted interpreter locally or omit it to reuse a connection.
+  For a CUDA preview, use `--cuda PYTHON` or `--device cuda` with an
+  existing connection. Pass `device="cuda"` in Python. The device must
+  match. The same reservation and checks apply as for a new trial.
+- Include `--seconds 60` when capturing a short CPU trial. The preview
+  keeps its limits exactly. A CPU declaration without a wall limit
+  inherits the project default of 24 hours and cannot serve as a
+  `tu vary` baseline. Change the limit by making a fresh preview
+  before saving. CUDA previews default to 60 seconds.
+- Reselect each pinned input with `--pin-local-file NAME RELATIVE_FILE`
+  or `local_files={"NAME": "relative/file"}`. Paths start at the code
+  root. Tuldok checks their contents and supplies them for this trial.
+  Use `--env` or `extra_env` for other local variables. A receipt
+  supplies no private paths, interpreter selection or approval.
+- Saving and connecting happen before confirmation. A refusal leaves
+  the step saved. For a connection failure, inspect the environment,
+  connect it and review `tu plan project steps/NAME --scratch` before
+  `tu build project steps/NAME --scratch`. Reusing a saved name fails.
+  Save benchmarks with `tu script` and plan them separately.
+
+Only a confirmed working-file trial runs the script. Use
+[check-trials](#check-a-local-trial) after committing to compare
+against a fresh build. Detect support through
+`v1.capabilities()["local_trial"].get("from_preview", False)`.
+Older clients can still save, connect and build in separate commands.
+
 ## Preview a script declaration offline
 
 `tu script --preview` and `v1.preview_script` take the same declaration
@@ -668,6 +720,32 @@ installed packages, reuse, and approval remain unchecked. No files are
 written, interpreter is started, or database opened. Invalid definitions
 raise `v1.Error` (or produce a nonzero CLI exit); the preview is not valid
 input for an approval or build.
+
+## Stage a capture with edit access
+
+Select version 2 of `project.draft_script` or check for `preview`
+in the properties of the local operation's argument schema. Pass
+the original JSON text as the only argument.
+
+```python
+from pathlib import Path
+from tuldok_project import v1
+
+with v1.Project("project", edit=True) as project:
+    draft = project.call("draft_script", preview=Path("capture.json").read_text(encoding="utf-8"))
+    print(draft["target"], draft["environment"], draft["definition"])
+```
+
+The server rechecks the project binding, declaration, required
+entry paths and runtime compatibility before staging. This operation
+cannot reselect private files. See [workspace review](project-folder.md#review-a-captured-script)
+for limits and next steps.
+
+Alternatively, send the existing declaration fields with optional
+`device` set to `cpu` or `cuda`. A new CUDA environment requires
+an explicit torch pin. Existing callers can still send version 1
+declarations unchanged. The result fields and edit permission are
+the same for both versions. Neither version saves or executes.
 
 ## Register an evaluator
 

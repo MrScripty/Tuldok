@@ -91,6 +91,25 @@ pathlib.Path(sys.argv[1]).write_text('id,score\\nfirst,' + sys.argv[2] + '\\n')
     def trial(self, confirm):
         return v1.trial(self.folder, 'base', self.command, confirm=confirm, **self.options)
 
+    def test_cuda_preview_requires_local_selection_and_reserves_the_slot(self):
+        v1.initialize(self.folder, 'first')
+        preview = v1.preview_script(self.folder, 'base', self.command, outputs=self.options['outputs'],
+                                    device='cuda', packages={'torch': '2.5.1'}, python='3.12', for_save=True)
+        with self.assertRaisesRegex(v1.Error, 'cuda'):
+            v1.trial_from_preview(self.folder, preview, interpreter=str(self.python), confirm=self.fail)
+        with self.assertRaisesRegex(v1.Error, 'CUDA_VISIBLE_DEVICES'):
+            v1.trial_from_preview(self.folder, preview, device='cuda', extra_env={'CUDA_VISIBLE_DEVICES': '0'},
+                                  interpreter=str(self.python), confirm=self.fail)
+        self.assertFalse((self.root / 'checks').exists())
+        path = self.root / 'preview.json'
+        path.write_text(json.dumps(preview))
+        trial = run('trial', '--cuda', self.python, '--from-preview', path, self.folder, '--yes')
+        self.assertEqual(trial.returncode, 0, trial.stderr)
+        self.assertIn('Fixture GPU', trial.stdout)
+        self.assertIn('60 s', trial.stdout)
+        self.assertEqual((self.root / 'checks').read_text().splitlines()[-1], 'reserved')
+        self.assertTrue((self.root / 'started').exists())
+
     def test_python_decline_reuse_and_runtime_conflict(self):
         reviews = []
         declined = self.trial(lambda review: reviews.append(review) or False)

@@ -141,9 +141,10 @@ async function type(selector, text) {
 }
 // The page's own calls of the project's operations: a control's answer is followed by a reading that draws the tab
 // and the drawer again in place (spec-w4.md), so settled() also waits until none is in flight.
-const inflight = new Set(); let lastAnswer = 0;
+const inflight = new Set(); let lastAnswer = 0, captureRequests = 0;
 function network(event) {
   const p = event.params;
+  if (event.method === 'Network.requestWillBeSent' && p.request.url.endsWith('/api/project/draft_script')) captureRequests++;
   if (event.method === 'Network.requestWillBeSent' && /\/api\/project\/[a-z_]+$/.test(p.request.url)) inflight.add(p.requestId);
   if ((event.method === 'Network.loadingFinished' || event.method === 'Network.loadingFailed') && inflight.delete(p.requestId)) lastAnswer = Date.now();
 }
@@ -352,20 +353,24 @@ with open(os.path.join(out, 'weights.json'), 'w') as handle:
   assert.equal((await api('build_request', { request: fitAId })).state, 'cancelled');
   check('Planned recipes/fit-a from its drawer on the Map, requested it (queued behind the hold run), pressed Cancel: "' + words + '"; Escape left that state, which outlived two refreshes; Confirm cancelled it');
 
-  // ---- A refusal shown inline: a plan with blocked targets ---------------------------------
+  // ---- A blocked plan cannot be requested ---------------------------------
   await hash('train');
   await press(byKey('train:every:plan'));
   await until(() => evaluate(`location.hash === '#train/plan%3A*' && !!document.querySelector('#aside .plan-view')`), 'the plan of everything'); await settled('plan everything');
   const blocked = await evaluate(`document.querySelector('#aside .plan-view .failure').textContent`);
-  const refused = allow(/\/api\/project\/request_build$/, 409);
-  await press(byKey('request:plan:*:request'));
-  const refusal = await until(() => evaluate(`(() => { const r = document.querySelector('#aside .refusal'); return r && r.innerText; })()`), 'the refusal inline');
-  close(refused);
-  assert.match(refusal, /cannot be built/);
-  assert.equal(await evaluate(`document.activeElement.dataset.key`), 'request:plan:*:request', 'The focus stays on the refused control');
-  await evaluate(`document.querySelector('#aside .refusal').scrollIntoView({ block: 'center' })`);
-  await shots('refusal');
-  check('Plan all says "' + blocked.slice(0, 90) + '…"; Request build was refused inline: "' + refusal.replace(/\n/g, ' ').slice(0, 160) + '"');
+  assert.match(blocked, /blocked/);
+  assert.ok((await drawerText()).includes('cannot be built'));
+  assert.equal(await evaluate(`!!document.querySelector('${byKey('request:plan:*:request')}')`), false);
+  const allPlan = await api('plan', {targets: [], every: true});
+  assert.equal(allPlan.buildable, false);
+  const rejected = await auth.fetch(origin + '/api/project/request_build', {method: 'POST',
+    headers: {'Content-Type': 'application/json', 'Tuldok-Operation-Contract': await contract('request_build')},
+    body: JSON.stringify({targets: [], every: true, review: allPlan.review})});
+  const refusal = await rejected.json();
+  assert.equal(rejected.status, 409, JSON.stringify(refusal));
+  assert.match(refusal.error, /cannot be built/);
+  await shots('blocked');
+  check('Plan all identifies blocked work, hides Request build and the service rejects a direct request');
   await press(byKey('plan-eligible'));
   await until(() => evaluate(`document.querySelector('#aside .plan-view h2')?.textContent.includes('eligible target')`), 'eligible targets');
   assert.match(await evaluate(`document.querySelector('#aside .plan-notes').textContent`), /Excluded /);
@@ -764,6 +769,81 @@ with open(os.path.join(out, 'weights.json'), 'w') as handle:
   await shots('train-planned');
   check('Train lists Planned first: ' + planned.map(t => t.slice(0, 50)).join(' | '));
 
+  // Import a real receipt. Only Keep can submit it, only Save writes it and only Request runs it.
+  fs.writeFileSync(path.join(code, 'capture_fit.py'), `import pathlib, sys
+pathlib.Path(sys.argv[1], 'cases.csv').write_text('seed\\n' + sys.argv[2] + '\\n')
+`);
+  const captureJson = cli('capture', '--interpreter', python, '--environment', 'capture-cpu', '--seconds', '17',
+    '--output', 'cases=cases.csv', folder, 'capture-fit', '--', 'python', 'capture_fit.py', '{output}', '9007199254740993');
+  const capture = JSON.parse(captureJson), captureKey = 'capture:' + projectId;
+  const capturedRuns = async () => (await api('runs', {reference: capture.target})).runs;
+  await hash('overview');
+  await press(byKey('import-capture'));
+  await type(byKey('capture:raw'), '[]');
+  await press(byKey('capture:review'));
+  assert.match(await drawerText(), /complete saveable script preview/);
+  const cudaCapture = cli('script', '--preview', '--for-save', '--device', 'cuda', '--package', 'torch=2.5.1',
+    '--output', 'cases=cases.csv', folder, 'gpu-fit', '--', 'python', 'capture_fit.py', '{output}', '19');
+  await type(byKey('capture:raw'), cudaCapture);
+  await press(byKey('capture:review'));
+  const cudaReview = await drawerText();
+  for (const term of ['CUDA', '60 s', 'torch==2.5.1']) assert.ok(cudaReview.includes(term), cudaReview);
+  await press(byKey(captureKey + ':change'));
+  const changedCapture = JSON.parse(captureJson);
+  changedCapture.definition.run.command[3] = '42';
+  await type(byKey('capture:raw'), JSON.stringify(changedCapture));
+  await press(byKey('capture:review'));
+  assert.ok((await drawerText()).includes('42'));
+  assert.equal(captureRequests, 0);
+  const staleCapture = allow(/\/api\/project\/draft_script$/, 409);
+  await press(byKey(captureKey + ':keep'));
+  await until(async () => (await drawerText()).includes('preview declaration or project binding changed'), 'stale capture refusal');
+  close(staleCapture);
+  assert.equal(captureRequests, 1);
+  await press(byKey(captureKey + ':change'));
+  const capturePath = path.join(temporary, 'capture.json');
+  fs.writeFileSync(capturePath, captureJson);
+  const {root: documentRoot} = await send('DOM.getDocument');
+  const {nodeId} = await send('DOM.querySelector', {nodeId: documentRoot.nodeId, selector: byKey('capture:file')});
+  await send('DOM.setFileInputFiles', {nodeId, files: [capturePath]});
+  await until(async () => (await drawerText()).includes('9007199254740993'), 'capture file read');
+  for (const width of [390, WIDTH]) {
+    await send('Emulation.setDeviceMetricsOverride', {width, height: HEIGHT, deviceScaleFactor: 1, mobile: false});
+    await settled('capture ' + width);
+    const review = await drawerText();
+    for (const expected of ['steps/capture-fit', 'CPU', '17 s', 'capture_fit.py', '9007199254740993', 'cases.csv']) {
+      assert.ok(review.includes(expected), review);
+    }
+    await inspect('capture ' + width);
+    await shot('capture-' + width);
+  }
+  assert.equal(captureRequests, 1);
+  await press(byKey(captureKey + ':keep'));
+  await until(async () => (await api('status')).unsaved.includes(capture.target), 'capture kept');
+  await settled('capture kept');
+  assert.equal(captureRequests, 2);
+  assert.equal(onDisk(capture.target + '.json'), null);
+  assert.equal(onDisk(capture.environment + '.json'), null);
+  await press('#strip ' + byKey('save:save'));
+  await until(() => onDisk(capture.target + '.json'), 'capture saved');
+  assert.deepEqual(JSON.parse(onDisk(capture.target + '.json')), capture.definition);
+  assert.equal((await capturedRuns()).length, 0);
+  execFileSync('git', [...git, 'add', 'code', 'project']);
+  execFileSync('git', [...git, 'commit', '-qm', 'Record the reviewed script']);
+  await hash('train/env:' + capture.environment);
+  await type(byKey('envconnect:' + capture.environment + ':field:interpreter'), python);
+  await press(byKey('envconnect:' + capture.environment + ':connect'));
+  await until(async () => (await api('environment', {reference: capture.environment})).ok, 'captured runtime connected');
+  await hash('train/plan:' + capture.target);
+  assert.equal((await capturedRuns()).length, 0);
+  await press(byKey('request:plan:' + capture.target + ':request'));
+  const capturedRun = await until(async () => (await capturedRuns()).find(r => r.state === 'succeeded'), 'captured step built');
+  assert.equal(capturedRun.scratch, false);
+  assert.equal((await capturedRuns()).length, 1);
+  const product = JSON.parse(cli('products', folder, '--json')).find(p => p.run_id === capturedRun.id);
+  assert.equal(fs.readFileSync(path.join(product.directory, 'cases.csv'), 'utf8'), 'seed\n9007199254740993\n');
+  check('Reviewed capture locally at two widths, refused stale text, kept the exact step and runtime, saved and built once');
+
   // ---- A session that may only inspect: no control is drawn ---------------------------------------------
   await send('Page.navigate', { url: 'about:blank' });
   await until(() => evaluate(`location.href === 'about:blank' && document.readyState === 'complete'`), 'leaving the owner session');
@@ -787,6 +867,7 @@ with open(os.path.join(out, 'weights.json'), 'w') as handle:
     seen.push(place);
   }
   await shot('light-inspector-overview');
+  assert.equal(await evaluate(`!!document.querySelector('[data-key="import-capture"]')`), false);
   check('Signed in with a credential that may only inspect: no control on ' + seen.join(', '));
 
   // ---- Nothing failed but what was provoked ---------------------------------------------------------------

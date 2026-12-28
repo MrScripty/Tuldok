@@ -4307,6 +4307,39 @@ three controls. Existing integer-only declarations keep their original
 formats. Upgrade the project reader before emitting v4. Earlier readers
 treat this measurement as invalid.
 
+#### Logs that grow with the number of steps
+
+When a run keeps the last two checkpoints but appends a metrics row
+on every update, fixed and linear storage estimates can both miss.
+Use `meter.publish(step_output_bytes=...)` to report the **total bytes
+added across all measured steps**. For example, flush an append-only
+trace after warmup and again after the last measured update.
+
+```python
+trace.flush()
+before = trace_path.stat().st_size
+# Run the measured steps and write the trace.
+trace.flush()
+meter.publish(step_output_bytes=trace_path.stat().st_size - before)
+```
+
+Sum growth across files when appropriate. Exclude warmup, pre-existing
+bytes and anything already counted in phase retention. Use this only
+with constant work per step. The scheduled estimate keeps all other
+bytes fixed, scales these bytes in proportion to complete steps and
+adds the projected retained phase bytes. It rounds up once at the end.
+The estimate assumes representative log row sizes. Include additional
+space for temporary files and overlapping checkpoint writes.
+
+This opts into `tuldok_work_v5` for the final report only. It has
+v4 fields plus a required nonnegative integer `step_output_bytes`.
+The phase map can be empty. Whole-step projections still apply.
+Declared step growth plus known phase retention cannot exceed the
+output tree size. The CLI and Train show the measured growth. Use
+the same accounting mode for pilots and actuals. Checkpoint prefixes
+keep their original format. Older readers treat v5 as an invalid
+measurement. Omit this option to keep the previous report format.
+
 For adaptive validation or changing update sizes use a representative
 unscheduled window. Keep fixed completion tasks outside either window.
 
@@ -6513,6 +6546,30 @@ separately for registered numerical tolerances and objectives.
 Inspection exits successfully for matched or needs-build. With --build
 only matched succeeds. A difference, refusal or failed check exits
 nonzero. Missing or changed files never produce a successful match.
+
+## Review a captured script
+
+In Overview, editors can choose **Import captured script**. Use the
+JSON from [tu capture](../agent-quickstart.md#capture-an-existing-python-environment)
+or a saveable script preview for this project. A file selection or
+paste stays in the tab during review. The browser accepts UTF-8 JSON
+up to 1 MiB. Expand **Capture notes and original JSON** to check
+warnings and all fields. Remove secrets before making a capture.
+
+Check the files on disk. The receipt binds the declaration and
+project manifest. Source bytes can change and a digest alone cannot
+establish who created the receipt. Finish other pending edits first.
+Use **Change capture** to replace a draft or **Keep script** to send
+the original JSON for validation. A mismatch requires a fresh preview.
+For a preview with pinned local inputs, use the owner CLI to reselect
+each file.
+
+Keeping stages a new step or benchmark and its environment as
+unsaved edits. A matching environment can be reused. Keeping
+doesn't run the interpreter, install packages or request work.
+Save after checking all unsaved edits. Commit the reviewed files,
+connect the environment and review a plan before requesting a build.
+For a working-file experiment, see [local trials](#local-trials).
 
 ## Local trials
 
