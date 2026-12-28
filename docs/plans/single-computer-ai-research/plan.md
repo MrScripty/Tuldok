@@ -1648,6 +1648,29 @@ and no selection or multiplicity correction. This was one operator on
 one CPU host. The study checks the workflow and gives no evidence of
 leadership, GPU throughput or general model superiority.
 
+## G15 Preparing and recovering a CUDA study
+
+At 7a2eec50 all three study preparations rejected a CUDA 12.8 build.
+PyTorch reported 2.10.0+cu128 while the installed distribution recorded
+2.10.0. Check the imported build without a device probe, retain the exact
+distribution pin for connection and leave CPU profile requirements intact.
+Own the three reference examples' prepare scripts, documentation and
+study tests. Reproduce with devices hidden, check both misleading and
+absent suffixes and run the CPU suites with isolated Git and PostgreSQL.
+
+For a bounded recovery test use the G14 host monitor at 7fed0645 and
+the new byte decoder preparation. Use the study shape, full attention,
+seed 17 and BF16 with 128 total updates, saving every 64. Compare a
+managed uninterrupted control against a separate cancelled run and its
+reviewed continuation. Require identical packed offsets, per-update
+metrics and final weights. Check validation outputs and record lost work,
+time and sampled memory. Limit each command to 120 seconds, reserve
+8192 MiB and stop above 6144 MiB sampled job memory or 128 MiB existing
+background usage. Check for driver trouble and stop on any monitor
+failure or instability. Do not increase load after an unsafe reading.
+Record the result here and in the issue list. This tests recovery at
+study shape. The full four-seed comparison remains a separate gate.
+
 ## L1 · A decoder at reference size
 
 The attention cost pilot has a single tiny layer and synthetic sequences.
