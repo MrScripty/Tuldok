@@ -1,5 +1,6 @@
 """Ranked values, run lineage and optional prediction traces must refer to the same case."""
 import json
+import math
 from pathlib import Path
 import sys
 import tempfile
@@ -26,7 +27,11 @@ class InspectionMeasurements(unittest.TestCase):
             for key in ['pages', 'runs']:
                 self.assertEqual(first['studies'][name][key], final['studies'][name][key])
 
-    def check_series(self, evidence):
+    def test_recompute_checkout_read_timings(self):
+        path = Path(__file__).resolve().parents[1] / 'docs/plans/single-computer-ai-research/b18-checkout.json'
+        self.check_series(json.loads(path.read_text()), check_git=True)
+
+    def check_series(self, evidence, *, check_git=False):
         self.assertEqual(evidence['unit'], 'seconds')
         self.assertEqual(set(evidence['studies']), set(benchmark_case_scope.STUDIES))
         for study in evidence['studies'].values():
@@ -36,10 +41,14 @@ class InspectionMeasurements(unittest.TestCase):
             self.assertEqual(len(rounds), 6)
             for i, row in enumerate(rounds):
                 self.assertEqual(row['order'], ['after', 'before'] if i % 2 else ['before', 'after'])
-                for version, count in [('before', 9), ('after', 5)]:
+                for version, count in [('before', 5 if check_git else 9), ('after', 5)]:
                     self.assertEqual(row[version]['checks'], [count, count])
+                    if check_git:
+                        reads = 2 if version == 'before' else 1
+                        self.assertEqual(row[version]['checkout_reads'], [[reads, reads]] * 2)
                     self.assertEqual(len(row[version]['warm']), 12)
-                    self.assertGreater(min(row[version]['first'], *row[version]['warm']), 0)
+                    for seconds in [row[version]['first'], *row[version]['warm']]:
+                        self.assertTrue(math.isfinite(seconds) and seconds > 0)
             self.assertEqual(benchmark_case_scope.summarize(rounds), study['summary'])
 
 

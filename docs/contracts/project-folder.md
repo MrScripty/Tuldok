@@ -3508,6 +3508,11 @@ Unpaired cases appear last. Use **View paired cases** to see both scores
 and how many pairs were missing. Choosing **Score order** or changing
 the control starts again at the first page.
 
+Each page rechecks the selected products and their inputs. For committed
+runs the comparison uses the same checkout reading to check the producing
+revisions and their dependencies. Editing the evaluator or a shared
+training input can make results unavailable on the next page.
+
 Service clients can request `rank="regression"` with a `baseline` in
 `project.inspect_cases` version 2. The response rows add `difference`
 and `outcome`. Version 1 supports only score order and takes no `rank`

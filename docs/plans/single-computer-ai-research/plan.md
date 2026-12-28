@@ -5320,6 +5320,51 @@ digests and run IDs, 5 product checks per comparison, agreement with
 the raw case files and rejection of changed selected products. Record
 misses and host pressure. These are automated latency measurements.
 
+### B18 results on December 28, 2026
+
+Profiling 20 plume comparisons at `df779116` found 40 calls to locate
+the checkout and 40 checks of tracked edits. At `305ef639` the reader
+verifies the selected products first, then reads the checkout once for
+both revision and dependency checks. The next request starts fresh.
+The regression test saw two calls of each kind before the change and
+one afterward. Tests cover unrelated commits, edits during verification,
+staging, missing history and read failure.
+
+Repeat the B11 setup on Linux with CPython 3.12.3, CUDA hidden and
+one thread per math library. Extract both checkouts on the same
+filesystem and use the same private database and projects for both.
+
+```bash
+git archive df779116 | tar -x -C "$BEFORE"
+git archive 305ef639 | tar -x -C "$AFTER"
+taskset --cpu-list 8 "$READER" scripts/benchmark_case_scope.py --check-git "$PROJECTS" "$BEFORE" "$AFTER" > "$REPORT"
+```
+
+The [six alternating pairs per study](b18-checkout.json) record seconds.
+Below are milliseconds per comparison. Initial measures the first
+comparison after opening the client. Warm takes the median of six
+process medians. CPU pressure on the shared host rose from 0.59%
+to 19.86% over the respective ten-second windows at start and end.
+I/O pressure fell from 0.29% to 0.04% (Linux PSI some).
+
+| Study | Initial before | Initial after | Warm before | Warm after | Warm reduction |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Decoder | 86.25 | 89.69 | 40.07 | 29.06 | 27.5% |
+| Character flow | 130.20 | 125.19 | 35.09 | 27.43 | 21.8% |
+| Plume | 173.64 | 153.06 | 41.95 | 35.06 | 16.4% |
+
+All three passed both timing thresholds. Initial decoder access took
+4.0% longer. The 468 timed responses matched their corresponding page
+digests across checkouts. All 27 run IDs stayed fixed. Each of 72
+additional instrumented reads checked five products. Independent
+checks against 108 distinct raw pairs agreed on values, order and
+both producing fits and evaluations. In each disposable project,
+changing one decimal digit in the seed 17 candidate output returned
+zero rows and an integrity warning. Seed 29 still matched and restoring
+the original bytes recovered seed 17. This measures a change within
+Tuldok. Repeat the external comparisons before drawing conclusions
+about relative speed.
+
 ## B10 · Recover the worst regressions from local experiment records
 
 The research benchmarking maintainer owns
