@@ -944,6 +944,22 @@ all 105 GPU guard, CUDA trial, serving and sweep tests passed on CPU.
 All 17 workspace author tests passed. This verifies the simulated
 race only. Recheck physical shutdown on a fresh bounded attempt.
 
+### G14 wait for exit notification
+
+The I3 continuation stopped on ownership even though its supervised
+process exited successfully. In 12 of 12 CPU reproductions at f0cff20a,
+Linux stopped exposing the trainer environment 1–4 ms before its
+process descriptor signaled exit. The exact timing on the GPU is unknown.
+
+In `tuldok_project/gpu_guard.py`, allow a single 200 ms deadline per
+sample for Linux to confirm shutdown of previously attributed processes.
+Require the same start time when still present. Check outsiders, desktop
+usage, reserve and job limits before waiting. Keep charging final readings
+once and reject live or reused identities. Cover these cases in
+`tests/test_tuldok_project_gpu_guard.py`, rerun the real CPU reproduction
+and supervised suites and update `docs/contracts/project-folder.md`.
+Leave the failed study unpublished.
+
 ## G4 measured work and overnight forecasts
 
 Verified on CPU. Preserve byte comparisons by recording bounded optional trainer
