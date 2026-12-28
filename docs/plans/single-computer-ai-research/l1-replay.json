@@ -1,0 +1,315 @@
+{
+  "dataset": {
+    "corpus_sha256": "0d5d9a0bdbe59f255ab48e25f22063e379a1ab3aa299fb3d56d121a346844a60",
+    "packed_sha256": "2ffff77c45b6d0de954128b4869d6251052895e0a3638a1e0983b1165eb161e6",
+    "pairs": 4560914
+  },
+  "study": "aac8c5aa33b745bbb8409463f9d8b3692cf59c0a13e20d589a0cd8b83809ce6f",
+  "selection": {
+    "original": "a9b667ea0081ba802ab6199a74d0fa0b5a413584c500fd769968237af8a9468d",
+    "current": "a9b667ea0081ba802ab6199a74d0fa0b5a413584c500fd769968237af8a9468d",
+    "same_runs": true
+  },
+  "fits": {
+    "recipes/span-full-s17": {
+      "run": "f15b3a2ed5874cdb8acd64b3439be414",
+      "commit": "035c4af7a705623be891473ada33c597a0550969",
+      "seconds": 61.808,
+      "peak_rss_kib": 1243720,
+      "tokens_per_second": 244.15288088897162,
+      "save_seconds": 0.9468977689994063,
+      "trace_sha256": "c0d342115abc4f9da1153df479417bd43809752e93da96bae421a8fc86a7043b",
+      "step24_sha256": "63d4481b53b2b33d392a57d20858b5d8bb3b7e59eb57ec3e783e417fa44e6826",
+      "step24_bytes": 606915037,
+      "weights_sha256": "2c0800ea32d32c027781133a0e4285c303be493006af438c538cc27d835c861f"
+    },
+    "recipes/span-full-s29": {
+      "run": "32536faf26b5484da25ad75d5af36f43",
+      "commit": "035c4af7a705623be891473ada33c597a0550969",
+      "seconds": 45.652,
+      "peak_rss_kib": 1232420,
+      "tokens_per_second": 295.1937570687035,
+      "save_seconds": 0.5918710820005799,
+      "trace_sha256": "fc38b5d9a0b550137f22d5c3beb6e58f92aaadbe230b4335f0501fa59c50b3d1",
+      "step24_sha256": "c8986009cc7377ccdf7c1e4fe961ffe95717ed7e96c8308ddf8f17a5b753c55b",
+      "step24_bytes": 606915037,
+      "weights_sha256": "1fc5c090693b2073a96487b1b9a7916c4876ae5c7797bcba3cd838210d7ed684"
+    },
+    "recipes/span-local-s17": {
+      "run": "5009bc1e5f544f18accad2fcbb9a3cc8",
+      "commit": "035c4af7a705623be891473ada33c597a0550969",
+      "seconds": 59.795,
+      "peak_rss_kib": 1236028,
+      "tokens_per_second": 222.6875062634676,
+      "save_seconds": 1.160234113000115,
+      "trace_sha256": "108a60bb2a327dd74836e2337d571c737f95b8631d30eaf95e9794a9677465e9",
+      "step24_sha256": "25b275e89f2e38adcff5823e62c3bab039937ba96491bd906e71fbfff1b092ae",
+      "step24_bytes": 606915037,
+      "weights_sha256": "53ba89741535a613c2c5a1988b1def8dc5d9d9fb8822ad1731e5bacc55d94285"
+    },
+    "recipes/span-local-s29": {
+      "run": "cf9842d592c5435db076104aa16466ed",
+      "commit": "035c4af7a705623be891473ada33c597a0550969",
+      "seconds": 46.619,
+      "peak_rss_kib": 1241888,
+      "tokens_per_second": 288.74965351389585,
+      "save_seconds": 3.442542816999776,
+      "trace_sha256": "9efd3f2b9f339e3cea54b942be573855c9f89304869215882c03173f47ffe866",
+      "step24_sha256": "ac3c6af78bc58e0f770c848e2579c1d9a10ff1238a1fcfa8c5ff6c0edade3d46",
+      "step24_bytes": 606915037,
+      "weights_sha256": "8fbe52f22ac60ec1a0e32c6f78b595e06029e9cc222250efaee983a94c6bbcb9"
+    }
+  },
+  "direct": {
+    "timing": {
+      "data_seconds": 1.368610052000804,
+      "training_seconds": 40.036555025999405,
+      "evaluation_seconds": 6.186188872999992
+    },
+    "fit": {
+      "parameters": 50563072,
+      "estimated_flops_per_step": 80733536256,
+      "timed_tokens": 11776,
+      "seconds": 35.75917146000029,
+      "tokens_per_second": 329.31411772704155,
+      "snapshots": [
+        {
+          "step": 24,
+          "seconds": 0.5490710960002616,
+          "size": 606915037
+        }
+      ],
+      "peak_rss_kib": 1235612,
+      "start_step": 0,
+      "window": null
+    },
+    "step24_sha256": "63d4481b53b2b33d392a57d20858b5d8bb3b7e59eb57ec3e783e417fa44e6826",
+    "trace_sha256": "c0d342115abc4f9da1153df479417bd43809752e93da96bae421a8fc86a7043b"
+  },
+  "validation": {
+    "baseline": 3.139449233531195,
+    "candidate": 3.120793300033256,
+    "difference": -0.01865593349793926
+  },
+  "test": {
+    "baseline": 3.1517341771686915,
+    "candidate": 3.121947341489431,
+    "difference": -0.029786835679260548
+  },
+  "regressions": {
+    "cases": 32,
+    "worse": 6,
+    "examples": [
+      {
+        "case": "urllib/parse.py@32508",
+        "difference": 0.008176683099009097,
+        "paired_differences": [
+          0.0089824756141752,
+          0.007370890583842993
+        ]
+      },
+      {
+        "case": "multiprocessing/resource_sharer.py@3263",
+        "difference": 0.008064734865911305,
+        "paired_differences": [
+          0.06219532690010965,
+          -0.04606585716828704
+        ]
+      },
+      {
+        "case": "multiprocessing/resource_tracker.py@1157",
+        "difference": 0.0077328316401690245,
+        "paired_differences": [
+          -0.016573147382587194,
+          0.03203881066292524
+        ]
+      },
+      {
+        "case": "importlib/_abc.py@370",
+        "difference": 0.004142876830883324,
+        "paired_differences": [
+          0.01736870058812201,
+          -0.009082946926355362
+        ]
+      },
+      {
+        "case": "importlib/__init__.py@1830",
+        "difference": 0.00026379700284451246,
+        "paired_differences": [
+          0.002351311268284917,
+          -0.001823717262595892
+        ]
+      }
+    ]
+  },
+  "checks": {
+    "matrix": "aac8c5aa33b745bbb8409463f9d8b3692cf59c0a13e20d589a0cd8b83809ce6f",
+    "validation": {
+      "span-full-s17": {
+        "mean": 3.151464415801456,
+        "rows": 32,
+        "generated": 32,
+        "completion_sha256": "c743b95cb8c796be886d678d56d6ada3a3f6f76e509b737ac0426e91b1e31b07",
+        "max_error": 4.330484593140227e-08
+      },
+      "span-local-s17": {
+        "mean": 3.129328133392846,
+        "rows": 32,
+        "generated": 32,
+        "completion_sha256": "c743b95cb8c796be886d678d56d6ada3a3f6f76e509b737ac0426e91b1e31b07",
+        "max_error": 5.344520426220356e-08
+      },
+      "span-full-s29": {
+        "mean": 3.127434051260934,
+        "rows": 32,
+        "generated": 32,
+        "completion_sha256": "b42dd403b264929405e45aa1cba865cc19426a550211325705b13635ef2f7b8e",
+        "max_error": 4.6843179557498615e-08
+      },
+      "span-local-s29": {
+        "mean": 3.1122584666736657,
+        "rows": 32,
+        "generated": 32,
+        "completion_sha256": "e2606c5d338a843714d863faecd45dc3b9db9aafd284822f16b3ead99543e17a",
+        "max_error": 5.4459827758535084e-08
+      }
+    },
+    "test": {
+      "span-full-s17": {
+        "mean": 3.1608067309862236,
+        "rows": 32,
+        "generated": 32,
+        "completion_sha256": "c743b95cb8c796be886d678d56d6ada3a3f6f76e509b737ac0426e91b1e31b07",
+        "max_error": 4.3597897736447067e-08
+      },
+      "span-local-s17": {
+        "mean": 3.116682275023777,
+        "rows": 32,
+        "generated": 32,
+        "completion_sha256": "c743b95cb8c796be886d678d56d6ada3a3f6f76e509b737ac0426e91b1e31b07",
+        "max_error": 5.636511923867715e-08
+      },
+      "span-full-s29": {
+        "mean": 3.1426616233511595,
+        "rows": 32,
+        "generated": 32,
+        "completion_sha256": "b42dd403b264929405e45aa1cba865cc19426a550211325705b13635ef2f7b8e",
+        "max_error": 4.2968932412179583e-08
+      },
+      "span-local-s29": {
+        "mean": 3.127212407955085,
+        "rows": 32,
+        "generated": 32,
+        "completion_sha256": "e2606c5d338a843714d863faecd45dc3b9db9aafd284822f16b3ead99543e17a",
+        "max_error": 4.764874583784717e-08
+      }
+    },
+    "weights": {
+      "total": {
+        "parameters": 50563072,
+        "norm": 170.69946066003772,
+        "other_norm": 170.7372820800685,
+        "difference_norm": 7.748891095052429,
+        "relative_change": 0.04538488021273836,
+        "cosine": 0.9989699026738668,
+        "largest_change": 0.01202720869332552,
+        "nonfinite": 0
+      },
+      "coverage": {
+        "here_parameters": 50563072,
+        "other_parameters": 50563072,
+        "selected_here_parameters": 50563072,
+        "selected_other_parameters": 50563072,
+        "compared_parameters": 50563072,
+        "here_tensors": 132,
+        "other_tensors": 132,
+        "compared_tensors": 132,
+        "select_layers": null,
+        "sample_per_tensor": null,
+        "sampled_tensors": 0,
+        "selection_complete": true,
+        "complete": true
+      },
+      "source": {
+        "run": "f15b3a2ed5874cdb8acd64b3439be414",
+        "path": "model.safetensors",
+        "other_run": "5009bc1e5f544f18accad2fcbb9a3cc8",
+        "other_path": "model.safetensors"
+      },
+      "largest_l2": [
+        {
+          "array": "blocks.0.qkv.weight",
+          "parameters": 786432,
+          "norm": 17.905923539342318,
+          "other_norm": 17.868445593382898,
+          "difference_norm": 1.5447228858881932,
+          "relative_change": 0.08644976295309313,
+          "cosine": 0.9962732355196673,
+          "largest_change": 0.011991197243332863,
+          "nonfinite": 0
+        },
+        {
+          "array": "blocks.14.qkv.weight",
+          "parameters": 786432,
+          "norm": 17.816934838753436,
+          "other_norm": 17.836619617843223,
+          "difference_norm": 1.3370564118687358,
+          "relative_change": 0.07496131220577157,
+          "cosine": 0.9971879063487569,
+          "largest_change": 0.01006914023309946,
+          "nonfinite": 0
+        },
+        {
+          "array": "blocks.1.qkv.weight",
+          "parameters": 786432,
+          "norm": 17.819732227277576,
+          "other_norm": 17.83238784596036,
+          "difference_norm": 1.3040758931384202,
+          "relative_change": 0.07312962820253137,
+          "cosine": 0.9973243816931859,
+          "largest_change": 0.008922402746975422,
+          "nonfinite": 0
+        },
+        {
+          "array": "blocks.11.qkv.weight",
+          "parameters": 786432,
+          "norm": 17.828617427396523,
+          "other_norm": 17.847318566983684,
+          "difference_norm": 1.3015080487992536,
+          "relative_change": 0.07292457093285455,
+          "cosine": 0.9973387639113602,
+          "largest_change": 0.008198041468858719,
+          "nonfinite": 0
+        },
+        {
+          "array": "blocks.12.qkv.weight",
+          "parameters": 786432,
+          "norm": 17.812909241945828,
+          "other_norm": 17.8315788974969,
+          "difference_norm": 1.2964114939249072,
+          "relative_change": 0.07270312412474536,
+          "cosine": 0.9973549065636002,
+          "largest_change": 0.008649695664644241,
+          "nonfinite": 0
+        }
+      ]
+    },
+    "control": {
+      "updates": 48,
+      "differences": {
+        "step": 0,
+        "offsets": 0,
+        "loss": 0,
+        "grad": 0,
+        "lr": 0
+      },
+      "tensors": 132,
+      "byte_identical": 132,
+      "unequal_values": 0,
+      "max_absolute_delta": 0.0,
+      "same_sample": true,
+      "same_values": true
+    }
+  },
+  "pilot_bytes": 4218204100
+}

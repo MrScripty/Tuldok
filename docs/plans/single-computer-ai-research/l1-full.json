@@ -1,0 +1,659 @@
+{
+  "format": "tuldok_matrix_review_v1",
+  "matrix": "529cdcce9e1e4b78621a8400b5ee0c848b3933dd7850c27d7e95b3ff7fa2b862",
+  "name": "span",
+  "stage": "final",
+  "target": "benchmarks/span-final",
+  "control": "full",
+  "finalist": "local",
+  "metric": "nll",
+  "seeds": [
+    17,
+    29
+  ],
+  "plans": {
+    "full": {
+      "steps": 46,
+      "training": {
+        "convention": "dense-decoder-v1",
+        "variant": "full",
+        "flops_per_step": "80733536256",
+        "warmup_steps": 2,
+        "total_flops": "3875209740288"
+      }
+    },
+    "local": {
+      "steps": 46,
+      "training": {
+        "convention": "dense-decoder-v1",
+        "variant": "local",
+        "flops_per_step": "80733536256",
+        "warmup_steps": 2,
+        "total_flops": "3875209740288"
+      }
+    }
+  },
+  "per_fit_flops": "3875209740288",
+  "training_flops": "15500838961152",
+  "subjects": [
+    "span-full-s17",
+    "span-local-s17",
+    "span-full-s29",
+    "span-local-s29"
+  ],
+  "warnings": [
+    "FLOPs are trainer estimates. Check the convention, seed handling and case provenance.",
+    "Comparisons share controls. Intervals are marginal and conditional on the cases.",
+    "Final evaluation reuses the selected fits. Selection can bias fit-level inference."
+  ],
+  "selection": {
+    "original": "2695e9723c6f968db5d3264bc3876dc31d9efb103294bd26b499d0f5f361c6d6",
+    "current": "2695e9723c6f968db5d3264bc3876dc31d9efb103294bd26b499d0f5f361c6d6",
+    "same_runs": true
+  },
+  "validation": {
+    "runs": {
+      "span-full-s17": "0a8d745c2131499c8fb4592879d9be48",
+      "span-full-s29": "c7abb762b3e043aaab276ae6a4590f6a",
+      "span-local-s17": "22007b50e2614796bf057f5449c9df89",
+      "span-local-s29": "84e0938faed344c9bf4f88c30257a1cc"
+    },
+    "fits": {
+      "span-full-s17": {
+        "run": "a5523d80f7354eedb51a49c803436549",
+        "seconds": 83.033,
+        "device": "cpu",
+        "window": {
+          "unit": "tokens",
+          "steps": 46,
+          "units": 11776,
+          "format": "tuldok_work_v3",
+          "timing": "host",
+          "training": {
+            "variant": "full",
+            "convention": "dense-decoder-v1",
+            "total_flops": "3875209740288",
+            "warmup_steps": 2,
+            "flops_per_step": "80733536256"
+          },
+          "workload": "python-bytes",
+          "precision": "fp32",
+          "batch_size": 2,
+          "compute_ns": 70002478039,
+          "elapsed_ns": 76900201534,
+          "data_wait_ns": 14904429,
+          "context_length": 128
+        }
+      },
+      "span-local-s17": {
+        "run": "27c5c0d49f394f1d9a0be588947b5361",
+        "seconds": 73.558,
+        "device": "cpu",
+        "window": {
+          "unit": "tokens",
+          "steps": 46,
+          "units": 11776,
+          "format": "tuldok_work_v3",
+          "timing": "host",
+          "training": {
+            "variant": "local",
+            "convention": "dense-decoder-v1",
+            "total_flops": "3875209740288",
+            "warmup_steps": 2,
+            "flops_per_step": "80733536256"
+          },
+          "workload": "python-bytes",
+          "precision": "fp32",
+          "batch_size": 2,
+          "compute_ns": 66809040093,
+          "elapsed_ns": 67594544785,
+          "data_wait_ns": 13985727,
+          "context_length": 128
+        }
+      },
+      "span-full-s29": {
+        "run": "6abe96c7f0c14ebd9d99d93800165d55",
+        "seconds": 78.551,
+        "device": "cpu",
+        "window": {
+          "unit": "tokens",
+          "steps": 46,
+          "units": 11776,
+          "format": "tuldok_work_v3",
+          "timing": "host",
+          "training": {
+            "variant": "full",
+            "convention": "dense-decoder-v1",
+            "total_flops": "3875209740288",
+            "warmup_steps": 2,
+            "flops_per_step": "80733536256"
+          },
+          "workload": "python-bytes",
+          "precision": "fp32",
+          "batch_size": 2,
+          "compute_ns": 64906181088,
+          "elapsed_ns": 68057035023,
+          "data_wait_ns": 29620282,
+          "context_length": 128
+        }
+      },
+      "span-local-s29": {
+        "run": "d11f65ef85304fb98a1de2541db43563",
+        "seconds": 34.594,
+        "device": "cpu",
+        "window": {
+          "unit": "tokens",
+          "steps": 46,
+          "units": 11776,
+          "format": "tuldok_work_v3",
+          "timing": "host",
+          "training": {
+            "variant": "local",
+            "convention": "dense-decoder-v1",
+            "total_flops": "3875209740288",
+            "warmup_steps": 2,
+            "flops_per_step": "80733536256"
+          },
+          "workload": "python-bytes",
+          "precision": "fp32",
+          "batch_size": 2,
+          "compute_ns": 23212850481,
+          "elapsed_ns": 29932897188,
+          "data_wait_ns": 7589071,
+          "context_length": 128
+        }
+      }
+    },
+    "comparisons": {
+      "local": {
+        "format": "tuldok_uncertainty_v1",
+        "status": "estimated",
+        "benchmark": {
+          "reference": "benchmarks/span-validation",
+          "commit": "f6053c3fd770e3278bb4b70743c68b67fda3ef41",
+          "metric": {
+            "id": "nll",
+            "title": "Next-byte negative log likelihood",
+            "units": "nats",
+            "better": "lower"
+          },
+          "cases": {
+            "dataset": "datasets/python",
+            "split": "validation",
+            "count": 32
+          },
+          "inputs": {
+            "data": {
+              "output": "validation",
+              "run_id": "34ed4aa0907f467aac3b395837ab3c4c",
+              "reference": "datasets/python"
+            }
+          },
+          "evaluator_sha256": "ae346ef469497a45c30f4118ee8742003575358189cc58e9fb8bfb325d8f894b"
+        },
+        "unit": "fit",
+        "group_by": [],
+        "contrast": "candidate_minus_baseline",
+        "weighting": "equal_at_each_level",
+        "independence": "assumed",
+        "pairs": [
+          {
+            "baseline": {
+              "run": "0a8d745c2131499c8fb4592879d9be48",
+              "subject": "span-full-s17",
+              "content_sha256": "6526c03ff0ddcdaa33fdb53eb0ef4f46c7ab8c2205f6e6c6d106d9bcbffb8cf5",
+              "fit": {
+                "run": "a5523d80f7354eedb51a49c803436549",
+                "reference": "recipes/span-full-s17",
+                "commit": "f6053c3fd770e3278bb4b70743c68b67fda3ef41",
+                "seed": 17,
+                "continued": false,
+                "design_sha256": "2c888217dd452e8a6791795975b1366e839ed6559f598997fb7d609138b20372"
+              },
+              "training_runs": [
+                "a5523d80f7354eedb51a49c803436549"
+              ]
+            },
+            "candidate": {
+              "run": "22007b50e2614796bf057f5449c9df89",
+              "subject": "span-local-s17",
+              "content_sha256": "67f4eb7b96c9e159514e2970783a39e612811e0a49206ab21ada7a1afa6370af",
+              "fit": {
+                "run": "27c5c0d49f394f1d9a0be588947b5361",
+                "reference": "recipes/span-local-s17",
+                "commit": "f6053c3fd770e3278bb4b70743c68b67fda3ef41",
+                "seed": 17,
+                "continued": false,
+                "design_sha256": "e78c138a6e2bb9c67aafbb35c48d0a1742debfc94d66224c3795e0b8ce26b570"
+              },
+              "training_runs": [
+                "27c5c0d49f394f1d9a0be588947b5361"
+              ]
+            },
+            "keys": 32,
+            "cases": 32,
+            "paired": 32,
+            "missing": 0,
+            "missing_examples": [],
+            "missing_truncated": false
+          },
+          {
+            "baseline": {
+              "run": "c7abb762b3e043aaab276ae6a4590f6a",
+              "subject": "span-full-s29",
+              "content_sha256": "bee132dc6c670e81020eb1c0a9d9dacdfda9640d1e23741dc7934cec18687eca",
+              "fit": {
+                "run": "6abe96c7f0c14ebd9d99d93800165d55",
+                "reference": "recipes/span-full-s29",
+                "commit": "f6053c3fd770e3278bb4b70743c68b67fda3ef41",
+                "seed": 29,
+                "continued": false,
+                "design_sha256": "2c888217dd452e8a6791795975b1366e839ed6559f598997fb7d609138b20372"
+              },
+              "training_runs": [
+                "6abe96c7f0c14ebd9d99d93800165d55"
+              ]
+            },
+            "candidate": {
+              "run": "84e0938faed344c9bf4f88c30257a1cc",
+              "subject": "span-local-s29",
+              "content_sha256": "6124810c29691672f4910f0a33509946cc63b1b1b9411de33c08a2a033a3a7e6",
+              "fit": {
+                "run": "d11f65ef85304fb98a1de2541db43563",
+                "reference": "recipes/span-local-s29",
+                "commit": "f6053c3fd770e3278bb4b70743c68b67fda3ef41",
+                "seed": 29,
+                "continued": false,
+                "design_sha256": "e78c138a6e2bb9c67aafbb35c48d0a1742debfc94d66224c3795e0b8ce26b570"
+              },
+              "training_runs": [
+                "d11f65ef85304fb98a1de2541db43563"
+              ]
+            },
+            "keys": 32,
+            "cases": 32,
+            "paired": 32,
+            "missing": 0,
+            "missing_examples": [],
+            "missing_truncated": false
+          }
+        ],
+        "shared_training_runs": [],
+        "units": 2,
+        "estimate": {
+          "baseline": 3.139449218324444,
+          "candidate": 3.120793300033256,
+          "difference": -0.018655918291187845
+        },
+        "interval": {
+          "low": -0.02213625199510716,
+          "high": -0.015175584587268531,
+          "level": 0.95,
+          "resamples": 2000,
+          "seed": 20261119,
+          "method": "paired_unit_percentile"
+        },
+        "examples": [
+          {
+            "unit": 0,
+            "baseline": 3.1514643853879534,
+            "candidate": 3.129328133392846,
+            "difference": -0.02213625199510716,
+            "baseline_seed": 17
+          },
+          {
+            "unit": 1,
+            "baseline": 3.127434051260934,
+            "candidate": 3.1122584666736657,
+            "difference": -0.015175584587268531,
+            "baseline_seed": 29
+          }
+        ],
+        "truncated": false,
+        "issues": [],
+        "warnings": [
+          "Few units. Percentile interval coverage can be poor. Collect additional independent units."
+        ]
+      }
+    },
+    "regressions": {
+      "local": {
+        "cases": 32,
+        "worse": 2,
+        "examples": [
+          {
+            "case": "email/_encoded_words.py@1372",
+            "difference": 0.0045109461061656475,
+            "paired_differences": [
+              0.006026271730661392,
+              0.002995620481669903
+            ]
+          },
+          {
+            "case": "asyncio/queues.py@521",
+            "difference": 0.0042112115770578384,
+            "paired_differences": [
+              0.0034129321575164795,
+              0.005009490996599197
+            ]
+          }
+        ]
+      }
+    },
+    "complete": true
+  },
+  "action": "report",
+  "runs": {
+    "span-full-s17": "20e135f9a23b497dadfa9f4044b5c512",
+    "span-full-s29": "328ccc8d19dc4d3c8a99e9db88223aa1",
+    "span-local-s17": "16516184611b4c5ebd52a28a8874c1a8",
+    "span-local-s29": "a5313b7a1cdf44f9935c253532c6177a"
+  },
+  "fits": {
+    "span-full-s17": {
+      "run": "a5523d80f7354eedb51a49c803436549",
+      "seconds": 83.033,
+      "device": "cpu",
+      "window": {
+        "unit": "tokens",
+        "steps": 46,
+        "units": 11776,
+        "format": "tuldok_work_v3",
+        "timing": "host",
+        "training": {
+          "variant": "full",
+          "convention": "dense-decoder-v1",
+          "total_flops": "3875209740288",
+          "warmup_steps": 2,
+          "flops_per_step": "80733536256"
+        },
+        "workload": "python-bytes",
+        "precision": "fp32",
+        "batch_size": 2,
+        "compute_ns": 70002478039,
+        "elapsed_ns": 76900201534,
+        "data_wait_ns": 14904429,
+        "context_length": 128
+      }
+    },
+    "span-local-s17": {
+      "run": "27c5c0d49f394f1d9a0be588947b5361",
+      "seconds": 73.558,
+      "device": "cpu",
+      "window": {
+        "unit": "tokens",
+        "steps": 46,
+        "units": 11776,
+        "format": "tuldok_work_v3",
+        "timing": "host",
+        "training": {
+          "variant": "local",
+          "convention": "dense-decoder-v1",
+          "total_flops": "3875209740288",
+          "warmup_steps": 2,
+          "flops_per_step": "80733536256"
+        },
+        "workload": "python-bytes",
+        "precision": "fp32",
+        "batch_size": 2,
+        "compute_ns": 66809040093,
+        "elapsed_ns": 67594544785,
+        "data_wait_ns": 13985727,
+        "context_length": 128
+      }
+    },
+    "span-full-s29": {
+      "run": "6abe96c7f0c14ebd9d99d93800165d55",
+      "seconds": 78.551,
+      "device": "cpu",
+      "window": {
+        "unit": "tokens",
+        "steps": 46,
+        "units": 11776,
+        "format": "tuldok_work_v3",
+        "timing": "host",
+        "training": {
+          "variant": "full",
+          "convention": "dense-decoder-v1",
+          "total_flops": "3875209740288",
+          "warmup_steps": 2,
+          "flops_per_step": "80733536256"
+        },
+        "workload": "python-bytes",
+        "precision": "fp32",
+        "batch_size": 2,
+        "compute_ns": 64906181088,
+        "elapsed_ns": 68057035023,
+        "data_wait_ns": 29620282,
+        "context_length": 128
+      }
+    },
+    "span-local-s29": {
+      "run": "d11f65ef85304fb98a1de2541db43563",
+      "seconds": 34.594,
+      "device": "cpu",
+      "window": {
+        "unit": "tokens",
+        "steps": 46,
+        "units": 11776,
+        "format": "tuldok_work_v3",
+        "timing": "host",
+        "training": {
+          "variant": "local",
+          "convention": "dense-decoder-v1",
+          "total_flops": "3875209740288",
+          "warmup_steps": 2,
+          "flops_per_step": "80733536256"
+        },
+        "workload": "python-bytes",
+        "precision": "fp32",
+        "batch_size": 2,
+        "compute_ns": 23212850481,
+        "elapsed_ns": 29932897188,
+        "data_wait_ns": 7589071,
+        "context_length": 128
+      }
+    }
+  },
+  "comparisons": {
+    "local": {
+      "format": "tuldok_uncertainty_v1",
+      "status": "estimated",
+      "benchmark": {
+        "reference": "benchmarks/span-final",
+        "commit": "658ccef20cfc0b4f6d440a2475becc8278d7c6bb",
+        "metric": {
+          "id": "nll",
+          "title": "Next-byte negative log likelihood",
+          "units": "nats",
+          "better": "lower"
+        },
+        "cases": {
+          "dataset": "datasets/python",
+          "split": "test",
+          "count": 32
+        },
+        "inputs": {
+          "data": {
+            "output": "test",
+            "run_id": "34ed4aa0907f467aac3b395837ab3c4c",
+            "reference": "datasets/python"
+          }
+        },
+        "evaluator_sha256": "78aae80e7399f11fac0770f9aaf013873adf9ed736468014a6bfb97ac746cf94"
+      },
+      "unit": "fit",
+      "group_by": [],
+      "contrast": "candidate_minus_baseline",
+      "weighting": "equal_at_each_level",
+      "independence": "assumed",
+      "pairs": [
+        {
+          "baseline": {
+            "run": "20e135f9a23b497dadfa9f4044b5c512",
+            "subject": "span-full-s17",
+            "content_sha256": "00af2cb14b29d87b74ff16730d7b08d2080d28abbcc0970779e785ffc627f180",
+            "fit": {
+              "run": "a5523d80f7354eedb51a49c803436549",
+              "reference": "recipes/span-full-s17",
+              "commit": "f6053c3fd770e3278bb4b70743c68b67fda3ef41",
+              "seed": 17,
+              "continued": false,
+              "design_sha256": "2c888217dd452e8a6791795975b1366e839ed6559f598997fb7d609138b20372"
+            },
+            "training_runs": [
+              "a5523d80f7354eedb51a49c803436549"
+            ]
+          },
+          "candidate": {
+            "run": "16516184611b4c5ebd52a28a8874c1a8",
+            "subject": "span-local-s17",
+            "content_sha256": "4b32f35f2be2253fe0cfba6a92bcd1f241568523afdd18f5bc01883449330bf9",
+            "fit": {
+              "run": "27c5c0d49f394f1d9a0be588947b5361",
+              "reference": "recipes/span-local-s17",
+              "commit": "f6053c3fd770e3278bb4b70743c68b67fda3ef41",
+              "seed": 17,
+              "continued": false,
+              "design_sha256": "e78c138a6e2bb9c67aafbb35c48d0a1742debfc94d66224c3795e0b8ce26b570"
+            },
+            "training_runs": [
+              "27c5c0d49f394f1d9a0be588947b5361"
+            ]
+          },
+          "keys": 32,
+          "cases": 32,
+          "paired": 32,
+          "missing": 0,
+          "missing_examples": [],
+          "missing_truncated": false
+        },
+        {
+          "baseline": {
+            "run": "328ccc8d19dc4d3c8a99e9db88223aa1",
+            "subject": "span-full-s29",
+            "content_sha256": "91b6e51e226b969287d6fe67ecf0ff1b2342631483d3e7831b370e97c56e123e",
+            "fit": {
+              "run": "6abe96c7f0c14ebd9d99d93800165d55",
+              "reference": "recipes/span-full-s29",
+              "commit": "f6053c3fd770e3278bb4b70743c68b67fda3ef41",
+              "seed": 29,
+              "continued": false,
+              "design_sha256": "2c888217dd452e8a6791795975b1366e839ed6559f598997fb7d609138b20372"
+            },
+            "training_runs": [
+              "6abe96c7f0c14ebd9d99d93800165d55"
+            ]
+          },
+          "candidate": {
+            "run": "a5313b7a1cdf44f9935c253532c6177a",
+            "subject": "span-local-s29",
+            "content_sha256": "7ed5ab200943e8e4945a870b20e035ca1632d24f294ebf5a1d1f5a76ad1bea4b",
+            "fit": {
+              "run": "d11f65ef85304fb98a1de2541db43563",
+              "reference": "recipes/span-local-s29",
+              "commit": "f6053c3fd770e3278bb4b70743c68b67fda3ef41",
+              "seed": 29,
+              "continued": false,
+              "design_sha256": "e78c138a6e2bb9c67aafbb35c48d0a1742debfc94d66224c3795e0b8ce26b570"
+            },
+            "training_runs": [
+              "d11f65ef85304fb98a1de2541db43563"
+            ]
+          },
+          "keys": 32,
+          "cases": 32,
+          "paired": 32,
+          "missing": 0,
+          "missing_examples": [],
+          "missing_truncated": false
+        }
+      ],
+      "shared_training_runs": [],
+      "units": 2,
+      "estimate": {
+        "baseline": 3.151734351515188,
+        "candidate": 3.121947341489431,
+        "difference": -0.0297870100257569
+      },
+      "interval": {
+        "low": -0.04412480465543922,
+        "high": -0.015449215396074578,
+        "level": 0.95,
+        "resamples": 2000,
+        "seed": 20261119,
+        "method": "paired_unit_percentile"
+      },
+      "examples": [
+        {
+          "unit": 0,
+          "baseline": 3.1608070796792163,
+          "candidate": 3.116682275023777,
+          "difference": -0.04412480465543922,
+          "baseline_seed": 17
+        },
+        {
+          "unit": 1,
+          "baseline": 3.1426616233511595,
+          "candidate": 3.127212407955085,
+          "difference": -0.015449215396074578,
+          "baseline_seed": 29
+        }
+      ],
+      "truncated": false,
+      "issues": [],
+      "warnings": [
+        "Few units. Percentile interval coverage can be poor. Collect additional independent units."
+      ]
+    }
+  },
+  "regressions": {
+    "local": {
+      "cases": 32,
+      "worse": 6,
+      "examples": [
+        {
+          "case": "urllib/parse.py@32508",
+          "difference": 0.00817666482180357,
+          "paired_differences": [
+            0.008982439059764147,
+            0.007370890583842993
+          ]
+        },
+        {
+          "case": "multiprocessing/resource_sharer.py@3263",
+          "difference": 0.008064628229476511,
+          "paired_differences": [
+            0.06219511362724006,
+            -0.04606585716828704
+          ]
+        },
+        {
+          "case": "multiprocessing/resource_tracker.py@1157",
+          "difference": 0.007732783327810466,
+          "paired_differences": [
+            -0.01657324400730431,
+            0.03203881066292524
+          ]
+        },
+        {
+          "case": "importlib/_abc.py@370",
+          "difference": 0.004142877645790577,
+          "paired_differences": [
+            0.017368702217936516,
+            -0.009082946926355362
+          ]
+        },
+        {
+          "case": "importlib/__init__.py@1830",
+          "difference": 0.0002638413570821285,
+          "paired_differences": [
+            0.002351399976760149,
+            -0.001823717262595892
+          ]
+        }
+      ]
+    }
+  },
+  "complete": true
+}

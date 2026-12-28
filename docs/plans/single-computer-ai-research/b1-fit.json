@@ -1,0 +1,209 @@
+{
+  "byte-decoder": {
+    "direct": {
+      "parameters": 50563072,
+      "estimated_flops_per_step": 80733536256,
+      "timed_tokens": 11776,
+      "seconds": 37.79063233399938,
+      "tokens_per_second": 311.61161570205843,
+      "snapshots": [
+        {
+          "step": 24,
+          "seconds": 0.39730901299844845,
+          "size": 606915037
+        }
+      ],
+      "peak_rss_kib": 1236216,
+      "start_step": 0,
+      "window": null
+    },
+    "dvc": {
+      "parameters": 50563072,
+      "estimated_flops_per_step": 80733536256,
+      "timed_tokens": 11776,
+      "seconds": 38.388043161001406,
+      "tokens_per_second": 306.76218505358185,
+      "snapshots": [
+        {
+          "step": 24,
+          "seconds": 0.36966602499887813,
+          "size": 606915037
+        }
+      ],
+      "peak_rss_kib": 1237104,
+      "start_step": 0,
+      "window": null
+    },
+    "tuldok": {
+      "parameters": 50563072,
+      "estimated_flops_per_step": 80733536256,
+      "timed_tokens": 11776,
+      "seconds": 53.99709976200029,
+      "tokens_per_second": 218.08578704975554,
+      "snapshots": [
+        {
+          "step": 24,
+          "seconds": 11.088421763000952,
+          "size": 606915037
+        }
+      ],
+      "peak_rss_kib": 1237832,
+      "start_step": 0,
+      "window": {
+        "format": "tuldok_work_v3",
+        "workload": "python-bytes",
+        "unit": "tokens",
+        "batch_size": 2,
+        "context_length": 128,
+        "precision": "fp32",
+        "timing": "host",
+        "steps": 46,
+        "units": 11776,
+        "elapsed_ns": 53996980953,
+        "data_wait_ns": 6525674,
+        "compute_ns": 42897834417,
+        "training": {
+          "convention": "dense-decoder-v1",
+          "variant": "full",
+          "flops_per_step": "80733536256",
+          "warmup_steps": 2,
+          "total_flops": "3875209740288"
+        }
+      }
+    }
+  },
+  "character-flow": {
+    "direct": {
+      "parameters": 1399568,
+      "seconds": 13.388369563999731,
+      "snapshots": [
+        {
+          "update": 800,
+          "seconds": 0.030444455001997994,
+          "bytes": 22439947
+        }
+      ],
+      "peak_rss_kib": 429864,
+      "flops_per_step": 508690432,
+      "timed_images": 102272,
+      "window": null
+    },
+    "dvc": {
+      "parameters": 1399568,
+      "seconds": 13.537602009000693,
+      "snapshots": [
+        {
+          "update": 800,
+          "seconds": 0.03058229100133758,
+          "bytes": 22439947
+        }
+      ],
+      "peak_rss_kib": 391772,
+      "flops_per_step": 508690432,
+      "timed_images": 102272,
+      "window": null
+    },
+    "tuldok": {
+      "parameters": 1399568,
+      "seconds": 13.643068057001074,
+      "snapshots": [
+        {
+          "update": 800,
+          "seconds": 0.04583292999814148,
+          "bytes": 22439947
+        }
+      ],
+      "peak_rss_kib": 392368,
+      "flops_per_step": 508690432,
+      "timed_images": 102272,
+      "window": {
+        "format": "tuldok_work_v3",
+        "workload": "kmnist-flow",
+        "unit": "images",
+        "batch_size": 64,
+        "context_length": null,
+        "precision": "fp32",
+        "timing": "host",
+        "steps": 1598,
+        "units": 102272,
+        "elapsed_ns": 13642981062,
+        "data_wait_ns": 361137824,
+        "compute_ns": 13137243474,
+        "training": {
+          "convention": "flow-dense-v1",
+          "variant": "add",
+          "flops_per_step": "508690432",
+          "warmup_steps": 2,
+          "total_flops": "813904691200"
+        }
+      }
+    }
+  },
+  "plume-world": {
+    "direct": {
+      "parameters": 2981,
+      "seconds": 7.419309761000477,
+      "snapshots": [
+        {
+          "update": 600,
+          "seconds": 0.008457512998575112,
+          "bytes": 54037
+        }
+      ],
+      "peak_rss_kib": 429864,
+      "flops_per_step": 236556288,
+      "timed_windows": 7188,
+      "window": null
+    },
+    "dvc": {
+      "parameters": 2981,
+      "seconds": 9.918341595002858,
+      "snapshots": [
+        {
+          "update": 600,
+          "seconds": 0.008793757999228546,
+          "bytes": 54037
+        }
+      ],
+      "peak_rss_kib": 393256,
+      "flops_per_step": 236556288,
+      "timed_windows": 7188,
+      "window": null
+    },
+    "tuldok": {
+      "parameters": 2981,
+      "seconds": 7.46714291799799,
+      "snapshots": [
+        {
+          "update": 600,
+          "seconds": 0.028684404998784885,
+          "bytes": 54037
+        }
+      ],
+      "peak_rss_kib": 394308,
+      "flops_per_step": 236556288,
+      "timed_windows": 7188,
+      "window": {
+        "format": "tuldok_work_v3",
+        "workload": "plume-world",
+        "unit": "windows",
+        "batch_size": 6,
+        "context_length": null,
+        "precision": "fp32",
+        "timing": "host",
+        "steps": 1198,
+        "units": 7188,
+        "elapsed_ns": 7467085903,
+        "data_wait_ns": 102631600,
+        "compute_ns": 7288047211,
+        "training": {
+          "convention": "plume-dense-v1",
+          "variant": "gather",
+          "flops_per_step": "236556288",
+          "warmup_steps": 2,
+          "total_flops": "283867545600"
+        }
+      }
+    }
+  }
+}

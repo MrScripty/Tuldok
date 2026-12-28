@@ -1,0 +1,73 @@
+{
+  "format": "tuldok_budget_v1",
+  "hours": 8,
+  "target_units": null,
+  "workload": "toy-decoder",
+  "unit": "tokens",
+  "runs": [
+    {
+      "run": "242e2b4377af4e53be478c220fa6bd14",
+      "reference": "steps/longer",
+      "commit": "",
+      "scratch": true,
+      "device": "cpu",
+      "window": {
+        "unit": "tokens",
+        "steps": 850,
+        "units": 652800,
+        "format": "tuldok_work_v2",
+        "phases": {
+          "snapshot": {
+            "count": 8,
+            "every": 100,
+            "elapsed_ns": 4165980,
+            "retained_bytes": 1483400
+          },
+          "validation": {
+            "count": 21,
+            "every": 40,
+            "elapsed_ns": 242551617,
+            "retained_bytes": 0
+          }
+        },
+        "timing": "host",
+        "workload": "toy-decoder",
+        "precision": "fp32",
+        "batch_size": 8,
+        "compute_ns": 2578122875,
+        "elapsed_ns": 2842809895,
+        "data_wait_ns": 12642245,
+        "context_length": 96
+      },
+      "seconds": 4.039,
+      "units_per_second": 229631.95715202758,
+      "outside_seconds": 1.196190105,
+      "budget_units": 6605812992,
+      "budget_linear_output_bytes": 16887171977,
+      "target_seconds": null,
+      "target_fits": null,
+      "fixed_output_bytes": 1668825,
+      "linear_output_bytes": null,
+      "peak_compute_bytes": null,
+      "schedule": {
+        "units_per_step": 768,
+        "target_steps": null,
+        "budget_steps": 8601319,
+        "target_output_bytes": null,
+        "budget_output_bytes": 15949145950,
+        "unobserved": [],
+        "counts": {
+          "snapshot": {
+            "target": null,
+            "budget": 86013
+          },
+          "validation": {
+            "target": null,
+            "budget": 215032
+          }
+        }
+      }
+    }
+  ],
+  "actual": null
+}

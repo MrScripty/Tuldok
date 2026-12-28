@@ -1,0 +1,457 @@
+{
+  "format": "tuldok_budget_v1",
+  "hours": 1,
+  "target_units": 1228800,
+  "workload": "toy-decoder",
+  "unit": "tokens",
+  "runs": [
+    {
+      "run": "5be35cb209c14a91b993cfbebfc8532b",
+      "reference": "steps/reference",
+      "commit": "",
+      "scratch": true,
+      "device": "cpu",
+      "window": {
+        "unit": "tokens",
+        "steps": 160,
+        "units": 122880,
+        "format": "tuldok_work_v1",
+        "timing": "host",
+        "workload": "toy-decoder",
+        "precision": "fp32",
+        "batch_size": 8,
+        "compute_ns": 971728756,
+        "elapsed_ns": 980052957,
+        "data_wait_ns": 6443844,
+        "context_length": 96
+      },
+      "seconds": 3.776,
+      "units_per_second": 125380.97979536018,
+      "outside_seconds": 2.795947043,
+      "budget_units": 451020968,
+      "budget_linear_output_bytes": 680587264,
+      "target_seconds": 12.596476613,
+      "target_fits": true,
+      "fixed_output_bytes": 185425,
+      "linear_output_bytes": 1854250,
+      "peak_compute_bytes": null
+    },
+    {
+      "run": "473db3a4a58146acb138b176121b5b12",
+      "reference": "steps/profile",
+      "commit": "",
+      "scratch": true,
+      "device": "cpu",
+      "window": {
+        "unit": "tokens",
+        "steps": 160,
+        "units": 122880,
+        "format": "tuldok_work_v1",
+        "timing": "host",
+        "workload": "toy-decoder",
+        "precision": "fp32",
+        "batch_size": 8,
+        "compute_ns": 1027609451,
+        "elapsed_ns": 1035916412,
+        "data_wait_ns": 6362430,
+        "context_length": 96
+      },
+      "seconds": 3.71,
+      "units_per_second": 118619.60924314422,
+      "outside_seconds": 2.674083588,
+      "budget_units": 426713394,
+      "budget_linear_output_bytes": 643907317,
+      "target_seconds": 13.033247708,
+      "target_fits": true,
+      "fixed_output_bytes": 185425,
+      "linear_output_bytes": 1854250,
+      "peak_compute_bytes": null,
+      "memory_report": {
+        "format": "tuldok_memory_v1",
+        "samples": [
+          {
+            "phase": "attention",
+            "devices": {
+              "cpu": {
+                "allocator": null,
+                "inputs_bytes": 6208,
+                "tensor_bytes": 1536860,
+                "buffers_bytes": 0,
+                "weights_bytes": 182528,
+                "gradients_bytes": 0,
+                "optimizer_bytes": 365084,
+                "temporary_bytes": null,
+                "activations_bytes": 983040
+              }
+            },
+            "skipped_tensors": 0
+          },
+          {
+            "phase": "loss",
+            "devices": {
+              "cpu": {
+                "allocator": null,
+                "inputs_bytes": 6208,
+                "tensor_bytes": 1346400,
+                "buffers_bytes": 0,
+                "weights_bytes": 182528,
+                "gradients_bytes": 0,
+                "optimizer_bytes": 365084,
+                "temporary_bytes": 6144,
+                "activations_bytes": 786436
+              }
+            },
+            "skipped_tensors": 0
+          },
+          {
+            "phase": "backward",
+            "devices": {
+              "cpu": {
+                "allocator": null,
+                "inputs_bytes": 6208,
+                "tensor_bytes": 1522784,
+                "buffers_bytes": 0,
+                "weights_bytes": 182528,
+                "gradients_bytes": 182528,
+                "optimizer_bytes": 365084,
+                "temporary_bytes": null,
+                "activations_bytes": 786436
+              }
+            },
+            "skipped_tensors": 0
+          },
+          {
+            "phase": "update",
+            "devices": {
+              "cpu": {
+                "allocator": null,
+                "inputs_bytes": 6208,
+                "tensor_bytes": 1522784,
+                "buffers_bytes": 0,
+                "weights_bytes": 182528,
+                "gradients_bytes": 182528,
+                "optimizer_bytes": 365084,
+                "temporary_bytes": null,
+                "activations_bytes": 786436
+              }
+            },
+            "skipped_tensors": 0
+          }
+        ]
+      }
+    },
+    {
+      "run": "6607911877d3493fbf582afd53d2d47e",
+      "reference": "steps/wide",
+      "commit": "",
+      "scratch": true,
+      "device": "cpu",
+      "window": {
+        "unit": "tokens",
+        "steps": 80,
+        "units": 122880,
+        "format": "tuldok_work_v1",
+        "timing": "host",
+        "workload": "toy-decoder",
+        "precision": "fp32",
+        "batch_size": 16,
+        "compute_ns": 1204635445,
+        "elapsed_ns": 1210446508,
+        "data_wait_ns": 4547321,
+        "context_length": 96
+      },
+      "seconds": 4.098,
+      "units_per_second": 101516.25799890366,
+      "outside_seconds": 2.887553492,
+      "budget_units": 365165395,
+      "budget_linear_output_bytes": 551031848,
+      "target_seconds": 14.992018572,
+      "target_fits": true,
+      "fixed_output_bytes": 185425,
+      "linear_output_bytes": 1854250,
+      "peak_compute_bytes": null,
+      "memory_report": {
+        "format": "tuldok_memory_v1",
+        "samples": [
+          {
+            "phase": "attention",
+            "devices": {
+              "cpu": {
+                "allocator": null,
+                "inputs_bytes": 12416,
+                "tensor_bytes": 2526108,
+                "buffers_bytes": 0,
+                "weights_bytes": 182528,
+                "gradients_bytes": 0,
+                "optimizer_bytes": 365084,
+                "temporary_bytes": null,
+                "activations_bytes": 1966080
+              }
+            },
+            "skipped_tensors": 0
+          },
+          {
+            "phase": "loss",
+            "devices": {
+              "cpu": {
+                "allocator": null,
+                "inputs_bytes": 12416,
+                "tensor_bytes": 2145184,
+                "buffers_bytes": 0,
+                "weights_bytes": 182528,
+                "gradients_bytes": 0,
+                "optimizer_bytes": 365084,
+                "temporary_bytes": 12288,
+                "activations_bytes": 1572868
+              }
+            },
+            "skipped_tensors": 0
+          },
+          {
+            "phase": "backward",
+            "devices": {
+              "cpu": {
+                "allocator": null,
+                "inputs_bytes": 12416,
+                "tensor_bytes": 2315424,
+                "buffers_bytes": 0,
+                "weights_bytes": 182528,
+                "gradients_bytes": 182528,
+                "optimizer_bytes": 365084,
+                "temporary_bytes": null,
+                "activations_bytes": 1572868
+              }
+            },
+            "skipped_tensors": 0
+          },
+          {
+            "phase": "update",
+            "devices": {
+              "cpu": {
+                "allocator": null,
+                "inputs_bytes": 12416,
+                "tensor_bytes": 2315424,
+                "buffers_bytes": 0,
+                "weights_bytes": 182528,
+                "gradients_bytes": 182528,
+                "optimizer_bytes": 365084,
+                "temporary_bytes": null,
+                "activations_bytes": 1572868
+              }
+            },
+            "skipped_tensors": 0
+          }
+        ]
+      }
+    },
+    {
+      "run": "484d9b29a22f44e9bd831e564da7c145",
+      "reference": "steps/short",
+      "commit": "",
+      "scratch": true,
+      "device": "cpu",
+      "window": {
+        "unit": "tokens",
+        "steps": 320,
+        "units": 122880,
+        "format": "tuldok_work_v1",
+        "timing": "host",
+        "workload": "toy-decoder",
+        "precision": "fp32",
+        "batch_size": 8,
+        "compute_ns": 851129108,
+        "elapsed_ns": 863965515,
+        "data_wait_ns": 9634887,
+        "context_length": 48
+      },
+      "seconds": 3.616,
+      "units_per_second": 142227.8989920101,
+      "outside_seconds": 2.752034485,
+      "budget_units": 511629020,
+      "budget_linear_output_bytes": 772044361,
+      "target_seconds": 11.391689635,
+      "target_fits": true,
+      "fixed_output_bytes": 185425,
+      "linear_output_bytes": 1854250,
+      "peak_compute_bytes": null,
+      "memory_report": {
+        "format": "tuldok_memory_v1",
+        "samples": [
+          {
+            "phase": "attention",
+            "devices": {
+              "cpu": {
+                "allocator": null,
+                "inputs_bytes": 3136,
+                "tensor_bytes": 1042268,
+                "buffers_bytes": 0,
+                "weights_bytes": 182528,
+                "gradients_bytes": 0,
+                "optimizer_bytes": 365084,
+                "temporary_bytes": null,
+                "activations_bytes": 491520
+              }
+            },
+            "skipped_tensors": 0
+          },
+          {
+            "phase": "loss",
+            "devices": {
+              "cpu": {
+                "allocator": null,
+                "inputs_bytes": 3136,
+                "tensor_bytes": 947040,
+                "buffers_bytes": 0,
+                "weights_bytes": 182528,
+                "gradients_bytes": 0,
+                "optimizer_bytes": 365084,
+                "temporary_bytes": 3072,
+                "activations_bytes": 393220
+              }
+            },
+            "skipped_tensors": 0
+          },
+          {
+            "phase": "backward",
+            "devices": {
+              "cpu": {
+                "allocator": null,
+                "inputs_bytes": 3136,
+                "tensor_bytes": 1126496,
+                "buffers_bytes": 0,
+                "weights_bytes": 182528,
+                "gradients_bytes": 182528,
+                "optimizer_bytes": 365084,
+                "temporary_bytes": null,
+                "activations_bytes": 393220
+              }
+            },
+            "skipped_tensors": 0
+          },
+          {
+            "phase": "update",
+            "devices": {
+              "cpu": {
+                "allocator": null,
+                "inputs_bytes": 3136,
+                "tensor_bytes": 1126496,
+                "buffers_bytes": 0,
+                "weights_bytes": 182528,
+                "gradients_bytes": 182528,
+                "optimizer_bytes": 365084,
+                "temporary_bytes": null,
+                "activations_bytes": 393220
+              }
+            },
+            "skipped_tensors": 0
+          }
+        ]
+      }
+    },
+    {
+      "run": "1237ef8478cb491ea7a6761b035438aa",
+      "reference": "steps/mixed",
+      "commit": "",
+      "scratch": true,
+      "device": "cpu",
+      "window": {
+        "unit": "tokens",
+        "steps": 160,
+        "units": 122880,
+        "format": "tuldok_work_v1",
+        "timing": "host",
+        "workload": "toy-decoder",
+        "precision": "amp-bf16",
+        "batch_size": 8,
+        "compute_ns": 1367093953,
+        "elapsed_ns": 1376088650,
+        "data_wait_ns": 6895001,
+        "context_length": 96
+      },
+      "seconds": 3.986,
+      "units_per_second": 89296.5725718325,
+      "outside_seconds": 2.60991135,
+      "budget_units": 321234605,
+      "budget_linear_output_bytes": 484740614,
+      "target_seconds": 16.37079785,
+      "target_fits": true,
+      "fixed_output_bytes": 185425,
+      "linear_output_bytes": 1854250,
+      "peak_compute_bytes": null,
+      "memory_report": {
+        "format": "tuldok_memory_v1",
+        "samples": [
+          {
+            "phase": "attention",
+            "devices": {
+              "cpu": {
+                "allocator": null,
+                "inputs_bytes": 6208,
+                "tensor_bytes": 1143644,
+                "buffers_bytes": 0,
+                "weights_bytes": 182528,
+                "gradients_bytes": 0,
+                "optimizer_bytes": 365084,
+                "temporary_bytes": null,
+                "activations_bytes": 589824
+              }
+            },
+            "skipped_tensors": 0
+          },
+          {
+            "phase": "loss",
+            "devices": {
+              "cpu": {
+                "allocator": null,
+                "inputs_bytes": 6208,
+                "tensor_bytes": 953184,
+                "buffers_bytes": 0,
+                "weights_bytes": 182528,
+                "gradients_bytes": 0,
+                "optimizer_bytes": 365084,
+                "temporary_bytes": 6144,
+                "activations_bytes": 393220
+              }
+            },
+            "skipped_tensors": 0
+          },
+          {
+            "phase": "backward",
+            "devices": {
+              "cpu": {
+                "allocator": null,
+                "inputs_bytes": 6208,
+                "tensor_bytes": 1129568,
+                "buffers_bytes": 0,
+                "weights_bytes": 182528,
+                "gradients_bytes": 182528,
+                "optimizer_bytes": 365084,
+                "temporary_bytes": null,
+                "activations_bytes": 393220
+              }
+            },
+            "skipped_tensors": 0
+          },
+          {
+            "phase": "update",
+            "devices": {
+              "cpu": {
+                "allocator": null,
+                "inputs_bytes": 6208,
+                "tensor_bytes": 1129568,
+                "buffers_bytes": 0,
+                "weights_bytes": 182528,
+                "gradients_bytes": 182528,
+                "optimizer_bytes": 365084,
+                "temporary_bytes": null,
+                "activations_bytes": 393220
+              }
+            },
+            "skipped_tensors": 0
+          }
+        ]
+      }
+    }
+  ],
+  "actual": null
+}

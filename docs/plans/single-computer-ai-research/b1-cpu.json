@@ -1,0 +1,1189 @@
+{
+  "protocol": "B1",
+  "quick": false,
+  "dvc": "3.68.0",
+  "python": "3.12.3",
+  "packages": {
+    "torch": "2.14.0+cpu",
+    "numpy": "2.3.5",
+    "safetensors": "0.8.0",
+    "pillow": "12.3.0"
+  },
+  "script": "a251bd2596a750d5a7f0706c9821982a015f0f13582fcb654b4d4372c2793025",
+  "studies": {
+    "byte-decoder": {
+      "profile": "reference",
+      "preparation_seconds": 0.6579060559997743,
+      "settings": {
+        "width": 512,
+        "layers": 16,
+        "heads": 8,
+        "context": 128,
+        "window": 0,
+        "batch": 2,
+        "precision": "fp32",
+        "threads": 1,
+        "seed": 17,
+        "device": "cpu",
+        "steps": 46,
+        "lr": 0.0004,
+        "dropout": 0.1,
+        "save_every": 24
+      },
+      "workflows": {
+        "direct": {
+          "setup_seconds": 0.0,
+          "requests": [
+            {
+              "task": "first",
+              "seconds": 44.89749966800082,
+              "stages": [
+                "data",
+                "fit",
+                "evaluate"
+              ],
+              "revision": "54908b52c643e6ac6d0b21cf57e06b698581b5e4",
+              "count": 1,
+              "position": 0,
+              "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed"
+            },
+            {
+              "task": "unchanged",
+              "seconds": null,
+              "stages": [],
+              "revision": "54908b52c643e6ac6d0b21cf57e06b698581b5e4",
+              "count": 1,
+              "position": 2,
+              "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed"
+            },
+            {
+              "task": "note",
+              "seconds": null,
+              "stages": [],
+              "revision": "bdb36834c51073065e030a758bf7b402171bb592",
+              "count": 1,
+              "position": 2,
+              "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 3.855098750998877,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "34168e2744a792f52c86fb7e8ea19e20933e9fa9",
+              "count": 2,
+              "position": 2,
+              "ranking": "ea5d1a8b2c64b894ddd406e8622d258a78e4df9a46f6a4b6506271c7ff267466"
+            },
+            {
+              "task": "unchanged",
+              "seconds": null,
+              "stages": [],
+              "revision": "34168e2744a792f52c86fb7e8ea19e20933e9fa9",
+              "count": 2,
+              "position": 1,
+              "ranking": "ea5d1a8b2c64b894ddd406e8622d258a78e4df9a46f6a4b6506271c7ff267466"
+            },
+            {
+              "task": "note",
+              "seconds": null,
+              "stages": [],
+              "revision": "e1e9e3ebfaeb5fb3aaace919f1bbf1956bdbc1a6",
+              "count": 2,
+              "position": 1,
+              "ranking": "ea5d1a8b2c64b894ddd406e8622d258a78e4df9a46f6a4b6506271c7ff267466"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 3.1858998679999786,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "c7c2adbd9c2a7f6f3587e28098e415f857cd1dba",
+              "count": 4,
+              "position": 1,
+              "ranking": "065dbdd9a3bf4d6399976783df8ea7aa18e4cb3e3a7ea8e7081ddca51808fbb4"
+            },
+            {
+              "task": "unchanged",
+              "seconds": null,
+              "stages": [],
+              "revision": "c7c2adbd9c2a7f6f3587e28098e415f857cd1dba",
+              "count": 4,
+              "position": 0,
+              "ranking": "065dbdd9a3bf4d6399976783df8ea7aa18e4cb3e3a7ea8e7081ddca51808fbb4"
+            },
+            {
+              "task": "note",
+              "seconds": null,
+              "stages": [],
+              "revision": "beb303ba4ef42bb6e0ab7326f807f6da07245e53",
+              "count": 4,
+              "position": 0,
+              "ranking": "065dbdd9a3bf4d6399976783df8ea7aa18e4cb3e3a7ea8e7081ddca51808fbb4"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 3.105183779000072,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "21fe5f9cf5cd581089654eb6baf29749b4c75039",
+              "count": 8,
+              "position": 0,
+              "ranking": "e560cb2fae5d4000398a9975269c2aa0c2cc5f7de8b79895a15ce43c647f35e6"
+            }
+          ],
+          "training": {
+            "parameters": 50563072,
+            "updates": 48,
+            "unit": "tokens",
+            "work": 11776,
+            "seconds": 37.79063233399938,
+            "rate": 311.61161570205843,
+            "peak_rss_kib": 1236216
+          }
+        },
+        "dvc": {
+          "setup_seconds": 0.7075111789999937,
+          "requests": [
+            {
+              "task": "first",
+              "seconds": 48.135968897000566,
+              "stages": [
+                "data",
+                "fit",
+                "evaluate"
+              ],
+              "revision": "ad4e89e60a7484d14cc8a441fca441d4c967d390",
+              "count": 1,
+              "position": 1,
+              "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed"
+            },
+            {
+              "task": "unchanged",
+              "seconds": 1.6663549320001039,
+              "stages": [],
+              "revision": "ceaa01eda945f5781c2e1250406004f2ecd29950",
+              "count": 1,
+              "position": 0,
+              "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed"
+            },
+            {
+              "task": "note",
+              "seconds": 1.7570404190009867,
+              "stages": [],
+              "revision": "b76377ebe08dbcd25801bf47bfab3a4aa1c0f24e",
+              "count": 1,
+              "position": 0,
+              "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 13.679628218000289,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "eb6023a83c40b50f566ad2b9ea20b8cc7b1bc1a0",
+              "count": 2,
+              "position": 0,
+              "ranking": "ea5d1a8b2c64b894ddd406e8622d258a78e4df9a46f6a4b6506271c7ff267466"
+            },
+            {
+              "task": "unchanged",
+              "seconds": 1.025878364998789,
+              "stages": [],
+              "revision": "9f32c6fb2d3aebb42fed8b9838076d42236903de",
+              "count": 2,
+              "position": 2,
+              "ranking": "ea5d1a8b2c64b894ddd406e8622d258a78e4df9a46f6a4b6506271c7ff267466"
+            },
+            {
+              "task": "note",
+              "seconds": 0.7984848939995572,
+              "stages": [],
+              "revision": "3f7f9c4ad99f777318e4c6981558a065b6b1c18a",
+              "count": 2,
+              "position": 2,
+              "ranking": "ea5d1a8b2c64b894ddd406e8622d258a78e4df9a46f6a4b6506271c7ff267466"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 3.9077607180006453,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "04c750f7dd273823eb6b00451a2982b47f09e806",
+              "count": 4,
+              "position": 2,
+              "ranking": "065dbdd9a3bf4d6399976783df8ea7aa18e4cb3e3a7ea8e7081ddca51808fbb4"
+            },
+            {
+              "task": "unchanged",
+              "seconds": 0.7906836080001085,
+              "stages": [],
+              "revision": "53333a5aa14a103bd841b0f6f17480c756c6cf45",
+              "count": 4,
+              "position": 1,
+              "ranking": "065dbdd9a3bf4d6399976783df8ea7aa18e4cb3e3a7ea8e7081ddca51808fbb4"
+            },
+            {
+              "task": "note",
+              "seconds": 0.8017214730025444,
+              "stages": [],
+              "revision": "69f03a2201c923b391d3dc07eee239ae10f87aad",
+              "count": 4,
+              "position": 1,
+              "ranking": "065dbdd9a3bf4d6399976783df8ea7aa18e4cb3e3a7ea8e7081ddca51808fbb4"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 3.931977034000738,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "9fba6e59b7f851a69a93589c89d894bb50a41564",
+              "count": 8,
+              "position": 1,
+              "ranking": "e560cb2fae5d4000398a9975269c2aa0c2cc5f7de8b79895a15ce43c647f35e6"
+            }
+          ],
+          "training": {
+            "parameters": 50563072,
+            "updates": 48,
+            "unit": "tokens",
+            "work": 11776,
+            "seconds": 38.388043161001406,
+            "rate": 306.76218505358185,
+            "peak_rss_kib": 1237104
+          }
+        },
+        "tuldok": {
+          "setup_seconds": 0.48921870200138073,
+          "requests": [
+            {
+              "task": "first",
+              "seconds": 68.1961275040012,
+              "stages": [
+                "data",
+                "fit",
+                "evaluate"
+              ],
+              "revision": "ae4899901562982ae8cb92f1de0dbf337e8ef017",
+              "count": 1,
+              "position": 2,
+              "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed"
+            },
+            {
+              "task": "unchanged",
+              "seconds": 0.5772923799995624,
+              "stages": [],
+              "revision": "ae4899901562982ae8cb92f1de0dbf337e8ef017",
+              "count": 1,
+              "position": 1,
+              "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed"
+            },
+            {
+              "task": "note",
+              "seconds": 0.8683952169994882,
+              "stages": [],
+              "revision": "4b3c3d7288ac184fcc793870211f3b18a7b41b04",
+              "count": 1,
+              "position": 1,
+              "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 4.104008705999149,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "f06fe5d3dd4f384443d2c3d1d81d0d0170cb3989",
+              "count": 2,
+              "position": 1,
+              "ranking": "ea5d1a8b2c64b894ddd406e8622d258a78e4df9a46f6a4b6506271c7ff267466"
+            },
+            {
+              "task": "unchanged",
+              "seconds": 0.37164580000171554,
+              "stages": [],
+              "revision": "f06fe5d3dd4f384443d2c3d1d81d0d0170cb3989",
+              "count": 2,
+              "position": 0,
+              "ranking": "ea5d1a8b2c64b894ddd406e8622d258a78e4df9a46f6a4b6506271c7ff267466"
+            },
+            {
+              "task": "note",
+              "seconds": 0.5393841479999537,
+              "stages": [],
+              "revision": "49116d491c7b37982998fcbb7e227c15064446cd",
+              "count": 2,
+              "position": 0,
+              "ranking": "ea5d1a8b2c64b894ddd406e8622d258a78e4df9a46f6a4b6506271c7ff267466"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 3.5610138779993576,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "d1a2a684a17ace83388fddd530a75b402010d344",
+              "count": 4,
+              "position": 0,
+              "ranking": "065dbdd9a3bf4d6399976783df8ea7aa18e4cb3e3a7ea8e7081ddca51808fbb4"
+            },
+            {
+              "task": "unchanged",
+              "seconds": 0.33963500499885413,
+              "stages": [],
+              "revision": "d1a2a684a17ace83388fddd530a75b402010d344",
+              "count": 4,
+              "position": 2,
+              "ranking": "065dbdd9a3bf4d6399976783df8ea7aa18e4cb3e3a7ea8e7081ddca51808fbb4"
+            },
+            {
+              "task": "note",
+              "seconds": 0.355445351000526,
+              "stages": [],
+              "revision": "3a13b5f189a7f6cbc6a5052c79304a968b766e12",
+              "count": 4,
+              "position": 2,
+              "ranking": "065dbdd9a3bf4d6399976783df8ea7aa18e4cb3e3a7ea8e7081ddca51808fbb4"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 3.594220992003102,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "f0c0b3c2e1fd3b0beef9ad951fd72125d81449e7",
+              "count": 8,
+              "position": 2,
+              "ranking": "e560cb2fae5d4000398a9975269c2aa0c2cc5f7de8b79895a15ce43c647f35e6"
+            }
+          ],
+          "training": {
+            "parameters": 50563072,
+            "updates": 48,
+            "unit": "tokens",
+            "work": 11776,
+            "seconds": 53.99709976200029,
+            "rate": 218.08578704975554,
+            "peak_rss_kib": 1237832
+          }
+        }
+      },
+      "sources": "43cc03cfad898095a0f73407b94a48e0245a845761b40ba8e39eed223f998c07",
+      "fingerprint": {
+        "observations": 32,
+        "scores": "f31a63c345dd56bed00379d6667a5527a7ad148362944c21b1804289f4f0d438",
+        "artifacts": "948e673bda9d4909ce09d04527d23c8a2d4c7d4ab5594a3172cb1636836669ca",
+        "dataset": "a6ef05ea78e0d784fc89045d32b7266e0a28359abd9deda48761dfa190b05b07",
+        "weights": {
+          "model.safetensors": "2ded5282a5d95ca7e6457a50b6d3a7b1b71601c4700de911f6202be80c2b366c"
+        },
+        "trace": "761b8328565b8d87f90230803af32d9b98875d7696559bf2a1583a2642da2c0b",
+        "checkpoint": "0db7930d5f6bef32287ea6da949c4395e098621a332c1f81259ede3db7da7b5c"
+      },
+      "median_seconds": {
+        "direct": {
+          "evaluator": 3.1858998679999786
+        },
+        "dvc": {
+          "unchanged": 1.025878364998789,
+          "note": 0.8017214730025444,
+          "evaluator": 3.931977034000738
+        },
+        "tuldok": {
+          "unchanged": 0.37164580000171554,
+          "note": 0.5393841479999537,
+          "evaluator": 3.594220992003102
+        }
+      },
+      "flags": [
+        "tuldok training throughput under 90% of direct"
+      ]
+    },
+    "character-flow": {
+      "profile": "pilot",
+      "preparation_seconds": 0.6732510570000159,
+      "settings": {
+        "width": 256,
+        "depth": 3,
+        "gated": false,
+        "batch": 64,
+        "device": "cpu",
+        "precision": "fp32",
+        "lr": 0.001,
+        "decay": 0.99,
+        "seed": 17,
+        "steps": 1598,
+        "save_every": 800
+      },
+      "workflows": {
+        "dvc": {
+          "setup_seconds": 0.6993570760023431,
+          "requests": [
+            {
+              "task": "first",
+              "seconds": 18.051183409002988,
+              "stages": [
+                "data",
+                "fit",
+                "evaluate"
+              ],
+              "revision": "e7c1b41b4b2ddfc20189a2cfffee56cb1a570579",
+              "count": 1,
+              "position": 0,
+              "ranking": "e164338ead34d1ccd38b71ea003cbe2a5f5e218024fafdbe2eced68d140bd0c6"
+            },
+            {
+              "task": "unchanged",
+              "seconds": 0.7916394849999051,
+              "stages": [],
+              "revision": "9b37b479c411314d2918f554d0844f92e2b0faaf",
+              "count": 1,
+              "position": 2,
+              "ranking": "e164338ead34d1ccd38b71ea003cbe2a5f5e218024fafdbe2eced68d140bd0c6"
+            },
+            {
+              "task": "note",
+              "seconds": 0.793032146000769,
+              "stages": [],
+              "revision": "a55d3733cffcdb8af02717542a7d2e937bb5fdbe",
+              "count": 1,
+              "position": 2,
+              "ranking": "e164338ead34d1ccd38b71ea003cbe2a5f5e218024fafdbe2eced68d140bd0c6"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 2.6272300479977275,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "191a7b19ad3a37770bda3feebb376427e6068ec0",
+              "count": 2,
+              "position": 2,
+              "ranking": "ea103f4c35b6eb1aee0da3fae3c49ce1cd434a163c998b1cdcc613d2cb6658b9"
+            },
+            {
+              "task": "unchanged",
+              "seconds": 0.7931729909978458,
+              "stages": [],
+              "revision": "781fc2eedac57122206f8fa638022e6e31faa814",
+              "count": 2,
+              "position": 1,
+              "ranking": "ea103f4c35b6eb1aee0da3fae3c49ce1cd434a163c998b1cdcc613d2cb6658b9"
+            },
+            {
+              "task": "note",
+              "seconds": 0.797483200996794,
+              "stages": [],
+              "revision": "ab3645dc043e1cd8f9a7930a1fbcb1a4d41b939c",
+              "count": 2,
+              "position": 1,
+              "ranking": "ea103f4c35b6eb1aee0da3fae3c49ce1cd434a163c998b1cdcc613d2cb6658b9"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 2.631940659000975,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "f79afcbfe1b94c1e87b7b460eb0b47e563f8c471",
+              "count": 4,
+              "position": 1,
+              "ranking": "b986a9d9d412e8e23956aaf836bf7d1b7b34a9b96e54050495a8d3a76d2e8050"
+            },
+            {
+              "task": "unchanged",
+              "seconds": 0.8069701340027677,
+              "stages": [],
+              "revision": "563b63fd5414ca82122e384eeedfe7a3117a74f9",
+              "count": 4,
+              "position": 0,
+              "ranking": "b986a9d9d412e8e23956aaf836bf7d1b7b34a9b96e54050495a8d3a76d2e8050"
+            },
+            {
+              "task": "note",
+              "seconds": 0.7917103379986656,
+              "stages": [],
+              "revision": "7ada5bc9af7ea35524920d77563c5be5bfc4f669",
+              "count": 4,
+              "position": 0,
+              "ranking": "b986a9d9d412e8e23956aaf836bf7d1b7b34a9b96e54050495a8d3a76d2e8050"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 2.624509253000724,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "9d263e3587eb29efae2b4ff98a24f9fda37e08e6",
+              "count": 8,
+              "position": 0,
+              "ranking": "1736f943c93dfe7ecd10d6878dcc2bed6eade683fc0b23872b1fc9e867d92f7a"
+            }
+          ],
+          "training": {
+            "parameters": 1399568,
+            "updates": 1600,
+            "unit": "images",
+            "work": 102272,
+            "seconds": 13.537602009000693,
+            "rate": 7554.661448312841,
+            "peak_rss_kib": 391772
+          }
+        },
+        "tuldok": {
+          "setup_seconds": 0.5024241540013463,
+          "requests": [
+            {
+              "task": "first",
+              "seconds": 17.45003599100164,
+              "stages": [
+                "data",
+                "fit",
+                "evaluate"
+              ],
+              "revision": "b3912fab6eb93abd6998b02aab62cc33e7b75a12",
+              "count": 1,
+              "position": 1,
+              "ranking": "e164338ead34d1ccd38b71ea003cbe2a5f5e218024fafdbe2eced68d140bd0c6"
+            },
+            {
+              "task": "unchanged",
+              "seconds": 0.1832706329987559,
+              "stages": [],
+              "revision": "b3912fab6eb93abd6998b02aab62cc33e7b75a12",
+              "count": 1,
+              "position": 0,
+              "ranking": "e164338ead34d1ccd38b71ea003cbe2a5f5e218024fafdbe2eced68d140bd0c6"
+            },
+            {
+              "task": "note",
+              "seconds": 0.2323550030014303,
+              "stages": [],
+              "revision": "2c791607dc861234faf2141fc314474aae9248cc",
+              "count": 1,
+              "position": 0,
+              "ranking": "e164338ead34d1ccd38b71ea003cbe2a5f5e218024fafdbe2eced68d140bd0c6"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 2.1461143320011615,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "a8dc55fc1e1a9f8b0a0ced8448cd28dad1a2ab97",
+              "count": 2,
+              "position": 0,
+              "ranking": "ea103f4c35b6eb1aee0da3fae3c49ce1cd434a163c998b1cdcc613d2cb6658b9"
+            },
+            {
+              "task": "unchanged",
+              "seconds": 0.19372716300131287,
+              "stages": [],
+              "revision": "a8dc55fc1e1a9f8b0a0ced8448cd28dad1a2ab97",
+              "count": 2,
+              "position": 2,
+              "ranking": "ea103f4c35b6eb1aee0da3fae3c49ce1cd434a163c998b1cdcc613d2cb6658b9"
+            },
+            {
+              "task": "note",
+              "seconds": 0.25436833999992814,
+              "stages": [],
+              "revision": "a7fab5c1055d16d15d1e5e9aed6e9463cff0f7b2",
+              "count": 2,
+              "position": 2,
+              "ranking": "ea103f4c35b6eb1aee0da3fae3c49ce1cd434a163c998b1cdcc613d2cb6658b9"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 2.1584591239989095,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "8c0498e6f8250c7bef3234a7cc406593c12d8010",
+              "count": 4,
+              "position": 2,
+              "ranking": "b986a9d9d412e8e23956aaf836bf7d1b7b34a9b96e54050495a8d3a76d2e8050"
+            },
+            {
+              "task": "unchanged",
+              "seconds": 0.20193354299772182,
+              "stages": [],
+              "revision": "8c0498e6f8250c7bef3234a7cc406593c12d8010",
+              "count": 4,
+              "position": 1,
+              "ranking": "b986a9d9d412e8e23956aaf836bf7d1b7b34a9b96e54050495a8d3a76d2e8050"
+            },
+            {
+              "task": "note",
+              "seconds": 0.24382467000032193,
+              "stages": [],
+              "revision": "09b64e4aa5e15180bffd9510ba6d7c97fc7bfb24",
+              "count": 4,
+              "position": 1,
+              "ranking": "b986a9d9d412e8e23956aaf836bf7d1b7b34a9b96e54050495a8d3a76d2e8050"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 2.178626932000043,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "99a7293ea59d73db333935d78717d685c50390a6",
+              "count": 8,
+              "position": 1,
+              "ranking": "1736f943c93dfe7ecd10d6878dcc2bed6eade683fc0b23872b1fc9e867d92f7a"
+            }
+          ],
+          "training": {
+            "parameters": 1399568,
+            "updates": 1600,
+            "unit": "images",
+            "work": 102272,
+            "seconds": 13.643068057001074,
+            "rate": 7496.261073587339,
+            "peak_rss_kib": 392368
+          }
+        },
+        "direct": {
+          "setup_seconds": 0.0,
+          "requests": [
+            {
+              "task": "first",
+              "seconds": 16.742712613999174,
+              "stages": [
+                "data",
+                "fit",
+                "evaluate"
+              ],
+              "revision": "4448f561e33bf9d46d86350a65c997032896ee81",
+              "count": 1,
+              "position": 2,
+              "ranking": "e164338ead34d1ccd38b71ea003cbe2a5f5e218024fafdbe2eced68d140bd0c6"
+            },
+            {
+              "task": "unchanged",
+              "seconds": null,
+              "stages": [],
+              "revision": "4448f561e33bf9d46d86350a65c997032896ee81",
+              "count": 1,
+              "position": 1,
+              "ranking": "e164338ead34d1ccd38b71ea003cbe2a5f5e218024fafdbe2eced68d140bd0c6"
+            },
+            {
+              "task": "note",
+              "seconds": null,
+              "stages": [],
+              "revision": "72906ae6eb113eef5b888ae676664279ce55b81d",
+              "count": 1,
+              "position": 1,
+              "ranking": "e164338ead34d1ccd38b71ea003cbe2a5f5e218024fafdbe2eced68d140bd0c6"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 1.7387383649984258,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "2a986f95094c5564659344033f09c915c41281b4",
+              "count": 2,
+              "position": 1,
+              "ranking": "ea103f4c35b6eb1aee0da3fae3c49ce1cd434a163c998b1cdcc613d2cb6658b9"
+            },
+            {
+              "task": "unchanged",
+              "seconds": null,
+              "stages": [],
+              "revision": "2a986f95094c5564659344033f09c915c41281b4",
+              "count": 2,
+              "position": 0,
+              "ranking": "ea103f4c35b6eb1aee0da3fae3c49ce1cd434a163c998b1cdcc613d2cb6658b9"
+            },
+            {
+              "task": "note",
+              "seconds": null,
+              "stages": [],
+              "revision": "7478cc10fa92a2f5f2d3ecf78b0dd5307b73cdad",
+              "count": 2,
+              "position": 0,
+              "ranking": "ea103f4c35b6eb1aee0da3fae3c49ce1cd434a163c998b1cdcc613d2cb6658b9"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 1.7567646800016519,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "f2fc16eec63617599e3a9d7cb58c5c9711cf6b0b",
+              "count": 4,
+              "position": 0,
+              "ranking": "b986a9d9d412e8e23956aaf836bf7d1b7b34a9b96e54050495a8d3a76d2e8050"
+            },
+            {
+              "task": "unchanged",
+              "seconds": null,
+              "stages": [],
+              "revision": "f2fc16eec63617599e3a9d7cb58c5c9711cf6b0b",
+              "count": 4,
+              "position": 2,
+              "ranking": "b986a9d9d412e8e23956aaf836bf7d1b7b34a9b96e54050495a8d3a76d2e8050"
+            },
+            {
+              "task": "note",
+              "seconds": null,
+              "stages": [],
+              "revision": "38ccc4417d84294ea8b270578ad6b2057375bf4b",
+              "count": 4,
+              "position": 2,
+              "ranking": "b986a9d9d412e8e23956aaf836bf7d1b7b34a9b96e54050495a8d3a76d2e8050"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 1.7507145750023483,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "82e622094dec5cadc5739f8b41143deaee4fa989",
+              "count": 8,
+              "position": 2,
+              "ranking": "1736f943c93dfe7ecd10d6878dcc2bed6eade683fc0b23872b1fc9e867d92f7a"
+            }
+          ],
+          "training": {
+            "parameters": 1399568,
+            "updates": 1600,
+            "unit": "images",
+            "work": 102272,
+            "seconds": 13.388369563999731,
+            "rate": 7638.868908653473,
+            "peak_rss_kib": 429864
+          }
+        }
+      },
+      "sources": "51702ab9d0692468de66a0d527aca2d35bc7a3324b8bf1370bd96eeca8825041",
+      "fingerprint": {
+        "observations": 70,
+        "scores": "49e5301b6a2def8de074bad96f74a4799574af9bfc4948d0aab909c8b16dd5a9",
+        "artifacts": "73c89f58142a73489e1ec013a96ec5e6c231bfda7399918d0fc49dc13b09516f",
+        "dataset": "1ababbc050772340a974b69a55344668379aa95bed8870bc8f0d747affef6b7c",
+        "weights": {
+          "ema.safetensors": "f72353d133b77b43d9f0efd1f7f6d6265eec53b8df43806f5e393e52b651b840",
+          "raw.safetensors": "022410cbdfbca54cedf47cb8777f2b47724c7083f3e95ff83878ad73fd9bed61"
+        },
+        "trace": "4859f70f7dcaab628d58d697e1c4995524f0bf9a64ef79717120a44bb14e3537",
+        "checkpoint": "16c5f862a9f7180b676724fb085ebaabfd546cf0138d7e29fdc00b56495a70bc"
+      },
+      "median_seconds": {
+        "direct": {
+          "evaluator": 1.7507145750023483
+        },
+        "dvc": {
+          "unchanged": 0.7931729909978458,
+          "note": 0.793032146000769,
+          "evaluator": 2.6272300479977275
+        },
+        "tuldok": {
+          "unchanged": 0.19372716300131287,
+          "note": 0.24382467000032193,
+          "evaluator": 2.1584591239989095
+        }
+      },
+      "flags": []
+    },
+    "plume-world": {
+      "profile": "pilot",
+      "preparation_seconds": 0.6598252049989242,
+      "settings": {
+        "width": 48,
+        "horizon": 4,
+        "scatter": false,
+        "batch": 6,
+        "device": "cpu",
+        "precision": "fp32",
+        "lr": 0.004,
+        "seed": 17,
+        "steps": 1198,
+        "save_every": 600
+      },
+      "workflows": {
+        "tuldok": {
+          "setup_seconds": 0.4832307149990811,
+          "requests": [
+            {
+              "task": "first",
+              "seconds": 11.145124059999944,
+              "stages": [
+                "data",
+                "fit",
+                "evaluate"
+              ],
+              "revision": "40195d58f25fbb1b6bd622ccef2041f0710dcedd",
+              "count": 1,
+              "position": 0,
+              "ranking": "05e63e3a4e0430fd793a2199b4c741511f6489f6510ba096e74f4876968ee59d"
+            },
+            {
+              "task": "unchanged",
+              "seconds": 0.21393664900097065,
+              "stages": [],
+              "revision": "40195d58f25fbb1b6bd622ccef2041f0710dcedd",
+              "count": 1,
+              "position": 2,
+              "ranking": "05e63e3a4e0430fd793a2199b4c741511f6489f6510ba096e74f4876968ee59d"
+            },
+            {
+              "task": "note",
+              "seconds": 0.24045660399860935,
+              "stages": [],
+              "revision": "cb18226d79dbabbe2c3d84f572d94b9627ea0f5f",
+              "count": 1,
+              "position": 2,
+              "ranking": "05e63e3a4e0430fd793a2199b4c741511f6489f6510ba096e74f4876968ee59d"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 2.324283366997406,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "1c131b132de4cc12611ddd4065883816ea1001b5",
+              "count": 2,
+              "position": 2,
+              "ranking": "281f60080adbe47ca5b8122d762fcf87d2e4229958aa91d48252cb53cd29a092"
+            },
+            {
+              "task": "unchanged",
+              "seconds": 0.22194096699968213,
+              "stages": [],
+              "revision": "1c131b132de4cc12611ddd4065883816ea1001b5",
+              "count": 2,
+              "position": 1,
+              "ranking": "281f60080adbe47ca5b8122d762fcf87d2e4229958aa91d48252cb53cd29a092"
+            },
+            {
+              "task": "note",
+              "seconds": 0.2433226779976394,
+              "stages": [],
+              "revision": "89dec89df12251092e4bedd5d5bdd85c491b65be",
+              "count": 2,
+              "position": 1,
+              "ranking": "281f60080adbe47ca5b8122d762fcf87d2e4229958aa91d48252cb53cd29a092"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 2.6663251429999946,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "0c23a3a4e29a40d9eb6eb240c6a83f50733a410d",
+              "count": 4,
+              "position": 1,
+              "ranking": "cc0f3dd870b4e44316d7f8f9f247508bec4427f55ca7fda55e55dfc11d7de645"
+            },
+            {
+              "task": "unchanged",
+              "seconds": 0.733922111998254,
+              "stages": [],
+              "revision": "0c23a3a4e29a40d9eb6eb240c6a83f50733a410d",
+              "count": 4,
+              "position": 0,
+              "ranking": "cc0f3dd870b4e44316d7f8f9f247508bec4427f55ca7fda55e55dfc11d7de645"
+            },
+            {
+              "task": "note",
+              "seconds": 0.41385147699838853,
+              "stages": [],
+              "revision": "23505345f34e89ce99d0c1b29325e36253f277b3",
+              "count": 4,
+              "position": 0,
+              "ranking": "cc0f3dd870b4e44316d7f8f9f247508bec4427f55ca7fda55e55dfc11d7de645"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 4.490557541001181,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "1407e8a6baf2f2a7ba3e154b97500c90180cec32",
+              "count": 8,
+              "position": 0,
+              "ranking": "2f08f3b0863ebc5af7cded0882f51eaef2e29123d6e85a5d6c91efad68379d45"
+            }
+          ],
+          "training": {
+            "parameters": 2981,
+            "updates": 1200,
+            "unit": "windows",
+            "work": 7188,
+            "seconds": 7.46714291799799,
+            "rate": 962.6171721817225,
+            "peak_rss_kib": 394308
+          }
+        },
+        "direct": {
+          "setup_seconds": 0.0,
+          "requests": [
+            {
+              "task": "first",
+              "seconds": 10.616372985001362,
+              "stages": [
+                "data",
+                "fit",
+                "evaluate"
+              ],
+              "revision": "5dc39371ee80c6ec17f80c2a9a9fbd039aabb2fa",
+              "count": 1,
+              "position": 1,
+              "ranking": "05e63e3a4e0430fd793a2199b4c741511f6489f6510ba096e74f4876968ee59d"
+            },
+            {
+              "task": "unchanged",
+              "seconds": null,
+              "stages": [],
+              "revision": "5dc39371ee80c6ec17f80c2a9a9fbd039aabb2fa",
+              "count": 1,
+              "position": 0,
+              "ranking": "05e63e3a4e0430fd793a2199b4c741511f6489f6510ba096e74f4876968ee59d"
+            },
+            {
+              "task": "note",
+              "seconds": null,
+              "stages": [],
+              "revision": "da1a830ec4bc9ea0f27d0596f864c00649823e3b",
+              "count": 1,
+              "position": 0,
+              "ranking": "05e63e3a4e0430fd793a2199b4c741511f6489f6510ba096e74f4876968ee59d"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 2.0568091999994067,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "7c3db91677306776c5582e4e3e753acd8119fc7c",
+              "count": 2,
+              "position": 0,
+              "ranking": "281f60080adbe47ca5b8122d762fcf87d2e4229958aa91d48252cb53cd29a092"
+            },
+            {
+              "task": "unchanged",
+              "seconds": null,
+              "stages": [],
+              "revision": "7c3db91677306776c5582e4e3e753acd8119fc7c",
+              "count": 2,
+              "position": 2,
+              "ranking": "281f60080adbe47ca5b8122d762fcf87d2e4229958aa91d48252cb53cd29a092"
+            },
+            {
+              "task": "note",
+              "seconds": null,
+              "stages": [],
+              "revision": "5ea4251d8ee4887af2ac8478b07e568aca89d24f",
+              "count": 2,
+              "position": 2,
+              "ranking": "281f60080adbe47ca5b8122d762fcf87d2e4229958aa91d48252cb53cd29a092"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 3.3614064490029705,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "9c5c7c42e86ec10d2f2a3a7044939624d03cf75f",
+              "count": 4,
+              "position": 2,
+              "ranking": "cc0f3dd870b4e44316d7f8f9f247508bec4427f55ca7fda55e55dfc11d7de645"
+            },
+            {
+              "task": "unchanged",
+              "seconds": null,
+              "stages": [],
+              "revision": "9c5c7c42e86ec10d2f2a3a7044939624d03cf75f",
+              "count": 4,
+              "position": 1,
+              "ranking": "cc0f3dd870b4e44316d7f8f9f247508bec4427f55ca7fda55e55dfc11d7de645"
+            },
+            {
+              "task": "note",
+              "seconds": null,
+              "stages": [],
+              "revision": "33c045b20689062676b0effaa53caff637d9262f",
+              "count": 4,
+              "position": 1,
+              "ranking": "cc0f3dd870b4e44316d7f8f9f247508bec4427f55ca7fda55e55dfc11d7de645"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 8.177429682997172,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "53fa8d944ce5afe3056e97fe66951b04260140ee",
+              "count": 8,
+              "position": 1,
+              "ranking": "2f08f3b0863ebc5af7cded0882f51eaef2e29123d6e85a5d6c91efad68379d45"
+            }
+          ],
+          "training": {
+            "parameters": 2981,
+            "updates": 1200,
+            "unit": "windows",
+            "work": 7188,
+            "seconds": 7.419309761000477,
+            "rate": 968.8232775754485,
+            "peak_rss_kib": 429864
+          }
+        },
+        "dvc": {
+          "setup_seconds": 0.7106553170015104,
+          "requests": [
+            {
+              "task": "first",
+              "seconds": 14.748450733997743,
+              "stages": [
+                "data",
+                "fit",
+                "evaluate"
+              ],
+              "revision": "ca4bef2f91e7049ccaa89d0269ddfb2f739fd28d",
+              "count": 1,
+              "position": 2,
+              "ranking": "05e63e3a4e0430fd793a2199b4c741511f6489f6510ba096e74f4876968ee59d"
+            },
+            {
+              "task": "unchanged",
+              "seconds": 0.9850322359998245,
+              "stages": [],
+              "revision": "6a089ef41a33f925da60c6d338d28e3a928f5535",
+              "count": 1,
+              "position": 1,
+              "ranking": "05e63e3a4e0430fd793a2199b4c741511f6489f6510ba096e74f4876968ee59d"
+            },
+            {
+              "task": "note",
+              "seconds": 0.9800678089995927,
+              "stages": [],
+              "revision": "39df7b20fece5e9e13b1f603fb12c314dc9df3f7",
+              "count": 1,
+              "position": 1,
+              "ranking": "05e63e3a4e0430fd793a2199b4c741511f6489f6510ba096e74f4876968ee59d"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 3.047843461001321,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "a6f84bd13f21f38ea2cd29ef8965ada4f50b4750",
+              "count": 2,
+              "position": 1,
+              "ranking": "281f60080adbe47ca5b8122d762fcf87d2e4229958aa91d48252cb53cd29a092"
+            },
+            {
+              "task": "unchanged",
+              "seconds": 0.9878905850018782,
+              "stages": [],
+              "revision": "fd6fe4162bc9753212c5314645a36b5e9e42218e",
+              "count": 2,
+              "position": 0,
+              "ranking": "281f60080adbe47ca5b8122d762fcf87d2e4229958aa91d48252cb53cd29a092"
+            },
+            {
+              "task": "note",
+              "seconds": 1.0122568619990489,
+              "stages": [],
+              "revision": "07ac2a0a53a5d7c7f4397acd02742b777d82d4d7",
+              "count": 2,
+              "position": 0,
+              "ranking": "281f60080adbe47ca5b8122d762fcf87d2e4229958aa91d48252cb53cd29a092"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 2.9704511070012813,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "cc228b4d954896d198d8e5c42b0b89e76df58830",
+              "count": 4,
+              "position": 0,
+              "ranking": "cc0f3dd870b4e44316d7f8f9f247508bec4427f55ca7fda55e55dfc11d7de645"
+            },
+            {
+              "task": "unchanged",
+              "seconds": 2.8888334820003365,
+              "stages": [],
+              "revision": "c505943e543d40e0f72222530fa43fcf6abbb766",
+              "count": 4,
+              "position": 2,
+              "ranking": "cc0f3dd870b4e44316d7f8f9f247508bec4427f55ca7fda55e55dfc11d7de645"
+            },
+            {
+              "task": "note",
+              "seconds": 1.7536316320001788,
+              "stages": [],
+              "revision": "2b62a6ab1a2836348c07200aef0f9f379ddcf799",
+              "count": 4,
+              "position": 2,
+              "ranking": "cc0f3dd870b4e44316d7f8f9f247508bec4427f55ca7fda55e55dfc11d7de645"
+            },
+            {
+              "task": "evaluator",
+              "seconds": 16.01621902000261,
+              "stages": [
+                "evaluate"
+              ],
+              "revision": "8a8d3d016cd3ed9988e943f07ed31ff5db6c8e8c",
+              "count": 8,
+              "position": 2,
+              "ranking": "2f08f3b0863ebc5af7cded0882f51eaef2e29123d6e85a5d6c91efad68379d45"
+            }
+          ],
+          "training": {
+            "parameters": 2981,
+            "updates": 1200,
+            "unit": "windows",
+            "work": 7188,
+            "seconds": 9.918341595002858,
+            "rate": 724.717931032091,
+            "peak_rss_kib": 393256
+          }
+        }
+      },
+      "sources": "2dc2de5144cbe1994dcf7ae2dd83f84fe59f34e953e0b640c2890f7816d69287",
+      "fingerprint": {
+        "observations": 72,
+        "scores": "1e5fe7b98eff4d6194cca362b0291ee40ada8c126ed23765818a33adb18196ec",
+        "artifacts": "9c7b125f06b8d9bfdda5272c98fca543f8ce6308dd7016ea860f630eab20c092",
+        "dataset": "341fa25fa6803ace3176238b5ef978f7af33b8c19100818eb74d46f004cf1610",
+        "weights": {
+          "model.safetensors": "49bd53779693e0d02cf70992e834d1f95c089b4ea9436ab7498a2f4fce76a7ab"
+        },
+        "trace": "500657225db3add34cd0ff36bbcfca8727d50229125bf8a82dcc6085c4f26819",
+        "checkpoint": "ee24b04749461c81085d499f76550dfdb8d28737429e120b799e1ee5899c26b5"
+      },
+      "median_seconds": {
+        "direct": {
+          "evaluator": 3.3614064490029705
+        },
+        "dvc": {
+          "unchanged": 0.9878905850018782,
+          "note": 1.0122568619990489,
+          "evaluator": 3.047843461001321
+        },
+        "tuldok": {
+          "unchanged": 0.22194096699968213,
+          "note": 0.2433226779976394,
+          "evaluator": 2.6663251429999946
+        }
+      },
+      "flags": [
+        "dvc training throughput under 90% of direct"
+      ]
+    }
+  }
+}

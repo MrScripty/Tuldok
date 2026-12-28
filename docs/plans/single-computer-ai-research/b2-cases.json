@@ -1,0 +1,171 @@
+{
+  "protocol": "B2",
+  "benchmark": "a80cc43cae6e6c3bc498fcc161d72ff93e4b0c9fa09a434f10729a0e2f63302f",
+  "studies": {
+    "byte-decoder": {
+      "metric": "nll",
+      "total": 32,
+      "lineage": [
+        {
+          "run": "893c3a79cdc6430e8eebd04a0b4ac256",
+          "reference": "benchmarks/validation",
+          "commit": "f0c0b3c2e1fd3b0beef9ad951fd72125d81449e7"
+        },
+        {
+          "run": "f4cd0bc27f77407880b336de62542acf",
+          "reference": "datasets/python",
+          "commit": "ae4899901562982ae8cb92f1de0dbf337e8ef017"
+        },
+        {
+          "run": "773de731ec5a43c19da91730458ac123",
+          "reference": "recipes/decoder",
+          "commit": "ae4899901562982ae8cb92f1de0dbf337e8ef017"
+        }
+      ],
+      "before": [
+        "108f6227785a44dfb59896bd09cd059a",
+        "6043d9f9168c4f308244cb6394f4da98",
+        "773de731ec5a43c19da91730458ac123",
+        "893c3a79cdc6430e8eebd04a0b4ac256",
+        "c3509d1cb2d34449ba3f639e50acba01",
+        "f4cd0bc27f77407880b336de62542acf"
+      ],
+      "after": [
+        "108f6227785a44dfb59896bd09cd059a",
+        "6043d9f9168c4f308244cb6394f4da98",
+        "773de731ec5a43c19da91730458ac123",
+        "893c3a79cdc6430e8eebd04a0b4ac256",
+        "c3509d1cb2d34449ba3f639e50acba01",
+        "f4cd0bc27f77407880b336de62542acf"
+      ],
+      "trials": [
+        {
+          "count": 2,
+          "seconds": 0.7720204489996831,
+          "ranking": "ea5d1a8b2c64b894ddd406e8622d258a78e4df9a46f6a4b6506271c7ff267466"
+        },
+        {
+          "count": 4,
+          "seconds": 0.830546481996862,
+          "ranking": "065dbdd9a3bf4d6399976783df8ea7aa18e4cb3e3a7ea8e7081ddca51808fbb4"
+        },
+        {
+          "count": 8,
+          "seconds": 0.8282480759989994,
+          "ranking": "e560cb2fae5d4000398a9975269c2aa0c2cc5f7de8b79895a15ce43c647f35e6"
+        }
+      ],
+      "median_seconds": 0.8282480759989994
+    },
+    "character-flow": {
+      "metric": "energy",
+      "total": 10,
+      "lineage": [
+        {
+          "run": "0ad505c42d2446a99e0271204e87f8a7",
+          "reference": "benchmarks/validation",
+          "commit": "99a7293ea59d73db333935d78717d685c50390a6"
+        },
+        {
+          "run": "3c50e6fb93044528ba7abe15f785aae1",
+          "reference": "datasets/characters",
+          "commit": "b3912fab6eb93abd6998b02aab62cc33e7b75a12"
+        },
+        {
+          "run": "3de7e19a19d14730b81403f9d19143d0",
+          "reference": "recipes/flow",
+          "commit": "b3912fab6eb93abd6998b02aab62cc33e7b75a12"
+        }
+      ],
+      "before": [
+        "0ad505c42d2446a99e0271204e87f8a7",
+        "1a03336a725d4c90bf04cf7d02d0a15e",
+        "3c50e6fb93044528ba7abe15f785aae1",
+        "3de7e19a19d14730b81403f9d19143d0",
+        "68ed5dacd26c44d9a1e87d9aee5d00d5",
+        "ea05d01e957a4ae49e907e5149e528b2"
+      ],
+      "after": [
+        "0ad505c42d2446a99e0271204e87f8a7",
+        "1a03336a725d4c90bf04cf7d02d0a15e",
+        "3c50e6fb93044528ba7abe15f785aae1",
+        "3de7e19a19d14730b81403f9d19143d0",
+        "68ed5dacd26c44d9a1e87d9aee5d00d5",
+        "ea05d01e957a4ae49e907e5149e528b2"
+      ],
+      "trials": [
+        {
+          "count": 2,
+          "seconds": 0.4510166029976972,
+          "ranking": "ea103f4c35b6eb1aee0da3fae3c49ce1cd434a163c998b1cdcc613d2cb6658b9"
+        },
+        {
+          "count": 4,
+          "seconds": 0.4377091489986924,
+          "ranking": "b986a9d9d412e8e23956aaf836bf7d1b7b34a9b96e54050495a8d3a76d2e8050"
+        },
+        {
+          "count": 8,
+          "seconds": 0.40522649600097793,
+          "ranking": "1736f943c93dfe7ecd10d6878dcc2bed6eade683fc0b23872b1fc9e867d92f7a"
+        }
+      ],
+      "median_seconds": 0.4377091489986924
+    },
+    "plume-world": {
+      "metric": "endpoint",
+      "total": 12,
+      "lineage": [
+        {
+          "run": "279cc18e3ed94ac8b245c99621282ac4",
+          "reference": "benchmarks/validation",
+          "commit": "1407e8a6baf2f2a7ba3e154b97500c90180cec32"
+        },
+        {
+          "run": "b2c947dc5b2c4e8080f619f067aba1c2",
+          "reference": "datasets/plumes",
+          "commit": "40195d58f25fbb1b6bd622ccef2041f0710dcedd"
+        },
+        {
+          "run": "4f804c1f5bbb4753a08346324f3992cf",
+          "reference": "recipes/transport",
+          "commit": "40195d58f25fbb1b6bd622ccef2041f0710dcedd"
+        }
+      ],
+      "before": [
+        "279cc18e3ed94ac8b245c99621282ac4",
+        "4f804c1f5bbb4753a08346324f3992cf",
+        "a235e55065c94e74a5899e9d156babec",
+        "b2c947dc5b2c4e8080f619f067aba1c2",
+        "dc7f0548de894c4282edea1cbccd0996",
+        "faac3d22275c4e93b75d38dc46a8f2ca"
+      ],
+      "after": [
+        "279cc18e3ed94ac8b245c99621282ac4",
+        "4f804c1f5bbb4753a08346324f3992cf",
+        "a235e55065c94e74a5899e9d156babec",
+        "b2c947dc5b2c4e8080f619f067aba1c2",
+        "dc7f0548de894c4282edea1cbccd0996",
+        "faac3d22275c4e93b75d38dc46a8f2ca"
+      ],
+      "trials": [
+        {
+          "count": 2,
+          "seconds": 0.33092176399804885,
+          "ranking": "281f60080adbe47ca5b8122d762fcf87d2e4229958aa91d48252cb53cd29a092"
+        },
+        {
+          "count": 4,
+          "seconds": 0.26847084000110044,
+          "ranking": "cc0f3dd870b4e44316d7f8f9f247508bec4427f55ca7fda55e55dfc11d7de645"
+        },
+        {
+          "count": 8,
+          "seconds": 0.2661668250002549,
+          "ranking": "2f08f3b0863ebc5af7cded0882f51eaef2e29123d6e85a5d6c91efad68379d45"
+        }
+      ],
+      "median_seconds": 0.26847084000110044
+    }
+  }
+}

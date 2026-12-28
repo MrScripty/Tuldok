@@ -1,0 +1,4184 @@
+# Single-computer research
+
+[Goal and full scope](../../goals/single-computer-ai-research.md) · [Issues](issues.md)
+
+Status Active. Acceptance pending. R4 covers the integrity of interrupted
+continuations and recovery reports in the CLI, service and workspace.
+R4a verifies exact recovery of the 50.56M CPU decoder. R5 covers
+checkpoint selection, review and deferred approval in Train.
+R6 covers service loss during a PyTorch save and R6a covers the GPU
+reservation during cleanup with a CPU stand-in.
+R7 verifies explicit continuation from the interrupted run's commit.
+The [decoder trial](r7-recovery.json) preserved three later trainer
+versions and matched the direct control through update 48.
+Dataset safeguards have evidence through D9a, including
+[offline image review](d9-review.html). C1 covers project contract
+compatibility. Indexed inspection has CPU evidence through M3. M4 links
+two decoder checkpoints to validation changes, attention and exact
+update replays. [Open the offline comparison](m4-reference.html).
+G1 through
+G1b cover GPU admission, wait visibility and device masking with CPU stand-ins.
+G2 through G2b cover ordinary CUDA declarations, trials and committed
+worker execution with simulated hardware and real CPU-only torch refusal.
+G3 covers monitored builds, estimates, sweeps and serving with simulated
+memory pressure and driver failures. Physical verification remains open.
+G4 covers trainer timing and budget projections with two prospective
+CPU pilots. G5 covers phase storage attribution with CPU PyTorch and
+scripted allocator counters. G6 covers fixed-cadence validation and
+snapshot forecasts on CPU. G7 covers exact matching under a declared
+fixed training cost. G8 adds budget comparisons and repeat forecasts in
+Train. Both [single](g8-pilots.json) and [repeated](g8-repeat.json)
+CPU forecasts missed the timing threshold. W2 protects comparisons with a single shared
+measurement. W3 covers paired fit, case, source and session estimates
+and replay of eight small CPU fits. W4 covers matched multi-seed
+studies with validation, final evaluation, case regressions and a
+clean replay of twelve CPU fits. W4a checks cross-arm thread settings.
+W5 verifies crossed comparisons across seeds and cases or independent
+sources. The [coverage check](#w5-coverage-check) quantifies sensitivity
+to the number of fits and the structure of the variation.
+L1 covers a 50.56M decoder with short CPU runs, paired attention masks
+and an exact direct control. GPU throughput and long runs remain open.
+I1 covers conditional image generation on CPU, including direct and
+managed training, two interruption checks and same-host reproduction.
+S1 covers a controlled world model on CPU through recovery, interactive
+forecast inspection, fresh local replay and 192-step extrapolation.
+F1 exercises the additional model families and a separate extension
+on CPU. A1 verifies adoption of an existing Python fit with reviewed
+package pins. A2 checks installation, prerequisites and an automated
+two-installation handoff. B1 compares CPU iteration against direct
+PyTorch and DVC. The decoder missed the throughput target in two
+shared-host trials. B2 verifies CLI case inspection on those products.
+B3 reached 93.2% of direct median throughput with fixed CPU affinity.
+One round still missed 90%. B4 verifies the ranking of paired
+regressions in six quick study panels. The three larger studies still
+require physical GPU evidence, independent users and further comparisons
+with established research tools.
+The repository goal owns
+the remaining outcomes. Expand this plan at the next boundary with concrete
+write sets and gates before starting those changes.
+
+The integration owner works serially in this checkout. Use isolated Git
+projects and disposable PostgreSQL on Linux for tests. CPU work is unblocked.
+Real GPU tests on the shared desktop require the user's approval of a bounded
+test plan after the display failure. Do not change the display or driver.
+
+## Branches and review
+
+Use `integration/single-computer-research` as the shared parent for this
+goal. It starts from `main` at `1b3d8952`, including usage timings and
+Compose installation. The initial CPU implementation on
+`feat/research-cpu-foundation` started at the reviewed `da1b94b2`.
+Bring the parent changes into that branch and check both workflows
+together. The first PR covers the CPU implementation and evidence.
+The GPU studies, forecast calibration and independent walkthrough remain
+open after that PR.
+
+For each subsequent change, start from the latest applicable parent.
+Commit each coherent tested change as work proceeds. Use a child branch
+when the change needs a separate review, including work that depends
+on a proposal still under review. Open a PR to its immediate parent
+when ready. Check the combined result before integration. Keep this
+parent synchronized with `main` as needed and propose it back to `main`
+when the overall work meets the goal. Retire branches after their
+changes merge. Preserve the evidence in the repository.
+
+## Milestones and acceptance
+
+Each slice owns its entries here and in the issue list. R1 and D1 include
+their sections in `docs/contracts/project-folder.md`. No history rewrites,
+automatic rebuilds or changes to existing product bytes.
+
+| ID | State | Goal, owner and write set | Gate and status |
+| --- | --- | --- | --- |
+| R1 | Verified | In `tuldok_project/builds.py` apply the established explicit-source completion check to training recipes. Align `tuldok_project/plan.py` and `docs/decisions/project-finished-commands.md`. | Automated system tests in `tests/test_tuldok_project_completion.py` retain original provenance and reusable products across unrelated dirty, staged and committed edits. Reject changed dependencies, damaged execution snapshots and new launches without fresh approval. |
+| D1 | Verified | In `tuldok_project/steps.py` group exact content at freeze. In `tuldok_project/dependencies.py` and `tuldok_project/builds.py` invalidate old committed and scratch split evidence. Preserve deterministic ordering and single-split behavior. | Focused tests passed. Automated focused and integration tests in `tests/test_tuldok_project_steps.py` with local files, Git and PostgreSQL. Identical documents cannot cross a boundary, including the two-record case. Old affected products need review before reuse. |
+| W1 | Verified | In `examples/tiny-project/code/bench.py`, `examples/tiny-project/project/benchmarks/held-out.json` and `examples/tiny-project/README.md` retain raw pass timings and publish a single aggregate per subject. | Passed. Automated test in `tests/test_tuldok_project_wave_timing.py` through the results reader and comparison intervals. Verify 400 errors, one timing, 50 raw passes, no timing interval and unchanged chart metric. Check both subjects on CPU. |
+| M1 | Verified | In `tuldok_project/inside_arrays.py` and `tuldok_project/inside_weights.py` decode BF16, stream direct SafeTensors comparisons and expose coverage. Update `docs/contracts/project-folder.md`. | Passed. Tests in `tests/test_tuldok_project_weights.py`, HTTP error response cleanup in `tests/test_tuldok_project_inside.py` and an isolated CPU measurement in `scripts/check_weight_comparison.py`. Require 77 of 77 tensors and 20,029,440 of 20,029,440 matching parameters in BF16 and FP32, relative L2 error below 1e-12 against an independent calculation. Target less than 128 MiB process peak RSS for direct files on Linux, including 100M parameters. No change to pickle policy or archive limits. |
+
+The first four changes reuse existing interfaces and storage. Existing
+build verification, dependency capture, freeze, benchmark and model inspection code own the decisions. They
+need no new service or concurrency mechanism.
+Revisit if a different evidence representation, cross-process coordination
+or a new split specification is necessary. Stop and replan if accepting
+edits weakens immutable archive checks, if a valid previous result is lost,
+or if allocation silently changes unaffected splits.
+
+## Evidence
+
+2026-12-26, working tree based on `da1b94b2`, Linux, Python 3.12, temporary
+Git repositories, disposable PostgreSQL 16 and CUDA hidden. Run with
+`PYTHONPATH=tests:.` and the temporary cluster's environment.
+
+- R1 reproduced a rejected fit on an unrelated evaluator commit before the fix.
+  `.venv/bin/python -m unittest test_tuldok_project_completion` passed 15 tests.
+  `.venv/bin/python -m unittest test_tuldok_project_dependencies test_tuldok_project_build_requests test_tuldok_project_builds test_tuldok_project_plan`
+  passed 165 tests. The concurrent worker uses a CPU stand-in trainer.
+- D1 reproduced a two-copy split and a stale scratch freeze reported as built.
+  The ten tests in `test_tuldok_project_steps.Freeze` passed. Coverage is exact
+  bytes and UTF-8 text. Shared source lineage and near duplicates remain open.
+
+- D1 regression runs passed. The steps, dependencies and curation modules
+  passed 106 tests before the last edge cases. The completion, steps,
+  comparing, working_retry and result_rows modules then passed 133 tests.
+  These are overlapping suites, all named with the `test_tuldok_project_` prefix.
+- W1 reproduced 400 reported timing observations for one session. With an
+  isolated torch 2.14.0+cpu and NumPy 2.3.5 environment, both tests in
+  `python -m unittest test_tuldok_project_wave_timing` passed. The 100-update
+  model and zero predictor gave 0.0718 and 0.8707 median RMSE respectively.
+  Each yielded one timing with no interval, and 400 errors with an interval.
+  `python -m tuldok_project check examples/tiny-project/project` was clean.
+  These are CPU regression measurements only.
+
+### M1 measurement
+
+The original reader reported zero difference with 77 unread BF16 tensors
+and refused 40,058,880 FP32 values. Synthetic pairs reproduce the tensor
+and parameter counts, with exact repeated patterns for an independent
+sum of squared differences. These are reader tests, not trained models.
+Run each row in a fresh Linux process with
+`.venv/bin/python scripts/check_weight_comparison.py --dtype BF16 --parameters 20029440`
+using the indicated dtype and count. Time covers the comparison, excluding
+fixture creation. Peak memory is the process high-water mark in
+`/proc/self/status`, including setup. The initial `ru_maxrss` reading
+included the launcher on exec, confirmed with a trivial Python process.
+All rows compared 77 of 77 tensors with the exact expected difference.
+
+| Type | Parameters per file | L2 difference | Seconds | Peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| BF16 | 20,029,440 | 2740.627665335078 | 2.55 | 28.8 |
+| F16 | 20,029,440 | 2740.627665335078 | 2.29 | 33.8 |
+| F32 | 20,029,440 | 2740.627665335078 | 2.50 | 27.1 |
+| BF16 | 100,000,000 | 6123.724356957945 | 13.94 | 26.9 |
+| F32 | 150,000,000 | 7500 | 27.04 | 27.3 |
+
+A separate CPU PyTorch 2.14.0 check used two consecutive 4096 × 256
+standard normal draws from a seed-7 generator, converting the first to
+BF16 and retaining the second in FP32. Relative error against the float64
+PyTorch vector norm of the difference was 4.24e-14.
+`.venv/bin/python -m unittest test_tuldok_project_weights test_tuldok_project_inside test_tuldok_project_model_graph test_tuldok_project_fields`
+passed 83 tests after closing both expected HTTP error responses in the
+file route fixture. Shards, selection, sampling, exports and billion-scale
+measurements remain pending.
+
+## Checkpoint recovery
+
+R2 is verified on local Linux. Its initial write set is `tuldok_log/checkpoints.py`,
+`tests/test_tuldok_checkpoints.py`, the project folder contract, this
+plan and the issue list. The integration owner will check the design
+against training log readers, project integrity evidence, cancellation,
+retry and product ownership before introducing a storage format.
+A checkpoint must be discoverable only after all bytes are durable.
+The trainer owns serialization. Tuldok must verify identity, compatibility
+and integrity without unpickling. Preserve earlier published states.
+Demonstrate interruption and disk-full behavior with a fresh reader in
+a separate process. Keep existing checkpoint markers readable and avoid
+inferring recoverability from a log entry. Approval, attempt ancestry,
+retention and trajectory equivalence need separate integration gates.
+
+### R2 design and gates
+
+The worker runs in a fresh local output directory. The launcher sets
+`TULDOK_RUN_ID`. Earlier runs keep ownership of their output trees.
+Final product integrity covers every byte in those trees. Never prune
+or rewrite a completed product. A training marker in the append-only log
+can be missing after a crash. It cannot authorize a restore. The existing
+annotate and embed retry paths copy partial outputs and allow starting
+over. A trainer that requested continuation must fail closed.
+
+Use an optional standard-library module in the existing trainer package.
+The trainer serializes one opaque file per step. A versioned manifest
+binds its digest and length to the step, trainer compatibility key, run
+and parent checkpoint. On local Linux, sync both files and their private
+directory, rename the whole directory to an immutable step slot and sync
+the parent. Readers never follow links below the chosen output or scan
+staging as published. Conflicting writers cannot replace an occupied slot.
+After a final sync failure, surface uncertain durability and allow inspection.
+Earlier formats remain usable as log markers only. A future incompatible
+format needs separate recognition and cannot be silently downgraded.
+
+Gate on real child process death during serialization, concurrent publication,
+restart, simulated write and sync failures, malformed metadata and changed
+payloads. Verify a selected identity and its bytes before the trainer reads.
+Stop and revise if any test loses a previous checkpoint, reads staged state,
+loads an incompatible attempt or requires Tuldok to deserialize trainer data.
+
+R2b is verified on CPU in `examples/continuation/train.py`,
+`examples/continuation/README.md`, `tests/test_tuldok_checkpoint_training.py`,
+this plan, the issue list and the project folder contract. Use an isolated CPU PyTorch
+trainer with shuffled samples, dropout, Adam, scheduler, gradient scaling
+and accumulation. Interrupt mid-accumulation, resume in a fresh process
+and require bitwise equality of subsequent sample indices, losses, updates,
+final weights and optimizer state against the uninterrupted run. Count lost
+microbatches and measure restoration time separately from process startup.
+
+R2c is verified on local Linux in `tuldok_log/checkpoints.py`, both R2 test modules,
+the continuation example, this plan, the issue list and the project
+folder contract. Add opt-in retention for checkpoints published by a
+single trainer writer during its own attempt. The writer may retire
+only earlier entries it published, after a newer entry has been synced.
+Keep checkpoints loaded from parents, unowned slots, changed or damaged
+files, active readers, and all completed products outside this authority.
+Refuse silent loss when retirement fails. Verify the remaining set after
+reopening, injected publication failure and a competing reader.
+
+R2d is verified on Linux with PostgreSQL. Add read-only discovery to the existing training operation
+and run command in `tuldok_project/training.py`, `tuldok_project/operations.py`
+and `tuldok_project/__main__.py`. Bound discovery in `tuldok_log/checkpoints.py`
+and align the helper description in `tuldok_log/__init__.py`. Exercise
+served and CLI reads in `tests/test_tuldok_project_training.py` and storage
+limits in `tests/test_tuldok_checkpoints.py`. Require exact run ownership,
+typed failure, no payload loading and no compatibility key disclosure.
+Update this plan, issue list and project folder contract. Also align the
+M1 coverage result declaration in operations and test the served response
+in `tests/test_tuldok_project_weights.py`.
+
+### Checkpoint evidence
+
+2026-12-26 on `da1b94b2` with working changes, Linux and Python 3.12.
+The existing logger accepted a path even when the target was missing.
+The new discovery test shows that an old marker alone authorizes nothing.
+Commands below used `PYTHONPATH=tests:.`, CUDA hidden and a disposable
+PostgreSQL 16 instance for database tests.
+
+- An isolated torch 2.14.0+cpu interpreter passed 25 tests with
+  `python -m unittest test_tuldok_checkpoint_training test_tuldok_checkpoints test_tuldok_log`.
+  Coverage includes death during serialization, competing writers, failed
+  writes and syncs, altered state, incompatible selections, read pins and
+  retention. Disk exhaustion used injected ENOSPC errors. The OOM test
+  raised a PyTorch exception without exhausting memory.
+- The example's seed-7 fit used 24 microbatches and eight Adam updates.
+  All interruptions followed microbatch 10. Each new process restored
+  step 8 with two accumulated gradients. Every sample, loss, rate, scale,
+  update and weight digest from 9 through 24 matched the uninterrupted
+  trace. All training state matched with zero tolerance at 16 and 24,
+  including byte views of the tensors. The CLI walkthrough in
+  [the example](../../../examples/continuation/README.md) gave an empty diff.
+- The project environment passed 104 tests across training, weights,
+  project service, checkpoints and reporting. The build commands, launcher
+  and completion modules passed 69 tests. After tightening the staging
+  check, `.venv/bin/python -m unittest test_tuldok_project_training test_tuldok_project_weights test_tuldok_checkpoints test_tuldok_project_reporting_v1`
+  passed 59 tests. These suites overlap. Run inspection reads metadata
+  even when a marker was never appended and reports uncertainty separately.
+
+| Failure after step 10 | Repeated microbatches | Restore seconds |
+| --- | ---: | ---: |
+| Launcher cancellation through its cancel file | 2 | 0.004077 |
+| Simulated PyTorch allocation failure | 2 | 0.005044 |
+| Abrupt exit of the process calling the launcher | 2 | 0.004340 |
+
+Restore time is one observation per case, from manifest inspection through
+loading the trainer state and RNG. It excludes process and model startup.
+The supervisor test covers caller death and the launcher's cleanup. R3
+extends coverage to a new CLI process. Power loss, GPU recovery and recovery
+cost on large models remain unverified.
+
+## R3 project continuation
+
+Verified for one committed command recipe with unchanged inputs. The CLI,
+Python and service bind an explicit run, step and manifest identity to
+the reviewed plan. A new attempt records ancestry even on failure. The
+trainer receives an independent copy after approval and reports the
+restored identity. Staging and verification run outside the project lock.
+Rechecking the copy after training closes a gap exposed by a test that
+rewrote its staged payload after loading it. A changed copy prevents
+publication. Ordinary builds and evidence replay retain their previous
+behavior. The trainer remains responsible for faithful restoration.
+
+R3 owns `tuldok_project/{continuation,builds,plan,build_requests,operations,service,__main__,v1}.py`,
+`tuldok_log/checkpoints.py`, `tests/test_tuldok_project_continuation.py`,
+`docs/contracts/project-folder.md` and `examples/continuation/README.md`.
+
+Linux, Python 3.12, isolated Git projects, disposable PostgreSQL, CUDA hidden
+and one thread per CPU math library. With `PYTHONPATH=tests:.`, run
+`python -m unittest` for each group. All 350 passed across the three runs.
+
+| Modules with the `test_tuldok_` prefix | Result |
+| --- | --- |
+| `project_continuation`, `checkpoint_training` with PyTorch 2.14.0+cpu | 18 passed in 70.64 s |
+| `project_build_requests`, `project_builds`, `project_builds_commands`, `project_plan`, `project_completion`, `project_request_status`, `project_service`, `project_training`, `project_schema_match`, `project_replay`, `checkpoints` | 290 passed in 379.62 s |
+| `project_v1`, `project_sweeps` | 42 passed in 42.44 s |
+
+The managed PyTorch case interrupted at microbatch 10, then restored step
+8 after an unrelated Git commit. The remaining 16 rows matched the control
+exactly. Tensor bytes and training state matched at steps 16 and 24. The
+separate launcher tests measured 4.62 ms, 4.50 ms and 4.47 ms for trainer
+restoration after cancellation, simulated allocation failure and caller
+exit respectively. Each lost two microbatches. These are single observations
+on a tiny model and exclude startup, staging and queue time.
+
+Additional tests covered a caller disappearing during a build and resuming
+from a new CLI process, a second interruption, changed runtime, rebuilt
+data, a stale approval, selecting an older checkpoint, missing or incorrect
+confirmation, injected ENOSPC, agent reconnects and product reuse. A real
+reboot, physical disk exhaustion, GUI session loss and GPU faults were
+not induced. The desktop GPU was unused. Keep staged storage and extra
+verification reads in the future large-model budget.
+
+## D2 connected sources
+
+D2 extends the project freeze to connected source groups. The catalog
+already connects group membership, parents and content over the entire
+universe, including unselected bridges. Earlier project freezes checked
+the bytes of selected records. Share the graph primitive while preserving
+existing catalog family identities. Define explicit metadata selection for
+speaker, document, video or trajectory groups and retain content checks.
+Test transitive overlaps through unselected records, missing metadata,
+impossible splits, reproducibility under row reordering, versioned evidence
+and compatibility for projects without grouping. Initial write set is
+this plan, the issue list and `tests/test_tuldok_project_steps.py`. Pin the
+remaining implementation paths and downstream gates before editing them.
+
+D2 is verified for declared sources. Share the standard-library graph and whole-component
+allocator in `source_groups.py` with `dataset_releases.py`. Add it to the
+captured reader lists in `recipe_contract.py`,
+`adapters/rheon/cpu_training_project.py` and `tests/test_scientific_release.py`.
+Keep catalog group and seed semantics stable. Add optional freeze
+`group_by` fields in `tuldok_project/{check,steps,dependencies,plan}.py`
+and `tuldok_project/freeze_groups.py`. Verify content, declared links
+and fixed splits over all input records before selection. Require a
+nonempty group for each positive share and write deterministic membership
+and count evidence. Preserve legacy project output when fields are absent,
+and make the unknown source independence visible. Update
+`docs/contracts/project-folder.md`, the issue list, this plan and
+`tests/test_{dataset_releases,tuldok_project_steps}.py`.
+
+Gates include the targeted cases above, fixed assignments and conflicts,
+a real Git and PostgreSQL build, selective rebuilding, an independent
+reference graph and catalog allocation comparison, captured scientific
+readers, canonical extension checks and CPU training adapter regressions.
+Use an isolated local database and CPU only. No connection to user data.
+
+D2a appeared while comparing emitted bytes. With two distinct inputs,
+`x.txt` containing alpha and `files/x.txt` containing beta, seed 42 put both
+records at `files/x.txt` containing beta on opposite sides of a 1:1 split.
+Both `freeze` and `select` flatten these paths. Within the same write set,
+share collision-free addresses between those writers, verify emitted split
+content, and version the affected products so a recorded unsafe mapping
+cannot silently persist. Add `tuldok_project/inside.py` to reuse its record
+decoder for strict grouped inputs, and `tuldok_project/builds.py` for
+scratch freshness wording. Verify both writers, legacy evidence and
+original input preservation, plus the project curation and inspection suites.
+
+### D2 evidence
+
+On Linux with Python 3.12, CUDA hidden, isolated Git projects and disposable
+PostgreSQL, use `PYTHONPATH=tests:.` and `python -m unittest` for these groups.
+
+| Modules with the `test_` prefix | Observations |
+| --- | --- |
+| `tuldok_project_steps`, `tuldok_project_plan`, `tuldok_project_completion`, `tuldok_project_check`, `tuldok_project_curation`, `tuldok_project_inside`, `dataset_releases` | 229 passed in 73.87 s |
+| `tuldok_project_dependencies`, `tuldok_project_offline_check` | 40 passed in 67.36 s |
+| `dataset_releases`, `release_preview`, `text_corpus_export`, `image_classification_export`, `scientific_release`, `extension_canonical_glue`, `extension_canonical_release`, `rheon_cpu_training`, `sequence_release`, `spatial_release`, `mesh_release`, `audio_data`, `caption_import`, `caption_exports` | 168 passed and one skipped in 142.92 s. The existing Rheon byte assembly test lacked its explicitly pinned lab, binary and build receipt. |
+
+Before implementation, the project fixture separated connected records and
+assigned a held-out group's selected member to train. Both errors are now
+covered by regression tests. The managed build grouped 16 imported lines
+into 8 source documents, with 6 training and 2 test documents. Only the
+freeze rebuilt. The test removes policy evidence and checks that reuse stops.
+Grouped reports preserve actual group counts and a membership digest.
+Selecting an already filtered product cannot recover removed relationships.
+When fields are omitted the plan warns about unknown source independence.
+
+The catalog regression compared the prior allocator at `da1b94b2` with
+the shared code on 5,000 generated universes of 2–75 records using seed
+43271. Every component root, weighted assignment, report and refusal
+matched (2,300 assignments, 2,700 refusals). A separate committed test uses
+a pairwise reachability oracle on 80 graphs. A synthetic CPU exercise of
+20,000 texts with one clip per four rows, one trajectory per eight, seed
+37 and shares 8:1:1 yielded 16,000/2,000/2,000 rows. All 2,500 trajectories
+were whole. Freeze and readback took 0.67 s once, with 89,756 KiB peak
+process RSS including fixture generation. This does not measure large media I/O.
+
+## D3 near-duplicate leakage coverage
+
+Verified for the embedding read and Map workspace. Reproduced with `test_tuldok_project_curation.Searched`. An absent
+training split reported a complete 184-row check. Removing the training
+label from r040 still reported it as a match for v001 until cache eviction.
+Own `tuldok_project/{embeddings,operations}.py`,
+`static/project-workspace/curation.js`, `tests/test_tuldok_project_curation.py`,
+`tests/browser_project_workspace_curation.cjs`, the project contract and
+these two planning files. Count valid rows, split membership, unavailable
+records and unembedded cases. Report unavailable comparisons separately from
+partial searches and verified zero matches. Bind cache reuse to membership.
+Bound retained results and compare ranking, counts and coverage to brute
+force. Keep findings visible even when incomplete. Show status in words
+through a named live region. Verify on isolated Linux headless Chromium
+with GPU disabled, fixture project and disposable PostgreSQL. Exercise
+the existing keyboard and pointer controls. No claim of screen-reader
+conformance or qualification on a live desktop.
+
+### D3 evidence
+
+Linux Mint 22.2, base `da1b94b2` plus this working tree, CUDA hidden,
+Python 3.12 and disposable local PostgreSQL. With `PYTHONPATH=tests:.`,
+`python -m unittest test_tuldok_project_curation test_tuldok_project_inside test_tuldok_project_service`
+passed 109 tests in 40.950 s. The search tests compare pairs with brute
+force, distinguish zero matches from missing data and work limits, swap
+memberships without rebuilding vectors, and verify ties and truncation.
+The old check also counted five ambiguous or unselectable split labels
+including `unassigned` as valid held-out rows. These now count as gaps.
+A separate CPU exercise used the test's `write_set` with 2,000 identical
+vectors [1, 0], alternating test and train in row order at threshold 0.9.
+It counted 1,000,000 pairs and 1,000 affected records, returned the first
+200 expected pairs in order, and reported a complete search with truncated
+output. One cold read took 0.304 s. Process peak RSS including the fixture
+was 56,800 KiB. Each query can still hold one row of matches temporarily.
+
+`timeout --kill-after=20s 180s node tests/browser_project_workspace_curation.cjs`
+passed with Node 24.12, Chromium headless shell build 1260, the harness's
+existing `--disable-gpu --no-sandbox`, an ephemeral profile and fixture
+server, unset display variables, a temporary QA output directory and the
+host's default shared memory. The test confirmed 49 of 49 queries against
+195 training records, one planted match, keyboard switching to 219 against
+25 with focus retained, a missing split warning and recovery. At threshold
+0.5 the list kept 200 distinct keyboard targets with full coverage. All 12
+layout checks passed in light and dark at 390 × 844 and 1440 × 900.
+No script or network failures. Partial coverage was tested in Python.
+The fixture uses synthetic embeddings. These results establish no recall
+threshold for real models or independence beyond the supplied records.
+
+## C1 stable project contracts
+
+Verified. Comparing the 119 published project v1 digests to the operation
+table at `da1b94b2` exposed five mismatches introduced by M1, R2, R3 and
+D3. Preserve the original v1 schemas. Add independent v2 versions for
+the three stronger result guarantees and two closed inputs accepting
+continuation. Install them through the existing decision review mechanism.
+The version selects schema and required result keys. The operation table
+owns those declarations, agent_api negotiates identities and the authorized
+service validates calls and performs domain checks. Preserve scopes, routes,
+review and approval. Do not change persisted data, CLI review or the schema
+dialect. Use the existing local Python facade with explicit feature selection.
+
+Own `tuldok_project/{operations,host,v1}.py`, `agent_api.py`, `app.py`,
+`tests/test_tuldok_project_{http,training,weights,continuation}.py`,
+the project contract and these planning files. Test exact v1 digests and
+v2 discovery, HTTP rejection under v1 and acceptance under v2, continuation
+through review and worker, the Python surface, decision review, service,
+training, weights and curation. Repeat the software-only browser test.
+
+### C1 evidence
+
+The new contract test first rejected a modified v1 digest. The HTTP test
+builds a real checkpoint in an isolated Git fixture, rejects continuation
+under both original input contracts, checks no request was queued, then
+uses the negotiating agent to review and submit that exact checkpoint.
+The response requires owner approval and no further run has started.
+The service and agent schema validators both originally accepted a
+64-digit checkpoint identity with a trailing newline. An explicit length
+bound now rejects it before any project work. Domain checks still verify
+the exact checkpoint against the interrupted run.
+
+For the compatibility audit, put `agent_api.py` and
+`tuldok_project/operations.py` from `git show da1b94b2:<path>` in a
+temporary package with an empty `__init__.py`. In separate Python 3.12
+processes import those two modules or the working tree equivalents.
+Exchange `capabilities('b' * 32, profile='project_folder')` as JSON and
+call `negotiate` against the other process's capabilities and that same
+catalog ID. All 122 previous contract objects compared equal, including
+the 119 project v1 contracts. Each client selected 120 v1 operations
+and one v2 (decision review) against the other registry. The new registry
+adds five independent v2 choices. These checks exercise the published
+registry boundary. They do not test a full legacy installation.
+
+Keep both versions available while installed clients use the original
+headers. Removing an original requires an explicit compatibility decision.
+The additional cost is five more published schemas and testing each pair.
+The handler shares the read implementation because the v1 result objects
+already admit additional fields. The v1 input grammar stays closed.
+
+On the D3 host and disposable database, with CPU-only PyTorch and one
+thread per math library, `python -m unittest` passed 180 tests in 129.626 s
+across `test_tuldok_project_{http,v1,continuation,service,training,weights,curation}`
+and `test_decision_review_http_surface`. After adding the length check,
+the HTTP `Contracts` and `Requests` classes and the decision review HTTP
+suite passed 12 tests in 6.305 s, including the new schema test.
+`node tests/test_decision_review_view.cjs` passed. The D3 headless browser
+run passed again against the negotiated versions with no request or script
+failures. These runs overlap.
+
+## M2 indexed SafeTensors
+
+Reproduced with two local directories, each containing
+`model.safetensors.index.json` and two numbered SafeTensors files. Each
+shard contains one scalar F32 weight named for the block. Only the second
+changes from 0 to 1. The file list shows separate shards, the index returns
+`unsupported` and the first shard reports a complete file comparison with
+zero difference. Whole-model coverage remains unknown to that reader.
+
+M2 owns `tuldok_project/{inside_shards,inside_arrays,inside_weights,inside,inside_graph}.py`,
+`tests/test_tuldok_project_weights.py`, `scripts/check_weight_comparison.py`,
+the project contract and these planning files. Resolve bounded local indexes
+and verify declarations against all named shard headers before comparison.
+Exercise different partitions, omissions, malformed and escaping paths,
+partial coverage, graph selection and individual tensor reads. Preserve the
+archive limits and refusal to deserialize pickles. Require the two-shard
+reproducer to report two values and a difference norm of 1.
+
+M3 adds scoped and sampled inspection and JSON export. Also own
+`agent_api.py` and `tuldok_project/v1.py` for publishing and selecting
+weights_compare v3 alongside the two earlier versions,
+`tuldok_project/{operations,service}.py`, `tests/test_tuldok_project_http.py`,
+`static/project-workspace/{adapter,weights}.js`,
+`tests/{browser_project_workspace_weights.cjs,project_weights_browser_fixture.py}`.
+Require explicit selection, full metadata coverage independent of sample
+size, reproducible positions, visible scope and clear failures, including
+when only an earlier contract is available. Check old contract identities,
+HTTP, headless keyboard and pointer use and the existing weights, inside,
+fields, graph and service suites in the isolated D3 environment.
+
+Use M1's Linux CPU reader gate of under 128 MiB process high-water RSS per
+fresh process with the same 77 synthetic tensors. Keep exact matched L2
+norms within 1e-12 relative error of analytical patterns, and within 1e-10
+of an independent float64 PyTorch reduction on seeded mixed precision data.
+Check three runs each of direct and sharded BF16 at 20,029,440 parameters,
+sharded F32 at 100M and explicitly sampled sharded BF16 at 1B. Report all
+times and peak memory ranges. Time the read only, warm filesystem after
+fixture creation. No speedup claim. Verify sampling against the known
+positions and an unsampled perturbation. Do not claim training throughput
+or full billion-parameter comparison based on a sample.
+
+### M2 and M3 measurements
+
+Linux Mint 22.2, Intel Core Ultra 9 275HX, Python 3.12.3, normal interpreter
+without tracing, CUDA hidden, math library thread counts set to one. The
+original two-shard reproducer now gives difference norm 1 over both weights.
+The reader checks the index and shard inventories, rejects duplicate keys,
+overlaps, gaps, unclaimed bytes, escapes and invalid sizes. Replacing an
+index or shard with an identical copy during a comparison used to succeed.
+The regression now expects `stale`. The file checks use stat identities and
+timestamps. They are change detection, with no guarantee against hostile
+concurrent writes or a substitute for retained product integrity checks.
+
+Run `nice -n 10 .venv/bin/python scripts/check_weight_comparison.py --runs 3`
+with each row's arguments. The 77 tensors have aligned four-value patterns.
+Each sample block in this fixture includes complete cycles. The script
+checks the analytical L2 difference and parameter counts on every run.
+The left and right indexes have N and N+1 shards respectively. Fresh
+processes reuse the same warm temporary fixtures within each row.
+Peak is Linux VmHWM for the reader, excluding the fixture writer.
+
+| Arguments | Parameters read per side | Seconds in order | Peak MiB range |
+| --- | ---: | --- | --- |
+| `--dtype BF16` | 20,029,440 | 2.5766, 2.6098, 2.5792 | 29.30–29.60 |
+| `--dtype BF16 --shards 3` | 20,029,440 | 2.6291, 2.5805, 2.5562 | 29.33–29.72 |
+| `--dtype F32 --parameters 100000000 --shards 4` | 100,000,000 | 12.6357, 12.4625, 12.8007 | 27.95–28.03 |
+| `--dtype BF16 --parameters 1000000000 --shards 8 --sample-per-tensor 4096` | 315,392 | 0.0515, 0.0523, 0.0528 | 20.59–20.65 |
+
+All 12 results matched the analytical norm exactly. Full differences were
+2740.627665335078 and 6123.724356957945 at the two sizes. The billion-value
+pair yielded 343.90696416327484 over the sample only. It reports incomplete
+coverage. A ten-value test that changes only element 5 has exact difference
+95 but reports 0 over positions 0, 3, 6 and 9. A separate range test uses
+9 caps between 1 and 144 over 143 values to reconstruct the reported norm.
+
+The independent CPU check used PyTorch 2.14.0+cpu and safetensors 0.8.0
+installed only in the isolated test interpreter. Draw 13 consecutive
+513 × 517 standard normal tensors with a single seed-173 torch generator,
+convert to BF16 and save with `safetensors.torch.save_file` round-robin
+over three shards. Continue drawing 13 FP32 tensors over five shards.
+Name tensors `layer.{n}.weight` from n=0, with both weight maps in draw
+order. Concatenate flattened doubles on each side and take the vector
+norm of their difference. PyTorch reported 2624.585974415303. Tuldok
+compared all 3,447,873 parameters and returned 2624.585974415114. Relative
+error was 7.21e-14. The input shapes, partitions and precisions above
+define the measured cases. Large real trained models remain unverified.
+
+The Python suites `test_tuldok_project_{weights,inside,model_graph,fields,service,http,v1}`
+and `test_decision_review_http_surface` passed 185 tests in 86.847 s with
+disposable PostgreSQL. An earlier run caught a provenance difference
+between an initial file and a different run with identical values. The
+test now checks both identities and requires the numerical results to match.
+An isolated Node adapter check offered v1 then v2, verifying that both
+blocked layer and sample requests before posting and sent an ordinary read.
+
+In the D3 browser environment run `node tests/browser_project_workspace_weights.cjs`
+with and without `--sharded`, each under a 240 s timeout. Both passed
+24 views in light and dark at 1440 × 900 and 1000 × 800 without script
+errors, failed requests, blank canvases or horizontal overflow. The indexed
+test checked 7,220 of 7,416 parameters in one layer and 1,044 sampled
+values including the full bias. Changing the cap by keyboard preserved
+focus. The actual downloaded JSON retained both paths, run, scope,
+sample ranges and incomplete coverage. This covers headless Chromium.
+
+## G1 sharing the managed GPU slot
+
+Verified on CPU stand-ins. The managed build used a blocking file lock.
+A serving session and an estimate could start outside it. The build only
+checked the cancel file after launch, and user overrides could undo the CPU mask.
+Own `tuldok_project/{builds,serving}.py`,
+`tests/test_tuldok_project_{builds,serving}.py`, the project contract
+and these two planning files. Preserve the existing home lock identity
+and build queue. Check cancellation during the wait. Refuse busy estimates
+and serve starts with an actionable reason. Prevent environment overrides
+from exposing CUDA to undeclared steps. Cover both directions of contention,
+load failure, stop and reuse, including a real subprocess build cancelled
+while waiting, and a CPU command independent of the slot. Use only the
+existing tiny standard library stand-ins, hidden CUDA and isolated product
+homes. Do not invoke drivers or probe physical devices. This does not
+establish hardware feasibility, external process detection or VRAM safety.
+
+The original tests reproduced all four paths. With the fix, the build
+observed cancellation while another process retained the lock. No command
+log or product appeared. Estimate and serve starts failed while busy and
+could start after release. The serving process retained the lock through
+its idle period and released it on failure and stop. The build, serving,
+build command, sweep, trial and continuation suites passed 176 tests in
+170.244 seconds with a disposable database and CPU-only interpreter.
+
+## G1a displaying a GPU wait
+
+Verified. Extend G1 to `tuldok_project/{builds,__main__}.py`,
+`static/project-workspace/screens.js`, `tests/test_tuldok_project_builds.py`,
+`tests/test_project_author.cjs`, `tests/browser_project_workspace_training.cjs`,
+the project contract and these plans. Show the lock wait independently of
+trainer progress. Verify the CLI and live workspace while a second process
+holds the lock, then after cancellation or release. Hide CUDA, disable GPU
+rendering and use the existing CPU stand-in only.
+
+On the same working tree and isolated database, run
+`python -m unittest test_tuldok_project_{builds,service,builds_commands,serving}`.
+All 145 tests passed in 105.275 s. CLI JSON and follow showed a wait
+without a trainer event. Cancellation removed the marker before the lock
+holder exited. `node --test tests/test_project_author.cjs` passed 12 tests.
+In the D3 browser environment,
+`node tests/browser_project_workspace_training.cjs` showed the wait in
+the live run drawer, cleared it on release and drew all 50 recorded steps.
+Light and dark checks at widths 390 and 1440 passed without overflow,
+failed requests or script errors.
+
+## G1b keeping device visibility consistent
+
+Verified with stand-ins. Own `tuldok_project/{environments,builds}.py`,
+`tests/test_tuldok_project_{environments,builds}.py`, the project contract
+and these plans. Reproduce dropped CUDA visibility with a shell stand-in.
+Pass the calling process's selection exactly to CUDA environment checks,
+including an empty mask. Hide devices for CPU checks. Refuse a GPU step
+override that changes an explicit parent selection to expose a different
+device. Test the inherited, unset, hidden and selected cases without
+querying a GPU. Keep cached checks separate from launch-time guarantees.
+
+The original shell probe lost all three CUDA masks and omitted the CPU
+mask. An override also launched a stand-in despite an empty parent mask.
+After the change, `.venv/bin/python -m unittest test_tuldok_project_environments
+test_tuldok_project_builds.Ownership` passed 55 tests in 23.228 s. This
+interpreter has no torch. The shell fixture checked the exact environment,
+including an unset variable. A cached check still records a past observation.
+For CUDA trials, require a fresh device check for the actual interpreter
+and mask before training. Device telemetry and the desktop budget remain open.
+
+## G2 ordinary CUDA scripts and committed evidence
+
+Verified with stand-ins. Own `tuldok_project/{__main__,v1,scripts,trials,variants,environments,builds}.py`,
+`tests/test_tuldok_project_cuda_trial.py`, the CPU runtime stand-in in
+`tests/test_tuldok_project_trial_decline_cli.py`, `docs/agent-quickstart.md`,
+`docs/contracts/{project-folder,script-v1}.md` and these plans. Add explicit
+CUDA selection to ordinary declarations, reviewed saves, trials and variants.
+Keep existing CPU receipts and the delegated draft operation compatible.
+Require torch pins for CUDA. Save the environment and scheduling requirement
+together. Check the CUDA interpreter again under the slot, after waiting,
+before launching. Exercise approval, refusal, limits, changed runtime,
+device masks, cancellation, variants and committed check-trials through
+Python and CLI. Use a disposable database, a stand-in interpreter reporting
+synthetic device metadata and a real standard library script with devices
+hidden. Verify negative cases with CPU-only torch. No physical GPU use.
+
+## G2a workspace device and limits
+
+Own `static/project-workspace/author.js`, `tests/test_project_author.cjs`,
+the author browser fixture in `tests/text_study.cjs`, its isolated runner
+`tests/acceptance_cuda_project.py`, the shared CPU interpreter stand-in
+`tests/project_cuda_stand_in.py` and the same documentation. Make
+device selection and bounds explicit in the form. Create, inspect and save
+a CUDA command in headless Chromium without executing on a GPU. Use the G2
+stand-in to verify a worker trial, a committed rebuild and output bytes. Check CPU
+authoring, advanced JSON and error states. Record any gaps in the path to a
+study. Keep unverified hardware, budget and researcher outcomes open.
+
+## G2b manual CUDA checks and partial probe failure
+
+Extend G2 in `tuldok_project/environments.py`, `tests/test_tuldok_project_cuda_trial.py`,
+`tests/acceptance_cuda_project.py`, the project contract and these plans.
+The interpreter also runs on explicit workspace or CLI connection and
+recheck. Require the same slot while checking CUDA, including these paths.
+Verify that a busy check preserves the previous binding. Refuse partial
+reports where availability succeeded but reading the device then failed.
+Keep CPU metadata checks independent. Reuse only G2 stand-ins.
+
+### G2 through G2b evidence
+
+2026-12-26 on Linux, working tree based on `da1b94b2`. Isolated product
+homes, temporary Git projects, PostgreSQL 16 and Python 3.12. The original
+CLI refused `--cuda` and `--device`. Python rejected the device argument.
+The first implementation launched after simulated device loss following
+review. A new check inside the slot stopped that launch. Tests also
+reproduced a mask change and a replaced device report during confirmation.
+Direct trials now bind both observations to approval. Separate tests
+reproduced acceptance of an errored device report and an unlocked manual
+check. Both paths now refuse before training.
+
+With `PYTHONPATH=tests:.`, the disposable database and CPU PyTorch 2.14.0+cpu,
+`python -m unittest test_tuldok_project_cuda_trial test_tuldok_project_trial_decline_cli`
+passed 16 tests in 13.189 s. A real CPU torch check failed before approval.
+The positive fixture uses a synthetic report and hides devices before
+running Python. A cancelled queued trial performed no launch check.
+The CLI built a scratch pair, committed it and compared files after two
+rebuilds. Adding a Python-declared CUDA benchmark reused both committed
+inputs. The values reader returned the expected scores 1 and 2 and
+the next plan scheduled zero jobs. These are authored fixture values.
+
+During implementation one combined regression run ended with status 143
+before completion. An incomplete CPU test double also lacked the new runtime
+fields. After correcting it, the following separate `python -m unittest`
+groups passed with the repository interpreter. Each module has prefix
+`test_tuldok_project_`.
+
+| Modules | Tests | Seconds |
+| --- | ---: | ---: |
+| trial, trial_decline_cli, script_preview, v1, benchmark_variants | 87 | 51.444 |
+| check_trials, builds | 75 | 63.812 |
+| sweeps, environments, builds_commands, service | 136 | 93.170 |
+
+After the G2b changes an overlapping regression pass of environments,
+trial, script_preview and v1 passed all 115 tests in 93.068 seconds.
+
+`node --test tests/test_project_author.cjs` passed 13 tests.
+`.venv/bin/python tests/acceptance_cuda_project.py` passed with a dedicated
+temporary database and GPU rendering disabled. The browser rejected zero
+seconds, switched the runtime both ways, checked the advanced JSON and
+saved the 45 s, 2 GB step and the default 60 s CUDA recipe. It connected
+the stand-in, requested a working-file run, then reopened the project
+after a commit and used Review committed rebuild. Both output files
+contained exactly `{"loss":0.125}`. All three checks held the shared
+slot. The existing CPU author phase in `tests/text_study.cjs` also saved
+its environment, datasets, step, recipe, benchmark and charts.
+
+Scope limits remain. The checks cannot confirm tensor placement inside
+arbitrary trainer code or distinguish same-model devices by name. Probe
+time is outside the command limit. No physical GPU validation, VRAM
+ceiling, desktop stability claim, driver intervention or hardware
+performance measurement is part of this evidence. Next address GPU
+budget estimation, measured memory, external work and stop conditions
+with isolated fixtures before any hardware request.
+
+## G3 local GPU budgets and monitoring
+
+Verified on stand-ins. Scope the first hardware adapter to one NVIDIA GPU on Linux.
+Use an opt-in machine policy in the Tuldok process, separate from command
+environment overrides. Pin the policy to build approval. Show disabled
+monitoring and unavailable measurements explicitly. Reserve desktop
+headroom and optionally require a per-run memory budget. Sample free
+memory, peak process memory and device utilization. Do not start a
+trainer if another compute process is running, the device cannot be
+verified, or the budget does not fit. During a run, use the existing
+custodian to stop only the managed job. Stop escalating a sweep or a
+batch of estimates after an unsafe reading or CUDA OOM. Keep the report
+with its run, including refusals. A sampled threshold is not an allocator
+cap. Preserve CPU and unconfigured execution and historical evidence.
+
+Own `tuldok_project/{gpu_guard,gpu_probe,builds,launcher,plan,build_requests,
+sweeps,environments,__main__}.py`, `tests/test_tuldok_project_gpu_guard.py`,
+`tests/test_tuldok_project_sweeps.py`, `tests/project_gpu_probe_stand_in.py`,
+`static/project-workspace/{tabs,screens}.js`, `tests/test_project_author.cjs`,
+`tests/{acceptance_cuda_project.py,acceptance_project_workspace.cjs,text_study.cjs}`, `docs/agent-quickstart.md`,
+`docs/contracts/project-folder.md` and these plans. Use the optional
+NVIDIA Python NVML binding only inside an isolated helper with deadlines.
+Tests supply an isolated fake binding or a fake helper. No call to the
+workstation driver. Verify parsing, timeout, malformed and missing data,
+pressure, ownership, fast exit, OOM, cancellation, stale review, active
+process cleanup, history and CPU regressions. Check the actual CLI, database
+and headless Chromium. Do not infer physical safety from fixture results.
+
+Include `tuldok_project/serving.py` and `tests/test_tuldok_project_serving.py`
+in G3. Local GPU serving already owns the slot and carries a supervised
+session ID. Apply the host policy during admission, slow model loading and
+prediction. Exercise all three with the same scripted device and verify
+session failure, process cleanup and release of the slot.
+
+### G3 evidence
+
+2026-12-26, working tree based on `da1b94b2`, Linux Mint 22.2 x86-64,
+Python 3.12.3, Node 24.12.0, disposable PostgreSQL and Git projects.
+The initial three policy tests reproduced missing plan disclosure, ignored
+invalid settings and execution after removal of a reviewed reserve.
+Two more failing cases showed that a source edit during a query could
+reach the launcher and an unready CUDA binding could retry an unhealthy
+device on the next estimate. The final launch checks inputs after the
+device queries. Environment failures now stop the estimate batch.
+
+Run `PYTHONPATH=tests:. python -m unittest -v` with the listed modules
+prefixed by `test_tuldok_project_`, CUDA hidden, private project home
+and settings, and only the disposable database URL. Tests redirect the
+monitor before enabling a budget. Leave both host GPU settings unset
+for the suite. The runs below cover 353 distinct passing Python tests,
+counting repeated cases once.
+
+| Modules or selections | Passed | Seconds |
+| --- | ---: | ---: |
+| launcher, builds_commands, environments | 96 | 47.539 |
+| plan, build_requests | 77 | 69.329 |
+| serving | 26 | 22.866 |
+| sweeps, builds | 90 | 107.799 |
+| cuda_trial, gpu_guard, continuation, completion with torch 2.14.0+cpu | 59 | 83.257 |
+| gpu_guard, cuda_trial, one GPU sweep and builds.Ownership after the two additional fixes | 44 | 41.306 |
+| gpu_guard and sweeps including binding protocol and disabled monitoring | 51 | 42.344 |
+
+The fixture captured 1,200 MiB peak compute memory, 7,900 MiB minimum
+free and 83% peak utilization in CLI and JSON. Fast exit left both
+peaks null. Invalid readings, a hanging helper, external work, pressure
+and exceeding the compute threshold failed without publishing a product.
+The managed trainer exited with no strays. A four-trial request ended
+after one driver error. The local serving tests recovered the slot after
+refusal, a stalled load and a successful prediction followed by pressure.
+
+`node --test tests/test_project_author.cjs` passed all 14 tests.
+`python tests/acceptance_cuda_project.py` passed in headless Chromium
+with GPU acceleration disabled. Scratch and committed runs each displayed
+3,000 MiB reserve and 6,000 MiB limit before submission, then 512 MiB
+peak compute and 41% device use in the run drawer. Both products matched
+the expected bytes. Ruff passed for the G3 Python files. The disposable
+clusters were stopped.
+
+All GPU figures are scripted fixtures. No physical GPU, driver API,
+display recovery action or hardware benchmark was used. Sampling cannot
+guarantee display stability. Real process accounting, device behavior,
+overhead and pressure margins remain unverified. Before any physical
+training or load test, obtain the owner's explicit agreement on a
+bounded plan with monitoring, desktop headroom and stop conditions.
+Next use CPU workloads to compare observed throughput, data waits,
+compute time and storage with feasibility forecasts.
+
+## G4 measured work and overnight forecasts
+
+Verified on CPU. Preserve byte comparisons by recording bounded optional trainer
+observations beside the run, outside its product. Measure a contiguous
+post-warmup window including input waits, compute, other time and counts.
+Use an explicit synchronization callback for asynchronous training. Store
+one validated immutable summary at completion. Reject malformed or unsafe
+reports without losing a valid model. Let researchers compare measured
+batch, context and precision variants, project work for a fixed time
+budget, predict time and storage at a target, then check prediction errors
+against a later compatible run. Keep unmeasured work unavailable and
+expose the assumptions. No device probing or automated escalation.
+
+Own `tuldok_log/{__init__,work}.py`,
+`tuldok_project/{builds,work_budget,v1,__main__}.py`,
+`static/project-workspace/{screens,tabs}.js`,
+`tests/{test_tuldok_project_work_budget.py,test_project_author.cjs,
+acceptance_cuda_project.py,text_study.cjs}`, `examples/work-budget/`,
+`docs/{agent-quickstart,contracts/project-folder}.md` and these plans.
+Check exact arithmetic with a scripted clock, malformed and interrupted
+timings, bounded reads, stale or incompatible comparisons, real CPU-only
+PyTorch trials and replay, CLI and Python agreement and Chromium.
+For a fixed-work CPU pilot, predict a longer run before measuring it.
+Record observed errors, including misses. Target under 30% absolute
+relative error on elapsed time and 10% on retained output bytes using
+a constant retained model. Do not generalize from this pilot.
+
+### G4 evidence
+
+2026-12-26 on the working tree based on `da1b94b2`. Linux Mint 22.2,
+Intel Core Ultra 9 275HX, Python 3.12.3, torch 2.14.0+cpu, one training
+thread, CUDA hidden. Used disposable projects, Git repositories and
+PostgreSQL. No physical GPU or driver queries. The initial tests found
+no meter or private report path. After recording support landed they
+still reproduced the missing CLI command. See
+[the runnable experiment](../../../examples/work-budget/README.md)
+and [the contract](../../contracts/project-folder.md#measured-training-budgets).
+
+Each pilot ran five warmup updates and 160 timed updates of 8 sequences
+at context 96. Each trained a small causal attention model on synthetic
+sequences with seed 1729 and AdamW. Saved `tu budget project PILOT
+--units 1228800 --json` before the 1,600-update trial. Reissued with
+`--actual LONGER` and checked the original prediction fields unchanged.
+The second experiment included explicit precision selection and the
+time-fit and storage projections for the full time budget.
+
+| CPU experiment | Predicted seconds | Observed seconds | Signed relative error | Fixed output error | Linear growth error |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Initial pilot](g4-pilot-prediction.json) and [observation](g4-pilot-check.json) | 5.9123 | 6.798 | −13.03% | 0 B | +1,668,825 B |
+| [Final example](g4-variants-prediction.json) and [observation](g4-variants-check.json) | 5.7428 | 5.521 | +4.02% | 0 B | +1,668,825 B |
+
+Both pilots met the time and fixed output criteria. The linear growth
+scenario overpredicted by a factor of ten because each run retained
+only one 185,425-byte checkpoint. Ordinary build planning recognized
+the scratch results and scheduled no work. Explicit `tu build --recover`
+from temporary commits `953bf3d2243e0f5c4c0fbdaa35fe9d0dc0c5b9a9`
+and `6e9cc73809d792b8b0441065483f973d5ee24995` ran both durations again.
+`tu check-trials project PILOT --control LONGER` confirmed both pairs
+matched byte for byte in each experiment. The short and long model
+SHA-256 values were respectively
+`8de39a25e13a13c3bcc08c7cb269b33a97f52053fa8430c750154157944789d0`
+and `3f0c3b2b36f3fef8a755642af430b3e8cb6be38d9f0cba52080604eac0d24e1a`.
+
+The [final configuration table](g4-variants-table.json) uses 122,880
+measured tokens per run. CPU rates were 270,081 tokens/s at batch 8,
+context 96 and FP32, 249,321 at batch 16, 323,652 at context 48 and
+200,554 with BF16 autocasting. The control window included 2.52 ms
+of input wait and 451.74 ms of compute over 454.97 ms. These short
+single observations have different update counts or input sequences.
+They cannot establish model quality, sustained performance, an advantage
+over competing tools or GPU behavior.
+
+Ran `PYTHONPATH=tests:. python -m unittest -v` with modules prefixed
+by `test_tuldok_project_` except `test_tuldok_log`. There were 224
+distinct passing tests across the following runs.
+
+| Modules | Passed | Seconds |
+| --- | ---: | ---: |
+| builds, builds_commands | 75 | 65.527 |
+| trial, check_trials, cuda_trial, test_tuldok_log on CPU torch | 69 | 62.374 |
+| work_budget, cli | 34 | 26.559 |
+| work_budget, v1, gpu_guard, completion on CPU torch | 54 | 35.823 |
+| work_budget including the README commands on CPU torch | 10 | 11.339 |
+
+The tests cover clock arithmetic, invalid windows, incomplete updates,
+concurrent publication refusal, nonregular files, missing synchronization,
+unavailable reports, immutable history, distinct compatible run selection,
+time and storage calculations, CLI and Python agreement, and the guide.
+`node --test tests/test_project_author.cjs` passed 15 tests.
+`python tests/acceptance_cuda_project.py` displayed measured phases and
+overnight work from a simulated synchronous device for both scratch and
+committed runs in headless Chromium. Ruff, JavaScript syntax checks and
+`git diff --check` passed. The temporary database clusters were stopped.
+
+Next tackle memory attribution, sustained and variable-phase workloads,
+and matched-compute decisions. A trainer declaration cannot prove device
+placement or synchronization. Eight-hour numbers are projections only.
+Retain the physical testing gate.
+
+## G5 tensor storage attribution
+
+Verified on CPU. Measure live PyTorch storage by phase and device. Count overlapping
+storage once across parameters, registered buffers, gradients, optimizer
+state and trainer-selected inputs, activations and temporary buffers. Keep
+unsupported tensors, unobserved categories and unavailable CUDA allocator
+statistics visible. Never retain tensors for reporting, change autograd
+hooks, reset peaks or query CUDA for CPU tensors. Preserve observations on
+controlled failure. Read bounded private reports independent of model bytes.
+Surface the measurements through run history, budgets, CLI and workspace.
+
+Own `tuldok_log/{__init__,work,memory,_reports}.py`,
+`tuldok_project/{work_budget,builds,__main__}.py`,
+`static/project-workspace/{screens,tabs,training}.js` and `static/project-workspace/base.css`,
+`tests/{test_tuldok_project_memory.py,test_project_author.cjs,
+acceptance_cuda_project.py,text_study.cjs}`, `examples/work-budget/`,
+`docs/{agent-quickstart,contracts/project-folder}.md` and these plans.
+Verify aliasing and byte totals independently, frozen report integrity,
+interrupted training, missing and malformed observations, model equivalence
+and overhead. Exercise real CPU-only torch, disposable PostgreSQL and Git,
+and headless Chromium. Use simulated device readings for CUDA paths.
+Keep physical tests gated.
+
+For overhead, compare 100 paired CPU decoder updates after ten warmups.
+Use one thread, seed 1729, equal initial parameters, identical tensors
+and alternating order. Measure all four snapshots every update against
+the same update without collection. Include summary construction. Exclude
+disk publication. Require identical losses, parameters, gradients and
+AdamW tensor state. Report median paired extra milliseconds and the
+ratio of median step times. Investigate median overhead over 2 ms per
+instrumented update before recommending a sampling interval.
+
+### G5 evidence
+
+2026-12-26 on the working tree based on `da1b94b2`. Linux Mint 22.2,
+Intel Core Ultra 9 275HX, Python 3.12.3, one thread, PyTorch 2.14.0+cpu,
+CUDA hidden. Temporary Git checkout, local project home and PostgreSQL.
+The original seven tests showed no trainer API, private report path or
+retained memory evidence. The [implemented contract](../../contracts/project-folder.md#tensor-storage-by-phase)
+includes bounded ingestion even on a controlled training failure.
+
+Repeated the [CPU pilot](../../../examples/work-budget/README.md#inspect-storage-at-four-phases)
+with the `--memory` option. Used `v1.trial` with a 60 s wall limit and
+`v1.budget` for the [five-run table](g5-cpu.json). Each pilot processed
+122,880 measured tokens after five warmup updates. Observations are
+from the fifth warmup. Checked all four measured runs independently
+against the shapes, precision, embedding storage, three views of the
+projection, attention result, gradients, label copy and AdamW state.
+
+| Batch | Context | Precision | Attention tensor bytes | Backward tensor bytes |
+| ---: | ---: | --- | ---: | ---: |
+| 8 | 96 | FP32 | 1,536,860 | 1,522,784 |
+| 16 | 96 | FP32 | 2,526,108 | 2,315,424 |
+| 8 | 48 | FP32 | 1,042,268 | 1,126,496 |
+| 8 | 96 | BF16 autocast | 1,143,644 | 1,129,568 |
+
+The reference had 182,528 bytes of weights and 365,084 bytes of
+optimizer state. Before backward the gradients were cleared. Afterward
+the gradient storage was 182,528 bytes. The sampled attention tensors
+occupied 983,040 bytes in FP32 and 589,824 with BF16 autocast at the
+same shape. The temporary label copy at the loss occupied 6,144 bytes.
+The observed tensors are a subset. Hidden saved tensors and short-lived
+workspaces could occupy additional memory.
+
+The two batch 8 FP32 runs with and without sampling produced identical
+weights. Explicit `tu build --recover` at disposable Git commit
+`d339971632770f6a283b7611a013ef47ce855608` rebuilt the two runs.
+`tu check-trials` matched the original weights for each. All four
+files had SHA-256
+`8de39a25e13a13c3bcc08c7cb269b33a97f52053fa8430c750154157944789d0`.
+Running `python examples/work-budget/overhead.py` produced
+[100 paired timings](g5-overhead.json). Median update times were
+8.274 ms and 8.966 ms, a ratio of 1.084. The median of paired
+differences was 1.035 ms for four snapshots, within the 2 ms target.
+Parameters, gradients, losses and optimizer tensor state matched exactly.
+Use sparse observations outside the throughput window. This measurement
+excludes disk publication and covers only a small CPU model.
+
+Ran `PYTHONPATH=tests:. python -m unittest -v` with modules prefixed by
+`test_tuldok_project_` except `test_tuldok_log`. There were 247 distinct
+passing tests. The host rerun used the ordinary Tuldok environment
+without PyTorch.
+
+| Modules | Passed | Seconds |
+| --- | ---: | ---: |
+| memory, work_budget, test_tuldok_log, gpu_guard with CPU torch | 49 | 49.718 |
+| builds, builds_commands | 75 | 87.927 |
+| training, service, v1 | 78 | 43.557 |
+| continuation, completion, cuda_trial with CPU torch | 45 | 38.811 |
+| Host rerun of memory protocol and unsafe file tests and work_budget.Observations | 6 | 0.805 |
+
+An independent byte-by-byte oracle covered 100 randomized interval
+sets. Tests also checked cyclic optimizer containers, unsupported tensors,
+absent and invalid readings, links, FIFOs, double publication, preserved
+exception identity and the retained snapshot after a simulated OOM.
+`node --test tests/test_project_author.cjs` passed 16 tests.
+`python tests/acceptance_cuda_project.py` passed scratch and committed
+runs in headless Chromium with GPU disabled. The first fixture had
+repeated an exited PID, causing a correct refusal. Changed only the
+fixture sequence to model release. Inspected the 1440 by 900 render.
+Switching phases updated amounts and shares, showed the skipped tensor
+and cleared stale allocator figures without horizontal table overflow.
+Ruff, Node syntax checks and `git diff --check` passed. Temporary
+clusters were stopped.
+
+No physical GPU or display action. Actual hardware allocator coverage,
+device memory overhead and sustained performance remain unverified.
+Next address variable-phase feasibility and matched-compute comparisons
+on bounded CPU workloads while retaining the hardware approval gate.
+
+## G6 · Scheduled validation and storage
+
+Verified on da1b94b2 plus the working tree. G4 projects eight
+one-second updates in 15 seconds given five updates with one four-second
+validation every fourth update. The second validation makes that 16
+seconds. Preserve existing unscheduled reports. Add optional cadence,
+whole updates and measured additive storage to tuldok_log/work.py,
+tuldok_project/work_budget.py, __main__.py, the workspace speed reading
+in screens.js, examples/work-budget and the project contract. Cover
+strict validation, missing samples, overlapping schedules, terminal
+events, rounding, invariance of already recorded predictions and CLI
+and browser presentation in test_tuldok_project_work_budget.py,
+test_project_author.cjs, acceptance_cuda_project.py and text_study.cjs.
+
+Gates include exact synthetic elapsed and capacity checks against
+enumeration, scheduled storage under varying counts and a prospective
+CPU PyTorch pilot with validation every 40 updates, a retained snapshot
+every 100 and fixed final weights. Use a 175-update pilot then 850
+updates with the same batch 8, context 96, FP32, one thread and seed
+1729, each limited to 60 s. Aim for absolute time error within 25%
+and exact retained output bytes. Check weights against a plain run and
+replay in Git. Save prediction and actual in g6-*.json here. No desktop
+GPU. Real sustained performance and compute matching remain separate.
+
+### G6 evidence
+
+The [contract](../../contracts/project-folder.md#periodic-validation-and-snapshots)
+preserves the original unscheduled format. Scheduled measurements count
+all tasks due at the boundary. Integer search with rational costs matched
+direct enumeration one nanosecond before, at and after each of 69 successive
+boundaries for two schedules, including coincident tasks. The example above
+now fits seven steps. Unobserved phases suppress forecasts, missing
+retention suppresses scheduled storage and inconsistent reports cannot
+supply estimates.
+
+Used Python 3.12.3, PyTorch 2.14.0+cpu and a single thread on the Intel Core
+Ultra 9 275HX with isolated PostgreSQL. Ran the [scheduled pilot](../../../examples/work-budget/README.md#budget-validation-and-retained-snapshots)
+through `v1.trial` under the limits above. Saved the [forecast](g6-prediction.json)
+with `v1.budget(..., hours=8, units=652800)` before running the longer trial
+(local name `longer`). Verified unchanged projections in the
+[actual check](g6-check.json) and inspected the [longer window](g6-observed.json).
+
+| Quantity | Pilot | Forecast | Observed |
+| --- | ---: | ---: | ---: |
+| Measured updates | 175 | 850 | 850 |
+| Validation passes | 4 | 21 | 21 |
+| Snapshots | 1 | 8 | 8 |
+| Total seconds | 1.711 | 3.729634 | 4.039 |
+| Total output bytes | 370850 | 1668825 | 1668825 |
+
+Time error was −7.66%. Scheduled output matched exactly. The fixed
+and linear scenarios missed by −1,297,975 and +132,447 bytes. Ran
+`tu budget project PILOT --units 652800 --actual LONGER` and `tu run`.
+Rebuilt periodic, longer and plain via `tu build --recover --yes`
+with the checkout on PYTHONPATH at isolated fixture commit
+`846ccc4e9bd44216a389a73be757070fa4a208d6`. `tu check-trials project PILOT --control LONGER`
+matched both declared outputs. Independently compared filenames and
+SHA-256 digests for all 12 files, including the nine snapshots, to
+their committed replays. The 850-step final weights also matched the
+plain uninstrumented schedule control on both runs at
+`e399e2d6ece5ec15f444a71148acec92185383ef94a9ee3fe0286a6f17051cd9`.
+
+`python -m unittest` with CPU PyTorch passed 37 checks in
+`test_tuldok_project_work_budget`, `test_tuldok_project_memory` and
+`test_tuldok_log`, including execution of the new example commands.
+The repository interpreter passed 87 in project CLI, v1, training
+and trial tests. `node --test tests/test_project_author.cjs` passed 16.
+`python tests/acceptance_cuda_project.py` passed in headless Chromium
+with GPU disabled and the simulated device. Inspected the scheduled
+reading at 1440 by 900. Ruff, Node syntax and Git whitespace checks passed.
+
+This short pilot measures synthetic input on one CPU. The probe overlaps
+training data and provides timing evidence only. The overnight counts
+are extrapolations. Irregular intervals, rotating checkpoint storage,
+long-run throughput and physical GPU operation remain unverified. Next
+separate token parity from matched training compute in comparisons.
+
+## G7 · Matching declared training compute
+
+Verified at da1b94b2 with G6 in the working tree. The reference,
+wide and short pilots in G4 timed 122,880 tokens each. Their five
+warmup updates and different attention shapes make the training
+matmul estimates unequal. Add opt-in fixed-update FLOP accounting to
+tuldok_log/work.py, __init__.py and tuldok_project/work_budget.py,
+v1.py, __main__.py, a run reading in screens.js, the CPU work-budget
+example and project contract. Preserve older reports and their timing
+checks. Expose exact whole-update plans under a common ceiling and
+verify held-out runs against pilot IDs in order. Distinguish the
+declared arithmetic proxy from hardware work and scientific controls.
+
+Use tests/test_tuldok_project_work_budget.py and a dedicated compute
+test module, test_project_author.cjs, acceptance_cuda_project.py and
+text_study.cjs. Require exact integers beyond JS safe range, agreement
+with enumeration, explicit exclusions for incomplete or incompatible
+controls and disjoint observed runs. Test CPU training projections,
+retained reports, CLI and Python parity and headless browser readings.
+No GPU actions. On the G4 configurations above, use FP32, seed 1729,
+one CPU thread, five warmup steps and 60 s per job. Count only dense
+matrix products in forward and backward, two operations per multiply
+and accumulate, full square attention and no recomputation. Check
+against CPU PyTorch operation counts using unfused math attention.
+Plan before launching held-out training at 60 billion FLOPs per arm.
+Require exactly equal totals including warmup, no overspend, rejection
+of an off-by-one run and byte equality on committed replay. Save
+g7-*.json evidence here. No generalization or efficiency claims.
+
+### G7 evidence
+
+The [private measurement and comparison contract](../../contracts/project-folder.md#match-estimated-training-flops)
+uses trainer-declared estimates, fixed work per update and a distinct
+variant identifier. All counts of FLOPs travel as exact decimal strings.
+Pilot and verification runs must be disjoint. Changed precision,
+environment, visibility mask, cost model, schedule or input controls
+cannot silently validate a different experiment. Continuations are
+excluded pending cumulative cost accounting.
+
+Ran on the Intel Core Ultra 9 275HX with Python 3.12.3, CPU PyTorch
+2.14.0+cpu, disposable PostgreSQL and the settings above. In
+`test_tuldok_project_compute.Accounting`, PyTorch FlopCounterMode
+observed the following counts for the forward and backward pass with
+the math attention backend. The three columns sum to exactly the
+independently calculated estimate for each shape.
+
+| Batch × context | addmm | mm | bmm | FLOPs per update |
+| --- | ---: | ---: | ---: | ---: |
+| 8 × 96 | 44,040,192 | 88,080,384 | 56,623,104 | 188,743,680 |
+| 16 × 96 | 88,080,384 | 176,160,768 | 113,246,208 | 377,487,360 |
+| 8 × 48 | 22,020,096 | 44,040,192 | 14,155,776 | 80,216,064 |
+
+The original `v1.trial` pilots with `--count-flops` timed 122,880
+tokens each. Saved the [plan](g7-plan.json) with
+`v1.budget(directory, pilots, flops=60_000_000_000)` before creating
+the comparison runs. The largest common total was 57,755,566,080
+estimated FLOPs per run, leaving 2,244,433,920 unused. Verified
+unchanged predictions, exact targets and [observed durations](g7-verified.json)
+with `verify=observed` and identical CLI JSON from
+`tu budget project A B C --flops 60000000000 --verify X Y Z --json`.
+
+| Shape | Pilot FLOPs with warmup | Timed steps planned and observed | Total updates | Forecast seconds | Actual seconds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 8 × 96 | 31,142,707,200 | 301 | 306 | 2.693 | 2.653 |
+| 16 × 96 | 32,086,425,600 | 148 | 153 | 2.557 | 2.557 |
+| 8 × 48 | 26,070,220,800 | 715 | 720 | 2.223 | 2.321 |
+
+A separate 302-step run for the first shape reported 57,944,309,760
+and failed verification. Rebuilt the six original runs with
+`tu build --recover --yes` and the checkout on PYTHONPATH at isolated
+Git commit `78dd82c04f2dcd8d1336296b42ebe4999585281f`. The
+[committed checks](g7-replay.json) preserved the target and all six
+weight files byte for byte. Ran the [example driver](../../../examples/work-budget/README.md#match-training-compute)
+from a fresh folder with `python examples/work-budget/match.py DIRECTORY --cpu "$CPU"`.
+It created the comparison runs via `v1.vary` and produced the same
+six SHA-256 values. [Automation results](g7-automation.json) include
+a +30.5% time error for the first shape. The committed replay of that
+shape took 5.831 s while a browser check overlapped part of the replay.
+There is no causal attribution for the timing variability.
+
+Ran `python -m unittest` in three groups against isolated local state.
+All 179 tests passed. With CPU PyTorch, 46 covered project compute,
+work budgets, memory and tuldok_log. In the repository environment 87
+covered project CLI, v1, trial and training and 46 covered offline
+evidence v1, build commands and completion. Enumeration checked 405
+two-cost and ceiling combinations. `node --test tests/test_project_author.cjs`
+passed 16. `python tests/acceptance_cuda_project.py` passed scratch and
+committed paths in GPU-disabled headless Chromium with a CPU fixture.
+Inspected the 1440 × 900 reading, including 27,021,597,764,222,979 FLOPs
+without numeric rounding. Ruff, Node syntax and Git whitespace checks
+passed. Stopped the disposable clusters.
+
+This verifies arithmetic matching for declared fixed-cost training.
+Physical instructions, changing sequence shapes, routed experts,
+optimizers and measured long-run throughput fall outside this example.
+No GPU action was taken. Independent fits, paired evaluation and
+uncertainty still need a separate demonstration. Next address temporal
+data leakage across windows and sources before evaluating rollouts.
+
+## D4 · Temporal exclusions for sequence data
+
+Verified on da1b94b2 plus G7 in this working tree. At seed 17
+two distinct clips of one episode with windows [0,10) and [5,15)
+and separate clip labels yielded test and train respectively under
+equal shares. Existing groups can keep an entire trajectory together
+but cannot express separated windows or chronological boundaries.
+Catalog sequence bundles already protect whole trajectories and initial
+families. Preserve their semantics.
+
+Own this plan, issues.md, tuldok_project/{freeze_groups,temporal,steps,
+check,dependencies,plan}.py, tests/test_tuldok_project_{steps,temporal}.py
+and docs/contracts/project-folder.md. Add two explicit policies to
+project freeze. Use sorted intervals per source to protect overlapping
+and close windows under shares. For forecasting, use shared chronological
+cutoffs instead of shares and record every eligible window dropped across
+a cutoff or gap. Read integer half-open input-through-target intervals.
+Preserve exact content, existing splits and metadata links through
+unselected records via the shared component graph. Refuse ambiguous
+metadata, conflicts, impossible requests and silent loss of evidence.
+
+Gates include a pairwise overlap oracle, nested and adjacent intervals,
+clock bounds, transitive links, canonical source identity, deterministic
+output under input reordering, exclusions and empty partitions. Use
+real isolated Git and disposable PostgreSQL to check planner notes,
+changed policies and selective reuse. Exercise at least 20,000 windows
+on CPU with a separate cross-split check of the emitted records, record
+time and peak memory, and run project and catalog sequence regressions.
+Keep prior behavior without a temporal policy. No desktop GPU use.
+
+The Annotate drawer currently creates only ordinary share splits.
+Extend this milestone to static/project-workspace/annotate.js and
+tests/browser_project_workspace_annotate.cjs. Expose source fields,
+chronological cutoffs and gaps, preserve ordinary and map-based
+selections and verify saved settings, field visibility, validation
+and narrow layout in an isolated headless GPU-disabled browser.
+
+### D4 evidence
+
+On 2026-12-27 the [two temporal policies](../../contracts/project-folder.md#time-windows)
+passed the following checks on Linux, Intel Core Ultra 9 275HX, Python
+3.12.3, CUDA hidden, with temporary Git projects and isolated PostgreSQL.
+The original overlap case now refuses an impossible two-split assignment
+when grouping windows of one source. A pairwise oracle validated connected
+components on 100 shuffled inputs including nested intervals. Separate
+tests enumerated every integer window with endpoints from −9 to 12 for
+gaps 0–3 and checked the records against allowed tick sets. An omitted
+bridge still linked records across the cut and prevented leakage.
+
+For a binary trajectory of 100 frames with six observed frames and
+four target frames per example, the freeze omitted 24 of 91 windows
+at cutoffs 50 and 75 with gaps of three ticks. Reading the emitted bytes
+independently found exactly frames 0–46, 50–71 and 75–99 in train,
+validation and test. In the committed dataset build, widening a gap
+from one to two retained 12 instead of 14 of 20 windows. Only the
+freeze rebuilt. The earlier product still held all 14 records, and
+removing recorded temporal policy evidence made the new one stale.
+
+With `PYTHONPATH=tests:.`, ran `/usr/bin/time -v .venv/bin/python -m
+unittest -v test_tuldok_project_temporal.Windows.test_twenty_thousand_windows_against_per_frame_ownership`.
+Two full freezes of 20,000 synthetic windows across 20 sources and
+independent readback took 3.83 s wall time including fixture generation,
+126,768 KiB peak RSS. Grouping formed 5,000 indivisible blocks and
+16,000/2,000/2,000 records. Checked individual frame ownership including
+gap ticks. Chronological cutoffs yielded 12,000/4,000/4,000 records.
+This measurement uses small text payloads and integer frame metadata.
+
+Passed 273 distinct Python tests via `python -m unittest`. Project
+temporal, steps, completion and curation passed 117 plus three added
+temporal cases. Plan, check and offline check passed 99. Catalog
+allocation, sequence release, sequences, scientific release and
+release preview passed 54 including the external NumPy test, initially
+skipped and then run with `TULDOK_NATIVE_READER_PYTHON` set to the
+isolated CPU interpreter with NumPy 2.3.5. Ruff, Node syntax and Git
+whitespace checks passed.
+
+`node tests/browser_project_workspace_annotate.cjs` saved both methods,
+rejected an unsafe integer and checked the existing default definition.
+Fixed a premature read of a form still loading in the test. The screenshot
+also exposed a default dataset without a task. The drawer now prefers
+an annotated dataset with records, preserving explicit choices. Repeated
+the browser journey in light and dark at 1440 × 900 and 1000 × 800.
+Inspected the updated 1000 × 800 layout. The form fit within the drawer.
+`node tests/browser_project_workspace_curation.cjs` retained exactly
+the 97 map-selected records through Freeze and passed the near-copy
+review and layout checks. Both used headless Chromium with GPU disabled.
+
+This verifies declared intervals. Missing source relationships, omitted
+target ticks and clock misalignment cannot be inferred from arbitrary
+payloads. Per-source separation can still allow correlated examples.
+Whole-trajectory catalog protection remains unchanged. Next address
+benchmark contamination between separately produced datasets and
+evaluation inputs. Physical GPU approval remains pending.
+
+## D5 · Check benchmarks against independently prepared training data
+
+Freeze membership digests are local to one set of IDs. A new test
+collection can copy earlier training material without sharing any IDs.
+Compare two explicit run products, optionally two partitions of one
+product. Use the full verified record lists for transitive links and
+limit the reported matches to the requested sides. Include exact bytes,
+normalized text, declared source fields and optional contiguous phrases.
+Report coverage, reproducible example IDs and uncertainty. Support a
+nonzero exit on overlap for automated checks. Do not execute project code.
+
+Own this plan and issues.md, tuldok_project/{contamination,freeze_groups,
+integrity,v1,__main__}.py, tests/test_tuldok_project_{contamination,steps}.py
+and docs/contracts/project-folder.md. Check renamed files, transcripts,
+shared excerpts, source bridges, duplicate IDs, missing or changed files,
+input limits, deterministic sampling, unknown independence and empty
+selections. Exercise CLI and Python with historical runs in disposable
+Git and PostgreSQL. Compare to an independent oracle and measure a larger
+CPU corpus. Preserve existing freeze, integrity and inspection behavior.
+
+### D5 evidence
+
+On 2026-12-27, da1b94b2 plus working tree, Python 3.12.3 on the
+Intel Core Ultra 9 275HX. [Usage and limits](../../contracts/project-folder.md#benchmark-contamination)
+cover both interfaces. A disposable Git/PostgreSQL study verified
+an original training import against a separately imported benchmark
+after the training data changed. The original matched one of two
+questions on a three-word excerpt. The replacement matched zero.
+CLI prefixes resolved to the full Python report. With
+`--fail-on-overlap`, the respective exits were 3 and 0. Altering a
+same-size historical manifest gave exit 1 without a report.
+
+Ran `.venv/bin/python -m unittest -v` with `PYTHONPATH=tests:.` on
+test_tuldok_project_{contamination,steps,integrity,inside,temporal,cli,
+v1,case_inspection,replay}. All 196 passed. Independent exhaustive
+pair comparisons agreed on matching IDs for phrase lengths 2 through
+10. Duplicate IDs, stale hashes, malformed lines, oversized products,
+links, FIFOs, substituted bytes between verification walks and
+missing labels on unselected records prevented reports.
+
+Measured with `/usr/bin/time -v .venv/bin/python -m unittest` on
+test_tuldok_project_contamination.Contamination, including fixture
+creation. The fifty-thousand-record test found all 500 planted
+excerpts among 5,000 benchmark records with no extra matches.
+Indexing the benchmark reduced peak RSS from 100,088 to 81,012 KiB
+on this fixture (0.84 s and 0.81 s wall respectively, single runs).
+The million-phrase test used 42,564 KiB and 0.72 s. It checked
+1,022,000 distinct training trigrams against two benchmark trigrams
+and matched only the one inside the final document. Synthetic inputs
+do not establish throughput on a full pretraining corpus. The current
+checker expects bounded manifests, explicit data run IDs and aligned
+source fields. Undeclared relations and arbitrary transformations
+remain outside this evidence.
+
+## W2 · Partially paired comparisons
+
+At da1b94b2 with D5 changes, comparing two case maps with keys
+{common, train-only} and {common, second-only}, values [0,1] and [7,8],
+yielded an unpaired mean difference interval [−8,−6] marked significant.
+That design shares a case. One pair cannot supply resampling variation.
+
+Own this plan and issues.md, tuldok_project/comparing.py,
+static/project-workspace/{compare,tabs}.js and compare.css, tests/test_tuldok_project_comparing.py,
+tests/test_workspace_approval_summary.cjs, tests/browser_project_workspace_compare.cjs
+and docs/contracts/project-folder.md. Keep legacy return shapes and
+arithmetic for disjoint and sufficiently paired samples. Suppress the
+one-shared-key fallback. Show how many unpaired measurements paired
+comparisons omit and the limits of case resampling. Exercise missing
+measurements, distinct group keys, frontier suppression, comparison
+regressions, browser layouts and old response shapes. Separate work
+remains for inference across fits, nested groups and hardware repeats.
+
+### W2 evidence
+
+On 2026-12-27, da1b94b2 plus D5 and W2 working tree, same CPU,
+Python 3.12.3 and torch 2.14.0+cpu. The failing example now gives
+no difference interval in either direction for every supported
+statistic. A second common key enables paired resampling. Disjoint
+keys preserve the earlier unpaired calculation. One unavailable
+axis suppresses a two-axis separation claim. See [case interval
+semantics](../../contracts/project-folder.md#interpreting-case-intervals).
+
+With disposable PostgreSQL and `PYTHONPATH=tests:.`, ran
+`python -m unittest -v` on test_tuldok_project_{comparing,wave_timing,
+case_inspection}. The repository interpreter lacked torch and skipped
+both wave checks. Repeated the entire group with the CPU interpreter.
+All 25 passed including both wave subjects. Eight overlap the D5 suite.
+`node tests/test_workspace_approval_summary.cjs` verified omitted
+counts of five and one on hover and focus, and no invented totals
+on incomplete responses. `node tests/browser_project_workspace_compare.cjs`
+passed with display variables unset, GPU disabled and light and dark
+themes at widths 390 and 1440. Repeated after darkening the light
+theme interval text. Checked the screenshot and interval numbers,
+charts, field comparisons, layouts and absence of request failures.
+Ruff on changed Python, node syntax checks and git diff --check passed.
+
+The legacy method still treats individual measurement keys as independent
+units. Next add explicit experimental units, including paired seed
+blocks, distinct fit IDs, nested source families and timing sessions.
+Check known effects and missing observations before exposing intervals
+for those designs. Physical hardware checks still await approval.
+
+## W3 · Paired uncertainty by experimental unit
+
+The legacy case bootstrap cannot distinguish a hundred random seeds
+from a hundred correlated horizons of one fit. Build a separate
+read-only CLI and Python analysis of explicit pairs of committed
+benchmark run IDs. Verify original products and retain fit IDs, seeds,
+benchmark split and dependencies. Support paired fit seeds, case IDs,
+nested source groups and timing sessions. Compare equal-weight means
+from the declared outer units. Use whole-unit paired resampling and
+show its scope. Surface incomplete pairs, shared training and unknown
+independence without claiming a significant advantage.
+
+Own this plan and issues.md, tuldok_project/{uncertainty,study_runs,
+__main__,v1}.py, tests/test_tuldok_project_uncertainty.py and
+docs/contracts/project-folder.md. Keep existing result formats stable.
+Gates include exact arithmetic, a separate resampling oracle, repeated
+observations and unequal clusters, source nesting, nulls and unmatched
+keys, shared or mispaired fits, corrupt or mixed products, selective
+rebuilds and reproducible reports from pinned historical runs. Exercise
+the CLI and Python on real CPU fits in isolated Git and PostgreSQL.
+Record synthetic data and limits separately from GPU evidence.
+
+Predeclare the small workflow check on the tiny project's CPU waves.
+Pair seeds 3, 7, 11 and 19, 200 Adam updates at batch 256 per arm.
+Compare 0.002 against 0.001 learning rate on the same 400 cases.
+Use mean error, candidate minus baseline. This exercises attribution
+and numerical agreement within 1e-12, with no quality threshold or
+winner selection. Require four fit units, eight distinct training
+runs, a separate 400-case analysis of a single pair and no rebuilds
+when repeating the unchanged target.
+
+Promote this procedure into examples/paired-waves/{study.py,README.md}
+so a researcher can prepare the paired recipes and analyze their
+products without copying IDs from the test. Use the same code for the
+integration test. Write only to a new destination and check the regular
+project plan and build flow. Preserve the tiny project unchanged.
+
+Retain w3-wave.json and w3-replay.json here. Replay a clean Git clone
+against new local storage and a separate isolated database on the same
+CPU. Check all 3,200 error values, all model tensor values, fit means
+and interval for exact agreement. Compare timing passes separately.
+
+### W3 evidence
+
+2026-12-27, da1b94b2 with this working tree, Intel Core Ultra 9 275HX,
+Python 3.12.3, torch 2.14.0+cpu, NumPy 2.3.5 on Linux. No physical GPU
+use. See the [experimental units contract](../../contracts/project-folder.md#paired-experimental-units)
+for the estimator, historical inputs, coverage guards and assumptions.
+
+Executed the [paired wave workflow](../../../examples/paired-waves/README.md)
+using `python examples/paired-waves/study.py prepare`, a new Git commit
+c11303723afb8782345a80dbebf426baddefc28f of the generated project and
+the documented connect, plan, build and report commands. Used
+`--yes` only for the inspected CPU fixture. The harness initially
+expected 17 separate plan steps. Inspection showed one benchmark
+step expands to eight subject evaluations. Corrected the harness
+and reused the prepared fixture. Both builds planned ten steps, zero
+GPU steps, ran 17 jobs and scheduled zero more on a second build.
+
+The [fit report](w3-wave.json) gives a candidate mean error of
+0.05650062 against 0.06172451 for the control, a difference of
+−0.00522388. The exploratory paired interval across four seeds is
+[−0.00609066, −0.00440118]. The case interval conditional on the
+first fixed pair was [−0.00632347, −0.00252899] from 400 waves.
+These estimates address different questions. Four fit pairs are
+insufficient for a strong claim about learning rates. No model
+selection or final performance claim follows from this check.
+
+Replayed with `git clone --no-local`, clean status, an independent
+temporary PostgreSQL cluster initialized via `scripts/local_postgres.py`,
+new TULDOK_PROJECT_HOME and TULDOK_SETTINGS, and the same interpreter.
+The [replay evidence](w3-replay.json) compares each subject by name.
+All four NumPy data arrays matched. Loaded CPU state dictionaries
+with `torch.load(..., weights_only=True, map_location='cpu')`. Checked
+equal key sets, types, shapes and contiguous bytes for all 48 tensors
+(692,352 parameters across eight fits). Recorded SHA-256 of concatenated
+tensor bytes in sorted key order. Compared all 3,200 numeric error
+values by case and hashed sorted-key Python JSON maps. The complete
+fit estimates, unit means and intervals were identical. The 400 raw
+timings all varied. Run IDs belong to the separate disposable stores.
+This was a same-host replay, without an independent operator.
+
+With a disposable database and `PYTHONPATH=tests:.`, CPU
+`python -m unittest -v` passed 98 tests across
+test_tuldok_project_{uncertainty,comparing,wave_timing,case_inspection,
+benchmark_variants,v1,cli,contamination} and test_project_recorded_lineage.
+Ruff and git diff --check passed. The numerical oracle used separate
+paired draws and statistics.quantiles on twelve known effects.
+Duplicating readings 100 times left the fit interval unchanged. With
+uneven submitted readings the same observations produced means of 13
+across families, 9 across cases and 32/3 across episodes. Four hundred
+passes of one session yielded no session interval. Missing values,
+unmatched keys, drift, omitted controls and shared training ancestors
+prevented unsupported claims. Changing only the fixture evaluator
+reran both evaluations, preserved the fit and retained the historical
+comparison. Mutating same-sized results invalidated inspection.
+
+These are paired conditional comparisons. Unknown dependence, hidden
+external state, omitted groups on both sides and seed use inside
+arbitrary Python remain researcher responsibilities. Next automate
+controlled seed and ablation matrices for user projects with fixed
+budget checks, explicit validation versus final panels, and a
+discoverable route from a comparison to its paired cases.
+
+## W4 · Matched seed and ablation matrices
+
+The W3 example still has to create definitions and find paired IDs
+itself. The general sweep scheduler searches training logs. It does
+not predeclare matched cost per arm or compare seeded held-out panels.
+Give projects a reusable design document and preview, save and report
+commands. Keep generated definitions ordinary, create-only and Git
+reviewable. Use existing plan and build approval and verify the
+WorkMeter measurements of every fit before reporting paired contrasts.
+Save a separate final evaluator only for a manually selected candidate
+and its control after validation. Reject incomplete or stale evidence.
+
+Own this plan, issues.md, w4-*.json evidence, docs/contracts/project-folder.md,
+tuldok_project/{matrix,matrix_design,work_budget,study_runs,__main__,v1}.py,
+tests/test_tuldok_project_matrix.py and examples/ablation-matrix/.
+Gates include exact integer cost arithmetic including warmup, setting
+paths, strict input validation, transactional preview, stale reviews,
+collision safety, missing and unequal work, distinct seed propagation,
+unchanged reuse, validation versus final selection and preservation of
+negative findings. Exercise CPU training in a disposable committed
+project and compare results against independently computed values.
+Check project, uncertainty, planning and budget regressions. Continue
+to leave the physical display GPU untouched.
+
+W4 CPU pilot declaration at da1b94b2 plus the working tree. For a
+synthetic nonlinear regression with eight Gaussian features, train
+one hidden layer with Adam at 0.01, batch 32, on 1,024 fixed examples.
+Pair seeds 3, 7, 11, 19. Compare 16 tanh units with 32 tanh units and
+16 ReLU units under 1,250,000 dense matrix FLOPs per fit. Include two
+warmup updates. Require PyTorch operator counts to match 19,456 and
+38,912 per update, hence 64 or 32 updates at 1,245,184 each fit.
+Use mean absolute error on 128 validation examples to pick the better
+non-control arm (first in order if tied), even if both lose. Preserve
+both contrasts. Require all current fits reused for a distinct 128-case
+test panel and zero runs on repeat. Independently recompute all errors
+from weights with NumPy within 1e-5 absolute and paired estimates from
+recorded rows within 1e-12. One CPU thread per run, 180 seconds per
+command, no GPU steps. This tests workflow correctness only.
+
+### W4 evidence
+
+2026-12-27 on Linux Mint 22.2, Core Ultra 9 275HX. Working tree at
+`da1b94b2` plus the changes above. Python 3.12.3, torch 2.14.0+cpu,
+NumPy 2.3.5, PostgreSQL 16, CUDA hidden. No physical GPU calls.
+The [matrix command and Python API](../../contracts/project-folder.md#matched-seed-and-ablation-matrices)
+reuse the existing project preview transaction, commit, plan, build
+and result evidence. See the [runnable study](../../../examples/ablation-matrix/)
+for the commands. CPU pilots ran in disposable Git projects with local
+settings, product roots and database clusters separate from the user's.
+
+- First project `7589d6b` held the design. `c8a3799` added 12 recipes
+  and one panel. Plan showed zero GPU steps and 14 build steps.
+  The first build completed 25 runs. PyTorch's mm and addmm dispatch
+  counts on the first update matched every planned cost. All 12
+  training windows agreed with the budget, totaling 14,942,208 estimated
+  linear FLOPs. Repeated validation started zero commands.
+- [Original report](w4-final.json) contains both validation comparisons,
+  every fit and benchmark ID, trainer windows, per-seed means, intervals
+  and worst case changes. Validation MAE was 0.782983 for the control,
+  0.799495 for width 32 and 0.580234 for ReLU. Wider training had half
+  as many updates and lost on average. Its paired interval crossed zero.
+  Kept both findings in `889a640`. Applied the predeclared rule and
+  added only the ReLU and control test panel in `79df221`.
+- Final plan showed nine reused dependencies, one build and no GPU work.
+  Eight evaluations reused the selected fits. Mean error changed from
+  0.680358 to 0.503640, difference −0.176718. Of 128 test cases, 48
+  worsened, including test-88 by 0.394254. Repeating started zero runs.
+  Verified `tu values` on the first validation subject of the wide arm.
+- [Replay evidence](w4-replay.json) used `git clone --no-local` of
+  `79df221` and a new PostgreSQL cluster, settings and product store.
+  Reconnected the same interpreter and rebuilt validation and final
+  in order. The first check expected equal historical commits for
+  all 33 runs and failed. The original validation ran at `c8a3799`.
+  Git showed exactly two added files since then, the validation CSV
+  and final benchmark. Checked the appropriate revision per stage
+  and unchanged training code, design and validation definitions.
+  All 33 products had new IDs. The selection digest retained the
+  original ID set's fingerprint and correctly flagged the replay.
+- Compared keys, shapes, types and array bytes for all splits and
+  all 12 models. Compared all 2,560 result records, paired estimates,
+  intervals, seed examples and case summaries exactly. All matched.
+  The evidence hashes use SHA-256 on concatenated arrays in sorted
+  output and array name order or Python sorted-key JSON of the ordered
+  values list. Both independent NumPy checks passed. Maximum absolute
+  discrepancy was 4.10e-7 or less, and all three direct paired contrasts
+  agreed within 1e-12. Wall times are local observations.
+
+The CPU suites used `PYTHONPATH=tests:. python -m unittest -v` and
+a disposable `TULDOK_DATABASE_URL`. The run across test_tuldok_project_
+{matrix,plan,compute,work_budget,v1,uncertainty,cli} passed 105 tests.
+After adding per-case diagnostics and stronger controls, 56 passed
+across {matrix,compute,plan,v1}. After displaying both arm means,
+36 passed across {matrix,cli}. The suites overlap. Coverage includes
+stale reviews, rollback on late collision, pending drafts, noncanonical
+numbers, mismatched cost, changed work within an arm, incomplete panels,
+case ID overlap, and preservation of the losing arm. Ruff and
+`git diff --check` passed.
+
+Limits remain. Equal declared cost cannot establish how a trainer
+used the data or whether uncounted work varied. Case IDs cannot prove
+independence. The final panel reuses selected fits, with only four seeds
+and no selection or multiplicity correction. This was one operator on
+one CPU host. The study checks the workflow and gives no evidence of
+leadership, GPU throughput or general model superiority.
+
+## L1 · A decoder at reference size
+
+The attention cost pilot has a single tiny layer and synthetic sequences.
+It cannot exercise an end-to-end language-model workflow. Own this plan,
+issues.md, l1-*.json evidence, examples/byte-decoder/ and
+tests/test_tuldok_byte_decoder.py. Include an entry point in
+docs/research-projects.md for the worked example and connect the verifier
+to the existing streaming weight comparison operation. Build real next-byte prediction on
+local CPython standard library files, without committing their contents.
+Pin the corpus by digest, separate module families, audit example overlap,
+stream packed training pairs with document boundaries, evaluate unseen
+windows, sample completions, and compare dense attention with restricted
+lookback using a fixed cost convention. Keep the learner ordinary Python.
+Include a small CPU path and the full 16-layer, width-512, eight-head
+model. Use the existing Git, measurement, checkpoint and matrix contracts.
+No new public operations. Never probe a physical GPU in CPU mode.
+
+Before tuning, establish direct PyTorch and managed Tuldok baselines.
+Same interpreter and code, single host, CPU FP32, four threads, seed 17,
+batch two by 128 tokens, 48 AdamW updates, including two warmups.
+Publish one checkpoint after 24 updates to measure the storage budget.
+The compiled project and bare loop must match every input block, loss,
+final learned tensor, generated token and validation score exactly on
+this machine. Measure process duration, work throughput, peak RSS,
+stored bytes and incremental rebuild counts. Target under 4 GiB peak
+RSS per process, under 600 seconds per command and under 5 GiB combined
+pilot storage. Require zero GPU steps, exact repeat reuse and no model
+rebuild on evaluation edits. Record negative or inconclusive outcomes
+even if the loss does not improve. This CPU sizing exercise cannot
+establish a speed advantage. Keep comparisons with established tooling
+and repeated hardware trials open.
+
+On the quick path exercise BF16, masked attention against an independent
+oracle, causality, sample coverage, corruption refusal, explicit restore,
+selection and paired evaluation. Require loss agreement within 1e-5
+against an independent FP64 scoring calculation and exact local
+continuation. Never substitute these for the substantive 24 GB study.
+Predeclare separate budgets and thresholds before hardware comparisons.
+
+L1 paired CPU extension before comparing the alternatives. Use the
+same reference budget for each combination of seeds 17 and 29 with
+full and 32-token per-layer attention. Keep the dense kernel and
+mask, count the full attention square and charge 80,733,536,256
+estimated matmul FLOPs per update. Use the matrix's full seed 17
+subject for the managed baseline. Quick uses the same panel with
+width 96, three heads, three layers, 16 updates and CPU BF16. Each
+panel has 32 fixed 128-byte prediction windows. Report both directions
+of change. Evaluate the sole predeclared candidate on test even if
+its validation mean is worse. The two seeds are exploratory only.
+
+L1 additional reproduction gate. A first unpinned reference comparison
+missed exact equality. The same CPU recipe retried with the same
+OMP, MKL and OpenBLAS thread count settings as the direct process passed.
+The quick direct evaluator also required the same thread environment.
+Repeat from a fresh Git checkout of the version with explicit settings,
+comparing direct execution and all four managed fits. Require exact
+seed 17 full-attention equality for the training trace, weights,
+validation and generation again. Keep the same per-process limits,
+a 5 GiB peak storage target and predeclared evaluation rule. Retain
+the original adverse evidence, retiring disposable product data before
+the next large run.
+
+### L1 initial evidence
+
+Linux Mint 22.2 on the Core Ultra 9 275HX, CPython 3.12.3, torch
+2.14.0+cpu, NumPy 2.3.5, SafeTensors 0.8.0, PostgreSQL 16. Working
+tree at `da1b94b2` plus the goal changes. All generated repositories,
+products and local settings were disposable. No physical GPU calls.
+See the [walkthrough](../../../examples/byte-decoder/) for commands,
+architecture, exact counting convention and reproduction instructions.
+
+- On the test machine the extractor pinned 256 files, 153 distinct
+  training files and 4,560,914 input/target pairs. It considered 62
+  validation and 41 test files. No interpreter source text, completions
+  or model payloads are included in the repository evidence.
+- [Reference CPU experiment](l1-full.json) used template commit
+  `dc3824f`, paired definitions `f6053c3`, validation summary `f5fa893`
+  and final panel `658ccef` in a generated Git project. Each model saw
+  12,288 tokens, of which 11,776 were timed. Each training window
+  reported 3,875,209,740,288 estimated FLOPs including the first two
+  updates. Local minus full was −0.018656 nats per validation byte
+  and −0.029787 per test byte. It lost on two validation and six test
+  cases, including urllib/parse.py at byte 32,508. No reliable ranking
+  follows from two seeds or 48 updates.
+- The first direct control used `train.py DATA SETTINGS OUT --bare`
+  with four OMP and MKL threads and one OpenBLAS thread. GNU time
+  recorded 50.62 seconds. The first managed training command took
+  83.0 seconds. Both called `torch.set_num_threads(4)`. The managed
+  environment lacked the explicit math-library declarations.
+  [Numerical and timing evidence](l1-comparison.json) retains the
+  failure. Inputs and schedule matched, but 15 losses and 27 gradient
+  norms differed, beginning at update five. All 132 final tensors
+  differed. Largest absolute parameter delta was 7.90e-7, maximum
+  change to validation loss 2.21e-7 or less. The completion matched.
+- A separate recipe at `e3de52e` with the explicit thread settings,
+  same source and same training dataset reproduced the full trace,
+  all 50,563,072 values and the 32 validation scores and generation
+  exactly. The rerun took 62.0 seconds, 221.18 measured tokens/s
+  against 252.28 direct. The direct and managed timers include a
+  checkpoint. These single timings are sensitive to load. Some
+  diagnostics and tests overlapped other fits. They do not isolate
+  orchestration overhead. The first round occupied 5,008,752,601
+  bytes under the study root before retiring its large temporary
+  files. The database and Python environment are separate.
+- Tuldok `weights_compare` streamed all 132 SafeTensors arrays using
+  the two seed 17 validation fits. L2 distance was 7.7488951264
+  across attention variants, 0.0000528912 across thread environments.
+  Direct NumPy float64 differences agreed to 1e-10. Independent
+  single-sequence log-sum-exp in float64 agreed with all 256 original
+  reference measurements within 5.64e-8. This checks reduction and
+  row mapping using the same model. The training implementation is shared.
+- [Quick CPU experiment](l1-quick.json) used `56a033a`, `0661ad6`,
+  `19928d5` and `fb7e666`. An initial BF16 backward failed on this CPU.
+  Torch anomaly detection identified GELU. Changing attention backend
+  did not help. Running GELU in FP32 on CPU BF16 inputs kept the
+  projections mixed precision. Quick training then passed. The first
+  quick direct evaluator inherited one OMP and MKL thread instead of
+  four. With identical weights, 21 of 32 scores differed by up to
+  3.54e-8. Explicit evaluator settings restored exact equality. The
+  256 quick score checks agreed within 4.87e-8. Committing only a
+  comment in evaluate.py at `03aa6a0` caused four new validation
+  evaluations and retained all five dataset and model run IDs.
+- In the separate quick project `703d75a` a controlled exception
+  after update 10 stopped the managed trainer. Used `run --json`,
+  `plan --continue-from RUN 8 IDENTITY --save-review FILE` and
+  `build --review FILE --yes`. The child restored in 9.57 ms,
+  excluding staging and process startup. Total child runtime 1.697 s.
+  Two updates repeated. Ten parent and eight child rows agreed exactly
+  with their portions of the uninterrupted trace, as did all 28 final
+  tensors. The compatibility check rejects a different attention mask.
+
+### L1 fresh checkout with recorded thread settings
+
+2026-12-27, same workstation and interpreter. Prepared `reference`
+again with the CPU GELU adjustment, explicit environment and revised
+disk declarations. Used commits `9ab6484` and `035c4af` in a new
+generated study. Dropped its unused temporary database schema, then
+used `git clone --no-local`, a fresh schema and product root, and
+reconnected the interpreter. Ran `direct.py` before the managed
+validation build. Committed the summary at `d0d0c21` and the final
+panel at `38e24ce`. [Replay evidence](l1-replay.json) includes the
+independent checks, original run IDs, step and trace fingerprints,
+timings, coverage and largest movements by tensor. This used the same
+operator and machine. Changes to source and thread controls preclude
+an exact replay claim for the earlier unpinned run.
+
+- The version with explicit settings matched across the direct and
+  managed full-attention seed 17 processes. Checked the packed byte
+  stream, both evaluation arrays, all 48 training records, 606,915,037
+  bytes of checkpoint state at step 24, 132 final parameter tensors,
+  all 32 validation scores and completion bytes. The same sample
+  also matched through `sample.py`. A different prompt produced the
+  requested 24 bytes. Completion quality has no acceptance claim.
+- Direct training command 40.037 s, 329.31 timed tokens/s. Managed
+  training command 61.808 s, 244.15 timed tokens/s. The four managed
+  trainers peaked at or below 1,243,720 KiB RSS. Total study scratch
+  footprint at capture was 4,218,204,100 bytes. Timings exclude
+  researcher setup. These are unrandomized process observations.
+  Regression tests overlapped some later fits. Both trials showed
+  slower managed training. A controlled causal attribution is open.
+- One dataset, four fits and four validation runs. Four final
+  evaluations reused the five upstream products. Both repeat builds
+  ran zero commands. Checked all 256 case scores against the separate
+  reduction, maximum absolute difference below 5.64e-8. Test NLL was
+  3.151734 for full attention and 3.121947 for local attention. Six
+  of 32 cases regressed. The verifier inspected all 50,563,072 learned
+  parameters per side, with no sampled or unread arrays.
+- On the same isolated CPU interpreter, `PYTHONPATH=tests:.
+  python -m unittest -v` passed 65 tests across test_tuldok_
+  {byte_decoder,project_matrix,project_weights,project_continuation,
+  checkpoint_training}. The quick integration test uses the scripts
+  and checks all 256 scores and weight coverage. A separate CPU test
+  slices each query's keys by hand and compares softmax at 1e-12.
+  The cost check sums mm, bmm and addmm in PyTorch's math attention
+  backend. This bias-free network omits addmm, which the first test
+  incorrectly counted as a required counter. Corrected the test
+  to treat missing operator counts as zero.
+
+Open L1 work includes a sustained 24 GB run and recovery at that scale,
+generated-code quality, additional context lengths, independent
+operators, profiling and matched trials against an established trainer.
+The local standard library is a limited corpus. Larger data, delivery
+licences and hardware budgets must be checked before broadening claims.
+
+## W4a · Math library settings across arms
+
+L1 showed that the trainer's internal thread count and matching
+interpreter can leave small differences between executions. Check
+whether an entire arm can differ from the other in OMP_NUM_THREADS,
+MKL_NUM_THREADS or OPENBLAS_NUM_THREADS while still receiving a fit
+interval. If reproduced, require consistent declarations in the
+matrix report and before selection. Keep private runtime values out
+of diagnostics. Own this plan, issues.md, tuldok_project/work_budget.py,
+tests/test_tuldok_project_matrix.py and docs/contracts/project-folder.md.
+Exercise committed builds, an explicit override on one arm and an
+equal-settings control. Recheck compute and matrix reports.
+
+Verified on the disposable PostgreSQL cluster. Before the change,
+committed controls at OMP_NUM_THREADS=1 and candidates at 2 passed
+both report and finalist preview after saving the results. Each arm
+was internally consistent. Reproduced both missing refusals in
+`test_math_threads_differ_between_complete_arms`. Now read only the
+three thread declarations alongside the existing cost controls.
+Reject unequal or one-sided declarations before returning a report
+or preview. Identically absent declarations still allow analysis.
+No private values appear in the response. The settings do not prove
+the native library honored them. CPU `python -m unittest -v` passed
+38 tests across test_tuldok_project_{matrix,compute,work_budget},
+overlapping L1 checks. Rechecked the updated L1 matrix on both
+panels. Ruff and `git diff --check` passed.
+
+## I1 · Conditional image generation
+
+Own examples/character-flow/, tests/test_tuldok_character_flow.py,
+the example link in docs/research-projects.md, this plan and issues.md,
+i1-*.json evidence and i1-*.png generated sample comparisons here.
+Run on CPU only with fresh temporary Git projects, a disposable
+PostgreSQL service and the isolated CPU interpreter. No physical GPU
+calls. Use the published Kuzushiji-MNIST NumPy files, verify digests,
+preserve attribution in prepared projects and keep the input archives
+out of Tuldok source. Refuse duplicate pixel contents. Hold out 500
+images per class from training by deterministic index selection, keep
+the official test partition separate, and disclose unknown authorship
+and common sources.
+
+Before tuning, use direct PyTorch and managed execution with the
+same seed, CPU thread count, training data, update schedule, safe
+weight export and EMA. Quick uses width 96 and two residual blocks
+for 16 updates. The CPU pilot uses width 256 and three blocks for
+1,600 updates with batches of 64, AdamW at 0.001, EMA decay 0.99.
+Use one thread per fit. Pair seeds 17 and 29, adding 43 and 59 for
+the eventual longer CUDA study. Compare additive conditioning with
+a multiplicative residual gate using the same time and label projections
+and the same number of dense matrix operations. Count the two warmup
+updates. Verify PyTorch operator counts against the declared formula.
+Require exact local agreement on the training trace, raw and EMA
+weights, samples, per-class scores and trajectory on the first baseline
+seed. Require a resumed trajectory matching the uninterrupted run.
+Allow at most 600 seconds and 3 GiB RSS per CPU command and 3 GiB
+of study storage per pilot, excluding the interpreter and database.
+
+Score validation and test with different fixed Gaussian draws and
+the same 32-step deterministic Euler sampler, using EMA weights.
+Primary outcome is the empirical energy distance (two cross terms
+minus within-sample terms with diagonals) on 14×14 pooled grayscale
+pixels, using RMS distance. Measure per class and average over ten
+classes, 64 generated and 64 held-out examples apiece. Independently
+verify in float64 within 1e-6. Also report held-out velocity MSE,
+within-class dispersion and nearest-training-exemplar label agreement,
+with a held-out reference and an untrained Gaussian control. Include
+the full fixed grid and intermediate states. Judge the pilot learning
+check by lower mean test distance than the Gaussian control and
+better-than-chance label agreement, separately from the architectural
+contrast. Evaluate the sole predeclared candidate even if worse.
+Two seeds provide exploratory evidence only. Check zero-work repeats,
+fresh checkout reproduction and failure recovery. Do not infer
+GPU readiness, perceptual fidelity or improvement over an established
+tool from these CPU checks.
+
+### I1 evidence · 2026-12-27
+
+The [walkthrough](../../../examples/character-flow/) and
+[measurements](i1-pilot.json) describe a local CPU experiment on the
+working tree based on da1b94b2. The JSON records source and input
+hashes, model and trace digests, per-class scores, uncertainty,
+sampling costs, recovery receipts and run IDs. The temporary study
+commits were 92ef63b6 for validation and c51cd60e for final evaluation.
+The [dataset credit](../../../examples/character-flow/ATTRIBUTION.md)
+travels with each prepared project. All 70,000 images passed exact
+pixel uniqueness. Source independence remains unknown.
+
+On Linux Mint 22.2, Core Ultra 9 275HX, Python 3.12.3 and
+torch 2.14.0+cpu, followed the quick and pilot commands with CUDA
+hidden, OMP, MKL and OpenBLAS each set to one thread. The direct
+pilot ran the same scripts with the baseline settings before launching
+the matrix. The four quick fits passed the workflow and failed the
+learning check. All four 1,399,568-parameter pilot fits passed both.
+PyTorch matrix operation counts agreed with the dense estimate of
+508,690,432 per update, 813,904,691,200 per fit, including warmup.
+The quick estimate was 42,295,296 per update. Both arms and sizes
+were checked with backward passes.
+
+| Panel and arm | Energy ↓ | Within-class RMS | Velocity MSE ↓ | Requested class |
+| --- | ---: | ---: | ---: | ---: |
+| Validation additive | 0.023975 | 0.282726 | 0.787279 | 57.73% |
+| Validation gated | 0.024249 | 0.284296 | 0.788474 | 58.44% |
+| Test additive | 0.032287 | 0.267038 | 0.830113 | 60.70% |
+| Test gated | 0.032074 | 0.267660 | 0.830955 | 60.55% |
+
+The test noise control scored 0.323846 and 10% label agreement.
+Nearest-exemplar agreement on real images dropped from 90.31% on
+validation to 78.44% on test. Each split uses different draws and
+different real images, so the effect of either change in isolation
+is unknown. The gate worsened mean energy on eight validation classes
+and four test classes. Test differences for seeds 17 and 29 were
++0.000122 and −0.000548. Two fit pairs cannot settle the question.
+In [the paired comparison](i1-comparison.png), strokes are blurry
+and several labels retain the same structures from the shared noise.
+For class 4, gated agreement was only 27/64 and 28/64. The held-out
+signal is measurable. Fidelity and useful conditional control remain
+open research questions.
+
+| Test fit | First eight draws per class | First draw at five times |
+| --- | --- | --- |
+| Additive 17 | [Samples](i1-add-s17-samples.png) | [Trajectory](i1-add-s17-trajectory.png) |
+| Gated 17 | [Samples](i1-gate-s17-samples.png) | [Trajectory](i1-gate-s17-trajectory.png) |
+| Additive 29 | [Samples](i1-add-s29-samples.png) | [Trajectory](i1-add-s29-trajectory.png) |
+| Gated 29 | [Samples](i1-gate-s29-samples.png) | [Trajectory](i1-gate-s29-trajectory.png) |
+
+The seed 17 additive control matched all 1,600 trace rows, raw and
+averaged tensors, the 22,439,947-byte step 800 checkpoint, validation
+scores, endpoint and path arrays and both PNGs. Recomputing all
+560 measurements from stored fits and source panels gave maximum
+absolute error below 2.16e-8. Standalone sampling at seed 821 reproduced
+both test PNGs. Label 8 also ran on fresh noise at seed 757.
+
+Direct training took 31.78 s wall and 28.96 s after warmup. Managed
+training took 28.5–47.9 s wall and processed 2,409–3,867 timed images/s
+including checkpoint overhead. Peak trainer RSS was 392,828 KiB.
+Sampling throughput ranged from 343 to 1,090 images/s in the solver.
+The shared machine ran other tests concurrently. Timing variation
+precludes a speed comparison. Combined scratch use was about 1.3 GiB
+including replay and failure exercises. Only trainer RSS was recorded
+systematically. Other command peaks need measurement.
+
+In separate prepared projects, raise once before the update following
+step 10 or 810 when no resume was requested. Inspect the failed run,
+review continuation and build the child as in the walkthrough.
+Quick restored at 8, repeated two updates and matched 18 tensors in
+each export. Pilot restored at 800 in 0.078 s, repeated ten updates
+and took 42.44 s for the child command. All 800 child trace rows,
+24 tensors per export, validation measurements, samples and trajectory
+matched uninterrupted training. Failure injection was present in the
+committed trainer throughout each recovery.
+
+Both stages repeated with zero work. On quick, committing a note
+scheduled zero builds. Editing only evaluate.py reran four evaluations
+with the same fit IDs and identical estimate. A fresh pilot clone with
+a separate PostgreSQL cluster, settings and product storage rebuilt
+the dataset, four fits and eight evaluations. All fit and panel hashes,
+class scores and paired estimates matched under new run IDs. The replay
+checker rejected reuse of the same runs and a changed class score.
+This is a same-host replay. Independent replication, comparisons to
+established tools and sustained physical GPU measurements remain open.
+
+With disposable PostgreSQL and TULDOK_KMNIST_CACHE pointing to the
+verified files, 25 tests passed in 259.55 s.
+
+```bash
+PYTHONPATH="$PWD/tests:$PWD" python -m unittest -v test_tuldok_character_flow test_tuldok_project_matrix test_tuldok_byte_decoder
+ruff check --no-cache examples/character-flow tests/test_tuldok_character_flow.py
+```
+
+## S1 · Controlled transport world model
+
+Own examples/plume-world/, tests/test_tuldok_plume_world.py, the
+walkthrough link in docs/research-projects.md, this plan and issues.md,
+and s1-*.json, s1-*.png and standalone s1-*.html evidence here. Work on isolated CPU projects.
+Before fitting, fix the simulator, split, arms, horizons and scoring.
+Use synthetic 24×24 periodic positive scalar densities with externally
+controlled compressible flow. Simulate two futures per initial scene,
+shared through step eight. Assign 96/12/12 entire scene families to
+train/validation/test before extracting windows. Reject shared initial
+states and duplicate families. Give the model only its current field
+and the commanded velocities. Forecast all 48 steps without real
+intermediate states. Compare to holding the initial density fixed
+and to one-step predictions with the true input. Record every horizon.
+
+Compare a learned local convex mixture of incoming neighbors (gather)
+to a conservative outgoing redistribution (scatter). Use the same
+two-hidden-layer network, unroll horizon, dense forward/backward work
+and paired seeds 17 and 29. Verify declared dense work with PyTorch.
+Quick uses 16 updates, width 16, batch 4, two-step training. Pilot uses
+1,200 updates, width 48, batch 6, four-step training. Include two
+warmup updates. Evaluate scatter even if it loses on validation.
+One CPU thread per fit. Allow 600 s per training command and 3 GiB
+scratch per pilot excluding dependencies and database. No desktop GPU.
+
+Use relative L2 error at step 48 averaged over the two branches per
+family as the primary endpoint. Record mean error over time, one-step
+error, paired response error, maximum relative mass drift and minimum
+density. Verify against separate calculations within 1e-6. Check all
+reference sequences against an independent update formula. Pilot success
+requires both scatter fits to beat persistence at step 48 and zero
+response on the paired change, with no negative values, non-finite
+trajectories or relative mass drift above 1e-5. Record architectural
+losses and uncertainty separately. Make aligned fields inspectable via
+Tuldok and an interactive synchronized viewer. Exercise the controls in
+a CPU-only browser. Require exact direct PyTorch agreement for the
+first gather fit, interruption and reviewed recovery, rollout inference
+with new commands, zero-work repeats and exact same-host replay in
+a fresh clone and storage. Keep physical GPU and user studies open.
+
+After observing the test result, add a separate extrapolation check.
+Use unseen scenes 120–131 and 192 commands, cycling four 48-step
+blocks (continue, reversed turn, negated continue, reversed negated
+turn). Use only the initial field for prediction. Compare both seeds,
+both rules and an untrained version of each with the simulator, with
+errors at 48, 96, 144 and 192, worst final case and maximum mass drift.
+This post hoc analysis cannot change the primary acceptance gate.
+For a numerical point of reference, also score a first-order upwind
+solver with constant diffusion 0.030 (the midpoint of the simulated
+range) and the same commanded velocities on both panels. This comparator
+uses prior knowledge of the simulator's functional form. No tuning.
+
+### S1 evidence · 2026-12-27
+
+Followed the [quick and pilot walkthrough](../../../examples/plume-world/)
+on Linux Mint 22.2, Core Ultra 9 275HX, CPython 3.12.3 and
+torch 2.14.0+cpu. Masked CUDA and set OMP, MKL and OpenBLAS to one
+thread. The study used the working tree based on da1b94b2. Temporary
+project commits 1a0c5c6 and 8041c17 hold the paired design and test
+selection. The [evidence file](s1-pilot.json) records source hashes,
+run and fit identities, class of update, costs, per-family scores,
+full mean error curves, held-out comparisons, recovery, browser checks
+and separately labeled post hoc analysis.
+
+Generated 120 distinct scenes with two 48-step futures per scene.
+Checked all 11,520 simulated transitions in float64 using an independent
+outgoing-fraction calculation. Maximum absolute difference from stored
+FP32 values was 1.20e-7 or less. The shared prefixes remained identical
+through step 8. All 96 training families were disjoint from the two
+12-family evaluation panels. Branches and overlapping training windows
+remain dependent within a scene. The experiment uses one synthetic
+data generator with known controls and complete state observation.
+
+The quick models had 485 parameters. The pilot used 2,981 parameters,
+AdamW at 0.004 with cosine decay, six windows of length four per
+update, two warmup updates and 1,198 measured updates. PyTorch dense
+operator counts including backward matched 11,870,208 FLOPs per quick
+update and 236,556,288 per pilot update for both rules. Pilot estimates
+were 283,867,545,600 per fit. Shifts, activations, optimizer operations,
+data and evaluation are outside this count.
+
+| Test relative L2 | Step 1 | Step 8 | Step 16 | Step 32 | Step 48 | Mean one-step error with real input |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Gather | 0.0433 | 0.2980 | 0.4929 | 0.6645 | 0.6738 | 0.0324 |
+| Scatter | 0.0094 | 0.0429 | 0.0509 | 0.0672 | 0.0808 | 0.0074 |
+
+At step 48, validation means were 0.7236 and 0.0724. The conservative
+rule lowered average error on all 12 validation and all 12 test families.
+Test persistence scored 1.0349. Mean error on the change between two
+possible final states was 0.8406 for gather and 0.1011 for scatter.
+Zero predicted response scores 1. Both rules kept densities positive.
+Peak test mass drift reached 78.27% for gather and stayed below 1.39e-7
+as a fraction for scatter. Both scatter fits passed the pilot gate.
+Quick scatter also passed that gate despite 0.7650 endpoint error.
+Use error magnitudes alongside the threshold. Two fit pairs provide
+weak interval evidence. Keep conclusions conditional on this panel.
+
+Scene 33 had the highest family endpoint error for every pilot fit.
+At seed 17 on the turn branch, gather spread the peak and reached
+81.26% error. Scatter retained the concentration with 11.54% error.
+See the [interactive scene](s1-scene-33.html) and [screenshot](s1-scene-33.png).
+At steps 1, 8, 9 and 48 on both branches of each fit's worst validation
+and test scenes, Tuldok's field API returned the expected reference,
+prediction and signed differences. Replaying forecasts and checking
+one-step results, curves and 576 family measurements gave a maximum
+score discrepancy below 5e-16. A headless Chromium check with GPU
+disabled compared all five canvases through time and across commands
+and scenes. Play and pause worked. The checks covered widths 375,
+640, 960 and 1440 with no horizontal overflow or external requests.
+
+The first managed gather fit matched direct PyTorch on all 1,200
+updates, final weights, the 54,037-byte midpoint checkpoint, validation
+rollouts and scores. Direct training took 17.67 s wall. Managed commands
+took 10.7–29.6 s, with 275–783 training windows/s after warmup. Peak
+trainer RSS was 394,536 KiB across controls and managed fits. Test
+rollouts of 1,152 fields per model took 0.196–0.228 s for inference.
+The shared workstation had concurrent CPU work. These timings cannot
+establish a throughput advantage. Scratch including replay was 753 MiB.
+
+In the separate pilot project 0500fd14, raise before update 611 on
+the first attempt. Select the checkpoint from step 600, review and
+build the continuation. Restore took 0.0028 s and the child command
+6.423 s including 10 repeated updates. The child trace matched updates
+601–1,200 and all six tensors, curves, spatial arrays and validation
+measurements matched the control. Both matrix stages repeated with
+zero builds. A fresh Git clone with a separate PostgreSQL service,
+settings and storage reran 13 commands. New run IDs reproduced the
+training traces, tensors, field and curve hashes, scores, estimates
+and intervals. This is same-host replay.
+
+On the extra 192-step panel, mean final error was 0.9877 for gather
+and 0.1118 for scatter. Scene 127 was hardest for both trained scatter
+fits. Untrained scatter averaged 0.8098 despite conserving mass.
+Standalone inference also ran with only the initial state and commands
+of scene 120. The constant-diffusion upwind solver scored 0.0276 on the
+primary test and 0.0321 on the extended panel, outperforming the
+learned models when this physical law is available.
+
+The first recovery test incorrectly expected a child trace to include
+the parent. It now checks the child suffix, reconstructed trace and
+final weights separately. All 36 tests passed in 70.335 s with a
+disposable cluster. Use the walkthrough's exported viewer and a local
+Chromium headless executable for the browser check.
+
+```bash
+PYTHONPATH="$PWD/tests:$PWD" python -m unittest -v test_tuldok_plume_world test_tuldok_project_matrix test_tuldok_project_fields
+ruff check --no-cache examples/plume-world tests/test_tuldok_plume_world.py
+BROWSER=/path/to/chrome-headless-shell node examples/plume-world/check_viewer.cjs "$base/forecasts.html"
+```
+
+## F1 · Extending a study to other model families
+
+Own examples/model-families/, tests/test_tuldok_model_families.py, the
+walkthrough link in docs/research-projects.md, this plan, issues.md,
+f1-*.json evidence and f1-*.wav from the learned synthesizer. Work
+only in isolated CPU Git projects with a disposable PostgreSQL service.
+Keep model training and evaluation in ordinary Python. Demonstrate
+adding a new module without editing the runner or Tuldok. Use shared
+training, logging, checkpoint, work and evaluation plumbing. Exercise
+the CLI, independent direct training, field-level result checks, replay
+and failure recovery. No physical GPU calls.
+
+Before fitting, use paired seeds 17 and 29 and one CPU thread. Set a
+300 s limit per command and 2 GiB total scratch excluding installed
+dependencies and database. Record quick and substantive CPU results
+separately. The pilot gates below apply to each seed on fixed held-out
+inputs. Preserve failed measurements. The small tasks only establish
+capability and numerical behavior, with no model ranking across tasks.
+
+* Generate 8 kHz notes with a learned conditional diagonal state-space
+  layer. Require mean relative waveform L2 below 0.25 and dominant
+  frequency within one Fourier bin on at least 90% of held-out pitches.
+  Check the parallel impulse response against a time-domain recurrence.
+* Train a depthwise-separable image encoder with text-conditioned
+  selection on pairs of rendered objects. Require at least 90% query
+  accuracy and a drop of 25 percentage points or more when withholding
+  either modality. Keep both queries to an image in one case.
+* Adapt that exact fitted base for mirrored camera inputs with rank-two
+  LoRA, in FP32 and with packed 4-bit frozen kernels. Require at least
+  85% mirrored accuracy, a gain of 30 points over frozen inference,
+  byte-identical frozen tensors, and a smaller packed base. Check
+  quantization, gradients, base lineage and merged predictions.
+* Train a policy from fresh simulated control episodes with a custom
+  momentum optimizer. Require mean held-out cost at most 60% of coasting,
+  and better than the untrained policy. Verify optimizer steps against
+  a hand calculation and replay the actions to check episode costs.
+
+Require exact local agreement on every fitted tensor, update trace
+and evaluation with direct PyTorch. Exercise new storage, reviewed
+continuation and selective rebuilds. Avoid new engine dependencies.
+
+### F1 evidence · 2026-12-27
+
+Ran [the walkthrough](../../../examples/model-families/) on the current
+working tree based on da1b94b2. Temporary project revisions 595e5308
+and 4ab4d3a0 hold the quick and pilot designs. Cloned the pilot at
+1fc13e3f with saved observations. Used Linux Mint 22.2 on Core Ultra
+9 275HX with CPython 3.12.3, torch 2.14.0+cpu, NumPy 2.3.5 and
+safetensors 0.8.0, CUDA masked and one thread per math library.
+[Measurements and source hashes](f1-pilot.json) include every
+per-case value, fit and evaluation IDs, tensor, trace and sample
+digests, time, memory, quick results, controls and recovery receipts.
+The shared code lives entirely in the example.
+
+The quick run used 12 updates at seed 17. Only sound met its learning
+threshold. The pilot used seeds 17 and 29 and 2,384 updates in total.
+All ten fits met the declared checks. The two seeds are descriptive,
+with no claim about uncertainty across other seeds or distributions.
+
+| Experiment | Seed 17 | Seed 29 | What the control showed |
+| --- | ---: | ---: | --- |
+| Waveform relative L2 | 0.00842 | 0.01122 | All eight held-out pitches per seed within one FFT bin |
+| Two-query scene accuracy | 100% | 100% | Withholding the image gave 34.38%, withholding the text gave 34.77% |
+| FP32 base with LoRA | 100% | 100% | 0% on the mirrored task before adaptation |
+| Packed base with LoRA | 100% | 100% | 0% before adaptation, 1,432 kernel values stored in four bits each |
+| Greedy policy episode cost | 1.165 | 1.137 | Coasting cost 15.533, untrained greedy policies cost 85.49 and 169.13 |
+
+The [seed 17 notes](f1-notes.wav) are 8 kHz, 16-bit mono PCM from
+the trained conditional oscillator. Recurrent complex128 evaluation
+matched parallel synthesis within 6.1e-6 absolute sample amplitude.
+The given harmonic frequencies simplify this learning problem.
+The vision model sees two fixed crops and a two-word query vocabulary.
+Both adapter fits trained 32 values on each base. The verifier compared
+frozen parameters, every packed code, every scale and the base lineage,
+then checked merged and unmerged predictions within 1e-5. Retained
+base tensors shrank from 6,284 bytes to 1,700, with 128 bytes of
+trainable adapter values in either variant. Compute used FP32 after
+unpacking. The control verifier replayed 7,680 actions per seed over
+the learned, untrained and zero-thrust policies with independent
+float64 integration. An independent optimizer test checked updates
+and momentum at absolute tolerance 1e-14.
+
+Direct training, the managed builds and a fresh clone with new
+database storage, product directory and settings agreed exactly on
+all ten model states, update traces, 2,592 observations and WAV or
+NPZ artifacts. The clean clone allocated 20 new runs. Repeating each
+complete build scheduled zero commands. Managed pilot training
+commands took 3.3–9.9 s each and peaked at 336,056 KiB trainer RSS.
+The shared host performed other CPU work, so no speed advantage can
+be inferred. Combined scratch use including the replay was 71 MiB.
+
+Injecting an exception immediately after control update 190 in a
+separate project at 62309e79 left step 180 available. Reviewed
+continuation took 4.229 s for the child command, repeated ten updates
+and matched the final four tensors, all remaining update rows, action
+arrays and measured costs. All five quick tasks also matched direct
+execution after injected failures at step eight and recovery from six.
+
+The first implementation put evaluators beside the training functions
+in each module. Separating their sources preserved every original
+quick and pilot result. A note edit at 451ea38a scheduled no work.
+Changing only sound evaluation at a16c0b60 reran two evaluations
+and reused all ten fits and the other eight evaluations. A quarter-bin
+tolerance reduced the pitch count from eight to three in each run
+because a discrete maximum can be more than a quarter bin from the
+true frequency. This was a reuse check after the experiment. The
+registered one-bin endpoint remains unchanged.
+
+The independent pulse module exposed a verifier assumption that new
+families were installed inside the example. The generic verifier now
+checks coverage, training receipts and reference equivalence without
+importing an unfamiliar family. Scientific checks are explicit for
+the included tasks. A test added a separate linear model, changed
+absolute error to squared error and retained the original fit.
+The following 31 tests passed in 44.843 s with disposable PostgreSQL.
+
+```bash
+PYTHONPATH="$PWD/tests:$PWD" python -m unittest -v test_tuldok_model_families test_tuldok_checkpoint_training test_tuldok_checkpoints test_tuldok_log
+ruff check --no-cache examples/model-families tests/test_tuldok_model_families.py
+```
+
+## A1 · Adopt an existing script with its local Python environment
+
+On the da1b94b2 worktree after F1, a two-file CPU fit with a literal
+adjacent config and three installed imports gave three paths from
+`tu sources` and zero package pins. A saveable preview needs another
+command, an explicit Python version for a different interpreter and
+manual distribution names and versions. PIL imports come from Pillow.
+
+Add opt-in `tu capture` and `v1.capture_script` for an initialized
+project. Reuse the static source traversal and the existing declaration
+and save identity. Run only an explicitly selected trusted Python in
+isolation with CUDA hidden. Use metadata to match direct imports.
+Keep the actual argument array, expose uncertainty and support explicit
+corrections. Keep source review and ordinary preview interpreter-free.
+
+Write set covers tuldok_project source_review, scripts, script_capture,
+v1 and __main__, dedicated capture tests, agent quickstart, script-v1
+contract and this plan and issue log. No schema or saved format change.
+
+Gates
+
+- Against a direct fit, check identical predictions and a managed
+  committed CPU build, save from the exact receipt and reuse on repeat.
+- Require the real package pins and all local paths, exact explicit
+  settings, no path to the interpreter and no unrelated installed
+  packages. Compare to the manual preview. Check no driver, DB, project
+  import or GPU access during review.
+- Exercise ambiguous and absent imports, local shadowing, dynamic
+  warnings, override mistakes, malformed metadata and changed previews.
+  Run existing source, script, trial and v1 regressions and lint.
+
+### A1 evidence · 2026-12-27
+
+On Linux Mint with a Core Ultra 9 275HX, Python 3.12.3, torch 2.14.0+cpu,
+NumPy 2.3.5 and Pillow 12.3.0, the following capture produced the same
+definition, environment and save identity as a manual source review
+and bound preview. It replaced two invocations with one and removed
+three package version lookups from the author's work. The command
+and all flags were supplied once. No user timing advantage is assumed.
+
+```bash
+tu capture --interpreter "$CPU" --output scores=scores.json project fit \
+  -- python fit.py '{output}' --steps=3 --seed 19 > "$draft"
+tu script project --from-preview "$draft"
+tu connect project cpu "$CPU"
+```
+
+The selected paths were fit.py, network.py and config.json. Import
+matching found all three distributions in network.py, including PIL
+from pillow. The receipt contained neither the interpreter path nor
+unrelated packages. The trusted interpreter ran only the metadata
+query. The checked-in test includes both source files and exercises
+the full capture, save, commit, build and reuse sequence.
+
+In a disposable Git project the first committed build at 82e4c4d5
+ran a4e5b9079c1f40daaa606ad690a78d7f. Direct and managed predictions
+agreed byte for byte at 0.15699434280395508. Removing incidental
+bytecode from the direct run at 619274ea required no work. Changing
+only the adjacent JSON learning rate from 0.1 to 0.2 at a1f7a271
+ran 315ad5c746244ca1a8bc2b3cc6bc67ce. Both paths then gave
+0.04318894445896149. Repeating the build launched zero commands.
+The documented scratch path with examples/first-trial/fit.py and
+`--scale` produced five predictions, four correct, in a separate project.
+
+With CUDA hidden, an isolated CPU interpreter, one math thread per
+library, temporary project storage and disposable local PostgreSQL,
+run from the repository root in Bash
+
+```bash
+export PYTHONPATH="$PWD/tests:$PWD"
+"$CPU" -m unittest -v test_tuldok_project_script_capture
+"$CPU" -m unittest -v test_tuldok_project_{offline_sources,source_review,script_preview,offline_local_input_pin,trial,trial_decline_cli,cuda_trial,v1,check_trials,cli}
+```
+
+All nine new tests and 147 existing tests passed. A final rerun of
+57 capture, source, preview and input tests passed after tightening
+unreadable import and manifest change handling. Tests use a synthetic
+Python environment to verify isolation even for a CUDA declaration,
+ambiguous imports, explicit mapping and optional imports. Other cases
+cover missing metadata, malformed replies, query timeout, project edits,
+unreadable imports, driver absence, changed commands and duplicate saves.
+Ruff and whitespace checks passed.
+
+Only explicitly selected trusted Python installations are suitable.
+Startup hooks can run. Dynamic dependencies, defaults and data need
+human review. Package versions alone cannot identify editable sources.
+Next check setup and transfer from a fresh installation and measure
+the effort required to diagnose a missing dependency independently.
+
+## A2 · Fresh research installation and recipient diagnostics
+
+After A1 a new Python 3.12 venv with all of requirements.txt installed
+from local wheels still had no bin/tu. From a second checkout even
+`python -m tuldok_project` failed with ModuleNotFoundError. Setting
+PYTHONPATH by hand made the command visible but left the database
+unconfigured. The manual profile instructions work when followed
+from the application checkout.
+
+Add an optional installer for a new private directory and a
+checkout-backed launcher. Use the current requirements, project
+settings and socket-only PostgreSQL helper. Leave existing profiles,
+shell files and global tools alone. Add a read-only CLI check of
+the profile and a recipient's chosen interpreter against exact pins,
+independent of connecting the project, running code or probing CUDA.
+Use explicit online or local wheel selection.
+
+Write set covers scripts/install_research.py, scripts/research_profile.py,
+scripts/local_postgres.py if needed, tuldok_project doctor and CLI,
+focused profile and diagnostic tests, README, agent quickstart, research
+projects guide and the A2 plan and issue entries. No schema migration.
+
+Gates on CPU only
+
+- Install from wheels with an empty home. Run from an unrelated Git
+  checkout without activation, PYTHONPATH or environment exports.
+  Verify project code cannot shadow the launcher and no installation
+  writes enter either checkout. Keep profile state private.
+- From a clean text-intents project detect missing NumPy in one check,
+  without a binding or project store creation. Repair the test runtime,
+  connect, build all eight jobs, restart the private service and require
+  zero work on the next plan. Measure elapsed times as observations only.
+- Exercise missing wheels, occupied destinations, stopped storage,
+  unavailable or incompatible runtimes, redaction, no GPU check and
+  CLI regressions. Keep installation and browser acceptance by independent
+  researchers open.
+
+The first copy at 56f1e4b9 completed all eight runs but lacked commit
+18550763 required by the legacy summary. A full clone at da1b94b2
+matched all 12 statistics. Extend A2 to check the committed baseline
+for one explicitly named benchmark before launch. Reuse assessment.py
+publication validation with a bounded Git read budget. Test both cases
+with storage offline, without marking any result reproduced. Also run
+the existing two-installation text acceptance journey on CPU with
+headless Chromium and a virtual display.
+
+The existing missing-torch probe test failed in the CPU training
+environment because torch was installed. Include
+tests/test_tuldok_project_environments.py in A2 and give this case
+its own empty interpreter. Verify both the application and research
+test environments still require the same import failure.
+
+### A2 evidence · 2026-12-27
+
+Linux Mint, Core Ultra 9 275HX, Python 3.12.3, PostgreSQL 16.15,
+NumPy 2.3.5. Tests used temporary homes and profiles, local sockets,
+one CPU math thread per library and CUDA hidden. The source was the
+working tree on da1b94b2. The profile keeps using that checkout.
+Follow the [installation and example commands](../../research-projects.md#install-a-private-research-profile).
+
+The offline installer took 4.048 seconds with local wheels and spaces
+in both paths. A separate online installation took 4.829 seconds. Its
+`tu profile desktop` opened the research picker on a private Xvfb
+display and exited cleanly when its test window closed. Installation
+times are single local observations, sensitive to caches and network.
+No shell configuration files or global Python packages were changed.
+
+From another repository, without activating a venv or setting database
+or Python paths, `tu doctor project --interpreter "$CPU"` reported
+the missing NumPy 2.3.5 in 0.192 seconds. Only public and
+information_schema were visible outside PostgreSQL's own schemas.
+Product storage was empty. Installing the wheel into the study venv
+took 1.073 seconds. The next check passed. After connection, a first
+build ran eight commands for seven targets. Restarting the private
+database preserved every product. The next plan had zero work.
+
+The copy-only checkout could reproduce the missed case but failed
+assessment because the historical producer was unavailable. The new
+`--benchmark routing` check detected that issue without building or
+reading local products, even with the service stopped. It
+accepted the full clone at da1b94b2 with both published rows. A fresh
+profile rebuilt both subjects there, including benchmark runs
+e5b3b124c5c04646a89d6509364f51b6 and 5cb87cdb69a7460fbd88b2725244a968.
+All 12 statistics matched. The original objective still missed one
+of nine cases, with loss 2.3933227545735747 against a limit of 1.
+Reopening after a second service restart again required zero work.
+
+For the browser check use two source trees containing the same changes.
+Point each scratch checkout's .venv at its own installed application
+runtime and use separate NumPy interpreters. With Node 24.12 and
+headless Chromium with GPU disabled, run from the first tree
+
+```bash
+TULDOK_TEST_DESKTOP=1 xvfb-run -a .venv/bin/python tests/acceptance_text_project.py \
+  "$CPU" --peer-app "$SECOND_TULDOK" --peer-cpu "$SECOND_CPU" \
+  --bundle-out "$PRIVATE/research.bundle"
+```
+
+The automated author created definitions, cancelled a check, diagnosed
+a deliberate error, corrected it, reviewed an annotation, branched,
+traced the largest loss and published both subjects. The recipient
+checked 19 files and two producing revisions in the 9,807-byte bundle,
+rebuilt all eight jobs with separate empty storage and matched both
+subjects and the saved review. Both temporary checkouts stayed clean.
+This used the existing browser harness and its own disposable services.
+No independent human participated.
+
+With the disposable regression database active, Python 3.12, application
+and CPU interpreters, and a local wheel directory, the following passed
+
+```bash
+export PYTHONPATH="$PWD/tests:$PWD" TULDOK_TEST_WHEELS="$WHEELS"
+"$PROFILE/runtime/bin/python" -m unittest -v test_tuldok_project_environments.Probe
+TULDOK_TEST_DESKTOP=1 xvfb-run -a "$CPU" -m unittest -v test_tuldok_research_profile \
+  test_tuldok_project_{environments,desktop,assessment,cli,script_capture}
+```
+
+All 11 application probe tests and all 147 CPU regression tests
+passed, including the missing-torch case with an isolated interpreter.
+The full regression interpreter includes the application requirements,
+torch 2.14.0+cpu and NumPy. Repeated all six profile tests after
+simplifying stopped-service diagnostics. Verified new links, Ruff
+and whitespace checks. The next workflow checks should measure
+first-run effort against established tools on matched studies and
+observe an independent recipient following the instructions.
+
+## B1 · Matched CPU iteration baseline before optimization
+
+Earlier L1, I1 and S1 timings used a direct control and separate Tuldok
+studies during other jobs. There was no maintained execution comparison
+with a dependency-aware alternative. Add scripts/benchmark_research.py,
+a focused test, a protocol and raw local evidence in this plan directory
+and a link from docs/research-projects.md. No production optimizations
+or changes to the maintained study programs in B1.
+
+Protocol fixed before observing the comparison
+
+- One single-threaded orchestration sequence, no parallel fits, CUDA
+  hidden, CPU-only torch, FP32, seed 17, the existing common setting
+  and input generators. Byte decoder reference with full attention
+  and four CPU threads, character flow pilot with additive conditioning
+  and one thread, plume pilot with gather and one thread. Include two
+  warmup steps and one checkpoint in each fit. Use one OpenBLAS thread.
+  Run the smaller quick profiles separately for harness verification only.
+- Compare current Tuldok committed builds with DVC 3.68.0 local
+  `repro` and the study's standalone PyTorch commands. All use
+  data, fit and validation stages from identical files and the same
+  Python. The two controls use the existing bare trainer with fsync.
+  Direct Python is given the correct rerun list for free. It has no
+  automatic discovery score. DVC retains its local cache and commits
+  its lock separately. No remote services or uploads.
+- Prepare separate Git repositories. Measure tool setup after shared
+  preparation, first end-to-end build, unchanged request, note-only
+  commit and evaluator-only change. From a largest-error report with
+  one case, change only the evaluator to report two, four then eight
+  cases. Pair each edit with a preceding unchanged and note-only request.
+  Rotate engine order by study and repetition. Exclude common Git edits,
+  evidence inspection, tool installation and human review from timings.
+  Report every trial, medians and single cold runs separately. Do not
+  infer differences in population performance from these repetitions.
+- Require exactly one data build and fit per engine per study, one
+  evaluation initially and per evaluator edit, zero commands for
+  unchanged or note-only requests. Require exact tensor contents,
+  training traces, per-case measurements and ranked cases. Compare
+  generated samples or forecast artifacts too. Refuse missing outputs,
+  nonfinite metrics, different sample counts or unobserved reruns.
+  Cap a command at 600 s, require at least 6 GiB scratch free at
+  startup and stop scheduling below 3 GiB. Flag trainer peak RSS
+  above 4 GiB or throughput below 90% of direct. Measure timed work
+  after warmup, with checkpoint, in tokens, images or windows per second.
+- An automatic iteration advantage here requires at least 10% lower
+  median elapsed time against DVC in the named operation with full
+  agreement. Also give the direct time. An advantage over the fastest
+  applicable workflow requires that same margin against the faster
+  control. Treat regressions and insufficient evidence explicitly.
+  Human effort, independent replay, hardware sustained throughput and
+  other established research tools require further trials.
+
+### B1a · Prospective correction after the first failed comparison
+
+All three quick profiles passed the execution check. The four-thread
+reference comparison stopped after the first two decoder fits. Direct
+PyTorch and DVC disagreed from loss four onward. Across three repeated
+direct launches, the gradient at update two differed even without DVC.
+Five launches pinned to cores 2–5 with MKL_CBWR=AVX2 and MKL_DYNAMIC
+and OMP_DYNAMIC disabled also differed. Three direct launches with
+one training thread agreed through five updates.
+
+Retain this failure. For a new comparison set one training thread for
+all three reference decoder fits. Preserve four-thread evaluation, the
+50,563,072-parameter model, all 48 updates, full input and validation
+budgets, order, exact tolerances and gates. Also require checkpoint
+files to match exactly. Add the corrected reference setting to
+examples/byte-decoder/prepare.py, document compatibility in its README
+and test declarations in tests/test_tuldok_byte_decoder.py. Existing
+generated projects, the quick profile and CUDA settings stay unchanged.
+Add the failed comparison and DVC package versions to B1 evidence.
+If the corrected comparison fails, keep the result and investigate.
+
+## B2 · Inspect ranked cases directly from a terminal
+
+B1 changed evaluator source to request two, four and eight example
+errors. A researcher asking only for a different number of existing
+measurements should never need to rebuild that evaluator. The browser
+and local Python already use inspect_cases. The CLI offers raw values
+but lacks the same ranked view with verified upstream producers.
+
+After B1 timing ends, add `tu cases` through the existing inspection
+in tuldok_project/__main__.py. Include the candidate and optional
+baseline producers, unavailable cases, ranking direction, exact groups,
+page limit and offsets and the optional first prediction trace. Preserve
+the public Python operation and scratch, integrity and staleness rules.
+Test in tests/test_tuldok_project_case_inspection.py and document in
+the agent quickstart and script contract. Include B2 evidence and the
+issue entry here. No changes to the B1 timed application during its run.
+
+For each completed B1 study request two, four and eight errors from
+the last committed products in separate CLI processes. Require exact
+case IDs, values and order against the corresponding evaluator's
+ranked report, recorded upstream recipe and dataset runs and zero
+additional runs. Compare observed time to the prior three evaluator
+iterations for context. A raw direct Python sort is also possible.
+This is a within-tool workflow check, not a cross-tool speed claim.
+
+## B1b · Isolate the slow decoder save
+
+In B1a, saving step 24 took 11.088 s for Tuldok and 0.397 s for
+direct PyTorch. Isolate publication from model updates and tensor
+serialization before considering an optimization. Preserve the three
+original fit reports. Add a CPU-only diagnostic in
+`scripts/benchmark_checkpoint.py`, a small file test and evidence
+checks in tests/test_tuldok_research_benchmark.py. Include the B2
+measurements in the evidence checks. No changes to the writer.
+
+Use the exact 606,915,037 bytes already saved by the decoder, without
+deserialization. Copy in 1 MiB blocks from one in-memory buffer to
+fresh private directories on the same file system. Alternate direct
+file writes with fsync and CheckpointWriter, four pairs in total,
+reversing order every pair. Require exact output digests and reopen
+each managed receipt. Time writes and syncs on both paths. Include
+hashing, manifest and directory durability in managed timing. Keep
+verification outside timing. Record wall and process time and Linux
+CPU and I/O stall deltas for context. Stop on a mismatch or less than
+3 GiB free before a pair. Keep only one output at a time.
+
+Record any save over 10 s. A median paired excess above 1 s would
+justify investigating publication as a recurring bottleneck. Treat
+smaller or isolated spikes as unresolved until a further matched
+training comparison. This test cannot overturn the training gate.
+
+### B1 and B1a · Observations on December 27, 2026
+
+Linux Mint 22.2, Core Ultra 9 275HX, local NVMe, checkout based on
+`da1b94b2` with the research changes in this plan. CPython 3.12.3,
+torch 2.14.0+cpu, NumPy 2.3.5, safetensors 0.8.0 and Pillow 12.3.0.
+The [raw comparison](b1-cpu.json) records the harness digest, generated
+source fingerprints, disposable repository revisions, settings, stage
+counts, every time and all flags. [Fit reports](b1-fit.json) include
+checkpoint timings. The workstation was shared. A concurrent Rust
+compilation was visible during plume training and evaluation. Results
+describe this sequence only.
+
+The [refused run](b1-four-thread.json) has 23 different losses, starting
+at update four. Thirty gradient norms differed by up to 0.0472.
+All 32 validation losses differed by up to 6.48e-7. Offsets, learning
+rates and sample bytes agreed. Five-step direct-only repetitions
+diverged in gradients at update two, even with cores 2–5 and AVX2
+pinned. Three single-thread probes agreed at every step. This
+implicates repeatability within the training process. It does not
+establish a specific kernel or a DVC error. The earlier L1 matching
+pair remains one observation. Generate new reference projects to use
+the corrected single-thread training setting. Preserve recorded
+settings when continuing existing runs.
+
+The quick harness exercised a single edit on each study. In the
+corrected full comparison all three workflows agreed exactly for
+each study on every declared dataset output, model tensor, training
+trace, checkpoint file, validation measurement, ranking and comparable
+sample or forecast artifact. Timing records were excluded from
+equality. Counts were 32, 70 and 72 measurements respectively. Each
+workflow executed data once, fit once and evaluate four times per
+study. The two automatic systems ran no stages for all 36 unchanged
+or note-only requests combined. Direct reruns were specified by hand.
+
+Times below are seconds. The first build includes all three stages
+and excludes setup. Setup here is just initialization or binding after
+the harness has supplied declarations. Training rates count tokens,
+images or windows per second after two warmups, including the save.
+RSS covers the trainer process only.
+
+| Study | Workflow | Setup | First build | Rate | Peak MiB | Unchanged | Note | Evaluator edit |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Decoder | Direct | 0 | 44.90 | 311.6 | 1207 | — | — | 3.186 |
+| Decoder | DVC | 0.71 | 48.14 | 306.8 | 1208 | 1.026 | 0.802 | 3.932 |
+| Decoder | Tuldok | 0.49 | 68.20 | 218.1 | 1209 | 0.372 | 0.539 | 3.594 |
+| Image | Direct | 0 | 16.74 | 7639 | 420 | — | — | 1.751 |
+| Image | DVC | 0.70 | 18.05 | 7555 | 383 | 0.793 | 0.793 | 2.627 |
+| Image | Tuldok | 0.50 | 17.45 | 7496 | 383 | 0.194 | 0.244 | 2.158 |
+| Plume | Direct | 0 | 10.62 | 968.8 | 420 | — | — | 3.361 |
+| Plume | DVC | 0.71 | 14.75 | 724.7 | 384 | 0.988 | 1.012 | 3.048 |
+| Plume | Tuldok | 0.48 | 11.15 | 962.6 | 385 | 0.222 | 0.243 | 2.666 |
+
+- Medians of three warm requests each. Tuldok's unchanged and note
+  medians were 33–78% lower than DVC's. Direct Python had no automatic
+  check. The comparison gives no estimate of researcher setup effort.
+- The decoder evaluator median was 8.6% lower than DVC's, short of
+  the 10% target. The image evaluator cleared that bar against DVC
+  by taking 17.8% less time. Direct Python was faster for both.
+  The plume evaluator was 12.5% below the faster control's median
+  but individual times ranged from 2.06 to 16.02 s across tools.
+  Repeat under quieter conditions before attributing a difference.
+- All trainers stayed below 4 GiB. Tuldok achieved 70.0%, 98.1%
+  and 99.4% of direct throughput. The decoder **failed** the 90%
+  requirement. DVC also missed it on plume at 74.8%. The decoder
+  save explains 10.69 s of the 16.21 s training gap. Even excluding
+  the save from both runs leaves 42.91 vs 37.39 s. The cause remains
+  open. Repeat the entire comparison including the save.
+- These are CPU baseline observations with one training seed and
+  one first build per workflow. They do not establish a sustained
+  advantage on the reference GPU or an independent user outcome.
+
+### Repeat the comparison
+
+Use a disposable account directory outside Git on Linux with a short
+absolute path, 10 GiB free beyond the environments, Git, PostgreSQL,
+uv and a trusted CPU interpreter in `CPU` with the above packages and
+[application dependencies](../../../requirements.txt). The standard
+library source files must be present. Review the [KMNIST terms](../../../examples/character-flow/ATTRIBUTION.md)
+and set `KMNIST` to an absolute archive cache path. From the checkout,
+the optional `"$CPU" examples/character-flow/fetch.py "$KMNIST"`
+downloads and verifies these files. Installing the isolated DVC
+requirements also needs a package source. The comparison runs locally.
+
+```bash
+set -e
+umask 077
+lab="$(mktemp -d)"
+uv venv --python /usr/bin/python3 "$lab/dvc"
+uv pip install --python "$lab/dvc/bin/python" -r docs/plans/single-computer-ai-research/b1-dvc.txt
+"$CPU" scripts/local_postgres.py init --directory "$lab/pg"
+eval "$("$CPU" scripts/local_postgres.py env --directory "$lab/pg")"
+export CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+"$CPU" scripts/benchmark_research.py "$lab/full" --kmnist "$KMNIST" --dvc "$lab/dvc/bin/dvc"
+"$CPU" scripts/benchmark_checkpoint.py "$lab/full" > "$lab/checkpoint.json"
+```
+
+Use a separate destination and add `--quick` to the research command
+to try one edit on smaller projects. The harness keeps its generated
+projects, local products, progress files and `report.json`. Stop the
+private service after inspecting B2 with
+`"$CPU" scripts/local_postgres.py stop --directory "$lab/pg"`.
+The throwaway commits identify a trial locally. Repeating the protocol
+creates new IDs. DVC is required only for this benchmark.
+
+### B2 · Ranked results on the same products
+
+Run the following after B1 from the same checkout and database session.
+
+```bash
+export PYTHONPATH="$PWD"
+for study in byte-decoder character-flow plume-world
+do
+  (
+    cd "$lab/full/$study/tuldok"
+    export TULDOK_PROJECT_HOME="$PWD/products" TULDOK_SETTINGS="$PWD/settings.local"
+    metric="$("$CPU" -c 'import json; print(json.load(open("design.json"))["metric"])')"
+    "$CPU" -m tuldok_project runs project --json > "$lab/$study-before.json"
+    for k in 2 4 8
+    do
+      "$CPU" -m tuldok_project cases project validation --subject baseline \
+        --metric "$metric" --limit "$k" --json > "$lab/$study-$k.json"
+    done
+    "$CPU" -m tuldok_project runs project --json > "$lab/$study-after.json"
+  )
+done
+```
+
+The [nine observations](b2-cases.json) used fresh CLI processes and
+the harness's environment filtering. For each page take case, metric
+and value in order and use the harness's `digest` on that list.
+All nine matched their corresponding evaluator ranking, including
+ties if present. Each page identified the last evaluation revision
+and original data and fit revisions. All six run IDs per project
+were unchanged. No additional commands ran in the study. None of
+these evaluators supplied an optional prediction trace.
+
+| Primary metric | Cases | Median CLI seconds | Earlier evaluator edit seconds |
+| --- | ---: | ---: | ---: |
+| Decoder NLL | 32 | 0.828 | 3.594 |
+| Image energy | 10 | 0.438 | 2.158 |
+| Plume endpoint | 12 | 0.268 | 2.666 |
+
+These are different operations. Use inspection when the measurement
+already exists and edit the evaluator when the question requires new
+measurements. A direct script could also sort saved scores. The
+timings cannot establish an advantage over such a script.
+
+### B1b · Publication results
+
+Every [saved state](b1-checkpoint.json) matched the B1a digest.
+The four direct saves took 0.210–0.272 s. Managed publication took
+0.380–0.431 s including 0.153–0.176 s hashing the state file. Median
+paired overhead was 0.172 s. No save exceeded 10 s or met the
+recurring overhead threshold. Keep integrity checks and durability.
+This leaves the original delay unresolved. In particular this probe
+excluded PyTorch serialization and competing model work.
+
+### B1c · Prespecified repeat after the isolated saves
+
+Repeat the full B1a protocol once after the unrelated compilation
+ends. Require Linux CPU and I/O pressure (some, avg10) below 1%
+at launch. Capture system-wide cumulative pressure microseconds at
+each task announcement and completion to distinguish quieter and
+contended periods. Use the unchanged harness and thresholds, no
+concurrent tests and the same source files and seeds. The new
+CLI operation is registered but unused during the repeat. Require
+the full fingerprints and all rankings to match B1a. Keep both
+sets of raw observations and gates, even if the repeat fails.
+Record the report, pressure and fit summaries here, and check
+agreement in tests/test_tuldok_research_benchmark.py.
+
+### B1c · Repeat observations
+
+The [repeat](b1-repeat.json) took 574.3 s. All nine new fits matched
+the first corrected comparison exactly, including source fingerprints,
+training traces, saved checkpoints, named tensors, panel measurements,
+comparable artifacts and all rankings. Every rerun used the same
+stage list. The [second fit reports](b1-repeat-fit.json) include
+all checkpoint sizes and times.
+
+Start pressure met the launch criterion at 0.11% CPU and 0.17% I/O.
+Another compilation began mid-run. The [pressure log](b1-pressure.json)
+records the cumulative Linux `some` totals from `/proc/pressure/cpu`
+and `/proc/pressure/io` at each flushed task announcement. The
+compiling flag indicates a visible rustc or cargo process and was
+true in 65 of 92 readings. Differences in totals describe the whole
+host across adjacent announcements, including evidence inspection.
+They cannot be subtracted from a specific trainer's elapsed time.
+
+| Study | Workflow | First build s | Rate | Save s | Unchanged s | Note s | Evaluator edit s |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Decoder | Direct | 52.60 | 265.3 | 0.311 | — | — | 3.508 |
+| Decoder | DVC | 85.74 | 155.7 | 0.413 | 2.867 | 1.949 | 4.799 |
+| Decoder | Tuldok | 122.08 | 130.0 | 0.872 | 0.700 | 1.030 | 8.095 |
+| Image | Direct | 18.26 | 6890 | 0.022 | — | — | 2.075 |
+| Image | DVC | 17.97 | 7568 | 0.021 | 0.920 | 0.925 | 3.063 |
+| Image | Tuldok | 17.87 | 7509 | 0.056 | 0.229 | 0.298 | 2.500 |
+| Plume | Direct | 24.12 | 495.7 | 0.008 | — | — | 1.880 |
+| Plume | DVC | 39.56 | 235.7 | 0.013 | 1.522 | 1.175 | 3.136 |
+| Plume | Tuldok | 14.13 | 739.7 | 0.041 | 0.246 | 0.283 | 2.706 |
+
+Both automatic systems failed the decoder training gate. For direct,
+DVC and Tuldok respectively, system-wide CPU stall time during
+the first decoder intervals was 0.74, 7.44 and 28.81 s. The managed
+checkpoint delay from B1a did not recur. For plume, Tuldok's interval
+had the least CPU contention and DVC again missed the throughput gate.
+All trainers stayed below the RSS ceiling.
+
+Direct Python won all three evaluator edits in this repeat. Tuldok
+retained the margin against DVC for unchanged and note-only checks
+in every study. The image and plume evaluator edits also cleared the
+margin against DVC. The decoder evaluator was slower than both
+controls. No study has demonstrated a consistent evaluator advantage
+over the faster control. Repeat the first builds in counterbalanced
+order on an idle host with process CPU time and checkpoint phase
+timings before making performance changes. Keep the failed gates open.
+
+### B1 and B2 verification
+
+The six modules below passed 64 tests in 191.334 s including all
+three managed quick projects against direct PyTorch. The benchmark
+module passed again with five additional tests for publication and
+the stored experiments, bringing coverage to 69 distinct tests.
+Run from the checkout with a disposable database and the CPU
+interpreter above. Use a fresh private product directory and settings.
+
+```bash
+export PYTHONPATH="$PWD/tests:$PWD" TULDOK_KMNIST_CACHE="$KMNIST"
+export TULDOK_PROJECT_HOME="$lab/test-products" TULDOK_SETTINGS="$lab/test-settings.json"
+"$CPU" -m unittest -v test_tuldok_research_benchmark test_tuldok_project_case_inspection \
+  test_tuldok_project_cli test_tuldok_byte_decoder test_tuldok_character_flow test_tuldok_plume_world
+```
+
+Ruff passed for both benchmark scripts, CLI, decoder preparation
+and their changed tests. Git whitespace checks passed. The private
+database was stopped and the generated comparison directories removed.
+No GPU training, device queries or desktop changes were made.
+
+## B3 · Separate decoder throughput from scheduling delays
+
+The B1 reference decoder missed the 90% throughput floor twice
+under differing workstation load. Before changing the training path
+add scripts/benchmark_decoder.py and scripts/profile_decoder.py, tests
+in tests/test_tuldok_decoder_benchmark.py, a link from the decoder
+guide and evidence in this directory. Keep the B1 runner, model,
+training source, numerical gates and published checkpoint unchanged.
+Install the recorded DVC versions offline and use CPU-only PyTorch
+with a disposable database. Do not change host scheduling policy.
+
+Run three complete first builds per workflow in rotating order, each
+in fresh local storage. Pin only the trainer to allowed performance
+core 4. Keep one training thread and four evaluation threads. Preserve
+the full 50,563,072 parameter seed-17 CPU profile, 48 updates, save
+at 24 and all 32 validation cases. Require the original B1a dataset,
+named tensors, trace, checkpoint bytes, scores, sample and ranking on
+every trial. Refuse a mismatch. Use B1's command bounds, 4 GiB
+trainer RSS ceiling and at least 6 GiB free before starting each
+build. Release temporary products after recording each trial.
+
+Measure process CPU and wall time, scheduling wait of the training
+thread where available, system CPU and I/O pressure, time in updates,
+serialization, fsync and hashing. Keep the original trainer wall time
+including the checkpoint for the throughput gate. Require below 1%
+ten-second CPU and I/O pressure before each build, waiting at most
+180 s per build. Flag any training window with more than 5% CPU or
+I/O pressure or main thread scheduling delay. Keep all trials.
+Report individual failures and require at least 90% of direct median
+training throughput per workflow, exact results and no pressure or
+memory flags before accepting this controlled comparison. Do not
+generalize to normal scheduling, other machines or GPU performance.
+
+### Repeat B3
+
+Use the B1 Linux environment, private database and DVC setup from
+[Repeat the comparison](#repeat-the-comparison). No image data is
+needed. The protocol requires the same CPython sources and package
+versions as B1a. Choose an allowed performance core on the local
+machine. Run the following with the private database still running.
+
+```bash
+"$CPU" scripts/benchmark_decoder.py "$lab/decoder" --dvc "$lab/dvc/bin/dvc" --core 4
+```
+
+The runner prepares a fresh repository per trial. The same separate
+launcher in each repository pins its process before importing torch.
+It times all updates after warmup, Fit.write, os.fsync and
+hashlib.file_digest. The host window starts immediately before the
+first measured update and ends just after the last. The trainer's
+own timer also includes boundary logging. The save duration includes
+serialization and other checkpoint work. Do not add these phases
+again to the trainer's elapsed time.
+
+In `report.json`, window values are seconds. The process counter is
+CPU time for the trainer. The runtime and waiting counters are the
+Linux scheduler's execution and run-queue times for its calling thread
+when available. CPU and I/O pressure measure system-wide stalls
+over the same interval. Null scheduling counters are unavailable.
+Read the flags and relative rates in the summary. The command keeps
+the evidence on a missed performance gate. Each completed trial also
+updates `progress.json`. The temporary trial directory is removed
+after the checks. Use a disposable database because its local run
+records will refer to the removed products.
+
+### B3 observations on December 27, 2026
+
+On the same Linux Mint 22.2 Core Ultra 9 275HX workstation, core
+4 advertised a maximum frequency of 5.4 GHz. No host settings were
+changed. All nine fresh [trials](b3-decoder.json) executed data,
+fit and evaluation once and matched the B1a fingerprints and ranking
+exactly. Each ran 48 updates, timed 11,776 tokens after warmup and
+saved the same 606,915,037 bytes at update 24. The profiler and
+harness digests are recorded alongside the comparison.
+
+| Workflow | Round 1 tokens/s | Round 2 | Round 3 | Median relative to direct | Median first build s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Direct | 307.63 | 305.76 | 304.23 | 100% | 45.82 |
+| DVC | 310.89 | 294.17 | 245.12 | 96.2% | 50.05 |
+| Tuldok | 306.10 | 285.02 | 264.50 | 93.2% | 53.14 |
+
+Each column below gives an independent median in seconds. The first
+build above also includes data preparation, interpreter startup,
+evaluation and tool-specific work.
+
+| Workflow | Training wall | Process CPU | Scheduler wait | Updates | Entire save | Serialization | Syncs | Digest |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Direct | 38.514 | 38.394 | 0.052 | 38.206 | 0.319 | 0.208 | 0.110 | 0 |
+| DVC | 40.032 | 39.885 | 0.053 | 39.698 | 0.330 | 0.210 | 0.120 | 0 |
+| Tuldok | 41.317 | 41.155 | 0.057 | 40.814 | 0.508 | 0.212 | 0.140 | 0.153 |
+
+The controlled median gate passed. All trainers stayed below 1,212 MiB
+peak RSS. Within the measured windows, the maximum CPU pressure was
+2.76%, I/O pressure 0.21% and scheduling delay 0.53% of elapsed time.
+The third round missed the 90% floor individually for both DVC (80.6%)
+and Tuldok (86.9%). In that round Tuldok took 43.98 s in the updates
+and direct Python took 38.39 s. The 0.205 s difference in checkpoint
+times and 0.174 s difference in scheduling delay cannot explain that
+gap. DVC used the bare direct training path yet spent 47.72 s in its
+updates. The remaining variance is inside the numerical loop. The
+comparison did not measure clock speeds, memory contention or power
+limits while training. It cannot identify the cause.
+
+Keep checkpoint integrity checks. No affinity change is made to
+ordinary runs. B1a and B1c remain failed observations in regular
+shared desktop use. A future attribution study should interleave
+instrumented and bare updates at identical model states, with measured
+CPU frequency and memory activity if available. No GPU performance
+conclusion follows.
+
+## B4 · Find the largest paired regressions
+
+The current case view ranks a subject's own values. A hard example
+that improved can hide a serious regression elsewhere in the panel.
+Add an explicit CLI ranking by deterioration in tuldok_project/__main__.py
+and case_inspection.py. Keep the default ordering and the v1 operation
+contract. Verify both producers before displaying a paired ranking.
+Match full case and group keys, use the declared direction, sort the
+whole panel before paging, and keep missing measurements visible.
+Expose the raw signed difference, outcome and both prediction traces.
+Refuse absent direction, missing baseline, unavailable evidence and
+unrepresentable differences. Keep counts over the union. Use SQL for
+the whole panel with bounded retrieval to the application.
+
+Use tests/test_tuldok_project_case_inspection.py for grouped, missing,
+tied, large, extreme, higher-is-better and invalid cases. Verify all
+three quick CPU studies in tests/test_tuldok_byte_decoder.py,
+test_tuldok_character_flow.py and test_tuldok_plume_world.py with
+a shared helper in tests/paired_case_check.py. Compare each ranking
+against a separate sort of raw measurements on validation and final
+panels and require unchanged run IDs. Document in docs/agent-quickstart.md,
+docs/contracts/script-v1.md and the decoder README. Keep the timed
+application unchanged until B3 ends.
+
+### B4 observations on December 27, 2026
+
+The CLI now sorts paired changes across the full panel with
+`--baseline NAME --rank regression`. The unchanged service operation
+continues to rank candidate measurements. In a 65-row fixture the
+highest loss improved by ten. The largest decline was 64, outside
+the first 50 raw loss ranks. The new first page found it and the
+second page retained the improvement and the missing control.
+Tests also checked sorting in the opposite direction, ties, grouped
+IDs, prediction traces on both sides, missing rows on each side,
+stale products and a finite pair whose difference overflows. In that
+last case the CLI requires rescaling and the original measurements
+remain readable.
+
+Three fresh quick CPU projects trained both arms at seeds 17 and 29
+and reused the same fits for their final panels. For seed 17, the
+new ranking matched an independent Python sort of the CLI's raw
+measurements across validation and final evaluation. The checks
+covered 64 decoder pairs, 20 image pairs and 24 plume pairs. They
+verified the case IDs, full group keys, order, both values, signed
+differences, outcome labels and upstream runs. Each of the six
+inspections left the set of run IDs unchanged. This is a per-seed
+diagnostic. Assess variation across fits separately.
+
+### B3 and B4 verification
+
+On the CPU environment, local archive cache and private PostgreSQL
+configuration described for B1 and B2, the three groups below passed
+40, 47 and 73 tests respectively. No tests were skipped. The HTTP
+checks included the installed v1 research contracts. Ruff passed
+for the changed Python files and Git whitespace checks passed.
+
+```bash
+"$CPU" -m unittest -v test_tuldok_decoder_benchmark test_tuldok_project_case_inspection \
+  test_tuldok_project_assessment.Research.test_open_checked_case_outside_ranked_page_by_both_run_ids \
+  test_tuldok_project_assessment.Research.test_passing_case_from_replay_opens_only_the_selected_producer \
+  test_tuldok_project_http.Contracts \
+  test_tuldok_project_http.Clients.test_inspector_can_follow_a_miss_but_cannot_substitute_a_newer_run \
+  test_tuldok_research_benchmark
+"$CPU" -m unittest -v test_tuldok_byte_decoder test_tuldok_character_flow \
+  test_tuldok_plume_world test_tuldok_project_cli
+"$CPU" -m unittest -v test_tuldok_project_results test_tuldok_project_service.Table \
+  test_tuldok_project_build_requests.Requesting.test_recovery_of_an_unassessed_scratch_benchmark_needs_approval \
+  test_tuldok_project_assessment.Criteria
+```
+
+## R4 · Verify interrupted continuations and record recovery cost
+
+R3 rechecks the staged input only on successful exit. Attempt to
+publish a later checkpoint from a continued trainer, change its staged
+state and exit both successfully and unsuccessfully. A matching
+continuation.json alone must never authorize a descendant of that
+damaged attempt. Keep the original checkpoint usable, the child's
+actual exit state and the command failure explanation. Preserve
+normal cancellation and crash recovery when the staged data is intact.
+
+Write set: tuldok_project/builds.py, continuation.py and __main__.py,
+static/project-workspace/screens.js and tabs.js, tests/test_tuldok_project_continuation.py,
+test_project_author.cjs and browser_project_workspace_training.cjs,
+docs/contracts/project-folder.md, examples/continuation/README.md and
+the plan and issue log. Use a nullable run report to retain the result
+of verification and the trainer's confirmation, staging and postcheck
+wall time and optional trainer restore time. Report the distance from
+the selected checkpoint to the last complete parent metric step when
+available. Treat sparse logs as observations only. Never use timing or
+log evidence to authorize a restart. Preserve the original selection
+object, published operations and ordinary run shapes.
+
+Require the existing numerical trajectory checks, explicit older-step
+selection, refusals of damaged state, interrupted continuation after
+owner exit, and handling for historical attempts without recorded
+verification. Keep payload reads outside the project lock. Verify
+the CLI and service on disposable PostgreSQL, and the run drawer in
+headless Chromium with GPU disabled. No changes to user sessions.
+
+### R4 results
+
+On the working tree based on `da1b94b2`, a test trainer changed one byte
+of its staged state after reading it, confirmed restoration and saved step 6.
+The CLI build path already refused publication on exit 0, but planning a
+descendant incorrectly succeeded for both exit 0 and exit 9. The new
+regression failed twice before the fix with `ProjectError not raised`.
+
+The builder now checks the staged copy on command return, before taking
+the project lock. It records the verification result with the terminal
+state and preserves the original error or cancellation. Rewriting the
+confirmation cannot turn a recorded failure into a verified source.
+For a lost builder, a retained copy can supply the missing evidence.
+Planning reads only its metadata. A changed payload fails at staging.
+Old interrupted continuations missing both pieces of evidence require
+an earlier verified attempt. Ordinary first attempts remain eligible.
+
+On a disposable PostgreSQL cluster with CPU-only torch, 38 tests passed
+across `test_tuldok_project_continuation`, `test_tuldok_checkpoint_training`
+and `test_tuldok_checkpoints`. These include process exit before finalization,
+corruption after review, missing state, incomplete metrics and a real
+PyTorch replay from 8 after logging 10. Both original failure paths now
+refuse descendants. `node --test tests/test_project_author.cjs` passed
+17 tests. `tests/browser_project_workspace_training.cjs` passed in
+headless Chromium with GPU acceleration disabled, including opening
+the exact parent from the child at 1440 and 390 CSS pixels.
+
+An additional 126 tests passed across project builds, build commands,
+completion, training, schema matching, HTTP Contracts and service
+Reads.test_shapes in 90.816 s. Ruff and `git diff --check` passed.
+
+### R4a · Cancel and continue the reference CPU decoder
+
+Add scripts/benchmark_recovery.py, tests in tests/test_tuldok_decoder_benchmark.py,
+a reproduction command in examples/byte-decoder/README.md and r4-recovery.json
+alongside this plan. Reuse B1's single-thread, seed 17 reference and fresh
+disposable repositories. Check the uninterrupted direct run against B1.
+Request cancellation after seeing update 26. Inspect the terminal attempt,
+save a review for step 24, continue through 48 and evaluate. Require the
+same checkpoint bytes, every trace row including overlap, all named tensor
+contents, validation values, ranking and artifacts. Require one data run
+and no remaining rebuilds. Record actual progress, stage timings and wall
+times for this observation only. Refuse GPU builds of torch and less than
+6 GiB initial free space. Keep disposable products outside the repository.
+
+### R4a results
+
+On the same Core Ultra 9 275HX host with CPU-only PyTorch 2.14.0,
+CPython 3.12.3 and an isolated local database, ran
+`python scripts/benchmark_recovery.py NEW_DIRECTORY` outside Git.
+[The report](r4-recovery.json) includes both disposable revisions, the
+script and B1 hashes, the selected attempt and the new run. The control
+matched B1. The managed build finished 26 updates before cancellation.
+The child restored 24 and trained through 48. Both passes over 25 and
+26 and every other trace row matched the direct run. This repeated
+512 tokens of completed work. Partial work on the next update is unknown.
+
+The 606,915,037-byte save matched the direct checkpoint byte for byte.
+An additional `torch.equal` check passed for all 132 named tensors
+(50,563,072 parameters), and byte comparisons passed for results.json,
+sample.json and worst.json including all 32 validation scores. Only
+one data build ran. The final plan had three built products, zero
+blocked steps and zero builds. Seven decoder benchmark tests passed,
+including deliberate divergence in each pass through the overlap.
+
+| Observation | Seconds |
+| --- | ---: |
+| Cancel request through build exit | 0.418 |
+| Save review | 0.317 |
+| Continued build including 24 updates | 33.347 |
+| Evaluation | 5.696 |
+
+Within the continued build, staging took 1.028 s, the trainer reported
+0.741 s restoring and verification took 0.271 s. These timings are from
+one cancellation on a shared host. They exclude human review and do
+not establish a speed advantage or predict GPU recovery.
+
+## R5 · Choose a checkpoint in the workspace
+
+Interrupted recipe runs should offer explicit review of a run-bound
+manifest in Train, including an older save. Show exact identity, step,
+size, verification limits and which command must support restoration.
+Keep the selection on reload, during review and deferred approval. Do
+not offer scratch mode, automatic selection, silent retries or a fresh
+fit when a continuation was intended. Prevent approval of a continuation
+from summaries that omit its selection. Keep the existing CLI, Python,
+service operations and normal request listing shapes.
+
+Write set includes static/project-workspace/{training,tabs,actions,adapter}.js,
+tuldok_project/build_requests.py, tests/test_tuldok_project_continuation.py,
+tests/test_workspace_approval_summary.cjs, tests/browser_project_workspace_training.cjs,
+the project contract, continuation example and this plan and issue log.
+Use disposable project fixtures, CPU stand-ins, headless Chromium with
+GPU acceleration disabled and both desktop and mobile widths. Require
+explicit review with no build before approval, rejection of unsafe
+numeric steps, request coverage and a verified child. Run regression
+checks for ordinary plan and approval paths.
+
+### R5 results
+
+Before the change, `build_requests` omitted the checkpoint choice.
+The service regression raised `KeyError` and the renderer test found
+Approve and Decline on a summary that hid the selection. Listings now
+return the choice only for continuations. The summary routes these
+requests to Train. The run drawer reuses the training inventory and
+opens the existing plan for an explicit choice. The same selection is
+required on the returned plan and on submission. Stale plans can be
+reviewed again with the original choice. Unsafe step numbers, malformed
+links, legacy operations, scratch plans and a substituted choice
+cannot submit a continuation from this path.
+
+Verified on 2026-12-27 in the working tree based on `da1b94b2`, with
+the same disposable database setup as R4. The first browser check
+assumed an empty request list. The earlier live training fixture had
+already completed one request. The check now requires that exact
+request alone before submission. The initial renderer fixture also
+used the separate committed rebuild flag, which is incompatible with
+continuation. Covered that refusal and the valid choice independently.
+
+- `node tests/browser_project_workspace_training.cjs` passed in
+  headless Chromium with GPU acceleration disabled. At 390 pixels the
+  picker opened empty. The test chose 4 with 5 available, reloaded,
+  deferred, checked the exact pending choice and original run count,
+  then approved. The CPU trainer restored 4. Both 390 and 1440 pixel
+  views showed the correct receipt and opened the exact parent.
+  No failed requests or script errors occurred.
+- `node tests/test_workspace_approval_summary.cjs` passed, including
+  read-only inspection, cancelled request review, changed selections
+  and refusal before contacting an older plan or build operation.
+  Node's test runner passed 36 tests across test_project_author.cjs,
+  test_workspace_reads.cjs and test_workspace_project_startup.cjs.
+- With `PYTHONPATH=tests:.`, `python -m unittest -v` passed 86 tests in
+  94.274 s across test_tuldok_project_build_requests,
+  test_tuldok_project_continuation, test_tuldok_project_http.Contracts,
+  test_tuldok_project_service.Reads.test_shapes and test_tuldok_decoder_benchmark.
+  R4 through R5 covered 221 distinct Python tests. Ruff, JavaScript
+  syntax checks and `git diff --check` passed.
+
+The browser test uses a committed stand-in to test interaction and
+approval. The full decoder comparison ran through the CLI. Neither
+exercise establishes an independent researcher's recovery time.
+
+## M4 · Checkpoint diagnostics and measured probe overhead
+
+The byte decoder records a trace and a checkpoint, but there is no
+verified way to inspect the model's internal state on the same update
+or trace validation regressions to a matched pair of saves. Add bounded,
+opt-in PyTorch probes in tuldok_log/probes.py, a CPU study reader in
+examples/byte-decoder/diagnose.py, tests in tests/test_tuldok_probes.py
+and tests/test_tuldok_byte_decoder.py, example instructions, contract
+guidance and m4-*.json here. Preserve the trainer, existing studies and
+checkpoint compatibility. Keep tensor loading inside the trusted study
+script. No server deserialization or novel project permissions.
+
+Use the existing CPU matrix with seeds 17 and 29 on the quick BF16 and
+50,563,072-parameter reference FP32 profiles. Inspect seed 17 full and
+local attention from the predeclared intermediate save (8 or 24) and
+report the most regressed validation case at that save, with signed
+per-case changes, training curve, generated sample, first and last
+block activations, masked attention, gradient, Adam moments and actual
+update. Separate saved-state validation from final validation and the
+next training update. Never use test cases for diagnosis. Pin the run,
+checkpoint identity, settings, inputs, and exact trained output. Refuse
+corrupt evidence, a mismatched source, ambiguous or incomplete pairs.
+
+Require exact next trace rows, post-update tensors, optimizer, scheduler
+and RNG with probes on and off. Check attention against an independent
+calculation, including local and document boundaries, and known tensor
+statistics. Counterbalance paired update order for four measured pairs
+after warmup on each arm. Include statistic collection and materializing
+the report in probe cost. Exclude initialization, loading and post-hoc
+validation. Report medians and raw timings even if overhead exceeds 15%.
+This is optional offline work. Require zero extra training builds and no
+modified products. Limit each CPU reader to 4 GiB peak RSS and 600 s,
+with no GPU use. Record commands, scripts, environment and limitations.
+
+The first BF16 replay selected query zero for the largest token loss
+increase. At that position both masks permit only one key. Keep this
+selection and also measure the last query (127) of the same case on
+both profiles. Do not interpret correlation as mechanism. Continue
+the last instrumented replay through the end without probes to check
+all remaining trace entries and every final tensor. Charge that
+verification to total diagnostic cost outside the timed pairs.
+
+### M4 results
+
+2026-12-27 on the Linux Mint Core Ultra 9 275HX host. CPython 3.12.3,
+torch 2.14.0+cpu, NumPy 2.3.5, SafeTensors 0.8.0 and disposable local
+PostgreSQL. Used the [decoder workflow](../../../examples/byte-decoder/README.md)
+through validation for both profiles, starting from fresh directories
+and committing the generated matrix after review. Each had nine successful
+runs, one dataset and four fit/validation pairs. Both plans had zero
+GPU steps. With the repository on PYTHONPATH and CUDA hidden, ran
+`timeout 600 python examples/byte-decoder/diagnose.py ROOT --seed 17`.
+Product digests passed before and after, run listings were byte-identical
+and both subsequent plans had zero blocked steps and zero builds.
+
+[Quick BF16 report](m4-quick.json) and [reference FP32 report](m4-reference.json)
+include exact training commits, run IDs, product hashes, settings, selections,
+script hashes and observations. Diagnostics ran on one training thread.
+
+| Profile | Save | Case with largest increase | Local minus full at save | At end | Seconds | Peak RSS MiB |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| Quick | 8 | asyncio/windows_events.py@512 | +0.00344 | +0.00302 | 2.37 | 371.9 |
+| Reference | 24 | email/message.py@35772 | +4.05221 | −0.05517 | 138.16 | 1418.2 |
+
+On the reference pair, loss increased for 24 of 32 cases at update 24
+and three at 48. Mean local minus full loss changed from +0.65267 to
+−0.02430 nats per byte. At the selected case's query 42 the full model
+assigned 72.07% of first block head zero's probability to keys before
+the local window. The masked model assigned zero. On the quick pair
+both saw only one key at query zero. The last query exposed the full
+128 vs 32 keys on both profiles. The largest absolute discrepancy
+between reconstructed weighted values and the observed projection
+input was below 2.2e−7. One head and one seed cannot attribute causality
+or settle the architecture comparison.
+
+Every observed update matched the original training trace. Hashing
+all serialized training state after the update, including optimizer,
+scheduler and RNG, gave identical answers across five pairs per arm
+with and without probes. Continuing the last instrumented replay
+matched seven more updates and 28 tensors on each quick fit and
+23 more updates and 132 tensors on each reference fit. This work
+recomputes updates offline. It consumes CPU time even though it adds
+no project runs. The script checks time and RSS after measurement.
+The outer timeout bounds wall time. RSS is an acceptance check.
+
+## M4a · Read a diagnostic without a live project
+
+The reference run reversed the sign of its largest checkpoint
+regression by the final evaluation. Give researchers an offline view
+of the checkpoint comparison and the final results, with inspectable
+case differences, paired curves, selected and last-query attention,
+update statistics, samples, timing and source IDs. Include the
+report digest. Label the source as an exported observation. Do not
+claim independent verification of files unavailable to the viewer.
+Use escaped local content, no network, active scripts or dependency on
+the original product paths. Refuse inconsistent identities, incorrect
+ranking, malformed masks and nonfinite observations.
+
+Write set includes examples/byte-decoder/diagnostics_view.py,
+check_diagnostics.cjs and README.md, tests/test_tuldok_decoder_diagnostics.py,
+m4-reference.html beside this plan and the issue log. Check keyboard
+selection, responsive widths at 390 and 1440, legibility, no network
+requests in GPU-disabled Chromium, malicious input escaping, numerical
+consistency and deterministic rendering. Independently score all 32
+cases of both saves and both final fits with FP64 log-sum-exp, tolerance
+1e-5 nats per byte, on both CPU profiles.
+
+### M4a results
+
+Independent CPU verification loaded both saves and final weights
+through the trusted study code. For each window it computed FP64
+`numpy.logaddexp.reduce(logits, axis=1)` minus the target logits and
+averaged over 128 predictions, one window per forward pass. All
+256 scores matched within 5.64e−8 nats per byte. This checks the
+loss arithmetic and batch layout with the same model implementation.
+No held-out test observations entered the diagnostic.
+
+Generated [m4-reference.html](m4-reference.html) with
+`python examples/byte-decoder/diagnostics_view.py INPUT.json OUTPUT.html`.
+The renderer accepted both reports and rejected modified runs, mismatched
+seeds, reordered losses, nonfinite values, bad masks and a substituted
+case. Injected tags remained text. With BROWSER set to Chromium,
+`node examples/byte-decoder/check_diagnostics.cjs OUTPUT.html` passed
+on both profiles at 1440 and 390 CSS pixels. Arrow keys changed the
+query, Space opened the table, and all expanded content fit. The
+browser used software rendering. There were no external requests.
+
+## M4b · Preserve the original benchmark and repeat the measurements
+
+The new importable probe module changed the tree copied into the
+decoder study, even though no training script uses it. The B3 input
+digest changed from 43cc03cf to 5f7e7334. Excluding only the new module
+restored the exact original digest. Keep this offline tool outside
+the decoder training snapshot in examples/byte-decoder/prepare.py.
+Add a regression in tests/test_tuldok_decoder_benchmark.py requiring
+the B1 source hash with the original CPU environment. Preserve all
+baseline measurements and checks, including failures.
+
+The first four paired timings include swings from -31% to +29% on
+the local reference fit. Repeat both diagnoses on the same products
+with the reader confined to logical CPU 4 as in B3. Start each with
+10-second CPU and I/O pressure below 1%, wait up to 180 seconds.
+Keep both reports here as m4-*-affinity.json. Verify that every
+non-timing field agrees, including state digests. Retain the same
+time and memory ceilings and 15% overhead target. No new fit.
+
+### M4b results
+
+The regression caught the unexpected training input before the fix.
+Preparing a fresh reference project with B1's instrumentation now
+reproduces all 11 source files with their original combined digest
+`43cc03cfad898095a0f73407b94a48e0245a845761b40ba8e39eed223f998c07`.
+The B1 and B3 comparison harnesses and recorded results are unchanged.
+The earlier quick study included the unused module in its copied
+package. A separate fresh quick study verified the revised preparation.
+
+Repeated the same two reader commands with `taskset --cpu-list 4`
+after `scripts.benchmark_decoder.quiet_start()`. The Linux CPU and I/O
+pressure ten-second averages started at 0.00% for both repeats.
+Background activity returned during the reference repeat. The raw
+[quick](m4-quick-affinity.json) and [reference](m4-reference-affinity.json)
+observations matched the initial reports after removing only elapsed
+time, peak RSS and probe timing fields. The database run listings
+remained byte-identical. Quick took 1.46 s at 366.0 MiB peak RSS and
+reference took 107.57 s at 1419.0 MiB.
+
+| Profile and mask | Ordinary plain / observed ms | Change | CPU 4 plain / observed ms | Change |
+| --- | ---: | ---: | ---: | ---: |
+| Quick full | 24.001 / 28.271 | +17.79% | 11.723 / 12.271 | +4.67% |
+| Quick local | 16.175 / 16.552 | +2.33% | 11.740 / 12.135 | +3.36% |
+| Reference full | 1653.548 / 1641.611 | −0.72% | 911.224 / 893.217 | −1.98% |
+| Reference local | 1261.620 / 1045.745 | −17.11% | 803.592 / 789.656 | −1.73% |
+
+Each change divides the two medians. The first quick full comparison
+exceeded the 15% threshold. The reference measurements cannot resolve
+a small cost under these conditions. Individual ordinary local pairs
+ranged from −31.06% to +29.04%. Negative changes do not demonstrate
+a performance benefit. More repetitions on an isolated host are needed
+to bound cost during sustained use. The diagnostic remains opt-in.
+
+With `PYTHONPATH=tests:.` and the disposable database, ran
+`python -m unittest -v` on test_tuldok_{probes,byte_decoder,decoder_benchmark,
+checkpoints,log,log_graph,project_memory,project_work_budget,project_matrix}.
+All 92 passed in 115.204 s. After restoring the original training sources
+and adding the offline comparison, reran test_tuldok_{decoder_diagnostics,
+byte_decoder,decoder_benchmark,probes}. All 26 passed in 33.192 s.
+These runs covered 97 distinct tests. Ruff, JavaScript syntax checks
+and `git diff --check` passed. Physical GPU tests remain outstanding.
+
+## W5 · Paired fits across sampled cases or sources
+
+The W3 intervals condition on either a fixed panel or a fixed pair of
+fits. Add opt-in crossed resampling for a complete panel. Keep training
+seeds paired and use one draw of cases or outer source groups across all
+sampled seeds. Withhold intervals for missing evidence, ambiguous grouping,
+shared training or too few units on either axis. Allow W4 matrices to
+declare this choice before preview and save. Preserve existing defaults.
+
+Scope covers tuldok_project/{uncertainty,matrix,matrix_design,v1,__main__}.py,
+the uncertainty and matrix tests, examples/paired-waves/{study.py,README.md},
+docs/contracts/project-folder.md and this plan directory including w5-wave.json.
+Check both endpoints to 1e-12 against independent draws, irregular nested
+groups, reordered inputs, duplicate readings, incomplete data and changed
+matrix declarations. Compare both methods on the same eight CPU wave fits
+without rebuilding. Use an isolated database, local Git projects and a CPU
+interpreter. No hardware or independent user claims.
+
+W5 calibration check before interpreting the example. Keep a short
+reproducible NumPy script in this directory (w5_coverage.py). Check
+independent Gaussian seed effects alone, case effects alone, additive
+effects and independent cell noise alone. Use 2,000 generated studies
+per condition at 4 × 400 and 32 × 50, centered on zero. Match the
+production resampling stream, verify the first endpoints for each
+condition to 1e-12 via the production estimator, and count intervals
+containing zero. Include results even if far from nominal coverage.
+These scenarios test sensitivity to the variance structure only.
+
+### W5 evidence
+
+2026-12-27, Linux Mint 22.2, Core Ultra 9 275HX, working tree based on
+`da1b94b27998`. CPU-only torch 2.14.0, Python 3.12.3, NumPy 2.3.5,
+PostgreSQL 16, one math thread, CUDA hidden. Followed the
+[wave walkthrough](../../../examples/paired-waves/README.md) in a
+new Git project. The ten planned CPU steps expanded to one dataset,
+eight fits and eight evaluations. All 17 runs succeeded. Comparing
+the same products scheduled zero further work. The fixed-panel estimate,
+per-seed examples, interval and warnings exactly matched [W3](w3-wave.json).
+The direct CLI call and Python example returned identical crossed
+reports. The [saved report](w5-wave.json) includes the temporary Git
+revision, run IDs and digests. The product directories were disposable.
+
+| Analysis of learning rate 0.002 minus 0.001 | Difference in mean RMSE | Nominal 95% interval |
+| --- | --- | --- |
+| Four paired seeds on the fixed 400 waves | −0.00522388 | [−0.00609066, −0.00440118] |
+| Four paired seeds crossed with 400 sampled waves | −0.00522388 | [−0.00688616, −0.00357262] |
+
+Independently read all 3,200 error observations from the original
+products. For each draw, converted successive uniform variates into
+four seed indices and 400 wave indices. Selected their intersections
+from each side's NumPy array, subtracted the two means and used
+`numpy.quantile`. Absolute errors were 4.26e-17 or less for the lower
+endpoint and 2.20e-16 or less for the upper endpoint.
+
+Matrix tests verify changed reviews, case limits before training,
+preserved declarations through final evaluation, required labels on
+both panels and rejection of shared source IDs even if case IDs differ.
+The checks cannot identify the same source under different labels.
+The inference assumes independent seed pairs and a separate random
+sample of exchangeable cases or outer sources. The observed effect
+does not establish which rate is best for other data or architectures.
+
+With `PYTHONPATH=tests:.` and the temporary cluster environment, ran
+`python -m unittest -v` on test_tuldok_project_{matrix,uncertainty,
+wave_timing,comparing,case_inspection,work_budget,v1,cli}. All 116
+passed in 142.544 s. After revising the warnings, reran uncertainty
+and matrix. All 31 passed in 58.809 s. Ruff and `git diff --check`
+passed. No physical GPU tests.
+
+### W5 coverage check
+
+Run `PYTHONPATH=. OPENBLAS_NUM_THREADS=1 python docs/plans/single-computer-ai-research/w5_coverage.py`
+with NumPy. For each shape and condition we generated 2,000 studies
+with known population mean zero. All eight initial endpoint checks
+matched within 1e-12. Each table entry counts intervals containing zero.
+Seed and case effects were independent standard normals shared across
+each row or column respectively. The additive condition sums them.
+The final column draws an independent standard normal per intersection.
+
+| Fits × cases | Seed only | Case only | Additive | Independent cell noise |
+| --- | --- | --- | --- | --- |
+| 4 × 400 | 1,631 (81.55%) | 1,906 (95.30%) | 1,629 (81.45%) | 1,994 (99.70%) |
+| 32 × 50 | 1,881 (94.05%) | 1,901 (95.05%) | 1,900 (95.00%) | 1,997 (99.85%) |
+
+The four-seed design had poor coverage when seed effects mattered.
+With independent cell noise both designs had substantial overcoverage.
+The report warns about both limitations. The ten-unit warning threshold
+is a prompt for review. It makes no guarantee about coverage. These
+simulations cannot establish coverage for the real wave process.
+
+## D6 · Preserve held-out records in default freezes
+
+Reproduced on the working tree based on da1b94b2 with ordinary
+annotations, seed 42 and no grouping option. A train-only freeze
+reassigned a test example to train. It also accepted an exact copy
+of an excluded test example for training. With two different files
+carrying the same inline transcript, equal shares placed one in train
+and one in test. These cases bypassed the shared allocation logic.
+
+Use the existing connected-source allocator for inputs carrying
+split constraints or multiple linked payloads when they affect
+placement. Check the whole manifest before selection. Refuse ambiguous
+IDs or invalid lines. Preserve ordering for ordinary inputs and
+single-destination support for archive members when no assignment
+can change. Invalidate earlier plain freeze policies for committed
+and scratch products. Leave grouped, temporal and select policies alone.
+Verify both legacy and modern paths, direct and transitive conflicts,
+unknown independence warnings, single-share archives, selective reuse,
+conservation of emitted bytes, and an independent graph on a larger
+synthetic corpus. Work in tuldok_project/{steps,freeze_groups,
+dependencies,plan}.py, tests/test_tuldok_project_steps.py,
+docs/contracts/project-folder.md, this plan and issues.md. Use isolated
+CPU, Git and PostgreSQL fixtures.
+
+The 50,000-record fixture references each of 500 source files 100 times.
+Within the D6 write set, use the existing bounded file digest cache for
+verified input reads and retain separate output verification. Require
+one source read per stable file, checks against every supplied digest
+and detection of same-size replacements with restored timestamps.
+
+### D6 evidence
+
+2026-12-27, Linux Mint 22.2, Intel Core Ultra 9 275HX, working tree
+based on `da1b94b27998`. Python 3.12.3 with CUDA hidden and disposable
+PostgreSQL 16. Retested all three original inputs. Both train-only
+attempts refused the unavailable test split and named the record
+holding the assignment. The two clips could supply only one independent
+group. Two unrelated unassigned records kept their previous seeded
+order. Duplicate IDs, duplicate JSON keys and a boolean split all
+stopped freezing. A standalone `python -S` freeze carried the test
+assignment from an unannotated audio clip to a second recording with
+the same transcript. An independent text example went to train.
+
+An isolated Git project imported eight files, then froze them twice
+using different seeds and changing 3:1 shares to 1:1. The second
+freeze reported eight fixed groups and preserved all original split
+labels. A request to train on everything failed without altering either
+earlier product. Selecting only training records then rebuilt just the
+second freeze. Repeating that request ran nothing.
+
+Simulated earlier `whole-content-v2` and `record-paths-v1` evidence
+in separate scratch and committed projects. Both marked only the two
+default freezes stale. The shared import and the separate select step
+remained built. Rebuilding retained the original assignments for these
+unconstrained inputs. [Compatibility and usage](../../contracts/project-folder.md#reuse-and-file-identity)
+cover the new `whole-content-v3` policy. Explicit group and temporal
+policies are unchanged. The input manifest must be valid before any
+filtering. Earlier products remain in history.
+
+### D6a repeated media
+
+The 50,000-row test uses 500 synthetic 32 KiB payloads, 100 records
+per file and 250 pairs of files linked by matching transcripts only on
+excluded rows. Each pair has one excluded row with a fixed assignment.
+An independent traversal of adjacency lists keyed by literal bytes
+reached all 50,000 records. All 2,500 accepted IDs matched the expected
+splits, including cases linked through the other 47,500 records.
+
+Counted source reads by wrapping `steps.sha256_file` and
+`integrity._digest` separately from the output checks. Measured
+time and peak RSS on separate invocations of
+`/usr/bin/time -v python -m unittest test_tuldok_project_steps.Freeze.test_fifty_thousand_records_share_files_and_transcripts`.
+
+| Input verification | Source reads | Bytes hashed from sources | Wall seconds | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| One per record | 50,000 | 1,638,400,000 | 1.53 | 150,804 |
+| Cached by path and verified file identity | 500 | 16,384,000 | 1.07 | 152,728 |
+
+The output writer still verifies each placed file. Tests checked each
+record's digest on cache hits and detected a same-size replacement
+with restored modification time. The existing integrity cache assumes
+reliable Linux change times and has finite capacity. Single timings
+include fixture creation on a shared machine. These measurements do
+not predict performance for long recordings or larger working sets.
+Different encodings, undeclared sources and records absent from the
+input still require separate leakage review.
+
+With `PYTHONPATH=tests:.` and the temporary cluster environment, ran
+`python -m unittest -v` on test_dataset_releases and
+test_tuldok_project_{steps,temporal,contamination,curation,dependencies,
+plan,inside,integrity}. All 226 passed in 141.702 s. Reran steps,
+temporal, integrity, curation and contamination with the cache change
+and two new tests. All 133 passed in 75.352 s, for 228 distinct tests
+across both runs. Ruff and `git diff --check` passed. No GPU operations.
+
+## D7 · Match decoded image content across projects and the catalog
+
+Two 8 × 8 RGB PNGs of the same pixel array, saved with compression
+levels 0 and 9, produced different bytes. At seed 42 the catalog
+assigned one component. Project freeze put one in train and one
+in test. The cross-split contamination check returned no match.
+
+Share the catalog RGB digest convention. Check decoded pixels for
+image records by default in split decisions and contamination checks,
+including unselected links. Keep original bytes intact. Expose an
+explicit byte-only option for incompatible formats and scientific
+measurements. Bound image reads and dimensions, verify identities
+before decoding, fail closed for ambiguous inputs and avoid loading
+the whole corpus into memory. Record decoder evidence and version
+the affected policy. Preserve standard-library operation without
+image decoding. Use isolated CPU, PostgreSQL and Git projects, and
+headless browser tests with GPU disabled.
+
+Scope covers source_groups.py, dataset_releases.py, tuldok_project/
+{image_pixels,freeze_groups,steps,check,plan,dependencies,contamination,
+__main__,v1}.py, static/project-workspace/annotate.js,
+tests/{test_tuldok_project_image_pixels.py,test_tuldok_project_steps.py,
+browser_project_workspace_annotate.cjs}, docs/contracts/project-folder.md,
+this plan and issues.md. Check catalog agreement, different compression
+and metadata, EXIF orientation, single-pixel and geometry differences,
+unsupported and changed files, repeated references, temporal conflicts,
+CLI and API reports, workspace settings, selective rebuilds and memory
+use for a larger synthetic image collection.
+
+D7a. A single 40 MP RGB PNG reached 727,400 KiB peak RSS in the
+first implementation. Avoid full-size copies when no conversion is
+needed. Hash consecutive pixel bands in the shared digest routine
+and verify equality to catalog values and independent row-wise hashes
+at the size limit. Repeat the original measurement on CPU.
+
+### D7 evidence
+
+2026-12-27 on Linux Mint 22.2, Intel Core Ultra 9 275HX, Python 3.12.3,
+Pillow 12.3.0, disposable PostgreSQL 16, working tree based on
+`da1b94b27998`. CUDA hidden. [The new image checks](../../contracts/project-folder.md#images-saved-in-different-encodings)
+use the catalog convention for EXIF orientation, dimensions and RGB
+bytes. Pixel links combine with content, source fields and time rules
+across the whole input, including excluded examples. The original PNG
+pair now fails the two-way split with too few independent groups.
+The contamination check reports the earlier leak as `image_pixels`.
+
+In a disposable committed project, built the two PNGs with the byte-only
+setting, then used the same run ID for both splits in the CLI and Python. The
+reports matched. With `--fail-on-overlap`, the default check exited 3
+and the explicit `--skip-image-pixels` check exited 0 with a warning.
+Restoring the default in the definition planned only the freeze. It
+refused the split and left the prior product readable. Adding a distinct
+third image allowed both splits. The two copies stayed together, the
+overlap check found no shared images, and a repeat built nothing. Replacing
+the saved policy with pre-image evidence required only a new freeze.
+Older freeze runs lack evidence of pixel checks, even on non-image
+datasets. Their original files stay available.
+
+The [tests](../../../tests/test_tuldok_project_image_pixels.py) cover
+catalog agreement, PNG compression, metadata, orientation, alpha,
+different geometry, a single changed channel, static GIF, JPEG, BMP
+and WebP. They also check hidden bridges, pinned test assignments,
+conflicting time windows, animated and damaged files, unsafe paths,
+changed bytes before decode, repeated paths and resource limits. The
+ten direct product tests passed again with system Pillow 10.2.0.
+The standard-library interpreter with `-S` could import the steps
+without Pillow and refused a requested decode with installation guidance.
+
+Ran `node tests/browser_project_workspace_annotate.cjs` twice with
+headless Chromium and GPU disabled. The checked default preserved the
+original definition. Turning it off saved `image_pixels: false` alongside
+source fields and time windows. The second run also captured the option
+after scrolling in both themes at 1440 × 900 and 1000 × 800. Inspected
+the dark 1000 × 800 view. The control and warning were visible without
+horizontal overflow.
+
+### D7a memory and scale
+
+Ran `/usr/bin/time -f '%e %M' python -m unittest test_tuldok_project_image_pixels.Pixels.test_stream_1024_rasters_and_find_every_planted_copy`
+on 512 uncompressed PNGs and 512 BMPs of 256 × 256 pixels. All 64
+planted matches were found and all 448 independent questions remained
+unmatched. The combined 67,108,864 decoded pixels represented 192 MiB
+of RGB bytes. Creating the fixtures and checking them took 1.46 s
+and 75,692 KiB peak RSS in a single run. The checker holds digests
+for distinct file encodings and decodes one image at a time.
+
+Separately generated a solid RGB (23, 51, 60) 8000 × 5000 PNG. Ran
+the decoder in fresh processes with `/usr/bin/time` and verified
+the expected digest by feeding 5,000 rows to an independent hash.
+Both produced `67b248a1e0b0dd62e684fb92a8a03f62f9f3b7ef94569b3d48941e1c1a182c67`.
+
+| 40 MP image, same input | Wall seconds | Peak RSS KiB |
+| --- | ---: | ---: |
+| Full copies and one RGB buffer | 0.57 | 727,400 |
+| In-place orientation and hashing consecutive rows | 0.26 | 183,816 |
+
+These are single measurements on synthetic data. Orientation changes
+and conversion from other modes can allocate more memory. Different
+decoder versions may produce different pixels. The report records
+versions, while freshness checks use the policy version. Exact RGB
+identity ignores alpha and can miss lossy transformations. It cannot
+establish independence without source evidence.
+
+### D7 regression runs
+
+Ran `python -m unittest -v` with `PYTHONPATH=tests:.` and the temporary
+cluster environment. The following suites covered 404 distinct tests.
+
+- 309 passed in 169.761 s across test_dataset_releases,
+  test_release_preview, test_image_classification_export and
+  test_tuldok_project_{steps,temporal,contamination,check,offline_check,
+  plan,curation,dependencies,integrity}.
+- After adjusting the RGB buffers and single-destination behavior,
+  145 passed in 134.730 s across test_tuldok_project_{image_pixels,
+  steps,contamination,temporal}, test_dataset_releases,
+  test_image_classification_export and test_release_preview.
+- After cleaning up the catalog writer's lint findings, 108 passed in
+  160.691 s across test_{dataset_releases,caption_exports,
+  image_classification_export,text_corpus_export,instruction_responses,
+  preferences,frozen_recipe_inputs,frozen_release_authority}.
+
+Also compared six raster geometries with random bytes against the
+original catalog digest, including 1 × 1,000,000 and 1,000,000 × 1.
+All matched. Ruff passed on the affected Python files, Node syntax
+checks passed on both scripts and `git diff --check` passed.
+
+## R6 recovery after application exit
+
+Reproduce a service exit during a PyTorch checkpoint write with the
+exited process still awaiting collection. Compare orderly closure and
+abrupt loss. Check custodian cleanup, request and run states, explicit
+continuation in a new process, lost steps, restoration time, subsequent
+examples, updates and final state against uninterrupted CPU training.
+Exercise PID reuse, live owners, older records and unreadable process
+metadata. Keep public responses stable. Run the relevant launcher,
+build, service, sweep, checkpoint, schema and continuation tests with
+isolated projects and PostgreSQL. No physical GPU work.
+
+Own `tuldok_project/{builds,launcher,build_requests,sweeps}.py`,
+`tests/test_tuldok_project_{continuation,launcher,build_requests,builds,sweeps}.py`,
+`docs/contracts/project-folder.md`, this plan and its issue list.
+
+### R6 evidence
+
+On the working tree based on `da1b94b2`, an exited service left a request
+running through the replacement worker's ten-second observation window.
+The test observed the exit with `waitid(WNOWAIT)`, leaving the PID
+allocated. Injecting a different process start time on the same boot
+also reproduced stale ownership in runs, requests and sweeps.
+
+New rows store Linux process start ticks alongside PID and boot ID.
+The process check recognizes a reused PID and a dead process still
+awaiting collection. A dead thread group leader with live workers
+does not suffice. Older rows retain a null start time. Reopening a
+schema without the three columns restored them and preserved its
+existing run. Inaccessible process metadata falls back to the PID
+check. A legacy PID reused on the same boot can still appear busy.
+
+During the second save, the test trainer wrote and flushed a partial
+state. The graceful service close cancelled both request and run.
+Killing only the disposable service left a failed request and an
+unknown run. Neither case published a product or left any process
+carrying the run ID after custodian cleanup. In both cases the CLI
+listed just step 8 (20,510 bytes) and ignored the private write.
+Selecting its exact identity in a fresh CLI process repeated eight
+microbatches. All 16 subsequent trace rows matched the uninterrupted
+control, including sample indices, losses, updates and weight digests.
+Steps 16 and 24 matched on every training state value and tensor byte.
+
+| Service exit | Stage (ms) | Trainer restore (ms) | Verify (ms) | Entire continuation command (s) |
+| --- | ---: | ---: | ---: | ---: |
+| Orderly close | 0.722 | 3.233 | 0.272 | 3.323 |
+| Abrupt exit | 0.383 | 2.898 | 0.266 | 2.406 |
+
+Single observations on the tiny CPU example while other tests ran.
+Command timing used a monotonic clock around the CLI invocation and
+includes startup and the remaining fit. It excludes discovery and time
+before the researcher chooses the checkpoint. These tests did not
+interrupt the desktop, storage device or host.
+
+Linux, Core Ultra 9 275HX, Python 3.12.3, PyTorch 2.14.0+cpu, PostgreSQL 16,
+CUDA hidden, one thread per math library, disposable homes and Git
+projects. With `PYTHONPATH=tests:.`, run `python -m unittest -v` on
+each group with the `test_tuldok_` prefix. All tests passed.
+
+| Modules | Tests | Seconds |
+| --- | ---: | ---: |
+| project_builds, project_builds_commands, project_launcher, project_schema_match | 123 | 136.576 |
+| project_build_requests, project_service, project_request_status | 100 | 132.348 |
+| project_continuation, checkpoints, checkpoint_training, project_sweeps | 73 | 142.114 |
+
+The final two service interruptions also passed with selection taken
+from CLI JSON, alongside all three PID reuse cases in 23.357 seconds.
+
+## R6a hold the GPU reservation during cleanup
+
+Check whether a second job can claim the slot after the builder dies
+while its command is still responding to termination. Use the standard
+library CPU stand-in with a temporary projects home. Require refusal
+during cleanup and release afterwards. Keep the lock out of trainer
+code. Own `tuldok_project/{builds,launcher}.py`,
+`tests/test_tuldok_project_builds.py`, the project folder contract,
+this plan and its issue list. Exercise build, estimate, launcher and
+serving regressions with stand-ins only.
+
+### R6a evidence
+
+The test killed its disposable CLI builder after the CPU stand-in
+installed a termination handler. Before the fix a second process
+acquired the GPU lock while the stand-in was handling termination.
+Builds and estimates now share the reservation with the custodian
+through a single inherited descriptor. The command starts with that
+descriptor closed. The same test verified that the command had no
+lock descriptor, the slot was busy during shutdown and available
+again after the command finished. Simultaneous loss of the custodian
+and builder, processes surviving cleanup and physical GPU behavior
+remain outside this evidence.
+
+Using the R6 environment and `python -m unittest -v`, the following
+groups passed after the reservation change. Prefix each entry with
+`test_tuldok_project_`. Across the five groups for R6 and R6a, 342
+distinct tests passed. Ruff passed on all nine touched Python files
+and `git diff --check` passed. The disposable database held no project
+schemas at shutdown.
+
+| Modules or cases | Tests | Seconds |
+| --- | ---: | ---: |
+| builds.Ownership, builds_commands.Estimates, launcher, gpu_guard | 79 | 58.401 |
+| serving, sweeps.Running.test_gpu_sweep_pins_review_and_stops_after_one_failed_device_check, continuation | 50 | 85.039 |
+
+## D8 review transformed images across products
+
+Two changes to the same 8 × 4 raster, a JPEG at quality 85 and a 64 × 32
+resize, both passed the D7 audit with zero matches. Add an optional
+review to the existing verified CLI and Python comparison. Report
+the nearest training witness under a declared thumbnail RMSE cutoff,
+separately from direct overlap. Do not merge groups or change assignments.
+Retain exact matches, split filters, deterministic ties and explicit
+coverage. Refuse over-budget searches without a partial all-clear.
+
+Own `tuldok_project/{image_pixels,near_images,contamination,__main__,v1}.py`,
+`tests/test_tuldok_project_near_images.py`, `scripts/check_near_images.py`,
+the project folder contract, this plan and issues.md. Check threshold
+boundaries, exact and similar copies, selection, repeated images, EXIF,
+corruption, missing images, ambiguous collisions, budgets and CLI/API
+agreement. Compare every reported candidate, nearest ID and squared
+distance with exhaustive arithmetic. On CPU use a fixed seed and
+4,096 training images against 1,024 queries. At threshold 5 target
+at least 95% recovery of planted JPEG, resize, combined and noise
+variants with correct witnesses and under 1% alerts on the 512
+independently generated controls. Record time, memory and limitations.
+
+D8a. Seed 65208 passed the arithmetic comparison but found only
+87 of 128 resized JPEGs at the fixed cutoff. Check a half-pixel
+Gaussian filter after resizing to reduce compression noise. Keep
+the same cutoff and gates. Retain the first result, compare both
+representations, then check a second corpus with seed 375123. Use
+the D8 files. Include a pair that differs in a small meaningful
+region to show the risk of treating similarity as identity.
+
+D8b. On 104 repository screenshots reduced to half size and saved
+as JPEG, all copies were flagged but two had the wrong nearest ID.
+Show the number of eligible training records and up to two alternatives
+in distance and ID order. Check every ranking, tie and qualifying count
+against exhaustive search, including the screenshots. Keep the D8
+write set and thresholds. Preserve the top-one errors in the evidence.
+
+### D8 evidence
+
+Working tree based on `da1b94b2`, Linux, Core Ultra 9 275HX,
+Python 3.12.3, Pillow 12.3.0, NumPy 2.3.5 for the independent
+calculation, CPU only. [Usage and limitations](../../contracts/project-folder.md#review-similar-images)
+cover the CLI, Python and interpretation. Use a disposable PostgreSQL 16
+cluster, isolated Git and home directories, CUDA hidden, one thread
+per CPU math library and `PYTHONPATH=tests:.`.
+
+```sh
+python scripts/check_near_images.py --seed 65208
+python scripts/check_near_images.py --seed 375123
+python scripts/check_near_images.py --screens
+python -m unittest -v test_tuldok_project_{near_images,image_pixels,contamination}
+python -m unittest -v test_tuldok_project_{steps,cli,v1,curation} test_dataset_releases
+```
+
+The original 8 × 4 case now reports both transformations under
+`near_images` and no exact match. A managed freeze with a copy on
+the other side returned status `review` and CLI exit 3 with
+`--fail-on-overlap`. CLI JSON and Python agreed, and a follow-up
+build scheduled no steps. Ambiguity counts, ordering, truncation,
+multiple files sharing pixels, invalid data, excluded records, ties
+and refusals at the search limits passed. The test groups passed
+33 tests in 6.002 s and 147 tests in 143.804 s respectively.
+
+Each synthetic study used 4,096 unique smooth RGB fields and 1,024
+queries. The 512 transformed copies consisted of 128 per change.
+The control images were independently generated from the same family.
+The first unsmoothed implementation agreed with the exhaustive oracle
+but missed 41 of 128 combined changes on seed 65208. Calibration on
+this seed compared Gaussian radii 0.5, 0.7 and 1 and a smaller 8 × 8
+thumbnail. All recovered the combined changes. Kept the smallest
+tested blur at 16 × 16 to preserve detail. Seed 375123 used different
+source and query images with the same generation process.
+
+| Seed and representation | JPEG quality 75 | Resize | Both | Noise | Alerts on controls | Audit seconds | Peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 65208, unsmoothed | 128 | 128 | 87 | 128 | 0/512 | 3.684 | 150208 |
+| 65208, final | 128 | 128 | 128 | 128 | 0/512 | 1.877 | 154712 |
+| 375123, final | 128 | 128 | 128 | 128 | 0/512 | 1.880 | 154772 |
+
+The final runs evaluated 2,297,120 and 2,318,936 tile bounds respectively
+and just 512 full distances per study. Both agreed with the separate
+NumPy calculation over all 4,194,304 pairs per study, with the correct
+source ranked first for every planted copy. Each time covers product
+verification through report generation. RSS includes fixture creation
+and excludes the subsequent NumPy oracle. Single timings on a shared
+machine cannot establish a speedup.
+
+On the 104 PNGs in `docs/plans/finding/reports/screens`, the query
+was a half-size Lanczos resize followed by JPEG quality 75. The
+verified audit took 1.163 s with peak RSS 63,368 KiB. All 104 queries
+had candidates, 41 had multiple candidates and 102 ranked the true
+source first. The first choice for `digits-controls` was `train-digits`.
+For `direct-report` it was `selected-study`. After adding up to two
+alternatives, all 104 sources appeared in the first three. All rankings,
+distances, counts and ties agreed with the exhaustive check. A small
+plus sign and a minus sign also triggered a review. These are reasons
+to inspect originals. No accuracy claim extends to photographs, medical
+images, arbitrary crops or semantic similarity.
+
+Thumbnail creation alone on 1 × 1,000,000 and 1,000,000 × 1 rasters and
+a 6,400 × 6,250 raster preserved known constant RGB values. Process
+peak RSS across the three was 180,624 KiB. Ruff passed on all seven
+affected Python files and `git diff --check` passed.
+
+## D9 inspect and resolve image overlap
+
+Add optional private offline review from verified products and inspect
+the alternative witnesses side by side. Discard embedded metadata, pin
+hashes to the inspected files and never overwrite an existing file.
+Make scope, truncation, uncertainty and decisions visible. Allow only
+explicit positive decisions to supply freeze settings. Keep assignments
+and history unchanged until the user edits a definition and rebuilds.
+
+Verify offline headless Chromium at desktop and narrow widths, keyboard
+use, alternative navigation, no remote requests, bounded reads, damaged
+files, output collisions and repeat decisions. Check transitive joins,
+exclusions, changed inputs, fixed and chronological split conflicts,
+selective rebuilding and reaudit on isolated CPU products.
+
+Own `tuldok_project/{contamination,image_review,image_pixels,freeze_groups,
+steps,check,dependencies,plan,__main__,v1}.py`,
+`tuldok_project/image_review.html`, `tests/test_tuldok_project_image_review.py`,
+`tests/browser_image_review.cjs`, the project contract, this plan and issues.
+
+D9a. A smaller example limit can leave later candidates unreachable.
+Add an image offset in `tuldok_project/near_images.py` and the D9
+interfaces. Verify disjoint pages and complete counts. Check the D8b
+wrong-first-choice example with the actual review controls and retain
+the local example in `d9-review.html` beside this plan.
+
+### D9 evidence
+
+Verified on Linux, Core Ultra 9 275HX, Python 3.12.3, Pillow 12.3.0,
+PostgreSQL 16 and Node 24.12.0 on the working tree based on `da1b94b2`.
+Used private temporary projects, a separate cluster and product home,
+CUDA hidden, CPU math threads set to one and a disposable Chromium
+headless profile with GPU disabled. With `PYTHONPATH=tests:.` and
+`BROWSER` set to the headless shell executable, run the following.
+
+```sh
+python -m unittest -v test_tuldok_project_{steps,temporal,plan,check,dependencies}
+TULDOK_TEST_IMAGE_REVIEW=1 python -m unittest -v test_tuldok_project_{image_review,image_pixels,near_images,contamination,v1,cli}
+```
+
+The suites passed 207 tests in 186.254 s and 80 in 63.085 s respectively,
+287 distinct cases. A final pass of all 11 image review tests in 3.395 s
+checked the expanded previews. The initial browser driver sent only a
+raw Enter key down event. Supplying its text activated native buttons.
+At 1,360 × 900 in light mode and 390 × 844 in dark mode the tests
+verified both previews decoded, no page overflow and no remote requests
+or script errors while offline. Keyboard selection, resetting a decision,
+repeated pairs, alternatives and JSON download passed. No human review
+or assistive technology assessment was performed.
+
+The [offline example](d9-review.html) uses the D8b repository
+screenshots and a half-size JPEG. The first choice, `train-digits`,
+scored 1.1880. The original, `digits-controls`, scored 1.1968.
+The browser selected the second pair and only those encoded file
+digests appeared in the downloaded freeze settings. Scripted choices
+exercise the controls. They do not establish human judgment accuracy.
+
+In a separate committed project the first freeze put a similar pair
+across train and test. The CLI flagged the pair and returned 3.
+Python and the CLI exported the same report and preview data. Adding
+the downloaded settings to the original freeze rebuilt only that
+dataset. Rechecking returned `no_match` on the new split, preserved
+the historical finding and reused both products on the next build.
+The browser never wrote the definition. Tests also verified propagation
+through an unselected bridge and refused missing images, duplicate links,
+fixed split conflicts and chronological conflicts. Review settings are
+bound to file bytes. Generating suggestions never changes an assignment.
+
+Permission mode 0600, no replacement even through an existing symlink,
+metadata removal, safe markup encoding, substituted bytes, excessive
+preview size and two nonoverlapping pages passed. The offset changes
+only displayed examples. Each case still shows at most three ranked
+training images. A changed corpus or changed threshold requires a new
+review. [Usage and remaining limits](../../contracts/project-folder.md#resolve-image-pairs-offline).
+Ruff on the touched Python files, Node syntax and `git diff --check`
+passed. The disposable cluster had no project schemas left.
+
+## R7 Continue training after moving to another experiment
+
+Offer the interrupted run's exact commit as an explicit choice in
+`tuldok_project/{continuation,snapshot,plan,builds,build_requests,operations,v1,__main__}.py`
+and `static/project-workspace/{actions,tabs,screens}.js`. Keep the
+current checkout policy by default. Verify the original Git object, source
+archive, inputs and runtime again. Preserve the checkout and any existing
+current product. Exercise saved plans, approvals, tampering, PyTorch CPU
+equivalence and workspace selection in `tests/test_tuldok_project_continuation.py`,
+`tests/browser_project_workspace_training.cjs` and associated workspace
+tests. Record the contract in `docs/contracts/project-folder.md` and
+`examples/continuation/README.md`. Check that Git status and HEAD do not
+enter dependency checks or approval for the selected parent commit.
+Document the exception to the ordinary checkout requirement in
+`docs/decisions/project-finished-commands.md`.
+Preserve both published version 2 digests. Use version 3 for the
+new input field. Check local, agent and HTTP validation in
+`tests/test_tuldok_project_http.py`, and exercise older servers in
+`static/project-workspace/adapter.js` and the workspace approval tests.
+
+### R7a Reference decoder while developing the next trainer
+
+Extend `scripts/benchmark_recovery.py` with an optional `--parallel-edits`
+run in the disposable CPU repository. Keep R4a available. Cancel after
+update 26 and commit an incompatible trainer, then make different staged
+and unstaged drafts after review. Require the step 24 checkpoint to
+resume through 48 with the approved original commit. Verify HEAD, index
+and draft bytes after training and require the normal plan to recognize a
+stale recipe. Restore the original source in a new fixture commit for
+evaluation. Check the complete trajectory, checkpoint, named tensors,
+scores, case ranking and artifacts against B1, with no dataset rebuild.
+Record `r7-recovery.json`, update `tests/test_tuldok_decoder_benchmark.py`
+and document the command in `examples/byte-decoder/README.md`.
+
+### R7 and R7a results
+
+Verified on the working tree based on `da1b94b2` with a Core Ultra 9
+275HX, Linux Mint, Python 3.12.3, CPU PyTorch 2.14.0 and disposable
+PostgreSQL 16. The original checkout policy refused the altered trainer.
+The new CLI and service tests initially failed because the option and
+field were absent. A stricter test then caught a read of HEAD while
+verifying the reused data producer. The selected mode now compares the
+producer's commit with the interrupted run's commit, and rechecks the
+delivered files against the recorded dependencies.
+
+Use **Review with original code** or [select the exact parent commit](../../examples/continuation/README.md#continue-a-project-recipe).
+Ordinary launches keep their clean checkout check. Tests covered a later
+commit between review and approval, independent staged and unstaged drafts,
+an existing product, a rebuilt dataset, a missing Git object, eviction
+before launch and damage during training. The CPU PyTorch example restored
+accumulated gradients at step 8 and matched the control's trace and tensor
+bytes at 16 and 24. The original input runs, project definition, connected
+runtime and local Git objects remain required. Arbitrary external reads
+by the trainer remain outside the archive guarantee.
+
+Adding the field directly to version 2 would have changed two published
+contracts. Compared the previous registry in a temporary package with
+the revised registry via `agent_api.capabilities` and `negotiate`.
+All 128 prior contract objects matched. The only additions were
+`project.plan` and `project.request_build` version 3. Either older peer
+negotiated version 2. Two new peers selected 3. The browser refused to
+send the new field to an older server. A test initially expected only
+two versions in the operation list. It now checks all three, including
+the two preserved version 2 digests in the contract suite.
+
+With GPU visibility disabled, one CPU math thread and the disposable
+database, 389 distinct Python tests passed across the following suites.
+The final contract and continuation checks include the version 3 change.
+Node 24 passed 18 tests. The Chromium test passed with GPU acceleration
+disabled at 390 and 1440 CSS pixels, including the original-code selection,
+reload, deferred approval, restoration report and link to the parent.
+Ruff, Node syntax and `git diff --check` passed.
+
+```sh
+export PYTHONPATH="$PWD/tests:$PWD"
+python -m unittest test_tuldok_project_{build_requests,builds,builds_commands,dependencies,v1,service,cli}
+python -m unittest test_tuldok_project_{continuation,snapshot,plan,completion,http.Contracts,http.Requests}
+python -m unittest test_tuldok_decoder_benchmark
+node --test tests/test_workspace_approval_summary.cjs tests/test_project_author.cjs
+node tests/browser_project_workspace_training.cjs
+python scripts/benchmark_recovery.py NEW_DIRECTORY --parallel-edits
+```
+
+The [R7a report](r7-recovery.json) records the seed 17, 50,563,072
+parameter control and managed run. The control matched [B1](b1-cpu.json).
+Cancellation after 26 left a 606,915,037 byte checkpoint at 24. Review
+took 0.84 seconds, staging 1.66 seconds, trainer restoration 0.98 seconds
+and post-run verification 0.56 seconds. These are single observations
+on a shared host during regression tests. They do not establish throughput.
+Both passes over updates 25 and 26 and every subsequent update through
+48 matched the control. A separate direct comparison of the two SafeTensors
+files verified the names, shapes, types and bytes of all 132 tensors.
+
+The trainer at `7f371e81` ran while HEAD remained at `52d127e6`.
+The committed, staged and working file IDs were identical before and
+after the continuation. The ordinary plan correctly classified the
+recipe as out of date. Only after checking these conditions did the
+benchmark commit the original source again in its temporary fixture
+for evaluation at `e0101083`. The dataset ran once. The 32 observations,
+ranking and artifacts matched the control. The final plan needed no work.
+This verifies historical training recovery. The ordinary evaluator
+still requires compatible sources. It does not evaluate an arbitrary
+historical product against incompatible code.
+
+## G8 Compare measured training budgets in Train
+
+The run drawer currently gives one eight-hour estimate. Expose the same
+forecasts as the CLI in a read-only `training_budget` operation. Compare
+measured batch, context and precision choices, a time or work target,
+scheduled phases and storage, and exact decimal FLOP ceilings. Offer
+bounded matching run discovery. Check a forecast against a separate
+observation. Show when runtime, device, data or thread controls differ
+without exposing environment values. Refuse mismatched input or thread
+controls for forecast verification. Make stale answers unusable.
+
+Own `tuldok_project/{work_budget,operations,service,__main__}.py`,
+`static/project-workspace/{training,tabs,base.css}` (JS modules and CSS),
+`tests/test_tuldok_project_{service,http,compute,work_budget}.py`,
+`tests/browser_project_workspace_training.cjs`, the project contract,
+work-budget example guide and these planning files. Compare the served
+answer with Python and CLI results on disposable PostgreSQL. Exercise
+permissions, missing and partial pilots, invalid changes and no new
+builds. Check the original contract set, CPU trainer and browser at
+mobile and desktop widths with GPU acceleration disabled.
+Record a prospective check in `g8-pilots.json` alongside this plan.
+Use four 122,880-token CPU pilots from the example and save the
+one-hour, 1,228,800-token forecast before the longer reference run.
+Require the CLI, service and Python responses to agree on forecast
+and error, with no extra run or private environment fields returned.
+Keep the signed errors even for poor predictions. This check tests
+agreement and exposes uncertainty on a shared host.
+
+### G8b Variation across repeated pilots
+
+The [first forecast](g8-pilots.json) took a 1.335 s measured window
+and predicted 16.089 s for the longer run. It took 8.842 s, a miss
+of +81.96% relative to observed elapsed time. Fixed output matched
+exactly. Retain this failure against G4's 30% time gate.
+
+Extend G8 in the same files and `tuldok_project/v1.py` with an explicit
+repeat mode. Use 3 to 16 distinct matching pilot commands and a work
+target. Preserve individual predictions and report minimum, median,
+maximum and the count fitting the time budget. These are observed
+projections, with no statistical coverage guarantee. Reject different
+commands, sources, inputs, environments, measurement windows or controls.
+Allow an independently observed duration with matching code and work
+controls. Check the median and range with deterministic clocks and
+exercise it through the browser.
+
+Reuse the first G8 pilot and run four more identical 160-step CPU trials.
+Forecast a new 1600-step run before starting it. Compare the median
+against the same 30% time error threshold and 10% fixed output threshold.
+Report all five estimates and any miss in `g8-repeat.json`. Use a single
+thread, same project, no changes to host scheduling and no GPU.
+
+### G8 results on December 27, 2026
+
+In the working tree based on `da1b94b2`, the CLI, Python and read-only
+workspace operation agreed on the projections and observed errors.
+The [work budget guide](../../../examples/work-budget/README.md) gives
+the commands. On Linux Mint 22.2, Core Ultra 9 275HX, Python 3.12.3,
+PyTorch 2.14.0+cpu, PostgreSQL 16, CUDA hidden and one math thread,
+run the reference, wide, short and mixed shapes before the longer run.
+Each measured 122,880 tokens. Save the one-hour forecast for 1,228,800
+tokens. Use the reference command for four additional pilots, save a
+second forecast with `--repeats`, then run the longer command again.
+All ten trials had a 60 second cap.
+
+| Forecast | Predicted seconds | Observed seconds | Error relative to observed | Fixed output error |
+| --- | ---: | ---: | ---: | ---: |
+| [First reference](g8-pilots.json) | 16.089 | 8.842 | +81.96% | 0 B |
+| [Median of five](g8-repeat.json) | 7.454 | 12.503 | −40.38% | 0 B |
+
+The individual repeat estimates were 16.089, 9.783, 7.454, 6.934
+and 7.245 seconds. Both actuals retained 185,425 bytes. Linear growth
+overestimated each by 1,668,825 bytes. An independent recalculation
+from the saved window durations and pilot elapsed times reproduced the
+signed errors. Both fixed output projections passed the 10% criterion.
+Both time forecasts missed 30%. The range describes these pilots only.
+Next compare longer windows interleaved with held-out runs under recorded
+CPU contention. Keep GPU calibration separate.
+
+Tests first reproduced acceptance of mismatched input runs and thread
+limits. Checks now refuse those observations and expose only control
+names. Repeat checks also require matching recorded sources, settings
+and commands for pilots. The previous 130 project contracts matched
+exactly. The only new contract was `project.training_budget` version 1.
+Chromium with GPU acceleration disabled at 390 and 1440 CSS pixels
+checked downloaded JSON against CLI results, exact FLOP counts, missing
+phases, repeats, stale replies and no new job. Node passed 18 tests.
+
+```sh
+export PYTHONPATH="$PWD/tests:$PWD"
+python -m unittest test_tuldok_project_{compute,work_budget,matrix,service,v1,http,memory}
+node --test tests/test_workspace_approval_summary.cjs tests/test_project_author.cjs
+node tests/browser_project_workspace_training.cjs
+```
+
+## Remaining acceptance
+
+All other goal claims are pending. Next milestones must cover the remaining
+failure recovery cases, larger corpus checks and statistical validity,
+GPU trials and budgeting, model inspection, onboarding, and the three complete
+research studies on reference hardware. Measure comparisons
+against the baselines and success criteria in the goal before claiming an
+advantage. Keep physical GPU verification and independent user evidence open
+until observed.
