@@ -4660,6 +4660,17 @@ storage and report whether median process peak falls. No throughput
 improvement is assumed. Never translate CPU results to VRAM or
 GPU speed. Physical verification requires separate authorization.
 
+The B3 and recovery checks pin the instrumented source and embedded
+checkpoint key. Extend `scripts/benchmark_decoder.py` and its tests
+to accept the new default only with independent direct and managed
+evidence matching B1, retaining the old source checks. Use B3's
+existing profiler. Compare on/off in the same engine within a pair,
+in order direct, managed, direct, managed. Reverse the order for
+the second pair per engine. Compare evaluation and case ranks too.
+Exclude the compatibility-dependent checkpoint digest only across
+settings or trainer changes. Require its exact match within each
+setting across engines and repetitions.
+
 ## Remaining acceptance
 
 All other goal claims are pending. Next milestones must cover the remaining
