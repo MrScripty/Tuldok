@@ -3697,6 +3697,33 @@ ruff check --no-cache examples/plume-world tests/test_tuldok_plume_world.py
 BROWSER=/path/to/chrome-headless-shell node examples/plume-world/check_viewer.cjs "$base/forecasts.html"
 ```
 
+## S3 · Locate the first conservation failure
+
+Own the plume example's offline comparison, browser checks, example
+guide, plume tests, this plan, the issue row and S3 measurement record.
+Keep existing exports self-contained. Reuse the S1 simulator and paired
+CPU pilot at `77064817`. Retain the Git project, outputs and standalone
+views for seeds 17 and 29. Recheck the direct control and the four fits
+against the original pilot. Preserve selection and leave training alone.
+
+Before changing the viewer, calculate a NumPy reference on the two
+commands, two rules, two seeds and 12 held-out families. For each of
+the 96 rollouts find the first step 1–48 where absolute change in total
+mass from step zero strictly exceeds 1%. Use float64 sums on the stored
+FP32 fields. At each step identify the first row-major cell maximizing
+absolute forecast error. Record the signed error and local x,y command
+from the transition ending at that step. Step zero has no command.
+A maximum error is a location to inspect, not evidence of causality.
+
+Require exact scene, rule, command, crossing step or absence and cell
+coordinates. Require displayed values within half a unit of their last
+decimal place. Check step 0, the fork, final step and every crossing
+in Chromium offline, pause on jump, preserve fixed scales and run IDs,
+check keyboard operation and narrow screens. Exercise equality, gain,
+loss, ties, no crossing and malformed controls. Bound the two-seed
+exports to 32 MiB total. Record timing and distinguish an automated
+task from researcher speed. Use isolated CPU storage with no GPU.
+
 ## S2 · Full CUDA transport study
 
 From 28866785 own the plume example, tests/test_tuldok_plume_world.py,
