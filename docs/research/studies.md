@@ -36,7 +36,7 @@ The [24.86M parameter flow model](../../examples/character-flow/)
 learned to turn noise into handwritten Japanese characters from
 Kuzushiji-MNIST. Gating the conditioning signal improved the energy
 score at all four validation seeds but only two test seeds. The held-out
-result was inconclusive. The [seed sensitivity check](../plans/single-computer-ai-research/plan.md#w10-results)
+result was inconclusive. The [seed sensitivity check](../plans/single-computer-ai-research/plan.md#w10a-results)
 helps explain why. The average test difference was −0.000135.
 Leaving out the pair at seed 17 reduced it to −0.000024. That one
 pair accounts for much of the apparent improvement. The primary
@@ -114,7 +114,7 @@ project Tuldok automatically recognized a note edit in 0.344 seconds
 versus 0.857 with DVC. An evaluator change took 5.065 seconds versus
 4.426 with DVC and 3.459 with a manually selected Python command.
 
-Two additional comparisons cover different parts of the workflow.
+## How does Tuldok compare on other research tasks?
 
 * [MLflow and a direct Python index](https://github.com/MrScripty/Tuldok/pull/358)
   returned the same ordered results as Tuldok for all 108 paired cases.
@@ -126,13 +126,25 @@ Two additional comparisons cover different parts of the workflow.
   Every restart matched uninterrupted training. No project met the
   separate goal of reducing time through the first resumed update by
   10% versus the fastest control.
+* [Optuna and Tuldok](../plans/single-computer-ai-research/b14-halving.json)
+  both chose 0.002 when adding a second learning rate to a saved CPU
+  decoder search. With the stronger rate first, the median command took
+  3.677 s in Tuldok and 4.219 s in Optuna. With it second, both trials
+  finished and the medians were 4.483 s and 5.100 s. Each order had two
+  repetitions. Timing included a fresh interpreter. Tuldok used a running
+  PostgreSQL server and Optuna used SQLite.
+  Tuldok logged 8 and 14 extra updates after rejection. Optuna logged
+  none. A [later Linux test](../plans/single-computer-ai-research/g24-wake.json)
+  of Tuldok alone recorded one extra update in each repeat after enabling
+  file notifications. The original timings predate that change.
 
 ## Which tools should we compare?
 
 Compare a working combination of tools and the strongest specialist
 for each task. The [earlier survey](competitive-landscape/) examined
 source and documentation. Treat its exclusivity claims as hypotheses.
-The following are proposed tests. Inclusion here implies no benchmark win.
+These proposed tests extend the narrow comparisons above. For example,
+the two-rate search leaves selection quality under a fixed budget open.
 
 | Task | Candidate tools | What to measure |
 | --- | --- | --- |

@@ -4785,6 +4785,19 @@ iteration branch. All 16 rounded values matched. The guide links
 the separate PRs for B9, B10, B12 and J1 so the evidence remains
 attributable to each branch. No human session was conducted.
 
+## B13a · Distinguish measured searches from proposed comparisons
+
+The research documentation maintainer owns the guide and its links
+in this plan and the issue list. On December 28 we checked the four
+extension medians, winners and excess updates against the individual
+[B14 searches](b14-halving.json) and the two [G24 runs with file
+notifications](g24-wake.json). Only B14 compared against Optuna.
+Search quality across larger budgets and researcher time remain open.
+
+The seed sensitivity and overnight forecast records use W10a and G25a
+to distinguish them from the panel and storage checks developed on
+separate branches. Keep the original result anchors and artifact names.
+
 ## B7 · Compare full transport iteration on one GPU
 
 From `be3b4d1e`, use a separate `test/transport-gpu-iteration`
@@ -7280,7 +7293,7 @@ on [0, 10]. The largest endpoint difference was below 1.6e-18.
 This verifies the calculation. Normality remains uncertain with four
 pairs. The held-out interval still includes zero.
 
-## W10 · Check how much one paired seed changes a result
+## W10a · Check how much one paired seed changes a result
 
 At `63aaa6f4` a matrix reports the full paired estimate and a few
 poorly performing cases. It takes a separate calculation to see
@@ -7312,7 +7325,9 @@ individual raw case scores. Require 12 fits, eight final evaluations
 reusing their original fits, unchanged validation selection identity,
 identical second reports and no new runs when repeating either build.
 
-### W10 results
+<a id="w10-results"></a>
+
+### W10a results
 
 On December 28, 2026 at `61bc4ebe`, the reader used one paired
 difference per verified seed. The new grouped fixture weights a
@@ -8441,7 +8456,7 @@ combined checks passed across decoder, restart, local tracking,
 baseline, GPU benchmark, CUDA declaration and by-step planning
 tests. The measured report remains bound to its own runner.
 
-## G25 · Check overnight forecasts against the pilot's stopping limits
+## G25a · Check overnight forecasts against the pilot's stopping limits
 
 At `63aaa6f4` the budget reader projects eight hours of work from
 a trial that defaults to stopping after one minute. The training
@@ -8471,7 +8486,9 @@ projection after observation and exact retained output prediction.
 Record whether the longer fit actually exceeded the original limit.
 Only this check changes the command duration and allowed wall time.
 
-### G25 results on December 28, 2026
+<a id="g25-results-on-december-28-2026"></a>
+
+### G25a results on December 28, 2026
 
 At `63aaa6f4` the one-minute trial fixture projected one million
 tokens within eight hours and supplied no cutoff check. At `55c48087`
