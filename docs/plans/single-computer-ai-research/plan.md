@@ -4207,6 +4207,39 @@ for the changed Python files and Git whitespace checks passed.
   test_tuldok_project_assessment.Criteria
 ```
 
+## B6 · Sustained decoder throughput on the shared GPU
+
+Start `test/decoder-gpu-efficiency` at `d14554ea` from main. Own
+`scripts/benchmark_decoder_gpu.py`, `tests/test_tuldok_decoder_gpu_benchmark.py`,
+this plan, the issues table and `b6-decoder.json`. Keep the study and
+production code unchanged. Can Tuldok sustain at least 90% of the
+median direct PyTorch rate under the same monitored limits?
+
+Use the trusted study generator and a fresh directory per command.
+Use seed 17, full attention, batch eight, context 512 and BF16 on the
+same RTX 5090 Laptop GPU. Run direct, managed, managed, direct in order.
+Each trainer runs all 4,096 updates including two warmups and saves
+seven times. The control runs train.py with `--bare` under the same
+process custodian and hardware monitor. It overwrites and syncs one
+checkpoint. Managed training uses the normal committed project build,
+atomic checkpoints, integrity checks, logging and work measurement.
+Time both from the trainer's own post-warmup clock including saves.
+Also record supervised command time, save durations and sampled peak
+memory. Flag either pair below 90% and report both orderings. Require
+matching settings, sources, training bytes, every trace row, final
+tensors and last checkpoint bytes. Treat repetitions as hardware
+measurements of a single fit. No claim about end-to-end user time.
+
+Run CPU tests for refused launches, unequal work, timing, changed
+results, missing measurements and order before using CUDA. Check
+the private database, storage and monitor with CUDA hidden. Require
+the shared slot, three idle readings, an 8,192 MiB reserve, 6,144 MiB
+job limit, 128 MiB background allowance, 480 s and 3 GB per trainer.
+Start each command separately with at least 8 GiB free on the product
+volume. Stop on pressure, lost monitoring, kernel or display trouble,
+unverified results or command failure. Keep incomplete attempts and
+review before continuing.
+
 ## B5 Inspect paired regressions in the workspace
 
 Branch `feat/workspace-case-regressions` starts from `7a2eec50`.
