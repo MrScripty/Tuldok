@@ -170,9 +170,14 @@ def _panel(left, right, fields, limit):
     """Account for the full union. Never impute a null, absent or failed observation."""
     rows = defaultdict(list)
     missing, unmatched = [], 0
+    previous, split_case = None, None
     keys = left.rows.keys() | right.rows.keys()
     for case, labels in sorted(keys):
         path = _path(case, labels, fields)
+        # Rows for one case are adjacent. Extra reading labels are outside the declared path.
+        if previous is not None and previous[-1] == case and previous != path and split_case is None:
+            split_case = case
+        previous = path
         a, why_a = left.rows.get((case, labels), (None, 'absent'))
         b, why_b = right.rows.get((case, labels), (None, 'absent'))
         if a is None or b is None:
@@ -184,7 +189,7 @@ def _panel(left, right, fields, limit):
     coverage = dict(baseline=left.evidence, candidate=right.evidence, keys=len(keys),
                     cases=len({key[0] for key in keys}), paired=len(keys) - unmatched, missing=unmatched,
                     missing_examples=missing, missing_truncated=unmatched > len(missing))
-    return coverage, _nested(rows) if rows else {}
+    return coverage, _nested(rows) if rows else {}, split_case
 
 
 def _panels(study, unit, fields, limit):
@@ -193,8 +198,11 @@ def _panels(study, unit, fields, limit):
     coverage, values, rows, issues = [], {}, [], set()
     expected = study.benchmark['cases'].get('count')
     for index, (left, right) in enumerate(pairs):
-        report, units = _panel(left, right, fields, limit)
+        report, units, split_case = _panel(left, right, fields, limit)
         coverage.append(report)
+        if unit in ('source', 'fit-source') and split_case is not None:
+            issues.add(f'Case {split_case!r} has more than one source path. '
+                       'Assign each case to one path through the selected groups.')
         if report['missing']:
             issues.add('Some paired measurements are absent or null. Inspect missing_examples.')
         if expected is not None and report['cases'] != expected and unit != 'session':
@@ -209,10 +217,6 @@ def _panels(study, unit, fields, limit):
         else:
             values = units
 
-    if unit == 'fit-source':
-        paths = {_path(case, labels, fields) for case, labels in pairs[0][0].rows}
-        if len(paths) != len({case for case, labels in pairs[0][0].rows}):
-            issues.add('Each case must belong to exactly one nested source path.')
     if issues:
         return coverage, {}, [], issues
     return coverage, values, rows, issues
