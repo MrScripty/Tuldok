@@ -38,8 +38,11 @@ from .definition_versions import digest as _sha256
 from .errors import ProjectError
 
 # Preserve runtime entry points while the pure definitions have one owner.
-from .sweep_definition import (DRAWS_WITHOUT_NEW, GRID_MOST, _number, check_sweeps, parts,
-                               path_problem, rounded, schedule, set_path)
+from .sweep_definition import (
+    DRAWS_WITHOUT_NEW as DRAWS_WITHOUT_NEW, GRID_MOST as GRID_MOST,
+    check_sweeps as check_sweeps, parts as parts, path_problem as path_problem, rounded as rounded,
+    _number, schedule, set_path,
+)
 
 DIRECTORY = 'sweeps'
 PARAMETERS = 16
@@ -63,6 +66,7 @@ TABLES = (
            started_at timestamptz NOT NULL, finished_at timestamptz,
            owner_pid integer, owner_boot text)''',
     'CREATE INDEX IF NOT EXISTS sweep_runs_sweep ON {schema}.sweep_runs (sweep, started_at)',
+    'ALTER TABLE {schema}.sweep_runs ADD COLUMN IF NOT EXISTS owner_start_ticks bigint',
     '''CREATE TABLE IF NOT EXISTS {schema}.sweep_trials (
            sweep_run text NOT NULL, number integer NOT NULL, reference text NOT NULL, "values" jsonb NOT NULL,
            state text NOT NULL, reused boolean NOT NULL DEFAULT false, run_id text,
@@ -194,10 +198,11 @@ def _q(schema, template):
 
 def reap(project):
     """Mark failed every running sweep run whose process is gone (or ran before this boot)."""
-    rows = project._execute("SELECT id, owner_pid, owner_boot FROM {schema}.sweep_runs WHERE state = 'running'").fetchall()
+    rows = project._execute("SELECT id, owner_pid, owner_boot, owner_start_ticks FROM {schema}.sweep_runs "
+                            "WHERE state = 'running'").fetchall()
     boot = builds.boot_id()
-    for run_id, pid, owner_boot in rows:
-        if owner_boot != boot or pid is None or not builds._alive(pid) or pid == os.getpid() and not _active(run_id):
+    for run_id, pid, owner_boot, ticks in rows:
+        if not builds.owner_alive(pid, owner_boot, ticks, boot) or (pid == os.getpid() and not _active(run_id)):
             project._execute('''UPDATE {schema}.sweep_runs SET state = 'failed', ended = 'failed', problem = %s,
                                     finished_at = now() WHERE id = %s AND state = 'running' ''', (ORPHAN_PROBLEM, run_id))
             project._execute("UPDATE {schema}.sweep_trials SET state = 'stopped', finished_at = now(), problem = %s "
@@ -564,11 +569,11 @@ def execute(project_folder, made, *, request_id=None, extra_env=None, scratch=Fa
             build.record_plan(project)
             project._execute('''INSERT INTO {schema}.sweep_runs (id, sweep, request_id, plan_id, state, sweep_sha256,
                                     recipe, recipe_sha256, strategy, objectives, budget, started_at, owner_pid,
-                                    owner_boot)
-                                VALUES (%s, %s, %s, %s, 'running', %s, %s, %s, %s, %s, %s, now(), %s, %s)''',
+                                    owner_boot, owner_start_ticks)
+                                VALUES (%s, %s, %s, %s, 'running', %s, %s, %s, %s, %s, %s, now(), %s, %s, %s)''',
                              (run_id, reference, request_id, build.plan_id, versions[reference], recipe_reference,
                               versions[recipe_reference], Jsonb(sweep['strategy']), Jsonb(sweep['objectives']),
-                              Jsonb(sweep['budget']), os.getpid(), builds.boot_id()))
+                              Jsonb(sweep['budget']), os.getpid(), builds.boot_id(), launcher.owner_start_ticks()))
         ended, problem = _run(build, folder, dsn, connection, schema, run_id, reference, sweep, recipe_reference,
                               recipe, made, stop, clock)
         final = {'failed': 'failed', 'cancelled': 'cancelled'}.get(ended, 'finished')
@@ -685,6 +690,8 @@ def _run(build, folder, dsn, connection, schema, run_id, reference, sweep, recip
                                (why, item['run_id']))
         _end_trial(connection, schema, run_id, number, state, run=item['run_id'], objectives=found, latest=latest,
                    problem=why, seconds=item.get('seconds'), rungs=watch.reached)
+        if build.gpu_problem:
+            return 'failed', build.gpu_problem
         if state == 'stopped':
             if watch.reason == 'minutes':
                 return 'minutes', None

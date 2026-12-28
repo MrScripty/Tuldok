@@ -40,7 +40,7 @@ stores what they print in a fourth table, estimates, keyed by reference and
 the SHA-256 of the definition text it was measured for; stored_estimates
 gives plan.py the ones whose definition is unchanged.
 """
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import datetime
 import fcntl
 from functools import cached_property
@@ -60,7 +60,7 @@ from psycopg.types.json import Jsonb
 
 from . import annotations, check, dependencies, documents, environments, graph, integrity, launcher, local, local_inputs, result_rows, snapshot, store
 from . import folder as folder_reader
-from . import definition_rows, definition_versions, run_limits
+from . import continuation, definition_rows, definition_versions, gpu_guard, run_limits, work_budget
 from . import steps as steps_module
 from .definition_versions import digest as _sha256_text
 from .run_states import ACTIVE, ADOPTED
@@ -71,6 +71,7 @@ RUNS = 'runs'
 OUTPUT = 'output'
 SETTINGS_FILE = 'settings.json'
 GPU_LOCK = 'gpu.lock'
+GPU_WAIT = 'waiting-for-gpu'
 BOOT_ID = '/proc/sys/kernel/random/boot_id'
 PYTHON_DEFAULTS = {'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONUNBUFFERED': '1'}
 GPU_VARIABLE = 'CUDA_VISIBLE_DEVICES'
@@ -114,12 +115,18 @@ TABLES = (
            exit_status integer, seconds double precision, bytes bigint, strays integer,
            problem text)''',
     'CREATE INDEX IF NOT EXISTS runs_reference ON {schema}.runs (reference, subject, queued_at)',
+    'ALTER TABLE {schema}.runs ADD COLUMN IF NOT EXISTS owner_start_ticks bigint',
     # A freeze's run records each task's line file as it read it: {task: {file, sha256, blob}} (spec-d4.md section 6).
     'ALTER TABLE {schema}.runs ADD COLUMN IF NOT EXISTS annotations jsonb',
     # A generate's run keeps the Pumas endpoint it asked: {address, version} (spec-d5.md section 3).
     'ALTER TABLE {schema}.runs ADD COLUMN IF NOT EXISTS endpoint jsonb',
     'ALTER TABLE {schema}.runs ADD COLUMN IF NOT EXISTS dependencies jsonb',
     'ALTER TABLE {schema}.runs ADD COLUMN IF NOT EXISTS partial_sha256 text',
+    'ALTER TABLE {schema}.runs ADD COLUMN IF NOT EXISTS continuation jsonb',
+    'ALTER TABLE {schema}.runs ADD COLUMN IF NOT EXISTS restoration jsonb',
+    'ALTER TABLE {schema}.runs ADD COLUMN IF NOT EXISTS gpu_report jsonb',
+    'ALTER TABLE {schema}.runs ADD COLUMN IF NOT EXISTS work_report jsonb',
+    'ALTER TABLE {schema}.runs ADD COLUMN IF NOT EXISTS memory_report jsonb',
     'ALTER TABLE {schema}.runs ADD COLUMN IF NOT EXISTS measurements_sha256 text',
     'ALTER TABLE {schema}.runs ADD COLUMN IF NOT EXISTS measurement_identity text',
     '''CREATE TABLE IF NOT EXISTS {schema}.products (
@@ -143,7 +150,8 @@ _RUN_COLUMNS = ('id', 'reference', 'subject', 'plan_id', 'state', 'scratch', 'co
                 'argv', 'directory', 'owner_pid', 'owner_boot', 'queued_at', 'started_at', 'finished_at',
                 'exit_status', 'seconds', 'bytes', 'strays', 'problem')
 _RUN_SUMMARY = ('id', 'reference', 'subject', 'state', 'started_at', 'seconds', 'scratch', 'commit')
-_DETAIL_COLUMNS = _RUN_COLUMNS + ('definition', 'settings', 'env', 'annotations', 'endpoint')
+_DETAIL_COLUMNS = _RUN_COLUMNS + ('definition', 'settings', 'env', 'annotations', 'endpoint',
+                                  'continuation', 'restoration', 'gpu_report', 'work_report', 'memory_report')
 
 
 def _q(schema, template):
@@ -183,7 +191,14 @@ def boot_id():
         return ''
 
 
-def _alive(pid):
+def owner_alive(pid, owner_boot, start_ticks, boot):
+    """Treat an inaccessible process as live unless its exit can be established."""
+    if not pid or (owner_boot and boot and owner_boot != boot):
+        return False
+    status = launcher.process_status(pid)
+    if status is not None:
+        started, exited = status
+        return not exited and (start_ticks is None or start_ticks == started)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -195,13 +210,13 @@ def _alive(pid):
 
 def reap_orphans(connection, schema):
     """Mark unknown every queued or running run whose builder process is gone (or ran before this boot)."""
-    rows = connection.execute(_q(schema, 'SELECT id, owner_pid, owner_boot FROM {schema}.runs '
+    rows = connection.execute(_q(schema, 'SELECT id, owner_pid, owner_boot, owner_start_ticks FROM {schema}.runs '
                                          'WHERE state = ANY(%s)'), (list(ACTIVE),)).fetchall()
     if not rows:
         return []
     boot = boot_id()
-    gone = [(run_id, pid) for run_id, pid, owner_boot in rows
-            if owner_boot != boot or pid is None or not _alive(pid)]
+    gone = [(run_id, pid) for run_id, pid, owner_boot, ticks in rows
+            if not owner_alive(pid, owner_boot, ticks, boot)]
     for run_id, pid in gone:
         connection.execute(_q(schema, '''UPDATE {schema}.runs SET state = 'unknown', finished_at = now(),
                                              problem = %s WHERE id = %s AND state = ANY(%s)'''),
@@ -255,13 +270,16 @@ def _input_words(key, reference):
     return f'the recipe {reference} of its subject' if key == RECIPE_INPUT else f'its input {key} ({reference})'
 
 
-def _changes(code_root, commits):
+def _changes(code_root, commits, *, parent_commit=None):
     """Map each commit to changed paths or the reason the comparison is unknown."""
     found = {}
     tree = snapshot.WorkTree(code_root) if commits else None
     for commit in sorted(commits):
         try:
-            found[commit] = snapshot.changed_since(code_root, commit, tree=tree)
+            if parent_commit:
+                found[commit] = snapshot.committed_changes(code_root, commit, parent_commit)
+            else:
+                found[commit] = snapshot.changed_since(code_root, commit, tree=tree)
         except snapshot.SnapshotError as exc:
             found[commit] = exc.code
     return found
@@ -404,6 +422,11 @@ def _own_causes(reference, product, current, changes, inspection, *, reproduce):
     if not product['scratch'] and ('settings' in _run_block(document) or settings_file) and product['settings'] is None:
         causes.append('its settings evidence is missing. Review the plan and rebuild')
     if product['scratch']:
+        if policy := dependencies.split_policy(document):
+            evidence = product.get('dependencies')
+            if not isinstance(evidence, dict) or evidence.get('split_policy') != policy:
+                causes.append('its record placement or split policy changed or was not recorded. '
+                              'Review the dataset and rebuild')
         if inspection.working_env is None or not _run_block(document).get('command'):
             if reproduce:
                 causes.append('it was built from scratch code')
@@ -814,8 +837,9 @@ def _exact_settings(document, text):
 class Inspection:
     """Facts shared by one locked project read. Never attach this object to a plan or a session."""
 
-    def __init__(self, project, *, files=None, executed=None, from_plans=(), working_env=None):
+    def __init__(self, project, *, files=None, executed=None, from_plans=(), working_env=None, parent_commit=None):
         self.project = project
+        self.parent_commit = parent_commit
         self.working_env = working_env
         self._working = {}
         self.executed = executed
@@ -855,7 +879,7 @@ class Inspection:
     def changes(self, commits):
         missing = commits.difference(self._changes)
         if missing:
-            self._changes.update(_changes(self.code_root, missing))
+            self._changes.update(_changes(self.code_root, missing, parent_commit=self.parent_commit))
         return self._changes
 
     def exact_settings(self, ref):
@@ -913,7 +937,7 @@ class Inspection:
         if self._proposal is None:
             paths = self.state['project'].get('code_paths')
             code, edits = snapshot.proposed(self.code_root, paths, local.home(self.project.project_id),
-                                            inspection=True, executed=self.executed)
+                                            inspection=True, executed=self.executed, parent_commit=self.parent_commit)
             snapshot.verify_route(self.state['folder'], self.state['code_root'], self.code_root, code.commit)
             self._proposal = code, edits
         return self._proposal
@@ -1320,17 +1344,38 @@ def _locked(acquire, wait):
         project.close()
 
 
+class _CancelledBeforeLaunch(Exception):
+    """The run was cancelled before it could take the GPU slot."""
+
+
 @contextmanager
-def _gpu_lock(needed):
+def gpu_slot(needed, *, cancel_file=None):
+    """Yield the reserved file descriptor for the custodian, or None for CPU work."""
     if not needed:
         yield
         return
     home = local.projects_home()
     os.makedirs(home, exist_ok=True)
-    descriptor = os.open(os.path.join(home, GPU_LOCK), os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o644)
+    descriptor = os.open(os.path.join(home, GPU_LOCK), os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o644)
     try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX)
-        yield
+        with ExitStack() as waiting:
+            marker = None
+            while True:
+                if cancel_file and os.path.lexists(cancel_file):
+                    raise _CancelledBeforeLaunch()
+                try:
+                    fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if not cancel_file:
+                        raise store.ProjectError('The GPU is busy. Wait for the running build or estimate to finish '
+                                                 'or stop the serving session, then retry.', 'busy') from None
+                    if marker is None:
+                        marker = os.path.join(os.path.dirname(cancel_file), GPU_WAIT)
+                        os.close(os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600))
+                        waiting.callback(os.unlink, marker)
+                    time.sleep(0.1)
+        yield descriptor
     finally:
         os.close(descriptor)
 
@@ -1421,9 +1466,12 @@ class _Build:
         self.dsn = dsn
         self.on_event = on_event or (lambda kind, item: None)
         self.expect = expect if expect is not None else getattr(plan, 'review', None)
+        self.continuation = continuation.approved(plan, self.expect, scratch=scratch, extra_env=extra_env)
+        self.parent_commit = (self.continuation or {}).get('parent_commit')
         self.interpreters = dict(getattr(plan, 'interpreters', {}))
         self.code = None
-        self.environments = {}   # reference -> shown environment after a passing check in this build
+        self.environments = {}   # reference -> runtime, rechecked under the slot for CUDA jobs
+        self.gpu_problem = None
         self.plan_id = uuid.uuid4().hex
         self.boot = boot_id()
         self.done = []
@@ -1432,6 +1480,8 @@ class _Build:
         from . import build_requests
         if self.expect is None:
             raise store.ProjectError('Approval evidence is missing. Review a fresh plan.', 'stale')
+        if self.continuation != self.expect.get('continuation') or self.continuation != self.plan.get('continuation'):
+            raise store.ProjectError('The checkpoint selection changed. Review a fresh plan.', 'stale')
         if self.expect.get('selection') != build_requests.selection(project):
             raise store.ProjectError('The code root or selection changed. Review a fresh plan.', 'stale')
         if not self.scratch and self.code and self.expect.get('commit') and self.code.commit != self.expect['commit']:
@@ -1448,13 +1498,16 @@ class _Build:
         # original digests and must never replace them with a later reading.
         from . import build_requests
         self.check_selection(project)
+        if self.plan.get('gpu_steps'):
+            self._gpu_policy()
         self.expect = build_requests.bind_external(project, dict(self.expect))
 
     def _verify_inputs(self, project, prepared, *, estimate=False, accepting=False):
         """Recheck selected code and the transitive inputs at launch and acceptance."""
         reference = prepared['reference']
         self.check_selection(project)
-        inspection = Inspection(project, executed=self.code if accepting and not self.scratch else None,
+        verify_archive = self.parent_commit or (accepting and not self.scratch)
+        inspection = Inspection(project, executed=self.code if verify_archive else None, parent_commit=self.parent_commit,
                                 working_env=self.extra_env if self.scratch and not estimate else None)
         definitions = inspection.definitions
         if accepting:
@@ -1496,8 +1549,9 @@ class _Build:
             root = inspection.code_root
             snapshot.verify_route(state['folder'], state['code_root'], root, self.code.commit)
             run = _run_block(document)
-            if accepting and document['kind'] == 'step' and run.get('command') and run.get('sources'):
-                # Acceptance can retain the original revision. Never authorize a new launch this way.
+            if self.parent_commit or (accepting and document['kind'] in ('step', 'recipe')
+                                      and run.get('command') and run.get('sources')):
+                # Only a reviewed parent commit allows launch independently of the checkout.
                 problem = inspection.dependency_problem(reference, prepared)
             else:
                 snapshot.verify_cache(self.code, local.home(project.project_id))
@@ -1536,25 +1590,102 @@ class _Build:
     # ------------------------------------------------------------ environment
 
     def environment(self, project, reference):
-        """The environment checked once in this build; StepProblem-free stop when it is not ready."""
+        """Check CPU runtimes once. CUDA commands recheck each launch after any GPU wait."""
         if reference in self.environments:
             return self.environments[reference]
-        if (reference in self.interpreters
-                and environments.show(project, reference)['interpreter'] != self.interpreters[reference]):
+        current = environments.show(project, reference)
+        if reference in self.interpreters and current['interpreter'] != self.interpreters[reference]:
             raise store.ProjectError(f'The interpreter for {reference} changed after review. Check it again.', 'stale')
         try:
-            shown = environments.check(project, reference)
+            # CPU-only commands can share a CUDA-enabled interpreter. Keep their original check.
+            defer = current['device'] == 'cuda' and current['ok'] and all(
+                step['resources'].get('gpu') for step in self.plan['steps']
+                if step.get('environment') == reference and step['action'] == 'build')
+            shown = current if defer else environments.check(project, reference)
         except store.ProjectError as exc:
+            if current['device'] == 'cuda':
+                self.gpu_problem = str(exc)
             if exc.code != 'not-set-up':
                 raise
             raise store.ProjectError(f'{reference} is not set up on this machine; set it up or connect an '
                                      'interpreter, then build again.', 'not-ready', references=[reference]) from None
         if not shown['ok']:
+            if current['device'] == 'cuda':
+                self.gpu_problem = 'CUDA environment check failed. ' + ' '.join(shown['problems'])
             raise store.ProjectError(f'{reference} is not ready: its check found '
                                      + '; '.join(shown['problems']) + ' Set it up or connect an interpreter '
                                      'that matches it, then build again.', 'not-ready', references=[reference])
         self.environments[reference] = shown
         return shown
+
+    def _check_cuda(self, prepared):
+        if prepared['gpu'] and prepared['environment']:
+            runtime = self.environments[prepared['environment']['reference']]
+            selected = getattr(self.plan, 'cuda_selection', None)
+            if selected and selected != (runtime['reference'], runtime['found'], prepared['env'].get(GPU_VARIABLE)):
+                raise StepProblem('The CUDA selection changed after approval. Review the new environment.')
+            if runtime['device'] == 'cuda':
+                environments.verify_cuda(runtime, prepared['env'])
+
+    def _gpu_policy(self):
+        selected = gpu_guard.policy()
+        if selected != self.expect.get('gpu_policy'):
+            raise store.ProjectError('The local GPU memory policy changed. Review a fresh plan.', 'stale')
+        return selected
+
+    def _launch(self, prepared, project_id=None, *, estimate=False):
+        """Check the device under the slot and recheck the exact inputs before starting."""
+        cancel = None if estimate else os.path.join(prepared['directory'], launcher.CANCEL_FILE)
+        arguments = dict(argv=prepared['argv'], cwd=self.code.code_root, env=prepared['env'],
+                         run_id=prepared['id'], directory=prepared['directory'], limits=prepared['limits'])
+        if not estimate:
+            directory = prepared['directory']
+            arguments['env'] = {**prepared['env'], work_budget.VARIABLE: os.path.join(directory, work_budget.FILENAME),
+                                work_budget.MEMORY_VARIABLE: os.path.join(directory, work_budget.MEMORY_FILENAME)}
+        with gpu_slot(prepared['gpu'], cancel_file=cancel) as reservation, ExitStack() as stack:
+            monitor = None
+            if prepared['gpu']:
+                arguments['reservation_fd'] = reservation
+                try:
+                    budget = self._gpu_policy()
+                except store.ProjectError as error:
+                    self.gpu_problem = str(error)
+                    raise
+                if budget:
+                    monitor = gpu_guard.Monitor(budget, prepared['id'])
+                    prepared['gpu_report'] = monitor.report
+            try:
+                if monitor:
+                    probe = stack.enter_context(gpu_guard.Probe())
+                    monitor.sample(probe, running=False)
+                try:
+                    self._check_cuda(prepared)
+                except (store.ProjectError, StepProblem) as error:
+                    self.gpu_problem = str(error)
+                    if monitor:
+                        monitor.report['stop'] = 'cuda'
+                    raise
+                if monitor:
+                    monitor.sample(probe, running=False)
+                # Recheck working files after both potentially blocking device queries.
+                with opened(self.folder, self.dsn) as project:
+                    if project_id is not None and project.project_id != project_id:
+                        raise store.ProjectError('The project identity changed before launch. Review a fresh plan.', 'stale')
+                    self._verify_inputs(project, prepared, estimate=estimate)
+                if prepared['gpu'] and cancel and os.path.lexists(cancel):
+                    raise _CancelledBeforeLaunch()
+                outcome = monitor.run(probe, arguments) if monitor else launcher.run(**arguments)
+            except gpu_guard.Stop as error:
+                monitor.report['stop'] = error.code
+                self.gpu_problem = str(error)
+                raise
+            if monitor and monitor.report['stop']:
+                self.gpu_problem = str(gpu_guard.Stop(monitor.report['stop']))
+            elif prepared['gpu'] and outcome.state == 'failed' and gpu_guard.reported_oom(prepared['directory']):
+                self.gpu_problem = gpu_guard.ERRORS['oom']
+                if monitor:
+                    monitor.report['stop'] = 'oom'
+            return outcome
 
     # ---------------------------------------------------------------- prepare
 
@@ -1656,6 +1787,8 @@ class _Build:
                                       f'at commit {self.code.commit[:12] or "(none)"}.')
             if self.scratch and not estimate and step is None:
                 prepared['dependencies'] = self._working_sources(reference, document, exact)
+            elif self.scratch and not estimate and dependencies.split_policy(document):
+                prepared['dependencies'] = Inspection(project, working_env=self.extra_env).working_inputs(reference)
             elif not self.scratch:
                 prepared['dependencies'], _ = dependencies.capture(
                     document, project._documents(removed=False), self.code, estimate=estimate,
@@ -1676,11 +1809,21 @@ class _Build:
             env.update(PYTHON_DEFAULTS)
             if not gpu:
                 env[GPU_VARIABLE] = ''
-            elif GPU_VARIABLE in os.environ:
-                env[GPU_VARIABLE] = os.environ[GPU_VARIABLE]
+            inherited_mask = os.environ.get(GPU_VARIABLE)
+            if gpu and inherited_mask is not None:
+                env[GPU_VARIABLE] = inherited_mask
             for key, value in (run.get('env') or {}).items():
                 env[key] = _fill(value, values, missing, f'The value of env {key}')
             env.update(self.extra_env)
+            for key in (work_budget.VARIABLE, work_budget.MEMORY_VARIABLE):
+                if key in env:
+                    raise StepProblem(f'{key} is reserved for private work measurements.')
+            if not gpu and env.get(GPU_VARIABLE) not in ('', '-1'):
+                raise StepProblem('CUDA_VISIBLE_DEVICES cannot expose a GPU to a CPU step. Remove the override '
+                                  'or declare resources.gpu true and review a new plan.')
+            if gpu and inherited_mask is not None and env[GPU_VARIABLE] != inherited_mask:
+                raise StepProblem('CUDA_VISIBLE_DEVICES differs from the device selection inherited by Tuldok. '
+                                  'Remove the step or command-line override and select devices before starting Tuldok.')
             # git archive carries no .git. Only the snapshot owner can supply this identity.
             if self.code.scratch:
                 env.pop(COMMIT_VARIABLE, None)
@@ -1967,18 +2110,20 @@ class _Build:
     def _insert(self, project, prepared, state):
         project._execute('''INSERT INTO {schema}.runs (id, reference, subject, plan_id, state, scratch, commit,
                                 definition, settings, inputs, environment, argv, env, directory, owner_pid,
-                                owner_boot, queued_at, started_at, finished_at, problem, annotations, endpoint, dependencies)
-                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now(),
+                                owner_boot, owner_start_ticks, queued_at, started_at, finished_at, problem, annotations, endpoint,
+                                dependencies, continuation)
+                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now(),
                                     CASE WHEN %s = 'running' THEN now() END,
-                                    CASE WHEN %s = 'running' THEN NULL ELSE now() END, %s, %s, %s, %s)''',
+                                    CASE WHEN %s = 'running' THEN NULL ELSE now() END, %s, %s, %s, %s, %s)''',
                          (prepared['id'], prepared['reference'], prepared['subject'], self.plan_id, state,
                           self.code.scratch, self.code.commit, prepared['definition'], prepared['settings'],
                           Jsonb(prepared['inputs']), Jsonb(prepared['environment']) if prepared['environment'] else None,
                           Jsonb(prepared['argv']), Jsonb(prepared['env']), prepared['directory'], os.getpid(),
-                          self.boot, state, state, prepared['problem'],
+                          self.boot, launcher.owner_start_ticks(), state, state, prepared['problem'],
                           Jsonb(prepared['annotations']) if prepared['annotations'] is not None else None,
                           Jsonb(prepared['endpoint']) if prepared['endpoint'] is not None else None,
-                          Jsonb(prepared['dependencies']) if prepared.get('dependencies') else None))
+                          Jsonb(prepared['dependencies']) if prepared.get('dependencies') else None,
+                          Jsonb(self.continuation) if self.continuation is not None else None))
 
     # ------------------------------------------------------------------- run
 
@@ -1993,6 +2138,8 @@ class _Build:
                 self._insert(project, prepared, 'failed')
                 item.update(state='failed', problem=prepared['problem'], seconds=None)
                 return item
+            if self.continuation is not None:
+                continuation.prepare(project, prepared, self.continuation)
             os.makedirs(os.path.join(prepared['directory'], OUTPUT))
             if prepared['inline_settings']:
                 with open(os.path.join(prepared['directory'], SETTINGS_FILE), 'w', encoding='utf-8') as handle:
@@ -2004,14 +2151,13 @@ class _Build:
             self._insert(project, prepared, 'running')
         try:
             self.on_event('start', item)
-            with _gpu_lock(prepared['gpu']):
-                with opened(self.folder, self.dsn) as project:
-                    if project.project_id != project_id:
-                        raise store.ProjectError('The project identity changed before launch. Review a fresh plan.', 'stale')
-                    self._verify_inputs(project, prepared)
-                outcome = launcher.run(prepared['argv'], cwd=self.code.code_root, env=prepared['env'],
-                                       run_id=prepared['id'], directory=prepared['directory'],
-                                       limits=prepared['limits'])
+            if 'checkpoint' in prepared:
+                continuation.stage(prepared)
+            outcome = self._launch(prepared, project_id)
+        except _CancelledBeforeLaunch:
+            outcome = launcher.Outcome('cancelled', None, 0.0, 0, _size(prepared['directory']),
+                                       problem='No command started while waiting for the GPU.')
+            started_problem = None
         except Exception as exc:  # launcher.run raises only before the command has started
             outcome = launcher.Outcome('failed', None, 0.0, 0, _size(prepared['directory']))
             started_problem = str(exc) or f'The command could not be started ({type(exc).__name__}).'
@@ -2023,13 +2169,21 @@ class _Build:
                                  (prepared['id'], self.plan_id))
             raise
         else:
-            started_problem = None
+            started_problem = self.gpu_problem if outcome.state == 'failed' else None
+            if 'checkpoint' in prepared:
+                try:
+                    continuation.verify_stage(prepared)
+                except store.ProjectError as exc:
+                    if outcome.state == 'succeeded':
+                        started_problem = str(exc)
         try:
             with finishing(project_id, self.dsn) as project:
                 state, problem = self._finish(project, prepared, outcome, started_problem)
         finally:
             if 'resume' in prepared:
                 shutil.rmtree(prepared['resume'][0], ignore_errors=True)
+            if 'staged_checkpoint' in prepared:
+                shutil.rmtree(prepared['staged_checkpoint'], ignore_errors=True)
         item.update(state=state, problem=problem, seconds=outcome.seconds)
         return item
 
@@ -2038,7 +2192,7 @@ class _Build:
         if not project._execute("SELECT 1 FROM {schema}.runs WHERE id = %s AND plan_id = %s AND state = 'running'",
                                 (prepared['id'], self.plan_id)).fetchone():
             raise store.ProjectError('This run is no longer active. Check its history.', 'stale')
-        state = outcome.state
+        state = 'failed' if problem else outcome.state
         output = os.path.join(prepared['directory'], OUTPUT)
         outputs, results_text = {}, None
         if problem is None:
@@ -2058,6 +2212,15 @@ class _Build:
                 self._verify_inputs(project, prepared, accepting=True)
             except (StepProblem, snapshot.SnapshotError, local.SettingsError, store.ProjectError, OSError) as exc:
                 state, problem = 'failed', str(exc)
+        if 'checkpoint' in prepared:
+            try:
+                if not prepared.get('stage_checked'):
+                    raise store.ProjectError('The staged checkpoint was not verified.', 'stale')
+                continuation.record_confirmation(prepared, output)
+            except store.ProjectError as exc:
+                # Preserve a cancellation, timeout or command error in the run's own status.
+                if state == 'succeeded':
+                    state, problem = 'failed', str(exc)
         if state == 'succeeded':
             try:
                 digest = integrity.tree_digest(output)
@@ -2077,6 +2240,11 @@ class _Build:
             values, problem = checked_results(project, results_text, prepared, outputs)
             if problem is not None:
                 state = 'failed'
+        work_report = None
+        memory_report = work_budget.capture_memory(prepared['directory']) if outcome.exit_status is not None else None
+        if state == 'succeeded':
+            work_report = work_budget.capture(prepared['directory'], outcome.seconds, prepared['gpu'],
+                                              lambda: _size(output, strict=True))
         with project._connection.transaction():
             if state == 'succeeded':
                 if results_text is not None:
@@ -2085,21 +2253,33 @@ class _Build:
                     identity = _measurement_identity(project, prepared, _LineFiles(project._state()['folder']))
                     project._execute('UPDATE {schema}.runs SET measurements_sha256 = %s, measurement_identity = %s '
                                      'WHERE id = %s', (measurements, identity, prepared['id']))
-                project._execute('UPDATE {schema}.products SET current = false '
-                                 'WHERE reference = %s AND subject = %s AND current',
-                                 (prepared['reference'], prepared['subject']))
+                if self.parent_commit:
+                    publish = _current_product(project, prepared['reference'], prepared['subject']) is None
+                else:
+                    project._execute('UPDATE {schema}.products SET current = false '
+                                     'WHERE reference = %s AND subject = %s AND current',
+                                     (prepared['reference'], prepared['subject']))
+                    publish = True
                 project._execute('INSERT INTO {schema}.products (run_id, reference, subject, directory, outputs, '
                                  'directory_bytes, content_sha256, source_sha256, current) '
-                                 'VALUES (%s, %s, %s, %s, %s, %s, %s, %s, true)',
+                                 'VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)',
                                  (prepared['id'], prepared['reference'], prepared['subject'], output, Jsonb(outputs),
-                                  None if outputs else _size(output), digest, source_digest))
+                                  None if outputs else _size(output), digest, source_digest, publish))
             project._execute('''UPDATE {schema}.runs SET state = %s, finished_at = now(), exit_status = %s,
-                                    seconds = %s, bytes = %s, strays = %s, problem = %s, partial_sha256 = %s WHERE id = %s''',
+                                    seconds = %s, bytes = %s, strays = %s, problem = %s, partial_sha256 = %s,
+                                    work_report = %s, memory_report = %s WHERE id = %s''',
                              (state, outcome.exit_status, outcome.seconds, outcome.bytes, outcome.strays, problem, partial,
+                              Jsonb(work_report) if work_report else None, Jsonb(memory_report) if memory_report else None,
                               prepared['id']))
             if prepared.get('endpoint') is not None:
                 project._execute('UPDATE {schema}.runs SET endpoint = %s WHERE id = %s',
                                  (Jsonb(_endpoint_report(prepared)), prepared['id']))
+            if 'gpu_report' in prepared:
+                project._execute('UPDATE {schema}.runs SET gpu_report = %s WHERE id = %s',
+                                 (Jsonb(prepared['gpu_report']), prepared['id']))
+            if 'restoration' in prepared:
+                project._execute('UPDATE {schema}.runs SET restoration = %s WHERE id = %s',
+                                 (Jsonb(prepared['restoration']), prepared['id']))
         return state, problem
 
 
@@ -2158,13 +2338,13 @@ def _snapshot_error(exc):
     return store.ProjectError(str(exc), exc.code, files=exc.files)
 
 
-def _reserve_code(project, scratch):
+def _reserve_code(project, scratch, *, parent_commit=None):
     state = project._state()
     paths = (store._read_project_file(state['folder']) or {}).get('code_paths')
     root = _code_root(project, state=state)
     home = local.home(project.project_id, create=True)
     try:
-        materialize = snapshot.reserve(root, paths, home=home, scratch=scratch)
+        materialize = snapshot.reserve(root, paths, home=home, scratch=scratch, parent_commit=parent_commit)
     except snapshot.SnapshotError as exc:
         raise _snapshot_error(exc) from None
 
@@ -2226,7 +2406,9 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
                               on_event=on_event, expect=build.expect, stop=stop)
     if to_build:
         with opened(folder, dsn) as project:
-            materialize = _reserve_code(project, scratch)
+            if build.parent_commit:
+                continuation.parent_checkpoint(project, to_build[0]['reference'], build.continuation)
+            materialize = _reserve_code(project, scratch, parent_commit=build.parent_commit)
         build.code = materialize()
         approved = (build.expect or {}).get('commit') if not scratch else None
         if approved is not None and build.code.commit != approved:
@@ -2319,14 +2501,12 @@ def find_run(project, text):
 
 
 def _row(project, run_id):
-    row = project._execute('SELECT ' + ', '.join(_DETAIL_COLUMNS) + ' FROM {schema}.runs WHERE id = %s',
-                           (run_id,)).fetchone()
-    return dict(zip(_DETAIL_COLUMNS, row))
-
-
-def builder_alive(row):
-    """Whether the build process recorded in a run's row is still running on this boot."""
-    return bool(row['owner_pid']) and row['owner_boot'] == boot_id() and _alive(row['owner_pid'])
+    fields = project._execute('SELECT ' + ', '.join(_DETAIL_COLUMNS) +
+                              ', owner_start_ticks FROM {schema}.runs WHERE id = %s', (run_id,)).fetchone()
+    row = dict(zip(_DETAIL_COLUMNS, fields[:-1]))
+    row['builder_alive'] = row['state'] in ACTIVE and owner_alive(
+        row['owner_pid'], row['owner_boot'], fields[-1], boot_id())
+    return row
 
 
 def inspection_product(project, text):
@@ -2402,11 +2582,20 @@ def run_details(project, text):
     run_id = find_run(project, text)
     reap_orphans(project._connection, project.schema)
     row = _row(project, run_id)
+    if row['continuation'] is None:
+        del row['continuation']
+    if row['restoration'] is None:
+        del row['restoration']
+    if row['gpu_report'] is None:
+        del row['gpu_report']
+    if row['work_report'] is None:
+        del row['work_report']
+    if row['memory_report'] is None:
+        del row['memory_report']
     product = project._execute('SELECT directory, outputs, current FROM {schema}.products WHERE run_id = %s',
                                (run_id,)).fetchone()
     row['product'] = None if product is None else {**dict(zip(('directory', 'outputs', 'current'), product)),
                                                     'adopted': row['state'] == ADOPTED}
-    row['builder_alive'] = row['state'] in ACTIVE and builder_alive(row)
     return row
 
 
@@ -2452,10 +2641,19 @@ def read_log(directory, name, offset, *, final=False):
     return {'text': text, 'offset': end, 'size': size, 'skipped': start - offset}
 
 
+def waiting_for_gpu(row):
+    """An orphaned builder may leave a marker behind. Only show it for live attempts."""
+    return bool(row['state'] in ACTIVE and row['directory']
+                and os.path.lexists(os.path.join(row['directory'], GPU_WAIT)))
+
+
 def run_summary(row):
     """The few fields of a run's row that progress shows beside its logs."""
-    return {name: row[name] for name in ('id', 'reference', 'subject', 'state', 'directory', 'started_at',
-                                         'finished_at', 'seconds', 'problem')}
+    summary = {name: row[name] for name in ('id', 'reference', 'subject', 'state', 'directory', 'started_at',
+                                            'finished_at', 'seconds', 'problem')}
+    if waiting_for_gpu(row):
+        summary['waiting_for_gpu'] = True
+    return summary
 
 
 def follow(folder, text, *, dsn=None, interval=None, rebind=False, on_conflict=None):
@@ -2524,7 +2722,7 @@ def stop(folder, text, *, dsn=None, rebind=False, on_conflict=None):
     """
     with opened(folder, dsn, rebind=rebind, on_conflict=on_conflict) as project:
         row = _row(project, find_run(project, text))
-    if row['state'] in ACTIVE and builder_alive(row):
+    if row['builder_alive']:
         raise store.ProjectError(f'Run {row["id"]} ({row["reference"]}) is still being run by its build (process '
                            f'{row["owner_pid"]}); use cancel to stop it.', 'builder-alive',
                            references=[row['reference']])
@@ -2640,11 +2838,12 @@ def estimate(project_folder, targets, *, every=False, scratch=False, extra_env=N
     step would get and {output} naming a path that does not exist. A step
     without an estimate command, or whose estimate command or env names an
     input with no current product, is skipped; one whose command fails or
-    prints anything but one JSON object fails, and the next step still runs.
+    prints anything but one JSON object fails. A GPU problem skips the
+    remaining estimates. Other failures allow the next step to run.
     on_event(item) is called after each step.
 
     Returns {targets, scratch, commit, steps: [{reference, result (measured,
-    skipped or failed), reason, values, seconds}]}.
+    skipped or failed), reason, values, seconds, optional gpu_report}]}.
     """
     from . import plan as planning
 
@@ -2667,6 +2866,8 @@ def estimate(project_folder, targets, *, every=False, scratch=False, extra_env=N
         item = {'reference': reference, 'result': 'skipped', 'reason': None, 'values': None, 'seconds': None}
         if reference not in with_command:
             item['reason'] = 'It has no estimate command.'
+        elif build.gpu_problem:
+            item['reason'] = 'Estimates stopped after a GPU problem. ' + build.gpu_problem
         else:
             _estimate_one(build, reference, item)
         result['steps'].append(item)
@@ -2693,14 +2894,17 @@ def _estimate_one(build, reference, item):
             with open(os.path.join(directory, SETTINGS_FILE), 'w', encoding='utf-8') as handle:
                 handle.write(prepared['settings'])
         try:
-            with opened(build.folder, build.dsn) as project:
-                build._verify_inputs(project, prepared, estimate=True)
-            outcome = launcher.run(prepared['argv'], cwd=build.code.code_root, env=prepared['env'],
-                                   run_id=prepared['id'], directory=directory, limits=prepared['limits'])
+            outcome = build._launch(prepared, estimate=True)
         except Exception as exc:  # launcher.run raises only before the command has started
             item.update(result='failed', reason=str(exc) or f'The command could not be started ({type(exc).__name__}).')
             return
+        finally:
+            if 'gpu_report' in prepared:
+                item['gpu_report'] = prepared['gpu_report']
         item['seconds'] = outcome.seconds
+        if build.gpu_problem:
+            item.update(result='failed', reason=build.gpu_problem)
+            return
         values, reason = _estimate_values(outcome, directory)
         if values is None:
             item.update(result='failed', reason=reason)

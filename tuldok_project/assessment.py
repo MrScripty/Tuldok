@@ -21,6 +21,8 @@ def _cited_producers(name, commit, read):
         original = documents.decode(found[1])
     except (snapshot.SnapshotError, documents.DocumentError):
         return {}
+    if not isinstance(original, dict):
+        return {}
     subjects = original.get('subjects')
     metrics = original.get('metrics')
     if (original.get('kind') != 'benchmark' or not isinstance(subjects, list) or not isinstance(metrics, list)
@@ -75,6 +77,27 @@ def _published(root, name, document, revision=None, *, read=None):
            if (value := getattr(row, stat)) is not None):
         return revision, None, 'The committed summary contains a non-finite statistic.'
     return revision, rows, None
+
+
+def check_publication(root, name, document):
+    """Check one HEAD publication against a checked declaration without evaluating a single local result."""
+    reads = 0
+    exceeded = False
+
+    def read(at, path, limit):
+        nonlocal reads, exceeded
+        # One summary and at most 32 distinct legacy citations. New rows
+        # carry their producer identities and need no historical lookup.
+        if reads >= 33:
+            exceeded = True
+            raise snapshot.SnapshotError('Citation limit reached.', 'too-large')
+        reads += 1
+        return snapshot.file_at(root, at, path, limit, regular_only=True)
+
+    revision, rows, problem = _published(root, name, document, read=read)
+    if exceeded:
+        problem = 'More than 32 historical citations. Review with the full assessment.'
+    return revision, len(rows or ()), problem
 
 
 class _HistoricalPublications:

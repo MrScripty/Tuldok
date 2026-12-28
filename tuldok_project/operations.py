@@ -76,6 +76,7 @@ _DECISION_PROPOSAL_REVISION = {'type': 'string', 'pattern': '^([a-f0-9]{40}|[a-f
 _NAME = {'type': 'string', 'minLength': 1, 'maxLength': 200}   # a bare name or a <directory>/<name> reference
 _RUN = {'type': 'string', 'minLength': 6, 'maxLength': 128}
 _PRODUCER = {'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32}
+_BUDGET_RUNS = {'type': 'array', 'items': _PRODUCER, 'minItems': 1, 'maxItems': 16, 'uniqueItems': True}
 HISTORY_PLANS = {'type': 'array', 'minItems': 1, 'maxItems': TARGET_LIMIT, 'uniqueItems': True,
                  'items': _PRODUCER}
 _REQUEST = {'type': 'string', 'minLength': 6, 'maxLength': 128}
@@ -235,11 +236,17 @@ def _embedding_arguments(required=(), **properties):
 
 _WORKSPACE = {'type': 'string', 'enum': ['map', 'overview']}
 _TRIAL_ID = {'type': 'string', 'pattern': '^[a-f0-9]{32}$', 'maxLength': 32}
+_CONTINUATION = _arguments(['run', 'step', 'identity'], run=_TRIAL_ID, identity={**_REFRESH_KEY, 'maxLength': 64},
+                           step={'type': 'integer', 'minimum': 0, 'maximum': 2 ** 63 - 1})
+_CONTINUATION_V3 = {**_CONTINUATION, 'properties': {
+    **_CONTINUATION['properties'],
+    'parent_commit': {'type': 'string', 'pattern': r'^[0-9a-f]{40}([0-9a-f]{24})?(?![\s\S])', 'maxLength': 64},
+}}
 BUILD_REVIEW_FORMAT = 'tuldok_build_review_v1'
 BUILD_REVIEW = _arguments(['format', 'project', 'targets', 'every', 'recover', 'review'],
                           format={'const': BUILD_REVIEW_FORMAT}, project=_TRIAL_ID,
                           targets={'type': 'array', 'items': _REFERENCE, 'uniqueItems': True, 'minItems': 1},
-                          every=_FLAG, recover=_FLAG, review=_REFRESH_KEY)
+                          every=_FLAG, recover=_FLAG, review=_REFRESH_KEY, continuation=_CONTINUATION_V3)
 TRIAL_REVIEW = _arguments(['format', 'project', 'run', 'plan', 'checksum'],
                           format={'const': 'tuldok_trial_review_v1'}, project=_TRIAL_ID, run=_TRIAL_ID,
                           control=_TRIAL_ID, plan=_REFRESH_KEY, checksum=_REFRESH_KEY)
@@ -448,6 +455,13 @@ OPERATIONS = (
               _arguments(reference=_REFERENCE, limit=_limit(500)), ('runs',)),
     Operation('run', "Read one run's record, its product and whether its build is alive, without variable values.",
               'inspect', False, _arguments(['run'], run=_RUN), RUN),
+    Operation('training_budget', 'Compare training forecasts and observed work from measured runs without launching jobs.',
+              'inspect', False, _arguments(['runs'], runs=_BUDGET_RUNS, actual=_PRODUCER, verify=_BUDGET_RUNS,
+                                          hours={'type': 'number', 'minimum': 1 / 3600, 'maximum': 8760},
+                                          units=_limit(2**53 - 1), repeats=_FLAG,
+                                          flops={'type': 'string', 'maxLength': 40, 'pattern': '^[1-9][0-9]*$',
+                                                 'not': {'pattern': '[^0-9]'}}),
+              ('forecast', 'candidates', 'truncated')),
     Operation('progress', "Read a run's latest progress event and its logs from the given offsets; to read on, pass each "
               "log's returned offset back as stdout_offset and stderr_offset.",
               'inspect', False, _arguments(['run'], run=_RUN, stdout_offset=_OFFSET, stderr_offset=_OFFSET),
@@ -777,13 +791,49 @@ _DECISION_REVIEW_V2 = replace(
 )
 
 
+def _with_continuation(name, schema=_CONTINUATION):
+    operation = _BY_NAME[name]
+    return replace(operation, arguments={**operation.arguments, 'properties': {
+        **operation.arguments['properties'], 'continuation': schema,
+    }})
+
+
+def _with_results(name, *keys):
+    operation = _BY_NAME[name]
+    return replace(operation, result=(*operation.result, *keys))
+
+
+# Local Python supports these extensions too. The on-disk formats have their own versions.
+RESEARCH_V2 = {
+    'plan': _with_continuation('plan'),
+    'request_build': _with_continuation('request_build'),
+    'training': _with_results('training', 'recovery'),
+    'weights_compare': _with_results('weights_compare', 'coverage'),
+    'embedding_leakage': _with_results('embedding_leakage', 'status', 'coverage', 'truncated'),
+}
+V2 = {'decision_review': _DECISION_REVIEW_V2, **RESEARCH_V2}
+_WEIGHTS = V2['weights_compare']
+V3 = {
+    'plan': _with_continuation('plan', _CONTINUATION_V3),
+    'request_build': _with_continuation('request_build', _CONTINUATION_V3),
+    'weights_compare': replace(
+        _WEIGHTS, result=(*_WEIGHTS.result, 'source'),
+        summary=_WEIGHTS.summary + ' Select exact layer names or explicitly sample direct SafeTensors.',
+        arguments={**_WEIGHTS.arguments, 'properties': {
+            **_WEIGHTS.arguments['properties'],
+            'select_layers': {'type': 'array', 'items': _ARRAY, 'minItems': 1, 'maxItems': 1024, 'uniqueItems': True},
+            'sample_per_tensor': _limit(150_000_000),
+        }},
+    ),
+}
+EXTENSIONS = {2: V2, 3: V3}
+
+
 def by_name(name, *, contract_version=1):
     """Return the operation for its exact wire version, keeping unversioned callers on v1."""
     if contract_version == 1:
         return _BY_NAME.get(name)
-    if name == 'decision_review' and contract_version == 2:
-        return _DECISION_REVIEW_V2
-    return None
+    return EXTENSIONS.get(contract_version, {}).get(name)
 
 
 def error_status(code):

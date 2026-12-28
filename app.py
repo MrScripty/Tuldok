@@ -415,7 +415,7 @@ def make_handler(dataset, observer=None):
                 raise agent_api.AgentAPIError('Send a JSON object body and no query.', 'contract_mismatch', 409)
             self._observe_dispatch(body)
             try:
-                if name == 'decision_review':
+                if selected[1] != 1:
                     status, result = dataset.dispatch(name, body, contract_version=selected[1])
                 else:
                     status, result = dataset.dispatch(name, body)

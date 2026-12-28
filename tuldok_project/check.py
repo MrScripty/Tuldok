@@ -20,7 +20,7 @@ import math
 import os
 import re
 
-from . import annotations, dependencies, documents, folder as folder_reader, generations, graph, results, steps
+from . import annotations, dependencies, documents, folder as folder_reader, freeze_groups, generations, graph, results, steps
 from .documents import Problem
 from .kept import Kept
 
@@ -206,7 +206,8 @@ def _check_view(view, path, add):
 
 # The settings of each step Tuldok provides (spec-d4.md section 6): {member: required}.
 STEP_SETTINGS = {'import': {'source': True, 'pattern': False, 'kind': False, 'rights': True, 'lines': False},
-                 'freeze': {'seed': True, 'shares': True, 'include': False, 'records': False},
+                 'freeze': {'seed': True, 'shares': True, 'include': False, 'records': False, 'group_by': False,
+                            'temporal': False, 'image_pixels': False, 'image_links': False},
                  'generate': {'make': True, 'model': True, 'profile': False, 'prompt': True, 'count': False,
                               'per': False, 'seed': False, 'options': False, 'rights': True},
                  'annotate': {'by': True, 'pumas': False, 'limit': False, 'options': False},
@@ -250,6 +251,8 @@ def _check_step(run, path, add):
                     f'Remove the unknown setting {key!r}; the step {step} takes '
                     + ', '.join(STEP_SETTINGS[step]) + '.')
         for key, needed in STEP_SETTINGS[step].items():
+            if step == 'freeze' and key == 'shares' and 'temporal' in settings:
+                continue  # Temporal settings check when shares are required or forbidden.
             if needed and key not in settings:
                 add('error', path, documents.pointer('run', 'settings', key),
                     f'Add the required setting {key!r} of the step {step}.')
@@ -466,6 +469,19 @@ def _check_embed(settings, path, where, add):
 
 
 def _check_freeze(run, settings, path, where, add):
+    try:
+        freeze_groups.image_links(settings)
+    except freeze_groups.SplitError as exc:
+        add('error', path, where('image_links'), str(exc))
+    if 'image_pixels' in settings and type(settings['image_pixels']) is not bool:
+        add('error', path, where('image_pixels'), 'Use true or false for image_pixels.')
+    if 'temporal' in settings:
+        try:
+            freeze_groups.split_shares(settings)
+        except freeze_groups.SplitError as exc:
+            add('error', path, where('temporal'), str(exc))
+    if 'group_by' in settings and not freeze_groups.valid_fields(settings['group_by']):
+        add('error', path, where('group_by'), freeze_groups.FIELDS_HELP)
     inputs = run.get('inputs')
     if not isinstance(inputs, dict) or set(inputs) != {'records'} or not isinstance(inputs['records'], str) \
             or not inputs['records'].startswith('datasets/'):

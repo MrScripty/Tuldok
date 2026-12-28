@@ -9,6 +9,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_tuldok_project_builds as fixture
+from test_tuldok_project_cli import run
 from tuldok_project import case_inspection as cases
 
 
@@ -48,6 +49,120 @@ class Trace(unittest.TestCase):
 
 
 class ProducingRuns(fixture.BuildCase):
+    def ranked(self, *options, status=0, subject='fit-a'):
+        result = run('cases', self.folder, 'benchmarks/score', '--subject', subject, '--metric', 'error', *options)
+        self.assertEqual(result.returncode, status, result.stderr or result.stdout)
+        return json.loads(result.stdout) if '--json' in options else result.stdout
+
+    def test_cli_ranks_pages_with_exact_producers_and_rejects_stale_comparison(self):
+        self.assertFalse(self.ranked('--json', status=1)['rows'])
+        self.build_all()
+        before = [r['id'] for r in self.runs()]
+        full = self.inspect()
+        first = self.ranked('--limit', '2', '--json')
+        self.assertEqual((first['benchmark'], first['better'], first['total']), ('score', 'lower', 6))
+        self.assertEqual(first['lineage'], full['lineage'])
+        self.assertEqual(first['rows'], full['rows'][:2])
+        self.assertIn('predictions.json', first['reason'])
+        page = self.ranked('--offset', '2', '--limit', '3', '--json')
+        self.assertEqual(page['selected'], full['rows'][2]['case'])
+        self.assertEqual(page['rows'], full['rows'][2:5])
+        self.assertIn('first page', self.ranked('--offset', '6', status=1))
+        for option, value in [('--offset', '-1'), ('--offset', str(2**63)), ('--limit', '0'), ('--limit', '51')]:
+            self.ranked(option, value, status=2)
+        control = self.ranked('--baseline', 'zero', '--limit', '1', '--json')
+        self.assertEqual(sum(control['comparison']['counts'].values()), 6)
+        text = self.ranked('--baseline', 'zero', '--limit', '1')
+        for item in first['lineage'] + control['comparison']['lineage']:
+            self.assertIn(item['run'], text)
+            self.assertIn(item['commit'], text)
+        self.assertEqual([r['id'] for r in self.runs()], before)
+        weights = Path(self.products('recipes/fit-a')[0]['directory']) / 'weights.json'
+        weights.write_bytes(b'?' + weights.read_bytes()[1:])
+        self.assertEqual(self.ranked('--json', status=1)['rows'], [])
+        failed = self.ranked('--baseline', 'fit-a', '--json', subject='zero', status=1)
+        self.assertTrue(failed['comparison']['reason'])
+        self.assertNotIn('baseline', failed['rows'][0])
+
+    def test_cli_smallest_first_missing_last(self):
+        self.edit('benchmarks/score', lambda doc: doc['metrics'][0].update(better='higher'))
+        source = (self.code / 'score.py').read_text()
+        self.write_code('score.py', source.replace('document = ', """
+values[0].update(value=None, reason='No reading')
+document = """))
+        self.commit('Higher scores with one missing measurement')
+        self.build_all()
+        page = self.ranked('--json')
+        values = [r['value'] for r in page['rows'][:-1]]
+        self.assertEqual(values, sorted(values))
+        self.assertEqual(page['rows'][-1]['reason'], 'No reading')
+        text = self.ranked()
+        self.assertIn('smallest first', text)
+        self.assertIn('No reading', text)
+
+    def test_regression_ordering_uses_the_full_panel_before_pagination(self):
+        self.edit('benchmarks/score', lambda doc: doc['cases'].update(count=65))
+        source = (self.code / 'score.py').read_text()
+        self.write_code('score.py', source[:source.index('values = []')] + """
+values = []
+for i in range(65):
+    value = 100 - i
+    if arguments.name == 'zero':
+        value += 10 if i == 0 else -i
+    row = dict(case=f'item-{i:02d}', metric='error', value=value)
+    if i == 1 and arguments.name == 'zero':
+        row.update(value=None, reason='Missing control')
+    values.append(row)
+""" + source[source.index('document = '):])
+        self.commit('A low loss with the largest regression')
+        self.build_all()
+        self.ranked('--rank', 'regression', status=2)
+        options = ('--rank', 'regression', '--baseline', 'zero')
+        self.assertEqual(self.ranked('--baseline', 'zero', '--json')['selected'], 'item-00')
+        first = self.ranked(*options, '--limit', '50', '--json')
+        last = self.ranked(*options, '--offset', '50', '--limit', '50', '--json')
+        combined = first['rows'] + last['rows']
+        self.assertEqual([r['difference'] for r in combined], list(range(64, 1, -1)) + [-10, None])
+        self.assertEqual([r['outcome'] for r in combined], ['worse'] * 63 + ['better', 'missing'])
+        self.assertEqual(first['selected'], 'item-64')
+        self.assertEqual(first['total'], 65)
+        self.assertEqual(last['rows'][-1]['baseline_reason'], 'Missing control')
+        self.assertEqual(first['comparison']['counts'], dict(lower=1, higher=63, equal=0, missing=1))
+        text = self.ranked(*options, '--limit', '1')
+        for expected in ('worst change first', 'item-64', 'difference', 'worse'):
+            self.assertIn(expected, text)
+
+    def test_regression_higher_is_better_ties_and_direction_required(self):
+        self.edit('benchmarks/score', lambda doc: doc['metrics'][0].update(better='higher'))
+        source = (self.code / 'score.py').read_text()
+        self.write_code('score.py', source[:source.index('values = []')] + """
+scores = [9, 2, 3, 5] if arguments.name == 'zero' else [7, 4, 3, 3]
+values = [dict(case=name, metric='error', value=value) for name, value in zip('dbca', scores)]
+""" + source[source.index('document = '):])
+        self.commit('Higher scores and tied drops')
+        self.build_all()
+        options = ('--baseline', 'zero', '--rank', 'regression')
+        rows = self.ranked(*options, '--json')['rows']
+        self.assertEqual([(r['case'], r['difference'], r['outcome']) for r in rows],
+                         [('a', -2, 'worse'), ('d', -2, 'worse'), ('c', 0, 'equal'), ('b', 2, 'better')])
+        self.edit('benchmarks/score', lambda doc: doc['metrics'][0].update(better='none'))
+        self.commit('Remove the direction')
+        problem = run('cases', self.folder, 'score', '--subject', 'fit-a', '--metric', 'error', *options)
+        self.assertEqual(problem.returncode, 1)
+        self.assertIn('declaring lower or higher', problem.stderr)
+
+    def test_regression_overflow_is_an_error(self):
+        source = (self.code / 'score.py').read_text()
+        self.write_code('score.py', source[:source.index('values = []')] + """
+values = [dict(case='large', metric='error', value=1e308 if arguments.name == 'zero' else -1e308)]
+""" + source[source.index('document = '):])
+        self.commit('Finite measurements whose difference overflows')
+        self.build_all()
+        with self.opened() as project:
+            with self.assertRaisesRegex(cases.ProjectError, 'Rescale'):
+                cases.inspect(project, 'score', 'fit-a', 'error', baseline='zero', rank='regression')
+            self.assertEqual(cases.inspect(project, 'score', 'fit-a', 'error')['total'], 1)
+
     def inspect(self):
         with self.opened() as project:
             return cases.inspect(project, 'score', 'fit-a', 'error')
@@ -55,6 +170,7 @@ class ProducingRuns(fixture.BuildCase):
     def test_unassessed_scratch_runs_do_not_offer_committed_provenance(self):
         self.assertTrue(self.build('benchmarks/score', scratch=True)['ok'])
         self.assertFalse(self.inspect()['rows'])
+        self.assertFalse(self.ranked('--json', status=1)['lineage'])
 
     def test_selection_and_trace_require_the_complete_group(self):
         self.edit('benchmarks/score', lambda doc: doc.update(summary={'group_by': ['region']}))
@@ -115,6 +231,22 @@ with open(os.path.join(arguments.out, 'predictions.json'), 'w') as handle:
 """ + source[source.index('document = '):])
         self.commit('Use one repeated case in different groups')
         self.build_all()
+        options = ('--baseline', 'zero', '--group', 'region=west')
+        page = self.ranked(*options, '--json')
+        self.assertEqual(page['total'], 1)
+        self.assertEqual(page['rows'][0]['baseline'], 5)
+        self.assertEqual(page['trace'][0]['prediction'], 1)
+        self.assertEqual(page['comparison']['trace'][0]['prediction'], 5)
+        self.assertEqual(self.ranked(*options).count('Prediction trace'), 2)
+        changes = self.ranked('--baseline', 'zero', '--rank', 'regression', '--json')
+        self.assertEqual([(r['group'], r['difference']) for r in changes['rows']],
+                         [('region=east', 1), ('region=west', -4), ('region=north', None)])
+        self.assertEqual(changes['comparison']['counts'], dict(lower=1, higher=1, equal=0, missing=2))
+        self.assertEqual(changes['trace'][0]['prediction'], 3)
+        self.assertEqual(changes['comparison']['trace'][0]['prediction'], 2)
+        filtered = self.ranked(*options, '--rank', 'regression', '--json')
+        self.assertEqual(filtered['rows'][0]['difference'], -4)
+        self.assertEqual(filtered['total'], 1)
         with self.opened() as project:
             def compare(**options):
                 return cases.inspect(project, 'score', 'fit-a', 'error', baseline='zero', **options)
@@ -159,6 +291,10 @@ with open(os.path.join(arguments.out, 'predictions.json'), 'w') as handle:
         self.build_all()
         weights = Path(self.products('recipes/fit-a')[0]['directory']) / 'weights.json'
         weights.write_bytes(b'?' + weights.read_bytes()[1:])
+        rejected = self.ranked('--rank', 'regression', '--baseline', 'fit-a', '--json', subject='zero', status=1)
+        self.assertFalse(rejected['rows'])
+        self.assertFalse(rejected['lineage'])
+        self.assertIn('Rebuild', rejected['reason'])
         with self.opened() as project:
             data = cases.inspect(project, 'score', 'zero', 'error', baseline='fit-a')
             self.assertTrue(data['rows'])

@@ -327,18 +327,18 @@ class SaveableScriptPreview(ScriptPreview):
 
 
 @overload
-def preview_script(directory, name, command, *, outputs, sources=(), inputs=None, environment='cpu',
+def preview_script(directory, name, command, *, outputs, sources=(), inputs=None, environment=None, device='cpu',
                    packages=None, python=None, seconds=None, title=None, study=None,
                    local_inputs=None, local_files=None, for_save: Literal[True]) -> SaveableScriptPreview: ...
 
 
 @overload
-def preview_script(directory, name, command, *, outputs, sources=(), inputs=None, environment='cpu',
+def preview_script(directory, name, command, *, outputs, sources=(), inputs=None, environment=None, device='cpu',
                    packages=None, python=None, seconds=None, title=None, study=None,
                    local_inputs=None, local_files=None, for_save: bool = False) -> ScriptPreview: ...
 
 
-def preview_script(directory, name, command, *, outputs, sources=(), inputs=None, environment='cpu',
+def preview_script(directory, name, command, *, outputs, sources=(), inputs=None, environment=None, device='cpu',
                    packages=None, python=None, seconds=None, title=None, study=None,
                    local_inputs=None, local_files=None, for_save=False) -> ScriptPreview:
     """Inspect a declaration without creating a project, opening a store or running code.
@@ -355,10 +355,24 @@ def preview_script(directory, name, command, *, outputs, sources=(), inputs=None
     if local_files and local_inputs is None:
         local_inputs = {}
     target, definition = scripts.declare(name, command, outputs=outputs, sources=sources, inputs=inputs,
-                                         environment=environment, seconds=seconds, title=title, study=study,
+                                         environment=environment, device=device, seconds=seconds, title=title, study=study,
                                          local_inputs=local_inputs)
     return scripts.preview(directory, target, definition, packages=packages, python=python, local_files=local_files,
                            for_save=for_save)
+
+
+def capture_script(directory, name, command, *, interpreter, outputs, sources=(), inputs=None, environment=None,
+                   device='cpu', seconds=None, use=(), mapping=None, ignore=()) -> SaveableScriptPreview:
+    """Match local imports and query a trusted Python for direct package pins.
+
+    Review the exact command, sources, packages and notes before save_script_preview.
+    Map import roots to distribution names with mapping, add plugin distributions
+    with use and list unused optional imports in ignore. No project command runs.
+    """
+    from . import script_capture
+    return script_capture.capture(directory, name, command, interpreter=interpreter, outputs=outputs,
+                                  sources=sources, inputs=inputs, environment=environment, device=device,
+                                  seconds=seconds, use=use, mapping={} if mapping is None else mapping, ignore=ignore)
 
 
 def save_script_preview(directory, preview, *, local_files=None, dsn=None):
@@ -383,9 +397,9 @@ def save_script_preview(directory, preview, *, local_files=None, dsn=None):
         return {**draft, 'saved': project.save()}
 
 
-def script(directory, name, command, *, outputs, sources=(), inputs=None, environment='cpu',
+def script(directory, name, command, *, outputs, sources=(), inputs=None, environment=None, device='cpu',
            packages=None, python=None, seconds=None, title=None, study=None, local_inputs=None, dsn=None):
-    """Save a new CPU Python step or benchmark without running it. Never replaces an existing definition.
+    """Save a new Python step or benchmark without running it. Never replaces an existing definition.
 
     Use a Python argument array, relative outputs and optional inputs mapping names to
     (reference, output name) pairs. Supply exact versions or packages={} for Python alone.
@@ -393,11 +407,14 @@ def script(directory, name, command, *, outputs, sources=(), inputs=None, enviro
     subjects, metrics and optional cases, summary, description and assessment.
     """
     from . import store
+    scripts.require_device(device, packages)
     target, definition = scripts.declare(name, command, outputs=outputs, sources=sources, inputs=inputs,
-                                         environment=environment, seconds=seconds, title=title, study=study,
+                                         environment=environment, device=device, seconds=seconds, title=title, study=study,
                                          local_inputs=local_inputs)
     root = Path(directory).absolute()
     if not (root / folder.PROJECT_FILE).exists():
+        if device == 'cuda' and packages is None:
+            raise Error('Supply torch and other packages for a first CUDA script or trial.', 'invalid')
         scripts.require_packages(packages)
         initialize(root, root.name)
     with store.open_project(root, dsn=dsn) as project:
@@ -411,6 +428,8 @@ class TrialReview(TypedDict):
     sources: list[str]
     variables: list[str]
     interpreter: str
+    device: str
+    cuda: dict | None
     python: str
     packages: dict[str, str]
     outputs: dict[str, dict[str, str]]
@@ -470,7 +489,7 @@ def preview_variant(directory, parent, name, *, replace=None, drop=(), append=()
 def save_variant(directory, parent=None, name=None, *, proposal=None, replace=None, drop=(), append=(),
                  outputs=None, script=None, module=None, title=None, description=None, cases=None,
                  review=None, dsn=None) -> Variant:
-    """Save a new CPU step or benchmark without executing it. Recheck the parent and any supplied preview."""
+    """Save a new step or benchmark without executing it. Recheck the parent and any supplied preview."""
     from . import store, variants
     with store.open_project(directory, dsn=dsn) as project:
         if proposal is None:
@@ -490,7 +509,7 @@ def save_variant(directory, parent=None, name=None, *, proposal=None, replace=No
 def vary(directory, parent=None, name=None, *, confirm: Callable[[VariantReview], bool], proposal=None,
          replace=None, drop=(), append=(), outputs=None, script=None, module=None, title=None,
          description=None, review=None, extra_env=None, dsn=None, on_event=None) -> TrialResult:
-    """Save a variant of a local CPU step. Optionally bind it to a preview. Ask before running."""
+    """Save a variant of a local step. Optionally bind it to a preview. Ask before running."""
     from . import documents, trials, variants
     if variants.is_benchmark(parent) or (isinstance(proposal, dict) and variants.is_benchmark(proposal.get('parent'))):
         raise Error('Use save_variant or --save-only for a benchmark, then review its build separately.', 'invalid')
@@ -507,25 +526,69 @@ def vary(directory, parent=None, name=None, *, confirm: Callable[[VariantReview]
 
 
 def trial(directory, name, command, *, outputs, confirm: Callable[[TrialReview], bool], interpreter=None,
-          use=(), stdlib=False, sources=(), inputs=None, environment='cpu', seconds=60, extra_env=None, dsn=None,
+          use=(), stdlib=False, sources=(), inputs=None, environment=None, device='cpu', seconds=60, extra_env=None, dsn=None,
           on_event=None) -> TrialResult:
     """Save a new local step, then run it as exploratory work only after confirm(review) returns True.
 
     Supply an absolute trusted interpreter and installed package names or stdlib=True on first use.
+    For a CUDA fit, set device='cuda', include torch in use and select CUDA in your script.
     Reuse an existing connection by omitting both. Never commits or replaces a step.
     """
     from . import environments, local_inputs, trials
     if not callable(confirm) or type(seconds) is not int or seconds < 1:
         raise Error('Provide an approval callback and a positive integer wall limit in seconds.', 'invalid')
     variables = _trial_variables(extra_env)
+    scripts.require_device(device)
+    if device == 'cuda':
+        if stdlib or (use and (not isinstance(use, (tuple, list)) or 'torch' not in use)):
+            raise Error('A CUDA trial needs --use torch on first use. Omit --stdlib.', 'invalid')
+        if 'CUDA_VISIBLE_DEVICES' in variables:
+            raise Error('Select CUDA_VISIBLE_DEVICES before starting Tuldok for the check and the trial.', 'invalid')
     if type(stdlib) is not bool or (stdlib and use):
         raise Error('Choose installed packages or the standard library alone.', 'invalid')
-    python, packages = environments.installed_cpu(interpreter, use) if use or stdlib else (None, None)
+    python, packages = environments.installed_packages(interpreter, use) if use or stdlib else (None, None)
     step = script(directory, name, command, outputs=outputs, sources=sources, inputs=inputs, environment=environment,
+                  device=device,
                   packages=packages, python=python, seconds=seconds, dsn=dsn,
                   local_inputs=local_inputs.pin(command, variables) or None)
     return trials.execute(directory, step, interpreter=interpreter, variables=variables, confirm=confirm,
                           dsn=dsn, on_event=on_event)
+
+
+def matrix(directory, design, *, save=None, report=False, finalist=None, dsn=None):
+    """Preview a matched study, save reviewed definitions or analyse current products without launching work."""
+    from . import builds, matrix as studies
+    with builds.opened(directory, dsn) as project:
+        return studies.run(project, design, save=save, report=report, finalist=finalist)
+
+
+def uncertainty(directory, metric, pairs, *, unit, group_by=None, limit=20, dsn=None):
+    """Compare benchmark run pairs. Use fit-case or fit-source to vary both seeds and panel units."""
+    from . import builds, study_runs, uncertainty as analysis
+    analysis.options(unit, group_by, limit)
+    with builds.opened(directory, dsn) as project:
+        study = study_runs.read(project, metric, pairs)
+    return analysis.analyse(study, unit=unit, group_by=group_by, limit=limit)
+
+
+def contamination(directory, training, benchmark, *, train_split=None, benchmark_split=None,
+                  group_by=None, phrase_words=None, image_pixels=True, image_rmse=None, image_review=None,
+                  image_offset=0, limit=20, dsn=None):
+    """Compare all records unless filtered. Set image_rmse to review similar thumbnails separately."""
+    from . import builds, contamination as checks
+    with builds.opened(directory, dsn) as project:
+        products = checks.products(project, training, benchmark)
+    return checks.compare(*products, train_split=train_split, benchmark_split=benchmark_split,
+                          group_by=group_by, phrase_words=phrase_words, image_pixels=image_pixels,
+                          image_rmse=image_rmse, image_review=image_review, image_offset=image_offset, limit=limit)
+
+
+def budget(directory, runs, *, hours=8, units=None, actual=None, flops=None, verify=None, repeats=False, dsn=None):
+    """Project work, summarize repeated pilots or match estimated FLOPs and check observations."""
+    from . import builds, work_budget
+    with builds.opened(directory, dsn) as project:
+        return work_budget.budget(project, runs, hours=hours, units=units, actual=actual, flops=flops, verify=verify,
+                                  repeats=repeats)
 
 
 def _offline_evidence_capabilities(actions):
@@ -572,10 +635,19 @@ def _offline_evidence_capabilities(actions):
                  'benchmark_context', 'recipe_context', 'sampling', 'scientific_verification', 'notice'])}
 
 
+def _operation_version(name):
+    from . import operations
+    if name in operations.V3:
+        return 3
+    return 2 if name in operations.RESEARCH_V2 else 1
+
+
 def capabilities():
     """Return the shared operation schemas, request states and common recovery actions."""
     from copy import deepcopy
     from . import operations, run_states, saved_comparison_refusal
+    local = (operations.by_name(row.name, contract_version=_operation_version(row.name))
+             for row in operations.OPERATIONS)
     return {'version': VERSION, 'request_states': list(operations.REQUEST_STATES),
             'experiment_keys': list(Experiment.__annotations__), 'read_experiment_notes': True, 'review_request': True,
             'followup_from_study': True,
@@ -600,6 +672,8 @@ def capabilities():
             'read_receipt': True, 'read_committed_note': True, 'benchmark_variants': True, 'benchmark_name_placeholder': True,
             'export_preview': {'comparisons': True, 'snapshot': True},
             'offline_evidence': _offline_evidence_capabilities(saved_comparison_refusal.actions()),
+            'script_capture': {'python': 'capture_script', 'cli': 'tu capture', 'requires_database': False,
+                               'executes_trusted_interpreter': True, 'result': 'SaveableScriptPreview'},
             'script_preview': {'python': 'preview_script', 'cli': 'tu script --preview',
                                'requires_database': False, 'mutation': False, 'executes_project_code': False,
                                'result_keys': list(ScriptPreview.__annotations__),
@@ -610,14 +684,23 @@ def capabilities():
                                             'save_cli': 'tu script PROJECT --from-preview FILE',
                                             'save_python': 'save_script_preview',
                                             'requires_database_for_save': True, 'create_only': True}},
-            'local_trial': {'stdlib': True, 'save_variant': True, 'variant_script': True, 'variant_module': True,
+            'matrix': {'format': 'tuldok_matrix_review_v1', 'python': 'matrix',
+                       'cli': 'tu matrix', 'requires_database': True, 'executes_project_code': False},
+            'uncertainty': {'format': 'tuldok_uncertainty_v1', 'python': 'uncertainty',
+                            'cli': 'tu uncertainty', 'requires_database': True, 'executes_project_code': False},
+            'contamination': {'format': 'tuldok_contamination_v1', 'python': 'contamination',
+                              'cli': 'tu contamination', 'requires_database': True, 'executes_project_code': False},
+            'work_budget': {'format': 'tuldok_budget_v1', 'python': 'budget', 'cli': 'tu budget',
+                            'compute_format': 'tuldok_compute_budget_v1',
+                            'requires_database': True, 'executes_project_code': False},
+            'local_trial': {'devices': ['cpu', 'cuda'], 'stdlib': True, 'save_variant': True, 'variant_script': True, 'variant_module': True,
                             'variant_metadata': True, 'variant_keys': list(Variant.__annotations__),
                             'variant_review_keys': list(VariantReview.__annotations__),
                             'states': ['declined', *run_states.LAUNCH_OUTCOMES], 'review_keys': list(TrialReview.__annotations__),
                             'result_keys': list(TrialResult.__annotations__), 'log_keys': list(TrialLog.__annotations__)},
             'operations': {op.name: {'summary': op.summary, 'requires': op.who, 'mutation': op.mutation,
                                      'arguments': deepcopy(op.arguments), 'result_keys': list(op.result)}
-                           for op in operations.OPERATIONS},
+                           for op in local},
             'remedies': {'blocked': 'Inspect blocked_by on each step of the plan.',
                          'stale': 'Plan again and review changed inputs before asking for new work.',
                          'conflict': 'Compare pending edits or inspect the request in references before retrying.',
@@ -666,11 +749,16 @@ class Project:
 
     def call(self, operation, **arguments):
         """Use a folder operation's bare name and arguments as returned by capabilities()."""
-        return self._service.call(operation, arguments, self._actor)
+        return self._service.call(operation, arguments, self._actor, contract_version=_operation_version(operation))
 
-    def plan(self, *targets, recover=False, scratch=False, targets_only=False):
-        """Preview work. With targets_only, refuse jobs outside the named references."""
+    def plan(self, *targets, recover=False, scratch=False, targets_only=False, continuation=None):
+        """Preview work. Set continuation to a checkpoint's run, step and identity for one recipe.
+
+        Include parent_commit with the interrupted run's full Git commit to use its original code.
+        With targets_only, refuse jobs outside the named references.
+        """
         return self.call('plan', targets=list(targets), recover=recover, **({'scratch': True} if scratch else {}),
+                         **({'continuation': continuation} if continuation is not None else {}),
                          **({'targets_only': True} if targets_only else {}))
 
     def evidence(self, validation, *, final=(), trials=(), count_above=()):
@@ -743,6 +831,7 @@ class Project:
         if 'review' not in plan:
             raise Error('Submit a fresh plan with a review ID. Historical comparisons cannot start work.', 'invalid')
         return self.call('request_build', targets=plan['targets'], recover=plan.get('recover', False),
+                         **({'continuation': plan['continuation']} if 'continuation' in plan else {}),
                          review=plan['review'], client_key=key, **({'targets_only': True} if targets_only else {}))
 
     def status(self, request, *, preview=False):

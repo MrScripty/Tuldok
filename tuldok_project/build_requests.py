@@ -25,7 +25,7 @@ from psycopg.types.json import Jsonb
 
 from metadata import StorageError
 
-from . import builds, dependencies, operations, run_states, snapshot, steps as project_steps, store
+from . import builds, dependencies, launcher, operations, run_states, snapshot, steps as project_steps, store
 from .definition_versions import digest as _sha256
 
 STATES = operations.REQUEST_STATES
@@ -51,6 +51,7 @@ TABLES = (
            owner_pid integer, owner_boot text,
            plan_id text, cancel_requested boolean NOT NULL DEFAULT false,
            result jsonb, problem text)''',
+    'ALTER TABLE {schema}.build_requests ADD COLUMN IF NOT EXISTS owner_start_ticks bigint',
 )
 
 _COLUMNS = ('id', 'state', 'targets', 'every', 'scratch', 'covers', 'requested_at', 'requested_by', 'decided_at',
@@ -131,9 +132,13 @@ def covers(project, made, targets, *, every, scratch, planning=False, inspection
                                  if item['state'] == 'built'})
     working = {ref: dependencies.fingerprint(value) for ref, value in getattr(made, 'working_sources', {}).items()}
     texts = inspection.texts
+    from . import gpu_guard
+    budget = gpu_guard.policy() if made.get('gpu_steps') else None
     return {'targets': list(targets), 'every': bool(every), 'scratch': bool(scratch),
+            **({'gpu_policy': budget} if budget else {}),
             **({'recover': True} if made.get('recover') else {}),
-            'commit': None if planning and not products else _head(project, scratch),
+            **({'continuation': dict(made['continuation'])} if 'continuation' in made else {}),
+            'commit': inspection.parent_commit or (None if planning and not products else _head(project, scratch)),
             'steps': steps, 'products': products, **({'working': working} if working else {}),
             'selection': selection(project), 'routing': routing,
             'definitions': {reference: _sha256(texts[reference]) for reference in references if reference in texts}}
@@ -180,6 +185,8 @@ def _changed(before, now):
         words.append(', '.join(references[:CHANGES_NAMED]) + (f' and {more} more' if more > 0 else ''))
     if before.get('selection') != now.get('selection'):
         words.append('the code root or code selection')
+    if before.get('gpu_policy') != now.get('gpu_policy'):
+        words.append('the local GPU memory policy')
     for key in ('external', 'products', 'routing', 'working'):
         if before.get(key) != now.get(key):
             words.append(f'{key} inputs for ' + ', '.join(sorted(set(before.get(key, {})) | set(now.get(key, {})))[:5]))
@@ -194,7 +201,8 @@ def _current(project, row, verb):
 
     try:
         made = planning.build_plan(project, row['targets'], every=row['every'],
-                                   recover=row['covers'].get('recover', False), working_files=row['scratch'])
+                                   recover=row['covers'].get('recover', False), working_files=row['scratch'],
+                                   continuation=row['covers'].get('continuation'))
     except store.ProjectError as exc:
         return None, None, _stale_problem(row, None, str(exc), verb)
     now = _request_coverage(project, made, row['targets'], every=row['every'], scratch=row['scratch'])
@@ -255,15 +263,20 @@ def find(project, text):
 
 
 def listing(project, *, state=None, limit=100):
-    """The requests, newest first, without their covers (with expires_at); only those in state when it is given."""
-    query = 'SELECT ' + ', '.join(_LISTED) + ' FROM {schema}.build_requests'
+    """List requests with their checkpoint choice, omitting the rest of the approval evidence."""
+    query = 'SELECT ' + ', '.join(_LISTED) + ", covers->'continuation' FROM {schema}.build_requests"
     parameters = ()
     if state is not None:
         query += ' WHERE state = %s'
         parameters = (state,)
     query += ' ORDER BY requested_at DESC, id LIMIT %s'
-    return [_with_expiry(dict(zip(_LISTED, row)))
-            for row in project._execute(query, (*parameters, limit)).fetchall()]
+    result = []
+    for row in project._execute(query, (*parameters, limit)).fetchall():
+        request = _with_expiry(dict(zip(_LISTED, row[:-1], strict=True)))
+        if row[-1] is not None:
+            request['continuation'] = row[-1]
+        result.append(request)
+    return result
 
 
 def _interrupted_step(steps):
@@ -396,7 +409,7 @@ def _request_coverage(project, made, targets, *, every, scratch, review=None):
     return dict(made.review, targets=list(targets), every=bool(every))
 
 
-def _reconnect(project, actor, key, targets, review, recover):
+def _reconnect(project, actor, key, targets, review, recover, continuation):
     """Under the project lock, find an earlier submission even after it finished or was declined."""
     request_id = covers_sha256(['agent-v1', project.project_id, actor['actor_id'], key])[:32]
     if not project._execute('SELECT 1 FROM {schema}.build_requests WHERE id = %s', (request_id,)).fetchone():
@@ -405,6 +418,7 @@ def _reconnect(project, actor, key, targets, review, recover):
     # An owner's approval may have added private input digests after the agent reviewed the plan.
     covered = {k: v for k, v in previous['covers'].items() if k != 'external'}
     if (previous['requested_by']['actor_id'] != actor['actor_id'] or previous['targets'] != list(targets)
+            or covered.get('continuation') != continuation
             or covered.get('recover', False) != recover or covers_sha256(covered) != review):
         raise store.ProjectError('This key already identifies another review. Inspect the original request.',
                                  'conflict', references=[request_id])
@@ -412,7 +426,7 @@ def _reconnect(project, actor, key, targets, review, recover):
 
 
 def request(project, targets, *, every, scratch, actor, eligible=False, recover=False, review=None, defer=False,
-            client_key=None, targets_only=False):
+            client_key=None, targets_only=False, continuation=None):
     """Ask for a build of targets; return the request (with covers).
 
     Refused (ProjectError): not-found for a target that is not a definition,
@@ -429,14 +443,14 @@ def request(project, targets, *, every, scratch, actor, eligible=False, recover=
                 or every or eligible or scratch):
             raise store.ProjectError('Use client_key as an agent with a review and explicit committed targets.',
                                      'invalid')
-        request_id, earlier = _reconnect(project, actor, client_key, targets, review, recover)
+        request_id, earlier = _reconnect(project, actor, client_key, targets, review, recover, continuation)
         if earlier is not None:
             if targets_only:
                 planning.require_targets_only(earlier['covers'], targets, request_id=request_id)
             return earlier
     planning.require_build_mode(recover=recover, scratch=scratch)
     made = planning.build_plan(project, list(targets), every=every, eligible=eligible, recover=recover,
-                               working_files=scratch, targets_only=targets_only)
+                               working_files=scratch, targets_only=targets_only, continuation=continuation)
     if client_key is not None and list(targets) != made['targets']:
         raise store.ProjectError('Use the resolved targets returned by plan with client_key.', 'invalid')
     if eligible:
@@ -563,11 +577,11 @@ def reap_orphans(project, *, worker_pid=None):
     worker runs one request at a time, so one still running then was left
     unrecorded. Returns the ids marked.
     """
-    rows = project._execute("SELECT id, owner_pid, owner_boot FROM {schema}.build_requests "
+    rows = project._execute("SELECT id, owner_pid, owner_boot, owner_start_ticks FROM {schema}.build_requests "
                             "WHERE state = 'running'").fetchall()
     boot = builds.boot_id()
-    gone = [request_id for request_id, pid, owner_boot in rows
-            if owner_boot != boot or pid is None or pid == worker_pid or not builds._alive(pid)]
+    gone = [request_id for request_id, pid, owner_boot, ticks in rows
+            if pid == worker_pid or not builds.owner_alive(pid, owner_boot, ticks, boot)]
     for request_id in gone:
         _complete(project, request_id, 'failed', ORPHAN_PROBLEM)
     return gone
@@ -603,8 +617,8 @@ def take(project):
             _complete(project, request_id, 'failed', problem)
             continue
         project._execute('''UPDATE {schema}.build_requests SET state = 'running', started_at = now(),
-                                owner_pid = %s, owner_boot = %s WHERE id = %s''',
-                         (os.getpid(), builds.boot_id(), request_id))
+                                owner_pid = %s, owner_boot = %s, owner_start_ticks = %s WHERE id = %s''',
+                         (os.getpid(), builds.boot_id(), launcher.owner_start_ticks(), request_id))
         return _shown(_row(project, request_id)), made
 
 

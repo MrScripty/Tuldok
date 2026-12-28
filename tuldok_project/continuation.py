@@ -1,0 +1,248 @@
+"""Bind one explicit checkpoint to a reviewed attempt. Only the trainer interprets state."""
+from contextlib import ExitStack
+import math
+import os
+import re
+import stat
+import time
+
+from tuldok_log import checkpoints
+
+from . import documents, folder, launcher, snapshot
+from .errors import ProjectError
+
+_FLAGS = ('--resume-from', '--step', '--identity')
+
+
+def _validate(choice):
+    if (not isinstance(choice, dict) or choice.keys() - {'parent_commit'} != {'run', 'step', 'identity'}
+            or not isinstance(choice['run'], str) or not re.fullmatch('[0-9a-f]{32}', choice['run'])
+            or type(choice['step']) is not int or not 0 <= choice['step'] < 2 ** 63
+            or not isinstance(choice['identity'], str) or not re.fullmatch('[0-9a-f]{64}', choice['identity'])):
+        raise ProjectError('Choose the full run ID, step and checkpoint identity from tu run --json.', 'invalid')
+    if 'parent_commit' in choice and (not isinstance(choice['parent_commit'], str)
+                                      or not re.fullmatch('[0-9a-f]{40}(?:[0-9a-f]{24})?', choice['parent_commit'])):
+        raise ProjectError('Choose the full commit ID of the interrupted run from tu run --json.', 'invalid')
+
+
+def parent_checkpoint(project, reference, choice):
+    from . import builds
+    _validate(choice)
+    fields = ('state', 'directory', 'definition', 'settings', 'dependencies', 'inputs', 'environment', 'env',
+              'continuation', 'restoration', 'commit')
+    row = project._execute('SELECT ' + ', '.join(fields) + ' FROM {schema}.runs '
+                           "WHERE id = %s AND reference = %s AND subject = '' AND NOT scratch AND commit IS NOT NULL",
+                           (choice['run'], reference)).fetchone()
+    if not row or row[0] not in (*builds.ENDED_BADLY, 'cancelled') or launcher.strays(choice['run']):
+        raise ProjectError('Choose an interrupted committed attempt of this recipe with no processes left.', 'stale')
+    parent = dict(zip(fields, row))
+    if choice.get('parent_commit', parent['commit']) != parent['commit']:
+        raise ProjectError('The chosen commit differs from the interrupted run.', 'stale')
+    parent['output'] = os.path.join(parent['directory'], builds.OUTPUT)
+    if parent['continuation']:
+        previous = parent['continuation']
+        evidence = parent['restoration']
+        if evidence is None:
+            # If the builder disappeared, its independent copy may still be intact.
+            # Read only metadata here. Payload verification belongs to stage().
+            retained = os.path.join(parent['directory'], 'resume')
+            try:
+                saved = checkpoints.inspect_checkpoint(retained, previous['step'])
+            except (OSError, checkpoints.CheckpointError):
+                raise ProjectError('No record of a checked staged checkpoint and no intact copy remains. '
+                                   'Choose an earlier verified attempt.', 'stale') from None
+            if saved.run_id != previous['run'] or saved.identity != previous['identity']:
+                raise ProjectError('The retained staged checkpoint differs from the original selection.', 'stale')
+            parent['retained'] = retained, saved
+        elif evidence.get('status') != 'confirmed':
+            raise ProjectError('The staged checkpoint or the trainer confirmation in continuation.json '
+                               'failed verification. Choose an earlier verified attempt.', 'stale')
+        confirm(parent['output'], parent['continuation'])
+        if choice['step'] <= parent['continuation']['step']:
+            raise ProjectError('Choose a checkpoint after the step restored by this attempt.', 'invalid')
+    try:
+        item = checkpoints.inspect_checkpoint(parent['output'], choice['step'])
+    except (OSError, checkpoints.CheckpointError) as exc:
+        raise ProjectError(f'Cannot inspect the selected checkpoint. {exc}', 'stale') from None
+    if item.run_id != choice['run'] or item.identity != choice['identity']:
+        raise ProjectError('The selected checkpoint does not match that run and identity.', 'stale')
+    return parent, item
+
+
+def bind(inspection, made, choice, selected):
+    """Inspect metadata only. The copy and payload checks happen after approval."""
+    from . import builds
+    coverage = made.review
+    reference, = made['targets']
+    document = inspection.definitions[reference]
+    run = document.get('run', {})
+    if (coverage['steps'] != [dict(reference=reference, subjects=[])] or not made['buildable']
+            or not run.get('command') or run.get('local_inputs')
+            or any(s['scratch'] or s.get('adopted') for s in made['steps'])):
+        raise ProjectError('Continue one pending recipe command with its committed inputs already built.', 'invalid')
+    if any(word.split('=', 1)[0] in _FLAGS for word in run['command']):
+        raise ProjectError('Reserve --resume-from, --step and --identity for checkpoint selection.', 'invalid')
+    parent, item = selected
+    if (parent['definition'] != inspection.texts[reference] or not parent['dependencies']
+            or not builds.recorded_inputs(document, '', parent['inputs'])
+            or any(coverage['products'].get(edge['reference']) != edge['run_id']
+                   for edge in parent['inputs'].values())):
+        raise ProjectError('The recipe or its input runs changed since the selected attempt.', 'stale')
+    try:
+        if inspection.dependency_problem(reference, parent):
+            raise ProjectError('The selected attempt used different sources, settings or dependencies.', 'stale')
+        code, _ = inspection.proposal()
+    except snapshot.SnapshotError as exc:
+        raise ProjectError(str(exc), 'stale') from None
+    if choice.get('parent_commit'):
+        if code.commit != parent['commit']:
+            raise ProjectError('The selected archive differs from the interrupted run.', 'stale')
+        made['notes'].append(f'Use the original trainer at commit {code.commit}. Leave the checkout untouched. '
+                             'If a current product exists, keep it selected and save this result in run history.')
+    if coverage['commit'] not in (None, code.commit):
+        raise ProjectError('The checkout changed during checkpoint selection. Review a fresh plan.', 'stale')
+    coverage['commit'] = code.commit
+    made['continuation'] = dict(choice)
+    coverage['continuation'] = dict(choice)
+    made['notes'].append(f'Continue run {item.run_id} at step {item.step} from checkpoint {item.identity}. '
+                         f'Allow {item.size} extra bytes in the disk budget for staging. The command receives '
+                         '--resume-from, --step and --identity and must confirm restoration in continuation.json.')
+    if 'retained' in parent:
+        made['notes'].append('The previous builder left no verification result. The retained staged checkpoint '
+                             'must also pass verification before training starts.')
+
+
+def approved(plan, coverage, *, scratch, extra_env):
+    """Keep a private copy of the reviewed choice across confirmation callbacks."""
+    choice = (coverage or {}).get('continuation')
+    if choice is None and 'continuation' not in plan:
+        return None
+    _validate(choice)
+    selected = [s['reference'] for s in plan['steps'] if s['action'] == 'build']
+    if (choice != plan.get('continuation') or scratch or extra_env or plan.get('sweep') or plan.get('recover')
+            or choice.get('parent_commit', coverage.get('commit')) != coverage.get('commit')
+            or len(selected) != 1 or not selected[0].startswith('recipes/')
+            or selected != plan['targets'] or selected != coverage['targets']):
+        raise ProjectError('The checkpoint selection changed. Review a fresh plan.', 'stale')
+    return dict(choice)
+
+
+def prepare(project, prepared, choice):
+    """Compare the resolved runtime before creating an attempt or copying any state."""
+    from . import builds
+    parent, item = parent_checkpoint(project, prepared['reference'], choice)
+
+    def runtime(record):
+        return {key: value for key, value in record['env'].items() if key != builds.COMMIT_VARIABLE}
+
+    if (any(parent[key] != prepared[key] for key in ('definition', 'settings', 'dependencies', 'inputs', 'environment'))
+            or runtime(parent) != runtime(prepared)):
+        raise ProjectError('The recipe, input runs, sources, settings or runtime differ from the parent.', 'stale')
+    staged = os.path.join(prepared['directory'], 'resume')
+    prepared['argv'].extend(['--resume-from', staged, '--step', str(item.step), '--identity', item.identity])
+    prepared['continuation'] = dict(choice)
+    prepared['checkpoint'] = parent['output'], staged, item
+    if 'retained' in parent:
+        prepared['retained'] = parent['retained']
+
+
+def confirm(output, choice):
+    """The trainer attests to restoration. This cannot prove the semantics of arbitrary Python."""
+    try:
+        directory = os.open(output, folder.DIRECTORY_FLAGS)
+        try:
+            report = documents.decode(folder.read(directory, 'continuation.json', 4096))
+        finally:
+            os.close(directory)
+    except (OSError, folder.Unsafe, ValueError, RecursionError) as exc:
+        raise ProjectError(f'Cannot verify the trainer confirmation in continuation.json. {exc}', 'stale') from None
+    if (report.get('parent_run') != choice['run'] or report.get('parent_checkpoint') != choice['identity']
+            or type(report.get('restored_step')) is not int or report['restored_step'] != choice['step']):
+        raise ProjectError('The trainer reported a different checkpoint in continuation.json.', 'stale')
+    elapsed = report.get('restore_seconds')
+    if type(elapsed) in (int, float) and 0 <= elapsed <= 2**53 - 1 and math.isfinite(elapsed):
+        return elapsed
+    return None
+
+
+def _last_logged_step(output):
+    """Read one complete metric record, even if a crash left the next line unfinished."""
+    from .training import DIRECTORY, LINE_BYTES, METRICS
+
+    with ExitStack() as stack:
+        try:
+            directory = os.open(output, folder.DIRECTORY_FLAGS)
+            stack.callback(os.close, directory)
+            logs = os.open(DIRECTORY, folder.DIRECTORY_FLAGS, dir_fd=directory)
+            stack.callback(os.close, logs)
+            fd = os.open(METRICS, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=logs)
+            stack.callback(os.close, fd)
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                return None
+            offset = max(0, info.st_size - 2 * LINE_BYTES - 2)
+            raw = os.pread(fd, info.st_size - offset, offset)
+            if len(raw) != info.st_size - offset:
+                return None
+            complete, separator, _ = raw.rpartition(b'\n')
+            _, boundary, line = complete.rpartition(b'\n')
+            if not separator or (offset and not boundary) or len(line) > LINE_BYTES:
+                return None
+            row = documents.decode(line)
+        except (OSError, ValueError, RecursionError):
+            return None
+    step, elapsed = row.get('step'), row.get('time')
+    if (type(step) is int and 0 <= step < 2**53
+            and type(elapsed) in (float, int) and 0 <= elapsed < 2**53):
+        return step
+    return None
+
+
+def stage(prepared):
+    source, staged, item = prepared['checkpoint']
+    last = _last_logged_step(source)
+    gap = last - item.step if last is not None and last >= item.step else None
+    report = prepared['restoration'] = dict(status='not-staged', checkpoint_bytes=item.size,
+                                          last_logged_step=last, logged_step_gap=gap,
+                                          restore_seconds=None, verification_seconds=None)
+    start = time.monotonic()
+    try:
+        if item.size >= prepared['limits']['disk_bytes']:
+            raise ProjectError('The checkpoint alone would exhaust the run disk budget.', 'over-disk')
+        if 'retained' in prepared:
+            _check_copy(*prepared['retained'])
+        os.mkdir(staged, 0o700)
+        prepared['staged_checkpoint'] = staged
+        checkpoints.stage_checkpoint(source, staged, item)
+        report['status'] = 'unconfirmed'
+    finally:
+        report['staging_seconds'] = time.monotonic() - start
+
+
+def _check_copy(staged, item):
+    try:
+        with checkpoints.open_checkpoint(staged, item.step, identity=item.identity, compatibility=item.compatibility):
+            pass
+    except (OSError, checkpoints.CheckpointError) as exc:
+        raise ProjectError(f'Cannot verify the staged checkpoint. {exc}', 'stale') from None
+
+
+def verify_stage(prepared):
+    """Recheck even a failed command's input before removing the independent copy."""
+    _, staged, item = prepared['checkpoint']
+    report = prepared['restoration']
+    start = time.monotonic()
+    try:
+        _check_copy(staged, item)
+    except ProjectError:
+        report['status'] = 'damaged'
+        raise
+    finally:
+        report['verification_seconds'] = time.monotonic() - start
+    prepared['stage_checked'] = True
+
+
+def record_confirmation(prepared, output):
+    report = prepared['restoration']
+    report['restore_seconds'] = confirm(output, prepared['continuation'])
+    report['status'] = 'confirmed'

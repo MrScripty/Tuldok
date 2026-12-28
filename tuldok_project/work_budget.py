@@ -1,0 +1,482 @@
+"""Private training measurements and deterministic single-run projections."""
+from fractions import Fraction
+import math
+import os
+import stat
+from statistics import median
+
+from tuldok_log import memory, work
+
+from . import documents, launcher
+from .errors import ProjectError
+
+FILENAME = 'work.json'
+VARIABLE = work.VARIABLE
+LIMIT = 4096
+MEMORY_FILENAME = 'memory.json'
+MEMORY_VARIABLE = memory.VARIABLE
+MEMORY_LIMIT = 64 * 1024
+NS = 1_000_000_000
+DEFAULT_HOURS = 8
+MAX_RUNS = 16
+CANDIDATES = 64
+THREADS = ('omp_threads', 'mkl_threads', 'openblas_threads')
+
+
+def _read(directory, filename, limit, validate):
+    parent = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        try:
+            fd = os.open(filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        except FileNotFoundError:
+            return None
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not 0 < info.st_size <= limit:
+                raise ValueError
+            raw = os.read(fd, limit + 1)
+            if len(raw) != info.st_size:
+                raise ValueError
+        finally:
+            os.close(fd)
+    finally:
+        os.close(parent)
+    report = launcher._decode_json(raw.decode('utf-8'))
+    validate(report)
+    return report
+
+
+def capture_memory(directory):
+    """Keep completed phases even if a later allocation failed."""
+    try:
+        return _read(directory, MEMORY_FILENAME, MEMORY_LIMIT, memory.validate)
+    except (OSError, ValueError, OverflowError, RecursionError):
+        return {'status': 'invalid'}
+
+
+def _cadence(window):
+    return {name: p['every'] for name, p in window.get('phases', {}).items()}
+
+
+def _scheduled_cost(window, steps, field, initial):
+    """Scale the base cost separately from completed occurrences of each phase."""
+    phases = window['phases'].values()
+    if any(not p['count'] or p[field] is None for p in phases):
+        return None
+    remaining = initial - sum(p[field] for p in phases)
+    base = Fraction(remaining * steps, window['steps']) if field == 'elapsed_ns' else remaining
+    return base + sum(Fraction(p[field] * (steps // p['every']), p['count']) for p in phases)
+
+
+def _scheduled_time(window, steps):
+    return _scheduled_cost(window, steps, 'elapsed_ns', window['elapsed_ns'])
+
+
+def _capacity(window, outside_ns, hours):
+    available = max(0, round(hours * 3600 * NS) - outside_ns)
+    if 'phases' in window:
+        if any(not p['count'] for p in window['phases'].values()):
+            return None
+        # Each step costs at least its share of compute. Search complete
+        # steps only, including all phases due at the last boundary.
+        low, high = 0, available * window['steps'] // window['compute_ns'] + 1
+        while high - low > 1:
+            mid = (low + high) // 2
+            if _scheduled_time(window, mid) <= available:
+                low = mid
+            else:
+                high = mid
+        count = low * (window['units'] // window['steps'])
+        return count if count <= work.MAX_INT else None
+    count = available * window['units'] // window['elapsed_ns']
+    if 'training' in window:
+        per_step = window['units'] // window['steps']
+        count -= count % per_step
+    return count if count <= work.MAX_INT else None
+
+
+def capture(directory, seconds, gpu, output_size):
+    """After a successful command. An unusable observation must never invalidate the product."""
+    try:
+        window = _read(directory, FILENAME, LIMIT, work.validate)
+        if window is None:
+            return None
+        # The custodian rounds to milliseconds. Never infer negative fixed time.
+        outside = round(seconds * NS) - window['elapsed_ns']
+        if outside < -500_000:
+            raise ValueError
+        outside = max(0, outside)
+        if gpu and window['timing'] != 'synchronized':
+            return {'status': 'unsynchronized'}
+        size = output_size()
+        if sum(p['retained_bytes'] or 0 for p in window.get('phases', {}).values()) > size:
+            raise ValueError
+        return dict(status='measured', window=window, device='gpu' if gpu else 'cpu',
+                    output_bytes=size, outside_ns=outside,
+                    units_per_second=window['units'] * NS / window['elapsed_ns'],
+                    overnight_units=_capacity(window, outside, DEFAULT_HOURS))
+    except (OSError, ValueError, OverflowError, RecursionError):
+        return {'status': 'invalid'}
+
+
+def _measured(row):
+    report = row.get('work_report') or {}
+    if row['state'] != 'succeeded' or report.get('status') != 'measured':
+        reason = ('Pass a synchronization callback to WorkMeter for a GPU run.'
+                  if report.get('status') == 'unsynchronized' else 'Publish a valid WorkMeter window on success.')
+        raise ProjectError(f"Run {row['id']} has no usable work measurement. {reason}", 'not-ready')
+    return report
+
+
+def _schedule_projection(w, output_bytes, target, capacity):
+    per_step = w['units'] // w['steps']
+    steps = (target + per_step - 1) // per_step if target is not None else None
+    budget_steps = capacity // per_step if capacity is not None else None
+    if steps is not None and steps * per_step > work.MAX_INT:
+        raise ProjectError('The target rounded to whole steps exceeds the supported count.', 'invalid')
+
+    def storage(count):
+        if count is None:
+            return None
+        size = _scheduled_cost(w, count, 'retained_bytes', output_bytes)
+        return math.ceil(size) if size is not None and size <= work.MAX_INT else None
+
+    return dict(units_per_step=per_step, target_steps=steps, budget_steps=budget_steps,
+                target_output_bytes=storage(steps), budget_output_bytes=storage(budget_steps),
+                unobserved=sorted(name for name, p in w['phases'].items() if not p['count']),
+                counts={name: dict(target=steps // every if steps is not None else None,
+                                   budget=budget_steps // every if budget_steps is not None else None)
+                        for name, every in _cadence(w).items()})
+
+
+def _project(row, hours, target):
+    report = _measured(row)
+    w = report['window']
+    outside = report['outside_ns']
+
+    def scaled(count):
+        if count is None:
+            return None
+        result = (report['output_bytes'] * count + w['units'] - 1) // w['units']
+        return result if result <= work.MAX_INT else None
+
+    capacity = _capacity(w, outside, hours)
+    seconds = None
+    extra = {}
+    if 'training' in w and target is not None:
+        per_step = w['units'] // w['steps']
+        target = (target + per_step - 1) // per_step * per_step
+        if target > work.MAX_INT:
+            raise ProjectError('The target rounded to whole steps exceeds the supported count.', 'invalid')
+        extra['planned_units'] = target
+    if 'phases' in w:
+        schedule = _schedule_projection(w, report['output_bytes'], target, capacity)
+        extra['schedule'] = schedule
+        if target is not None:
+            target = schedule['target_steps'] * schedule['units_per_step']
+            duration = _scheduled_time(w, schedule['target_steps'])
+            if duration is not None:
+                seconds = float((outside + duration) / NS)
+    elif target is not None:
+        seconds = (outside + w['elapsed_ns'] * target / w['units']) / NS
+    return dict(run=row['id'], reference=row['reference'], commit=row['commit'], scratch=row['scratch'],
+                device=report['device'], window=w, seconds=row['seconds'],
+                units_per_second=report['units_per_second'], outside_seconds=outside / NS,
+                budget_units=capacity, budget_linear_output_bytes=scaled(capacity), target_seconds=seconds,
+                target_fits=None if target is None or capacity is None else target <= capacity,
+                fixed_output_bytes=report['output_bytes'], linear_output_bytes=scaled(target),
+                peak_compute_bytes=(row.get('gpu_report') or {}).get('peak_compute_bytes'),
+                **extra,
+                **({'memory_report': row['memory_report']} if row['memory_report'] else {}))
+
+
+def _training_controls(window):
+    cost = window.get('training')
+    if cost is not None:
+        return (cost['convention'], cost['variant'], cost['flops_per_step'], cost['warmup_steps'])
+
+
+def _differences(rows):
+    """Name mismatched controls without returning input bindings or environment values."""
+    checks = (
+        ('input runs', lambda row: row['inputs']),
+        ('environment', lambda row: row['environment']),
+        ('thread limits', lambda row: tuple(row.get(key) for key in THREADS)),
+        ('device selection', lambda row: (row['work_report']['device'], row['mask'])),
+        ('timing', lambda row: row['work_report']['window']['timing']),
+        ('phase schedule', lambda row: _cadence(row['work_report']['window'])),
+        ('checkpoint selection', lambda row: row['continuation']),
+    )
+    return [label for label, read in checks if any(read(row) != read(rows[0]) for row in rows[1:])]
+
+
+def _check_actual(source, actual, prediction):
+    report = _measured(actual)
+    left, right = prediction['window'], report['window']
+    controls = ('workload', 'unit', 'precision', 'context_length', 'batch_size')
+    if different := _differences([source, actual]):
+        raise ProjectError('Choose an observation with matching ' + ', '.join(different) + '.', 'invalid')
+    if (actual['id'] == source['id'] or any(left[key] != right[key] for key in controls)
+            or _training_controls(left) != _training_controls(right)
+            or (('phases' in left or 'training' in left)
+                and left['units'] * right['steps'] != right['units'] * left['steps'])):
+        raise ProjectError('Use a different run with matching workload, unit, settings, schedule, training cost, '
+                           'timing and environment.',
+                           'invalid')
+    if prediction['target_seconds'] is None:
+        raise ProjectError('Measure each scheduled phase in the pilot before checking actuals.', 'not-ready')
+    linear = prediction['linear_output_bytes']
+    size = report['output_bytes']
+    extra = {}
+    if 'schedule' in prediction:
+        predicted = prediction['schedule']['target_output_bytes']
+        extra['scheduled_output_error_bytes'] = None if predicted is None else predicted - size
+    return dict(run=actual['id'], seconds=actual['seconds'], output_bytes=size,
+                time_error_seconds=prediction['target_seconds'] - actual['seconds'],
+                fixed_output_error_bytes=prediction['fixed_output_bytes'] - size,
+                linear_output_error_bytes=None if linear is None else linear - size, **extra)
+
+
+def _observation(project, run):
+    """Leave logs, settings, products and unrelated environment variables out of the query."""
+    from . import builds
+    run_id = builds.find_run(project, run)
+    fields = ('id', 'reference', 'state', 'commit', 'scratch', 'seconds', 'work_report', 'gpu_report',
+              'memory_report', 'environment', 'inputs', 'continuation')
+    selection = ', '.join(fields) + (", env ->> 'CUDA_VISIBLE_DEVICES', env ->> 'OMP_NUM_THREADS',"
+                                     " env ->> 'MKL_NUM_THREADS', env ->> 'OPENBLAS_NUM_THREADS'")
+    names = (*fields, 'mask', *THREADS)
+    row = project._execute('SELECT ' + selection + ' FROM {schema}.runs WHERE id = %s', (run_id,)).fetchone()
+    return dict(zip(names, row, strict=True))
+
+
+def _common_cost(costs, ceiling):
+    """Greatest feasible common total with one or more timed steps in each arm."""
+    multiple = math.lcm(*(int(c['flops_per_step']) for c in costs))
+    minimum = max((c['warmup_steps'] + 1) * int(c['flops_per_step']) for c in costs)
+    minimum = (minimum + multiple - 1) // multiple * multiple
+    if minimum > work.MAX_FLOPS:
+        raise ProjectError('No supported common FLOP total. Change the update sizes.', 'invalid')
+    if ceiling < minimum:
+        raise ProjectError(f'No exact match under this ceiling. At least {minimum} FLOPs per run are needed '
+                           'for warmup and one or more timed updates.', 'invalid')
+    return ceiling // multiple * multiple
+
+
+def _check_cost_controls(rows):
+    first = rows[0]
+    reference = first['work_report']
+    for row in rows:
+        report = row['work_report']
+        w = report['window']
+        if 'training' not in w:
+            raise ProjectError(f"Run {row['id']} needs a TrainingCost estimate including warmup.", 'not-ready')
+        if row['continuation'] is not None:
+            raise ProjectError('Use fresh training runs. Continuations can omit earlier work.', 'invalid')
+        if (not w['precision'] or w['precision'] != reference['window']['precision']
+                or w['timing'] != reference['window']['timing'] or report['device'] != reference['device']
+                or not row['environment'] or row['environment'] != first['environment'] or row['mask'] != first['mask']
+                or w['training']['convention'] != reference['window']['training']['convention']):
+            raise ProjectError('Use one FLOP convention, explicit precision, timing, device and recorded environment.',
+                               'invalid')
+
+
+def _verify_cost(project, pilots, predictions, verify, total):
+    if (type(verify) not in (list, tuple) or len(verify) != len(pilots)
+            or not all(type(run) is str and run for run in verify)):
+        raise ProjectError('Supply one observed run per pilot in the same order.', 'invalid')
+    seen = {row['id'] for row in pilots}
+    checked = []
+    for pilot, forecast, run in zip(pilots, predictions, verify, strict=True):
+        row = _observation(project, run)
+        w = _measured(row)['window']
+        if row['id'] in seen:
+            raise ProjectError('Use distinct observed runs separate from all pilots.', 'invalid')
+        seen.add(row['id'])
+        if row['inputs'] != pilot['inputs'] or row['continuation'] is not None:
+            raise ProjectError('Each observation needs the pilot inputs and a fresh training run.', 'invalid')
+        result = _check_actual(pilot, row, forecast)
+        training = w['training']
+        if training['total_flops'] != str(total):
+            raise ProjectError(f"Run {row['id']} reports {training['total_flops']} estimated training FLOPs. "
+                               f"Expected {total} with {forecast['planned_steps']} timed updates.", 'invalid')
+        checked.append(dict(result, pilot=pilot['id'], reference=row['reference'], commit=row['commit'],
+                            scratch=row['scratch'], window=w))
+    return checked
+
+
+def _compute_budget(project, rows, hours, ceiling, verify):
+    _check_cost_controls(rows)
+    windows = [r['work_report']['window'] for r in rows]
+    total = _common_cost([w['training'] for w in windows], ceiling)
+    predictions = []
+    for row, w in zip(rows, windows, strict=True):
+        training = w['training']
+        updates = total // int(training['flops_per_step'])
+        steps = updates - training['warmup_steps']
+        units = steps * (w['units'] // w['steps'])
+        if updates > work.MAX_INT or units > work.MAX_INT:
+            raise ProjectError('Lower the FLOP ceiling to stay within supported step and unit counts.', 'invalid')
+        predictions.append(dict(_project(row, hours, units), planned_steps=steps, total_steps=updates))
+    checked = _verify_cost(project, rows, predictions, verify, total) if verify is not None else None
+    return dict(format='tuldok_compute_budget_v1', hours=hours, workload=windows[0]['workload'], unit=windows[0]['unit'],
+                convention=windows[0]['training']['convention'], ceiling_flops=str(ceiling), target_flops=str(total),
+                unused_flops=str(ceiling - total), runs=predictions, verified=checked)
+
+
+def repeat_summary(predictions):
+    """Descriptive spread across selected pilots, without assuming independent timings."""
+    if not 3 <= len(predictions) <= MAX_RUNS:
+        raise ProjectError(f'Choose 3 to {MAX_RUNS} matching pilot runs for a repeat forecast.', 'invalid')
+    times = [p['target_seconds'] for p in predictions]
+    if None in times:
+        raise ProjectError('Supply a work target and measure every scheduled phase in each pilot.', 'not-ready')
+    return dict(min_seconds=min(times), median_seconds=median(times), max_seconds=max(times),
+                within_time=sum(p['target_fits'] is True for p in predictions))
+
+
+def _repeat_controls(project, rows, observed):
+    """Check recorded scripts and bindings under the lock. Keep private values in the database."""
+    pilots = [row['id'] for row in rows]
+    actual = observed['id'] if observed else None
+    if actual in pilots:
+        raise ProjectError('Use an observation separate from all the pilots.', 'invalid')
+    first = rows[0]['work_report']['window']
+    if _differences(rows) or any(row['continuation'] is not None for row in rows):
+        raise ProjectError('Use fresh pilots with matching inputs, environment, thread limits, device and schedule.',
+                           'invalid')
+    for row in rows[1:]:
+        window = row['work_report']['window']
+        if any(window[key] != first[key] for key in ('steps', 'units', 'batch_size', 'context_length', 'precision')) or (
+                _training_controls(window) != _training_controls(first)):
+            raise ProjectError('Repeat the same measurement length, batch, context, precision and training cost.', 'invalid')
+    ids = pilots + ([actual] if actual else [])
+    records = project._execute("""
+        SELECT r.id, r.definition,
+               r.env = p.env AND r.dependencies = p.dependencies AND r.scratch = p.scratch
+               AND r.settings IS NOT DISTINCT FROM p.settings
+        FROM {schema}.runs r CROSS JOIN {schema}.runs p
+        WHERE p.id = %s AND r.id = ANY(%s) AND r.subject = ''
+        """, (pilots[0], ids)).fetchall()
+    if len(records) != len(ids) or not all(match for _, _, match in records):
+        raise ProjectError('Use matching recorded sources, settings and runtime variables for all runs.', 'invalid')
+    commands = [documents.decode(text).get('run', {}) for run, text, _ in records if run != actual]
+    if not commands[0].get('command') or any(command != commands[0] for command in commands):
+        raise ProjectError('Use the same recorded command and run definition for all repeat pilots.', 'invalid')
+
+
+def _median_actual(rows, predictions, observed, summary):
+    results = [_check_actual(row, observed, prediction) for row, prediction in zip(rows, predictions, strict=True)]
+    result = dict(results[0], time_error_seconds=summary['median_seconds'] - observed['seconds'])
+    for key in result:
+        if key.endswith('_error_bytes'):
+            values = [entry[key] for entry in results]
+            result[key] = None if None in values else median(values)
+    return result
+
+
+def budget(project, runs, *, hours=DEFAULT_HOURS, units=None, actual=None, flops=None, verify=None, repeats=False):
+    """Read only saved observations. Never launch a new job or infer work from log text."""
+    if (type(runs) not in (list, tuple) or not 1 <= len(runs) <= MAX_RUNS
+            or not all(type(run) is str and run for run in runs)):
+        raise ProjectError(f'Choose 1 to {MAX_RUNS} measured runs.', 'invalid')
+    if type(hours) not in (float, int) or not 1 / 3600 <= hours <= 8760:
+        raise ProjectError('Choose a time budget between one second and 8760 hours.', 'invalid')
+    if units is not None and (type(units) is not int or not 1 <= units <= work.MAX_INT):
+        raise ProjectError(f'Choose a positive whole work target up to {work.MAX_INT}.', 'invalid')
+    if type(repeats) is not bool or (repeats and (flops is not None or (units is None and actual is None))):
+        raise ProjectError('For repeated pilots, choose a work target or an observed run and omit FLOPs.', 'invalid')
+    if flops is not None:
+        if type(flops) is not int or not 1 <= flops <= work.MAX_FLOPS:
+            raise ProjectError('Use a positive whole FLOP ceiling of at most 40 digits.', 'invalid')
+        if units is not None or actual is not None:
+            raise ProjectError('For a FLOP ceiling, omit units and use verify for observed runs.', 'invalid')
+    elif verify is not None:
+        raise ProjectError('Specify the FLOP ceiling when verifying a compute budget.', 'invalid')
+    rows = [_observation(project, run) for run in runs]
+    if len({row['id'] for row in rows}) != len(rows):
+        raise ProjectError('Choose distinct runs.', 'invalid')
+    windows = [_measured(row)['window'] for row in rows]
+    if len({(w['workload'], w['unit']) for w in windows}) != 1:
+        raise ProjectError('Choose runs of the same workload with the same work unit.', 'invalid')
+    differences = _differences(rows)
+    if flops is not None:
+        result = _compute_budget(project, rows, hours, flops, verify)
+        if differences:
+            result['differences'] = differences
+        return result
+    observed = None
+    if actual is not None:
+        if (len(rows) != 1 and not repeats) or type(actual) is not str or not actual:
+            raise ProjectError('Compare one pilot with one observed run.', 'invalid')
+        observed = _observation(project, actual)
+        count = _measured(observed)['window']['units']
+        if units is not None and units != count:
+            raise ProjectError('The actual run measured a different number of units.', 'invalid')
+        units = count
+    predictions = [_project(row, hours, units) for row in rows]
+    extra = {}
+    checked = None
+    if repeats:
+        summary = repeat_summary(predictions)
+        _repeat_controls(project, rows, observed)
+        extra['repeats'] = summary
+        if observed:
+            checked = _median_actual(rows, predictions, observed, summary)
+    elif observed:
+        checked = _check_actual(rows[0], observed, predictions[0])
+    if differences:
+        extra['differences'] = differences
+    return dict(format='tuldok_budget_v1', hours=hours, target_units=units,
+                workload=windows[0]['workload'], unit=windows[0]['unit'], runs=predictions, actual=checked, **extra)
+
+
+def compare(project, runs, **options):
+    """Return one forecast and bounded choices from the same project read."""
+    forecast = budget(project, runs, **options)
+    rows = project._execute("""
+        SELECT id, reference, work_report -> 'window', work_report ->> 'device'
+        FROM {schema}.runs
+        WHERE state = 'succeeded' AND work_report ->> 'status' = 'measured'
+          AND work_report -> 'window' ->> 'workload' = %s
+          AND work_report -> 'window' ->> 'unit' = %s
+          AND NOT (id = ANY(%s))
+        ORDER BY queued_at DESC, id LIMIT %s
+        """, (forecast['workload'], forecast['unit'], [item['run'] for item in forecast['runs']],
+              CANDIDATES + 1)).fetchall()
+    choices = [dict(run=run, reference=ref, device=device, batch_size=w['batch_size'],
+                    context_length=w['context_length'], precision=w['precision'], units=w['units'])
+               for run, ref, w, device in rows[:CANDIDATES]]
+    return dict(forecast=forecast, candidates=choices, truncated=len(rows) > CANDIDATES)
+
+
+def verify_matrix(project, fits):
+    """Validate the complete panel before comparing any arms. Return only non-private observations."""
+    rows, observed, per_arm = [], {}, {}
+    for subject, (run, expected) in fits.items():
+        row = _observation(project, run)
+        report = _measured(row)
+        try:
+            window = report['window']
+            work.validate(window)
+        except (ValueError, KeyError, TypeError) as error:
+            raise ProjectError(f'Check the recorded work window for {run}.', 'invalid') from error
+        if window.get('training') != expected['training'] or window['steps'] != expected['steps']:
+            raise ProjectError(f'{subject} differs from the planned TrainingCost or timed step count. '
+                               f'Inspect run {run}.', 'invalid')
+        if rows and (row['inputs'] != rows[0]['inputs'] or any(
+                window[k] != rows[0]['work_report']['window'][k] for k in ('workload', 'unit'))):
+            raise ProjectError('Use the same training inputs, workload and unit for every fit.', 'invalid')
+        if rows and any(row[k] != rows[0][k] for k in THREADS):
+            raise ProjectError('Use equal OMP_NUM_THREADS, MKL_NUM_THREADS and OPENBLAS_NUM_THREADS across all '
+                               'fits. Check run.env and any thread overrides passed to build.', 'invalid')
+        arm = window['training']['variant']
+        size = (window['units'], window['batch_size'], window['context_length'], _cadence(window))
+        if size != per_arm.setdefault(arm, size):
+            raise ProjectError(f'Work per seed changed within {arm}. Check batch, context and cadence.', 'invalid')
+        if rows and row['commit'] != rows[0]['commit']:
+            raise ProjectError('Use the same training revision across all matrix fits.', 'invalid')
+        rows.append(row)
+        observed[subject] = dict(run=run, seconds=row['seconds'], device=report['device'], window=window)
+    _check_cost_controls(rows)
+    return observed

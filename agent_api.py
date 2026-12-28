@@ -763,12 +763,15 @@ PROJECT_FOLDER_OPERATIONS = frozenset('project.' + _row.name for _row in _projec
 _LOOKUP = {key: operation for operation in _OPERATIONS for key in (operation['operation_id'], operation['mcp_name'])}
 # Explicit locally implemented versions. No remotely supplied code or routes.
 _CONTRACTS = {op['operation_id']: {1: _copied(op)} for op in _OPERATIONS}
-# Decision review accepts guarded run IDs only through an explicitly selected v2.
-_decision_review_v2 = _project_folder_table.by_name('decision_review', contract_version=2)
-_CONTRACTS['project.decision_review'][2] = dict(
-    _copied(_CONTRACTS['project.decision_review'][1]),
-    inputSchema=_copied(_decision_review_v2.arguments), description=_decision_review_v2.summary,
-)
+# The folder table owns version-specific schemas. Routes, authority and effects stay fixed.
+for _version, _rows in _project_folder_table.EXTENSIONS.items():
+    for _row in _rows.values():
+        _name = 'project.' + _row.name
+        _extended = _copied(_CONTRACTS[_name][1])
+        _extended['inputSchema'] = _copied(_row.arguments)
+        _extended['description'] = _row.summary
+        _extended['outputSchema']['oneOf'][0]['properties']['result']['required'] = list(_row.result)
+        _CONTRACTS[_name][_version] = _extended
 # Activity changes the closed output schema, so installed snapshot v1 contracts
 # retain their exact identity and wire projection.
 for _name in ('project_snapshots.get','project_snapshots.open'):

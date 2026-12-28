@@ -298,6 +298,38 @@ def make_plan(definitions, targets, *, every=False, eligible=False, local=None, 
                                        if action == 'build' and current.get(name, {}).get('state') != 'built']
         if provided in ('freeze', 'annotate'):
             notes.extend(_task_notes(definitions, reference, document))
+        if provided == 'freeze':
+            settings = run.get('settings') or {}
+            if isinstance(settings.get('image_links'), list):
+                notes.append(f"{reference} keeps {len(settings['image_links'])} reviewed image pairs together. "
+                             'Both files of each pair must still be present, including excluded images.')
+            if settings.get('image_pixels') is False:
+                notes.append(f'{reference} skips image pixel checks. Re-encoded copies can cross splits.')
+            else:
+                notes.append(f'{reference} compares oriented RGB pixels when splitting image records. '
+                             'Use still images up to 25 MiB and 40 megapixels.')
+            if fields := settings.get('group_by'):
+                notes.append(f"{reference} keeps identical content and sources linked by {', '.join(fields)} "
+                             'together. It checks all input records, including those outside the selection.')
+            if clock := settings.get('temporal'):
+                interval = f"[{clock['start']}, {clock['end']}) in {clock['unit']} ticks, gap {clock['gap']}"
+                if 'source' in clock:
+                    notes.append(f"{reference} groups overlapping or close windows by {clock['source']} using "
+                                 f'{interval}. Separated windows can share a source across splits. '
+                                 'Use group_by for a whole-source holdout.')
+                else:
+                    validation = f"validation from {clock['validation_from']}, " if 'validation_from' in clock else ''
+                    notes.append(f"{reference} uses chronological splits with {interval}, {validation}"
+                                 f"test from {clock['test_from']}. Windows crossing a cutoff or gap are omitted "
+                                 'and listed in split-exclusions.jsonl. Check that all sources use the same clock.')
+                if not fields:
+                    notes.append(f'{reference} checks exact content. Source independence is unknown without group_by.')
+            elif not fields:
+                notes.append(f'{reference} preserves existing splits, including those of excluded copies. '
+                             'Assigned records or transcripts beside files can require checking the entire input.')
+                if sum(weight > 0 for weight in settings.get('shares', {}).values()) > 1:
+                    notes.append(f'{reference} groups exact duplicates. Source independence is unknown. '
+                                 'Set group_by to keep related records together.')
         if provided == 'import':
             settings = run.get('settings') or {}
             source = settings.get('source') if isinstance(settings, dict) else None
@@ -379,12 +411,25 @@ class ReviewedPlan(dict):
 
 
 def build_plan(project, targets, *, every=False, eligible=False, recover=False, working_files=False,
-               extra_env=None, targets_only=False):
+               extra_env=None, targets_only=False, continuation=None):
     """Review the selected products. A working-file plan also binds the commands it would start."""
     from . import builds
     require_build_mode(recover=recover, scratch=working_files)
-    inspection = builds.Inspection(project, working_env=dict(extra_env or {}) if working_files else None)
+    if continuation is not None and (every or eligible or recover or working_files or extra_env or len(targets) != 1
+                                     or not targets[0].startswith('recipes/')):
+        raise ProjectError('Choose one committed recipe without overrides for continuation.', 'invalid')
+    parent_commit = None
+    if continuation is not None:
+        from .continuation import bind, parent_checkpoint
+        # A builder may have disappeared since the attempt was last displayed.
+        builds.reap_orphans(project._connection, project.schema)
+        selected = parent_checkpoint(project, targets[0], continuation)
+        parent_commit = continuation.get('parent_commit')
+    inspection = builds.Inspection(project, working_env=dict(extra_env or {}) if working_files else None,
+                                   parent_commit=parent_commit)
     made, _, _ = _plans(project, targets, every=every, eligible=eligible, recover=recover, inspection=inspection)
+    if continuation is not None:
+        bind(inspection, made, continuation, selected)
     if targets_only:
         require_targets_only(made.review, targets)
     return made
@@ -421,6 +466,12 @@ def command_plans(inspection, targets, *, every=False, eligible=False, recover=F
     project, definitions = inspection.project, inspection.definitions
     requested = every_target(definitions) if every or eligible else targets
     built = builds.status(project, reproduction_targets=requested, recover=recover, inspection=inspection)
+    if inspection.parent_commit:
+        target, = targets
+        if built.get(target, {}).get('state') == 'built':
+            # This explicit attempt can coexist with the current product.
+            built = {**built, target: dict(built[target], state='out-of-date',
+                                          causes=['the selected checkpoint needs a separate attempt'])}
     local = {**environments.recorded_states(project._connection, project.schema),
              **{reference: entry['state'] for reference, entry in built.items()}}
     estimates = builds.stored_estimates(project, built=built, targets=requested, inspection=inspection)
@@ -468,10 +519,11 @@ def require_unblocked(made):
 
 
 def review(project, targets, *, every=False, eligible=False, recover=False, working_files=False, runtime=None,
-           expected=None, extra_env=None, targets_only=False):
+           expected=None, extra_env=None, targets_only=False, continuation=None):
     """Prepare the same decision for local and served callers. Advisory notes never authorize work."""
     made = build_plan(project, targets, every=every, eligible=eligible, recover=recover,
-                      working_files=working_files, extra_env=extra_env, targets_only=targets_only)
+                      working_files=working_files, extra_env=extra_env, targets_only=targets_only,
+                      continuation=continuation)
     return _finish_review(project, made, runtime, expected=expected)
 
 
@@ -506,6 +558,9 @@ def _finish_review(project, made, runtime, *, expected=None):
 def add_advice(project, made):
     """Explain a fresh plan without generating another approval token."""
     if made['counts']['build']:
+        if made.get('gpu_steps'):
+            from . import gpu_guard
+            made['notes'].append(gpu_guard.advice(made.review.get('gpu_policy')))
         free = machine.free_bytes(machine.home(project.project_id))
         if free is None:
             message = 'Free space on the product disk is unknown. Check it before requesting work.'
@@ -515,8 +570,9 @@ def add_advice(project, made):
                 message += ' Known disk budgets or estimates exceed free space. Review storage before running.'
         made['notes'].insert(0, message)
         if not made.get('scratch'):
-            made['notes'].append('During a committed build, changing HEAD or staging edits can invalidate completed '
-                                 'work. Keep this checkout clean. Use a separate Git worktree for parallel edits.')
+            made['notes'].append('Each launch requires a clean, approved checkout. Running custom steps and '
+                                 'recipes with explicit sources can finish across unrelated edits. Use a separate '
+                                 'Git worktree to keep the remaining plan runnable.')
     if made.get('scratch'):
         made['notes'].append('Using working files, including uncommitted changes. Avoid editing them during this run.')
     if any(step['action'] == 'built' and (step.get('scratch') or step.get('adopted')) for step in made['steps']):

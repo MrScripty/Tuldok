@@ -2,7 +2,7 @@
 
 Owns the command-line surface of the package: parsing arguments, printing
 reports as aligned text for a person or as one JSON document, and the exit
-status (0 done, 1 refused or failed, 2 usage error). `check` reads the folder
+status (0 done, 1 refused or failed, 2 usage error, 3 unmet optional analysis gate). `check` reads the folder
 alone (check.check_folder). `case-context` and `compare-saved-evidence` read
 committed Git evidence without a database. Other commands work on the folder's database
 copy through store.open_project: it opens the project (importing what changed
@@ -84,7 +84,7 @@ class UsageError(Exception):
 class _ProjectParser(argparse.ArgumentParser):
     def parse_args(self, args=None, namespace=None):
         words = list(sys.argv[1:] if args is None else args)
-        if not words or words[0] not in ('sources', 'script', 'trial') or words.count('--') < 2:
+        if not words or words[0] not in ('sources', 'capture', 'script', 'trial') or words.count('--') < 2:
             return super().parse_args(words, namespace)
 
         # Early Python 3.12 argparse strips a '--' from *each* positional.
@@ -158,6 +158,14 @@ def _parser(only=None):
     check.add_argument('folder', help='the project folder (the one holding tuldok.json)')
     check.add_argument('--no-code', action='store_true', help='do not look up paths in the code root')
     check.add_argument('--json', action='store_true', help='print the report as one JSON object')
+    doctor = commands.add_parser('doctor', help='check the local installation and optional project runtime',
+                                 description='Query local storage without opening a project. An explicitly chosen '
+                                             'trusted Python runs in isolation with CUDA hidden to compare package pins.')
+    doctor.add_argument('folder', nargs='?', help='optional project folder containing tuldok.json')
+    doctor.add_argument('--interpreter', help='absolute path of the trusted Python to check against a project')
+    doctor.add_argument('--environment', help='project environment name, required if there are multiple')
+    doctor.add_argument('--benchmark', help='check the committed summary and producer evidence before rebuilding')
+    doctor.add_argument('--json', action='store_true', help='print the checks and recovery actions as JSON')
     home = commands.add_parser('home', help="show the directory that holds every project's local home",
                                description="Show the directory that holds every project's local home, or save it "
                                            'as a setting with --set.')
@@ -305,16 +313,33 @@ def _parser(only=None):
     database.add_argument('folder', help='the project folder (the one holding tuldok.json)')
     database.add_argument('--database-url', help=f'the Postgres database; default ${DATABASE_VARIABLE}')
 
-    ordinary = argparse.ArgumentParser(add_help=False, parents=[database])
-    ordinary.add_argument('--environment', help='environment name, defaults to cpu')
+    ordinary = argparse.ArgumentParser(add_help=False)
+    ordinary.add_argument('--environment', help='environment name, defaults to the device name')
+    ordinary.add_argument('--device', choices=('cpu', 'cuda'), help='execution device, defaults to cpu')
     ordinary.add_argument('--source', action='append', default=[], help='additional relative source path')
-    ordinary.add_argument('--sources-from', metavar='FILE',
-                          help='reuse reviewed JSON from sources . -- python fit.py, plus any --source paths')
     ordinary.add_argument('--input', action='append', default=[], metavar='NAME=REFERENCE:OUTPUT')
     ordinary.add_argument('--seconds', type=int, help='wall limit for this step')
 
-    script = commands.add_parser('script', parents=[ordinary],
-                                 help='save a CPU Python command as a new step or benchmark. See docs/agent-quickstart.md',
+    capture = commands.add_parser('capture', parents=[ordinary],
+                                  help='suggest local sources and installed packages for an existing Python script',
+                                  description='Run a trusted Python for package metadata with CUDA hidden. '
+                                              'Review the JSON before saving with script PROJECT --from-preview FILE.')
+    capture.add_argument('folder', help='initialized project folder containing tuldok.json')
+    capture.add_argument('name', help='new step name')
+    capture.add_argument('argv', nargs='+', help='after -- give python, a script or -m module and arguments')
+    capture.add_argument('--interpreter', required=True, help='absolute path to a trusted Python interpreter')
+    capture.add_argument('--output', action='append', required=True, metavar='NAME=PATH')
+    capture.add_argument('--use', action='append', default=[], metavar='PACKAGE', help='also pin a plugin or extra')
+    capture.add_argument('--map', dest='mapping', action='append', default=[], metavar='IMPORT=DISTRIBUTION',
+                         help='specify the distribution providing a top-level import')
+    capture.add_argument('--ignore-import', action='append', default=[], metavar='IMPORT',
+                         help='omit an optional import after reviewing it')
+
+    configured = argparse.ArgumentParser(add_help=False, parents=[database, ordinary])
+    configured.add_argument('--sources-from', metavar='FILE',
+                            help='reuse reviewed JSON from sources . -- python fit.py, plus any --source paths')
+    script = commands.add_parser('script', parents=[configured],
+                                 help='save a Python command as a new step or benchmark. See docs/agent-quickstart.md',
                                  epilog='Save an unchanged --preview --for-save result with PROJECT --from-preview FILE. '
                                         'For another panel with the same evaluator, see tu vary --help.')
     script.add_argument('--output', action='append', metavar='NAME=PATH')
@@ -336,23 +361,26 @@ def _parser(only=None):
     pins.add_argument('--package', action='append', default=[], metavar='NAME=VERSION')
     pins.add_argument('--stdlib', action='store_true', help='declare Python with no third-party package requirements')
     script.add_argument('--python', help='Python version for a new environment, defaults to this major.minor')
-    trial = commands.add_parser('trial', parents=[ordinary],
+    trial = commands.add_parser('trial', parents=[configured],
                                 help='save and try a local Python step. To change a saved command see vary',
                                 epilog='Example: trial --cpu "$CPU" --use numpy --output cases=cases.csv project '
                                        'control -- python fit.py {output}/cases.csv')
     trial.add_argument('--output', action='append', required=True, metavar='NAME=PATH')
     trial.add_argument('name', help='new step name')
     trial.add_argument('argv', nargs='+', help='after -- give python, script and arguments')
-    trial.add_argument('--cpu', help='absolute path of a trusted local Python interpreter')
+    interpreter = trial.add_mutually_exclusive_group()
+    interpreter.add_argument('--cpu', help='absolute path of a trusted CPU Python interpreter')
+    interpreter.add_argument('--cuda', metavar='PYTHON',
+                             help='select CUDA with an absolute interpreter path. Include --use torch on first use')
     installed = trial.add_mutually_exclusive_group()
     installed.add_argument('--stdlib', action='store_true', help='declare Python with no third-party package requirements')
     installed.add_argument('--use', action='append', default=[], metavar='PACKAGE',
-                       help='pin an installed package from --cpu. Repeat for each package on first use')
+                       help='pin an installed package from --cpu or --cuda. Repeat for each package on first use')
     trial.add_argument('--env', action='append', default=[], metavar='NAME=VALUE', help='local variable. Use {env.DATA} as an argument to pin a file or directory passed with --env DATA=PATH')
     trial.add_argument('--yes', action='store_true', help='confirm this local exploratory command without a prompt')
 
     vary = commands.add_parser('vary', parents=[database],
-                               help='vary a CPU step or save a benchmark variant with --save-only',
+                               help='vary a step or save a benchmark variant with --save-only',
                                epilog='Example: vary project baseline second --replace baseline=validation '
                                       '--output rows=validation.csv --preview. Benchmark: vary project benchmarks/score '
                                       'NAME --module NAME.model --replace validation=matched --cases 8 --preview. '
@@ -442,6 +470,16 @@ def _parser(only=None):
     showing.add_argument('--subject', help='only this subject')
     showing.add_argument('--metric', help='only this metric id')
     showing.add_argument('--group', help="only this group key; '' for the ungrouped rows")
+    cases = add('cases', [reading], 'rank current cases and show their committed producing runs')
+    cases.add_argument('benchmark', help='the benchmark name or benchmarks/name')
+    cases.add_argument('--subject', required=True, help='the subject to rank')
+    cases.add_argument('--metric', required=True, help='the metric id, worst first when a direction is declared')
+    cases.add_argument('--group', default='', metavar='KEY=VALUE', help='only rows containing this group')
+    cases.add_argument('--baseline', help='compare with this subject on matching cases and full groups')
+    cases.add_argument('--rank', choices=('value', 'regression'), default='value',
+                       help='rank by subject value (default) or deterioration relative to --baseline')
+    cases.add_argument('--offset', type=int, default=0, help='number of ranked rows to skip (default 0)')
+    cases.add_argument('--limit', type=_positive, default=10, help='number of rows to show (default 10, maximum 50)')
     values = add('values', [reading], "show a subject's per-case values held on this machine")
     values.add_argument('benchmark', help='a benchmark, for example rollout or benchmarks/rollout')
     values.add_argument('--subject', required=True, help='the subject')
@@ -481,6 +519,10 @@ def _parser(only=None):
     building.add_argument('--all', action='store_true', help='build every dataset, recipe, step and benchmark')
     building.add_argument('--eligible', action='store_true', help='build all targets except blocked chains')
     for command in (planning, building):
+        command.add_argument('--continue-from', nargs=3, metavar=('RUN', 'STEP', 'IDENTITY'),
+                             help='restore one interrupted recipe from an exact checkpoint listed by tu run --json')
+        command.add_argument('--parent-commit', metavar='ID',
+                             help='with --continue-from, use the interrupted run’s full Git commit despite later edits')
         command.add_argument('--targets-only', action='store_true',
                              help='refuse builds outside the named targets, including training dependencies')
         command.add_argument('--recover', action='store_true',
@@ -586,6 +628,52 @@ def _parser(only=None):
     cancelling.add_argument('run', help='a run id, or at least its first six characters')
     stopping = add('stop', [reading], 'for a run whose build is gone: kill what it left running and mark it unknown')
     stopping.add_argument('run', help='a run id, or at least its first six characters')
+    matrix = add('matrix', [reading], 'preview, save or analyse a matched multi-seed study')
+    matrix.add_argument('design', help='matrix design JSON file or - for stdin')
+    matrix.add_argument('--finalist', metavar='ARM', help='select one arm for a separate test panel')
+    mode = matrix.add_mutually_exclusive_group()
+    mode.add_argument('--save', metavar='REVIEW', help='save the reviewed definitions without running them')
+    mode.add_argument('--report', action='store_true', help='verify fit costs and compare current products')
+    paired = add('uncertainty', [reading], 'compare paired fits, cases, sources or timing sessions')
+    paired.add_argument('metric', help='benchmark metric ID')
+    paired.add_argument('--unit', choices=('fit', 'fit-case', 'fit-source', 'case', 'source', 'session'), required=True,
+                        help='use fit-case or fit-source to resample paired seeds and a shared evaluation panel')
+    paired.add_argument('--pair', nargs=2, metavar=('BASELINE', 'CANDIDATE'), required=True, action='append',
+                        help='benchmark run IDs or prefixes, repeat for paired fit seeds')
+    paired.add_argument('--group-by', action='append', metavar='KEY',
+                        help='benchmark group field, repeat from outermost source or session to innermost subgroup')
+    paired.add_argument('--limit', type=int, default=20, help='show 1 to 1000 unit and missing examples (default 20)')
+    paired.add_argument('--require-interval', action='store_true', help='exit with status 3 if no interval is available')
+    audit = add('contamination', [reading], 'check two data runs for training and benchmark overlap')
+    audit.add_argument('training', help='training data run ID or prefix, all records by default')
+    audit.add_argument('benchmark', help='benchmark data run ID or prefix, all records by default')
+    audit.add_argument('--train-split', metavar='NAME', help='restrict training records to this split')
+    audit.add_argument('--benchmark-split', metavar='NAME', help='restrict benchmark records to this split')
+    audit.add_argument('--group-by', action='append', metavar='FIELD',
+                       help='also check source labels such as meta.speaker (repeat for more fields)')
+    audit.add_argument('--phrase-words', type=int, metavar='N', help='also check contiguous phrases of 2 to 64 words')
+    audit.add_argument('--skip-image-pixels', action='store_true',
+                       help='skip decoded image checks and rely on bytes and other source evidence')
+    audit.add_argument('--image-rmse', type=int, metavar='N',
+                       help='review similar images with smoothed 16 × 16 RGB thumbnail RMSE at most N (0 to 32)')
+    audit.add_argument('--image-review', metavar='FILE.html',
+                       help='save private offline previews of the shown candidates (requires --image-rmse)')
+    audit.add_argument('--image-offset', type=int, default=0, metavar='N',
+                       help='skip the first N ranked image cases when displaying or exporting examples')
+    audit.add_argument('--limit', type=int, default=20, help='show 1 to 1000 matching benchmark cases (default 20)')
+    audit.add_argument('--fail-on-overlap', action='store_true',
+                       help='exit with status 3 for overlap or requested image review candidates')
+    budget = add('budget', [reading], 'forecast training time, work and storage from completed runs')
+    budget.add_argument('runs', nargs='+', metavar='RUN', help='one to sixteen measured run IDs or prefixes')
+    budget.add_argument('--hours', type=float, default=8, help='time available in hours (default 8)')
+    budget.add_argument('--units', type=int, help='total work target in the measured unit')
+    budget.add_argument('--actual', metavar='RUN', help='check the forecast against another compatible measured run')
+    budget.add_argument('--repeats', action='store_true',
+                        help='summarize 3 to 16 matching pilots with --units or --actual')
+    budget.add_argument('--flops', type=int, metavar='N',
+                        help='match declared training FLOPs per run up to this ceiling, including warmup')
+    budget.add_argument('--verify', nargs='+', metavar='RUN',
+                        help='check observed runs in pilot order against the common FLOP target')
     estimating = add('estimate', [reading], "run the estimate commands of what would be built, and store what they print")
     estimating.add_argument('targets', nargs='*', metavar='TARGET', help='references, for example recipes/pilot-dense-k1')
     estimating.add_argument('--all', action='store_true', help='estimate every dataset, recipe, step and benchmark')
@@ -989,6 +1077,79 @@ def _results(project, arguments):
                  *(_number(getattr(item.row, name)) for name in results_format.STATISTICS),
                  item.row.produced, item.origin) for item in stored)])
     return 0
+
+
+def _case_producers(subject, result, trace_reason):
+    print(f'{subject} producing runs')
+    _columns([('reference', 'run', 'commit'),
+              *((item['reference'], item['run'], item['commit']) for item in result['lineage'])])
+    if result['truncated']:
+        print('Only part of the input history is shown.')
+    if trace_reason:
+        print(trace_reason)
+    else:
+        print('Prediction trace for the first row')
+        _columns([('step', 'target', 'prediction', 'value'),
+                  *((row['step'] if row['step'] is not None else '-', json.dumps(row['target']),
+                     json.dumps(row['prediction']), row['value']) for row in result['trace'])])
+
+
+def _case_table(page):
+    if not page['rows']:
+        print(page['reason'])
+        return
+    comparison = page.get('comparison', {})
+    direction = 'smallest first' if page['better'] == 'higher' else 'largest first'
+    if page['rank'] == 'regression':
+        direction = f"worst change first against {page['baseline']} (difference = value minus baseline)"
+    start = page['offset'] + 1
+    print(f"{page['subject']} by {page['metric']}, {direction}. "
+          f"Rows {start}–{start + len(page['rows']) - 1} of {page['total']}.")
+    header = ('case', 'group', 'value')
+    if 'counts' in comparison:
+        header += ('baseline',)
+    if page['rank'] == 'regression':
+        header += ('difference', 'outcome')
+    table = [header]
+    for row in page['rows']:
+        value = row['value'] if row['value'] is not None else json.dumps(row['reason'])
+        cells = (json.dumps(row['case']), json.dumps(row['group']) if row['group'] else '-', value)
+        if 'baseline' in row:
+            cells += (row['baseline'] if row['baseline'] is not None else json.dumps(row['baseline_reason']),)
+        if 'difference' in row:
+            cells += (row['difference'] if row['difference'] is not None else '-', row['outcome'])
+        table.append(cells)
+    _columns(table)
+    _case_producers(page['subject'], page, page['reason'])
+    if 'counts' in comparison:
+        print('Candidate vs baseline across all matching groups, ' +
+              ', '.join(f'{key} {value}' for key, value in comparison['counts'].items()))
+        _case_producers(page['baseline'], comparison, comparison['trace_reason'])
+    elif comparison:
+        print(comparison['reason'])
+
+
+def _cases(project, arguments):
+    from . import case_inspection
+
+    if arguments.limit > case_inspection.PAGE:
+        raise UsageError(f'Choose --limit up to {case_inspection.PAGE}.')
+    if not 0 <= arguments.offset < 2**31:
+        raise UsageError('Choose --offset between 0 and 2147483647.')
+    if arguments.rank == 'regression' and not arguments.baseline:
+        raise UsageError('Choose --baseline SUBJECT to rank regressions.')
+    page = case_inspection.inspect(project, arguments.benchmark, arguments.subject, arguments.metric,
+                                   group=arguments.group, offset=arguments.offset, baseline=arguments.baseline,
+                                   rank=arguments.rank)
+    doc = project.definition_record('benchmarks/' + arguments.benchmark)['document']
+    metric = next(item for item in doc['metrics'] if item['id'] == arguments.metric)
+    page.update(benchmark=arguments.benchmark, subject=arguments.subject, metric=arguments.metric, rank=arguments.rank,
+                better=metric.get('better', 'none'), baseline=arguments.baseline, rows=page['rows'][:arguments.limit])
+    if arguments.json:
+        _json(page)
+    else:
+        _case_table(page)
+    return 0 if page['rows'] and not page.get('comparison', {}).get('reason') else 1
 
 
 def _values(project, arguments):
@@ -1416,7 +1577,17 @@ def _plan_lines(plan, *, local_preview=False):
 
 
 def _plan_options(arguments):
-    return dict(targets=arguments.targets, every=arguments.all, eligible=arguments.eligible, recover=arguments.recover,
+    continuation = None
+    if arguments.continue_from:
+        run, step, identity = arguments.continue_from
+        if not step.isascii() or not step.isdecimal() or len(step) > 19:
+            raise UsageError('Supply a nonnegative checkpoint step.')
+        continuation = dict(run=run, step=int(step), identity=identity)
+    if arguments.parent_commit is not None:
+        if continuation is None:
+            raise UsageError('Use --parent-commit with --continue-from RUN STEP IDENTITY.')
+        continuation['parent_commit'] = arguments.parent_commit
+    return dict(continuation=continuation, targets=arguments.targets, every=arguments.all, eligible=arguments.eligible, recover=arguments.recover,
                 targets_only=arguments.targets_only)
 
 
@@ -1438,6 +1609,8 @@ def _plan(project, arguments):
             raise UsageError('Keep the private review outside the project and Git.')
         choice = dict(format=operations.BUILD_REVIEW_FORMAT, project=project.project_id, targets=made['targets'],
                       every=made['every'], recover=made.get('recover', False), review=made['review'])
+        if 'continuation' in made:
+            choice['continuation'] = made['continuation']
         _write_comparison(arguments.save_review, choice, label='build review')
     if arguments.json:
         _json(made)
@@ -1529,6 +1702,38 @@ def _run_name(row):
     return row['reference'] + (f' {row["subject"]}' if row['subject'] else '')
 
 
+def _show_memory(report):
+    from tuldok_log.memory import GROUPS
+
+    if report.get('status') == 'invalid':
+        print('Tensor storage unavailable. Check the private memory report.')
+        return
+    print('Observed tensor storage · Shared bytes count once · A dash means unreported')
+    rows = [('phase', 'device', *GROUPS, 'total')]
+    details = []
+    for sample in report['samples']:
+        phase = sample['phase']
+        if sample['skipped_tensors']:
+            details.append(f"{phase} · Partial observation · {_plural(sample['skipped_tensors'], 'tensor')} skipped")
+        if not sample['devices']:
+            details.append(f'{phase} · No measurable tensor storage')
+        for device, record in sample['devices'].items():
+            amounts = [record[group + '_bytes'] for group in GROUPS]
+            rows.append((phase, device, *('-' if value is None else _size(value) for value in amounts),
+                         _size(record['tensor_bytes'])))
+            if device.startswith('cuda:'):
+                stats = record['allocator']
+                message = 'PyTorch allocator unavailable'
+                if stats:
+                    message = (f"PyTorch allocated {_size(stats['allocated_bytes'])}, reserved {_size(stats['reserved_bytes'])}"
+                               f" · Peak allocated {_size(stats['peak_allocated_bytes'])},"
+                               f" peak reserved {_size(stats['peak_reserved_bytes'])}")
+                details.append(f'{phase} · {device} · {message}')
+    _columns(rows)
+    for line in details:
+        print(line)
+
+
 def _show_run(row, event):
     import shlex
 
@@ -1545,6 +1750,60 @@ def _show_run(row, event):
             ('exit status', '-' if row['exit_status'] is None else row['exit_status']),
             ('seconds', _seconds(row['seconds'])), ('size', '-' if row['bytes'] is None else _size(row['bytes'])),
             ('strays', '-' if row['strays'] is None else row['strays'])]
+    if work := row.get('work_report'):
+        if work['status'] == 'measured':
+            w = work['window']
+            rows.extend([('measured work', f"{w['units']} {w['unit']} over {w['steps']} steps ({w['timing']})"),
+                         ('throughput', f"{_rate(work['units_per_second'])} {w['unit']}/s"),
+                         ('input wait', f"{w['data_wait_ns'] / 1e9:.5g} s"),
+                         ('compute', f"{w['compute_ns'] / 1e9:.5g} s"),
+                         ('8 h estimate', _capacity(work['overnight_units'], w['unit']))])
+            for name, p in w.get('phases', {}).items():
+                kept = _size(p['retained_bytes']) if p['retained_bytes'] is not None else 'unknown'
+                text = (f"{p['count']} observed in {p['elapsed_ns'] / 1e9:.5g} s, retained {kept}"
+                        if p['count'] else 'unobserved, extend the pilot')
+                rows.append((name, f"Every {_plural(p['every'], 'step')} · {text}"))
+            if training := w.get('training'):
+                rows.extend([('training estimate', f"{training['total_flops']} FLOPs · {training['convention']}"),
+                             ('cost per update', f"{training['flops_per_step']} FLOPs · {training['variant']}"),
+                             ('warmup included', _plural(training['warmup_steps'], 'update'))])
+        else:
+            rows.append(('work measurement', work['status']))
+    if gpu := row.get('gpu_report'):
+        def memory(value):
+            return 'unavailable' if value is None else f'{value / 1048576:.2f}'.rstrip('0').rstrip('.') + ' MiB'
+
+        policy = gpu['policy']
+        limit = policy['limit_mib']
+        utilization = gpu['peak_utilization_pct']
+        rows.extend([('desktop reserve', f"{policy['reserve_mib']} MiB"),
+                     ('compute limit', f'{limit} MiB' if limit else 'unset'),
+                     ('GPU memory', memory(gpu['total_bytes'])),
+                     ('initial free', memory(gpu['initial_free_bytes'])),
+                     ('minimum free', memory(gpu['min_free_bytes'])),
+                     ('GPU samples', gpu['samples']),
+                     ('sampled peak compute', memory(gpu['peak_compute_bytes'])),
+                     ('sampled peak GPU use', 'unavailable' if utilization is None else f'{utilization}%')])
+        if gpu['stop']:
+            rows.append(('GPU stop', gpu['stop']))
+    if selected := row.get('continuation'):
+        rows.append(('selected checkpoint', f"{selected['run']} step {selected['step']}  {selected['identity']}"))
+        if 'parent_commit' in selected:
+            rows.append(('original trainer commit', selected['parent_commit']))
+        if report := row.get('restoration'):
+            rows.append(('restoration', report['status']))
+            if report['last_logged_step'] is not None:
+                rows.append(('parent last logged step', report['last_logged_step']))
+            gap = report['logged_step_gap']
+            rows.append(('logged step gap', 'unknown' if gap is None else gap))
+            for field, label in [('staging_seconds', 'staging'), ('restore_seconds', 'trainer-reported restore'),
+                                 ('verification_seconds', 'post-run verification')]:
+                duration = report[field]
+                rows.append((label, 'unknown' if duration is None else f'{duration:.4g} s'))
+            if report['status'] != 'confirmed':
+                rows.append(('recovery', 'Use an earlier verified attempt.'))
+        else:
+            rows.append(('restoration', 'No verification result recorded.'))
     for name, used in sorted((row['inputs'] or {}).items()):
         label = 'subject recipe' if name == '{recipe}' else f'input {name}'
         output = f' ({used["output"]})' if used.get('output') else ''
@@ -1553,12 +1812,23 @@ def _show_run(row, event):
         rows.append((f'task {task}', f'{read["file"]}, sha256 {(read["sha256"] or "none (no file)")[:16]}'))
     product = row['product']
     if product is not None:
+        inactive = 'in run history' if selected and selected.get('parent_commit') else 'no longer current'
         rows.append(('product', product['directory'] + ('  (adopted)' if product['adopted'] else '')
-                     + ('' if product['current'] else '  (no longer current)')))
+                     + ('' if product['current'] else f'  ({inactive})')))
         for name, output in sorted(product['outputs'].items()):
             rows.append((f'output {name}', f'{output["path"]}  {output["role"]}  {_size(output["bytes"])}'))
-    rows.append(('progress', _event_words(event)))
+    rows.append(('progress', 'Waiting for the GPU' if row.get('waiting_for_gpu') else _event_words(event)))
+    recovery = row.get('recovery')
+    if recovery and recovery['status'] == 'listed':
+        latest = recovery['checkpoints'][-1]
+        rows.append(('checkpoints', f'{recovery["count"]} listed, contents unchecked'))
+        rows.append(('latest step', latest['step']))
+        rows.append(('checkpoint id', latest['identity']))
+    elif recovery and recovery['status'] != 'none':
+        rows.append(('checkpoints', f'{recovery["status"]}. Check the run output before continuing.'))
     _columns(rows)
+    if row.get('memory_report'):
+        _show_memory(row['memory_report'])
     if row['problem']:
         print()
         for line in _wrapped(row['problem'], ''):
@@ -1580,7 +1850,7 @@ def _log_section(name, text, size):
 
 def _show_progress(found):
     _columns([('run', found['id']), ('reference', _run_name(found)), ('state', found['state']),
-              ('progress', _event_words(found['event']))])
+              ('progress', 'Waiting for the GPU' if found.get('waiting_for_gpu') else _event_words(found['event']))])
     for name in ('stdout', 'stderr'):
         _log_section(name, found[name], found[f'{name}_bytes'])
 
@@ -1612,11 +1882,18 @@ def _single_run(arguments, dsn):
     options = {'rebind': arguments.rebind, 'on_conflict': arguments.on_conflict}
     if arguments.command == 'progress' and arguments.follow:
         first = True
+        waiting = False
         for item in builds.follow(arguments.folder, arguments.run, dsn=dsn, **options):
             if arguments.json:
                 print(json.dumps(item, ensure_ascii=False, default=str), flush=True)
             else:
                 _follow_pass(item, first)
+                if item['run'].get('waiting_for_gpu') and not waiting:
+                    print('Waiting for the GPU', flush=True)
+                    waiting = True
+                elif waiting and not item['run'].get('waiting_for_gpu') and not item['ended']:
+                    print('GPU wait ended', flush=True)
+                    waiting = False
             first = False
         return 0
     with builds.opened(arguments.folder, dsn, **options) as project:
@@ -1638,6 +1915,12 @@ def _single_run(arguments, dsn):
         return 0
     found = launcher.progress(row['directory'])
     if arguments.command == 'run':
+        if builds.waiting_for_gpu(row):
+            row['waiting_for_gpu'] = True
+        if row['reference'].startswith('recipes/'):
+            from . import training
+            output = os.path.join(row['directory'], builds.OUTPUT) if row['directory'] else None
+            row['recovery'] = training.recovery(training.Run(row['id'], row['state'], output))
         if arguments.json:
             _json({**row, 'event': found['event']})
         else:
@@ -1685,6 +1968,263 @@ def _stop(arguments, dsn):
     else:
         print(f'Its state, {done["state"]}, is unchanged.')
     return 1 if done['remaining'] else 0
+
+
+def _rate(value):
+    if value < 0.01:
+        return f'{value:.4g}'
+    return f'{value:,.2f}'.rstrip('0').rstrip('.')
+
+
+def _capacity(units, unit):
+    return 'unavailable' if units is None else f'{units} {unit}'
+
+
+def _show_schedule(item, unit, target):
+    schedule = item['schedule']
+    key = 'target' if target else 'budget'
+    steps = schedule[key + '_steps']
+    size = schedule[key + '_output_bytes']
+    print(f"{item['run'][:12]} · Scheduled work")
+    if steps is not None:
+        print(f"{_plural(steps, 'whole step')} · {steps * schedule['units_per_step']} {unit} · Scheduled output",
+              _size(size) if size is not None else 'unavailable')
+    rows = [('phase', 'every (steps)', 'observed', 'total (s)', 'retained', 'projected count')]
+    for name, phase in item['window']['phases'].items():
+        kept = phase['retained_bytes']
+        count = schedule['counts'][name][key]
+        rows.append((name, phase['every'], phase['count'], f"{phase['elapsed_ns'] / 1e9:.5g}",
+                     _size(kept) if kept is not None else 'unknown', count if count is not None else '-'))
+    _columns(rows)
+    if schedule['unobserved']:
+        print('Extend the pilot to measure ' + ', '.join(schedule['unobserved']) + ' before estimating time.')
+
+
+def _show_compute_budget(result):
+    print(f"Training estimate · {result['convention']} · {result['target_flops']} FLOPs per run including warmup")
+    print(f"Ceiling {result['ceiling_flops']} · Unused {result['unused_flops']} FLOPs per run")
+    rows = [('pilot', 'variant', 'pilot FLOPs', 'FLOPs/update', 'warmup', 'timed steps', 'total steps',
+             'timed ' + result['unit'])]
+    for item in result['runs']:
+        cost = item['window']['training']
+        rows.append((item['run'][:12], cost['variant'], cost['total_flops'], cost['flops_per_step'],
+                     cost['warmup_steps'], item['planned_steps'], item['total_steps'], item['planned_units']))
+    _columns(rows)
+    if result['verified']:
+        print('Verified declared training totals against these pilots')
+        _columns([('pilot', 'observed', 'estimated FLOPs', 'elapsed (s)', 'forecast error (s)'),
+                  *((r['pilot'][:12], r['run'][:12], r['window']['training']['total_flops'],
+                     f"{r['seconds']:.5g}", f"{r['time_error_seconds']:+.5g}") for r in result['verified'])])
+    print('These are trainer estimates. Check data, seeds, code and hardware before interpreting quality.')
+
+
+def _crossed_units(result):
+    axes = result['axes']
+    print(f"Paired fits crossed with panel units · {_plural(axes['fits'], 'fit pair')} × "
+          f"{_plural(axes['panel_units'], axes['panel_unit'])}. Independence is a study assumption.")
+
+
+def _matrix(arguments, dsn):
+    from . import builds, matrix
+
+    design = _read_object(arguments.design, 'matrix design', regular=True, preserve_numbers=True)
+    with builds.opened(arguments.folder, dsn, rebind=arguments.rebind, on_conflict=arguments.on_conflict) as project:
+        result = matrix.run(project, design, save=arguments.save, report=arguments.report, finalist=arguments.finalist)
+    if arguments.json:
+        _json(result)
+    else:
+        print(f"{result['target']} · {result['action']} · {len(result['seeds'])} seeds · "
+              f"{result['per_fit_flops']} estimated training FLOPs per fit")
+        print(f"Total planned training FLOPs {result['training_flops']}. Final evaluation reuses fits.")
+        if 'uncertainty' in result:
+            analysis = result['uncertainty']
+            print('Uncertainty', ' · '.join([analysis['unit'], *analysis.get('group_by', [])]))
+        _columns([('arm', 'warmup', 'timed steps', 'FLOPs/update'),
+                  *((name, p['training']['warmup_steps'], p['steps'], p['training']['flops_per_step'])
+                    for name, p in result['plans'].items())])
+        if 'review' in result:
+            print('Definitions', ', '.join(result['definitions']))
+            if result['action'] == 'preview':
+                print('To save these definitions repeat with --save', result['review'])
+            else:
+                print('Review and commit the definitions, then plan and build', result['target'])
+        for name, item in result.get('comparisons', {}).items():
+            print(f"{name} minus {result['control']} · {result['metric']} · {item['status']}")
+            if 'axes' in item:
+                _crossed_units(item)
+            if item['estimate']:
+                estimate = item['estimate']
+                print(f"Difference {estimate['difference']:+.6g} "
+                      f"({estimate['candidate']:.6g} minus {estimate['baseline']:.6g})")
+            if item['interval']:
+                interval = item['interval']
+                print(f"95% paired bootstrap interval [{interval['low']:+.6g}, {interval['high']:+.6g}]")
+            changes = result['regressions'][name]
+            if changes:
+                print(f"Mean score worsened on {changes['worse']} of {changes['cases']} cases.")
+                for example in changes['examples']:
+                    print(f"  {example['case']!r}  {example['difference']:+.6g}")
+            for note in item['issues'] + item['warnings']:
+                print(note)
+        for note in result['warnings']:
+            print(note)
+    return 0 if result.get('complete', True) else 3
+
+
+def _uncertainty(arguments, dsn):
+    from . import builds, study_runs, uncertainty
+
+    fields = uncertainty.options(arguments.unit, arguments.group_by, arguments.limit)
+    with builds.opened(arguments.folder, dsn, rebind=arguments.rebind, on_conflict=arguments.on_conflict) as project:
+        study = study_runs.read(project, arguments.metric, arguments.pair)
+    result = uncertainty.analyse(study, unit=arguments.unit, group_by=fields, limit=arguments.limit)
+    interval = result['interval']
+    if arguments.json:
+        _json(result)
+    else:
+        print(f"{result['benchmark']['reference']} · {arguments.metric} · {result['status']}")
+        if 'axes' in result:
+            _crossed_units(result)
+        else:
+            print(f"Paired {arguments.unit} units: {result['units']}. Independence is a study assumption.")
+        _columns([('baseline', 'candidate', 'paired rows', 'missing'),
+                  *((pair['baseline']['run'][:12], pair['candidate']['run'][:12], pair['paired'], pair['missing'])
+                    for pair in result['pairs'])])
+        estimate = result['estimate']
+        if estimate:
+            print(f"Candidate minus baseline: {estimate['difference']:+.6g} "
+                  f"({estimate['candidate']:.6g} minus {estimate['baseline']:.6g})")
+        if interval:
+            print(f"95% paired bootstrap interval [{interval['low']:+.6g}, {interval['high']:+.6g}]")
+        else:
+            print('Interval unavailable.')
+        for message in result['issues'] + result['warnings']:
+            print(message)
+    return 3 if arguments.require_interval and interval is None else 0
+
+
+def _contamination(arguments, dsn):
+    from . import builds, contamination
+
+    with builds.opened(arguments.folder, dsn, rebind=arguments.rebind, on_conflict=arguments.on_conflict) as project:
+        products = contamination.products(project, arguments.training, arguments.benchmark)
+    result = contamination.compare(*products, train_split=arguments.train_split, benchmark_split=arguments.benchmark_split,
+                                   group_by=arguments.group_by, phrase_words=arguments.phrase_words,
+                                   image_pixels=not arguments.skip_image_pixels, image_rmse=arguments.image_rmse,
+                                   image_review=arguments.image_review, image_offset=arguments.image_offset,
+                                   limit=arguments.limit)
+    if arguments.json:
+        _json(result)
+    else:
+        for side in ('training', 'benchmark'):
+            data = result[side]
+            scope = 'all splits' if data['split'] is None else data['split']
+            print(f"{side.title()} {data['run']} ({scope}) · {data['selected']} of {data['records']} records, "
+                  f"{data['with_text']} with text")
+            if arguments.phrase_words:
+                print(f"  {data['with_phrase']} with at least {arguments.phrase_words} consecutive words")
+            if pixels := data.get('image_pixels'):
+                if pixels['method'] == 'bytes_only':
+                    print('  Image pixel checks disabled. Re-encoded copies can go undetected.')
+                else:
+                    print(f"  Compared oriented RGB pixels for {pixels['selected']} selected image records "
+                          f"({pixels['records']} including unselected records).")
+        print(f"{result['matched']} of {result['benchmark']['selected']} benchmark records matched training data.")
+        for example in result['examples']:
+            matches = ', '.join(f'{reason} → {key}' for reason, key in sorted(example['training_by_reason'].items()))
+            print(f"  {example['benchmark']}  {matches}")
+        if result['truncated']:
+            print('More matches found. Raise --limit for additional examples.')
+        if near := result.get('near_images'):
+            print(f"Image review · {near['candidates']} candidates among {near['searched']} benchmark images "
+                  f"without exact pixel matches (smoothed 16 × 16 RGB thumbnail RMSE ≤ {near['max_rmse']}).")
+            if near['ambiguous']:
+                print(f"  {near['ambiguous']} have multiple training records within the threshold.")
+            for item in near['examples']:
+                tied = f" ({item['tied_records']} tied)" if item['tied_records'] > 1 else ''
+                print(f"  {item['benchmark']} → {item['training']}  RMSE {item['rmse']:.4f}{tied}")
+                if item['alternatives']:
+                    others = ', '.join(f"{r['training']} ({r['rmse']:.4f})" for r in item['alternatives'])
+                    print(f"    {item['within_threshold']} within threshold. Also check {others}")
+            end = near['offset'] + len(near['examples'])
+            if near['offset']:
+                print(f"    Skipped the first {near['offset']} image cases.")
+            if end < near['candidates']:
+                print(f'    Continue with --image-offset {end} for the next image cases.')
+            print('Inspect the original images. Similar thumbnails alone cannot establish a shared source.')
+            if arguments.image_review:
+                print(f'Open {arguments.image_review} locally to review the pairs. It contains private image previews.')
+        print('Independence remains unknown. Review the selected records and any undeclared source relationships.')
+    return 3 if arguments.fail_on_overlap and result['status'] in ('overlap', 'review') else 0
+
+
+def _budget(arguments, dsn):
+    from . import builds, work_budget
+
+    with builds.opened(arguments.folder, dsn, rebind=arguments.rebind, on_conflict=arguments.on_conflict) as project:
+        result = work_budget.budget(project, arguments.runs, hours=arguments.hours,
+                                    units=arguments.units, actual=arguments.actual,
+                                    flops=arguments.flops, verify=arguments.verify, repeats=arguments.repeats)
+    if arguments.json:
+        _json(result)
+        return 0
+    unit = result['unit']
+    compute = 'target_flops' in result
+    target = compute or result['target_units'] is not None
+    if compute:
+        _show_compute_budget(result)
+    print(f"{result['workload']} · {result['hours']:g} h estimate with one fixed overhead")
+    if result.get('differences'):
+        print('Controls differ across pilots. Check ' + ', '.join(result['differences']) + ' before comparing rates.')
+    rows = [('run', 'device', 'batch', 'context', 'precision', unit + '/s', 'wait', 'compute', 'estimated work')]
+    for item in result['runs']:
+        w = item['window']
+        rows.append((item['run'][:12], item['device'], w['batch_size'] or '-', w['context_length'] or '-',
+                     w['precision'] or '-', _rate(item['units_per_second']),
+                     f"{w['data_wait_ns'] / 1e9:.4g} s", f"{w['compute_ns'] / 1e9:.4g} s",
+                     _capacity(item['budget_units'], unit)))
+    _columns(rows)
+    if compute:
+        print('Time and output estimates at the common training target')
+    elif target:
+        print(f"Target of {result['target_units']} {unit} · two output size scenarios")
+        for item in result['runs']:
+            if 'planned_units' in item and item['planned_units'] != result['target_units']:
+                print(item['run'][:12], 'rounded to', item['planned_units'], unit)
+    else:
+        print('Output size scenarios at the estimated work count')
+    sizes = [('run', 'time estimate', 'within time', 'fixed output', 'linear growth') if target
+             else ('run', 'fixed output', 'linear growth')]
+    for item in result['runs']:
+        linear = item['linear_output_bytes'] if target else item['budget_linear_output_bytes']
+        timing = ()
+        if target:
+            fits = {True: 'yes', False: 'no', None: 'unknown'}[item['target_fits']]
+            seconds = item['target_seconds']
+            timing = (f"{seconds:.5g} s" if seconds is not None else 'unavailable', fits)
+        sizes.append((item['run'][:12], *timing, _size(item['fixed_output_bytes']),
+                      _size(linear) if linear is not None else 'unavailable'))
+    _columns(sizes)
+    for item in result['runs']:
+        if 'schedule' in item:
+            _show_schedule(item, unit, target)
+        if item.get('memory_report'):
+            print(item['run'][:12], item['reference'])
+            _show_memory(item['memory_report'])
+    if repeat := result.get('repeats'):
+        print(f"Median {repeat['median_seconds']:.5g} s · range {repeat['min_seconds']:.5g} to "
+              f"{repeat['max_seconds']:.5g} s · {repeat['within_time']} of {len(result['runs'])} estimates within time.")
+        print('The range describes these pilots only. Forecast errors use the median estimate.')
+    if actual := result.get('actual'):
+        print(f"Observed {actual['run'][:12]} · {actual['seconds']:.5g} s · {_size(actual['output_bytes'])}")
+        _columns([('estimate minus observed', 'time (s)', 'fixed output (B)', 'linear growth (B)'),
+                  ('error', f"{actual['time_error_seconds']:+.5g}", actual['fixed_output_error_bytes'],
+                   actual['linear_output_error_bytes'] if actual['linear_output_error_bytes'] is not None else 'unavailable')])
+        if 'scheduled_output_error_bytes' in actual:
+            error = actual['scheduled_output_error_bytes']
+            print('Scheduled output minus observed', f'{error:+} B' if error is not None else 'unavailable')
+    print('Assumes steady work after warmup. Review workload and device differences before comparing runs.')
+    return 0
 
 
 def _estimate(arguments, dsn):
@@ -2138,7 +2678,8 @@ def _build_selection(arguments):
         if not arguments.targets and not arguments.all and not arguments.eligible:
             raise UsageError('Name at least one definition to build, or pass --all, --eligible or --review FILE.')
         return None
-    if arguments.targets or arguments.all or arguments.eligible or arguments.recover or arguments.scratch:
+    if (arguments.targets or arguments.all or arguments.eligible or arguments.recover or arguments.scratch
+            or arguments.continue_from or arguments.parent_commit is not None):
         raise UsageError('Use --review alone to select a committed build.')
     from . import schema_match
     from . import operations
@@ -2163,7 +2704,8 @@ def _build(arguments, dsn):
             if choice['project'] != project.project_id:
                 raise UsageError('This build review belongs to another project.')
             selection = dict(targets=choice['targets'], every=choice['every'], recover=choice['recover'],
-                             expected=choice['review'], targets_only=arguments.targets_only)
+                             expected=choice['review'], targets_only=arguments.targets_only,
+                             continuation=choice.get('continuation'))
         current = _local_runtime(project, arguments.connect)
         made = plan.review(project, **selection, working_files=arguments.scratch, runtime=current, extra_env=extra_env)
         if choice is not None and choice['targets'] != made['targets']:
@@ -2938,7 +3480,7 @@ def _adopt(project, arguments):
 
 _STORE_COMMANDS = {'open': _open, 'list': _list, 'show': _show, 'graph': _graph, 'status': _status, 'map': _map,
                    'set': _set, 'remove': _remove, 'branch': _branch, 'revert': _revert, 'save': _save, 'results': _results, 'values': _values,
-                   'import-values': _import_values, 'chart': _chart, 'report': _report, 'plan': _plan, 'assess': _assess,
+                   'cases': _cases, 'import-values': _import_values, 'chart': _chart, 'report': _report, 'plan': _plan, 'assess': _assess,
                    'environments': _environments, 'connect': _connect, 'check-environment': _check_environment,
                    'set-up': _set_up, 'disconnect': _disconnect, 'runs': _runs, 'products': _products,
                    'requests': _requests, 'adopt': _adopt, 'evidence': _evidence, 'handoff': _handoff}
@@ -3013,7 +3555,7 @@ def _run_store(arguments, dsn):
         if twice:
             raise UsageError('These files are for the same benchmark and subject; import one of them: '
                              + ', '.join(twice) + '.')
-    if arguments.command in ('results', 'values', 'assess') and arguments.benchmark is not None:
+    if arguments.command in ('results', 'values', 'cases', 'assess') and arguments.benchmark is not None:
         arguments.benchmark = _bare(arguments.benchmark, 'benchmarks')
     if arguments.command == 'chart':
         arguments.chart = _bare(arguments.chart, 'charts')
@@ -3054,6 +3596,10 @@ def _trial(arguments, options):
             proposal = review['variant']
             print('Changes from', proposal['parent'], json.dumps(proposal['changes']))
         print(f'Using {review["interpreter"]} with Python {review["python"]}', json.dumps(review['packages']))
+        if review['device'] == 'cuda':
+            cuda = review['cuda']
+            print(f'CUDA {cuda.get("version") or "?"} on {cuda.get("device") or "an unnamed device"}. '
+                  'The command waits for the shared GPU slot and checks CUDA before launch.')
         print('Sources', json.dumps(review['sources']), 'Local variable names', json.dumps(review['variables']))
         print('Named outputs', json.dumps(review['outputs']))
         print(scripts.SOURCE_ADVICE)
@@ -3066,7 +3612,8 @@ def _trial(arguments, options):
         answer = v1.vary(arguments.folder, arguments.parent, arguments.name, review=arguments.review,
                          **execution, **options)
     else:
-        answer = v1.trial(arguments.folder, arguments.name, arguments.argv, interpreter=arguments.cpu,
+        answer = v1.trial(arguments.folder, arguments.name, arguments.argv,
+                          interpreter=arguments.cpu if arguments.cuda is None else arguments.cuda,
                           use=arguments.use, stdlib=arguments.stdlib,
                           seconds=arguments.seconds if arguments.seconds is not None else 60,
                           **execution, **options)
@@ -3101,7 +3648,7 @@ def _trial(arguments, options):
     return 1
 
 
-def _read_object(path, label, *, regular=False):
+def _read_object(path, label, *, regular=False, preserve_numbers=False):
     if path is None:
         return None
     limit = folder_reader.DEFINITION_LIMIT
@@ -3115,7 +3662,7 @@ def _read_object(path, label, *, regular=False):
                 raw = source.read(limit + 1)
         if len(raw) > limit:
             raise UsageError(f'The {label} exceeds the project definition size limit.')
-        return documents.decode(raw)
+        return documents.decode(raw, preserve_numbers=preserve_numbers)
     except (OSError, ValueError, RecursionError, folder_reader.Unsafe) as exc:
         raise UsageError(f'Cannot read the {label}. {exc}') from None
 
@@ -3177,14 +3724,26 @@ def _script(arguments, dsn):
     inputs = {key: value.split(':', 1) for key, value in pairs(arguments.input).items()}
     preview = arguments.command == 'script' and arguments.preview
     paths = []
-    if arguments.sources_from is not None:
+    if arguments.command != 'capture' and arguments.sources_from is not None:
         review = _read_object(arguments.sources_from, 'source review', regular=preview)
         paths = review.get('sources') if isinstance(review, dict) else None
         if not isinstance(paths, list) or not all(isinstance(path, str) for path in paths):
             raise UsageError('Use a reviewed JSON object with a sources array of paths.')
-    environment = 'cpu' if arguments.environment is None else arguments.environment
-    options = dict(environment=environment, sources=paths + arguments.source,
+    device = arguments.device or 'cpu'
+    if arguments.command == 'trial':
+        if arguments.cuda is not None:
+            if arguments.device == 'cpu':
+                raise UsageError('Choose --cuda or --device cpu, not both.')
+            device = 'cuda'
+        if arguments.cpu is not None and device == 'cuda':
+            raise UsageError('Use --cuda PYTHON to select a trusted CUDA interpreter.')
+    options = dict(environment=arguments.environment, device=device, sources=paths + arguments.source,
                    outputs=pairs(arguments.output), inputs=inputs)
+    if arguments.command == 'capture':
+        _json(v1.capture_script(arguments.folder, arguments.name, arguments.argv, interpreter=arguments.interpreter,
+                                use=arguments.use, mapping=pairs(arguments.mapping), ignore=arguments.ignore_import,
+                                seconds=arguments.seconds, **options))
+        return 0
     if arguments.command == 'trial':
         return _trial(arguments, dict(options, dsn=dsn))
     options.update(python=arguments.python, packages={} if arguments.stdlib else pairs(arguments.package) or None,
@@ -3237,7 +3796,7 @@ def _script_options(arguments):
                 or arguments.local_input or arguments.input or arguments.output or arguments.source
                 or arguments.package or arguments.stdlib
                 or any(getattr(arguments, key) is not None for key in (
-                    'environment', 'seconds', 'title', 'study', 'python', 'sources_from'))):
+                    'environment', 'device', 'seconds', 'title', 'study', 'python', 'sources_from'))):
             raise UsageError('Use --from-preview without a name, command or declaration overrides.')
         _script_local_files(arguments.pin_local_file)
     elif arguments.for_save and not arguments.preview:
@@ -3401,6 +3960,14 @@ def _database_command(arguments):
             return _single_run(arguments, dsn)
         if arguments.command == 'stop':
             return _stop(arguments, dsn)
+        if arguments.command == 'matrix':
+            return _matrix(arguments, dsn)
+        if arguments.command == 'uncertainty':
+            return _uncertainty(arguments, dsn)
+        if arguments.command == 'contamination':
+            return _contamination(arguments, dsn)
+        if arguments.command == 'budget':
+            return _budget(arguments, dsn)
         if arguments.command == 'estimate':
             return _estimate(arguments, dsn)
         if arguments.command in ('figure', 'table', 'case-note', 'saved-case', 'open-case-note', 'case-variant', 'case-followup', 'case-link'):
@@ -3533,6 +4100,23 @@ def _decision_proposal(arguments):
 
 def main(argv=None):
     arguments = _parse(argv)  # exits with status 2 on a usage error
+    if arguments.command == 'doctor':
+        from . import doctor
+        if (((arguments.interpreter is not None or arguments.benchmark is not None) and arguments.folder is None)
+                or (arguments.environment is not None and arguments.interpreter is None)):
+            print('Use tu doctor PROJECT [--benchmark NAME] [--interpreter PYTHON [--environment NAME]].',
+                  file=sys.stderr)
+            return 2
+        report = doctor.diagnose(arguments.folder, environment=arguments.environment, interpreter=arguments.interpreter,
+                                 benchmark=arguments.benchmark)
+        if arguments.json:
+            _json(report)
+        else:
+            for row in report['checks']:
+                print({True: 'OK', False: 'FAIL', None: 'SKIP'}[row['ok']], row['check'], '·', row['detail'])
+                if 'action' in row:
+                    print('  ' + row['action'])
+        return 0 if report['ok'] else 1
     if arguments.command == 'decision-proposal':
         return _decision_proposal(arguments)
     if arguments.command == 'script':
@@ -3700,13 +4284,18 @@ def main(argv=None):
         if result['omitted']:
             print(result['omitted'], 'additional notes omitted. Review them in Git.')
         return 0
-    if arguments.command in ('experiment', 'sources'):
+    if arguments.command in ('experiment', 'sources', 'capture'):
         from . import v1
         try:
             if arguments.command == 'experiment':
                 return _print_experiment(arguments, v1.experiment(arguments.code_root, arguments.label))
+            if arguments.command == 'capture':
+                return _script(arguments, None)
             _json(v1.sources(arguments.code_root, arguments.argv))
             return 0
+        except UsageError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
         except v1.Error as exc:
             print(str(exc), file=sys.stderr)
             return 1

@@ -26,7 +26,7 @@ import tempfile
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
-from . import documents, local, store
+from . import documents, gpu_guard, local, store
 
 DIRECTORY = 'environments'
 CHECK_SECONDS = 180
@@ -70,10 +70,11 @@ if request.get("device") == "cuda" and "torch" in packages:
     cuda = {"available": False, "version": None, "device": None, "driver": None, "error": None}
     try:
         import torch
-        cuda["available"] = bool(torch.cuda.is_available())
+        available = bool(torch.cuda.is_available())
         cuda["version"] = torch.version.cuda
-        if cuda["available"]:
+        if available:
             cuda["device"] = torch.cuda.get_device_name(0)
+            cuda["available"] = True
     except BaseException as exc:
         cuda["error"] = ("%s: %s" % (type(exc).__name__, exc))[:400]
     try:
@@ -141,7 +142,7 @@ def compare(definition, found):
             problems.append('The device is cuda but torch is not among the packages, so the check cannot see the GPU.')
         else:
             cuda = found.get('cuda') if isinstance(found.get('cuda'), dict) else {}
-            if cuda.get('available') is not True:
+            if cuda.get('available') is not True or cuda.get('error'):
                 cause = f' ({cuda["error"]})' if cuda.get('error') else ''
                 problems.append(f'CUDA is not available to torch{cause}.')
     return not problems, problems
@@ -173,16 +174,22 @@ def _with_error(sentence, error):
     return f'{sentence} Its error output began: {error}' if error else sentence
 
 
-def probe(interpreter, definition):
+def probe(interpreter, definition, *, device_env=None):
     """Run PROBE in the interpreter; (found or None, [one problem] or []).
 
-    The child runs with -I, an environment of PATH, LANG and a fresh HOME,
-    that HOME as its working directory, no input and a time limit of
-    CHECK_SECONDS. Its stdout and stderr are captured, never shown.
+    The child runs with -I, PATH, LANG, a fresh HOME as its working directory,
+    and the same CUDA visibility as the intended device. It has no input and
+    a time limit of CHECK_SECONDS. Output is captured, never shown.
     """
     request = json.dumps({'device': definition['device'], 'packages': definition['packages']})
+    if device_env is None:
+        device_env = os.environ
     with tempfile.TemporaryDirectory(prefix='tuldok-check-') as scratch:
         environment = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'HOME': scratch}
+        if definition['device'] != 'cuda':
+            environment['CUDA_VISIBLE_DEVICES'] = ''
+        elif 'CUDA_VISIBLE_DEVICES' in device_env:
+            environment['CUDA_VISIBLE_DEVICES'] = device_env['CUDA_VISIBLE_DEVICES']
         try:
             done = subprocess.run([interpreter, '-I', '-c', PROBE, request], cwd=scratch, env=environment,
                                   stdin=subprocess.DEVNULL, capture_output=True, timeout=CHECK_SECONDS)
@@ -201,6 +208,21 @@ def probe(interpreter, definition):
     if not _is_report(found, definition):
         return None, [_with_error('The check printed something other than the report it should print.', error)]
     return found, []
+
+
+def verify_cuda(runtime, device_env):
+    """Check the exact launch mask under the GPU lock without holding a project open."""
+    if device_env.get('CUDA_VISIBLE_DEVICES') in ('', '-1'):
+        raise store.ProjectError('CUDA is hidden by CUDA_VISIBLE_DEVICES. Select a visible device before '
+                                 'starting Tuldok and check the environment again.', 'not-ready')
+    found, problems = probe(runtime['interpreter'], runtime, device_env=device_env)
+    if found is not None:
+        _, problems = compare(runtime, found)
+    if problems:
+        raise store.ProjectError('CUDA launch check failed. ' + ' '.join(problems), 'not-ready')
+    if found != runtime['found']:
+        raise store.ProjectError('The CUDA device or interpreter changed. Check the environment and review '
+                                 'a fresh plan before starting.', 'stale')
 
 
 # ------------------------------------------------------------------ records
@@ -294,13 +316,20 @@ def _store(project, name, interpreter, origin):
 def check(project, reference):
     """Run the check of a recorded environment, store its result and return the environment as show() does.
 
-    Raises ProjectError only when no check can be attempted: there is no such
-    environment (not-found) or nothing is recorded for it (not-set-up). A
-    check that fails is returned with ok false and its problems.
+    Missing definitions, absent bindings and an occupied CUDA slot prevent a check.
+    A check that fails is returned with ok false and its problems.
     """
     reference = reference_of(reference)
     definition = _definition(project, reference)
     record = _require_record(project, reference)
+    from .builds import gpu_slot
+    with gpu_slot(definition['device'] == 'cuda'):
+        if definition['device'] == 'cuda':
+            gpu_guard.check_available()
+        return _check_record(project, reference, definition, record)
+
+
+def _check_record(project, reference, definition, record):
     found, problems = probe(record['interpreter'], definition)
     ok = False
     if found is not None:
@@ -320,15 +349,15 @@ def _require_executable(reference, interpreter):
         raise store.ProjectError(f'{interpreter} is not an executable file.', 'invalid', references=[reference])
 
 
-def installed_cpu(interpreter, packages):
-    """Read just the requested package versions using the isolated environment probe."""
+def installed_packages(interpreter, packages):
+    """Capture versions with CUDA hidden. A separate check validates the selected device."""
     _require_executable('environments/cpu', interpreter)
     if not isinstance(packages, (list, tuple)) or not all(isinstance(name, str) for name in packages):
         raise store.ProjectError('Name the installed packages as a list.', 'invalid')
     specification = {'device': 'cpu', 'packages': dict.fromkeys(packages, '0')}
     schema = documents.validator('environment').full()
     if not schema.evolve(schema=schema.schema['properties']['packages']).is_valid(specification['packages']):
-        raise store.ProjectError('Check the package names for the CPU interpreter.', 'invalid')
+        raise store.ProjectError('Check the package names for the selected interpreter.', 'invalid')
     found, errors = probe(interpreter, specification)
     if not found:
         raise store.ProjectError(' '.join(errors), 'not-ready')
@@ -362,10 +391,15 @@ def connect(project, reference, interpreter):
     passes. Raises ProjectError invalid for an unusable path.
     """
     reference = reference_of(reference)
-    _definition(project, reference)
+    definition = _definition(project, reference)
     _require_executable(reference, interpreter)
-    _store(project, _name(reference), interpreter, 'connected')
-    return check(project, reference)
+    # Refuse a busy CUDA check before changing the local interpreter binding.
+    from .builds import gpu_slot
+    with gpu_slot(definition['device'] == 'cuda'):
+        if definition['device'] == 'cuda':
+            gpu_guard.check_available()
+        _store(project, _name(reference), interpreter, 'connected')
+        return _check_record(project, reference, definition, _require_record(project, reference))
 
 
 def _requirements(definition):

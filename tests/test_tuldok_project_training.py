@@ -11,6 +11,7 @@ import json
 import math
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -20,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import agent_api  # noqa: E402
+from tuldok_log import checkpoints  # noqa: E402
 from tuldok_project import builds, local, operations, store, training  # noqa: E402
 from tuldok_project.service import Service  # noqa: E402
 import test_tuldok_project_builds as builds_base  # noqa: E402
@@ -268,6 +270,27 @@ class Samples(TrainingCase):
 
 class Checkpoints(TrainingCase):
 
+    def test_discovery_requires_a_matching_run_and_preserves_log_reads_on_damage(self):
+        self.append('metrics.jsonl', line(dict(step=3, time=0.1, loss=1)))
+        self.assertEqual(self.overview()['recovery']['status'], 'none')
+        with mock.patch.dict(os.environ, TULDOK_RUN_ID='another-run'):
+            item = checkpoints.publish(self.root, 3, lambda f: f.write(b'opaque'), compatibility='private')
+        self.assertEqual(self.overview()['recovery'], {'status': 'invalid', 'checkpoints': [], 'count': 0})
+        self.run = training.Run('another-run', 'failed', self.root)
+        path = Path(self.root) / item.path
+        manifest, = path.parent.glob('*.json')
+        unknown = json.dumps(dict(format='tuldok_checkpoint_v2')).encode()
+        manifest.unlink()
+        (manifest.parent / (hashlib.sha256(unknown).hexdigest() + '.json')).write_bytes(unknown)
+        self.assertEqual(self.overview()['recovery']['status'], 'unsupported')
+        path.unlink()
+        self.assertEqual(self.overview()['recovery']['status'], 'invalid')
+        self.assertEqual(self.overview()['lines'], 1)
+
+    def test_a_busy_directory_does_not_block_readers(self):
+        with mock.patch.object(checkpoints, 'discover', side_effect=BlockingIOError('busy')):
+            self.assertEqual(self.overview()['recovery']['status'], 'unavailable')
+
     def test_checkpoints_and_the_start(self):
         with open(self.path('training.json'), 'w') as handle:
             json.dump({'format': 'tuldok_training_v1', 'started_at': '2026-11-19T10:00:00+00:00'}, handle)
@@ -278,6 +301,7 @@ class Checkpoints(TrainingCase):
         self.assertEqual(got['checkpoints'], [{'step': 100, 'time': 5.0, 'path': 'ck/100.safetensors',
                                                'figures': {'loss': 0.5}}])
         self.assertEqual(got['bad_lines'], 1)
+        self.assertEqual(got['recovery']['status'], 'none')
 
 
 # ------------------------------------------------------------------ the operations
@@ -316,6 +340,21 @@ class Operations(builds_base.BuildCase):
     def mark(self, state):
         with self.opened() as project:
             project._execute('UPDATE {schema}.runs SET state = %s WHERE id = %s', (state, self.run_id))
+
+    def test_recovery_metadata_after_failure_without_a_log_marker(self):
+        self.mark('failed')
+        with mock.patch.dict(os.environ, TULDOK_RUN_ID=self.run_id):
+            item = checkpoints.publish(self.output, 5, lambda f: f.write(b'opaque'), compatibility='private')
+        with mock.patch.object(hashlib, 'file_digest', side_effect=AssertionError('unexpected state scan')):
+            shown = self.call('training', run=self.run_id)
+        self.assertEqual(shown['checkpoints'], [])
+        self.assertIn('recovery', operations.by_name('training', contract_version=2).result)
+        self.assertEqual(shown['recovery'], {'status': 'listed', 'count': 1, 'checkpoints': [
+            dict(step=5, identity=item.identity, bytes=6, parent=None)]})
+        command = [sys.executable, '-m', 'tuldok_project', 'run', self.folder, self.run_id]
+        result = subprocess.check_output([*command, '--json'], text=True, timeout=30)
+        self.assertEqual(json.loads(result)['recovery'], shown['recovery'])
+        self.assertIn(item.identity, subprocess.check_output(command, text=True, timeout=30))
 
     def test_a_running_run_is_read_and_its_samples_served(self):
         self.mark('running')
