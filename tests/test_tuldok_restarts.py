@@ -8,6 +8,39 @@ from scripts import benchmark_restarts as restarts
 
 
 class RestartProtocol(unittest.TestCase):
+    def test_recompute_the_reference_comparison(self):
+        root = Path(__file__).resolve().parents[1] / 'docs/plans/single-computer-ai-research'
+        baseline = restarts.base.read(root / 'b1-cpu.json')['studies']
+        report = restarts.base.read(root / 'b12-restarts.json')
+        self.assertEqual(set(report), set(restarts.base.STUDIES))
+        for name, study in report.items():
+            with self.subTest(name=name):
+                self.assertEqual(study['settings'], baseline[name]['settings'])
+                self.assertEqual(study['trace'], baseline[name]['fingerprint']['trace'])
+                fields = {'model', 'optimizer', 'scheduler', 'rng', 'step', 'key'}
+                if name != 'byte-decoder':
+                    fields.add('draws')
+                if name == 'character-flow':
+                    fields.add('ema')
+                self.assertEqual(set(study['control']), fields)
+                rounds = study['rounds']
+                self.assertEqual(len(rounds), 3)
+                interrupted, resumed = set(), set()
+                for index, row in enumerate(rounds):
+                    order = restarts.ENGINES[index:] + restarts.ENGINES[:index]
+                    self.assertEqual(row['order'], list(order))
+                    for engine in order:
+                        entry = row[engine]
+                        self.assertEqual(entry['final'], restarts.base.digest(study['control']))
+                        interrupted.add(entry['interrupted'])
+                        resumed.add(entry['resumed'])
+                        self.assertTrue(entry['rejected_damage'])
+                        self.assertGreater(min(entry['save'], entry['bytes'], entry['restore'], *entry['peak_kib']), 0)
+                        self.assertGreater(entry['first_update'], entry['restore'])
+                self.assertEqual((len(interrupted), len(resumed)), (1, 1))
+                self.assertNotEqual(interrupted, resumed)
+                self.assertEqual(restarts.summarize(rounds), study['summary'])
+
     def test_controls_bind_the_complete_folder_before_load(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

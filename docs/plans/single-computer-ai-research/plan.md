@@ -5341,6 +5341,60 @@ and at least 3 GiB free before each launch. Record peak RSS, file
 sizes, versions and source and result identities. Distinguish these
 same-host repetitions from independent research observations.
 
+### B12 results on December 28, 2026
+
+At `10de7552` all [27 restarts](b12-restarts.json) on Linux matched
+the uninterrupted controls, including the two repeated updates and
+final state. Both RNG streams where present were disturbed before
+restore. The three uninterrupted traces and settings matched B1.
+All 27 copies with one flipped byte failed the integrity check. This
+measures the controls with the added integrity and publication code.
+Accelerate also registered the trainer cursor, draws and EMA where
+needed. Use only trusted local state.
+
+| Study | Engine | Save ms | Restore ms | Launch through first resumed update s |
+| --- | --- | ---: | ---: | ---: |
+| Decoder | PyTorch | 494.29 | 434.59 | 4.682 |
+| Decoder | Accelerate | 490.48 | 350.68 | 4.643 |
+| Decoder | Tuldok | 476.20 | 434.38 | 4.549 |
+| Character flow | PyTorch | 55.40 | 21.17 | 3.294 |
+| Character flow | Accelerate | 69.56 | 22.37 | 3.426 |
+| Character flow | Tuldok | 44.93 | 21.58 | 3.259 |
+| Plume | PyTorch | 26.04 | 2.89 | 3.326 |
+| Plume | Accelerate | 51.42 | 3.99 | 3.417 |
+| Plume | Tuldok | 36.03 | 2.27 | 3.253 |
+
+Each cell is the median of three rounds. Only image saves (18.9%
+less time) and plume restores (21.5% less, about 0.62 ms) cleared
+the 10% advantage gate against the faster control. Decoder restores
+took 23.9% longer than Accelerate and plume saves took 38.4% longer
+than PyTorch. Launch includes imports, construction, reading the data,
+verified restore and one update. Tuldok's median improved on the faster
+control by just 1.1–2.2% here. No project passed the launch gate.
+This study measures no human time and excludes project orchestration.
+It cannot establish a general recovery advantage.
+
+Across engines the largest saves were 606,915,301, 22,446,557 and
+65,712 bytes respectively. Peak process RSS was below 1,246 MiB.
+To repeat, use CPython 3.12.3 with the application requirements,
+torch 2.14.0+cpu, NumPy 2.3.5, SafeTensors 0.8.0, Pillow 12.3.0
+and Accelerate 1.16.0 in a private environment. Set BASE to an
+empty directory outside Git. Review the KMNIST terms before fetching.
+
+```sh
+export CUDA_VISIBLE_DEVICES='' PYTHONPATH="$PWD:$PWD/tests"
+export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
+python examples/character-flow/fetch.py "$BASE/kmnist"
+python -m scripts.benchmark_restarts "$BASE/quick" "$BASE/kmnist" --quick
+python -m scripts.benchmark_restarts "$BASE/reference" "$BASE/kmnist"
+python -m unittest -q test_tuldok_restarts test_tuldok_research_benchmark
+```
+
+The nine rehearsal restarts and 17 tests passed. Running the additional
+decoder benchmark suite exposed a separate source identity failure on
+the unchanged base checkout after the work budget update. B12 checks
+the B1 traces directly and does not replace those pinned checkpoints.
+
 ## R5 · Choose a checkpoint in the workspace
 
 Interrupted recipe runs should offer explicit review of a run-bound
