@@ -7754,6 +7754,25 @@ combined checks passed across decoder, restart, local tracking,
 baseline, GPU benchmark, CUDA declaration and by-step planning
 tests. The measured report remains bound to its own runner.
 
+## G25 · Check overnight forecasts against the pilot's stopping limits
+
+At `63aaa6f4` the budget reader projects eight hours of work from
+a trial that defaults to stopping after one minute. The training
+budget maintainer owns the reader, CLI and Train displays, their
+tests and contract. Keep requested hours and historical estimates
+unchanged. Compare them with the limits from the saved run definition,
+using launcher defaults where applicable. Include work achievable
+within both time bounds. Warn when scheduled retained output alone
+exceeds the disk limit. Never imply peak disk or memory fit.
+
+Use an isolated CPU trial, deterministic phase arithmetic, and Train
+at 390 and 1440 pixels. Require exact agreement across CLI JSON,
+service and Python, including after editing the working definition.
+Check equality, a partial next step, unavailable phases, default
+limits, fixed overhead and unchanged run inventory. Exercise the
+observed, repeated and matched compute paths. Keep private settings
+out of the forecast. Do not launch a job or change a limit on read.
+
 ## G23 · Forecast growing logs and rotating checkpoints together
 
 At `70433074`, scheduled output holds everything outside measured
