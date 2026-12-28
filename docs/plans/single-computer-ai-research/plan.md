@@ -6660,6 +6660,37 @@ digest in both decoder entry points, including
 scripts/benchmark_decoder_recompute.py. Save the selected digest
 with new measurements. Verify the exact old harness for old records.
 
+### G23a results on December 28, 2026
+
+The [eight fits](g23a-decoder.json) at the prepared source digest
+`048debe9` agreed with L3 (`d343c306`) in both modes, including
+the checkpoints. The G23 change altered the copied log helper.
+It left the trainer's continuation key intact. All 48 updates,
+32 validation observations, model weights, generations and case
+rankings agreed with the original B1 evidence. Peak trainer RSS
+was 1,283,960 KiB. Other tests ran concurrently. Use these times
+only as context for the compatibility check.
+
+Run from `fc32cf01` with the B1 CPU packages and interpreter,
+private PostgreSQL 16 and a fresh destination outside Git on Linux.
+The runner digest in the report identifies the exact shared code.
+
+```sh
+export CUDA_VISIBLE_DEVICES='' PYTHONPATH="$PWD:$PWD/tests"
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+python scripts/benchmark_decoder_recompute.py "$NEW_DIR" --core 4
+python -m unittest -q test_tuldok_decoder_benchmark
+```
+
+All 19 decoder checks passed. A temporary merge with the other
+eight branches caught another runner change in `af1d57b5`.
+The new wrapper is optional and disabled for CPU preparation.
+The combined source check produced the same prepared digest with
+that version. After pinning it explicitly at `793616e8`, all 72
+combined checks passed across decoder, restart, local tracking,
+baseline, GPU benchmark, CUDA declaration and by-step planning
+tests. The measured report remains bound to its own runner.
+
 ## G23 · Forecast growing logs and rotating checkpoints together
 
 At `70433074`, scheduled output holds everything outside measured
