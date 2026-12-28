@@ -1,0 +1,317 @@
+{
+  "protocol": "B23",
+  "quick": false,
+  "script": "752af5d47b33a4ec6a5192f2999f4811dd360cf16ce6bfb780be085354414d8a",
+  "cpu_ids": [0, 1, 2, 3, 4, 5, 6, 7],
+  "studies": {
+    "byte-decoder": {
+      "profile": "reference",
+      "preparation": 0.7411723059922224,
+      "workflows": {
+        "direct": {
+          "setup": 0.010569348989520222,
+          "requests": [
+            {"command": 45.838335408989224, "answer": 45.840511150992825, "executed": ["data", "fit", "evaluate"], "position": 0, "task": "first", "count": 1},
+            {"command": 3.128134960992611, "answer": 3.1284270769974682, "executed": ["evaluate"], "position": 3, "task": "edit", "count": 2},
+            {"command": 2.30599835049361e-06, "answer": 0.0002148950006812811, "executed": [], "position": 1, "task": "restore", "count": 1},
+            {"command": 3.115078186005121, "answer": 3.1153757680003764, "executed": ["evaluate"], "position": 2, "task": "edit", "count": 4},
+            {"command": 2.177999704144895e-06, "answer": 0.00018440499843563884, "executed": [], "position": 0, "task": "restore", "count": 1},
+            {"command": 7.255709901000955, "answer": 7.256374022006639, "executed": ["evaluate"], "position": 1, "task": "edit", "count": 8},
+            {"command": 4.442001227289438e-06, "answer": 0.0005048960010753945, "executed": [], "position": 3, "task": "restore", "count": 1},
+            {"command": 6.90360843000235, "answer": 6.904227980005089, "executed": ["evaluate"], "position": 0, "task": "edit", "count": 6},
+            {"command": 4.164990969002247e-06, "answer": 0.0005124939925735816, "executed": [], "position": 2, "task": "restore", "count": 1}
+          ],
+          "training": {"parameters": 50563072, "updates": 48, "unit": "tokens", "work": 11776, "seconds": 38.56093228700047, "rate": 305.38680736123916, "peak_rss_kib": 1233000},
+          "edit": {"median": 5.016327528501279, "evaluations": 4},
+          "restore": {"median": 0.00035989550087833777, "evaluations": 0},
+          "relative_rate": 1.0,
+          "within_budget": true
+        },
+        "dvc": {
+          "setup": 0.7810821220045909,
+          "requests": [
+            {"command": 52.34441768800025, "answer": 52.34475006599678, "executed": ["data", "fit", "evaluate"], "position": 1, "task": "first", "count": 1},
+            {"command": 4.507903614998213, "answer": 4.508215569003369, "executed": ["evaluate"], "position": 0, "task": "edit", "count": 2},
+            {"command": 0.9326148910040502, "answer": 0.9329019139986485, "executed": [], "position": 2, "task": "restore", "count": 1},
+            {"command": 4.111360221009818, "answer": 4.111899788011215, "executed": ["evaluate"], "position": 3, "task": "edit", "count": 4},
+            {"command": 0.9302486139931716, "answer": 0.9305348439957015, "executed": [], "position": 1, "task": "restore", "count": 1},
+            {"command": 10.65587964298902, "answer": 10.656486533989664, "executed": ["evaluate"], "position": 2, "task": "edit", "count": 8},
+            {"command": 2.4637031839956762, "answer": 2.4642733829969075, "executed": [], "position": 0, "task": "restore", "count": 1},
+            {"command": 8.889219650009181, "answer": 8.88984205199813, "executed": ["evaluate"], "position": 1, "task": "edit", "count": 6},
+            {"command": 2.1755110539961606, "answer": 2.176117680995958, "executed": [], "position": 3, "task": "restore", "count": 1}
+          ],
+          "training": {"parameters": 50563072, "updates": 48, "unit": "tokens", "work": 11776, "seconds": 42.6630650240113, "rate": 276.02330009276926, "peak_rss_kib": 1231192},
+          "edit": {"median": 6.699028810500749, "evaluations": 4},
+          "restore": {"median": 1.5545097974973032, "evaluations": 0},
+          "relative_rate": 0.9038481474619299,
+          "within_budget": true
+        },
+        "snakemake": {
+          "setup": 0.014752048999071121,
+          "requests": [
+            {"command": 49.87866254300752, "answer": 49.87896165299753, "executed": ["data", "fit", "evaluate"], "position": 2, "task": "first", "count": 1},
+            {"command": 4.444222175006871, "answer": 4.44452443200862, "executed": ["evaluate"], "position": 1, "task": "edit", "count": 2},
+            {"command": 4.200124089999008, "answer": 4.200426084003993, "executed": ["evaluate"], "position": 3, "task": "restore", "count": 1},
+            {"command": 4.159217893000459, "answer": 4.159521123001468, "executed": ["evaluate"], "position": 0, "task": "edit", "count": 4},
+            {"command": 4.166116129999864, "answer": 4.166457248997176, "executed": ["evaluate"], "position": 2, "task": "restore", "count": 1},
+            {"command": 9.596989637997467, "answer": 9.597726951993536, "executed": ["evaluate"], "position": 3, "task": "edit", "count": 8},
+            {"command": 9.297039405006217, "answer": 9.29772779000632, "executed": ["evaluate"], "position": 1, "task": "restore", "count": 1},
+            {"command": 9.705796662005014, "answer": 9.706474664009875, "executed": ["evaluate"], "position": 2, "task": "edit", "count": 6},
+            {"command": 9.435943383999984, "answer": 9.43661813500512, "executed": ["evaluate"], "position": 0, "task": "restore", "count": 1}
+          ],
+          "training": {"parameters": 50563072, "updates": 48, "unit": "tokens", "work": 11776, "seconds": 40.865361339005176, "rate": 288.1658111942361, "peak_rss_kib": 1230328},
+          "edit": {"median": 7.021125692001078, "evaluations": 4},
+          "restore": {"median": 6.749076937005157, "evaluations": 4},
+          "relative_rate": 0.9436092334315133,
+          "within_budget": true
+        },
+        "tuldok": {
+          "setup": 0.6311230960127432,
+          "requests": [
+            {"command": 48.216666973996325, "answer": 48.49631402999512, "executed": ["data", "fit", "evaluate"], "position": 3, "task": "first", "count": 1},
+            {"command": 3.697910257993499, "answer": 3.9487764649966266, "executed": ["evaluate"], "position": 2, "task": "edit", "count": 2},
+            {"command": 3.77186766100931, "answer": 4.027653447003104, "executed": ["evaluate"], "position": 0, "task": "restore", "count": 1},
+            {"command": 3.722620187996654, "answer": 4.002275813007145, "executed": ["evaluate"], "position": 1, "task": "edit", "count": 4},
+            {"command": 5.774968910001917, "answer": 6.3948598810093245, "executed": ["evaluate"], "position": 3, "task": "restore", "count": 1},
+            {"command": 8.92435173499689, "answer": 9.551631668000482, "executed": ["evaluate"], "position": 0, "task": "edit", "count": 8},
+            {"command": 8.436069590999978, "answer": 9.079873840993969, "executed": ["evaluate"], "position": 2, "task": "restore", "count": 1},
+            {"command": 8.6345097579906, "answer": 9.265439953989699, "executed": ["evaluate"], "position": 3, "task": "edit", "count": 6},
+            {"command": 8.450826303989743, "answer": 9.074477173999185, "executed": ["evaluate"], "position": 1, "task": "restore", "count": 1}
+          ],
+          "training": {"parameters": 50563072, "updates": 48, "unit": "tokens", "work": 11776, "seconds": 39.90781513199909, "rate": 295.08004788159167, "peak_rss_kib": 1241028},
+          "edit": {"median": 6.633857883498422, "evaluations": 4},
+          "restore": {"median": 7.734668527504255, "evaluations": 4},
+          "relative_rate": 0.9662501482342827,
+          "within_budget": true
+        }
+      },
+      "rankings": {
+        "1": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed",
+        "2": "ea5d1a8b2c64b894ddd406e8622d258a78e4df9a46f6a4b6506271c7ff267466",
+        "4": "065dbdd9a3bf4d6399976783df8ea7aa18e4cb3e3a7ea8e7081ddca51808fbb4",
+        "8": "e560cb2fae5d4000398a9975269c2aa0c2cc5f7de8b79895a15ce43c647f35e6",
+        "6": "77ba82de3dd3973e20d164ec7a9bbc5377f63f5dacd6fd95f1d21bc87837104e"
+      },
+      "scores": {
+        "observations": 32,
+        "scores": "f31a63c345dd56bed00379d6667a5527a7ad148362944c21b1804289f4f0d438",
+        "artifacts": "948e673bda9d4909ce09d04527d23c8a2d4c7d4ab5594a3172cb1636836669ca"
+      },
+      "fit": {
+        "dataset": "a6ef05ea78e0d784fc89045d32b7266e0a28359abd9deda48761dfa190b05b07",
+        "weights": {
+          "model.safetensors": "2ded5282a5d95ca7e6457a50b6d3a7b1b71601c4700de911f6202be80c2b366c"
+        },
+        "trace": "761b8328565b8d87f90230803af32d9b98875d7696559bf2a1583a2642da2c0b",
+        "checkpoint": "29f249920167e5a41066e808f2d5a35941e24e3753cd1f38b56e5ef9bf4d1d36"
+      }
+    },
+    "character-flow": {
+      "profile": "pilot",
+      "preparation": 1.763937134994194,
+      "workflows": {
+        "dvc": {
+          "setup": 2.5556090969912475,
+          "requests": [
+            {"command": 45.22777357599989, "answer": 45.23007584900188, "executed": ["data", "fit", "evaluate"], "position": 0, "task": "first", "count": 1},
+            {"command": 3.184620798987453, "answer": 3.1857655529893236, "executed": ["evaluate"], "position": 3, "task": "edit", "count": 2},
+            {"command": 1.119841384992469, "answer": 1.1209327609976754, "executed": [], "position": 1, "task": "restore", "count": 1},
+            {"command": 3.038311121999868, "answer": 3.0393122540117474, "executed": ["evaluate"], "position": 2, "task": "edit", "count": 4},
+            {"command": 1.0276435109990416, "answer": 1.0287817609932972, "executed": [], "position": 0, "task": "restore", "count": 1},
+            {"command": 3.016281992007862, "answer": 3.0174157510045916, "executed": ["evaluate"], "position": 1, "task": "edit", "count": 8},
+            {"command": 1.0856778129964368, "answer": 1.0868947069975547, "executed": [], "position": 3, "task": "restore", "count": 1},
+            {"command": 3.302672510006232, "answer": 3.3038977820106084, "executed": ["evaluate"], "position": 0, "task": "edit", "count": 6},
+            {"command": 0.9771852269914234, "answer": 0.9783050019905204, "executed": [], "position": 2, "task": "restore", "count": 1}
+          ],
+          "training": {"parameters": 1399568, "updates": 1600, "unit": "images", "work": 102272, "seconds": 33.96498570499534, "rate": 3011.1009287119623, "peak_rss_kib": 391416},
+          "edit": {"median": 3.1125389035005355, "evaluations": 4},
+          "restore": {"median": 1.057838233995426, "evaluations": 0},
+          "relative_rate": 0.8720793744261203,
+          "within_budget": false
+        },
+        "snakemake": {
+          "setup": 0.8799718349910108,
+          "requests": [
+            {"command": 44.553615088007064, "answer": 44.55658944199968, "executed": ["data", "fit", "evaluate"], "position": 1, "task": "first", "count": 1},
+            {"command": 4.073563459998695, "answer": 4.074819159010076, "executed": ["evaluate"], "position": 0, "task": "edit", "count": 2},
+            {"command": 3.151026440988062, "answer": 3.1520346729957964, "executed": ["evaluate"], "position": 2, "task": "restore", "count": 1},
+            {"command": 3.187580244994024, "answer": 3.1887660539941862, "executed": ["evaluate"], "position": 3, "task": "edit", "count": 4},
+            {"command": 3.2074139140022453, "answer": 3.2086970939999446, "executed": ["evaluate"], "position": 1, "task": "restore", "count": 1},
+            {"command": 3.0783525699953316, "answer": 3.0794258389942115, "executed": ["evaluate"], "position": 2, "task": "edit", "count": 8},
+            {"command": 3.3464877730002627, "answer": 3.3477559339953586, "executed": ["evaluate"], "position": 0, "task": "restore", "count": 1},
+            {"command": 3.8596107619960094, "answer": 3.8607465559907723, "executed": ["evaluate"], "position": 1, "task": "edit", "count": 6},
+            {"command": 2.986836312004016, "answer": 2.987797269001021, "executed": ["evaluate"], "position": 3, "task": "restore", "count": 1}
+          ],
+          "training": {"parameters": 1399568, "updates": 1600, "unit": "images", "work": 102272, "seconds": 33.55104894300166, "rate": 3048.2504488531854, "peak_rss_kib": 391456},
+          "edit": {"median": 3.5247563049924793, "evaluations": 4},
+          "restore": {"median": 3.1803658834978705, "evaluations": 4},
+          "relative_rate": 0.8828386717901069,
+          "within_budget": false
+        },
+        "tuldok": {
+          "setup": 1.930096019001212,
+          "requests": [
+            {"command": 29.626038267990225, "answer": 29.935869348992128, "executed": ["data", "fit", "evaluate"], "position": 2, "task": "first", "count": 1},
+            {"command": 3.446683618007228, "answer": 3.7412799919984536, "executed": ["evaluate"], "position": 1, "task": "edit", "count": 2},
+            {"command": 2.517809191995184, "answer": 2.788912238989724, "executed": ["evaluate"], "position": 3, "task": "restore", "count": 1},
+            {"command": 2.54433919400617, "answer": 2.8113940290058963, "executed": ["evaluate"], "position": 0, "task": "edit", "count": 4},
+            {"command": 2.5864968020032393, "answer": 2.8663325459929183, "executed": ["evaluate"], "position": 2, "task": "restore", "count": 1},
+            {"command": 2.601093787001446, "answer": 2.903751968013239, "executed": ["evaluate"], "position": 3, "task": "edit", "count": 8},
+            {"command": 2.7044436510041123, "answer": 3.0017746029916452, "executed": ["evaluate"], "position": 1, "task": "restore", "count": 1},
+            {"command": 2.710158923990093, "answer": 3.0053273379890015, "executed": ["evaluate"], "position": 2, "task": "edit", "count": 6},
+            {"command": 2.487895413985825, "answer": 2.7603110159980133, "executed": ["evaluate"], "position": 0, "task": "restore", "count": 1}
+          ],
+          "training": {"parameters": 1399568, "updates": 1600, "unit": "images", "work": 102272, "seconds": 22.358048024994787, "rate": 4574.281255933739, "peak_rss_kib": 392032},
+          "edit": {"median": 2.9545396530011203, "evaluations": 4},
+          "restore": {"median": 2.827622392491321, "evaluations": 4},
+          "relative_rate": 1.3248099052695081,
+          "within_budget": true
+        },
+        "direct": {
+          "setup": 0.8219397159991786,
+          "requests": [
+            {"command": 35.91713093200815, "answer": 35.91896438901313, "executed": ["data", "fit", "evaluate"], "position": 3, "task": "first", "count": 1},
+            {"command": 2.5966832470003283, "answer": 2.5981484670046484, "executed": ["evaluate"], "position": 2, "task": "edit", "count": 2},
+            {"command": 1.9460130715742707e-06, "answer": 0.0010085829999297857, "executed": [], "position": 0, "task": "restore", "count": 1},
+            {"command": 2.0295695070090005, "answer": 2.0306990719982423, "executed": ["evaluate"], "position": 1, "task": "edit", "count": 4},
+            {"command": 1.8459977582097054e-06, "answer": 0.0008912299963412806, "executed": [], "position": 3, "task": "restore", "count": 1},
+            {"command": 1.9729811870056437, "answer": 1.974117309000576, "executed": ["evaluate"], "position": 0, "task": "edit", "count": 8},
+            {"command": 2.2370077203959227e-06, "answer": 0.0010893590078921989, "executed": [], "position": 2, "task": "restore", "count": 1},
+            {"command": 1.9905104789941106, "answer": 1.991524256998673, "executed": ["evaluate"], "position": 3, "task": "edit", "count": 6},
+            {"command": 1.758002326823771e-06, "answer": 0.0008701730112079531, "executed": [], "position": 1, "task": "restore", "count": 1}
+          ],
+          "training": {"parameters": 1399568, "updates": 1600, "unit": "images", "work": 102272, "seconds": 29.620163486004458, "rate": 3452.7831032507156, "peak_rss_kib": 428200},
+          "edit": {"median": 2.0111116644984577, "evaluations": 4},
+          "restore": {"median": 0.0009499064981355332, "evaluations": 0},
+          "relative_rate": 1.0,
+          "within_budget": true
+        }
+      },
+      "rankings": {
+        "1": "e164338ead34d1ccd38b71ea003cbe2a5f5e218024fafdbe2eced68d140bd0c6",
+        "2": "ea103f4c35b6eb1aee0da3fae3c49ce1cd434a163c998b1cdcc613d2cb6658b9",
+        "4": "b986a9d9d412e8e23956aaf836bf7d1b7b34a9b96e54050495a8d3a76d2e8050",
+        "8": "1736f943c93dfe7ecd10d6878dcc2bed6eade683fc0b23872b1fc9e867d92f7a",
+        "6": "d1608a8332e6350afc3e06ca4526f486080ec1ea9ed47dc9c7b5836c158973e7"
+      },
+      "scores": {
+        "observations": 70,
+        "scores": "49e5301b6a2def8de074bad96f74a4799574af9bfc4948d0aab909c8b16dd5a9",
+        "artifacts": "73c89f58142a73489e1ec013a96ec5e6c231bfda7399918d0fc49dc13b09516f"
+      },
+      "fit": {
+        "dataset": "1ababbc050772340a974b69a55344668379aa95bed8870bc8f0d747affef6b7c",
+        "weights": {
+          "ema.safetensors": "f72353d133b77b43d9f0efd1f7f6d6265eec53b8df43806f5e393e52b651b840",
+          "raw.safetensors": "022410cbdfbca54cedf47cb8777f2b47724c7083f3e95ff83878ad73fd9bed61"
+        },
+        "trace": "4859f70f7dcaab628d58d697e1c4995524f0bf9a64ef79717120a44bb14e3537",
+        "checkpoint": "88746e3ca74463ac280408eec76718172a6872d4608808a1832de0c27639502e"
+      }
+    },
+    "plume-world": {
+      "profile": "pilot",
+      "preparation": 0.7400353340053698,
+      "workflows": {
+        "snakemake": {
+          "setup": 0.01499090100696776,
+          "requests": [
+            {"command": 13.144681757999933, "answer": 13.14801253999758, "executed": ["data", "fit", "evaluate"], "position": 0, "task": "first", "count": 1},
+            {"command": 2.5107133260025876, "answer": 2.514016970002558, "executed": ["evaluate"], "position": 3, "task": "edit", "count": 2},
+            {"command": 2.5509030890098074, "answer": 2.554274346010061, "executed": ["evaluate"], "position": 1, "task": "restore", "count": 1},
+            {"command": 2.515669087006245, "answer": 2.51908837701194, "executed": ["evaluate"], "position": 2, "task": "edit", "count": 4},
+            {"command": 2.5867024330073036, "answer": 2.5900199950119713, "executed": ["evaluate"], "position": 0, "task": "restore", "count": 1},
+            {"command": 2.500937899996643, "answer": 2.504789995989995, "executed": ["evaluate"], "position": 1, "task": "edit", "count": 8},
+            {"command": 2.573385337003856, "answer": 2.577063325996278, "executed": ["evaluate"], "position": 3, "task": "restore", "count": 1},
+            {"command": 2.5158853710017866, "answer": 2.5192693849967327, "executed": ["evaluate"], "position": 0, "task": "edit", "count": 6},
+            {"command": 2.517320580998785, "answer": 2.5214707660052227, "executed": ["evaluate"], "position": 2, "task": "restore", "count": 1}
+          ],
+          "training": {"parameters": 2981, "updates": 1200, "unit": "windows", "work": 7188, "seconds": 8.659448694001185, "rate": 830.0759383191995, "peak_rss_kib": 393236},
+          "edit": {"median": 2.516552673507249, "evaluations": 4},
+          "restore": {"median": 2.5656688360031694, "evaluations": 4},
+          "relative_rate": 0.9568817746722433,
+          "within_budget": true
+        },
+        "tuldok": {
+          "setup": 0.7609913089982001,
+          "requests": [
+            {"command": 12.787351858001784, "answer": 13.040968600005726, "executed": ["data", "fit", "evaluate"], "position": 1, "task": "first", "count": 1},
+            {"command": 1.9318066900013946, "answer": 2.1849834750028094, "executed": ["evaluate"], "position": 0, "task": "edit", "count": 2},
+            {"command": 1.9159723069897154, "answer": 2.165220966999186, "executed": ["evaluate"], "position": 2, "task": "restore", "count": 1},
+            {"command": 1.9629720519878902, "answer": 2.211155887998757, "executed": ["evaluate"], "position": 3, "task": "edit", "count": 4},
+            {"command": 1.9455833459942369, "answer": 2.1935415269981604, "executed": ["evaluate"], "position": 1, "task": "restore", "count": 1},
+            {"command": 1.919446854997659, "answer": 2.1741119219950633, "executed": ["evaluate"], "position": 2, "task": "edit", "count": 8},
+            {"command": 1.939625482991687, "answer": 2.1917537080007605, "executed": ["evaluate"], "position": 0, "task": "restore", "count": 1},
+            {"command": 1.9335655129980296, "answer": 2.174276175996056, "executed": ["evaluate"], "position": 1, "task": "edit", "count": 6},
+            {"command": 1.9352796129969647, "answer": 2.18410897400463, "executed": ["evaluate"], "position": 3, "task": "restore", "count": 1}
+          ],
+          "training": {"parameters": 2981, "updates": 1200, "unit": "windows", "work": 7188, "seconds": 8.956673146996764, "rate": 802.5301227398465, "peak_rss_kib": 394020},
+          "edit": {"median": 2.1796298254994326, "evaluations": 4},
+          "restore": {"median": 2.1879313410026953, "evaluations": 4},
+          "relative_rate": 0.9251279462818706,
+          "within_budget": true
+        },
+        "direct": {
+          "setup": 0.011918780000996776,
+          "requests": [
+            {"command": 11.463368016004097, "answer": 11.466595288002281, "executed": ["data", "fit", "evaluate"], "position": 2, "task": "first", "count": 1},
+            {"command": 1.4932574239937821, "answer": 1.4965638110006694, "executed": ["evaluate"], "position": 1, "task": "edit", "count": 2},
+            {"command": 1.877997419796884e-06, "answer": 0.003331376996356994, "executed": [], "position": 3, "task": "restore", "count": 1},
+            {"command": 1.559318069004803, "answer": 1.5633795670000836, "executed": ["evaluate"], "position": 0, "task": "edit", "count": 4},
+            {"command": 1.7239945009350777e-06, "answer": 0.003163613990182057, "executed": [], "position": 2, "task": "restore", "count": 1},
+            {"command": 1.510543170006713, "answer": 1.513889318011934, "executed": ["evaluate"], "position": 3, "task": "edit", "count": 8},
+            {"command": 1.8370046745985746e-06, "answer": 0.0031618369976058602, "executed": [], "position": 1, "task": "restore", "count": 1},
+            {"command": 1.5417943569918862, "answer": 1.54543608998938, "executed": ["evaluate"], "position": 2, "task": "edit", "count": 6},
+            {"command": 1.6339909052476287e-06, "answer": 0.0031412859971169382, "executed": [], "position": 0, "task": "restore", "count": 1}
+          ],
+          "training": {"parameters": 2981, "updates": 1200, "unit": "windows", "work": 7188, "seconds": 8.286068633999093, "rate": 867.4801425740624, "peak_rss_kib": 428200},
+          "edit": {"median": 1.529662704000657, "evaluations": 4},
+          "restore": {"median": 0.0031627254938939586, "evaluations": 0},
+          "relative_rate": 1.0,
+          "within_budget": true
+        },
+        "dvc": {
+          "setup": 0.8478008919919375,
+          "requests": [
+            {"command": 11.605044790994725, "answer": 11.608496237997315, "executed": ["data", "fit", "evaluate"], "position": 3, "task": "first", "count": 1},
+            {"command": 2.4327943400130607, "answer": 2.4362793340114877, "executed": ["evaluate"], "position": 2, "task": "edit", "count": 2},
+            {"command": 0.9263742530019954, "answer": 0.9296491679997416, "executed": [], "position": 0, "task": "restore", "count": 1},
+            {"command": 2.449950551002985, "answer": 2.453229615013697, "executed": ["evaluate"], "position": 1, "task": "edit", "count": 4},
+            {"command": 0.9202190940122819, "answer": 0.9235136610077461, "executed": [], "position": 3, "task": "restore", "count": 1},
+            {"command": 2.4753300250013126, "answer": 2.4786412070097867, "executed": ["evaluate"], "position": 0, "task": "edit", "count": 8},
+            {"command": 0.9208652840025024, "answer": 0.9241198709933087, "executed": [], "position": 2, "task": "restore", "count": 1},
+            {"command": 2.3745051969890483, "answer": 2.3778178069915157, "executed": ["evaluate"], "position": 3, "task": "edit", "count": 6},
+            {"command": 0.9042768100043759, "answer": 0.9075956849992508, "executed": [], "position": 1, "task": "restore", "count": 1}
+          ],
+          "training": {"parameters": 2981, "updates": 1200, "unit": "windows", "work": 7188, "seconds": 7.268858626994188, "rate": 988.8760215126615, "peak_rss_kib": 392892},
+          "edit": {"median": 2.4447544745125924, "evaluations": 4},
+          "restore": {"median": 0.9238167660005274, "evaluations": 0},
+          "relative_rate": 1.1399408159112239,
+          "within_budget": true
+        }
+      },
+      "rankings": {
+        "1": "05e63e3a4e0430fd793a2199b4c741511f6489f6510ba096e74f4876968ee59d",
+        "2": "281f60080adbe47ca5b8122d762fcf87d2e4229958aa91d48252cb53cd29a092",
+        "4": "cc0f3dd870b4e44316d7f8f9f247508bec4427f55ca7fda55e55dfc11d7de645",
+        "8": "2f08f3b0863ebc5af7cded0882f51eaef2e29123d6e85a5d6c91efad68379d45",
+        "6": "948121a5e1650d26b367ed6dfdca656ed53092fd9f39b3a2da67a41a2f564220"
+      },
+      "scores": {
+        "observations": 72,
+        "scores": "1e5fe7b98eff4d6194cca362b0291ee40ada8c126ed23765818a33adb18196ec",
+        "artifacts": "9c7b125f06b8d9bfdda5272c98fca543f8ce6308dd7016ea860f630eab20c092"
+      },
+      "fit": {
+        "dataset": "341fa25fa6803ace3176238b5ef978f7af33b8c19100818eb74d46f004cf1610",
+        "weights": {
+          "model.safetensors": "49bd53779693e0d02cf70992e834d1f95c089b4ea9436ab7498a2f4fce76a7ab"
+        },
+        "trace": "500657225db3add34cd0ff36bbcfca8727d50229125bf8a82dcc6085c4f26819",
+        "checkpoint": "57e0d1517ea259be2d242d3c0993ce8edc2c73cda4573f8f8b8d3114924c3af5"
+      }
+    }
+  },
+  "dvc": "3.68.0",
+  "snakemake": "9.27.2"
+}

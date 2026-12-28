@@ -1,4 +1,6 @@
 """B23 workflow declarations, accounting and retained evidence."""
+from copy import deepcopy
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -48,3 +50,35 @@ class Workflow(unittest.TestCase):
         self.assertEqual(workflows['tuldok']['edit'], dict(median=2.5, evaluations=4))
         self.assertTrue(workflows['snakemake']['within_budget'])
         self.assertFalse(workflows['tuldok']['within_budget'])
+
+
+class Evidence(unittest.TestCase):
+    def test_each_edit_and_return_has_four_rotated_measurements_and_one_training_run(self):
+        path = Path(__file__).resolve().parents[1] / 'docs/plans/single-computer-ai-research/b23-reverts.json'
+        report = json.loads(path.read_text())
+        self.assertEqual((report['protocol'], report['quick'], report['dvc'], report['snakemake']),
+                         ('B23', False, '3.68.0', '9.27.2'))
+        expected = {'byte-decoder': (50563072, 48, 32), 'character-flow': (1399568, 1600, 70),
+                    'plume-world': (2981, 1200, 72)}
+        self.assertEqual(report['studies'].keys(), expected.keys())
+        for name, study in report['studies'].items():
+            parameters, updates, observations = expected[name]
+            self.assertEqual(study['scores']['observations'], observations)
+            self.assertEqual(set(study['rankings']), {'1', '2', '4', '6', '8'})
+            self.assertEqual(len(set(study['rankings'].values())), 5)
+            for key in ('trace', 'checkpoint', 'dataset'):
+                self.assertRegex(study['fit'][key], '^[0-9a-f]{64}$')
+            records = study['workflows']
+            self.assertEqual(set(records), set(trial.ENGINES))
+            for row in records.values():
+                self.assertEqual((row['training']['parameters'], row['training']['updates']), (parameters, updates))
+                self.assertEqual([r['count'] for r in row['requests']], [1, 2, 1, 4, 1, 8, 1, 6, 1])
+                self.assertEqual([r['task'] for r in row['requests']], ['first'] + ['edit', 'restore'] * 4)
+                for request in row['requests']:
+                    trial.check_stages(request['task'], request['executed'])
+                    self.assertGreaterEqual(request['answer'], request['command'])
+                for task in ('edit', 'restore'):
+                    self.assertEqual(sorted(r['position'] for r in row['requests'] if r['task'] == task), [0, 1, 2, 3])
+            checked = deepcopy(records)
+            trial.summary(checked)
+            self.assertEqual(records, checked)
