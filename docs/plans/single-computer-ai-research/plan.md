@@ -9147,6 +9147,57 @@ Keep this result conditional on one installation and very short fits.
 Repeat on a fresh source panel and more seeds before drawing broader
 conclusions. This CPU check preceded the shared GPU studies.
 
+## A8 · Keep trained outputs with a local study
+
+The model-family guide starts in temporary storage. A Git export by
+itself leaves weights, samples and recovery files in the local run
+store. Make the default study location durable and add an explicit
+local copy to the products CLI. Keep Git export and publication separate.
+
+* Builds owns selection of current products and their recorded identities.
+  Release the project before copying. Preserve the original listing.
+* Copy complete output trees into a new private directory outside the
+  project and product store. Check each copy against its run digest.
+  Publish a relative inventory last and allow offline verification.
+  Refuse empty selections, changed evidence, links and overwrites.
+* Exercise the CLI against private PostgreSQL and a disposable study.
+  Check benchmark subjects, hidden and nested outputs, edit independence,
+  corruption, interrupted copies and offline verification after relocation.
+  Exercise the model-family quick workflow on CPU and document omissions.
+  No database restore, automatic retention, publication or new build.
+
+### A8 verification
+
+On December 28, 2026, Linux, Python 3.12.3, CPU PyTorch 2.14.0 and
+private PostgreSQL, the model-family quick build completed five fits
+and five evaluations. The [guide](../../../examples/model-families/README.md)
+now keeps the study and copied products together. The suite verifier
+accepted the fresh study. A separate recursive comparison against each
+directory listed by `products --json` matched all 50 files (504,001
+bytes excluding the inventory), five SafeTensors exports, five step-six
+checkpoints and five results files. Moving the copy and unsetting the
+database URL gave identical JSON from `verify-products`.
+
+All 133 tests passed in 138.286 s with the checkout and tests directory
+on PYTHONPATH and one math thread. Run in the same isolated environment.
+
+```bash
+python -m unittest -v test_tuldok_project_{saved_products,builds,cli,integrity,export_cli,adoption} \
+  test_tuldok_model_families
+```
+
+The repeated I1 CPU character-flow pilot at study commit `54df8912`
+also used `dd0676c1` to copy 13 current products. All four raw and EMA
+model pairs, their update-800 checkpoints, the data and eight evaluation
+directories verified offline after extracting a separate disk archive.
+The independent checksum list matched all 234 study and supporting files.
+These are local copies. The original GPU products remain unavailable.
+
+This checks output preservation for existing current products. It
+cannot recover lost runs, replace a profile backup, authenticate the
+inventory or prove resistance to whole-machine power loss. The large
+GPU studies did not run again for this check.
+
 ## Remaining acceptance
 
 The decoder, image generator and world model completed training, recovery,

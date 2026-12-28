@@ -55,7 +55,10 @@ writer. Existing projects keep their original package pins.
 
 ```bash
 export PYTHONPATH="$PWD"
-base="$(mktemp -d)"
+studies="$HOME/Documents/Tuldok Research"
+mkdir -p "$studies"
+base="$(mktemp -d "$studies/byte-decoder.XXXXXXXX")"
+printf 'Study folder  %s\n' "$base"
 root="$base/study"
 python examples/byte-decoder/prepare.py "$root" --profile quick
 git -C "$root" init
@@ -382,6 +385,16 @@ decoder_project build benchmarks/span-final
 decoder_matrix --finalist local --report
 decoder_matrix --finalist local --report --json > "$base/final.json"
 python examples/byte-decoder/verify.py "$root" --direct "$base/direct/fit" --weights
+```
+
+To [keep the trained outputs](../../docs/research-projects.md#keep-trained-outputs)
+with the study, allow space for a second copy of every output, including
+private data and checkpoints. Keep the whole `$base` directory. Use a
+fresh destination for each later copy.
+
+```bash
+decoder_project products --save-to "$base/outputs"
+python -m tuldok_project verify-products "$base/outputs"
 ```
 
 Expect four evaluations and zero training. The verifier re-scores

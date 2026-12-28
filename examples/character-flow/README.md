@@ -164,7 +164,10 @@ can run offline.
 ```bash
 export PYTHONPATH="$PWD" CUDA_VISIBLE_DEVICES=""
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
-base="$(mktemp -d)"
+studies="$HOME/Documents/Tuldok Research"
+mkdir -p "$studies"
+base="$(mktemp -d "$studies/character-flow.XXXXXXXX")"
+printf 'Study folder  %s\n' "$base"
 root="$base/study"
 example="$PWD/examples/character-flow"
 python "$example/fetch.py" "$base/data"
@@ -256,6 +259,16 @@ character_matrix --finalist gate --report
 python "$example/verify.py" "$root" --direct "$base/direct/fit" > "$base/check.json"
 python "$example/compare.py" "$root" "$base/paired.png"
 character_project products --json
+```
+
+To [keep the trained outputs](../../docs/research-projects.md#keep-trained-outputs)
+with the study, allow space for a second copy of every output, including
+private data and checkpoints. Keep the whole `$base` directory. Use a
+fresh destination for each later copy.
+
+```bash
+character_project products --save-to "$base/outputs"
+python -m tuldok_project verify-products "$base/outputs"
 ```
 
 The verifier checks the number of updates and compares the batch index
