@@ -4547,6 +4547,18 @@ Diagnose confirmed failure modes without copying private log lines or
 inferring a GPU failure. Verify missing evidence, spurious matches,
 malformed logs and existing cancellation, timeout and GPU diagnostics.
 
+### R8a Missing command outcome
+
+The failed save released its temporary payload before the custodian
+wrote the outcome. Test a volume that remains full through that write.
+In `tuldok_project/{launcher,builds}.py`, the corresponding launcher and
+continuation tests and the contract, distinguish failed outcome publication
+from a trainer's reported failure. Require unknown command status, an
+actionable storage error, no acceptance without a successful custodian,
+no misleading report of surviving processes, and exact continuation
+after restoring free space. Check normal commands, cancellation, cleanup,
+malformed outcomes and the existing GPU guard with stand-ins.
+
 ## Remaining acceptance
 
 All other goal claims are pending. Next milestones must cover the remaining

@@ -67,8 +67,8 @@ _CONTROL = re.compile('[\x00-\x08\x0b-\x1f\x7f-\x9f]')
 class Outcome:
     """How a run ended. exit_status is the command's return code (negative for
     a signal), or None when it is not known; strays counts the processes the
-    final sweep had to kill; bytes is the run directory's size; problem says
-    why a run is unknown."""
+    final sweep had to kill; bytes is the run directory's size; problem explains
+    an unknown outcome or gives a diagnostic hint for a failed command."""
     state: str
     exit_status: int | None
     seconds: float
@@ -629,6 +629,8 @@ def _supervise(argv, cwd, env, run_id, directory, limits, requests):
         state = reason
     elif status != 0:
         state = 'failed'
+        if status > 0:
+            problem = _resource_hint(directory)
     elif size > limits['disk_bytes']:
         state = 'over-disk'  # finished between two measurements but over the limit
     else:
@@ -769,6 +771,39 @@ def _tail(directory_fd, name):
         return os.pread(descriptor, LOG_TAIL, start), status.st_size
     finally:
         os.close(descriptor)
+
+
+def _resource_hint(directory):
+    """Recognize reported errors, never infer exhaustion from a signal or copy trainer text."""
+    try:
+        fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        try:
+            raw, size = _tail(fd, 'stderr')
+        finally:
+            os.close(fd)
+    except OSError:
+        return None
+    if size is None:
+        return None
+    if size > len(raw):
+        raw = raw.partition(b'\n')[2]  # first line might start mid-message
+    raw = raw.replace(b'\r\n', b'\n').rstrip(b'\n')
+    last = raw.rpartition(b'\n')[2]
+    # torch.save may fail a second time when closing the archive. Only
+    # look behind this specific chained failure, never a generic short write.
+    if last.startswith(b'RuntimeError: [enforce fail at inline_container.cc:') and b'unexpected pos ' in last:
+        cause, separator, _ = raw.rpartition(
+            b'\n\nDuring handling of the above exception, another exception occurred:\n\nTraceback (most recent call last):')
+        if separator:
+            last = cause.rpartition(b'\n')[2]
+    if last.startswith((b'OSError: [Errno 28] ', b'OSError: [Errno 122] ')):
+        return ('The command reported insufficient storage space or quota. Check free space and quotas '
+                'on the output and temporary volumes before retrying.')
+    if (last == b'MemoryError' or last.startswith((b'MemoryError: ', b'OSError: [Errno 12] '))
+            or (last.startswith(b'RuntimeError: ') and b"DefaultCPUAllocator: can't allocate memory" in last)):
+        return ('The command reported a host memory allocation failure. Check process limits, '
+                'available RAM and data loader memory before retrying.')
+    return None
 
 
 def progress(directory):

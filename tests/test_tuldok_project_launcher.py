@@ -183,6 +183,23 @@ class RunTests(LauncherCase):
     def test_non_zero_exit(self):
         outcome = self.run_script('import sys; sys.exit(3)')
         self.assertEqual((outcome.state, outcome.exit_status), ('failed', 3))
+        self.assertIsNone(outcome.problem)
+
+    def test_failed_command_reports_storage_without_private_log_text(self):
+        outcome = self.run_script("raise OSError(28, 'No space left on device', 'private-model')")
+        self.assertEqual((outcome.state, outcome.exit_status), ('failed', 1))
+        self.assertIn('storage space', outcome.problem)
+        self.assertNotIn('private-model', outcome.problem)
+        self.assertIn('private-model', self.log('stderr'))
+
+    def test_warning_before_signal_does_not_establish_allocation_failure(self):
+        outcome = self.run_script("""
+            import os, signal, sys
+            print("MemoryError", file=sys.stderr, flush=True)
+            os.kill(os.getpid(), signal.SIGTERM)
+        """)
+        self.assertEqual((outcome.state, outcome.exit_status), ('failed', -signal.SIGTERM))
+        self.assertIsNone(outcome.problem)
 
     def test_wall_time_limit(self):
         started = time.monotonic()
@@ -527,6 +544,34 @@ class ProgressTests(unittest.TestCase):
 
     def write(self, name, data):
         (self.directory / f'{name}.log').write_bytes(data if type(data) is bytes else data.encode())
+
+    def test_only_terminal_resource_errors_get_fixed_guidance(self):
+        for line, hint in [('OSError: [Errno 28] private', 'storage space'),
+                           ('OSError: [Errno 122] private', 'quota'),
+                           ('OSError: [Errno 12] private', 'host memory'),
+                           ('MemoryError', 'host memory'),
+                           ('MemoryError: private', 'host memory'),
+                           ("RuntimeError: DefaultCPUAllocator: can't allocate memory: private", 'host memory')]:
+            with self.subTest(line=line):
+                self.write('stderr', 'irrelevant\n' + line + '\n')
+                message = launcher._resource_hint(self.directory)
+                self.assertIn(hint, message)
+                self.assertNotIn('private', message)
+        for line in ['unexpected pos', 'RuntimeError: CUDA out of memory', 'torch.OutOfMemoryError: private',
+                     'OSError: [Errno 280] unrelated', '  raise MemoryError', 'MemoryError\nValueError: private',
+                     'OSError: [Errno 28] ignored\nRuntimeError: unrelated', b'\xffMemoryError',
+                     b'X' + b'OSError: [Errno 28] '.ljust(launcher.LOG_TAIL, b'y')]:
+            with self.subTest(line=str(line)[:24]):
+                self.write('stderr', line)
+                self.assertIsNone(launcher._resource_hint(self.directory))
+
+    def test_resource_hint_never_follows_links_or_requires_logs(self):
+        self.write('stdout', 'MemoryError')
+        self.assertIsNone(launcher._resource_hint(self.directory))
+        (self.directory / 'stderr.log').symlink_to('stdout.log')
+        self.assertIsNone(launcher._resource_hint(self.directory))
+        with mock.patch.object(launcher, '_tail', side_effect=OSError('read error')):
+            self.assertIsNone(launcher._resource_hint(self.directory))
 
     def test_valid_event(self):
         self.write('stdout', 'starting\n' + event() + '\n' + 'plain text\n')

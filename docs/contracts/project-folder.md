@@ -5190,6 +5190,23 @@ bound to this run, `invalid` for rejected metadata or a foreign run,
 storage. Inspection never loads state. An inventory alone cannot authorize
 execution or establish compatibility.
 
+**Resource failures.** For a command that exits with a positive status,
+check `problem` in `tu run FOLDER RUN --json`. Tuldok looks at the last
+8 KiB of stderr for a reported storage or quota error, Python memory
+error or CPU allocator failure. A PyTorch archive close error can mask
+an earlier disk error. Tuldok checks the chained cause in that case.
+These hints contain fixed guidance. They do not repeat trainer messages
+or classify signals as memory failures. Missing or incomplete logs can
+leave the cause unknown.
+
+Check the free space and quota for both the output and temporary
+directories. Allow room for a staged copy of the selected payload and
+for the next save before retention removes older ones. For host memory
+failures, check process limits, RAM and data loader settings. Resolve
+the constraint before selecting a checkpoint. A failed copy during
+staging starts no trainer. Retry from the original run after restoring
+space. A hint never starts a retry or certifies a checkpoint.
+
 **Reviewed continuation.** Select one checkpoint of an interrupted committed
 recipe. Use the full run ID and the step and identity from the same entry.
 
