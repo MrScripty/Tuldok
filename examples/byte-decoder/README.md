@@ -400,6 +400,19 @@ fixture so evaluation can reuse the resumed result. Inspect `edits` in
 
 ## Longer study
 
+Preparation reads `torch.version.cuda` without initializing the GPU.
+The installed package version can lack a `+cu` suffix even on a CUDA
+build. Keep the recorded package version unchanged. To check both the
+build and the SafeTensors import before connecting, run
+
+```bash
+CUDA_VISIBLE_DEVICES="" python -c 'import torch, safetensors.torch; print(torch.version.cuda)'
+```
+
+If this prints `None`, use a CUDA build. If SafeTensors 0.7.0 reports
+a missing `packaging` module, include it in that interpreter. A successful
+import alone cannot establish device availability or BF16 support.
+
 The `study` profile requires a CUDA torch build, a single selected GPU
 with native BF16, and a separate hardware plan. Preparation does not
 approve execution. Review desktop headroom, measured memory, time and
