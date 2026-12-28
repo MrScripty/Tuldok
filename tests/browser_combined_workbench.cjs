@@ -8,6 +8,7 @@ const {qaDirectory,screenshotOptions}=require('./qa_artifacts.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {spawn,spawnSync}=require('node:child_process'),crypto=require('node:crypto');
 const {pageLoadTracker}=require('./browser_page_load.cjs');
+const {stopOwnedChildren}=require('./browser_owned_cleanup.cjs');
 const root=path.resolve(__dirname,'..'),temporary=fs.mkdtempSync(path.join(os.tmpdir(),'tuldok-native-text-browser-')),children=[];
 const errors=[],tracker=pageLoadTracker(),pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 let ws,inspect;let dialogAccept=false;
@@ -165,4 +166,8 @@ function python(code,...args){const result=spawnSync('python3',['-c',code,...arg
   evidence.steps.push({stage:'both-real-downloads',consumer,instruction_unknown_rights_warning:true,canonical_revision:3,annotation_review_explicit:true,saved_pairs:savedPairs,reload_back_forward:true});await capture('03-frozen-selection','#saved-selection-panel');
   assert.deepEqual(errors,[]);evidence.result='PASS';fs.writeFileSync(path.join(report,'combined-session.json'),JSON.stringify(evidence,null,2)+'\n');
   console.log('Combined actual Chromium: held curation/rights results retain exact later answers; native Stop/lost-result lookup retains draft and fixed pairs; explicit reselection/review, both real downloads + unchanged pinned consumer, saved reload/back/forward and desktop/narrow passed.');
-})().catch(async error=>{console.error(error);console.error('Runtime errors:',JSON.stringify(errors));if(inspect)try{console.error('Page diagnostics:',await inspect());}catch(diagnostic){console.error('Diagnostics failed:',diagnostic);}process.exitCode=1;}).finally(async()=>{if(ws)ws.close();for(const child of children)child.kill();await pause(200);fs.rmSync(temporary,{recursive:true,force:true});});
+})().catch(async error=>{console.error(error);console.error('Runtime errors:',JSON.stringify(errors));if(inspect)try{console.error('Page diagnostics:',await inspect());}catch(diagnostic){console.error('Diagnostics failed:',diagnostic);}process.exitCode=1;}).finally(async()=>{
+  if(ws)ws.close();
+  await stopOwnedChildren(children);
+  fs.rmSync(temporary,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+});
