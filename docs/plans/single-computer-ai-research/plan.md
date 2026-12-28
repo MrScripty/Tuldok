@@ -6395,6 +6395,18 @@ The report warns about both limitations. The ten-unit warning threshold
 is a prompt for review. It makes no guarantee about coverage. These
 simulations cannot establish coverage for the real wave process.
 
+## W9 · Check independent sources on a single evaluation pair
+
+Starting at `2110f6b4`, the uncertainty reader owns this correction
+in `tuldok_project/uncertainty.py`, its managed and arithmetic tests,
+the project contract and evidence here. Reproduce a shared case being
+counted in multiple source clusters on a fixed pair. Apply the same
+one-path requirement as crossed fit and source inference. Verify the
+public CLI and Python reports, repeated readings within a source,
+nested groups and unmatched rows. Allow sessions to remeasure a case
+and preserve fixed-panel estimates. Run the paired study and matrix
+regressions with an isolated database and CUDA hidden.
+
 ## W6 Paired fit intervals for a fixed panel
 
 Start `feat/paired-fit-intervals` directly from `main` at `16c83a26`.
