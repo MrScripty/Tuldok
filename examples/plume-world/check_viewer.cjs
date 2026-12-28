@@ -50,10 +50,18 @@ async function main() {
       const different=(a,b)=>a.filter((x,i)=>x!==b[i]).length;
       const count=el('scene').length;
       let changed=0;
-      if(count>1){
-        el('scene').selectedIndex=1;
+      let previous=turn;
+      for(let i=1;i<count;i++){
+        el('scene').selectedIndex=i;
         el('scene').dispatchEvent(new Event('change'));
-        changed=different(turn,row(48,1));
+        const start=row(8,0), fork=row(8,1), straight=row(48,0), end=row(48,1);
+        changed=different(previous,end);
+        if(different(start,fork)!==0 || different(straight,end)!==5 ||
+           different(start,straight)!==5 || changed!==5)
+          throw new Error('Unexpected rendering for scene '+el('scene').value);
+        previous=end;
+      }
+      if(count>1){
         el('scene').selectedIndex=0;
         el('scene').dispatchEvent(new Event('change'));
       }

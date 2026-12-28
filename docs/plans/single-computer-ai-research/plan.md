@@ -60,6 +60,8 @@ I1 covers conditional image generation on CPU, including direct and
 managed training, two interruption checks and same-host reproduction.
 S1 covers a controlled world model on CPU through recovery, interactive
 forecast inspection, fresh local replay and 192-step extrapolation.
+S2 verifies [eight full CUDA fits](s2-results.json), exact checkpoint
+continuation and a held-out comparison on the same task.
 F1 exercises the additional model families and a separate extension
 on CPU. A1 verifies adoption of an existing Python fit with reviewed
 package pins. A2 checks installation, prerequisites and an automated
@@ -2155,6 +2157,61 @@ control, including the overlap, with identical batch hashes, losses,
 learning rates and gradient norms. Joining at the checkpoint reproduced
 the complete control trace byte for byte. All six final tensors were
 finite and equal elementwise.
+
+### S2 results · 2026-12-27
+
+See the [data and integration revisions](s2-results.json) and
+[instructions](../../../examples/plume-world/README.md#gpu-sizing).
+Use the S2 training code with the listed guard, measured checkpoint
+and interruption changes in a disposable checkout. Prepare capacity,
+study and control projects separately. Set the control validation
+subject to the original transport recipe and the matrix argument.
+Leave the control uninterrupted. Use the schedule (2500, 2520, 5000)
+with `scripts/benchmark_recovery.py` for the first matrix fit. Review
+the step and identity explicitly. Keep one active training command.
+
+The 18,181-parameter transition model took 463.689 training command
+seconds across eight fits, including both attempts at gather seed 17.
+Of 40,087 logged updates, 40,000 contributed to the final models.
+The table of attempts reports timings for the retained post-warmup
+windows. Command seconds include lost work, startup and shutdown.
+For full uninterrupted commands, actual minus forecast ranged from
+−0.48 to +13.54 seconds for gather (including the control) and +6.82
+to +9.43 for scatter. The short pilots underpredicted all seven later
+uninterrupted fits. Allow margin for longer studies. Order and shared
+desktop use confound comparisons of speed between architectures.
+
+The revised series recorded 1,032 GPU samples across the two sizing
+commands, control and nine study attempts. Peak job memory was 780 MiB,
+background 53 MiB and minimum free memory 22,464 MiB. No guard stops
+or matching kernel errors. This small study does not establish safety
+at higher loads or explain the earlier display problem.
+
+Build validation, save its scores and request the predeclared scatter
+pair for final testing. Each panel ran eight CPU evaluations with zero
+GPU steps. Replanning found zero builds. All fits were reused. All 72
+validation scores, curves and spatial fields for the continued fit
+matched the control exactly. Run `verify.py`, `stress.py`, `forecast.py`
+and `compare.py` as in the example. Verification covered 120 simulator
+families (maximum discrepancy 1.20e-7 or less), 1,152 scores and both
+branches at each horizon. Maximum score discrepancy was below 5e-16.
+Worst-case aligned field slices matched the API exactly. Headless
+Chromium with GPU disabled passed `check_viewer.cjs` on all 12 seed 17
+test scenes and the S1 single scene. Check both commands at steps 8
+and 48, playback and four viewport widths. A separate prediction for
+scene 120 from the saved scatter 17 model produced 192 finite,
+nonnegative fields with maximum relative mass drift below 1.32e-7.
+
+On test, scatter reduced step-48 relative error from 64.12% to 4.47%.
+Mean response error fell from 79.09% to 5.66%. No scene regressed on
+average. All scatter fits passed the gates on both panels. Gather failed
+the mass gate, with up to 66.93% drift on test. The paired difference
+was −0.5964, with a descriptive 95% percentile interval of
+[−0.6005, −0.5927] conditional on 12 families. Only four training
+pairs contribute. Coverage can be poor. At 192 steps on new scenes
+gather was worse than its untrained control (89.86% versus 80.49%).
+Scatter reached 8.64%. The numerical solver still won at both horizons.
+Repeat in fresh GPU storage and measure researcher outcomes separately.
 
 ## S1 · Controlled transport world model
 
