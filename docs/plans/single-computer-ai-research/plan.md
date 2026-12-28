@@ -8067,6 +8067,54 @@ misses. These are matched repetitions on one task. They cannot
 establish general search quality or researcher effort. Limit each
 command to 600 seconds with at least 3 GiB free before launch.
 
+### B14 results on December 28, 2026
+
+The [eight two-stage searches](b14-halving.json) at `a2128aed` used
+CPython 3.12.3, PyTorch 2.14.0+cpu, NumPy 2.3.5, Optuna 5.1.0 and
+private PostgreSQL 16 on Linux. The direct fits reproduced all 24
+G12 validation measurements. All 16 search fits matched those two
+controls at every logged step. All eight extensions retained the
+original trial and added one. Both tools chose 0.002 with validation
+loss 2.4600486755371094. Putting the stronger rate second kept
+both trials through update 240. Putting it first rejected the
+weaker rate at 20. No held-out test data entered the search.
+
+| Second rate | First engine | Tuldok first / extend s | Optuna first / extend s | Extra updates Tuldok / Optuna |
+| --- | --- | ---: | ---: | ---: |
+| 0.000001 | Tuldok | 4.566 / 3.700 | 5.381 / 4.245 | 8 / 0 |
+| 0.000001 | Optuna | 4.444 / 3.653 | 5.354 / 4.193 | 14 / 0 |
+| 0.002 | Tuldok | 4.584 / 4.472 | 5.322 / 5.137 | Both kept |
+| 0.002 | Optuna | 4.433 / 4.494 | 5.383 / 5.064 | Both kept |
+
+Tuldok's median extension command took 12.9% less time on the
+pruning path and 12.1% less on the full path. Both cleared 10%.
+Tuldok missed the two-update cutoff twice. Its log observer and
+supervisor check separately. Optuna consulted the pruner inside
+the trainer. The 22 extra logged updates represent 22,528 token
+predictions. An unlogged update might also have started.
+
+Each command starts a new interpreter. Times include imports, opening
+the store and process shutdown. Optuna uses a local SQLite file and
+Tuldok uses an already running database and separate trainer process.
+The result covers this persistent restart workflow only. It does
+not measure a warm Optuna process, larger sweeps, development time,
+GPU savings or independent seeds. With more candidates, rounding
+and early promotion rules can differ between implementations.
+
+Use an empty path outside Git, the application requirements and the
+versions above. Configure a disposable database first. The driver
+creates new repositories and local stores. Use the checkout root.
+
+```sh
+export CUDA_VISIBLE_DEVICES='' PYTHONPATH="$PWD:$PWD/tests"
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+python -m scripts.benchmark_halving "$NEW_DIR"
+python -m unittest -q test_tuldok_halving test_tuldok_research_benchmark
+```
+
+All 15 checks passed, including recomputing decisions from the
+direct scores. Optuna is only required for the benchmark command.
+
 ## G13 Reduce work after a stopping decision
 
 Start `perf/research-sweep-cancellation` from #320 at `10190223`.
